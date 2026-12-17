@@ -31,7 +31,7 @@
 .dayAgendaRow.exam {
   background: color-mix(in srgb, var(--course) 5%, transparent);
 }
-.dayAgendaRow:hover {
+.dayAgendaRow:not(:disabled):hover {
   background: color-mix(in srgb, var(--surface) 58%, transparent);
 }
 .dayAgendaRow.focus {
@@ -70,13 +70,13 @@
 }
 /* The focus row draws its hairline as an inset shadow, so its states repeat
    it under the shared ink layer (ui.css). */
-.dayAgendaRow.focus:hover {
+.dayAgendaRow.focus:not(:disabled):hover {
   box-shadow:
     inset 0 0 0 0.5px
       color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
     inset 0 0 0 100vmax var(--state-hover);
 }
-.dayAgendaRow.focus:active {
+.dayAgendaRow.focus:not(:disabled):active {
   box-shadow:
     inset 0 0 0 0.5px
       color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),

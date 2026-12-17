@@ -2,7 +2,13 @@ import { editedRow } from "../../lib/workspace-intents";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
-import type { WorkspaceOverview } from "../../platform/core-query";
+import {
+  useScheduleQuery,
+  type WorkspaceOverview,
+} from "../../platform/core-query";
+import type { NewEventDraft } from "../../generated/persistence";
+import { tokyoDate } from "../../lib/civil-date";
+import { wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
 import { courseEditors, useCourseEditors } from "../../store/course-editors";
 import type { workspaceActions } from "../../store/workspace";
@@ -36,6 +42,20 @@ export function CourseEditors({
   const canRemovePlan =
     workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
   const currentTerm = workspaceView.currentTerm;
+  // A new event starts as Core lays it out: the cell's day and periods when
+  // a timetable cell asked for it, else today's weekday at 5–6限.
+  const adding = eventEditor && !eventEditor.event ? eventEditor : undefined;
+  const fresh = useScheduleQuery<NewEventDraft>(
+    {
+      kind: "newEventDraft",
+      date: tokyoDate(new Date(wallNow())),
+      weekday: adding?.slot?.day ?? null,
+      periods: adding?.slot?.periods ?? null,
+    },
+    Boolean(adding),
+  );
+  // Without Core's answer the editor still opens, with nothing chosen.
+  const freshReady = !adding || !fresh.pending || Boolean(fresh.error);
   return (
     <>
       {intensiveCourse && (
@@ -122,10 +142,14 @@ export function CourseEditors({
           }
         />
       )}
-      {eventEditor && (
+      {eventEditor && freshReady && (
         <EventEditor
-          key={eventEditor.event?.id ?? "new"}
+          key={
+            eventEditor.event?.id ??
+            `new:${eventEditor.slot?.day}:${eventEditor.slot?.periods}`
+          }
           event={eventEditor.event}
+          defaults={adding ? fresh.value : undefined}
           term={eventEditor.term}
           onClose={() => courseEditors.editEvent(null)}
           onSave={async (draft) => {

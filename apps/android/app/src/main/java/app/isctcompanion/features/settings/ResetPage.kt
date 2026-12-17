@@ -174,14 +174,25 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
         }
         Button(
             onClick = {
+                // Signing out or deleting downloads goes past what a cache
+                // clear takes, so it asks once more, naming them (as iOS does).
+                val extras = listOfNotNull(
+                    "settings.reset.item.webSession".takeIf { signOutWeb },
+                    "settings.reset.item.downloads".takeIf { deleteDownloads },
+                )
                 if (everything) model.notices.confirm(
                     t("settings.reset.full.title"), confirmLabel, t("settings.reset.full.acknowledge"),
+                    destructive = true, cancelLabel = t("settings.reset.cancel"),
+                ) { reset() }
+                else if (extras.isNotEmpty()) model.notices.confirm(
+                    t("settings.reset.caches.title"), confirmLabel,
+                    t("settings.reset.caches.alsoDeletes", "items" to extras.joinToString("\n") { "• ${t(it)}" }),
                     destructive = true, cancelLabel = t("settings.reset.cancel"),
                 ) { reset() }
                 else reset()
             },
             enabled = !resetting && (!everything || acknowledged),
-            colors = ButtonDefaults.buttonColors(containerColor = Theme.colors.danger),
+            colors = ButtonDefaults.buttonColors(containerColor = Theme.colors.danger, contentColor = Theme.colors.surface),
             modifier = Modifier.fillMaxWidth().padding(top = Theme.space4),
         ) { Text(if (resetting) t("settings.reset.resetting") else confirmLabel) }
     }

@@ -1,8 +1,10 @@
 package app.isctcompanion.features.web
 
 import app.isctcompanion.design.NoticeBanner
+import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.t
+import app.isctcompanion.design.Format
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.Context
@@ -21,6 +23,21 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.isctcompanion.core.SchoolAuthProfile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +57,10 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TextButton
@@ -65,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,27 +101,26 @@ import app.isctcompanion.core.LoadFailure
 import app.isctcompanion.core.SchoolBrowserHost
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SharedInbox
+import app.isctcompanion.core.SchoolWebEntry
 import app.isctcompanion.core.SchoolWebAccess
+import app.isctcompanion.core.SchoolWebAction
 import app.isctcompanion.core.SchoolWebFailure
 import app.isctcompanion.core.SchoolWebProblem
-import app.isctcompanion.core.SchoolWebStep
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.tapClearsFocus
+import java.util.UUID
+import app.isctcompanion.core.schoolSiteName
 
-/** Hosts a site's frontmost WebView (its newest popup, else its resident
- * view) while on screen and parks it afterwards, so its page, scroll
- * position and session survive tab and route changes. A pull at the top of
- * the page reloads it through Core, as on iOS. */
+/** Holds the front page only while this screen owns its site. */
 @Composable
-private fun ResidentWebView(
+private fun SiteWebView(
     site: SchoolSite,
     host: SchoolBrowserHost,
-    revision: Int,
+    surface: String,
     modifier: Modifier = Modifier,
 ) {
     val web = LocalModel.current.web
-    // Read so a newly created view is attached.
-    val created = host.revision
     AndroidView(
         factory = { context ->
             val container = FrameLayout(context)
@@ -119,10 +139,9 @@ private fun ResidentWebView(
                 // The page shows its own progress; the spinner only answers the pull.
                 pull.postDelayed({ pull.isRefreshing = false }, 600)
             }
-            revision + created
-            val webView = host.front(site)
+            val webView = host.front(site).takeIf { host.presented?.id == surface && host.presented?.site == site }
             val shown = (0 until container.childCount).map { container.getChildAt(it) }
-            for (child in shown) if (child !== webView && child is WebView) host.park(child)
+            for (child in shown) if (child !== webView && child is WebView) container.removeView(child)
             if (webView != null && webView.parent !== container) {
                 (webView.parent as? ViewGroup)?.removeView(webView)
                 container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -130,10 +149,30 @@ private fun ResidentWebView(
         },
         onRelease = { pull ->
             val container = pull.tag as FrameLayout
-            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach { host.park(it) }
+            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach(container::removeView)
         },
         modifier = modifier,
     )
+}
+
+/** The site's styles, the app's look and the person's own, on
+ * or off, as on iOS: shown only when Core's page has a switch, that is when
+ * there are some. Tinted while on; Core reloads the page when it turns. */
+@Composable
+private fun StylesButton(site: SchoolSite) {
+    val web = LocalModel.current.web
+    val on = web.pages[site]?.styles ?: return
+    val label = t(if (on) "web.turnOffSiteStyles" else "web.turnOnSiteStyles")
+    IconButton(
+        onClick = { web.setStyles(site, !on) },
+        modifier = Modifier.semantics { selected = on },
+    ) {
+        Icon(
+            Icons.Rounded.AutoFixHigh,
+            label,
+            tint = if (on) Theme.colors.accent else LocalContentColor.current,
+        )
+    }
 }
 
 /** The page menu both web screens share, as on iOS: reload, share, open in
@@ -183,19 +222,15 @@ private fun openInBrowser(context: Context, url: String) {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 }
 
-/** Whether Core's Back or Forward does something for the page in front:
- * all but `no` (`unknown` stays on), and nothing before Core's page is read. */
-private fun goes(step: SchoolWebStep?): Boolean = step != null && step != SchoolWebStep.NO
-
 /** Core's Back and Forward, enabled as its page says. */
 @Composable
 private fun HistoryButtons(site: SchoolSite) {
     val web = LocalModel.current.web
     val page = web.pages[site]
-    IconButton(onClick = { web.back(site) }, enabled = goes(page?.back)) {
+    IconButton(onClick = { web.back(site) }, enabled = page?.back == true) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, t("common.previousPage"))
     }
-    IconButton(onClick = { web.forward(site) }, enabled = goes(page?.forward)) {
+    IconButton(onClick = { web.forward(site) }, enabled = page?.forward == true) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, t("common.nextPage"))
     }
 }
@@ -206,22 +241,39 @@ private fun HistoryButtons(site: SchoolSite) {
 @Composable
 private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
     val web = LocalModel.current.web
-    val back = goes(web.pages[site]?.back)
+    val back = web.pages[site]?.back == true
     BackHandler(enabled = back || onExhausted != null) {
         if (back) web.back(site) else onExhausted?.invoke()
     }
 }
 
-/** The page area both web screens share: a close bar while a popup is in
- * front, Core's notice about the page, the page itself, and the dialogs it
- * asks for. A page that did not load is covered by the notice, so WebView's
- * own error page never shows. */
+/** The page area both web screens share: the account being signed in by hand
+ * with its Cancel, a close bar while a popup is in front, Core's notice about
+ * the page, the page itself, and the dialogs it asks for. A page that did not
+ * load is covered by the notice, so WebView's own error page never shows. */
 @Composable
-private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
+private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = Modifier) {
     val web = LocalModel.current.web
     val context = LocalContext.current
     val page = web.pages[site]
     Column(modifier) {
+        page?.account?.takeIf { page.byHand && page.access == null }?.let { account ->
+            Row(
+                Modifier.fillMaxWidth().background(Theme.colors.surface).padding(start = Theme.space8),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+            ) {
+                Icon(Icons.Rounded.Person, null, tint = Theme.colors.muted)
+                Text(
+                    t("web.signIn.byHand", "account" to accountName(account)),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Theme.colors.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { web.closePopup(site) }) { Text(t("common.cancel")) }
+            }
+            HorizontalDivider()
+        }
         if ((page?.popups ?: 0uL) > 0uL) {
             Row(
                 Modifier.fillMaxWidth().background(Theme.colors.surface).padding(start = Theme.space8),
@@ -233,18 +285,6 @@ private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
             HorizontalDivider()
         }
         page?.otp?.let { OtpEnrollmentNotice(it) }
-        when (val access = page?.access) {
-            is SchoolWebAccess.SigningIn -> NoticeBanner(t("web.signIn.signingIn"), Theme.colors.accentSoft) {
-                TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.cancel")) }
-            }
-            is SchoolWebAccess.Problem -> NoticeBanner(t(problemText(access.problem)), Theme.colors.warnSoft)
-            null -> Unit
-        }
-        if (page?.signIn == true) {
-            NoticeBanner(t("web.signIn.asks"), Theme.colors.accentSoft) {
-                TextButton(onClick = { web.reload(site) }) { Text(t("web.signIn.useSaved")) }
-            }
-        }
         when (web.notices[site]) {
             WebRouter.Notice.REOPENED -> NoticeBanner(t("web.reopenedThisPageWithoutSending"), Theme.colors.accentSoft)
             null -> Unit
@@ -256,11 +296,11 @@ private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            ResidentWebView(site, web.browser, web.attachRevision, Modifier.fillMaxSize())
+            SiteWebView(site, web.browser, surface, Modifier.fillMaxSize())
             if (failure != null && failure.reason != LoadFailure.CLEARTEXT) FailedPage(site, failure)
+            SignInCover(site)
         }
     }
-    PageDialog(web.browser)
     SignInDialog(web.browser)
     PageFiles(web.browser)
 }
@@ -284,12 +324,131 @@ private fun PageFiles(host: SchoolBrowserHost) {
     }
 }
 
-/** What the line over the page says when Core's sign-in of the view stopped. */
-private fun problemText(problem: SchoolWebProblem): String = when (problem) {
-    SchoolWebProblem.UNREACHABLE -> "web.signIn.unreachable"
-    SchoolWebProblem.REJECTED -> "web.signIn.rejected"
-    SchoolWebProblem.STORAGE -> "web.signIn.storage"
-    SchoolWebProblem.STILL_SIGN_IN -> "web.signIn.stillSignIn"
+/** Who acts on a stopped or running sign-in, as every shell's panel shows
+ * it: the app (accent), nobody until a time (warn), or the person (danger). */
+private class CoverLook(
+    val tone: Color,
+    val soft: Color,
+    val icon: ImageVector,
+    val title: String,
+    val busy: Boolean = false,
+    val time: String? = null,
+)
+
+@Composable
+private fun coverLook(access: SchoolWebAccess): CoverLook {
+    val colors = Theme.colors
+    return when (access) {
+        is SchoolWebAccess.SigningIn ->
+            CoverLook(colors.accent, colors.accentSoft, Icons.Rounded.Person, t("web.signIn.signingIn"), busy = true)
+        is SchoolWebAccess.Problem -> {
+            val waits = access.problem == SchoolWebProblem.UNREACHABLE
+            val icon = when (access.problem) {
+                SchoolWebProblem.UNREACHABLE -> Icons.Rounded.Schedule
+                SchoolWebProblem.REJECTED -> Icons.Rounded.Key
+                SchoolWebProblem.STORAGE -> Icons.Rounded.ErrorOutline
+                SchoolWebProblem.STILL_SIGN_IN -> Icons.Rounded.Person
+            }
+            CoverLook(
+                if (waits) colors.warn else colors.danger,
+                if (waits) colors.warnSoft else colors.dangerSoft,
+                icon,
+                t(access.title),
+                time = access.time?.let { Format.waits("schoolSession.retryWhen", it) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun accountName(account: SchoolAuthProfile): String =
+    t(if (account == SchoolAuthProfile.SCIENCE) "settings.registry.scienceTokyoAccount" else "settings.registry.tokyoTechAccount")
+
+/** What Core puts over a site's view (slotledger hhdakh): the sign-in panel in
+  * the page's place, or the saved account's card at the bottom edge, above the
+  * keyboard. */
+@Composable
+private fun SignInCover(site: SchoolSite) {
+    val web = LocalModel.current.web
+    val navigator = LocalNavigator.current
+    val page = web.pages[site] ?: return
+    val access = page.access
+    val account = page.account
+    if (access != null) {
+        val look = coverLook(access)
+        Box(Modifier.fillMaxSize().background(Theme.colors.surface2).padding(Theme.gutter), Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 340.dp)
+                    .clip(RoundedCornerShape(Theme.radiusPanel))
+                    .background(Theme.colors.surface)
+                    .border(1.dp, Theme.colors.line, RoundedCornerShape(Theme.radiusPanel))
+                    .padding(Theme.space8),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Theme.space4),
+            ) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(look.soft), Alignment.Center) {
+                    if (look.busy) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = look.tone, strokeWidth = 2.dp)
+                    } else {
+                        Icon(look.icon, null, tint = look.tone)
+                    }
+                }
+                Text(look.title, style = MaterialTheme.typography.titleSmall, color = Theme.colors.ink, textAlign = TextAlign.Center)
+                look.time?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = look.tone,
+                        modifier = Modifier.clip(RoundedCornerShape(Theme.radiusChip)).background(look.soft)
+                            .padding(horizontal = Theme.space5, vertical = Theme.space1),
+                    )
+                }
+                if (access is SchoolWebAccess.Problem) {
+                    if (access.action == SchoolWebAction.UPDATE_PASSWORD && account != null) {
+                        Button(onClick = { navigator.openSettings(account) }) { Text(t("web.signIn.updatePassword")) }
+                    } else if (access.action == SchoolWebAction.RETRY) {
+                        FilledTonalButton(onClick = { web.reload(site) }) { Text(t("common.retry")) }
+                    }
+                }
+                TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.manual")) }
+            }
+        }
+    } else if (page.signIn && account != null) {
+        // The page the card was closed on: it stays a small button there.
+        var closedOn by remember(site) { mutableStateOf<String?>(null) }
+        Box(Modifier.fillMaxSize().imePadding().padding(Theme.gutter), Alignment.BottomEnd) {
+            if (closedOn != null && closedOn == page.url) {
+                IconButton(
+                    onClick = { closedOn = null },
+                    modifier = Modifier.clip(CircleShape).background(Theme.colors.accentSoft),
+                ) { Icon(Icons.Rounded.Person, t("web.signIn.oneTap"), tint = Theme.colors.accent) }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .shadow(6.dp, RoundedCornerShape(Theme.radiusPanel))
+                        .clip(RoundedCornerShape(Theme.radiusPanel))
+                        .background(Theme.colors.surface)
+                        .clickable { web.reload(site) }
+                        .padding(start = Theme.space6),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+                ) {
+                    Icon(Icons.Rounded.Person, null, tint = Theme.colors.accent)
+                    Column(Modifier.weight(1f).padding(vertical = Theme.space4)) {
+                        Text(t("web.signIn.oneTap"), style = MaterialTheme.typography.titleSmall, color = Theme.colors.ink)
+                        Text(
+                            accountName(account),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Theme.colors.muted,
+                        )
+                    }
+                    IconButton(onClick = { closedOn = page.url }) {
+                        Icon(Icons.Rounded.Close, t("common.close"), tint = Theme.colors.muted)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Core's notice in place of a page that did not load: reopen it (a form
@@ -306,7 +465,7 @@ private fun FailedPage(site: SchoolSite, failure: SchoolWebFailure) {
         Text(t(failureText(failure.reason)), style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
             TextButton(onClick = { web.retry(site) }) { Text(t("web.reopenThisPage")) }
-            if (goes(web.pages[site]?.back)) TextButton(onClick = { web.back(site) }) { Text(t("common.back")) }
+            if (web.pages[site]?.back == true) TextButton(onClick = { web.back(site) }) { Text(t("common.back")) }
             failure.url?.let { url -> TextButton(onClick = { openInBrowser(context, url) }) { Text(t("common.openInBrowser")) } }
         }
     }
@@ -322,37 +481,6 @@ private fun failureText(reason: LoadFailure): String = when (reason) {
     else -> "web.thisPageCouldNotBeOpened2"
 }
 
-/** A page's alert, confirm, prompt or leave question, titled with the asking
- * frame's origin. The host asks only for the page on screen; leaving the
- * screen answers Cancel. */
-@Composable
-private fun PageDialog(host: SchoolBrowserHost) {
-    val dialog = host.dialog ?: return
-    key(dialog) {
-        var text by remember { mutableStateOf(dialog.value.orEmpty()) }
-        DisposableEffect(Unit) { onDispose { dialog.answer(false, null) } }
-        val leave = dialog.kind == SchoolBrowserHost.PageDialog.Kind.LEAVE
-        AlertDialog(
-            onDismissRequest = { dialog.answer(dialog.kind == SchoolBrowserHost.PageDialog.Kind.ALERT, null) },
-            title = { Text(if (leave) t("web.leaveThisPage") else dialog.origin) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
-                    if (dialog.message.isNotEmpty()) Text(dialog.message)
-                    if (dialog.kind == SchoolBrowserHost.PageDialog.Kind.PROMPT) {
-                        OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { dialog.answer(true, text) }) { Text(if (leave) t("web.leave") else t("common.ok")) }
-            },
-            dismissButton = if (dialog.kind == SchoolBrowserHost.PageDialog.Kind.ALERT) null else {
-                { TextButton(onClick = { dialog.answer(false, null) }) { Text(if (leave) t("web.stay") else t("common.cancel")) } }
-            },
-        )
-    }
-}
-
 /** The user name and password a server of the page on screen asks for, as
  * a browser asks (HTTP Basic, Digest, NTLM). */
 @Composable
@@ -361,10 +489,12 @@ private fun SignInDialog(host: SchoolBrowserHost) {
     key(request) {
         var user by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
+        val reveal = rememberSecretReveal()
         DisposableEffect(Unit) { onDispose { request.answer(null, null) } }
         AlertDialog(
             onDismissRequest = { request.answer(null, null) },
-            title = { Text(t("schoolWeb.signIn.title", "host" to request.host)) },
+            modifier = Modifier.tapClearsFocus(),
+            title = { Text(t("schoolWeb.signIn.title", "site" to (schoolSiteName("https://${request.host}/")?.let { t(it) } ?: request.host))) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     if (request.retry) Text(t("schoolWeb.signIn.retry"), color = Theme.colors.danger)
@@ -379,7 +509,8 @@ private fun SignInDialog(host: SchoolBrowserHost) {
                         password, { password = it },
                         singleLine = true,
                         label = { Text(t("schoolWeb.signIn.password")) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = reveal.transformation,
+                        trailingIcon = { reveal.Toggle() },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -402,23 +533,29 @@ private fun SignInDialog(host: SchoolBrowserHost) {
 @Composable
 fun WebTabScreen() {
     val web = LocalModel.current.web
+    // This instance's surface: a new tab screen may start before the old one
+    // is disposed.
+    val surface = remember { "web-tab-${UUID.randomUUID()}" }
     DisposableEffect(Unit) {
+        web.tabSurface = surface
         web.showTab(web.tabSite)
-        web.setVisible(web.tabSite)
-        onDispose { web.setVisible(null) }
+        onDispose { web.leave(surface) }
     }
     HistoryBack(web.tabSite, onExhausted = null)
     Column(Modifier.fillMaxSize().background(Theme.colors.bg).statusBarsPadding()) {
         CenterAlignedTopAppBar(
             navigationIcon = { Row { HistoryButtons(web.tabSite) } },
             title = { SiteTitle() },
-            actions = { PageMenu(web.tabSite) },
+            actions = {
+                StylesButton(web.tabSite)
+                PageMenu(web.tabSite)
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
         Box(Modifier.fillMaxSize()) {
-            SchoolPage(web.tabSite, Modifier.fillMaxSize())
-            if (web.loading == web.tabSite && web.browser.webView(web.tabSite) == null) {
+            SchoolPage(web.tabSite, surface, Modifier.fillMaxSize())
+            if (web.browser.webView(web.tabSite) == null && web.error == null) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
             web.error?.let { ProblemNote(it, Modifier.align(Alignment.TopCenter)) }
@@ -463,15 +600,16 @@ private fun SiteTitle() {
 fun WebPageScreen(page: WebRouter.PushedPage) {
     val web = LocalModel.current.web
     val navigator = LocalNavigator.current
+    // This screen's own surface for as long as its back-stack entry lives.
+    val surface = rememberSaveable { "web-page-${UUID.randomUUID()}" }
     DisposableEffect(page) {
-        web.open(page.site, page.target)
-        web.setVisible(page.site)
+        web.open(page.site, surface, page.target?.let { SchoolWebEntry.Return(it) } ?: SchoolWebEntry.Resume)
         onDispose {
             page.uploadId?.let { id ->
                 web.cancelHandIn(id)
                 SharedInbox.closeUpload(id)
             }
-            web.setVisible(null)
+            web.leave(surface)
         }
     }
     LaunchedEffect(page.uploadId) {
@@ -484,12 +622,15 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
                 BackButton { navigator.back() }
             },
             title = { Text(page.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            actions = { PageMenu(page.site) },
+            actions = {
+                StylesButton(page.site)
+                PageMenu(page.site)
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.surface),
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            SchoolPage(page.site, Modifier.fillMaxSize())
+            SchoolPage(page.site, surface, Modifier.fillMaxSize())
             val id = page.uploadId
             if (id != null && SharedInbox.failedUpload == id) {
                 Column(

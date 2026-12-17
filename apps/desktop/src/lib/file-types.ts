@@ -58,6 +58,10 @@ export function previewOf(viewer: Viewer): PreviewKind | undefined {
  * `archive_entry_source`). */
 const ENTRY_MARK = "#entry=";
 
+/** Server scripts that render a web page (Moodle's `view.php`). The URL names
+ * the page, not a file, so it says nothing about the file's type. */
+const PAGE_SCRIPTS = new Set(["php", "asp", "aspx", "jsp", "cgi"]);
+
 export function extension(url: string): string {
   let path: string;
   const entry = url.indexOf(ENTRY_MARK);
@@ -71,7 +75,8 @@ export function extension(url: string): string {
   try {
     path = decodeURIComponent(path);
   } catch { /* Keep the raw path when it is not valid percent-encoding. */ }
-  return path.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase() ?? "";
+  const ext = path.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase() ?? "";
+  return PAGE_SCRIPTS.has(ext) ? "" : ext;
 }
 
 export function fileFamily(url: string, module?: string): FileFamily {

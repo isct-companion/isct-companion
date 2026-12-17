@@ -86,7 +86,7 @@ extension View {
     /// ignore Settings → theme, so a page of them looked unchanged when a
     /// theme was picked on it.
     func themedList() -> some View {
-        scrollContentBackground(.hidden).background(Theme.bg)
+        scrollContentBackground(.hidden).background(Theme.bg).tapDismissesKeyboard()
     }
 
     /// The rows inside a themed List or Form; a row's own
@@ -102,6 +102,13 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { CourseTint(tint: tint).clipShape(shape) }
             .overlay { shape.strokeBorder(tint.opacity(Theme.tintFill), lineWidth: 0.5) }
+    }
+
+    /// A pushed page's own title, drawn large in its content: reports when
+    /// it has mostly scrolled out of sight, so the inline bar can take the
+    /// title over then and stay empty while the content shows it.
+    func titleScrolledAway(_ away: Binding<Bool>) -> some View {
+        onScrollVisibilityChange(threshold: 0.5) { visible in away.wrappedValue = !visible }
     }
 
     /// Figures that count (minutes left, the ring's percentage) roll instead

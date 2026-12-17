@@ -106,6 +106,13 @@ function NumberSetting({
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
+  // A value changed elsewhere (another device, a reset) replaces the draft,
+  // adjusted while rendering as React recommends for state derived from props.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    setDraft(String(value));
+  }
   const commit = () => {
     const next = Math.min(max, Math.max(min, Math.round(Number(draft)) || min));
     setDraft(String(next));

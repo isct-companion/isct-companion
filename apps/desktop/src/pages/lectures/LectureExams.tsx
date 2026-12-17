@@ -5,7 +5,8 @@ import {
 import { ExamEditor } from "../../components/exams/ExamEditor";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
-import { FoldToggle } from "../../components/ui";
+import { CalendarClock } from "lucide-react";
+import { EmptyState, FoldToggle } from "../../components/ui";
 import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import { type LectureList } from "../../platform/core-query";
@@ -97,16 +98,16 @@ export function LectureExamList({
         <small>
           {needle ? t("lectures.searchPublishedExams") : t("lectures.myExams")}
         </small>
-        {nothing && (
-          <p>
-            {t(
-              needle
-                ? "lectures.noMatchingExams"
-                : "lectures.noLinkedExamsThisQuarter",
-            )}
-          </p>
-        )}
       </div>
+      {nothing && (
+        <EmptyState compact icon={CalendarClock}>
+          {t(
+            needle
+              ? "lectures.noMatchingExams"
+              : "lectures.noLinkedExamsThisQuarter",
+          )}
+        </EmptyState>
+      )}
       {upcoming.map(row)}
       {classes.length > 0 && (
         <div className="lectureExamScope">
@@ -166,15 +167,15 @@ export function LectureExamDetails({
         )}
       </TitleRow>
       {selectedExam ? (
-        <>
-          <ExamEditor
-            key={selectedExam.key}
-            exam={selectedExam}
-            onRemoved={onRemoved}
-          />
-        </>
+        <ExamEditor
+          key={selectedExam.key}
+          exam={selectedExam}
+          onRemoved={onRemoved}
+        />
       ) : (
-        <p className="emptyHint">{t("lectures.selectAnExamToEdit")}</p>
+        <EmptyState icon={CalendarClock}>
+          {t("lectures.selectAnExamToEdit")}
+        </EmptyState>
       )}
     </div>
   );

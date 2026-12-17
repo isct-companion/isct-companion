@@ -36,6 +36,7 @@ import app.isctcompanion.core.LectureList
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.RowDivider
+import app.isctcompanion.design.RowChevron
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
@@ -88,6 +89,7 @@ fun LecturesScreen() {
                                         Text(detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Theme.colors.muted)
                                     }
                                 }
+                                RowChevron()
                             }
                         }
                     }

@@ -1,9 +1,4 @@
-import type {
-  RunView,
-  SyncHeld,
-  SyncNetwork,
-  SyncSnapshot,
-} from "../generated/persistence";
+import type { RunView, SyncHeld, SyncSnapshot } from "../generated/persistence";
 
 export const EMPTY_SYNC: SyncSnapshot = {
   generation: 0,
@@ -11,6 +6,7 @@ export const EMPTY_SYNC: SyncSnapshot = {
   attention: { primary: null, problem: null, busy: false },
   runs: [],
   sources: [],
+  references: [],
 };
 
 export const isSyncSnapshot = (value: unknown): value is SyncSnapshot =>
@@ -18,34 +14,15 @@ export const isSyncSnapshot = (value: unknown): value is SyncSnapshot =>
   typeof value === "object" &&
   typeof (value as SyncSnapshot).attention?.busy === "boolean" &&
   Array.isArray((value as SyncSnapshot).runs) &&
-  Array.isArray((value as SyncSnapshot).sources);
-
-/** The link the webview can see. Unknown links stay `unknown`; Core treats
- * them by its own policy. */
-export function networkHint(): SyncNetwork {
-  if (typeof navigator === "undefined") return "unknown";
-  if (!navigator.onLine) return "offline";
-  const connection = (
-    navigator as Navigator & {
-      connection?: { type?: string; saveData?: boolean; metered?: boolean };
-    }
-  ).connection;
-  if (!connection) return "unknown";
-  if (
-    connection.type === "cellular" ||
-    connection.saveData === true ||
-    connection.metered === true
-  )
-    return "cellular";
-  if (connection.type === "wifi" || connection.type === "ethernet")
-    return "wifi";
-  return "unknown";
-}
+  Array.isArray((value as SyncSnapshot).sources) &&
+  Array.isArray((value as SyncSnapshot).references);
 
 const working = (run: RunView) => !run.held && !run.failure;
 /** What the one-line progress in the workstation footer shows. */
 export type ProgressLine =
   | { kind: "idle" | "resetting" | "problem" }
+  /** The school closed this source's site for maintenance. */
+  | { kind: "maintenance"; source: string }
   /** A visible run with a known size: a determinate bar. */
   | { kind: "bar"; run: RunView; done: number; total: number }
   /** A visible run of unknown size: its label, no bar. */
@@ -58,6 +35,7 @@ export type ProgressLine =
 export function progressLine(snapshot: SyncSnapshot): ProgressLine {
   const work = snapshot.attention.primary;
   if (!work) return { kind: "idle" };
+  if (work.kind === "maintenance") return work;
   if (!("run" in work)) return { kind: work.kind };
   const run = snapshot.runs.find((candidate) => candidate.run === work.run);
   if (!run) return { kind: "idle" };

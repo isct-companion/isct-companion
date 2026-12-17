@@ -30,6 +30,7 @@ export function useAppearance(data: Workspace | undefined) {
       current = false;
     };
   }, [locale]);
+  const background = data?.settings.customization?.background;
   // The generated dark CSS follows system changes through a media query.
   useEffect(() => {
     if (!data) return;
@@ -44,16 +45,17 @@ export function useAppearance(data: Workspace | undefined) {
     }
     document.documentElement.dataset.textSize =
       data.settings.textSize ?? "medium";
-    document.body.style.backgroundImage = data.settings.customization
-      ?.background
-      ? `url("${data.settings.customization.background.replaceAll('"', "%22")}")`
+    document.body.style.backgroundImage = background
+      ? `url("${background.replaceAll('"', "%22")}")`
       : "";
     document.getElementById("user-app-css")?.remove();
+    // Values, not the settings object: every commit Core answers with a new
+    // one, and setting the window's theme again for it costs a native call.
   }, [
     data?.settings.appearance,
     data?.settings.theme,
     data?.settings.textSize,
-    data?.settings.customization,
+    background,
   ]);
   return ready;
 }

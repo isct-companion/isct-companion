@@ -85,6 +85,7 @@ import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.design.tapClearsFocus
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
@@ -332,9 +333,10 @@ internal fun UploadSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!held) dismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !held }),
+        containerColor = Theme.colors.bg,
     ) {
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
+            Modifier.fillMaxWidth().tapClearsFocus().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
             verticalArrangement = Arrangement.spacedBy(Theme.space6),
         ) {
             Text(

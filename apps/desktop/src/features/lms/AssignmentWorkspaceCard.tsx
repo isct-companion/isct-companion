@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import type { AssignmentState } from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { UiInput } from "../../components/ui";
+import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
 import { wallNow } from "../../platform/use-clock";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
@@ -125,31 +125,32 @@ export function AssignmentWorkspaceFooter({
                   : t("lms.submitIsEmpty")}
               </small>
             </div>
-            <button
-              type="button"
-              className="lmsIconButton"
-              aria-label={t("lms.deleteWorkspace")}
-              title={t("lms.deleteWorkspace")}
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction(
-                    t("lms.deleteTheWorkspaceNameAnd", {
-                      name: workspace.name,
-                    }),
-                    t("common.delete"),
-                  ))
-                )
-                  return;
-                void run(async () => {
-                  await deleteWorkspace(workspace.path);
-                  shown.current = null;
-                  await load();
-                });
-              }}
-            >
-              <LmsIcon name="trash" size={15} />
-            </button>
+            <Tooltip label={t("lms.deleteWorkspace")}>
+              <button
+                type="button"
+                className="lmsIconButton"
+                aria-label={t("lms.deleteWorkspace")}
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction(
+                      t("lms.deleteTheWorkspaceNameAnd", {
+                        name: workspace.name,
+                      }),
+                      t("common.delete"),
+                    ))
+                  )
+                    return;
+                  void run(async () => {
+                    await deleteWorkspace(workspace.path);
+                    shown.current = null;
+                    await load();
+                  });
+                }}
+              >
+                <LmsIcon name="trash" size={15} />
+              </button>
+            </Tooltip>
           </header>
           <div className="lmsWorkspaceActions">
             <button
@@ -172,28 +173,16 @@ export function AssignmentWorkspaceFooter({
             </button>
           </div>
           <div className="lmsWorkspaceSubmit">
-            <span
-              className="lmsSegmented"
-              role="radiogroup"
+            <SegmentedControl
               aria-label={t("lms.handInAs")}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!workspace.zip}
-                onClick={() => workspace.zip && saveSubmission(false)}
-              >
-                {t("lms.files")}
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={workspace.zip}
-                onClick={() => !workspace.zip && saveSubmission(true)}
-              >
-                {t("lms.zip")}
-              </button>
-            </span>
+              size="xs"
+              value={workspace.zip ? "zip" : "files"}
+              onChange={(next) => saveSubmission(next === "zip")}
+              data={[
+                { value: "files", label: t("lms.files") },
+                { value: "zip", label: t("lms.zip") },
+              ]}
+            />
             {workspace.zip && (
               <UiInput
                 aria-label={t("lms.zipFileName")}

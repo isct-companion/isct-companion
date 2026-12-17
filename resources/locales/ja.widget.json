@@ -10,7 +10,7 @@
   "widget.noClasses": "予定されている授業はありません",
   "widget.noAssignments": "未提出の課題はありません",
   "widget.updated": "最終更新 {{time}}",
-  "widget.overdue": "期限超過 · {{time}}",
+  "widget.overdue": "期限切れ · {{time}}",
   "widget.phase.beforeClasses": "次の授業",
   "widget.phase.betweenClasses": "次の授業",
   "widget.phase.inClass": "授業中",

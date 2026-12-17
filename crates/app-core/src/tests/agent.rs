@@ -61,53 +61,20 @@ impl Fixture {
 
     fn seed_offering(&self) {
         self.store
-            .catalog_upsert_offerings(&[json!({
-                "id":"202612345", "year":2026, "quarters":["3Q"], "code":"ABC.101",
-                "title":{"en":"Agent Systems"}, "instructors":[{"en":"Ada"}],
-                "instructionLanguage":"en", "format":{"kinds":["lecture"]}, "media":{},
-                "credits":{"lecture":2.0,"exercise":0.0,"lab":0.0},
-                "schedule":[{"kind":"weekly","day":1,"periods":[1,2],"room":{"en":"W1"}}],
-                "academicUnit":{"en":"Engineering"}, "intensive":false,
-                "syllabusUrl":"https://example.invalid/202612345", "fetchedAt":{}
-            })])
+            .catalog_upsert_offerings(&[crate::subscriptions::tests::science("202634954")])
             .unwrap();
     }
-}
 
-impl Fixture {
-    /// Writes `row` into a synced table, as a sync would.
-    fn insert(&self, table: &str, mut row: Value) {
-        row["rev"] = json!(1);
-        row["updatedAt"] = json!("2026-10-01T00:00:00Z");
-        row["updatedBy"] = json!("seed");
-        let id = row["id"].as_str().unwrap().to_string();
+    fn seed_calendar(&self) {
+        let calendar = serde_json::from_str(include_str!(
+            "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+        ))
+        .unwrap();
         self.store
-            .write(None, |transaction| {
-                transaction
-                    .execute(
-                        &format!(
-                            "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
-                             VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','seed',1)"
-                        ),
-                        rusqlite::params![id, row.to_string()],
-                    )
-                    .map_err(DataError::from)
+            .write(None, |tx| {
+                crate::subscriptions::apply_reference(tx, Some(&calendar), None)
             })
             .unwrap();
-    }
-
-    /// 2026 3Q teaches 10-01..11-20 with exams to 12-02; 4Q starts 12-07.
-    fn seed_calendar(&self) {
-        for row in [
-            json!({"id":"calendar:2026:quarter-start:3Q","academicYear":2026,"quarter":"3Q","date":"2026-10-01","type":"quarter-start","label":{"en":"start"},
-                   "teachingRanges":[{"start":"2026-10-01","end":"2026-11-20"}],"examRanges":[{"start":"2026-11-24","end":"2026-12-02"}]}),
-            json!({"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","date":"2026-12-02","type":"quarter-end","label":{"en":"end"}}),
-            json!({"id":"calendar:2026:quarter-start:4Q","academicYear":2026,"quarter":"4Q","date":"2026-12-07","type":"quarter-start","label":{"en":"start"},
-                   "teachingRanges":[{"start":"2026-12-07","end":"2027-02-05"}]}),
-            json!({"id":"calendar:2026:quarter-end:4Q","academicYear":2026,"quarter":"4Q","date":"2027-02-15","type":"quarter-end","label":{"en":"end"}}),
-        ] {
-            self.insert("academic_calendar", row);
-        }
     }
 
     /// Applies a workspace intent the way the app does.
@@ -457,7 +424,7 @@ fn concurrent_plan_add_converges_on_one_course_and_plan_item() {
             barrier.wait();
             service.call(
                 "plan_add",
-                json!({"offeringId":"202612345","term":"2026-3Q"}),
+                json!({"offeringId":"202634954","term":"2026-3Q"}),
             )
         }));
     }
@@ -650,7 +617,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let added = service
         .call(
             "plan_add",
-            json!({"offeringId":"202612345","term":"2026-3Q"}),
+            json!({"offeringId":"202634954","term":"2026-3Q"}),
         )
         .unwrap();
     let assignment = json!({
@@ -720,8 +687,8 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     assert_eq!(call("workspace_status")["exists"], false);
 }
 
-/// Seeds one planned Monday course (08:50–10:30, W1) and the person's
-/// changes to it: a quiz mark on 10-19, a cancellation on 10-26, the 11-30
+/// Seeds one planned Monday course (08:50–10:30, WL2-201) and the person's
+/// changes to it: a quiz mark on 10-19, a cancellation on 10-26, the 11-16
 /// class moved into 4Q, a corrected published exam, a published exam no
 /// course matches, and an override with periods Core cannot apply.
 fn seed_personal_schedule(fixture: &Fixture) {
@@ -732,7 +699,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         .service()
         .call(
             "plan_add",
-            json!({"offeringId":"202612345","term":"2026-3Q"}),
+            json!({"offeringId":"202634954","term":"2026-3Q"}),
         )
         .unwrap();
     let course_id = planned["courseId"].as_str().unwrap();
@@ -746,38 +713,29 @@ fn seed_personal_schedule(fixture: &Fixture) {
         mark: "cancelled".into(),
     });
     fixture.intent(SaveScheduleOverride {
-        draft: json!({"targetKey":key("2026-11-30"),"targetKind":"course","date":"2026-12-10","hidden":false}),
+        draft: json!({"targetKey":key("2026-11-16"),"targetKind":"course","date":"2026-12-10","hidden":false}),
         editing: None,
     });
-    let raw = json!({"schemaVersion":1,"academicYear":2026,"timezone":"Asia/Tokyo",
-    "source":[{"id":"official","title":"Exam notice","url":"https://example.com/exams.pdf"}],
-    "entries":[
-        {"id":"final","kind":"exam","status":"scheduled","quarter":"3Q","courseCode":"ABC.101","syllabusCourseId":"202612345","date":"2026-11-26","periods":[3,4],"label":{"ja":"期末","en":"Final"},"room":{"ja":"Hall","en":"Hall"},"sourceIds":["official"]},
-        {"id":"other","kind":"exam","status":"scheduled","quarter":"3Q","courseCode":"XYZ.999","date":"2026-11-27","periods":[1,2],"label":{"ja":"他","en":"Other"},"sourceIds":["official"]}
-    ]});
-    let feed = crate::subscriptions::PublishedExamFeed {
-        kind: crate::subscriptions::ExamFeedKind::Exams,
-        level: "undergraduate".into(),
-        quarter: "3q".into(),
-        url: "https://example.com/exams.json".into(),
-        feed: crate::subscriptions::validate_exam_feed(
-            &raw.to_string(),
-            2026,
-            "3q",
-            crate::subscriptions::ExamFeedKind::Exams,
-        )
-        .unwrap(),
-    };
+    let feed = crate::subscriptions::tests::exams(include_str!(
+        "../../tests/fixtures/schedule/published-exams.json"
+    ));
     fixture
         .store
         .write(None, |tx| crate::subscriptions::apply_exam_feed(tx, &feed))
         .unwrap();
+    fixture.intent(crate::workspace::WorkspaceIntent::LinkExam {
+        exam_key: "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-MEC.F201-final"
+            .into(),
+        course_id: Some(course_id.into()),
+    });
     fixture.intent(EditExam {
-        exam_key: "reference:exams:2026:undergraduate:3q:final".into(),
+        exam_key: "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-MEC.F201-final"
+            .into(),
         date: None,
         start_time: None,
         end_time: None,
         room: Some("W2".into()),
+        if_changed: false,
     });
     // Sync can bring a row the editor would refuse.
     let broken = json!({"id":"broken","targetKey":key("2026-11-09"),"targetKind":"course","periods":[5,3],
@@ -826,7 +784,7 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
     // Cancelled stays in `schedule` to explain the day, marked as such.
     assert_eq!(day("2026-10-26")[0]["cancelled"], true);
     // The moved class leaves its own date and lands in 4Q.
-    assert!(day("2026-11-30").is_empty());
+    assert!(day("2026-11-16").is_empty());
     let moved = &day("2026-12-10")[0];
     assert_eq!(
         (&moved["overridden"], &moved["termId"]),
@@ -871,19 +829,22 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
             .cloned()
             .unwrap()
     };
-    let corrected = find("reference:exams:2026:undergraduate:3q:final");
+    let corrected =
+        find("reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-MEC.F201-final");
     assert_eq!(
         (
             &corrected["room"],
             &corrected["source"]["room"],
             &corrected["edited"]
         ),
-        (&json!("W2"), &json!("Hall"), &json!(true))
+        (&json!("W2"), &json!("W2-401,W2-402"), &json!(true))
     );
     // Listed although the calendar cannot place it.
-    assert!(find("reference:exams:2026:undergraduate:3q:other")
-        .get("courseId")
-        .is_none());
+    assert!(
+        find("reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-CSC.T261-final")
+            .get("courseId")
+            .is_none()
+    );
     let marked = find(quiz["key"].as_str().unwrap());
     assert_eq!(
         (&marked["kind"], &marked["origin"]),

@@ -1,6 +1,7 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.Preference
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -8,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.FinderDepartment
@@ -108,5 +110,13 @@ internal fun StudyProfilePage() {
         }
         error?.let { Footer(it, Theme.colors.danger) }
             ?: Footer(t("settings.main.usedForCourseSuggestionsAnd"))
+        // What counts as an exam is about one's studies, not reminders: it
+        // decides Today's upcoming exams too (as on desktop and iOS).
+        Card(Modifier.padding(top = Theme.space4)) {
+            SwitchRow(
+                t("settings.main.countQuizzesAsExams"), model.preferences?.notifications?.quizzes == true,
+                detail = t("settings.main.quizzesAppearInUpcomingExams"),
+            ) { on -> scope.launch { model.setPreference(Preference.Quizzes(on)) } }
+        }
     }
 }

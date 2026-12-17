@@ -281,6 +281,8 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
           null
         );
       case "check_app_update":
+      case "set_app_update_aside":
+        return;
       case "app_update_state":
         return {
           phase: "current",
@@ -350,7 +352,10 @@ export function settingsAfter(
 ): Workspace["settings"] {
   const patch = (shown: Fields, edited: Fields): Fields => {
     const changes: Fields = {};
-    for (const key of new Set([...Object.keys(shown), ...Object.keys(edited)])) {
+    for (const key of new Set([
+      ...Object.keys(shown),
+      ...Object.keys(edited),
+    ])) {
       const [before, after] = [shown[key], edited[key]];
       if (after === undefined) changes[key] = null;
       else if (isFields(before) && isFields(after)) {
@@ -389,7 +394,13 @@ export function idleSync(): SyncSnapshot {
       retry: null,
       session: null,
       maintenance: null,
+      status: {
+        state: { kind: "never-checked" },
+        checkedAt: null,
+        changedAt: null,
+      },
     })),
+    references: [],
   };
 }
 

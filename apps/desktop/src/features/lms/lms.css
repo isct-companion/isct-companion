@@ -4,12 +4,9 @@
 :root {
   --lms-hover-line: color-mix(in srgb, var(--accent) 35%, var(--line));
   --lms-active-line: color-mix(in srgb, var(--accent) 55%, var(--line));
-  --lms-icon-file: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5'/%3E%3C/svg%3E");
-  --lms-icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3.5 17l5-5 4 4 2.5-2.5 5 5'/%3E%3C/svg%3E");
 }
 @keyframes lmsFadeIn { from { opacity: 0; } }
 @keyframes lmsPopIn { from { opacity: 0; scale: .97; } }
-@keyframes lmsShimmer { to { background-position: -200% 0; } }
 
 /* ---------- Workspace shell ---------- */
 .lmsWorkspace { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; }
@@ -41,7 +38,7 @@
 .lmsOutline { display: flex; flex-direction: column; min-height: 0; }
 /* Card for files the app cannot preview, anchored to the clicked item. */
 .lmsFilePopover { position: absolute; z-index: 20; margin: 0 !important; width: min(360px, calc(100% - 16px)); animation: lmsPopIn var(--motion-duration-base) var(--motion-easing-emphasized); }
-.lmsFilePopover .lmsFileCard { width: 100%; padding: var(--space-card); animation: none; box-shadow: 0 2px 6px #00000014, 0 16px 40px #0000001f; }
+.lmsFilePopover .lmsFileCard { width: 100%; padding: var(--space-card); animation: none; box-shadow: var(--shadow); }
 .lmsFilePopover .lmsFileCardActions { padding-top: var(--space-6); }
 .lmsOutlineTools { display: flex; align-items: center; gap: var(--space-4); width: 100%; max-width: 900px; align-self: center; padding: var(--space-7) var(--space-10) var(--space-5); }
 .lmsOutlineTools input {
@@ -49,17 +46,17 @@
   background: var(--surface); color: var(--ink); font: inherit; font-size: calc(var(--type-row-size) * var(--text)); transition: border-color var(--motion-duration-base);
 }
 .lmsOutlineTools input:focus { outline: none; border-color: var(--lms-active-line); }
-.lmsOutlineTools button { padding: 7px var(--space-4); }
+.lmsOutlineTools button { padding: var(--space-3) var(--space-4); }
 .lmsOutlineScroll { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 var(--space-10) 60px; }
 .lmsOutlineScroll > * { max-width: 850px; margin-left: auto; margin-right: auto; }
-.lmsOutlineScroll h2 { display: flex; gap: var(--space-4); margin: 28px auto var(--space-4); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 600; letter-spacing: .01em; }
+.lmsOutlineScroll h2 { display: flex; gap: var(--space-4); margin: var(--space-11) auto var(--space-4); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 600; letter-spacing: .01em; }
 .lmsOutlineScroll h2:first-child { margin-top: var(--space-3); }
 .lmsOutlineScroll h2 small { font-weight: 500; opacity: .7; }
 .lmsOriginal { justify-content: center; padding: var(--space-6); border-top: 1px solid var(--line); border-radius: 0; }
 
 .lmsSection { padding: var(--space-2) 0 var(--space-4); border-bottom: 1px solid var(--line); }
 .lmsSectionHeading { display: flex; align-items: center; gap: var(--space-3); }
-.lmsSectionHeading h3 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; }
+.lmsSectionHeading h3 { flex: 1; min-width: 0; margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); }
 .lmsSectionHeading h3 button {
   display: flex; align-items: center; gap: var(--space-4); width: 100%; padding: var(--space-5) var(--space-4); border: 0; border-radius: var(--radius-control);
   background: none; text-align: left; transition: background-color var(--motion-duration-base);
@@ -100,88 +97,53 @@
 .lmsFileTile {
   --tint: var(--muted);
   position: relative; display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; overflow: hidden;
-  border-radius: 10px; background: color-mix(in srgb, var(--tint) 12%, var(--surface)); color: var(--tint);
+  border-radius: var(--radius-control); background: color-mix(in srgb, var(--tint) 12%, var(--surface)); color: var(--tint);
 }
-/* File-kind tints identify the document type, like course colours identify the course. */
-.lmsFileTile[data-family="pdf"] { --tint: #d4483b; }
-.lmsFileTile[data-family="image"] { --tint: #2f9e6e; }
-.lmsFileTile[data-family="video"], .lmsFileTile[data-family="audio"] { --tint: #8b5cf6; }
-.lmsFileTile[data-family="doc"], .lmsFileTile[data-family="page"] { --tint: #3b6fd8; }
-.lmsFileTile[data-family="slides"] { --tint: #e0782f; }
-.lmsFileTile[data-family="sheet"] { --tint: #1f8a4c; }
-.lmsFileTile[data-family="text"], .lmsFileTile[data-family="markdown"] { --tint: #5b6b82; }
-.lmsFileTile[data-family="link"], .lmsFileTile[data-family="forum"], .lmsFileTile[data-family="folder"], .lmsFileTile[data-family="note"] { --tint: var(--accent); }
-.lmsThumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: white; opacity: 0; transition: opacity var(--motion-duration-slow) var(--motion-easing-emphasized); }
-.lmsThumbnail.loaded img { opacity: 1; }
+/* File-kind tints identify the document type, like course colours identify the
+   course. */
+.lmsFileTile[data-family="pdf"] { --tint: var(--file-pdf); }
+.lmsFileTile[data-family="image"] { --tint: var(--file-image); }
+.lmsFileTile:is([data-family="video"], [data-family="audio"]) { --tint: var(--file-media); }
+.lmsFileTile:is([data-family="doc"], [data-family="page"]) { --tint: var(--file-doc); }
+.lmsFileTile[data-family="slides"] { --tint: var(--file-slides); }
+.lmsFileTile[data-family="sheet"] { --tint: var(--file-sheet); }
+.lmsFileTile:is([data-family="text"], [data-family="markdown"], [data-family="archive"], [data-family="file"]) { --tint: var(--file-text); }
+.lmsFileTile:is([data-family="link"], [data-family="forum"], [data-family="folder"], [data-family="note"]) { --tint: var(--accent); }
 
 .lmsInlineActivity { padding: var(--space-8) 0; border-top: 1px solid var(--line); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.8; scroll-margin: 30px; }
-.lmsInlineActivity h4 { margin: 0; font-size: 15px; font-weight: 600; }
+.lmsInlineActivity h4 { margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); }
 .lmsInlineActivity .lmsQuiet { padding: 0; }
-.lmsSubmit { display: inline-flex; align-items: center; gap: var(--space-3); margin-top: var(--space-6); padding: 7px var(--space-6); border: 0; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink) !important; font-size: calc(var(--type-note-size) * var(--text)) !important; font-weight: 500; }
+.lmsSubmit { display: inline-flex; align-items: center; gap: var(--space-3); margin-top: var(--space-6); padding: var(--space-3) var(--space-6); border: 0; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-ink) !important; font-size: calc(var(--type-note-size) * var(--text)) !important; font-weight: 500; }
 .lmsPreviousNotes { margin: var(--space-4) 0 var(--space-6); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
 .lmsPreviousNotes summary { padding: var(--space-3) var(--space-2); cursor: default; }
 .lmsNoteUndo { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); font-size: calc(var(--type-note-size) * var(--text)); }
-.lmsNoteUndo button { flex: 0 0 auto; padding: 5px 9px; white-space: nowrap; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent) !important; }
+.lmsNoteUndo button { flex: 0 0 auto; padding: var(--space-2) var(--space-5); white-space: nowrap; border: 0; border-radius: var(--radius-chip); background: var(--accent-soft); color: var(--accent) !important; }
 
 /* ---------- Teacher HTML ---------- */
 .lmsRichContent { font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.7; overflow-wrap: anywhere; }
 .lmsRichContent p, .lmsRichContent div { margin-bottom: var(--space-5); }
 .lmsRichContent table { display: block; max-width: 100%; margin: var(--space-6) 0; overflow: auto; border-collapse: collapse; }
-.lmsRichContent th, .lmsRichContent td { min-width: 75px; padding: 7px; border: 1px solid var(--line); }
 .lmsRichContent pre { overflow: auto; }
 .lmsRichContent a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 /* Attachment links: a card with a tinted type tile, name and meta line. */
 .lmsFileList { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); margin: var(--space-5) 0; }
 .lmsRichContent a.lmsAttachmentCard {
-  --tint: var(--accent);
   display: inline-grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: var(--space-5); align-items: center;
-  min-width: min(100%, 220px); max-width: 100%; margin: var(--space-2) 0; padding: 9px var(--space-6) 9px 9px; vertical-align: middle;
+  min-width: min(100%, 220px); max-width: 100%; margin: var(--space-2) 0; padding: var(--space-5) var(--space-6) var(--space-5) var(--space-5); vertical-align: middle;
   border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); color: var(--ink);
   line-height: 1.35; text-decoration: none; transition: border-color var(--motion-duration-base);
 }
 .lmsFileList > a.lmsAttachmentCard { display: grid; margin: 0; }
 .lmsRichContent a.lmsAttachmentCard:hover { border-color: var(--lms-hover-line); }
-.lmsAttachmentCard::before {
-  content: ""; grid-area: 1 / 1 / 3 / 2; width: 32px; height: 32px; border-radius: 8px;
-  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
-}
-.lmsAttachmentCard::after {
-  content: ""; grid-area: 1 / 1 / 3 / 2; width: 16px; height: 16px; justify-self: center; background: var(--tint);
-  -webkit-mask: var(--lms-icon-file) center / contain no-repeat; mask: var(--lms-icon-file) center / contain no-repeat;
-}
+.lmsAttachmentCard > .lmsFileTile { grid-area: 1 / 1 / 3 / 2; }
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
-.lmsAttachmentCard[data-family="pdf"] { --tint: #d4483b; }
-.lmsAttachmentCard[data-family="doc"] { --tint: #3b6fd8; }
-.lmsAttachmentCard[data-family="slides"] { --tint: #e0782f; }
-.lmsAttachmentCard[data-family="sheet"] { --tint: #1f8a4c; }
-.lmsAttachmentCard[data-family="video"], .lmsAttachmentCard[data-family="audio"] { --tint: #8b5cf6; }
-.lmsAttachmentCard[data-family="archive"], .lmsAttachmentCard[data-family="text"], .lmsAttachmentCard[data-family="file"] { --tint: #5b6b82; }
-.lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); }
-/* Image-only labels: thumbnail tiles in a grid, caption = file name. */
-.lmsImageGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-5); padding: var(--space-7) 0; border-top: 1px solid var(--line); }
-.lmsImageGrid .lmsRichContent > *, .lmsImageGrid .lmsRichContent p { margin: 0; }
-.lmsImageGrid a.lmsImageCard { display: flex; width: 100%; margin: 0; }
-.lmsImageGrid .lmsInlineThumbnail { height: 100px; object-fit: cover; object-position: top; }
-.lmsImageCard { overflow: hidden; }
-.lmsImageCaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lmsRichContent a.lmsImageCard::before, .lmsRichContent a.lmsImageCard::after { content: none; }
-.lmsImageCard [data-image-src] { display: block; border-radius: 6px; overflow: hidden; }
-.lmsImageCard [data-image-src][data-state="loading"] {
-  height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
-  animation: lmsShimmer 1.2s linear infinite;
-}
-.lmsImageCard [data-image-src][data-state="unavailable"] {
-  width: 20px; height: 20px; background: var(--muted);
-  -webkit-mask: var(--lms-icon-image) center / contain no-repeat; mask: var(--lms-icon-image) center / contain no-repeat;
-}
-.lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: white; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
 
 /* ---------- Course content in the reader ---------- */
-.lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) 28px; }
+.lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11); }
 .lmsDocumentHeading { margin-bottom: var(--space-9); padding-bottom: var(--space-8); border-bottom: 1px solid var(--line); }
 .lmsDocumentHeading small { display: block; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); }
-.lmsDocumentHeading h2 { margin: var(--space-3) 0 0; font-size: clamp(19px, 2vw, 24px); font-weight: 600; line-height: 1.4; letter-spacing: -.02em; }
+.lmsDocumentHeading h2 { margin: var(--space-3) 0 0; font-size: clamp(calc(var(--type-title-size) * var(--text)), 2vw, calc(var(--type-document-size) * var(--text))); font-weight: var(--type-document-weight); line-height: 1.4; letter-spacing: -.02em; }
 .lmsDocument > .lmsRichContent { max-width: 78ch; font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.85; }
 .lmsFileDocument { display: flex; flex-direction: column; padding: 0; }
 .lmsFileDocument > .lmsDocumentHeading { display: none; }
@@ -200,30 +162,30 @@
 .lmsFileCardStage { display: grid; place-items: center; flex: 1; min-height: 320px; padding: var(--space-11) var(--space-gutter); }
 .lmsFileCard {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-7) var(--space-8); width: min(100%, 460px);
-  padding: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
-  box-shadow: 0 1px 2px #0000000a, 0 12px 32px #00000010; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized);
+  padding: var(--space-10); border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface);
+  box-shadow: var(--shadow); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized);
 }
-.lmsFileCard .lmsFileTile { flex-basis: 56px; width: 56px; height: 56px; border-radius: 14px; }
+.lmsFileCard .lmsFileTile { flex-basis: 56px; width: 56px; height: 56px; border-radius: var(--radius-panel); }
 .lmsFileCard .lmsFileTile svg { width: 26px; height: 26px; }
 .lmsFileCardText { min-width: 0; }
-.lmsFileCardText h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.lmsFileCardText small { display: block; margin-top: 3px; color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
+.lmsFileCardText h3 { margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); line-height: 1.4; overflow-wrap: anywhere; }
+.lmsFileCardText small { display: block; margin-top: var(--space-1); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsFileCard > p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.6; overflow-wrap: anywhere; }
 .lmsFileCard > p[role=alert] { color: var(--ink); }
 .lmsFileCardActions { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-7); border-top: 1px solid var(--line); }
 .lmsPrimaryAction { display: contents; }
 .lmsPrimaryAction > button {
-  display: inline-flex; align-self: flex-start; align-items: center; gap: var(--space-3); padding: 7px var(--space-6); border: 1px solid var(--accent); border-radius: var(--radius-control);
+  display: inline-flex; align-self: flex-start; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border: 1px solid var(--accent); border-radius: var(--radius-control);
   background: var(--accent); color: var(--accent-ink) !important; font-size: calc(var(--type-note-size) * var(--text)) !important; font-weight: 500; white-space: nowrap;
   transition: border-color var(--motion-duration-base), background-color var(--motion-duration-base);
 }
-.lmsPrimaryAction > button:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 88%, black); }
+.lmsPrimaryAction > button:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
 .lmsPrimaryAction > button:disabled { opacity: .6; cursor: default; }
 /* The other actions are a menu list: one row each, icon then label. Rows
    never shrink or wrap, so long Japanese or Chinese labels stay on one line
    and every row has the same height. The list bleeds into the card padding
    by the rows' own inset, so the icons line up with the card's text. */
-.lmsFileActions[data-layout="menu"] { flex-direction: column; align-items: stretch; gap: 0; margin-inline: -10px; }
+.lmsFileActions[data-layout="menu"] { flex-direction: column; align-items: stretch; gap: 0; margin-inline: calc(-1 * var(--space-5)); }
 /* .lmsWorkspace button resets the font, so the row size is restated here. */
 .lmsFileActions[data-layout="menu"] > .uiMenuItem { white-space: nowrap; color: var(--ink) !important; font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.4; text-decoration: none; }
 .lmsFileActions[data-layout="menu"] > .uiMenuItem:hover { color: var(--accent) !important; background: var(--accent-soft); }
@@ -235,28 +197,28 @@
 
 /* ---------- Text, Markdown, notes ---------- */
 .lmsTextDocument { overflow: hidden; background: var(--surface); }
-.lmsTextMeta { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); }
+.lmsTextMeta { display: flex; align-items: center; justify-content: space-between; padding: var(--space-5) var(--space-card); border-bottom: 1px solid var(--line); color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); }
 .lmsTextMeta > span:first-child { color: var(--ink); font-weight: 600; }
 .lmsTextDocument .cm-editor { outline: none; }
 .lmsTextDocument .cm-scroller { max-height: 75dvh; }
 /* Search floats over the code's top right and stays put while it scrolls. */
 .lmsTextCode { position: relative; }
 .lmsTextDocument .cm-panels.cm-panels-top { position: absolute; top: var(--space-4); right: var(--workspace-gutter); left: auto; z-index: 3; border: 0; background: none; }
-.lmsCodeSearchOpen, .lmsCodeSearch { box-shadow: 0 2px 10px rgb(0 0 0 / 0.12); border: 1px solid var(--line); background: var(--surface); }
-.lmsCodeSearchOpen { position: absolute; top: var(--space-4); right: var(--workspace-gutter); z-index: 3; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 8px; color: var(--muted); }
+.lmsCodeSearchOpen, .lmsCodeSearch { box-shadow: var(--shadow); border: 1px solid var(--line); background: var(--surface); }
+.lmsCodeSearchOpen { position: absolute; top: var(--space-4); right: var(--workspace-gutter); z-index: 3; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: var(--radius-control); color: var(--muted); }
 .lmsCodeSearchOpen:hover { color: var(--accent); }
-.lmsCodeSearch { display: flex; align-items: center; gap: var(--space-1); padding: 3px var(--space-2) 3px var(--space-5); border-radius: 8px; font-size: calc(var(--type-note-size) * var(--text)); }
+.lmsCodeSearch { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5); border-radius: var(--radius-control); font-size: calc(var(--type-note-size) * var(--text)); }
 .lmsCodeSearch input { width: 160px; padding: var(--space-2) 0; border: 0; background: transparent; color: var(--ink); font: inherit; }
 .lmsCodeSearch input:focus { outline: none; }
 .lmsCodeSearch [role=status] { min-width: 18px; padding: 0 var(--space-2); color: var(--muted); white-space: nowrap; }
-.lmsCodeSearch button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 16px; line-height: 1; }
+.lmsCodeSearch button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-chip); background: none; color: var(--muted); font-size: calc(var(--type-heading-size) * var(--text)); line-height: 1; }
 .lmsCodeSearch button:hover { background: var(--accent-soft); color: var(--accent); }
 .lmsTextDocument .cm-searchMatch { background: var(--warn-soft); }
 .lmsTextDocument .cm-searchMatch-selected { background: var(--accent-soft); outline: 1px solid var(--accent); }
 .lmsNoteEditor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .lmsNoteEditor > div:not(.lmsSourceBar) { flex: 1; min-height: 0; }
 .lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror { max-width: 760px; margin: 0 auto; padding: 36px clamp(var(--space-10), 4vw, 54px) 120px; line-height: 1.85; }
-.lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror h1 { margin-bottom: var(--space-10); font-size: 28px; letter-spacing: -.03em; }
+.lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror h1 { margin-bottom: var(--space-10); font-size: calc(var(--type-document-size) * var(--text)); letter-spacing: -.03em; }
 .lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror h2 { margin-top: var(--space-11); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
 
 /* Reserve the widest lesson label so the rail stays still as the current lesson changes. */
@@ -272,7 +234,7 @@
 }
 /* WebKit omits flex-basis from max-content sizing, clipping the lesson number. */
 .lmsLessonRail button::before {
-  content: ""; flex: none; width: 16px; height: 2px; border-radius: 1px; background: var(--line);
+  content: ""; flex: none; width: 16px; height: 2px; border-radius: 999px; background: var(--line);
   transform: scaleX(.625); transform-origin: left;
   transition: transform var(--motion-duration-base) var(--motion-easing-standard), background-color var(--motion-duration-base);
 }
@@ -302,54 +264,58 @@
 /* ---------- Lesson pages ----------
    The course is one continuous outline; each lesson starts a page, and a
    resting outline settles onto the nearest page edge (see gravityTarget). */
-.lmsLessonPage { padding-top: 28px; }
+.lmsLessonPage { padding-top: var(--space-11); }
 
 /* ---------- Folder in the outline: its files list under its row ---------- */
-.lmsFolder.open > .lmsItemRow { border-color: var(--lms-hover-line); }
 .lmsFolderChevron { transition: transform var(--motion-duration-base) var(--motion-easing-emphasized); }
 .lmsFolder.open .lmsFolderChevron { transform: rotate(90deg); }
-.lmsFolderFiles { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4) 22px; padding-left: var(--space-6); border-left: 1px solid var(--line); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
+.lmsFolderFiles { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4) var(--space-10); padding-left: var(--space-6); border-left: 1px solid var(--line); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
 .lmsFolderFile { display: flex; align-items: center; gap: var(--space-5); width: 100%; padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-control); background: none; text-align: left; }
 .lmsFolderFile:hover { background: var(--surface-2); }
-.lmsFolderFile .lmsFileTile { flex-basis: 30px; width: 30px; height: 30px; border-radius: 8px; }
+.lmsFolderFile .lmsFileTile { flex-basis: 30px; width: 30px; height: 30px; border-radius: var(--radius-control); }
 .lmsFolderFile .lmsFileTile svg { width: 15px; height: 15px; }
 .lmsFolderFile b { display: block; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; overflow-wrap: anywhere; }
 .lmsFolderFile small { color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); }
-.lmsFolderNote { margin-left: 34px; }
+/* In line with the files above: their rule's margin and its padding. */
+.lmsFolderNote { margin-left: calc(var(--space-10) + var(--space-6)); }
 /* A ZIP linked in course text is its folder row; in a card grid it spans the row. */
 .lmsFileList > .lmsLinkedFolder { grid-column: 1 / -1; }
 .lmsTextLink { padding: 0; border: 0; background: none; color: var(--accent) !important; font-size: calc(var(--type-note-size) * var(--text)) !important; font-weight: 500; }
 .lmsTextLink:hover { text-decoration: underline; }
 
-/* ---------- Assignment card: state and deadline first ---------- */
+/* ---------- Assignment card: state and deadline first, with a state bar ---------- */
 .lmsAssignmentCard {
-  margin: var(--space-4) 0; padding: var(--space-6) var(--space-7); border: 1px solid var(--line); border-radius: var(--radius-surface);
-  background: var(--surface); scroll-margin: 30px;
+  display: grid; grid-template-columns: 3px minmax(0, 1fr); column-gap: var(--space-row-gap);
+  margin: var(--space-5) 0; padding: var(--space-1) 0; scroll-margin: 30px;
 }
+.lmsAssignmentCard::before { content: ""; grid-row: 1 / span 5; border-radius: 999px; background: var(--accent); }
+.lmsAssignmentCard.done::before, .lmsAssignmentCard.graded::before { background: var(--ok); }
+.lmsAssignmentCard.missed::before { background: var(--danger); }
+.lmsAssignmentCard:has(.dueChip.urgent)::before { background: var(--danger); }
+.lmsAssignmentCard:has(.dueChip.soon)::before { background: var(--warn); }
+.lmsAssignmentCard > * { grid-column: 2; }
 .lmsAssignmentCard > header { display: flex; align-items: flex-start; gap: var(--space-5); }
-.lmsAssignmentMark { flex: 0 0 8px; width: 8px; height: 8px; margin-top: var(--space-3); border-radius: 50%; background: var(--accent); }
-.lmsAssignmentCard.done .lmsAssignmentMark, .lmsAssignmentCard.graded .lmsAssignmentMark { background: var(--ok); }
-.lmsAssignmentCard.missed .lmsAssignmentMark { background: var(--danger); }
 .lmsAssignmentTitle { flex: 1; min-width: 0; }
 .lmsAssignmentTitle h4 { margin: 0; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 600; line-height: 1.45; }
+.lmsAssignmentTitle h4 button { display: inline-flex; align-items: center; gap: var(--space-3); padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+.lmsAssignmentTitle h4 button:hover { color: var(--accent); }
+.lmsAssignmentChevron { color: var(--muted); transition: transform var(--motion-duration-base) var(--motion-easing-emphasized); }
+.lmsAssignmentTitle h4 button[aria-expanded="true"] .lmsAssignmentChevron { transform: rotate(90deg); }
 .lmsAssignmentTitle time { display: block; margin-top: var(--space-1); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsAssignmentState { flex: 0 0 auto; }
 .lmsAssignmentGrade { margin-left: var(--space-3); font-variant-numeric: tabular-nums; }
-.lmsAssignmentBody { margin: var(--space-5) 0 0 18px; padding-top: var(--space-5); border-top: 1px solid var(--line); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.75; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
-.lmsAssignmentCard > footer { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8); margin: var(--space-5) 0 0 18px; }
+.lmsAssignmentBody { margin-top: var(--space-4); color: var(--ink); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.75; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
+.lmsAssignmentCard > footer { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-4); }
 .lmsAssignmentCard > footer > .lmsTextLink:first-child { margin-right: auto; }
-.lmsAssignmentCard .lmsSubmit { margin-top: 0; padding: var(--space-3) 11px; }
+.lmsAssignmentCard .lmsSubmit { margin-top: 0; padding: var(--space-2) var(--space-5); }
 
 /* ---------- Folder: its files as rows, read in the same pane ---------- */
 .lmsFolderView { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-10); }
 .lmsFolderHeader { display: flex; align-items: center; gap: var(--space-7); padding-bottom: var(--space-8); border-bottom: 1px solid var(--line); }
-.lmsFolderHeader h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.lmsFolderHeader h3 { margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); }
 .lmsFolderHeader small { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
 .lmsFolderList { display: grid; gap: var(--space-4); }
 .lmsFolderList a.lmsItemRow { color: inherit; text-decoration: none; }
-
-/* Quiet overlay-width scrollbars, even where the system always shows them. */
-.lmsWorkspace *, .lectureList { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 
 /* ---------- Outline items: typed rows, not one card for everything ----------
    Files are list rows marked by their type's icon and colour; tasks carry a
@@ -359,11 +325,10 @@
 }
 .lmsSectionBody .lmsItemRow:hover, .lmsActivityGroup .lmsItemRow:hover { border-color: transparent; background: var(--surface-2); }
 .lmsSectionBody .lmsItemRow.selected, .lmsActivityGroup .lmsItemRow.selected { border-color: transparent; background: var(--accent-soft); }
-.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: 8px; }
-.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg { width: 16px; height: 16px; }
+.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile, .lmsAttachmentCard > .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: var(--radius-control); }
+.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg, .lmsAttachmentCard > .lmsFileTile svg { width: 16px; height: 16px; }
 .lmsSectionBody .lmsItemRow .lmsRowAction { opacity: 0; transition: opacity var(--motion-duration-base); }
 .lmsSectionBody .lmsItemRow:hover .lmsRowAction, .lmsSectionBody .lmsFolder.open .lmsRowAction { opacity: 1; }
-.lmsFileTile[data-family="archive"], .lmsFileTile[data-family="file"] { --tint: #6b7280; }
 .lmsFolder.open > .lmsItemRow { border-color: transparent; }
 
 /* Announcements: a quote with its date, no card. */
@@ -376,26 +341,6 @@
 .lmsSectionBody .lmsAnnouncementCard strong { font-size: calc(var(--type-row-size) * var(--text)); font-weight: 600; }
 .lmsInlineActivity:has(.lmsAnnouncementCard), .lmsInlineActivity:has(.lmsQuiet:only-child) { padding: var(--space-4) 0; border-top: 0; }
 
-/* Tasks: a state bar instead of a box. */
-.lmsAssignmentCard {
-  display: grid; grid-template-columns: 3px minmax(0, 1fr); column-gap: var(--space-row-gap); margin: var(--space-5) 0; padding: var(--space-1) 0;
-  border: 0; border-radius: 0; background: none;
-}
-.lmsAssignmentCard::before { content: ""; grid-row: 1 / span 5; border-radius: 2px; background: var(--accent); }
-.lmsAssignmentCard.done::before, .lmsAssignmentCard.graded::before { background: var(--ok); }
-.lmsAssignmentCard.missed::before { background: var(--danger); }
-.lmsAssignmentCard:has(.dueChip.urgent)::before { background: var(--danger); }
-.lmsAssignmentCard:has(.dueChip.soon)::before { background: var(--warn); }
-.lmsAssignmentCard > * { grid-column: 2; }
-.lmsAssignmentMark { display: none; }
-.lmsAssignmentTitle h4 button { display: inline-flex; align-items: center; gap: var(--space-3); padding: 0; border: 0; background: none; font: inherit; text-align: left; }
-.lmsAssignmentTitle h4 button:hover { color: var(--accent); }
-.lmsAssignmentChevron { color: var(--muted); transition: transform var(--motion-duration-base) var(--motion-easing-emphasized); }
-.lmsAssignmentTitle h4 button[aria-expanded="true"] .lmsAssignmentChevron { transform: rotate(90deg); }
-.lmsAssignmentBody { margin: var(--space-4) 0 0; padding: 0; border-top: 0; color: var(--ink); }
-.lmsAssignmentCard > footer { justify-content: flex-start; margin: var(--space-4) 0 0; }
-.lmsAssignmentCard .lmsSubmit { padding: 5px var(--space-5); }
-
 /* Assignment workspace (desktop): the folder, how to open it, how to hand in. */
 .lmsWorkspaceCard { display: grid; gap: var(--space-5); max-width: 520px; margin-top: var(--space-5); padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); }
 .lmsWorkspaceCard > header { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
@@ -406,13 +351,10 @@
 .lmsIconButton:hover:not(:disabled) { background: var(--surface-3); color: var(--danger); }
 .lmsWorkspaceActions, .lmsWorkspaceSubmit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 .lmsWorkspaceActions button {
-  display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 11px; border: 1px solid var(--line); border-radius: var(--radius-control);
+  display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-control);
   background: var(--surface); color: var(--ink); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 500; white-space: nowrap; transition: border-color var(--motion-duration-base);
 }
 .lmsWorkspaceActions button:hover { border-color: var(--lms-hover-line); }
-.lmsSegmented { display: inline-flex; padding: var(--space-1); border-radius: var(--radius-control); background: var(--surface-3); }
-.lmsSegmented button { padding: 3px var(--space-5); white-space: nowrap; border: 0; border-radius: calc(var(--radius-control) - var(--space-1)); background: none; color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 500; }
-.lmsSegmented button[aria-checked="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .lmsWorkspaceSubmit input { width: 200px; height: 28px; min-height: 28px; font-size: calc(var(--type-note-size) * var(--text)); }
 .lmsWorkspaceError { margin: var(--space-3) 0 0; color: var(--danger); font-size: calc(var(--type-note-size) * var(--text)); overflow-wrap: anywhere; }
 .lmsAssignmentCard > footer button:disabled { opacity: .6; cursor: default; }
@@ -420,14 +362,14 @@
 /* The open lesson: its number large, its plan as the title. */
 .lmsLessonHead { display: flex; align-items: baseline; gap: var(--space-6); min-width: 0; }
 .lmsLessonHead > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lmsLessonNo { flex: 0 0 auto; color: var(--muted); font-size: 26px; font-weight: 600; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.lmsLessonNo { flex: 0 0 auto; color: var(--muted); font-size: calc(var(--type-document-size) * var(--text)); font-weight: var(--type-document-weight); line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .lmsLessonPage .lmsSectionHeading h3 button { cursor: default; }
 .lmsLessonPage .lmsSectionHeading h3 button:hover { background: none; }
 .lmsLessonPage .lmsSectionHeading .lmsSectionChevron, .lmsLessonPage .lmsSectionHeading h3 small { display: none; }
 .lmsLessonPage .lmsSectionBody > .lmsRichContent:first-child { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); line-height: 1.75; }
 
 /* Tables: hairline rows; a schedule marks where the course is. */
-.lmsRichContent th, .lmsRichContent td { padding: var(--space-3) var(--space-5); border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.lmsRichContent th, .lmsRichContent td { min-width: 75px; padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .lmsRichContent tr:first-child > th, .lmsRichContent tr:first-child > td:only-child,
 .lmsRichContent thead td, .lmsRichContent table:not(:has(th)) tr:first-child > td {
   color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-weight: 600; border-bottom-color: var(--line-strong);
@@ -446,7 +388,6 @@
 /* Here, not in styles.css: a keyframe defined later wins over an override
    defined earlier, and this file loads after styles.css. */
 @media (prefers-reduced-motion: reduce) {
-  .lmsImageCard [data-image-src][data-state="loading"] { animation: none; }
   @keyframes lmsPopIn { from { opacity: 0; } }
 }
 
@@ -467,4 +408,44 @@
 .lmsWorkspaceHint { margin: var(--space-4) 0; color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); line-height: 1.5; }
 
 .lmsPullControls { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.lmsPullRefresh { width: 28px; min-height: 28px; padding: 0; border-radius: 999px; }
 
+/* ---------- Lesson dates: which lesson each class is ---------- */
+.lessonDatesIntro { margin: 0 0 var(--space-6); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+/* Class days as chips, lettered and bordered as the filter chips (.uiChip):
+   the day over its lesson, in the timetable's terms (.ttBlock): an exam
+   takes the deeper fill and a solid tag, a quiz an outlined tag, a
+   cancelled or closed day is grey, striped and struck through. An added day
+   takes the accent and a remove button, an unsaved change the ink border. */
+.lessonDates { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.classDayChips { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.classDayChip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--surface); }
+.classDayChip:hover { border-color: var(--line-strong); }
+.classDayChip.exam { background: color-mix(in srgb, var(--accent) var(--course-tint-exam), var(--surface)); }
+.classDayChip.added { border-color: var(--accent); background: var(--accent-soft); }
+.classDayChip.edited { border-color: var(--ink); }
+.classDayChip.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* The type menu is the timetable's right-click menu (.uiMenu), opened by a click. */
+.classDayMenu { padding: var(--space-2); }
+.lessonDatesPicked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-5); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+.classDayChipMain { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-chip); background: none; color: var(--ink); text-align: start; }
+.classDayChipDate { font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; color: var(--muted); }
+.classDayChipLesson { display: inline-flex; align-items: center; gap: var(--space-2); font-size: calc(var(--type-block-size) * var(--text)); font-weight: var(--type-block-weight); }
+.classDayChip.off { background: var(--not-held-fill); }
+.classDayChip.off .classDayChipMain { color: var(--muted); }
+.classDayChip.off .classDayChipDate, .classDayChip.off .classDayChipLesson { text-decoration: line-through; }
+.classDayChipRemove { display: inline-flex; align-items: center; padding: 0 var(--space-3) 0 0; border: 0; background: none; color: var(--accent); }
+.lessonDatesWarning { margin: var(--space-5) 0 0; color: var(--warn); font-size: calc(var(--type-note-size) * var(--text)); }
+.lessonDatesAdd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-7); }
+.lessonDatesActions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-7); }
+.lessonDatesStep { display: inline-flex; align-items: center; padding: var(--space-3); border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); }
+.lessonDatesStep:disabled { color: var(--muted); }
+.lessonDatesSpacer { flex: 1; }
+.lessonDates.picking { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.lessonDates.picking > li { display: block; }
+.lessonDatesWhen { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.lessonDatesWhen small, .lessonDatesSource { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+.lessonDates > li.held .lessonDatesWhen { color: var(--muted); }
+.lessonDates > li.now .lessonDatesWhen { color: var(--accent); font-weight: 600; }
+.lessonDatesPick { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); width: 100%; padding: var(--space-4) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: start; }
+.lessonDatesPick:hover { background: var(--accent-soft); }

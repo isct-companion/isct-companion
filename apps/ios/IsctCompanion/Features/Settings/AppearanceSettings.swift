@@ -50,7 +50,7 @@ struct LanguageSection: View {
                 Label { Text(t("common.language")) } icon: { SettingsIcon(symbol: "character.bubble", tint: Theme.accent) }
             }
             CourseLanguagePicker {
-                Label { Text(t("settings.main.schoolContentLanguage")) } icon: { SettingsIcon(symbol: "text.book.closed", tint: Theme.accent) }
+                Label { Text(t("common.courseAndSyllabusLanguage")) } icon: { SettingsIcon(symbol: "text.book.closed", tint: Theme.accent) }
             }
             Toggle(t("settings.appearance.showOneLanguageInBilingual"), isOn: Binding(
                 get: { model.preferences?.lmsBilingualFilter == true },

@@ -2,11 +2,7 @@ import { DueChip } from "../../components/DueChip";
 import { Tag } from "../../components/ui";
 import { formatJst } from "../../lib/civil-date";
 import { type OpenedContent } from "./reading-state";
-import {
-  RichContent,
-  type FileAccess,
-  type LinkedFolders,
-} from "./RichContent";
+import { RichContent, type LinkedFolders } from "./RichContent";
 import type { Assignment } from "../../lib/model";
 import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
@@ -26,7 +22,6 @@ export function LmsAssignmentCard({
   toggleDetails,
   locale,
   open,
-  files,
   openLink,
   linkedFolders,
   workspaces,
@@ -42,7 +37,6 @@ export function LmsAssignmentCard({
   toggleDetails: () => void;
   locale: string;
   open: (content: OpenedContent) => void;
-  files: FileAccess;
   openLink: (url: string, title: string, anchor?: Element) => void;
   linkedFolders: LinkedFolders;
   workspaces: boolean;
@@ -76,7 +70,6 @@ export function LmsAssignmentCard({
       data-assignment={a.id}
     >
       <header>
-        <span className="lmsAssignmentMark" aria-hidden="true" />
         <div className="lmsAssignmentTitle">
           <h4>
             {hasBody && !query.trim() ? (
@@ -141,7 +134,6 @@ export function LmsAssignmentCard({
         <div className="lmsAssignmentBody">
           {body ? (
             <RichContent
-              files={files}
               html={body}
               openLink={openLink}
               folders={linkedFolders}
@@ -168,7 +160,7 @@ export function LmsAssignmentCard({
               className={done ? "lmsTextLink" : "lmsSubmit"}
               onClick={() => submit()}
             >
-              {t(done ? "lms.viewInLMS" : "common.submit")}{" "}
+              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}{" "}
               <LmsIcon name="external" size={13} />
             </button>
           )}

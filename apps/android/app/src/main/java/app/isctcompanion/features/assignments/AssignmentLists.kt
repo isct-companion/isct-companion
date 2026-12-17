@@ -29,9 +29,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +55,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
+import app.isctcompanion.design.Card
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.GuideTip
@@ -60,7 +63,7 @@ import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import java.time.Instant
 import kotlinx.coroutines.launch
 
@@ -95,8 +98,8 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         }
     }
     assignmentGroup(t("common.pinned"), today.pinned, now)
-    assignmentGroup(t("common.thisWeek"), today.dueThisWeek, now)
-    assignmentGroup(t("assignments.nextWeekAndLater"), today.later, now)
+    today.upcomingGroups().forEach { (title, rows) -> assignmentGroup(title, rows, now) }
+    assignmentGroup(t("common.noDeadline"), today.undated, now)
     assignmentGroup(t("common.overdue"), today.pastRecent, now)
     if (today.isOpenEmpty()) {
         item(key = "assignments-empty") {
@@ -105,18 +108,30 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
     }
 }
 
-internal fun DeadlineGroups.isOpenEmpty() =
-    pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
+/** Upcoming work by calendar day in Japan, nearest first, as Core grouped it. */
+internal fun DeadlineGroups.upcomingGroups(): List<Pair<String, List<DeadlineItem>>> = listOf(
+    t("common.today") to dueToday,
+    t("common.tomorrow") to dueTomorrow,
+    t("common.thisWeek") to dueThisWeek,
+    t("common.nextWeek") to dueNextWeek,
+    t("common.later") to later,
+)
 
-/** One titled card of rows; open rows pin and hide by swiping. */
+internal fun DeadlineGroups.isOpenEmpty() =
+    pinned.isEmpty() && upcomingGroups().all { (_, rows) -> rows.isEmpty() } && undated.isEmpty() && pastRecent.isEmpty()
+
+/** One titled card of rows; open rows pin and hide by swiping. Without
+ * [labelled] the card sits under a heading of the caller's own, such as a
+ * fold toggle. */
 internal fun LazyListScope.assignmentGroup(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
     restores: Boolean = false,
+    labelled: Boolean = true,
 ) {
     if (items.isEmpty()) return
-    item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
+    if (labelled) item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
     items.forEachIndexed { index, row ->
         item(key = "$title-${row.assignmentId}") {
             val shape = RoundedCornerShape(
@@ -139,28 +154,22 @@ internal fun LazyListScope.assignmentGroup(
 @Composable
 private fun SwipeRow(item: DeadlineItem, now: Instant) {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     // Row swipes leave the left 20 dp to the system back gesture (slotledger `approach/mobile-gestures`).
     val edge = with(LocalDensity.current) { 20.dp.toPx() }
     var fromEdge by remember { mutableStateOf(false) }
-    val state = rememberSwipeToDismissBoxState()
+    val state = rememberSwipeState()
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = !fromEdge,
-        onDismiss = { direction ->
-            scope.launch { state.reset() }
+        enableDismissFromStartToEnd = item.pinOffered,
+        onDismiss = rememberDismiss(state, item) { direction, latest ->
             when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> scope.launch {
-                    model.setPinned(item, !item.pinned)
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }
-                SwipeToDismissBoxValue.EndToStart -> scope.launch {
-                    model.setHidden(item, true)
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }
-                SwipeToDismissBoxValue.Settled -> Unit
+                SwipeToDismissBoxValue.StartToEnd -> model.setPinned(latest, !latest.pinned)
+                SwipeToDismissBoxValue.EndToStart -> model.setHidden(latest, true)
+                SwipeToDismissBoxValue.Settled -> return@rememberDismiss
             }
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         },
         modifier = Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -193,19 +202,48 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
 @Composable
 private fun RestoreRow(item: DeadlineItem, now: Instant) {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
-    val state = rememberSwipeToDismissBoxState()
+    val state = rememberSwipeState()
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
-        onDismiss = {
-            scope.launch { state.reset() }
-            scope.launch { model.setHidden(item, false) }
-        },
+        onDismiss = rememberDismiss(state, item) { _, latest -> model.setHidden(latest, false) },
         backgroundContent = { SwipeAction(Theme.colors.accent, t("common.restore"), Icons.Rounded.Visibility, Alignment.CenterEnd) },
     ) {
         Box(Modifier.background(Theme.colors.surface)) {
             DeadlineLink(item, hidden = true) { DeadlineRow(item, now) }
+        }
+    }
+}
+
+/** A row's swipe position, kept only while the row is composed. A pin or
+ * hide moves the row to another group, whose list key differs, so it leaves
+ * composition before it has slid back. material3's own
+ * `rememberSwipeToDismissBoxState` is saveable: the row would come back still
+ * dismissed, and `onDismiss` would run again with no finger on the screen. */
+@Composable
+private fun rememberSwipeState(): SwipeToDismissBoxState {
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    return remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
+}
+
+/** One `onDismiss` for the row's whole life: it slides the row back and acts
+ * on the row's latest item. material3 runs `onDismiss` from a `LaunchedEffect`
+ * keyed on the lambda while the row sits at a dismiss anchor, so a lambda
+ * rebuilt by each Core board refresh re-ran the action in a loop (pin, unpin,
+ * pin…) and left the row stuck half open. */
+@Composable
+private fun rememberDismiss(
+    state: SwipeToDismissBoxState,
+    item: DeadlineItem,
+    act: (SwipeToDismissBoxValue, DeadlineItem) -> Unit,
+): (SwipeToDismissBoxValue) -> Unit {
+    val scope = rememberCoroutineScope()
+    val latestItem by rememberUpdatedState(item)
+    val latestAct by rememberUpdatedState(act)
+    return remember(state, scope) {
+        { direction ->
+            scope.launch { state.reset() }
+            latestAct(direction, latestItem)
         }
     }
 }
@@ -225,7 +263,7 @@ private fun SwipeAction(fill: Color, label: String, icon: ImageVector, alignment
 fun AssignmentListScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val now = rememberNow(60)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
     TabPage(
         t("widget.assignments"),

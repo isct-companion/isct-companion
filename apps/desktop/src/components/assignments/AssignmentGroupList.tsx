@@ -14,7 +14,7 @@ export function AssignmentGroupList({
   row,
   hiddenRow,
   matches = () => true,
-  thisWeekLimit,
+  upcomingLimit,
   pastLabel,
   empty,
 }: {
@@ -24,12 +24,12 @@ export function AssignmentGroupList({
   /** Shown under a folded "Hidden" toggle when given. */
   hiddenRow?: (assignment: Assignment) => ReactNode;
   matches?: (assignment: Assignment) => boolean;
-  /** Rows of "This week" shown before "+N more". */
-  thisWeekLimit?: number;
+  /** Upcoming rows, counted across the calendar groups, shown before "+N more". */
+  upcomingLimit?: number;
   pastLabel: string;
   empty: string;
 }) {
-  const [allThisWeek, setAllThisWeek] = useState(false);
+  const [allUpcoming, setAllUpcoming] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const list = (ids: string[] | undefined) =>
@@ -38,35 +38,67 @@ export function AssignmentGroupList({
       return assignment && matches(assignment) ? [assignment] : [];
     });
   const pinned = list(groups?.pinnedIds);
-  const thisWeek = list(groups?.dueThisWeekIds);
-  const later = list(groups?.laterIds);
+  // Core's calendar groups, nearest first. A limit folds the furthest rows.
+  let budget =
+    upcomingLimit !== undefined && !allUpcoming ? upcomingLimit : Infinity;
+  const upcoming = (
+    [
+      ["today", t("common.today"), groups?.dueTodayIds],
+      ["tomorrow", t("common.tomorrow"), groups?.dueTomorrowIds],
+      ["thisWeek", t("common.thisWeek"), groups?.dueThisWeekIds],
+      ["nextWeek", t("common.nextWeek"), groups?.dueNextWeekIds],
+      ["later", t("common.later"), groups?.laterIds],
+    ] as const
+  ).map(([name, label, ids]) => {
+    const items = list(ids);
+    const shown = items.slice(0, Math.max(0, budget));
+    budget -= items.length;
+    return { name, label, items, shown };
+  });
+  const upcomingCount = upcoming.reduce(
+    (count, { items }) => count + items.length,
+    0,
+  );
+  const folded = upcoming.reduce(
+    (count, { items, shown }) => count + items.length - shown.length,
+    0,
+  );
+  const lastShown = [...upcoming]
+    .reverse()
+    .find(({ shown }) => shown.length > 0)?.name;
   const undated = list(groups?.undatedIds);
   const past = list(groups?.pastRecentIds);
   const earlier = list(groups?.pastEarlierIds);
   const hidden = hiddenRow ? list(groups?.hiddenIds) : [];
-  const limited =
-    thisWeekLimit !== undefined && !allThisWeek
-      ? thisWeek.slice(0, thisWeekLimit)
-      : thisWeek;
   const group = (
     name: string,
     label: string,
     items: Assignment[],
+    shown: Assignment[] = items,
     extra?: ReactNode,
   ) =>
-    items.length > 0 && (
+    shown.length > 0 && (
       <div className={`dueGroup ${name}`} key={name}>
         <small>
           {label} · {items.length}
         </small>
-        {(name === "thisWeek" ? limited : items).map(row)}
+        {shown.map(row)}
         {extra}
       </div>
     );
+  const moreToggle = (folded > 0 || allUpcoming) && (
+    <UiButton
+      className="textButton moreToggle"
+      onClick={() => setAllUpcoming((value) => !value)}
+    >
+      {allUpcoming
+        ? t("common.showLess")
+        : t("common.countMore", { count: folded })}
+    </UiButton>
+  );
   const nothing =
     !pinned.length &&
-    !thisWeek.length &&
-    !later.length &&
+    !upcomingCount &&
     !undated.length &&
     !past.length &&
     !earlier.length;
@@ -74,24 +106,15 @@ export function AssignmentGroupList({
     <>
       {nothing && <EmptyState compact>{empty}</EmptyState>}
       {group("pinned", t("common.pinned"), pinned)}
-      {group(
-        "thisWeek",
-        t("common.thisWeek"),
-        thisWeek,
-        thisWeek.length > limited.length || allThisWeek ? (
-          <UiButton
-            className="textButton moreToggle"
-            onClick={() => setAllThisWeek((value) => !value)}
-          >
-            {allThisWeek
-              ? t("common.showLess")
-              : t("common.countMore", {
-                  count: thisWeek.length - limited.length,
-                })}
-          </UiButton>
-        ) : undefined,
+      {upcoming.map(({ name, label, items, shown }) =>
+        group(
+          name,
+          label,
+          items,
+          shown,
+          name === lastShown ? moreToggle : undefined,
+        ),
       )}
-      {group("later", t("common.later"), later)}
       {group("undated", t("common.noDeadline"), undated)}
       {group("past", pastLabel, past)}
       {earlier.length > 0 && (

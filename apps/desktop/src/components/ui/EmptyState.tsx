@@ -5,7 +5,7 @@ import { cx } from "./layout";
 import { t } from "../../i18n";
 
 /**
- * The one empty state (slotledger approach/empty-state): a muted icon, one
+ * The one empty state (slotledger approach/loading-skeleton): a muted icon, one
  * short line and at most one action, centred. `compact` sits inside a list
  * or a narrow pane and keeps the icon small.
  */
@@ -39,7 +39,7 @@ export function EmptyState({
 
 /**
  * An error that makes a page or panel unusable (slotledger
- * approach/feedback-banner-toast): a danger-soft banner at its top with one
+ * approach/loading-skeleton): a danger-soft banner at its top with one
  * line and one "Retry". Transient results go to the toast instead.
  */
 export function ErrorBanner({
@@ -63,6 +63,48 @@ export function ErrorBanner({
           {t("common.retry")}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Takes a blocked view's place (slotledger hhdakh). The tone says who acts:
+ * accent the app, warn nobody until `time`, danger the person.
+ */
+export function CoverPanel({
+  tone,
+  icon: Icon,
+  busy,
+  title,
+  time,
+  children,
+}: {
+  tone: "accent" | "warn" | "danger";
+  icon: LucideIcon;
+  busy?: boolean;
+  title: string;
+  time?: string;
+  /** The panel's buttons, primary first. */
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className="uiCover"
+      role={tone === "danger" ? "alert" : "status"}
+      aria-busy={busy || undefined}
+    >
+      <div className="uiCoverCard" data-tone={tone}>
+        <span className="uiCoverBadge">
+          {busy ? (
+            <i className="schoolStatusSpinner uiCoverSpinner" aria-hidden />
+          ) : (
+            <Icon aria-hidden size={22} strokeWidth={1.75} />
+          )}
+        </span>
+        <p className="uiCoverTitle">{title}</p>
+        {time && <span className="uiCoverTime">{time}</span>}
+        {children && <div className="uiCoverActions">{children}</div>}
+      </div>
     </div>
   );
 }

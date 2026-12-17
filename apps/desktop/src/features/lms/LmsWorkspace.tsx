@@ -1,19 +1,13 @@
 import { downloadLimit } from "../../lib/course-file-policy";
-import { shownDate } from "../../lib/civil-date";
+import { formatJst, shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
-import { GuideTip } from "../../components/guide";
 import { useResizeObserver } from "usehooks-ts";
 import { LmsReader } from "./LmsReader";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./useCourseNotes";
-import {
-  ImageThumbnail,
-  RichContent,
-  type FileAccess,
-  type LinkedFolders,
-} from "./RichContent";
+import { RichContent, type LinkedFolders } from "./RichContent";
 import { ForumActivity, openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
 import "./lms.css";
@@ -26,7 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Assignment, Course, Material, Workspace } from "../../lib/model";
-import type { LessonItem } from "../../generated/persistence";
+import type { CourseSearch, LessonItem } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
@@ -54,6 +48,14 @@ import {
 } from "./useOutlineReading";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
+import { Button, ContextMenu, Tooltip } from "../../components/ui";
+import { CalendarDays, Files, Globe } from "lucide-react";
+import {
+  ClassDatePicker,
+  LessonDatesDialog,
+  lessonEdits,
+  type EditLessons,
+} from "./LessonDates";
 
 const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
@@ -70,16 +72,10 @@ export type CourseEntry = {
   assignmentId?: string;
 };
 
-/** Consecutive image-only labels share one grid instead of a block each. */
-function groupImageLabels(items: LessonItem[]): (LessonItem | LessonItem[])[] {
-  const grouped: (LessonItem | LessonItem[])[] = [];
-  for (const item of items) {
-    const last = grouped.at(-1);
-    if (item.imageOnly && Array.isArray(last)) last.push(item);
-    else grouped.push(item.imageOnly ? [item] : item);
-  }
-  return grouped;
-}
+/** The LMS file a resource is. A `url` item's `resourceUrl` is a link,
+ * whatever its name ends in. */
+const resourceFile = (m?: Material) =>
+  m?.module === "resource" ? m.resourceUrl : undefined;
 
 export function LmsWorkspaceBody({
   course,
@@ -90,7 +86,7 @@ export function LmsWorkspaceBody({
   refresh,
   progress,
   updatedAt,
-  markLesson,
+  editLessons,
   headerStart,
   openPastExams,
   restoreTimetable,
@@ -114,8 +110,8 @@ export function LmsWorkspaceBody({
   progress?: PageProgress;
   /** When this course's content was last read completely. */
   updatedAt?: string | null;
-  /** Records that the class starting at `occurrence` covers this lesson. */
-  markLesson?: (sectionId: number, occurrence: string, label: string) => void;
+  /** Sends a change to which lesson each class is, confirmed with Undo. */
+  editLessons?: EditLessons;
 }) {
   const key = `${data.deviceId}:${course.id}`;
   const outlineState = useOutlineReadingState(key);
@@ -150,10 +146,6 @@ export function LmsWorkspaceBody({
   const viewerActive = active && (!narrow || viewing);
 
   const limit = downloadLimit(data.settings);
-  const files = useMemo<FileAccess>(
-    () => ({ courseId: course.id }),
-    [course.id],
-  );
   /** Assignment workspaces are a desktop feature (folders, VS Code). */
   const workspaces = detectPlatform() === "native-desktop";
   // The course's records by id: what a row shows of its material (file
@@ -174,6 +166,7 @@ export function LmsWorkspaceBody({
     now: timelineNow,
   }).value;
   const syllabus = courseDetail?.syllabusUrl;
+  const lmsPage = courseDetail?.lmsUrl;
   // Exams first; the timetable's exam-week classes follow as their own group.
   const courseExams = [
     ...(courseDetail?.exams ?? []),
@@ -283,32 +276,69 @@ export function LmsWorkspaceBody({
     followScroll,
     restAfterScroll,
   } = reading;
+  const locale = data.settings.locale;
+  const edits =
+    editLessons && content
+      ? lessonEdits(course.id, content, locale, editLessons)
+      : undefined;
+  const [aligning, setAligning] = useState(false);
+  const [picking, setPicking] = useState<Section | null>(null);
+  /** The shortcut: this lesson is the class `classAt` names. */
   const markThisClass = (sectionId: number) => {
-    if (!markLesson || !classAt) return;
-    // Named by its rail label, not by the teacher's title: a bare number in
-    // the UI language, another series (演習 3) as Core labels it.
     const lesson = lessons.find((l) => l.id === sectionId);
-    if (!lesson) return;
-    markLesson(
-      sectionId,
-      classAt,
-      /^\d+$/.test(lesson.label)
-        ? t("lms.lessonNumber", { number: lesson.label })
-        : lesson.label,
-    );
+    if (edits && classAt && lesson) edits.set(classAt, sectionId, lesson);
   };
+  const lessonActions = (lesson: Section) =>
+    edits
+      ? [
+          ...(classAt
+            ? [
+                {
+                  label: t("course.makeThisTheDayClass", {
+                    day: formatJst(classAt, locale, {
+                      date: true,
+                      weekday: "short",
+                    }),
+                  }),
+                  run: () => markThisClass(lesson.id),
+                },
+              ]
+            : []),
+          {
+            label: t("lessonDates.chooseClassDate"),
+            run: () => setPicking(lesson),
+          },
+        ]
+      : [];
   const pendingIn = (section: Section) =>
     section.assignmentIds.some((id) => pendingAssignmentIds.has(id));
   // Assignments outside any section get one rail entry of their own.
   const otherAssignments = assignmentsIn(content?.otherAssignmentIds ?? []);
   const hasActivities = otherAssignments.length > 0;
-  const needle = query.trim().toLocaleLowerCase();
-  const matches = (title: string, id: string) =>
-    !needle ||
-    `${title} ${searchText(id)}`.toLocaleLowerCase().includes(needle);
-  const itemMatches = (item: LessonItem) =>
-    matches(item.title, item.materialId) ||
-    (item.posts ?? []).some((post) => matches(post.title, post.id));
+  // Core finds what a search shows (`CourseSearch`): section text, items,
+  // and assignment titles and descriptions. Until its first answer the
+  // outline stays whole; a new answer replaces the last one when it lands.
+  const searching = query.trim();
+  const found = useScheduleQuery<CourseSearch | null>(
+    { kind: "courseSearch", courseId: course.id, query: searching },
+    Boolean(searching),
+  ).value;
+  const hits = useMemo(
+    () =>
+      searching && found
+        ? {
+            sections: new Set(found.sections),
+            materials: new Set(found.materialIds),
+            assignments: new Set(found.assignmentIds),
+          }
+        : undefined,
+    [searching, found],
+  );
+  const nothingFound = Boolean(
+    hits && !hits.sections.size && !hits.assignments.size,
+  );
+  const shownAssignments = (ids: string[]) =>
+    assignmentsIn(ids).filter((a) => !hits || hits.assignments.has(a.id));
   const reader = useLmsReader({
     data,
     query,
@@ -356,14 +386,13 @@ export function LmsWorkspaceBody({
     newNote,
   } = useCourseNotes(course.id, noteSections, active, open);
   /**
-   * A link in course text that is a ZIP (its own address, or the resource it
-   * points at) is that ZIP's folder row, in place of its card.
+   * A link in course text that is an LMS ZIP (its own address, or the file of
+   * the resource it points at) is that ZIP's folder row, in place of its card.
    */
   const linkedFolders: LinkedFolders = {
-    of: (url) => {
-      const material = materialAt(url);
-      const zip = material?.resourceUrl ?? url;
-      return listsAsFolder(zip) ? zip : undefined;
+    of: (url, lmsFile) => {
+      const zip = lmsFile ? url : resourceFile(materialAt(url));
+      return zip && listsAsFolder(zip) ? zip : undefined;
     },
     render: (url, title) => (
       <FolderRow
@@ -419,7 +448,6 @@ export function LmsWorkspaceBody({
         toggleDetails={() => setOpenDetails((list) => flip(list, a.id))}
         locale={data.settings.locale}
         open={open}
-        files={files}
         openLink={openLink}
         linkedFolders={linkedFolders}
         workspaces={workspaces}
@@ -432,7 +460,9 @@ export function LmsWorkspaceBody({
     const family = fileFamily(m.resourceUrl || "", m.module);
     const ext = extension(m.resourceUrl || "");
     // A folder or a ZIP opens in place: its files list under its row.
-    const archive = family === "archive" || archiveItems.includes(m.id);
+    const archive =
+      (family === "archive" && !!resourceFile(m)) ||
+      archiveItems.includes(m.id);
     const listed =
       m.module === "folder"
         ? safeUrl(m.url)
@@ -461,11 +491,7 @@ export function LmsWorkspaceBody({
         key={m.id}
         onClick={(event) => openMaterial(m, event.currentTarget)}
       >
-        {family === "image" && url.includes("/pluginfile.php/") ? (
-          <ImageThumbnail url={url} files={files} />
-        ) : (
-          <FileTile family={family} />
-        )}
+        <FileTile family={family} />
         <span>
           <b>{m.title}</b>
           <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
@@ -478,11 +504,7 @@ export function LmsWorkspaceBody({
   const sectionView = (section: Section) => {
     const id = `section:${section.id}`;
     const items = section.items;
-    if (
-      !matches(section.title, `section:${section.section}`) &&
-      !items.some(itemMatches)
-    )
-      return null;
+    if (hits && !hits.sections.has(section.section)) return null;
     const lesson = section.number != null ? section : undefined;
     const isOpen = paged || !expanded.includes(id) || Boolean(query);
     return (
@@ -515,84 +537,66 @@ export function LmsWorkspaceBody({
               {items.length > 0 && <small>{items.length}</small>}
             </button>
           </h3>
-          <button
-            type="button"
-            className="lmsAddNote"
-            disabled={creatingNote}
-            aria-label={`${t("lms.newNote")} · ${section.title}`}
-            title={t("lms.newNote")}
-            onClick={() => void newNote(section)}
-          >
-            <LmsIcon name="plus" />
-          </button>
+          <Tooltip label={t("lms.newNote")}>
+            <button
+              type="button"
+              className="lmsAddNote"
+              disabled={creatingNote}
+              aria-label={`${t("lms.newNote")} · ${section.title}`}
+              onClick={() => void newNote(section)}
+            >
+              <LmsIcon name="plus" />
+            </button>
+          </Tooltip>
         </div>
         {isOpen && (
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
             {section.summaryHtml && (
               <RichContent
-                files={files}
                 html={section.summaryHtml}
                 openLink={openLink}
                 folders={linkedFolders}
               />
             )}
-            {groupImageLabels(
-              items.filter(
-                (item) =>
-                  !query ||
-                  itemMatches(item) ||
-                  matches(section.title, `section:${section.section}`),
-              ),
-            ).map((item) => {
-              if (Array.isArray(item))
-                return (
-                  <div className="lmsImageGrid" key={item[0].materialId}>
-                    {item.map((label) => (
-                      <RichContent
-                        key={label.materialId}
-                        files={files}
-                        html={label.bodyHtml ?? ""}
-                        openLink={openLink}
-                        folders={linkedFolders}
-                      />
-                    ))}
-                  </div>
-                );
-              const m = materials.get(item.materialId);
-              if (item.kind === "forum")
-                return m ? (
-                  <ForumActivity
-                    key={m.id}
-                    material={m}
-                    item={item}
-                    selected={selected}
-                    locale={data.settings.locale}
-                    searchText={searchText}
-                    open={open}
-                    files={files}
-                    openLink={openLink}
-                    folders={linkedFolders}
-                  />
-                ) : null;
-              if (
-                item.bodyHtml &&
-                (item.kind === "page" || item.kind === "label")
-              )
-                return (
-                  <article className="lmsInlineActivity" key={item.materialId}>
-                    {/* Moodle names a label after its own text, so only pages get a heading. */}
-                    {item.kind === "page" && <h4>{item.title}</h4>}
-                    <RichContent
-                      files={files}
-                      html={item.bodyHtml}
+            {items
+              .filter((item) => !hits || hits.materials.has(item.materialId))
+              .map((item) => {
+                const m = materials.get(item.materialId);
+                if (item.kind === "forum")
+                  return m ? (
+                    <ForumActivity
+                      key={m.id}
+                      material={m}
+                      item={item}
+                      selected={selected}
+                      locale={data.settings.locale}
+                      searchText={searchText}
+                      open={open}
                       openLink={openLink}
                       folders={linkedFolders}
                     />
-                  </article>
-                );
-              return m ? row(m) : null;
-            })}
-            {assignmentsIn(section.assignmentIds).map(assignmentContent)}
+                  ) : null;
+                if (
+                  item.bodyHtml &&
+                  (item.kind === "page" || item.kind === "label")
+                )
+                  return (
+                    <article
+                      className="lmsInlineActivity"
+                      key={item.materialId}
+                    >
+                      {/* Moodle names a label after its own text, so only pages get a heading. */}
+                      {item.kind === "page" && <h4>{item.title}</h4>}
+                      <RichContent
+                        html={item.bodyHtml}
+                        openLink={openLink}
+                        folders={linkedFolders}
+                      />
+                    </article>
+                  );
+                return m ? row(m) : null;
+              })}
+            {shownAssignments(section.assignmentIds).map(assignmentContent)}
             {(() => {
               const sectionNotes = notes.filter(
                 (note) => note.section === `section-${section.id}`,
@@ -674,6 +678,21 @@ export function LmsWorkspaceBody({
                     {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
                   </span>
                 )}
+                {lmsPage && (
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    aria-pressed={selected === `official:${lmsPage}`}
+                    onClick={() =>
+                      openPage(
+                        { site: "science-lms", url: lmsPage },
+                        course.title,
+                      )
+                    }
+                  >
+                    <Globe size={14} strokeWidth={1.75} aria-hidden /> LMS
+                  </button>
+                )}
                 {syllabus && (
                   <button
                     type="button"
@@ -691,13 +710,28 @@ export function LmsWorkspaceBody({
                     <LmsIcon name="doc" size={14} /> {t("common.syllabus")}
                   </button>
                 )}
+                {edits && (
+                  // The desktop has room for the words; the phones show the
+                  // calendar alone.
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    aria-pressed={aligning}
+                    onClick={() => setAligning(true)}
+                  >
+                    <CalendarDays size={14} strokeWidth={1.75} aria-hidden />{" "}
+                    {t("lessonDates.title")}
+                  </button>
+                )}
                 {openPastExams && (
                   <button
                     type="button"
                     className="lmsRefresh"
                     onClick={openPastExams}
                   >
-                    {t("examShare.openCourse")}
+                    {/* The sidebar's past-exams icon and name. */}
+                    <Files size={14} strokeWidth={1.75} aria-hidden />{" "}
+                    {t("examShare.title")}
                   </button>
                 )}
                 {restoreTimetable && (
@@ -734,16 +768,19 @@ export function LmsWorkspaceBody({
                       </span>
                     )}
                     {refresh && (
-                      <button
-                        type="button"
-                        className="lmsRefresh"
-                        disabled={
-                          progress != null || opened?.kind === "official"
-                        }
-                        onClick={refresh}
-                      >
-                        {t("common.refreshNow")}
-                      </button>
+                      <Tooltip label={t("common.refreshNow")}>
+                        <Button
+                          variant="subtle"
+                          className="lmsPullRefresh"
+                          aria-label={t("common.refreshNow")}
+                          disabled={
+                            progress != null || opened?.kind === "official"
+                          }
+                          onClick={refresh}
+                        >
+                          <LmsIcon name="refresh" />
+                        </Button>
+                      </Tooltip>
                     )}
                   </div>
                 )}
@@ -758,40 +795,26 @@ export function LmsWorkspaceBody({
                   aria-label={t("lms.lessons")}
                   ref={rail}
                 >
-                  {lessons.map((l, index) => {
-                    const tick = (
-                      <button
-                        type="button"
-                        key={l.id}
-                        className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
-                        aria-current={
-                          l.id === lessonId && paged ? "step" : undefined
-                        }
-                        // The one-time tip fades; the tooltip keeps saying it.
-                        title={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
-                        onClick={() => goLesson(l.id)}
-                        onDoubleClick={() => markThisClass(l.id)}
-                      >
-                        <span className="lmsRailLabel" data-label={l.label}>
-                          <span>{l.label}</span>
-                        </span>
-                      </button>
-                    );
-                    // The tip points at the lesson the course is at, the
-                    // tick most worth double-clicking.
-                    return l.id === (at ?? lessons[0]).id ? (
-                      <GuideTip
-                        key={l.id}
-                        id="lesson-mark"
-                        text="lms.doubleClickALessonNumber"
-                        position="right"
-                      >
-                        {tick}
-                      </GuideTip>
-                    ) : (
-                      tick
-                    );
-                  })}
+                  {lessons.map((l, index) => (
+                    // Which class a lesson was is set from its menu; Core
+                    // matches every class on its own (slotledger `3eb157`).
+                    <Tooltip key={l.id} label={l.title} side="right">
+                      <ContextMenu actions={lessonActions(l)}>
+                        <button
+                          type="button"
+                          className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
+                          aria-current={
+                            l.id === lessonId && paged ? "step" : undefined
+                          }
+                          onClick={() => goLesson(l.id)}
+                        >
+                          <span className="lmsRailLabel" data-label={l.label}>
+                            <span>{l.label}</span>
+                          </span>
+                        </button>
+                      </ContextMenu>
+                    </Tooltip>
+                  ))}
                 </nav>
               )}
               <div className="lmsOutlineMain">
@@ -922,11 +945,18 @@ export function LmsWorkspaceBody({
                       {t("lms.noCourseContentSyncedYet")}
                     </p>
                   )}
+                  {sections.length > 0 && nothingFound && (
+                    <p className="lmsQuiet" role="status">
+                      {t("lms.nothingInThisCourseMatches", {
+                        query: searching,
+                      })}
+                    </p>
+                  )}
                   <div data-page={paged ? "activities" : undefined}>
                     {/* Only assignments outside any section; the rest sit in their lesson. */}
                     {(() => {
-                      const loose = otherAssignments.filter((a) =>
-                        matches(a.title, a.id),
+                      const loose = shownAssignments(
+                        content?.otherAssignmentIds ?? [],
                       );
                       return loose.length ? (
                         <section
@@ -970,7 +1000,6 @@ export function LmsWorkspaceBody({
                     announcement.body.preferred,
                 }
               }
-              files={files}
               linkedFolders={linkedFolders}
               material={material}
               materialBody={materialBody}
@@ -984,6 +1013,25 @@ export function LmsWorkspaceBody({
           )}
         </ResizableWorkspace>
       </div>
+      {edits && content && (
+        <>
+          <LessonDatesDialog
+            opened={aligning}
+            onClose={() => setAligning(false)}
+            courseId={course.id}
+            now={timelineNow}
+            edits={edits}
+            locale={locale}
+          />
+          <ClassDatePicker
+            lesson={picking}
+            onClose={() => setPicking(null)}
+            classes={content.classes}
+            edits={edits}
+            locale={locale}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -3,10 +3,11 @@ import { create } from "zustand";
 import { Button, Group, Modal, Stack, Text } from "./ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
-import { useSurfaceBlocked } from "./ui/modal-state";
+import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
 import { useUndoAvailable } from "./notifications/notifications";
 
-/** One button of a dialog; the last one is the primary action unless styled. */
+/** One button of a dialog; the last one is the primary action unless styled.
+ * A subtle choice before it is a quiet way out, in gray. */
 export type Choice<T extends string> = {
   id: T;
   label: string;
@@ -14,7 +15,7 @@ export type Choice<T extends string> = {
   variant?: "filled" | "default" | "subtle" | "light";
 };
 type Confirmation = {
-  message: string;
+  message: ReactNode;
   title?: string;
   choices: Choice<string>[];
   resolve: (choice: string | null) => void;
@@ -24,8 +25,8 @@ export type NoticeDialog = {
   message: ReactNode;
   title?: string;
   choices: Choice<string>[];
-  announcementId?: string;
   closeOnClickOutside?: boolean;
+  closeOnEscape?: boolean;
   onChoice: (choice: string | null) => void;
 };
 const useConfirmations = create<{ queue: Confirmation[] }>(() => ({
@@ -37,14 +38,14 @@ export const useConfirmationPending = () =>
 /** In-app Radix Dialog: only the confirm button resolves true. Never use
  * window.confirm: the native shell replaces it with an asynchronous API. */
 export function confirmAction(
-  message: string,
+  message: ReactNode,
   confirmLabel: string,
   { title, danger = true }: { title?: string; danger?: boolean } = {},
 ) {
   return chooseAction(
     message,
     [
-      { id: "cancel", label: t("common.cancel") },
+      { id: "cancel", label: t("common.cancel"), variant: "subtle" },
       { id: "confirm", label: confirmLabel, danger },
     ],
     { title },
@@ -53,7 +54,7 @@ export function confirmAction(
 /** As `confirmAction`, with buttons of its own: resolves the chosen id, or
  * null when the dialog is closed without one. */
 export function chooseAction<T extends string>(
-  message: string,
+  message: ReactNode,
   choices: Choice<T>[],
   { title }: { title?: string } = {},
 ) {
@@ -73,20 +74,18 @@ export function chooseAction<T extends string>(
 }
 
 /** User confirmations come first. Automatic offers (data notice, physics group,
- * updates, announcements) are snapshotted on open so later arrivals never
- * replace them, and an open announcement closes if Core withdraws or expires it. */
+ * updates) are snapshotted on open so later arrivals never replace them. */
 export function ConfirmDialogs({
   automatic = [],
-  activeAnnouncements,
 }: {
   automatic?: readonly NoticeDialog[];
-  activeAnnouncements?: readonly { id: string }[];
 }) {
   useTranslation();
   const request = useConfirmations((state) => state.queue[0]);
   const [open, setOpen] = useState<NoticeDialog>();
   const [offered, setOffered] = useState<ReadonlySet<string>>(() => new Set());
   const blocked = useSurfaceBlocked();
+  const held = useAutomaticDialogsHeld();
   const undo = useUndoAvailable();
   useEffect(
     () => () => {
@@ -98,17 +97,11 @@ export function ConfirmDialogs({
   );
   const next = automatic.find((item) => !offered.has(item.id));
   useEffect(() => {
-    if (
-      open?.announcementId &&
-      activeAnnouncements &&
-      !activeAnnouncements.some((item) => item.id === open.announcementId)
-    ) {
-      setOpen(undefined);
-    } else if (!open && !request && !blocked && !undo && next) {
+    if (!open && !request && !blocked && !held && !undo && next) {
       setOpen(next);
       setOffered((old) => new Set(old).add(next.id));
     }
-  }, [open, request, blocked, undo, next, activeAnnouncements]);
+  }, [open, request, blocked, held, undo, next]);
 
   const shown = open ?? request;
   if (!shown) return null;
@@ -129,6 +122,7 @@ export function ConfirmDialogs({
       opened
       onClose={() => finish(null)}
       closeOnClickOutside={open?.closeOnClickOutside}
+      closeOnEscape={open?.closeOnEscape}
       title={shown.title}
       withCloseButton={false}
       centered
@@ -148,7 +142,13 @@ export function ConfirmDialogs({
               variant={
                 choice.variant ?? (index === last ? undefined : "default")
               }
-              color={choice.danger ? "red" : undefined}
+              color={
+                choice.danger
+                  ? "red"
+                  : index < last && choice.variant === "subtle"
+                    ? "gray"
+                    : undefined
+              }
               onClick={() => finish(choice.id)}
             >
               {choice.label}

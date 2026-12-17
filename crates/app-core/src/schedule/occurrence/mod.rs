@@ -5,10 +5,11 @@ pub use planning::PlanningWeek;
 pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
 use super::SchoolReads;
-use std::collections::{HashMap, HashSet};
+use crate::rooms::{RoomText, Rooms};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveTime};
+use chrono::{Duration, NaiveTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -19,7 +20,7 @@ use super::alternation::{self, Alternation, Resolution};
 use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
-use super::course_scope::{course_terms, placements};
+use super::course_scope::placements;
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
@@ -61,7 +62,15 @@ pub struct Occurrence {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
+    /// The rooms as the school prints them or the person typed them, which
+    /// edit forms hold and the map opens with.
     pub room: String,
+    /// The rooms as they are shown (`crate::rooms`).
+    pub room_label: String,
+    /// The building, the room's name and the school's own text, for a view
+    /// of this one block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_place: Option<String>,
     pub start_time: String,
     pub end_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -96,9 +105,9 @@ pub struct Occurrence {
     /// exam timetable; the block keeps the user's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
-    /// The course's usual rooms, joined by ` / `, when an exam from the
+    /// The course's usual rooms as shown, joined by ` / `, when an exam from the
     /// exam timetable takes place elsewhere. Absent on planned or cancelled
-    /// blocks. The block's `room` gives the actual exam rooms.
+    /// blocks. The block's `room_label` gives the actual exam rooms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usual_room: Option<String>,
     /// Where the block sits on the period grid, when that differs from its
@@ -132,7 +141,7 @@ pub(crate) struct CourseSlot<'a> {
     pub course_id: &'a str,
     pub(crate) start_time: &'a str,
     pub(crate) end_time: &'a str,
-    pub room: &'a str,
+    pub(crate) room_label: &'a str,
 }
 
 impl Occurrence {
@@ -156,14 +165,14 @@ impl Occurrence {
                 course_id,
                 start_time: &self.start_time,
                 end_time: &self.end_time,
-                room: &self.room,
+                room_label: &self.room_label,
             })
             .into_iter()
             .chain(pair.iter().map(|course| CourseSlot {
                 course_id: &course.course_id,
                 start_time: &course.start_time,
                 end_time: &course.end_time,
-                room: &course.room,
+                room_label: &course.room_label,
             }))
     }
 
@@ -200,15 +209,6 @@ pub(crate) struct AgendaOptions {
 
 mod planning;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CourseTimeline {
-    pub last_started: Option<String>,
-    pub next: Option<String>,
-    pub class_at: Option<String>,
-}
-
 impl Default for AgendaOptions {
     fn default() -> Self {
         Self {
@@ -218,74 +218,6 @@ impl Default for AgendaOptions {
             events: None,
         }
     }
-}
-
-/// The course's meetings around `now` across every quarter it belongs to, so a
-/// 3Q–4Q course keeps its class times when the quarter changes.
-pub(crate) fn course_timeline(
-    workspace: &Value,
-    school: &SchoolReads,
-    course_id: &str,
-    now: DateTime<FixedOffset>,
-    before_days: u16,
-    after_days: u16,
-) -> Result<CourseTimeline, ScheduleError> {
-    if before_days > 366 || after_days > 366 {
-        return Err(ScheduleError::InvalidInput(
-            "course timeline range is too long".into(),
-        ));
-    }
-    let today = parse_civil_date(&super::tokyo_date(now))?;
-    let jst = FixedOffset::east_opt(9 * 3600)
-        .ok_or_else(|| ScheduleError::Compatibility("JST offset unavailable".into()))?;
-    let local_now = now.with_timezone(&jst).format("%Y-%m-%dT%H:%M").to_string();
-    let terms = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-        .map(|course| course_terms(workspace, course))
-        .unwrap_or_default();
-    let mut starts = Vec::new();
-    for offset in -(i64::from(before_days))..=i64::from(after_days) {
-        let date = (today + Duration::days(offset)).to_string();
-        for term in &terms {
-            for row in resolve_day_agenda(
-                workspace,
-                school,
-                term,
-                &date,
-                AgendaOptions {
-                    include_personal: false,
-                    ..AgendaOptions::default()
-                },
-            )? {
-                if let Some(slot) = row.course_slots().find(|slot| slot.course_id == course_id) {
-                    starts.push(format!("{}T{}", row.date, slot.start_time));
-                }
-            }
-        }
-    }
-    starts.sort();
-    starts.dedup();
-    let last_started = starts
-        .iter()
-        .rev()
-        .find(|value| value.as_str() <= local_now.as_str())
-        .map(|value| format!("{value}:00+09:00"));
-    let next = starts
-        .iter()
-        .find(|value| value.as_str() > local_now.as_str())
-        .map(|value| format!("{value}:00+09:00"));
-    let class_at = last_started
-        .as_ref()
-        .filter(|value| value.starts_with(&today.to_string()))
-        .cloned()
-        .or_else(|| next.clone())
-        .or_else(|| last_started.clone());
-    Ok(CourseTimeline {
-        last_started,
-        next,
-        class_at,
-    })
 }
 
 /// Courses on the timetable of `term`: those with a live membership or plan
@@ -341,6 +273,7 @@ pub(crate) fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
 /// The course sources and single-session changes used by every dated read of a term.
 pub(super) struct CourseSessions<'a> {
     workspace: &'a Value,
+    rooms: &'a Rooms,
     pub(super) term: &'a str,
     courses: Arc<[Value]>,
     pub(super) range: Option<super::QuarterRange>,
@@ -353,6 +286,7 @@ pub(super) struct CourseSessions<'a> {
 impl<'a> CourseSessions<'a> {
     pub(super) fn new(
         workspace: &'a Value,
+        rooms: &'a Rooms,
         term: &'a str,
         courses: Option<Arc<[Value]>>,
     ) -> Result<Self, ScheduleError> {
@@ -363,12 +297,13 @@ impl<'a> CourseSessions<'a> {
             .collect();
         let mut moved: HashMap<_, Vec<_>> = HashMap::new();
         for (&key, &row) in &changes {
-            if let Some(date) = text(row, "date").filter(|date| Some(*date) != key_date(key)) {
+            if let Some(date) = session_date(row).filter(|date| Some(*date) != key_date(key)) {
                 moved.entry(date).or_default().push((key, row));
             }
         }
         Ok(Self {
             workspace,
+            rooms,
             term,
             courses: courses.unwrap_or_else(|| scheduled_courses(workspace, term).into()),
             range: quarter_range(workspace, term)?,
@@ -405,6 +340,17 @@ impl<'a> CourseSessions<'a> {
                 block.cancelled = None;
             }
             apply_mark(&mut block, change);
+            // A marked exam's own date, time and room, over the class's.
+            if block.kind == OccurrenceKind::Exam {
+                if let Some(exam) = change.get("exam").filter(|exam| exam.is_object()) {
+                    let class_date = block.date.clone();
+                    if apply_override(&mut block, exam, &self.periods).is_ok()
+                        && block.date != class_date
+                    {
+                        block.cancelled = None;
+                    }
+                }
+            }
         }
         Some(block)
     }
@@ -472,13 +418,50 @@ impl<'a> CourseSessions<'a> {
                     course,
                     key,
                     date,
-                    text(meeting, "room").unwrap_or_default(),
+                    self.rooms
+                        .of_course(course, text(meeting, "room").unwrap_or_default()),
                     &start,
                     &end,
                     cancelled.then_some(true),
                 );
                 block.alternation = marker;
                 blocks.push(block);
+            }
+            // A class date the person added (slotledger `3eb157`): the course
+            // meets at its usual time for that weekday, unless a weekly
+            // session already takes place that day.
+            if extra_class_dates(course).any(|extra| extra == date) {
+                let key = format!("{course_id}-extra-{date}");
+                let meets = blocks.iter().any(|block: &Occurrence| {
+                    block.course_id.as_deref() == Some(course_id) && block.cancelled != Some(true)
+                });
+                let meetings = course.get("meetings").and_then(Value::as_array);
+                let usual = meetings.and_then(|meetings| {
+                    meetings
+                        .iter()
+                        .find(|meeting| {
+                            meeting["days"].as_array().is_some_and(|days| {
+                                days.iter().any(|v| v.as_u64() == Some(u64::from(day)))
+                            })
+                        })
+                        .or_else(|| meetings.first())
+                });
+                if let Some(meeting) =
+                    usual.filter(|_| !meets && only.is_none_or(|only| only == key))
+                {
+                    if let Ok((start, end)) = meeting_clock(meeting, &self.periods) {
+                        blocks.push(course_occurrence(
+                            course,
+                            key,
+                            date,
+                            self.rooms
+                                .of_course(course, text(meeting, "room").unwrap_or_default()),
+                            &start,
+                            &end,
+                            None,
+                        ));
+                    }
+                }
             }
             for intensive in array(self.workspace, "intensiveSchedules")
                 .iter()
@@ -505,7 +488,7 @@ impl<'a> CourseSessions<'a> {
                     course,
                     key,
                     date,
-                    text(intensive, "room").unwrap_or_default(),
+                    RoomText::typed(text(intensive, "room").unwrap_or_default()),
                     start,
                     end,
                     None,
@@ -538,7 +521,7 @@ impl<'a> CourseSessions<'a> {
                 );
             }
         }
-        // `approach/day-source-precedence`: the exam timetable states what a
+        // `approach/calendar-actual-dates`: the exam timetable states what a
         // course does that day, so its rows replace the weekly sessions; only
         // a session the person says still runs stays beside them.
         let official: HashSet<&str> = published
@@ -592,16 +575,28 @@ impl<'a> CourseSessions<'a> {
             .courses
             .iter()
             .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
-        let usual: Vec<&str> = array(course, "meetings")
+        let weekly = array(course, "meetings")
             .iter()
-            .chain(
-                array(self.workspace, "intensiveSchedules")
-                    .iter()
-                    .filter(|row| visible(row) && text(row, "courseId") == Some(course_id)),
-            )
-            .filter_map(|row| text(row, "room"))
+            .filter_map(|row| Some(self.rooms.of_course(course, text(row, "room")?.trim())));
+        let intensive = array(self.workspace, "intensiveSchedules")
+            .iter()
+            .filter(|row| visible(row) && text(row, "courseId") == Some(course_id))
+            .filter_map(|row| Some(RoomText::typed(text(row, "room")?.trim())));
+        let usual: Vec<_> = weekly
+            .chain(intensive)
+            .filter(|room| !room.raw.is_empty())
             .collect();
-        super::rooms::usual_room_if_elsewhere(&exam.room, &usual)
+        let raw: Vec<_> = usual.iter().map(|room| room.raw.as_str()).collect();
+        if !self.rooms.elsewhere(&exam.room, &raw) {
+            return None;
+        }
+        let mut shown: Vec<String> = Vec::new();
+        for room in usual {
+            if !shown.contains(&room.label) {
+                shown.push(room.label);
+            }
+        }
+        Some(shown.join(" / "))
     }
 
     pub(super) fn agenda_on(
@@ -625,8 +620,29 @@ impl<'a> CourseSessions<'a> {
     }
 }
 
+/// The class session a stored key names: as the published sources and the
+/// course have it, or with the person's `change` to it applied. None when no
+/// class has that key, or the change hides it.
+pub(crate) fn session_with(
+    workspace: &Value,
+    rooms: &Rooms,
+    key: &str,
+    change: Option<&Value>,
+) -> Result<Option<Occurrence>, ScheduleError> {
+    for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
+        let sessions = CourseSessions::new(workspace, rooms, term, None)?;
+        if let Some(session) = sessions.original(key)? {
+            return Ok(match change {
+                Some(change) => sessions.edited(session, change),
+                None => Some(session),
+            });
+        }
+    }
+    Ok(None)
+}
+
 /// The civil date a class session key ends with.
-pub(super) fn key_date(key: &str) -> Option<&str> {
+pub(crate) fn key_date(key: &str) -> Option<&str> {
     key.get(key.len().saturating_sub(10)..)
         .filter(|date| parse_civil_date(date).is_ok())
 }
@@ -663,7 +679,8 @@ pub(crate) fn occurrences_on_date(
     date: &str,
     options: AgendaOptions,
 ) -> Result<Vec<Occurrence>, ScheduleError> {
-    let sessions = CourseSessions::new(workspace, term, options.courses.clone())?;
+    let rooms = Rooms::default();
+    let sessions = CourseSessions::new(workspace, &rooms, term, options.courses.clone())?;
     sessions.agenda_on(date, &[], options)
 }
 
@@ -686,7 +703,11 @@ fn occurs_on_weekday(row: &Value, day: u8) -> bool {
         .is_some_and(|days| days.iter().any(|v| v.as_u64() == Some(u64::from(day))))
 }
 
-fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -> Option<Occurrence> {
+fn personal_occurrence(
+    event: &Value,
+    date: &str,
+    key: impl std::fmt::Display,
+) -> Option<Occurrence> {
     let id = text(event, "id").unwrap_or_default();
     let start_time = super::timing::canonical_clock(text(event, "startTime")?)?;
     let end_time = super::timing::canonical_clock(text(event, "endTime")?)?;
@@ -703,6 +724,8 @@ fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -
         title: text(event, "title").unwrap_or_default().into(),
         subtitle: None,
         room: text(event, "room").unwrap_or_default().into(),
+        room_label: text(event, "room").unwrap_or_default().into(),
+        room_place: None,
         start_time,
         end_time,
         end_date: None,
@@ -777,11 +800,21 @@ pub(crate) fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     problems
 }
 
+/// The class dates the person added to a course (`overrides.extraClasses`).
+pub(crate) fn extra_class_dates(course: &Value) -> impl Iterator<Item = &str> {
+    course
+        .pointer("/overrides/extraClasses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
 fn course_occurrence(
     course: &Value,
     key: String,
     date: &str,
-    room: &str,
+    room: RoomText,
     start: &str,
     end: &str,
     cancelled: Option<bool>,
@@ -801,7 +834,9 @@ fn course_occurrence(
             .unwrap_or_default()
             .into(),
         subtitle: text(course, "code").map(str::to_owned),
-        room: room.into(),
+        room: room.raw,
+        room_label: room.label,
+        room_place: room.place,
         start_time: start.into(),
         end_time: end.into(),
         end_date: None,
@@ -879,7 +914,7 @@ pub(crate) fn resolve_day_agenda(
     date: &str,
     options: AgendaOptions,
 ) -> Result<Vec<Occurrence>, ScheduleError> {
-    let sessions = CourseSessions::new(workspace, term, options.courses.clone())?;
+    let sessions = CourseSessions::new(workspace, &school.rooms, term, options.courses.clone())?;
     let published = super::exams::published_exam_views(workspace, school, term);
     sessions.agenda_on(date, &published, options)
 }
@@ -909,6 +944,8 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         title: exam.title.clone(),
         subtitle: Some(exam.code.clone()),
         room: exam.room.clone(),
+        room_label: exam.room_label.clone(),
+        room_place: exam.room_place.clone(),
         periods: exam.periods,
         start_time: start.clone(),
         end_time: end.clone(),
@@ -931,6 +968,16 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
 
 /// The user's mark on a class session: an exam or quiz takes the class's
 /// place, a cancelled class stays visible to undo, and `class` runs anyway.
+/// The day a session's record puts it on: a marked exam's own date, else the
+/// class's corrected one.
+pub(crate) fn session_date(row: &Value) -> Option<&str> {
+    let marked = matches!(text(row, "mark"), Some("exam" | "quiz"));
+    marked
+        .then(|| row.get("exam").and_then(|exam| text(exam, "date")))
+        .flatten()
+        .or_else(|| text(row, "date"))
+}
+
 fn apply_mark(block: &mut Occurrence, row: &Value) {
     match text(row, "mark") {
         Some("cancelled") => block.cancelled = Some(true),
@@ -950,18 +997,28 @@ fn apply_override(
     teaching_periods: &[TeachingPeriod],
 ) -> Result<(), ScheduleError> {
     let clock = override_clock(row, teaching_periods)?;
-    let canonical = |raw| super::timing::canonical_clock(raw)
-        .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()));
-    let start = text(row, "startTime").or_else(|| clock.map(|v| v.0)).map(canonical).transpose()?;
-    let end = text(row, "endTime").or_else(|| clock.map(|v| v.1)).map(canonical).transpose()?;
+    let canonical = |raw| {
+        super::timing::canonical_clock(raw)
+            .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()))
+    };
+    let start = text(row, "startTime")
+        .or_else(|| clock.map(|v| v.0))
+        .map(canonical)
+        .transpose()?;
+    let end = text(row, "endTime")
+        .or_else(|| clock.map(|v| v.1))
+        .map(canonical)
+        .transpose()?;
     if let Some(v) = text(row, "date") {
         block.date = v.into()
     }
     if let Some(v) = text(row, "title") {
         block.title = v.into()
     }
-    if let Some(v) = text(row, "room") {
-        block.room = v.into()
+    if let Some(v) = text(row, "room").filter(|v| *v != block.room) {
+        block.room = v.into();
+        block.room_label = v.into();
+        block.room_place = None;
     }
     if let Some(v) = text(row, "courseId") {
         block.course_id = Some(v.into())
@@ -1019,7 +1076,10 @@ fn meeting_clock(
                 "Meeting start and end times are invalid.".into(),
             ));
         };
-        Ok((start.format("%H:%M").to_string(), end.format("%H:%M").to_string()))
+        Ok((
+            start.format("%H:%M").to_string(),
+            end.format("%H:%M").to_string(),
+        ))
     };
     let Some(values) = meeting.get("periods").and_then(Value::as_array) else {
         return stored();

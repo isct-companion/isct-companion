@@ -1,6 +1,7 @@
 package app.isctcompanion.features.settings
 
 import androidx.compose.material3.TextButton
+import android.icu.text.ListFormatter
 import android.provider.Settings
 import android.content.Intent
 import android.Manifest
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.NotificationScheduler
 import app.isctcompanion.design.Card
+import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -119,13 +121,6 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
                 RowDivider(inset = Theme.rowX)
                 PickerRow(t("settings.main.remindMe"), choices.examLeadMinutes.toInt(), leadOptions.exams.map(UInt::toInt)) { lead(Preference.ExamLeadMinutes(it.toUInt())) }
             }
-            // Also decides Today's upcoming exams, so it stays while reminders
-            // are off and asks for no permission.
-            RowDivider(inset = Theme.rowX)
-            SwitchRow(
-                t("settings.main.countQuizzesAsExams"), choices?.quizzes == true,
-                detail = t("settings.main.quizzesAppearInUpcomingExams"),
-            ) { on -> scope.launch { model.setPreference(Preference.Quizzes(on)) } }
         }
         Card(Modifier.padding(top = Theme.space4)) {
             SwitchRow(t("settings.main.remindMeBeforeAssignmentDeadlines"), choices?.assignments == true) { toggle({ on -> Preference.Assignments(on) }, it) }
@@ -133,7 +128,8 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
                 RowDivider(inset = Theme.rowX)
                 NavRow(
                     t("settings.main.remindMe"),
-                    choices.assignmentLeadMinutes.map(UInt::toInt).sortedDescending().joinToString("、", transform = ReminderLeads::label),
+                    choices.assignmentLeadMinutes.map(UInt::toInt).sortedDescending().map(ReminderLeads::label)
+                        .let { ListFormatter.getInstance(Localizer.locale).format(it) },
                     onClick = openLeads,
                 )
             }

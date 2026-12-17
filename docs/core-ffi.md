@@ -89,8 +89,8 @@ row the shell showed carries that row's `rev`, which Core checks;
 | Surface               | Main methods                                                                                                     |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
-| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpLink`, `deleteCredentials`                                        |
-| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `schoolBrowsing`, back/forward/reload         |
+| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                     |
+| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload            |
 | Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
 | Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
 | Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                    |
@@ -119,7 +119,9 @@ typed. Arrays become foreign lists and Core's deserializer rechecks fixed length
 Business validation, timestamps, revision checking and commits remain in Core.
 Foreign callers supply complete records, including default field values; Core's
 custom serde defaults are not automatically foreign constructor defaults.
-`openSchool` returns `SchoolWeb { result: SchoolWebResult }` and
+`openSchool(site, surface, entry)` dispatches in UI call order and returns
+`SchoolWebResult` immediately. Navigation and sign-in complete through the existing events.
+
 `schoolWebPage` returns `SchoolWebPage { page }`, the page Core's
 `school-web-page` event carries; read it after subscribing and keep the
 higher `revision`. Dynamic document fields do not erase result discriminants.
@@ -179,6 +181,12 @@ Native ports are mechanisms:
   pending reminder times and payloads, then apply Core's registrations, updates,
   cancellations and immediate deliveries. Core records possible OS ownership
   before dispatch and uses the port's receipt to distinguish confirmed results.
+- `NativeOwnerCheck`, installed by `attachOwnerCheck`: the system's prompt that
+  the device's owner is there (biometrics, or the device passcode).
+  `readSavedSecret` answers only after it says `Confirmed`; without the port
+  every saved secret stays closed. Decide nothing else here: which secrets
+  need the check, and that one answer counts for five minutes, is Core's. Ask
+  the system each time Core calls.
 
 `BrowserEvents` holds only a weak engine listener. Stale generations are rejected
 by Core, and callbacks retained beyond shutdown return Closed. Native browser

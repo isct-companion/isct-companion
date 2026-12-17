@@ -19,7 +19,6 @@ final class AppNotices {
         let id: String
         let title: String
         var message: String? = nil
-        var announcementId: String? = nil
         let actions: [Action]
     }
 
@@ -28,6 +27,19 @@ final class AppNotices {
     private(set) var flows: Set<UUID> = []
 
     func show(_ text: String) { feedback = Feedback(text: text) }
+
+    /// Runs what the person asked for; a failure shows its reason as a toast.
+    /// Whether it succeeded.
+    @discardableResult
+    func attempt(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            show(AppModel.describe(error))
+            return false
+        }
+    }
     func expire(_ id: UUID) { if feedback?.id == id { feedback = nil } }
 
     func confirm(title: String, message: String? = nil, action: String, destructive: Bool = false,
@@ -35,6 +47,13 @@ final class AppNotices {
         requests.append(Dialog(id: UUID().uuidString, title: title, message: message, actions: [
             .init(label: cancelLabel, role: .cancel, run: {}),
             .init(label: action, role: destructive ? .destructive : nil, preferred: !destructive, run: run),
+        ]))
+    }
+
+    /// A dialog with nothing to decide.
+    func inform(title: String, message: String, closeLabel: String) {
+        requests.append(Dialog(id: UUID().uuidString, title: title, message: message, actions: [
+            .init(label: closeLabel, role: .cancel, run: {}),
         ]))
     }
 
@@ -67,32 +86,26 @@ struct AppNoticeLayer: ViewModifier {
     @AppStorage(Guide.welcomeKey) private var welcomed = false
     @State private var welcome = false
     @State private var dialog: AppNotices.Dialog?
-    @State private var offered: Set<String> = []
     let blocked: Bool
+    /// The tab bar's height; a toast outside the TabView has to clear it itself.
+    let tabBar: CGFloat
     let connect: () -> Void
+    let openSync: () -> Void
 
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
-    private var activeIds: [String] { model.announcements?.active.map(\.id) ?? [] }
-    private var updateCandidate: AppRelease? {
-        (model.preferences?.appUpdateChecks ?? true) ? model.updateOffer : nil
-    }
-    private var pendingAnnouncements: [AnnouncementView] {
-        model.announcementsReady ? model.announcements?.pending ?? [] : []
-    }
 
     private struct Eligibility: Equatable {
         let interactive, busy, welcomed: Bool
         let undo: UUID?
         let current, user, update: String?
-        let active, pending: [String]
     }
 
     private var eligibility: Eligibility {
         Eligibility(
             interactive: interactive, busy: busy, welcomed: welcomed, undo: model.undo?.id,
             current: dialog?.id, user: model.notices.requests.first?.id,
-            update: updateCandidate?.version, active: activeIds, pending: pendingAnnouncements.map(\.id)
+            update: model.updateOffer?.version
         )
     }
 
@@ -108,7 +121,7 @@ struct AppNoticeLayer: ViewModifier {
                     }
                     welcome = shown
                 }
-            )) { WelcomeSheet(connect: connect) }
+            )) { WelcomeSheet(connect: connect, openSync: openSync) }
             .alert(dialog?.title ?? "", isPresented: Binding(
                 get: { dialog != nil },
                 set: { if !$0 { dialog = nil } }
@@ -124,29 +137,28 @@ struct AppNoticeLayer: ViewModifier {
                 if let message = shown.message { Text(message) }
             }
             .onChange(of: eligibility, initial: true) { _, _ in advance() }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let undo = model.undo {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: t("app.hidTitle", ["title": undo.title]),
-                        undo: { Task { await model.undoHide(undo) } },
-                        expire: { model.dismissUndo(undo) }
-                    ).id(undo.id)
-                } else if let feedback = model.notices.feedback {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: feedback.text,
-                        expire: { model.notices.expire(feedback.id) }
-                    ).id(feedback.id)
+            .overlay(alignment: .bottom) {
+                Group {
+                    if let undo = model.undo {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: undo.text,
+                            undo: { Task { await model.applyUndo(undo) } },
+                            expire: { model.dismissUndo(undo) }
+                        ).id(undo.id)
+                    } else if let feedback = model.notices.feedback {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: feedback.text,
+                            expire: { model.notices.expire(feedback.id) }
+                        ).id(feedback.id)
+                    }
                 }
+                .padding(.bottom, tabBar)
             }
     }
 
     private func advance() {
-        if let id = dialog?.announcementId, !activeIds.contains(id) {
-            dialog = nil
-            return
-        }
         guard interactive, dialog == nil, !busy else { return }
         if let requested = model.notices.takeRequest() {
             dialog = requested
@@ -157,7 +169,7 @@ struct AppNoticeLayer: ViewModifier {
             welcome = true
             return
         }
-        if let release = updateCandidate, offered.insert("update:\(release.version)").inserted {
+        if let release = model.updateOffer {
             let done = { model.closeUpdate(release.version) }
             var actions: [AppNotices.Dialog.Action] = [
                 .init(label: t("common.later"), role: .cancel, run: done),
@@ -169,22 +181,17 @@ struct AppNoticeLayer: ViewModifier {
             dialog = .init(
                 id: "update:\(release.version)",
                 title: t("appUpdate.prompt.available", ["version": release.version]),
+                message: releaseNotes(release.notes),
                 actions: actions
             )
-            return
         }
-        guard let item = pendingAnnouncements.first(where: { !offered.contains("announcement:\($0.id)") })
-        else { return }
-        let id = "announcement:\(item.id)"
-        offered.insert(id)
-        let answer = { Task { await model.answerAnnouncement(item.id) } }
-        var actions: [AppNotices.Dialog.Action] = [
-            .init(label: t("announcements.acknowledge"), preferred: true, run: { _ = answer() }),
-        ]
-        if let link = item.link, let url = URL(string: link.url) {
-            actions.append(.init(label: link.label, run: { _ = answer(); openURL(url) }))
-        }
-        dialog = .init(id: id, title: item.title, message: item.body, announcementId: item.id, actions: actions)
+    }
+
+    /// A release's changes under "What's new", one bullet each; an alert's
+    /// message scrolls when the list is long.
+    private func releaseNotes(_ notes: [String]) -> String? {
+        guard !notes.isEmpty else { return nil }
+        return ([t("appUpdate.prompt.whatsNew")] + notes.map { "• \($0)" }).joined(separator: "\n")
     }
 }
 
@@ -199,7 +206,7 @@ private struct FeedbackCapsule: View {
         Group {
             if interactive {
                 HStack {
-                    Text(text).lineLimit(2)
+                    Text(text).lineLimit(4)
                     if let undo {
                         Spacer()
                         Button(t("common.undo"), action: undo).fontWeight(.semibold)

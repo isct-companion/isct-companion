@@ -2,7 +2,7 @@ import Foundation
 import IsctCore
 
 extension AppModel {
-    /// "Save and connect": Core signs in with the entered details and keeps
+    /// "Connect": Core signs in with the entered details and keeps
     /// them only when the school accepted them (`.connected`); any other
     /// outcome saved nothing.
     func connect(_ profile: SchoolAuthProfile, _ credentials: SchoolCredentials) async throws -> SchoolConnectOutcome? {
@@ -30,10 +30,10 @@ extension AppModel {
         return code
     }
 
-    /// The saved school OTP setup as an `otpauth://` link, read only when the
-    /// person asks to add it to an authenticator or copy it.
-    func otpSetupLink() async throws -> String {
-        guard let session, case let .text(value) = try await session.schoolOtpLink().value() else {
+    /// A saved secret in plain text, once the phone confirmed its owner
+    /// (`OwnerCheck`); throws `SdkError.Cancelled` when the prompt was closed.
+    func readSavedSecret(_ secret: SavedSecret) async throws -> String {
+        guard let session, case let .text(value) = try await session.readSavedSecret(secret: secret).value() else {
             throw CancellationError()
         }
         return value

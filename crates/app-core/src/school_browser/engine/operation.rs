@@ -24,16 +24,13 @@
 //! identity was written and the page still lands on the sign-in page does it
 //! sign in, write and open the target once more. The network, maintenance
 //! and the store's failures never send a password. While it recovers the view
-//! is covered and the person may cancel. A write already handed to the
-//! platform is the view's fact (`ViewState::write_pending`): it outlives the
-//! operation, the next one waits for it, a navigation sent meanwhile is held,
-//! and a view it covers comes back only when it ended.
+//! is covered and the person may cancel. The platform answers a write well
+//! within `WEB_STORE_LIMIT`; one that did not is a failure of the store, and
+//! the sessions' queue keeps everything behind it in order.
 
 use super::*;
-use crate::school_session::{
-    SchoolSessionState, WebStop, WebWrite, SEED_WAIT, WEB_OPERATION_DEADLINE, WEB_STORE_LIMIT,
-};
-use tokio::{sync::mpsc, time::Instant};
+use crate::school_session::{SchoolSessionState, WebStop, WEB_OPERATION_DEADLINE};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// The last page of a view's or popup's visit that the App's Reload opens
@@ -46,24 +43,64 @@ pub(super) struct Visit {
     /// produced is reopened by its address and the form is never sent
     /// again. Memory only: the restore record on disk is narrower.
     last: Option<Url>,
-    /// The page the person's link asked for, until a page arrives: when the
-    /// link ended on the sign-in page, this is where they were going.
+    /// Where the view is going, until a page arrives: the page an App link,
+    /// the person or the page itself asked for. With `last` this is the
+    /// view's own page, which a sign-in on the way comes back to (`landed`).
     asked: Option<Url>,
-    /// The automatic recovery was used; only the person's own navigation or
-    /// an App action allows another.
-    spent: bool,
+    /// The view follows a link through the identity provider, whose end Core
+    /// does not know: the page it ends on is the one asked for.
+    through: bool,
+    /// The automatic recovery was used, up to this generation of the
+    /// account's identity: the person's own navigation, an App action or a
+    /// newer identity (they signed in again in Settings) allows another.
+    spent: Option<u64>,
     /// The person brought this sign-in page about, or wants it: no automatic
     /// recovery until a school page arrives or they act again.
     hold: bool,
+    /// The person chose "Sign in manually" here: until `hold` ends, no panel
+    /// covers the sign-in pages they go through.
+    by_hand: bool,
     /// The page is a sign-in page and the account's saved credentials may
     /// sign it in: the manual way out when the automatic one got stuck.
     pub(super) offer: bool,
+    /// The LMS activity whose work the page on screen hands in.
+    handing_in: Option<u64>,
+    /// A page of the identity provider's trip arrived since the last site
+    /// page: the next school page is a sign-in's landing.
+    hopped: bool,
+    /// The person is asked to sign in here: a sign-in page arrived since the
+    /// last site page or the last navigation Core sent.
+    signing_in: bool,
+}
+
+/// A page of the trip through the identity provider or a sign-in route:
+/// the next site page that arrives after one is a sign-in's landing, whose
+/// identity Core reads back.
+pub(super) fn is_hop(url: &Url) -> bool {
+    (on_provider(url) && !is_portal_page(url)) || is_login_url(url)
+}
+
+/// Whether `url`, in a view of `site`, is a school page past every sign-in:
+/// no page of the trip, of no outside site, where the view was going.
+pub(super) fn signed_in_page(site: SchoolSite, url: &Url) -> bool {
+    !is_hop(url)
+        && !outside_school(url.as_str())
+        && Landing::of(site, url) == Some(Landing::Arrived)
 }
 
 fn on_provider(url: &Url) -> bool {
     url.host_str()
         .and_then(SchoolAuthProfile::for_auth_host)
         .is_some()
+}
+
+/// The identity provider also hosts these two ordinary portal pages, where a
+/// trip ends in any site's view.
+fn is_portal_page(url: &Url) -> bool {
+    [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
+        .iter()
+        .filter_map(|site| Url::parse(site.start_url()).ok())
+        .any(|entry| entry.origin() == url.origin() && entry.path() == url.path())
 }
 
 impl Visit {
@@ -74,67 +111,149 @@ impl Visit {
         }
         let url = &request.url;
         let submits_sign_in =
-            matches!(request.kind, NavigationKind::FormSubmit) && is_identity_login(url);
-        if submits_sign_in
-            || matches!(request.kind, NavigationKind::BackForward)
-            || is_logout_url(url)
-        {
+            matches!(request.kind, NavigationKind::FormSubmit) && is_sign_in_page(url);
+        if submits_sign_in {
             self.hold();
             return;
         }
+        if matches!(request.kind, NavigationKind::BackForward) || is_logout_url(url) {
+            self.leave();
+            return;
+        }
         let link = matches!(request.kind, NavigationKind::Link);
-        if (request.user_gesture || link) && !is_identity_login(url) {
-            self.allow();
-            self.asked = link.then(|| reopen_url(url.as_str())).flatten();
+        // A sign-in page's script goes on with the gesture that sent the
+        // form: only a link there is the person's.
+        if link || !self.signing_in {
+            if (request.user_gesture || link) && !is_sign_in_page(url) {
+                self.allow();
+            }
+            self.goes(url, matches!(request.kind, NavigationKind::FormSubmit));
         }
     }
 
-    /// An App link's target: where a sign-in on the way should come back to.
+    /// The view sets out for `url`. A redirect to the sign-in on the way
+    /// changes nothing. A site's own login route and a form's answer are no
+    /// page to come back to: the page on screen is.
+    fn goes(&mut self, url: &Url, form: bool) {
+        let hop = is_hop(url);
+        if hop && self.asked.is_some() {
+            return;
+        }
+        if hop && on_provider(url) && !is_sign_in_page(url) {
+            self.through = true;
+        } else if hop || form {
+            self.asked = self.last.clone();
+        } else {
+            self.ask(url);
+        }
+    }
+
+    /// Whether `url`, about to arrive in a view of `site`, ends a sign-in the
+    /// school accepted: the first page after the trip through the identity
+    /// provider, on a school site. One the person left the trip for (an
+    /// outside link on the sign-in page) says nothing of the session.
+    pub(super) fn signs_in(&self, site: SchoolSite, url: &Url) -> bool {
+        self.hopped && signed_in_page(site, url)
+    }
+
+    /// The page to open instead of `url`, which ends a sign-in in a view of
+    /// `site`: the view's own (`reopen`), wherever the school sent it. All
+    /// views of an account share the identity provider's one session, which
+    /// also holds where a sign-in returns to, so a view that loads meanwhile
+    /// takes that over (`p4jdj5`). Core's own navigation is never sent back,
+    /// so nothing loops.
+    pub(super) fn landed(&mut self, site: SchoolSite, url: &Url) -> Option<Url> {
+        if !self.signing_in || self.through || !self.signs_in(site, url) {
+            return None;
+        }
+        let own = self
+            .reopen(site)
+            .filter(|own| reopen_url(url.as_str()).as_ref() != Some(own))?;
+        self.offer = false;
+        Some(own)
+    }
+
+    /// Core sends the view somewhere itself: no sign-in of the person's ends
+    /// there.
+    pub(super) fn sent(&mut self) {
+        self.signing_in = false;
+    }
+
+    /// What the view was going to turned out to be a file: it stays on its
+    /// page.
+    pub(super) fn stayed(&mut self) {
+        self.asked = None;
+        self.through = false;
+    }
+
+    /// Where the view is going: what a sign-in on the way comes back to. One
+    /// Core cannot open again ends wherever it ends.
     pub(super) fn ask(&mut self, url: &Url) {
         self.asked = reopen_url(url.as_str());
+        self.through = self.asked.is_none();
     }
 
     /// The person's action: another automatic recovery may run.
     pub(super) fn allow(&mut self) {
-        self.spent = false;
+        self.spent = None;
         self.hold = false;
+        self.by_hand = false;
     }
 
     pub(super) fn hold(&mut self) {
         self.hold = true;
-        self.asked = None;
     }
 
-    pub(super) fn spend(&mut self) {
-        self.spent = true;
+    /// The person left where the view was going (Back, a sign-out).
+    pub(super) fn leave(&mut self) {
+        self.hold();
+        self.stayed();
     }
 
-    /// Whether the automatic recovery may run, with a page to return to.
-    pub(super) fn recovers(&self) -> bool {
-        !self.spent && !self.hold && (self.last.is_some() || self.asked.is_some())
+    /// The recovery runs, or ended, with the identity of `generation`.
+    pub(super) fn spend(&mut self, generation: u64) {
+        self.spent = Some(generation);
+    }
+
+    pub(super) fn held(&self) -> bool {
+        self.hold
+    }
+
+    pub(super) fn spent(&self) -> bool {
+        self.spent.is_some()
+    }
+
+    /// Whether the automatic recovery may run while the account's identity is
+    /// `generation`, with a page to return to.
+    pub(super) fn recovers(&self, generation: u64) -> bool {
+        self.spent != Some(generation)
+            && !self.hold
+            && (self.last.is_some() || self.asked.is_some())
     }
 
     /// A main-frame page arrived. The identity provider's pages and sign-in
-    /// routes leave the visit as it was.
-    pub(super) fn arrived(&mut self, url: &Url) {
+    /// routes leave the visit as it was. Answers the LMS activity whose
+    /// hand-in page it left: what the person did there may have changed it.
+    pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
-        // The identity provider also hosts these two ordinary portal pages.
-        let portal = [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
-            .iter()
-            .filter_map(|site| Url::parse(site.start_url()).ok())
-            .any(|entry| entry.origin() == url.origin() && entry.path() == url.path());
-        if (on_provider(url) && !portal) || is_login_url(url) {
-            return;
+        self.hopped = is_hop(url);
+        self.signing_in |= is_sign_in_page(url);
+        if self.hopped {
+            return None;
         }
+        self.signing_in = false;
         self.hold = false;
-        self.asked = None;
+        self.by_hand = false;
+        self.stayed();
         if let Some(last) = reopen_url(url.as_str()) {
             self.last = Some(last);
         }
+        let now = super::super::submission::handing_in(url);
+        std::mem::replace(&mut self.handing_in, now).filter(|left| Some(*left) != now)
     }
 
-    /// Where the App's Reload opens: the page the person's link asked for,
-    /// or else the last page recorded. While none is
+    /// The view's own page, which the App's Reload and a finished sign-in
+    /// open: the one it is going to, or else the last recorded. While none is
     /// (the view opened on the sign-in page, or only on pages that are no
     /// school site's), it is `site`'s start page: the one address
     /// known to open with a GET, where the engine's own reload might send a
@@ -152,6 +271,9 @@ impl Visit {
 pub(super) enum Landing {
     /// The identity provider's sign-in page.
     SignIn,
+    /// The site's own sign-in page: its session ended, and its entry page
+    /// signs in with the account (`signed_out_site`).
+    SignedOut,
     /// Anywhere else but the provider's hand-off pages.
     Arrived,
     Failed,
@@ -163,9 +285,16 @@ impl Landing {
         if is_identity_login(url) {
             return Some(Self::SignIn);
         }
-        // The provider's own site (the Science Tokyo portal on Extic) is a
-        // destination; its other pages are the trip.
-        if on_provider(url) && SchoolSite::for_url(url.as_str()) != Some(site) {
+        if signed_out_site(url) == Some(site) {
+            return Some(Self::SignedOut);
+        }
+        // The provider's own site (the Science Tokyo portal on Extic) and
+        // the portal pages it hosts are destinations; its other pages are
+        // the trip, the portal's own hand-off included.
+        if on_provider(url)
+            && !is_portal_page(url)
+            && (SchoolSite::for_url(url.as_str()) != Some(site) || is_login_url(url))
+        {
             return None;
         }
         Some(Self::Arrived)
@@ -189,6 +318,10 @@ impl WebOp {
     pub(super) fn cancel(&self) {
         self.cancel.cancel();
     }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 /// What starts an operation.
@@ -210,7 +343,6 @@ struct Plan {
     profile: SchoolAuthProfile,
     account: u64,
     storage: u64,
-    deadline: Instant,
     /// Where it opens, with a GET, once the identity is written.
     target: Url,
     /// An App link: it opens the target first, and recovers only if that
@@ -219,9 +351,10 @@ struct Plan {
     /// Its cancel: a write it queued that has not reached the platform yet
     /// is dropped once it is cancelled.
     cancel: CancellationToken,
-    /// The person's Reload on the sign-in page: it may go through a pause
-    /// after a failure.
-    past_pause: bool,
+    /// The person's own Reload or sign-in button: it may go through a pause
+    /// after a failure, and writes the identity even while they sign in by
+    /// hand in another view (`shared::by_hand`).
+    explicit: bool,
 }
 
 fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
@@ -235,14 +368,46 @@ fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
     }
 }
 
+impl SchoolWebProblem {
+    /// The panel that says it; a `hold` nobody goes through says why and
+    /// until when instead, and offers no action.
+    pub(super) fn panel(self, hold: Option<&Hold>) -> SchoolWebAccess {
+        let (problem, title, action) = match (hold, self) {
+            (Some(hold), _) if hold.problem.kind == SchoolSignInProblemKind::RateLimited => {
+                (Self::Unreachable, "web.signIn.rateLimited", None)
+            }
+            (Some(_), _) => (Self::Unreachable, "web.signIn.failurePause", None),
+            (_, Self::Unreachable) => {
+                (self, "web.signIn.unreachable", Some(SchoolWebAction::Retry))
+            }
+            (_, Self::Rejected) => (
+                self,
+                "web.signIn.rejected",
+                Some(SchoolWebAction::UpdatePassword),
+            ),
+            (_, Self::Storage) => (self, "web.signIn.storage", None),
+            (_, Self::StillSignIn) => (self, "web.signIn.stillSignIn", None),
+        };
+        SchoolWebAccess::Problem {
+            problem,
+            title: title.into(),
+            time: hold.map(|hold| hold.until),
+            action,
+        }
+    }
+}
+
 impl ViewState {
-    /// Whether Core keeps the view out of sight now: an operation signing it
-    /// in, a write begun under a cover, or a write past its limit. An App
-    /// link's own write leaves its page in view (`Plan::open_first`).
+    pub(super) fn signing_in(&self) -> bool {
+        self.op.as_ref().is_some_and(|op| op.covering)
+    }
+
+    /// Whether Core keeps the view out of sight now: signing it in, or what
+    /// the last operation left to say, whose panel takes the page's place
+    /// until the person signs in manually (`cancel_sign_in`) or another page
+    /// arrives (`hhdakh`).
     pub(super) fn wants_cover(&self) -> bool {
-        self.write_storing
-            || (self.write_pending.is_some() && self.write_covers)
-            || self.op.as_ref().is_some_and(|op| op.covering)
+        self.signing_in() || self.problem.is_some()
     }
 }
 
@@ -259,28 +424,25 @@ impl Inner {
         let cancel = CancellationToken::new();
         let (landed, receiver) = mpsc::unbounded_channel();
         let open_first = matches!(start, Start::Go(_));
-        let past_pause = matches!(start, Start::Reload);
+        let explicit = matches!(start, Start::Reload);
         // A recovery stays covered until its page arrives; an App link shows
         // its page unless that page asks for a sign-in.
         let covering = !open_first;
+        let generation = self.sessions.identity_generation(profile);
         let planned = self.state.with(|state| {
             let visit = state.visit_mut(browser)?;
             if !matches!(start, Start::Landed) {
                 visit.allow();
             }
             if covering {
-                visit.spend();
+                visit.spend(generation);
             }
             let target = match start {
-                Start::Go(url) => {
-                    visit.ask(&url);
-                    url
-                }
+                Start::Go(url) => url,
                 Start::Reload | Start::Landed => visit.reopen(site)?,
             };
             let view = state.views.get_mut(&site)?;
             view.problem = None;
-            view.deferred_navigation = None;
             let previous = view.op.replace(WebOp {
                 id,
                 browser,
@@ -305,10 +467,9 @@ impl Inner {
             profile,
             account: self.sessions.account_generation(profile),
             storage: self.sessions.web_storage(),
-            deadline: Instant::now() + WEB_OPERATION_DEADLINE,
             target,
             open_first,
-            past_pause,
+            explicit,
             cancel: cancel.clone(),
         };
         self.sync_cover(site);
@@ -325,41 +486,15 @@ impl Inner {
 
     async fn run(
         self: Arc<Self>,
-        mut plan: Plan,
+        plan: Plan,
         mut landed: mpsc::UnboundedReceiver<Landing>,
         cancel: CancellationToken,
     ) {
-        let mut write = None;
-        let mut changed = self.state.with(|state| {
-            state
-                .views
-                .get(&plan.site)
-                .map(|view| view.write_changed.subscribe())
-        });
-        let ended = {
-            let work = async {
-                if let Some(changed) = changed.as_mut() {
-                    loop {
-                        let pending = *changed.borrow_and_update();
-                        if !pending {
-                            break;
-                        }
-                        if changed.changed().await.is_err() {
-                            return Some(None);
-                        }
-                    }
-                }
-                plan.deadline = Instant::now() + WEB_OPERATION_DEADLINE;
-                tokio::time::timeout_at(plan.deadline, self.operate(&plan, &mut landed, &mut write))
-                    .await
-                    .ok()
-            };
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => Some(None),
-                _ = self.tasks.closed() => Some(None),
-                ended = work => ended,
-            }
+        let ended = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Some(None),
+            _ = self.tasks.closed() => Some(None),
+            ended = tokio::time::timeout(WEB_OPERATION_DEADLINE, self.operate(&plan, &mut landed)) => ended.ok(),
         };
         let problem = match ended {
             Some(problem) => problem,
@@ -375,67 +510,49 @@ impl Inner {
                 })
                 .then_some(SchoolWebProblem::Unreachable),
         };
-        // A write already handed to the platform ends before the view is
-        // given back. Past `WEB_STORE_LIMIT` the view stays covered and says
-        // the store has not finished, until the write really ended.
-        if let Some(write) = write.as_mut() {
-            if write.wait(WEB_STORE_LIMIT).await.is_none() {
-                self.storing(&plan);
-                // Only the view waits for as long as the write takes. Core's
-                // exit does not (`SchoolBrowserEngine::shutdown` drains this
-                // task before the sessions stop the queue), and the view
-                // stays covered: its write never ended.
-                tokio::select! {
-                    biased;
-                    _ = write.ended() => {}
-                    _ = self.tasks.closed() => return,
-                }
-            }
-        }
-        self.end_write(&plan);
         self.finish(plan.site, plan.id, problem);
     }
 
     async fn operate(
-        &self,
+        self: &Arc<Self>,
         plan: &Plan,
         landed: &mut mpsc::UnboundedReceiver<Landing>,
-        write: &mut Option<WebWrite>,
     ) -> Option<SchoolWebProblem> {
-        // ① An App link: its page, with the identity written first only when
-        // that needs nothing from the school. Most pages end here.
+        // ① An App link: its page, with what Core can write without asking the
+        // school first (`write_first`). Most pages end here.
         if plan.open_first {
-            if let Some(identity) = self.sessions.fresh(plan.profile) {
-                let written = self.write(plan, identity, write).await;
-                if !self.still(plan) {
-                    return None;
-                }
-                // The platform still has it: nothing opens over it.
-                if written.is_err() && write.as_ref().is_some_and(WebWrite::pending) {
-                    return Some(SchoolWebProblem::Storage);
-                }
-            }
-            if self.open_and_land(plan, landed).await? != Landing::SignIn {
+            #[cfg_attr(not(feature = "volatile-web-sessions"), allow(unused_variables))]
+            let unverified = self.write_first(plan).await;
+            if !self.still(plan) {
                 return None;
+            }
+            match self.open_and_land(plan, landed).await? {
+                Landing::SignIn => {}
+                Landing::SignedOut => return self.still_signed_out(plan),
+                Landing::Arrived | Landing::Failed => return None,
+            }
+            // The identity it wrote led to the identity provider's sign-in
+            // page: that identity is no identity, and step ② signs in at once.
+            // A site's own sign-in page (above) proves nothing of it.
+            #[cfg(feature = "volatile-web-sessions")]
+            if let Ok(Some(generation)) = unverified {
+                self.sessions.cold_refused(plan.profile, generation).await;
             }
             // Nothing saved to sign in with: the page is the person's.
-            let session = self.sessions.snapshot();
-            if session.profile(plan.profile).state == SchoolSessionState::NotConfigured {
+            if !self.configured(plan) {
                 return None;
             }
-            self.state.with(|state| {
-                if let Some(visit) = state.visit_mut(plan.browser) {
-                    visit.spend();
-                }
-            });
-            self.cover(plan, true);
+            self.take_over(plan);
+        }
+        // The person signs in by hand in another view of the account: the
+        // shared session is theirs until that view lands or leaves; no
+        // identity is got or written for it but by their own action.
+        if self.held(plan) {
+            log::info!(target: "app_core::school_browser", "web operation {} leaves the page: a sign-in by hand runs in another view", plan.id);
+            return None;
         }
         // ② The identity: as it is, verified, or signed in (the one chance).
-        let ready = match self
-            .sessions
-            .prepare_web(plan.profile, plan.past_pause)
-            .await
-        {
+        let ready = match self.sessions.prepare_web(plan.profile, plan.explicit).await {
             Ok(ready) => ready,
             Err(stop) => return problem(stop),
         };
@@ -443,15 +560,17 @@ impl Inner {
             return None;
         }
         // ③ Into the web view, through the one exit, and the target again.
-        let identity = match self.write(plan, ready.identity, write).await {
+        let identity = match self.write(plan, ready.identity).await {
             Ok(identity) => identity,
             Err(stop) => return problem(stop),
         };
         if !self.still(plan) {
             return None;
         }
-        if self.open_and_land(plan, landed).await? != Landing::SignIn {
-            return None;
+        match self.open_and_land(plan, landed).await? {
+            Landing::SignIn => {}
+            Landing::SignedOut => return self.still_signed_out(plan),
+            Landing::Arrived | Landing::Failed => return None,
         }
         // ④ The page asks for a sign-in although the identity was written.
         if ready.signed_in {
@@ -460,7 +579,7 @@ impl Inner {
         log::info!(target: "app_core::school_browser", "web operation {} signing in: the page refused the verified identity", plan.id);
         let identity = match self
             .sessions
-            .sign_in_web(plan.profile, identity, plan.past_pause)
+            .sign_in_web(plan.profile, identity, plan.explicit)
             .await
         {
             Ok(identity) => identity,
@@ -469,7 +588,7 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
-        if let Err(stop) = self.write(plan, identity, write).await {
+        if let Err(stop) = self.write(plan, identity).await {
             return problem(stop);
         }
         if !self.still(plan) {
@@ -477,72 +596,86 @@ impl Inner {
         }
         match self.open_and_land(plan, landed).await? {
             Landing::SignIn => Some(SchoolWebProblem::StillSignIn),
+            Landing::SignedOut => self.still_signed_out(plan),
             Landing::Arrived | Landing::Failed => None,
         }
     }
 
-    /// Opens the target and waits for where it arrives. `None`: it could not
-    /// be sent. A landing still queued from before says nothing about this
-    /// navigation.
+    /// Whether the account has something saved to sign in with.
+    fn configured(&self, plan: &Plan) -> bool {
+        self.sessions.snapshot().profile(plan.profile).state != SchoolSessionState::NotConfigured
+    }
+
+    /// An App link's page asked for a sign-in: from here the operation is
+    /// the visit's one automatic recovery, out of the person's sight.
+    fn take_over(&self, plan: &Plan) {
+        let generation = self.sessions.identity_generation(plan.profile);
+        self.state.with(|state| {
+            if let Some(visit) = state.visit_mut(plan.browser) {
+                visit.spend(generation);
+            }
+        });
+        self.cover(plan, true);
+    }
+
+    /// What to say when the site stays on its own sign-in page: nothing
+    /// without an account, whose page it then is.
+    fn still_signed_out(&self, plan: &Plan) -> Option<SchoolWebProblem> {
+        self.configured(plan)
+            .then_some(SchoolWebProblem::StillSignIn)
+    }
+
+    /// Opens the target and answers where it arrives. A target that ends on
+    /// the site's own sign-in page goes through the site's entry page, which
+    /// signs in with the account, and is then opened again; the entry page
+    /// landing on the identity provider answers `SignIn` like any target.
     async fn open_and_land(
         &self,
         plan: &Plan,
         landed: &mut mpsc::UnboundedReceiver<Landing>,
     ) -> Option<Landing> {
+        let landing = self.open_url(plan, &plan.target, landed).await?;
+        let entry = Url::parse(plan.site.start_url()).ok()?;
+        if landing != Landing::SignedOut || plan.target == entry || !self.configured(plan) {
+            return Some(landing);
+        }
+        self.take_over(plan);
+        let entered = self.open_url(plan, &entry, landed).await?;
+        if entered != Landing::Arrived || is_sign_in_page(&plan.target) {
+            return Some(entered);
+        }
+        self.open_url(plan, &plan.target, landed).await
+    }
+
+    /// Opens `url` and waits for where it arrives. `None`: it could not be
+    /// sent. A landing still queued from before says nothing about this
+    /// navigation.
+    async fn open_url(
+        &self,
+        plan: &Plan,
+        url: &Url,
+        landed: &mut mpsc::UnboundedReceiver<Landing>,
+    ) -> Option<Landing> {
         while landed.try_recv().is_ok() {}
-        self.open_target(plan)?;
+        self.send(plan, url.clone())?;
         Some(landed.recv().await.unwrap_or(Landing::Failed))
     }
 
     /// Writes `identity`, or the verified generation that replaced it while
     /// the write waited for its turn, and returns the generation written.
-    /// An earlier write of the operation ends first. A queued write's handle
-    /// is in `slot` before anything is awaited, so one that has not answered
-    /// within `SEED_WAIT`, or whose operation was stopped meanwhile, is
-    /// still waited for before the view is given back.
-    async fn write(
-        &self,
-        plan: &Plan,
-        mut identity: u64,
-        slot: &mut Option<WebWrite>,
-    ) -> Result<u64, WebStop> {
-        if let Some(earlier) = slot.as_mut() {
-            if earlier.wait(WEB_STORE_LIMIT).await.is_none() {
-                return Err(WebStop::Storage);
-            }
-        }
+    async fn write(self: &Arc<Self>, plan: &Plan, mut identity: u64) -> Result<u64, WebStop> {
         for _ in 0..2 {
-            let started = self.state.with(|state| {
-                let Some(view) = state.views.get_mut(&plan.site) else {
-                    return false;
-                };
-                if !view.op.as_ref().is_some_and(|op| op.id == plan.id)
-                    || view.write_pending.is_some()
-                {
-                    return false;
-                }
-                view.write_pending = Some(plan.id);
-                view.write_covers = view.op.as_ref().is_some_and(|op| op.covering);
-                view.write_changed.send_replace(true);
-                true
-            });
-            if !started {
+            if self.held(plan) {
                 return Err(WebStop::Stale);
             }
-            self.sync_cover(plan.site);
-            let answer = match self
+            let queued = self
                 .sessions
-                .seed(plan.profile, identity, plan.cancel.clone())
-            {
-                Ok(queued) => slot.insert(queued).wait(SEED_WAIT).await,
-                Err(stop) => Some(Err(stop)),
-            };
-            if answer.is_some() {
-                self.end_write(plan);
-            }
-            let answer = answer.unwrap_or(Err(WebStop::Storage));
-            match answer {
-                Ok(()) => return Ok(identity),
+                .seed(plan.profile, identity, plan.cancel.clone())?;
+            match queued.landed().await {
+                Ok(()) => {
+                    self.reopen_stuck(plan.profile, Some(plan.browser));
+                    return Ok(identity);
+                }
                 Err(WebStop::Stale) => match self.sessions.fresh(plan.profile) {
                     Some(newer) if newer != identity => identity = newer,
                     _ => return Err(WebStop::Stale),
@@ -551,6 +684,54 @@ impl Inner {
             }
         }
         Err(WebStop::Stale)
+    }
+
+    /// Whether operation `plan` may not write an identity now: the person
+    /// signs in by hand in another view of the account, and the operation is
+    /// not their own Reload.
+    fn held(&self, plan: &Plan) -> bool {
+        !plan.explicit && self.signing_in_by_hand(plan.profile, Some(plan.browser))
+    }
+
+    /// What an App link's page is given before it opens: a cold view the
+    /// saved identity, any other a freshly verified one. The answer
+    /// is the generation it wrote unverified, which the provider's sign-in
+    /// page then proves invalid; a fresh one sent there is written again
+    /// before a password goes out.
+    async fn write_first(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
+        // Claimed before the write: in a view opening meanwhile the store
+        // is no longer empty, and an unverified identity could replace a
+        // sign-in of this one.
+        #[cfg(feature = "volatile-web-sessions")]
+        if self.state.with(|state| state.warm.insert(plan.profile)) {
+            let fresh = self.sessions.fresh(plan.profile);
+            let written = self.write_cold(plan).await;
+            if written.is_err() {
+                self.state.with(|state| state.warm.remove(&plan.profile));
+            }
+            return Ok(written?.filter(|generation| fresh != Some(*generation)));
+        }
+        if let Some(identity) = self.sessions.fresh(plan.profile) {
+            self.write(plan, identity).await?;
+        }
+        Ok(None)
+    }
+
+    #[cfg(feature = "volatile-web-sessions")]
+    async fn write_cold(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
+        if self.held(plan) {
+            return Err(WebStop::Stale);
+        }
+        let queued = self
+            .sessions
+            .seed_cold(plan.profile, plan.cancel.clone())
+            .await?;
+        let Some((write, identity)) = queued else {
+            return Ok(None);
+        };
+        write.landed().await?;
+        self.reopen_stuck(plan.profile, Some(plan.browser));
+        Ok(Some(identity))
     }
 
     /// Whether the operation still stands: its view kept it, and neither
@@ -569,18 +750,23 @@ impl Inner {
             })
     }
 
-    fn open_target(&self, plan: &Plan) -> Option<()> {
-        let url = plan.target.clone();
-        log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), url.path());
+    fn send(&self, plan: &Plan, url: Url) -> Option<()> {
+        log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), bare_path(&url));
+        self.navigate_for(plan.browser, url, Some(plan.id))
+    }
+
+    /// Navigates `browser`, for its view's operation `op` when one waits for
+    /// the landing: that landing is this navigation's from now on.
+    pub(super) fn navigate_for(&self, browser: BrowserId, url: Url, op: Option<u64>) -> Option<()> {
         let action = self
-            .dispatch_for(plan.browser, BrowserAction::Navigate(url), Some(plan.id))
+            .dispatch_for(browser, BrowserAction::Navigate(url), op)
             .ok()?;
         self.state.with(|state| {
             if let Some(op) = state
                 .views
-                .get_mut(&plan.site)
+                .get_mut(&browser.site)
                 .and_then(|view| view.op.as_mut())
-                .filter(|op| op.id == plan.id)
+                .filter(|running| Some(running.id) == op)
             {
                 op.action = Some(action);
             }
@@ -604,58 +790,32 @@ impl Inner {
         }
     }
 
-    /// Operation `plan` ended with a write the platform has not finished:
-    /// its view is covered and says so until the write ends.
-    fn storing(&self, plan: &Plan) {
-        let changed = self.state.with(|state| {
-            let view = state.views.get_mut(&plan.site)?;
-            if view.write_pending != Some(plan.id) {
-                return None;
-            }
-            view.write_storing = true;
-            Some(())
-        });
-        if changed.is_some() {
-            self.sync_cover(plan.site);
-            self.publish_page(plan.site);
-        }
-    }
-
-    fn end_write(&self, plan: &Plan) {
-        let ended = self.state.with(|state| {
-            let view = state.views.get_mut(&plan.site)?;
-            if view.write_pending != Some(plan.id) {
-                return None;
-            }
-            view.write_pending = None;
-            view.write_storing = false;
-            view.write_changed.send_replace(false);
-            Some(view.deferred_navigation.take())
-        });
-        if let Some(deferred) = ended {
-            self.sync_cover(plan.site);
-            self.publish_page(plan.site);
-            if let Some((browser, command)) = deferred.filter(|_| !self.tasks.is_closed()) {
-                let _ = self.dispatch(browser, command);
-            }
-        }
-    }
-
     /// Ends operation `id` of `site`'s view, leaving `problem` on the view.
     fn finish(&self, site: SchoolSite, id: u64, problem: Option<SchoolWebProblem>) {
+        let generation =
+            site_profile(site).map(|profile| self.sessions.identity_generation(profile));
         let ended = self.state.with(|state| {
             let view = state.views.get_mut(&site)?;
             if view.op.as_ref()?.id != id {
                 return None;
             }
-            view.op = None;
+            let op = view.op.take()?;
             view.problem = problem;
+            // The identity it got itself is no newer one.
+            let visit = state.visit_mut(op.browser).filter(|visit| visit.spent());
+            if let (Some(visit), Some(generation)) = (visit, generation) {
+                visit.spend(generation);
+            }
             Some(())
         });
         if ended.is_some() {
             log::info!(target: "app_core::school_browser", "web operation {id} ended site={site:?} problem={problem:?}");
             self.sync_cover(site);
             self.publish_page(site);
+            {
+                self.page_moved();
+                self.hand_over(site);
+            }
         }
     }
 
@@ -682,11 +842,7 @@ impl Inner {
     /// recovery or why there is none.
     pub(super) fn sign_in_page(self: &Arc<Self>, browser: BrowserId) {
         let site = browser.site;
-        if site == SchoolSite::SciencePortal
-            && self
-                .state
-                .with(|state| state.otp.as_ref().is_some_and(otp::Enrollment::active))
-        {
+        if self.state.with(|state| state.enrolling(site)) {
             return;
         }
         let Some(profile) = site_profile(site).filter(|_| self.sessions.seeds_web()) else {
@@ -706,20 +862,24 @@ impl Inner {
             SchoolSessionState::Unavailable => Some(SchoolWebProblem::Unreachable),
             _ => None,
         };
-        let shown = self.shown(browser);
+        let generation = self.sessions.identity_generation(profile);
         let recover = self.state.with(|state| {
+            let shown = state.shown(browser);
             let idle = state.views.get(&site).is_some_and(|view| view.op.is_none());
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;
-            let recover = idle && shown && signs_in && visit.recovers();
-            if idle {
+            let recover = idle && shown && signs_in && visit.recovers(generation);
+            if idle && !visit.by_hand {
                 state.views.get_mut(&site)?.problem = problem;
             }
             Some(recover)
         });
         match recover {
             Some(true) => self.start(site, browser, profile, Start::Landed),
-            Some(false) => self.publish_page(site),
+            Some(false) => {
+                self.publish_page(site);
+                self.hand_over(site);
+            }
             None => {}
         }
     }
@@ -748,41 +908,74 @@ impl Inner {
 }
 
 impl SchoolBrowserEngine {
-    /// The person's "Cancel, I'll sign in myself" on a view Core is signing
-    /// in. The view comes back once a write already handed to the platform
-    /// has ended.
+    /// The person's "Sign in manually" on the panel over `site`'s view: an
+    /// operation signing it in stops, or what the last one left to say goes,
+    /// and the page in front is theirs to sign in on (the visit holds the
+    /// automatic recovery back), in a view apart
+    /// (`sign_in`).
     pub fn cancel_sign_in(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        let op = self.0.state.with(|state| {
-            let (browser, cancel) = state
-                .views
-                .get(&site)
-                .and_then(|view| view.op.as_ref())
-                .map(|op| (op.browser, op.cancel.clone()))?;
+        if self.0.state.with(|state| state.hand(site).is_some()) {
+            return Ok(false);
+        }
+        Ok(self.stop_sign_in(site, true))
+    }
+
+    /// Stops what Core does or says about signing `site`'s view in; `apart`
+    /// opens the account's sign-in by hand in its place.
+    pub(super) fn stop_sign_in(&self, site: SchoolSite, apart: bool) -> bool {
+        let stopped = self.0.state.with(|state| {
+            let view = state.views.get_mut(&site)?;
+            let problem = view.problem;
+            let (browser, cancel) = match view.op.as_ref() {
+                Some(op) => (op.browser, Some(op.cancel.clone())),
+                None => {
+                    view.problem.take()?;
+                    (view.popups.last().map_or(view.id, |popup| popup.id), None)
+                }
+            };
             if let Some(visit) = state.visit_mut(browser) {
                 visit.hold();
+                visit.by_hand = true;
             }
-            Some(cancel)
+            Some((cancel, problem))
         });
-        Ok(match op {
-            Some(cancel) => {
-                log::info!(target: "app_core::school_browser", "web operation cancelled site={site:?}");
-                cancel.cancel();
-                true
-            }
-            None => false,
-        })
+        let Some((cancel, problem)) = stopped else {
+            return false;
+        };
+        log::info!(target: "app_core::school_browser", "signing in by hand site={site:?}");
+        // Before the page under it shows again.
+        if apart {
+            self.0.sign_in_by_hand(site, problem);
+        }
+        match cancel {
+            Some(cancel) => cancel.cancel(),
+            None => self.0.publish_page(site),
+        }
+        true
     }
 }
 
 impl AccountViews for Inner {
-    /// The account's sign-out: its operations end and its views close.
+    /// The view on screen says again until when nobody signs it in.
+    fn holds_changed(&self) {
+        if let Some(site) = self.state.with(|state| state.browsing()) {
+            self.publish_page(site);
+        }
+    }
+
+    /// The account's sign-out: its operations end and its views close. The
+    /// clear that follows empties the store, so every account's next view
+    /// is cold again.
     fn stop(&self) {
         let gone = self.state.with(|state| {
             if let Some(otp) = state.otp.as_mut() {
                 otp.stop();
             }
+            #[cfg(feature = "volatile-web-sessions")]
+            state.warm.clear();
             std::mem::take(&mut state.views)
         });
+        self.end_hands();
         for view in gone.into_values() {
             if let Some(op) = &view.op {
                 op.cancel();

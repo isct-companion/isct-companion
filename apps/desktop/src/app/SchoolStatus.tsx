@@ -3,7 +3,7 @@ import type {
   SyncSnapshot,
 } from "../generated/persistence";
 import { notify } from "../components/notifications/notify";
-import { UiButton } from "../components/ui";
+import { Tooltip, UiButton } from "../components/ui";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { popupNativeMenu } from "../platform/native-menu";
@@ -70,16 +70,17 @@ export function SchoolStatusDot({
       ),
     ).catch(notify.error);
   return (
-    <UiButton
-      type="button"
-      className="schoolStatusDot"
-      data-kind={overview.kind}
-      aria-haspopup="menu"
-      aria-label={`${t("app.schoolConnectionStatus")}: ${overview.text}`}
-      title={overview.text}
-      onClick={open}
-    >
-      <i aria-hidden="true" />
-    </UiButton>
+    <Tooltip label={overview.text} side="right">
+      <UiButton
+        type="button"
+        className="schoolStatusDot"
+        data-kind={overview.kind}
+        aria-haspopup="menu"
+        aria-label={`${t("app.schoolConnectionStatus")}: ${overview.text}`}
+        onClick={open}
+      >
+        <i aria-hidden="true" />
+      </UiButton>
+    </Tooltip>
   );
 }

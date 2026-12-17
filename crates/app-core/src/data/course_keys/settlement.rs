@@ -1,7 +1,7 @@
 use super::*;
 
 /// Gives every temporary course its formal id where the registry now names
-/// its subject (`approach/course-id-merge` v2), keeping the old id as an
+/// its subject (`approach/course-internal-id`), keeping the old id as an
 /// alias; a course the person made keeps its own. Runs when the store opens,
 /// when Isct-Data's registry or catalog changes and with a school write's
 /// keys; running it again changes nothing. Returns the courses that moved.
@@ -138,12 +138,13 @@ pub(super) fn move_edited_course(
         .as_deref()
         .map(serde_json::from_str::<Value>)
         .transpose()?;
+    let previous = value.clone();
     let mut moved = value.clone();
     moved["id"] = into.into();
-    if held
-        .as_ref()
-        .is_none_or(|held| cloud_merge::compare(&moved, held).is_gt())
-    {
+    if let Some(held) = &held {
+        moved = edit_history::merge("manual_courses", held, &moved);
+    }
+    if held.as_ref() != Some(&moved) {
         upsert_row(transaction, "manual_courses", &moved, true)?;
     }
     transaction.execute(
@@ -162,6 +163,7 @@ pub(super) fn move_edited_course(
     value["updatedAt"] = timestamp.clone().into();
     value["updatedBy"] = device.into();
     value["deletedAt"] = timestamp.into();
+    edit_history::record("manual_courses", Some(&previous), &mut value);
     upsert_row(transaction, "manual_courses", &value, true)?;
     Ok(())
 }

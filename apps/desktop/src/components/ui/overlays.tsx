@@ -192,6 +192,7 @@ const Floating = createContext<{
   closeOnClickOutside?: boolean;
   onDismiss?: () => void;
   updatePositionStrategy?: "optimized" | "always";
+  focusOnOpen?: boolean;
 }>({ position: "bottom", offset: 4 });
 type FloatingProps = {
   children: ReactNode;
@@ -205,6 +206,9 @@ type FloatingProps = {
   arrowSize?: number;
   shadow?: string;
   trapFocus?: boolean;
+  /** For a dropdown with controls of its own: opening moves focus onto it,
+   * so Tab continues inside instead of skipping the portalled content. */
+  focusOnOpen?: boolean;
   closeOnClickOutside?: boolean;
   onDismiss?: () => void;
   /** "always" follows the anchor every frame, for an anchor that a transform
@@ -222,6 +226,7 @@ function PopoverRoot({
   closeOnClickOutside,
   onDismiss,
   trapFocus,
+  focusOnOpen,
   updatePositionStrategy,
 }: FloatingProps) {
   return (
@@ -234,6 +239,7 @@ function PopoverRoot({
         closeOnClickOutside,
         onDismiss,
         updatePositionStrategy,
+        focusOnOpen,
       }}
     >
       <PopoverPrimitive.Root
@@ -267,7 +273,13 @@ function PopoverContent({
         updatePositionStrategy={config.updatePositionStrategy}
         className={cx("uiPopover", className)}
         style={{ width: config.width, padding: spacing(p), ...props.style }}
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          // Focus the dropdown itself, not its first control, so nothing is
+          // pressed by accident and Tab starts at the top.
+          event.preventDefault();
+          if (config.focusOnOpen && event.currentTarget instanceof HTMLElement)
+            event.currentTarget.focus({ preventScroll: true });
+        }}
         onEscapeKeyDown={() => config.onDismiss?.()}
         onInteractOutside={(event) => {
           if (config.closeOnClickOutside === false) event.preventDefault();

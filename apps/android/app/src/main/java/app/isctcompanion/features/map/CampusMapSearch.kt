@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -48,6 +49,7 @@ internal fun SearchBar(
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val focus = LocalFocusManager.current
     Row(
         modifier
             .defaultMinSize(minHeight = Control)
@@ -66,6 +68,8 @@ internal fun SearchBar(
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search,
             ),
+            // Compose gives Search no default action.
+            onKeyboardAction = { focus.clearFocus() },
             interactionSource = interaction,
             modifier = Modifier.weight(1f),
             decorator = { field ->
@@ -98,7 +102,7 @@ internal fun Results(query: String, answer: Result<CampusMapSearch>?, pick: (Cam
         found.results.isEmpty() -> Text(
             t("campusMap.noResults"),
             style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
-            modifier = Modifier.padding(start = Theme.cardPadding, end = Theme.cardPadding, bottom = Theme.cardPadding),
+            modifier = Modifier.padding(Theme.cardPadding),
         )
         // About three rows: the map stays in view above the keyboard.
         else -> LazyColumn(Modifier.heightIn(max = 200.dp)) {

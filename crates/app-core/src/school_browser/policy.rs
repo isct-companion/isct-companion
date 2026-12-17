@@ -134,6 +134,12 @@ const NOT_REOPENED: &[&str] = &[
     "password",
 ];
 
+/// `url`'s path without its parameters, which can hold a session
+/// (TSUBAME's `;jsessionid=`): what a log may say of it.
+pub(crate) fn bare_path(url: &Url) -> &str {
+    url.path().split(';').next().unwrap_or_default()
+}
+
 /// The address the App's Reload opens again for a page the person visited:
 /// the school page as it was, its fragment and the `NOT_REOPENED`
 /// parameters dropped, so the page (a forum discussion's `d`, a search's
@@ -192,17 +198,64 @@ pub fn browsing_target(
 /// such as the LMS `/login/` and `/auth/` pages. This is the single sign-in
 /// detector shared by the browser engine and the LMS downloaders.
 pub(crate) fn is_login_url(url: &Url) -> bool {
-    is_identity_login(url)
-        || url.path_segments().is_some_and(|mut segments| {
-            segments.any(|segment| segment == "login" || segment == "auth")
-        })
+    is_sign_in_page(url)
+        || url
+            .path_segments()
+            .is_some_and(|mut segments| segments.any(|segment| LOGIN_SEGMENTS.contains(&segment)))
 }
+
+/// The path segments of a service's own login or SSO hand-off route.
+pub(crate) const LOGIN_SEGMENTS: [&str; 2] = ["login", "auth"];
+/// TSUBAME's host, and the paths (before `;`, without the trailing `/`) it
+/// answers a page with when its session is missing (`signed_out_site`).
+pub(crate) const TSUBAME_HOST: &str = "portal.t4.gsic.titech.ac.jp";
+pub(crate) const TSUBAME_SIGN_IN_PATHS: [&str; 2] = ["/ptl", "/ptl/requestLogin"];
+/// GetAccess's host and resource list, and the start of the `ReturnUrl` of
+/// a 教務Web page sent there signed out (`signed_out_site`).
+pub(crate) const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
+pub(crate) const GETACCESS_RESOURCE_LIST: &str = "/GetAccess/ResourceList";
+pub(crate) const KYOMU_RETURN_PREFIX: &str = "/titech/";
 
 /// A page that signs the person out: the sign-in page it ends on is what they
 /// asked for. A school's logout route says so in its path.
 pub(crate) fn is_logout_url(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     path.contains("logout") || path.contains("signout")
+}
+
+/// A page that asks for a sign-in: the identity provider's, or a site's own
+/// (`signed_out_site`).
+pub(crate) fn is_sign_in_page(url: &Url) -> bool {
+    is_identity_login(url) || signed_out_site(url).is_some()
+}
+
+/// The site whose missing or ended session shows as the page at `url`,
+/// instead of the identity provider's sign-in page; the site's entry page
+/// signs in with the account (`SchoolSite::start_url`).
+///
+/// TSUBAME answers every page with `/ptl/`, its sign-in by a mailed one-time
+/// code (`/ptl/requestLogin`), and writes a new session into the path
+/// (`/ptl/;jsessionid=…`), which it then answers 404. 教務Web sends a page to
+/// GetAccess's resource list with the page in `ReturnUrl`, which GetAccess
+/// never returns to: with the account signed in there, the list itself is
+/// shown. Without `ReturnUrl` the list is the Tokyo Tech portal's own page.
+pub(crate) fn signed_out_site(url: &Url) -> Option<SchoolSite> {
+    let path = bare_path(url);
+    match url.host_str()? {
+        TSUBAME_HOST if TSUBAME_SIGN_IN_PATHS.contains(&path.trim_end_matches('/')) => {
+            Some(SchoolSite::Tsubame)
+        }
+        GETACCESS_HOST
+            if path == GETACCESS_RESOURCE_LIST
+                && url.query_pairs().any(|(key, value)| {
+                    key.eq_ignore_ascii_case("ReturnUrl")
+                        && value.to_ascii_lowercase().starts_with(KYOMU_RETURN_PREFIX)
+                }) =>
+        {
+            Some(SchoolSite::Kyomu)
+        }
+        _ => None,
+    }
 }
 
 /// An identity-provider page where saved credentials can be entered.
@@ -233,6 +286,8 @@ pub(crate) fn is_login_step(url: &Url) -> bool {
 pub enum DenyReason {
     /// The view (or its opener) is gone or was replaced.
     Closed,
+    /// A hidden site tried to open another window or app.
+    Background,
     /// Plain HTTP the person did not ask for. Nothing relaxes ATS or
     /// cleartext rules; a link the person follows goes to the system browser.
     Cleartext,

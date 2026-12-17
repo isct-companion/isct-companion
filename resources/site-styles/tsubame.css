@@ -1,0 +1,561 @@
+/* TSUBAME portal (portal.t4.gsic.titech.ac.jp, Bootstrap 5).
+ * Scoped to `data-isct-site="tsubame"`; built into Core
+ * (`school_browser::presets`) with tsubame.js.
+ *
+ * Written against the portal's inheritance tree, not its pages. Every page
+ * comes from one template on Bootstrap 5, so a rule for a layer reaches
+ * every page that inherits it:
+ *
+ *   Master page    header (#head-nav .head-navbar, language, logout),
+ *                  .wrapper: side panel (#sidebarMenu, its accordion menu
+ *                  groups; the list of the person's groups, #groupid, which
+ *                  tsubame.js moves into the header) beside
+ *                  .main-column > .content-main, footer (#foot-nav)
+ *   Containers     .card (.card-header .caption, .card-body), the notice
+ *   Components     .table (.table-bordered, header rows .table-primary;
+ *                  each outermost table in a sideways-scrolling box from
+ *                  tsubame.js, `.isct-scroll`), buttons, form controls,
+ *                  pagination, badges
+ *
+ * Measured over the 15 pages reachable from the menu (top, jobs, nodes,
+ * user information, SSH keys, terms, payment codes, groups and group
+ * detail, history …): cards on 11, tables on 10. No rule names a page or a
+ * group.
+ *
+ * A redesign of the shell: the navy of the header stays, slimmer, and each
+ * menu group keeps its colour on its icon; the black sidebar becomes a plain
+ * light column.
+ * Wide windows keep the side panel; narrow ones put the menu above the
+ * content as a grid of cards. No text, link or control goes away. The page
+ * also fixes its content too wide for the window (long notices ran off the
+ * right edge); that is undone here. */
+
+:root[data-isct-site="tsubame"] {
+  --t-navy: #0a3561;
+  --t-tint: #edf2fa;
+  --t-ink: #1c2633;
+  --t-muted: #5c6b7d;
+  --t-bg: #f5f7fa;
+  --t-surface: #fff;
+  --t-line: #dde4ee;
+  /* The page's own group colours: usage, user, group, links. */
+  --t-usage: #084298;
+  --t-user: #0a58ca;
+  --t-group: #146c43;
+  --t-head-h: 48px;
+  --t-side-w: 224px;
+  --t-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --ui-accent: var(--t-user);
+  --ui-ink: var(--t-ink);
+  --ui-muted: var(--t-muted);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "palt" 1;
+
+  & body {
+    background: var(--t-bg);
+    color: var(--t-ink);
+  }
+
+  /* ---------- Master page · header ---------- */
+  & body {
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  & #head-nav {
+    height: var(--t-head-h) !important;
+    min-height: 0 !important;
+    padding: 0 12px !important;
+    background: var(--t-navy) !important;
+    box-shadow: none !important;
+    gap: 8px;
+    /* The logo and title carry inline sizes; the right side had a fixed
+     * width that pushed Language off a phone screen. */
+    & .head-left-container {
+      flex: 0 1 auto;
+      width: auto !important;
+      min-width: 0;
+    }
+    & .head-right-container {
+      flex: 0 0 auto;
+      width: auto !important;
+      margin-left: auto;
+      gap: 4px;
+    }
+    & .head-navbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      & img {
+        width: 30px !important;
+        margin: 0 !important;
+      }
+      & span {
+        font-size: 16px !important;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+    }
+    & .btn {
+      padding: 4px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent !important;
+      color: rgb(255 255 255 / 0.88);
+      font-size: 13px;
+      transition: background-color 0.15s var(--t-ease);
+      &:hover {
+        background: rgb(255 255 255 / 0.14) !important;
+        color: #fff;
+      }
+    }
+    & .dropdown-menu {
+      left: auto;
+      right: 0;
+      border-color: var(--t-line);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+  }
+  /* The person's groups, moved into the header by tsubame.js where there is
+   * room: a switcher (each opens that group's page, which is what switching
+   * does). The site's label is its caption; it is always open, so the
+   * collapse button only labels. */
+  & #head-nav > .accordion {
+    --bs-accordion-bg: transparent;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    margin-left: 12px;
+    & .accordion-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      border: 0 !important;
+      background: transparent !important;
+    }
+    & :is(h2, .accordion-heade) {
+      margin: 0;
+    }
+    & .accordion-button {
+      pointer-events: none;
+      width: auto;
+      padding: 0;
+      background: transparent;
+      color: rgb(255 255 255 / 0.65);
+      font-size: 12px;
+      white-space: nowrap;
+      box-shadow: none;
+      &::after {
+        display: none;
+      }
+    }
+    & .accordion-collapse {
+      display: block !important;
+      height: auto !important;
+      min-width: 0;
+    }
+    & #groupid {
+      display: flex;
+      gap: 2px;
+      width: max-content;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 2px;
+      border-radius: 8px;
+      background: rgb(255 255 255 / 0.12);
+      & a {
+        display: block;
+        padding: 3px 10px;
+        border-radius: 6px;
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background-color 0.15s var(--t-ease);
+        &:hover {
+          background: rgb(255 255 255 / 0.16);
+        }
+        &[aria-current="page"] {
+          background: #fff;
+          color: var(--t-navy);
+        }
+      }
+    }
+  }
+
+  /* ---------- Master page · layout ---------- */
+  & .wrapper {
+    top: var(--t-head-h) !important;
+    /* Full width without the site's min-width: 100%, which let wide content
+     * push it past the window. */
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100%;
+    background: var(--t-bg) !important;
+  }
+  & .main-column,
+  & .content-main {
+    min-width: 0 !important;
+    max-width: 100%;
+    flex: 1 1 auto !important;
+  }
+  & .content-main {
+    padding: 16px 20px 28px calc(var(--t-side-w) + 20px) !important;
+    & > div {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 1200px;
+    }
+  }
+
+  /* ---------- Master page · side panel ---------- */
+  & #sidebarMenu {
+    top: var(--t-head-h) !important;
+    height: calc(100vh - var(--t-head-h)) !important;
+    width: var(--t-side-w) !important;
+    background: var(--t-surface) !important;
+    border-right: 1px solid var(--t-line);
+    padding: 8px !important;
+    & > div {
+      width: 100%;
+    }
+    /* The site draws a dark bar here, shown even with nothing to scroll. */
+    overflow-y: auto !important;
+    &::-webkit-scrollbar {
+      width: 6px;
+      background: transparent;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      border-radius: 3px;
+      background: #c9d2de;
+    }
+  }
+  /* Account facts: plain rows instead of black boxes. */
+  & #accordionUserInfo {
+    margin-bottom: 4px;
+    padding: 2px 8px 8px;
+    border-bottom: 1px solid var(--t-line);
+    & .accordion-item {
+      background: transparent !important;
+      border: 0 !important;
+      color: var(--t-ink);
+    }
+    & :is(.accordion-body, .accordion-button) {
+      padding: 2px 0;
+      background: transparent;
+      color: var(--t-ink);
+      font-size: 12.5px;
+      box-shadow: none;
+    }
+    & .accordion-button,
+    & .accordion-body > span:first-child {
+      color: var(--t-muted);
+    }
+    /* The groups, where the header has no room for them. */
+    & #groupid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      & a {
+        display: block;
+        padding: 3px 10px;
+        border-radius: 6px;
+        background: var(--t-tint);
+        color: var(--t-user);
+        font-weight: 600;
+        text-decoration: none;
+      }
+    }
+  }
+
+  /* Menu groups: a caption with the group's icon in its colour, then one
+   * row per link. */
+  & #sidebarMenu .nav-group {
+    --g: var(--t-user);
+    background: transparent !important;
+    margin: 0;
+    padding: 2px 0 4px;
+    &.bg-menu-use-state {
+      --g: var(--t-usage);
+    }
+    &.bg-menu-group {
+      --g: var(--t-group);
+    }
+    /* The managers' group (shown to managers only) keeps its own brown. */
+    &.bg-menu-manage {
+      --g: #984c0c;
+    }
+    & .sidebar-heading {
+      background: transparent !important;
+    }
+  }
+  & #sidebarMenu .my-collapse-btn {
+    width: 100% !important;
+    padding: 4px 8px !important;
+    border: 0;
+    border-radius: 6px !important;
+    color: var(--t-ink) !important;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    transition: background-color 0.15s var(--t-ease);
+    &:hover {
+      background: var(--t-tint);
+    }
+    & > div {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    & svg {
+      flex: none;
+      width: 15px;
+      height: 15px;
+      color: var(--g) !important;
+    }
+    & .sidebar-heading {
+      margin: 0;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+    & .collapse-icon {
+      color: var(--t-muted);
+      font-size: 9px;
+      transition: rotate 0.2s var(--t-ease);
+    }
+    /* The page leaves `collapsed` on open groups; aria-expanded is truthful. */
+    &[aria-expanded="false"] .collapse-icon {
+      rotate: -90deg;
+    }
+  }
+  & #sidebarMenu .nav-group .nav-link {
+    margin: 0;
+    padding: 4px 8px 4px 31px !important;
+    border-radius: 6px;
+    /* One link carries its group's fill by the page's mistake. */
+    background: transparent !important;
+    color: var(--t-muted) !important;
+    font-size: 13px;
+    transition:
+      background-color 0.15s var(--t-ease),
+      color 0.15s var(--t-ease);
+    &:hover {
+      background: var(--t-tint) !important;
+      color: var(--t-user) !important;
+    }
+    /* The page open now, marked by tsubame.js. */
+    &[aria-current="page"] {
+      background: color-mix(in oklab, var(--t-user) 12%, #fff) !important;
+      color: var(--t-user) !important;
+      font-weight: 600;
+    }
+  }
+  & #sidebarMenu .badge {
+    height: auto !important;
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+
+  /* ---------- Containers · cards and the notice ---------- */
+  & .content-main .card {
+    border: 1px solid var(--t-line);
+    border-radius: 8px;
+    box-shadow: none;
+    overflow: clip;
+    & .card-header {
+      background: var(--t-surface);
+      border-bottom: 1px solid var(--t-line);
+      padding: 8px 14px;
+      & .caption {
+        font-weight: 700;
+        font-size: 14.5px;
+      }
+    }
+    & .card-body {
+      padding: 12px 14px;
+      line-height: 1.6;
+    }
+  }
+  /* Some cards pin `min-width: 1000px` inline, wider than the window. */
+  & .content-main .card {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+  /* The box tsubame.js puts around every outermost table: a wide one (the
+   * job list) scrolls sideways in it instead of widening the page. */
+  & .content-main .isct-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  & .news h3 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  & .news ul {
+    padding-left: 1.2em;
+    & li + li {
+      margin-top: 3px;
+    }
+    & li::marker {
+      color: var(--t-user);
+    }
+  }
+  /* ---------- Components (Bootstrap 5, as the pages use them) ----------
+   * Buttons in the app's kinds: .btn-primary the fill, .btn-outline-primary
+   * the tint. Tables: one rounded hairline frame; the header row
+   * (.table-primary) keeps a blue tint so it still reads as the header.
+   * Pagination keeps its current page filled. Required marks and field
+   * errors (red, base.css) are left alone. */
+  & .content-main .btn {
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: none !important;
+  }
+  & .content-main .btn-primary {
+    background: var(--t-user) !important;
+    border-color: var(--t-user) !important;
+    &:hover {
+      background: var(--t-usage) !important;
+      border-color: var(--t-usage) !important;
+    }
+  }
+  & .content-main .btn-outline-primary {
+    background: color-mix(in oklab, var(--t-user) 10%, #fff) !important;
+    border-color: transparent !important;
+    color: var(--t-user) !important;
+    &:hover {
+      background: color-mix(in oklab, var(--t-user) 18%, #fff) !important;
+    }
+  }
+  & .content-main .table {
+    --bs-table-border-color: var(--t-line);
+    border: 1px solid var(--t-line);
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: 8px;
+    & > :not(caption) > * > * {
+      padding: 5px 8px;
+      border-width: 0 0 1px;
+    }
+    & > :not(caption) > *:last-child > *:last-child > * {
+      border-bottom-width: 0;
+    }
+  }
+  /* Its box scrolls, so the table itself can clip its rounded corners. */
+  & .content-main .table {
+    overflow: clip;
+  }
+  & .content-main .table-bordered > :not(caption) > * > * {
+    border-width: 0 1px 1px 0;
+    &:last-child {
+      border-right-width: 0;
+    }
+  }
+  & .content-main :is(.table-primary, .table-primary > th, .table-primary > td) {
+    --bs-table-bg: color-mix(in oklab, var(--t-user) 9%, #fff);
+    --bs-table-color: var(--t-ink);
+    font-weight: 600;
+  }
+  & .content-main .page-item {
+    & .page-link {
+      border-radius: 6px !important;
+      margin: 0 2px;
+      padding: 3px 9px;
+      border-color: var(--t-line);
+    }
+    &.active .page-link {
+      background: var(--t-user);
+      border-color: var(--t-user);
+    }
+  }
+  & #foot-nav {
+    background: var(--t-navy) !important;
+  }
+  & :focus-visible {
+    outline: 2px solid #5aa2ff;
+    outline-offset: 2px;
+  }
+
+  @media (width < 576px) {
+    & #head-nav {
+      padding-inline: 10px !important;
+      & .head-navbar img {
+        width: 26px !important;
+      }
+      & .head-navbar span {
+        font-size: 14.5px !important;
+      }
+      & .btn {
+        padding: 4px 8px;
+        font-size: 12.5px;
+      }
+    }
+  }
+
+  /* ---------- Responsive · narrow windows: menu above, as cards ---------- */
+  @media (width < 992px) {
+    & .wrapper {
+      flex-direction: column;
+    }
+    & .wrapper > div:first-child {
+      width: 100%;
+    }
+    & #sidebarMenu {
+      position: static !important;
+      width: 100% !important;
+      height: auto !important;
+      overflow: visible !important;
+      padding: 10px !important;
+      border-right: 0;
+      border-bottom: 1px solid var(--t-line);
+    }
+    & #sidebarMenu > div {
+      display: grid;
+      gap: 6px;
+    }
+    /* One column, in the menu's own order, as on a wide window. */
+    & #sidebarMenu ul.list-unstyled.mb-0 {
+      display: grid;
+      padding: 0 !important;
+    }
+    & #accordionUserInfo {
+      margin: 0;
+    }
+    & .content-main {
+      padding: 12px 10px 24px !important;
+    }
+  }
+
+  /* ---------- Motion ---------- */
+  & .content-main > div {
+    animation: t-rise 0.4s var(--t-ease) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & *,
+    & *::before,
+    & *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes t-rise {
+  from {
+    opacity: 0;
+  }
+}

@@ -139,7 +139,12 @@ mod backup {
 
     impl CredentialFiles for MemoryFiles {
         fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>> {
-            Box::pin(async move { Ok(self.files.lock().unwrap().get(name).cloned()) })
+            Box::pin(async move {
+                if self.offline.load(Ordering::SeqCst) {
+                    return Err(DocumentError::Transport("offline".into()));
+                }
+                Ok(self.files.lock().unwrap().get(name).cloned())
+            })
         }
 
         fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
@@ -151,6 +156,51 @@ mod backup {
                 Ok(())
             })
         }
+
+        fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                if self.offline.load(Ordering::SeqCst) {
+                    return Err(DocumentError::Transport("offline".into()));
+                }
+                self.files.lock().unwrap().remove(name);
+                Ok(())
+            })
+        }
+    }
+
+    fn login(profile: SchoolAuthProfile, password: &str) -> SchoolCredentials {
+        SchoolCredentials {
+            username: "student".into(),
+            password: password.into(),
+            otp_secret: if profile == SchoolAuthProfile::Science {
+                "JBSWY3DPEHPK3PXP".into()
+            } else {
+                String::new()
+            },
+            matrix: if profile == SchoolAuthProfile::TokyoTech {
+                "A".repeat(70)
+            } else {
+                String::new()
+            },
+        }
+    }
+
+    /// A device holding `logins` the school accepted.
+    fn device(logins: &[(SchoolAuthProfile, &str)]) -> Arc<SchoolAuthService> {
+        let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
+        for (profile, password) in logins {
+            auth.promote(*profile, &login(*profile, password)).unwrap();
+        }
+        auth
+    }
+
+    fn wrong_password<T: std::fmt::Debug>(result: Result<T, CredentialBackupError>) -> bool {
+        matches!(
+            result,
+            Err(CredentialBackupError::Decryption(
+                CredentialDecryptionError::Authentication
+            ))
+        )
     }
 
     /// The password is kept only once the file it opened or wrote agrees
@@ -160,22 +210,11 @@ mod backup {
     /// there never overwrites another device's logins.
     #[tokio::test]
     async fn the_password_is_kept_only_when_the_backup_agrees() {
+        use CredentialBackupState::{Locked, Off, On};
         let files = MemoryFiles::default();
         let first_vault = MemoryVault::default();
-        let first_auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
-        // A login the school accepted: the synchronized item holds it.
-        first_auth
-            .promote(
-                SchoolAuthProfile::Science,
-                &SchoolCredentials {
-                    username: "student".into(),
-                    password: "password".into(),
-                    otp_secret: "JBSWY3DPEHPK3PXP".into(),
-                    matrix: String::new(),
-                },
-            )
-            .unwrap();
-        let first_school = SchoolSessions::new(None, first_auth);
+        let first_school =
+            SchoolSessions::new(None, device(&[(SchoolAuthProfile::Science, "password")]));
         let first = CredentialBackup::new(&first_vault, &files);
 
         assert!(matches!(
@@ -189,49 +228,159 @@ mod backup {
             first.enable(NEW, &first_school).await,
             Err(CredentialBackupError::Cloud(_))
         ));
-        assert!(!first.configured().unwrap());
-        assert!(!first.exists().await.unwrap());
+        assert!(first.state().await.is_err(), "nothing known yet");
         files.offline.store(false, Ordering::SeqCst);
-        assert_eq!(
-            first.enable(NEW, &first_school).await.unwrap(),
-            BackupOutcome::Uploaded
-        );
-        assert!(first.configured().unwrap());
+        assert_eq!(first.state().await.unwrap(), Off);
+        first.enable(NEW, &first_school).await.unwrap();
+        assert_eq!(first.state().await.unwrap(), On);
 
         let second_vault = MemoryVault::default();
-        let second_auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
+        let second_auth = device(&[]);
         let second_school = SchoolSessions::new(None, second_auth.clone());
         let second = CredentialBackup::new(&second_vault, &files);
         let uploaded = files.backup();
-        assert!(matches!(
+        assert_eq!(second.state().await.unwrap(), Locked);
+        assert!(wrong_password(
             second
                 .enable("a different passphrase", &second_school)
-                .await,
-            Err(CredentialBackupError::Decryption(
-                CredentialDecryptionError::Authentication
-            ))
+                .await
         ));
-        assert!(!second.configured().unwrap());
+        assert_eq!(second.state().await.unwrap(), Locked);
         assert_eq!(files.backup(), uploaded);
-        assert_eq!(
-            second.enable(NEW, &second_school).await.unwrap(),
-            BackupOutcome::Restored
-        );
+        second.enable(NEW, &second_school).await.unwrap();
+        assert_eq!(second.state().await.unwrap(), On);
         assert!(second_auth.status().unwrap().science.has_otp);
+        assert_eq!(files.backup(), uploaded, "a restore only reads");
 
         files.offline.store(true, Ordering::SeqCst);
         assert!(first
-            .enable("another long passphrase", &first_school)
+            .change_password(NEW, "another long passphrase", &first_school)
             .await
             .is_err());
+        assert_eq!(first.state().await.unwrap(), On, "as last known, offline");
+        files.offline.store(false, Ordering::SeqCst);
         assert_eq!(
-            first_vault.load(PASSWORD_ACCOUNT).unwrap().as_deref(),
-            Some(NEW)
+            first.state().await.unwrap(),
+            On,
+            "the password still opens it"
         );
-        assert!(decrypt(&files.backup().unwrap(), NEW).is_ok());
 
         first.disable().unwrap();
-        assert!(!first.configured().unwrap());
-        assert!(first.exists().await.unwrap());
+        assert_eq!(first.state().await.unwrap(), Locked);
+    }
+
+    /// Any device changes the password for whoever knows the current one, and
+    /// any device deletes the copy. The others notice both instead of holding
+    /// a password that opens nothing, and no login is lost on the way.
+    #[tokio::test]
+    async fn any_device_changes_the_password_or_deletes_the_copy() {
+        use CredentialBackupState::{Locked, Off, On};
+        use SchoolAuthProfile::{Science, TokyoTech};
+        const NEXT: &str = "another long passphrase";
+        let files = MemoryFiles::default();
+        let (first_vault, second_vault) = (MemoryVault::default(), MemoryVault::default());
+        let first_school =
+            SchoolSessions::new(None, device(&[(Science, "old"), (TokyoTech, "tech")]));
+        let first = CredentialBackup::new(&first_vault, &files);
+        first.enable(NEW, &first_school).await.unwrap();
+
+        // Never had this copy's password, nor the second account.
+        let second_auth = device(&[(Science, "current")]);
+        let second_school = SchoolSessions::new(None, second_auth.clone());
+        let second = CredentialBackup::new(&second_vault, &files);
+        let uploaded = files.backup();
+        assert!(wrong_password(
+            second
+                .change_password("not the password", NEXT, &second_school)
+                .await
+        ));
+        assert!(matches!(
+            second.change_password(NEW, "short", &second_school).await,
+            Err(CredentialBackupError::Encryption(
+                CredentialEncryptionError::InvalidPassword
+            ))
+        ));
+        assert_eq!(files.backup(), uploaded);
+        second
+            .change_password(NEW, NEXT, &second_school)
+            .await
+            .unwrap();
+        let logins = decrypt(&files.backup().unwrap(), NEXT).unwrap();
+        assert!(logins.contains("current") && logins.contains("tech"));
+        assert!(!logins.contains("\"old\""), "{logins}");
+        assert!(
+            !second_auth.status().unwrap().tokyo_tech.saved,
+            "a new password signs nobody in"
+        );
+        assert_eq!(second.state().await.unwrap(), On);
+        assert_eq!(first.state().await.unwrap(), Locked);
+        assert!(wrong_password(first.enable(NEW, &first_school).await));
+        first.enable(NEXT, &first_school).await.unwrap();
+
+        files.offline.store(true, Ordering::SeqCst);
+        assert!(second.delete().await.is_err());
+        assert_eq!(second.state().await.unwrap(), On, "kept until it is gone");
+        files.offline.store(false, Ordering::SeqCst);
+        second.delete().await.unwrap();
+        assert_eq!(second_vault.load(PASSWORD_ACCOUNT).unwrap(), None);
+        assert_eq!(first.state().await.unwrap(), Off);
+        assert!(matches!(
+            first.change_password(NEXT, NEW, &first_school).await,
+            Err(CredentialBackupError::Missing)
+        ));
+        assert!(first_school.export_credentials().unwrap().contains("tech"));
+    }
+
+    /// A backup adds what this device lacks. It neither signs out an account
+    /// it does not hold nor puts an older password over one that works, and it
+    /// does replace one the school refused.
+    #[tokio::test]
+    async fn restoring_keeps_the_logins_this_device_already_has() {
+        use SchoolAuthProfile::{Science, TokyoTech};
+        let restored = |auth: Arc<SchoolAuthService>, files: MemoryFiles| async move {
+            let vault = MemoryVault::default();
+            let school = SchoolSessions::new(None, auth);
+            CredentialBackup::new(&vault, &files)
+                .enable(NEW, &school)
+                .await
+                .unwrap();
+            let bundle: serde_json::Value =
+                serde_json::from_str(&school.export_credentials().unwrap()).unwrap();
+            bundle["accounts"].clone()
+        };
+        let backup = || async {
+            let files = MemoryFiles::default();
+            let school = SchoolSessions::new(None, device(&[(Science, "old")]));
+            CredentialBackup::new(&MemoryVault::default(), &files)
+                .enable(NEW, &school)
+                .await
+                .unwrap();
+            files
+        };
+        let accounts = restored(
+            device(&[(Science, "current"), (TokyoTech, "tech")]),
+            backup().await,
+        )
+        .await;
+        assert_eq!(accounts.as_object().unwrap().len(), 2, "{accounts}");
+        assert!(accounts.to_string().contains("current"));
+        assert!(accounts.to_string().contains("tech"));
+        assert!(!accounts.to_string().contains("old"));
+
+        let accounts = restored(device(&[(TokyoTech, "tech")]), backup().await).await;
+        assert!(accounts.to_string().contains("tech"));
+        assert!(accounts.to_string().contains("old"));
+
+        let refused = device(&[(Science, "current")]);
+        let problem = crate::school_session::SchoolSignInProblem {
+            kind: crate::school_session::SchoolSignInProblemKind::InvalidCredentials,
+            message: "The ID or password was not accepted.".into(),
+        };
+        assert!(refused
+            .record_refusal(Science, &login(Science, "current"), &problem)
+            .unwrap());
+        let accounts = restored(refused, backup().await).await;
+        assert!(accounts.to_string().contains("old"));
+        assert!(!accounts.to_string().contains("current"));
     }
 }

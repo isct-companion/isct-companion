@@ -19,6 +19,7 @@ use ts_rs::TS;
 pub struct LectureMeeting {
     pub date: String,
     pub start_time: String,
+    /// As shown (`Occurrence::room_label`).
     pub room: String,
     pub in_class: bool,
 }
@@ -118,7 +119,7 @@ pub(super) fn lecture_list(
                     LectureMeeting {
                         date: day.date.clone(),
                         start_time: slot.start_time.to_owned(),
-                        room: slot.room.to_owned(),
+                        room: slot.room_label.to_owned(),
                         in_class: at(&day.date, slot.start_time)? <= now,
                     },
                 );

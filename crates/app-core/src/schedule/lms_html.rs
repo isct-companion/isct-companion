@@ -1,9 +1,9 @@
-//! Teacher HTML from LMS as a bounded, inert subset every shell can render:
-//! the rules of the desktop's `safeContent` (`features/lms/content.ts`), so
-//! desktop and mobile show the same text. No scripts, forms or styles; links
-//! only over https; images become links to themselves. Also what Core reads
-//! from that HTML for a lesson: its one-line summary, whether a label is only
-//! pictures, and where the course is in a lesson schedule table.
+//! Teacher HTML from LMS as a bounded, inert subset every shell can render.
+//! This is the only place it is made safe: the shells show what Core gives
+//! and lay it out their own way. No scripts, forms or styles; links only over
+//! https, those to LMS files marked `lmsFile`. Also what Core reads from that
+//! HTML for a lesson: its one-line summary and where the course is in a lesson
+//! schedule table.
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -17,7 +17,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use unicode_normalization::UnicodeNormalization;
 
-/// Longest source read, as on desktop.
+/// Longest source read.
 const MAX_SOURCE: usize = 100_000;
 
 /// Elements kept as they are; any other element gives way to its children.
@@ -172,10 +172,7 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
             Some(_) => {
                 let visible = match node.value() {
                     Node::Text(text) => !text.trim().is_empty(),
-                    Node::Element(tag) if matches!(tag.name(), "img" | "a") => {
-                        safe_url(tag.attr(if tag.name() == "img" { "src" } else { "href" }))
-                            .is_some()
-                    }
+                    Node::Element(tag) if tag.name() == "a" => safe_url(tag.attr("href")).is_some(),
                     _ => false,
                 };
                 if visible {
@@ -218,19 +215,18 @@ pub(crate) fn mark_schedule(html: &str, current: Option<u32>) -> String {
     out.trim().to_owned()
 }
 
-fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
+/// The lesson schedule tables of a page: each table with at least two rows
+/// that start a cell with a lesson number (1回目, 第2回, 3), as its rows and
+/// the number each row gives.
+fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
     static NUMBER: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
-    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
-    let mut marks = HashMap::new();
-    let (Ok(number), Ok(cancelled), Ok(tables), Ok(row_selector)) = (
+    let (Ok(number), Ok(tables), Ok(row_selector)) = (
         NUMBER.as_ref(),
-        CANCELLED.as_ref(),
         Selector::parse("table"),
         Selector::parse("tr"),
     ) else {
-        return marks;
+        return Vec::new();
     };
     let row_number = |row: &ElementRef| {
         row.children()
@@ -246,15 +242,32 @@ fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
                     .ok()
             })
     };
-    for table in page.select(&tables) {
-        let rows: Vec<ElementRef> = table.select(&row_selector).collect();
-        let numbered: Vec<Option<u32>> = rows.iter().map(&row_number).collect();
-        if numbered.iter().flatten().count() < 2 {
-            continue;
-        }
-        let now = numbered.iter().position(|n| *n == Some(current));
-        for (index, (row, number)) in rows.iter().zip(&numbered).enumerate() {
-            let off = cancelled.is_match(&row.text().collect::<String>());
+    page.select(&tables)
+        .map(|table| {
+            table
+                .select(&row_selector)
+                .map(|row| (row, row_number(&row)))
+                .collect::<Vec<_>>()
+        })
+        .filter(|rows| rows.iter().filter(|(_, n)| n.is_some()).count() >= 2)
+        .collect()
+}
+
+/// Whether a schedule row says its class does not take place.
+fn cancelled_row(row: &ElementRef) -> bool {
+    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
+    CANCELLED
+        .as_ref()
+        .is_ok_and(|cancelled| cancelled.is_match(&row.text().collect::<String>()))
+}
+
+fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
+    let mut marks = HashMap::new();
+    for rows in schedule_tables(page) {
+        let now = rows.iter().position(|(_, n)| *n == Some(current));
+        for (index, (row, number)) in rows.iter().enumerate() {
+            let off = cancelled_row(row);
             let before = match now {
                 Some(now) => index < now,
                 None => number.is_some_and(|n| n < current),
@@ -274,6 +287,37 @@ fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
         }
     }
     marks
+}
+
+/// The days a page's lesson schedule tables give their lessons, as
+/// (lesson number, month, day): the first date written in each numbered row
+/// (10/16, 10月16日, 2026/10/16), on best effort. A row that says its class
+/// is cancelled gives none.
+pub(crate) fn schedule_dates(html: &str) -> Vec<(u32, u32, u32)> {
+    static DATE: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?:\d{4}\s*[/年.\-]\s*)?(\d{1,2})\s*[/月]\s*(\d{1,2})"));
+    let Some(date) = DATE.as_ref().ok().filter(|_| html.contains("<table")) else {
+        return Vec::new();
+    };
+    let page = Html::parse_fragment(html);
+    let mut dates = Vec::new();
+    for rows in schedule_tables(&page) {
+        for (row, number) in rows {
+            let Some(number) = number.filter(|_| !cancelled_row(&row)) else {
+                continue;
+            };
+            let text: String = row.text().collect::<String>().nfkc().collect();
+            let day = date.captures_iter(&text).find_map(|found| {
+                let month: u32 = found.get(1)?.as_str().parse().ok()?;
+                let day: u32 = found.get(2)?.as_str().parse().ok()?;
+                ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((month, day))
+            });
+            if let Some((month, day)) = day {
+                dates.push((number, month, day));
+            }
+        }
+    }
+    dates
 }
 
 /// A folded lesson's one-line summary: the first line of the section text,
@@ -317,24 +361,7 @@ pub(crate) fn lesson_summary(html: &str) -> String {
     }
 }
 
-/// Whether a label shows only LMS pictures, which shells lay out side by
-/// side instead of one block each.
-pub(crate) fn image_only(html: &str) -> bool {
-    let page = Html::parse_fragment(head(html, MAX_SOURCE));
-    let Ok(images) = Selector::parse("img") else {
-        return false;
-    };
-    page.select(&images).any(|image| {
-        image
-            .attr("src")
-            .is_some_and(|src| src.contains("/pluginfile.php/"))
-    }) && page
-        .root_element()
-        .text()
-        .all(|text| text.trim().is_empty())
-}
-
-/// An absolute https URL, as desktop's `safeUrl` accepts.
+/// An absolute https URL.
 fn safe_url(raw: Option<&str>) -> Option<url::Url> {
     url::Url::parse(raw?)
         .ok()
@@ -351,6 +378,18 @@ fn collapse_control(url: &url::Url, raw: &str) -> bool {
                 .is_some_and(|hash| hash.starts_with("coursecontentcollapse")))
 }
 
+/// A link's address, and `lmsFile` when it is a file LMS serves: the shells
+/// show such a link as that file (a card, a ZIP's files) and any other as a
+/// link, whatever its name ends in.
+fn link_to(url: &url::Url, out: &mut String) {
+    out.push_str(" href=\"");
+    escape(url.as_str(), true, out);
+    out.push('"');
+    if adpt_isct::lms::is_plugin_file_url(url) {
+        out.push_str(" class=\"lmsFile\"");
+    }
+}
+
 fn write(
     node: NodeRef<'_, Node>,
     skip: &HashSet<NodeId>,
@@ -364,25 +403,16 @@ fn write(
         Node::Text(text) => escape(text, false, out),
         Node::Element(element) => {
             let name = element.name();
-            if name == "img" {
-                if let Some(url) = safe_url(element.attr("src"))
-                    .filter(|url| !url.path().contains("/theme/image.php/"))
-                {
-                    out.push_str("<a href=\"");
-                    escape(url.as_str(), true, out);
-                    out.push_str("\">");
-                    escape(
-                        element
-                            .attr("alt")
-                            .filter(|alt| !alt.is_empty())
-                            .unwrap_or("画像"),
-                        false,
-                        out,
-                    );
-                    out.push_str("</a>");
-                }
-                return;
-            }
+            // LMS text carries no pictures, only the theme's icons and links to
+            // files, so no shell draws one.
+            debug_assert!(
+                name != "img"
+                    || element
+                        .attr("src")
+                        .is_some_and(|src| src.contains("/theme/image.php/")),
+                "an LMS text holds a picture: {:?}",
+                element.attr("src")
+            );
             if !KEPT.contains(&name) {
                 for child in node.children() {
                     write(child, skip, marks, out);
@@ -398,9 +428,7 @@ fn write(
                         out.truncate(out.len() - 2);
                         return;
                     }
-                    out.push_str(" href=\"");
-                    escape(url.as_str(), true, out);
-                    out.push('"');
+                    link_to(&url, out);
                 }
             }
             if let Some(lang) = lang(element) {

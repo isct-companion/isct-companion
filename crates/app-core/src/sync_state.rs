@@ -196,13 +196,6 @@ pub(crate) enum Due {
     BackingOff(DateTime<Utc>),
 }
 
-impl Due {
-    #[cfg(test)]
-    pub(crate) fn is_due(self) -> bool {
-        matches!(self, Self::Missing | Self::Stale)
-    }
-}
-
 /// Automatic due check. Manual refresh ignores TTL and backoff and does not
 /// call this.
 pub(crate) fn due(state: Option<&KeyState>, ttl: Option<Duration>, now: DateTime<Utc>) -> Due {
@@ -229,8 +222,12 @@ pub(crate) fn expires_at(fetched: DateTime<Utc>, ttl: Option<Duration>) -> Optio
 /// Retry delay after `failures` consecutive failures: 5 min, ×3 each time,
 /// at most 6 h.
 pub(crate) fn backoff(failures: u32) -> Duration {
-    let minutes = 5i64.saturating_mul(3i64.saturating_pow(failures.saturating_sub(1)));
-    Duration::minutes(minutes.min(6 * 60))
+    Duration::minutes(crate::backoff::delay(
+        5,
+        3,
+        6 * 60,
+        failures.saturating_sub(1),
+    ))
 }
 
 /// A complete read of one key.
@@ -629,39 +626,3 @@ pub(crate) fn source_of_url(url: &url::Url) -> String {
 #[cfg(test)]
 #[path = "tests/sync_state.rs"]
 mod tests;
-
-/// The candidate version a key is holding back (a public file that shrank
-/// suspiciously), stored in `dataset_state.cursor`.
-pub(crate) fn cursor(connection: &Connection, key: &Key) -> Result<Option<String>, DataError> {
-    connection
-        .query_row(
-            "SELECT cursor FROM dataset_state WHERE dataset=?1 AND key=?2",
-            params![key.dataset.name(), key.key],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .optional()
-        .map(Option::flatten)
-        .map_err(DataError::from)
-}
-
-/// Sets `cursor` (creating the key's row, which reads as missing until a
-/// commit) or clears it. Freshness, failures and the validator stay.
-pub(crate) fn set_cursor(
-    connection: &Connection,
-    key: &Key,
-    cursor: Option<&str>,
-) -> Result<(), DataError> {
-    match cursor {
-        Some(cursor) => connection.execute(
-            "INSERT INTO dataset_state(dataset,key,cursor) VALUES(?1,?2,?3)
-             ON CONFLICT(dataset,key) DO UPDATE SET cursor=excluded.cursor",
-            params![key.dataset.name(), key.key, cursor],
-        ),
-        None => connection.execute(
-            "UPDATE dataset_state SET cursor=NULL WHERE dataset=?1 AND key=?2",
-            params![key.dataset.name(), key.key],
-        ),
-    }
-    .map_err(DataError::from)?;
-    Ok(())
-}

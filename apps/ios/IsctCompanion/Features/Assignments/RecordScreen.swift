@@ -26,12 +26,17 @@ struct RecordScreen: View {
         List {
             if let record {
                 if record.isOpenEmpty && record.pastEarlier.isEmpty && record.hidden.isEmpty {
-                    Text(t("lectures.noAssignments")).foregroundStyle(Theme.muted)
+                    Text(t("lectures.noAssignments"))
+                        .foregroundStyle(Theme.muted)
+                        .listRowBackground(Color.clear)
                 } else {
                     RecordSections(record: record).id(scope)
                 }
             } else {
-                ProgressView()
+                // Core has not answered yet: rows shaped like the ones coming.
+                SkeletonRows(rows: 4)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             }
         }
         .listStyle(.insetGrouped)

@@ -63,65 +63,64 @@ fun ExamDocumentScreen(id: String) {
     LaunchedEffect(id) { open() }
 
     val current = file
-    ExamFrame(calls) {
-        TabPage(
-            current?.let { documentTitle(it.document) }.orEmpty(),
-            navigationIcon = { BackButton { navigator.back() } },
-            actions = {
-                if (current != null) Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, t("examShare.more")) }
-                    DropdownMenu(menu, { menu = false }) {
+    ExamPage(
+        calls,
+        current?.let { documentTitle(it.document) }.orEmpty(),
+        navigationIcon = { BackButton { navigator.back() } },
+        actions = {
+            if (current != null) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, t("examShare.more")) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(
+                        { Text(t(if (current.downloaded) "examShare.downloaded" else "examShare.download")) },
+                        { menu = false; scope.launch { open(download = true) } },
+                        enabled = !calls.busy && !current.downloaded && !current.offline,
+                    )
+                    current.saved?.let { saved ->
                         DropdownMenuItem(
-                            { Text(t(if (current.downloaded) "examShare.downloaded" else "examShare.download")) },
-                            { menu = false; scope.launch { open(download = true) } },
-                            enabled = !calls.busy && !current.downloaded && !current.offline,
-                        )
-                        current.saved?.let { saved ->
-                            DropdownMenuItem(
-                                { Text(t(if (saved) "examShare.unsave" else "examShare.save")) },
-                                {
-                                    menu = false
-                                    scope.launch {
-                                        (calls.call(ExamAction.Save(id, !saved)) as? ExamAnswer.Saved)?.v1?.let {
-                                            file = current.copy(saved = it)
-                                        }
+                            { Text(t(if (saved) "examShare.unsave" else "examShare.save")) },
+                            {
+                                menu = false
+                                scope.launch {
+                                    (calls.call(ExamAction.Save(id, !saved)) as? ExamAnswer.Saved)?.v1?.let {
+                                        file = current.copy(saved = it)
                                     }
-                                },
-                                enabled = !calls.busy && !current.offline,
-                            )
-                        }
-                        // The opened copy under the uploader's name (Core's exportName).
-                        DropdownMenuItem({ Text(t("common.share")) }, {
-                            menu = false
-                            scope.launch {
-                                shareCopy(context, File(current.path), current.exportName, current.document.fileType)
-                            }
-                        })
-                        DropdownMenuItem({ Text(t("examShare.openOnWeb")) }, { menu = false; links.open(current.webUrl) })
-                        DropdownMenuItem(
-                            { Text(t("examShare.report"), color = Theme.colors.danger) },
-                            { menu = false; scope.launch { reporting = calls.choices() } },
+                                }
+                            },
                             enabled = !calls.busy && !current.offline,
                         )
                     }
-                }
-            },
-        ) {
-            when {
-                current != null -> Column(Modifier.fillMaxSize()) {
-                    // A downloaded copy shown without the site.
-                    if (current.offline) Text(
-                        t("examShare.offline"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Theme.colors.muted,
-                        modifier = Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2),
+                    // The opened copy under the uploader's name (Core's exportName).
+                    DropdownMenuItem({ Text(t("common.share")) }, {
+                        menu = false
+                        scope.launch {
+                            shareCopy(context, File(current.path), current.exportName, current.document.fileType)
+                        }
+                    })
+                    DropdownMenuItem({ Text(t("examShare.openOnWeb")) }, { menu = false; links.open(current.webUrl) })
+                    DropdownMenuItem(
+                        { Text(t("examShare.report"), color = Theme.colors.danger) },
+                        { menu = false; scope.launch { reporting = calls.choices() } },
+                        enabled = !calls.busy && !current.offline,
                     )
-                    Box(Modifier.weight(1f).fillMaxWidth()) { DocumentView(current) }
                 }
-                calls.busy -> Loading()
-                else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    TextButton(onClick = { scope.launch { open() } }) { Text(t("common.retry")) }
-                }
+            }
+        },
+    ) {
+        when {
+            current != null -> Column(Modifier.fillMaxSize()) {
+                // A downloaded copy shown without the site.
+                if (current.offline) Text(
+                    t("examShare.offline"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Theme.colors.muted,
+                    modifier = Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2),
+                )
+                Box(Modifier.weight(1f).fillMaxWidth()) { DocumentView(current) }
+            }
+            calls.busy -> Loading()
+            else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = { scope.launch { open() } }) { Text(t("common.retry")) }
             }
         }
     }

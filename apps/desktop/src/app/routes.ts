@@ -86,6 +86,7 @@ export function parseRoute(location: string) {
 }
 
 const sections = new Set<string>([
+  "general",
   "accounts",
   "study",
   "notifications",
@@ -93,6 +94,7 @@ const sections = new Set<string>([
   "appearance",
   "files",
   "backup",
+  "cloud-backups",
   "sources",
   "automation",
   "developer",
@@ -113,7 +115,7 @@ export function settingsSection(
     visibleSections(context).some((item) => item.id === sectionParent(value))
   )
     return value;
-  return "accounts";
+  return "general";
 }
 
 /** Runtime validation waits for courses/capabilities; redirects always replace history. */
@@ -128,13 +130,13 @@ export function routeRedirect(
   let target: string | undefined;
   if (!route.matched) target = paths.home();
   else if (route.page === "settings" && !isSection(route.section))
-    target = paths.settings("accounts");
+    target = paths.settings("general");
   else if (
     route.page === "settings" &&
     options.context &&
     settingsSection(route.section, options.context) !== route.section
   )
-    target = paths.settings("accounts");
+    target = paths.settings("general");
   else if (
     (route.courseId || route.examCourseId) &&
     options.courses &&
@@ -168,7 +170,7 @@ export function workspaceRoutes(Layout: ComponentType): RouteObject[] {
             ? {
                 loader: ({ request }: { request: Request }) =>
                   replace(
-                    paths.settings("accounts") + new URL(request.url).search,
+                    paths.settings("general") + new URL(request.url).search,
                   ),
               }
             : {}),

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-function hostTriple() {
+export function hostTriple() {
   const info = execFileSync("rustc", ["-vV"], { encoding: "utf8" });
   return /^host: (.+)$/m.exec(info)?.[1];
 }
@@ -22,12 +22,4 @@ export function targetOs(target) {
   throw new Error(
     `IsctCompanion builds only for macOS and Windows, not ${target}.`,
   );
-}
-
-export function hasCampusVpn(target) {
-  return [
-    "aarch64-apple-darwin",
-    "universal-apple-darwin",
-    "x86_64-pc-windows-msvc",
-  ].includes(target);
 }

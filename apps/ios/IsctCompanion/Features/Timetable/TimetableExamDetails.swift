@@ -15,7 +15,7 @@ struct TimetableExamSelection: Identifiable {
         block.sourceChanged == true ? t("common.timetableChanged") : nil
     }
     var accessibilityText: String {
-        [kind, block.title, Format.dayTitle(block.date), time, block.room, roomNote, sourceNote]
+        [kind, block.title, Format.dayTitle(block.date), time, block.roomLabel, block.roomPlace, roomNote, sourceNote]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -30,25 +30,31 @@ struct TimetableExamDetails: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text(selection.block.title).font(.headline)
-                    Text("\(Format.dayTitle(selection.block.date)) · \(selection.time)")
-                        .monospacedDigit()
-                    if !selection.block.room.isEmpty {
-                        LabeledContent(t("common.room")) {
-                            Text(selection.block.room).multilineTextAlignment(.trailing)
+                Group {
+                    Section {
+                        Text(selection.block.title).font(.headline)
+                        Text("\(Format.dayTitle(selection.block.date)) · \(selection.time)")
+                            .monospacedDigit()
+                        if !selection.block.roomLabel.isEmpty {
+                            LabeledContent(t("common.room")) {
+                                Text(selection.block.roomLabel).multilineTextAlignment(.trailing)
+                            }
+                        }
+                        if let place = selection.block.roomPlace {
+                            Text(place).font(.footnote).foregroundStyle(Theme.muted)
+                        }
+                        if let note = selection.roomNote {
+                            Text(note).foregroundStyle(Theme.warn)
+                        }
+                        if let note = selection.sourceNote {
+                            Text(note).foregroundStyle(Theme.warn)
                         }
                     }
-                    if let note = selection.roomNote {
-                        Text(note).foregroundStyle(Theme.warn)
-                    }
-                    if let note = selection.sourceNote {
-                        Text(note).foregroundStyle(Theme.warn)
+                    if let id = selection.block.courseId {
+                        Button(t("common.openCourse")) { openCourse(id) }
                     }
                 }
-                if let id = selection.block.courseId {
-                    Button(t("common.openCourse")) { openCourse(id) }
-                }
+                .themedRows()
             }
             .themedList()
             .navigationTitle(selection.kind)
@@ -59,5 +65,6 @@ struct TimetableExamDetails: View {
                 }
             }
         }
+        .appNoticeFlow()
     }
 }

@@ -31,8 +31,7 @@ struct InboxSheet: View {
                     if let error { Text(error).foregroundStyle(Theme.danger) }
                     if let groups = model.board?.handIn {
                         section(t("common.pinned"), groups.pinned)
-                        section(t("common.thisWeek"), groups.dueThisWeek)
-                        section(t("assignments.nextWeekAndLater"), groups.later)
+                        ForEach(groups.upcoming) { section($0.title, $0.items) }
                         section(t("common.noDeadline"), groups.undated)
                         section(t("common.past"), groups.pastRecent)
                     }

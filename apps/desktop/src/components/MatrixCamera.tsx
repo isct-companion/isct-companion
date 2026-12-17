@@ -95,19 +95,16 @@ export function MatrixCamera({
                 : t("matrixCamera.pointTheCameraAtThe")}
             </Text>
           )}
-          {/* Cancel keeps its corner when an error adds Try again. */}
+          {/* Cancel left, the primary action right (the site convention). */}
           <Group justify="flex-end" gap="space-4">
-            {error && (
-              <Button
-                variant="default"
-                onClick={() => setAttempt((value) => value + 1)}
-              >
-                {t("common.tryAgain")}
-              </Button>
-            )}
             <Button variant="default" onClick={onClose}>
               {t("common.cancel")}
             </Button>
+            {error && (
+              <Button onClick={() => setAttempt((value) => value + 1)}>
+                {t("common.tryAgain")}
+              </Button>
+            )}
           </Group>
         </Stack>
       </Modal>

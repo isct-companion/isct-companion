@@ -10,12 +10,15 @@ use tauri::{AppHandle, Manager};
 use windows::core::{BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Controls::{
-    TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDCBF_CANCEL_BUTTON,
-    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
+    TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
+    TDF_POSITION_RELATIVE_TO_WINDOW,
 };
 
 const QUIT: i32 = 100;
 const KEEP: i32 = 101;
+/// `IDCANCEL`, so Escape and the title bar's close button choose it. The
+/// common Cancel button would be in the system's language, not the app's.
+const CANCEL: i32 = 2;
 const TRAY: &str = "main";
 
 static ASKING: AtomicBool = AtomicBool::new(false);
@@ -47,6 +50,7 @@ fn show(parent: isize, prompt: &WindowText) -> (Option<CloseAction>, bool) {
     let message = HSTRING::from(prompt.message);
     let quit = HSTRING::from(prompt.quit);
     let keep = HSTRING::from(prompt.keep);
+    let cancel = HSTRING::from(prompt.cancel);
     let remember = HSTRING::from(prompt.remember);
     let buttons = [
         TASKDIALOG_BUTTON {
@@ -57,12 +61,15 @@ fn show(parent: isize, prompt: &WindowText) -> (Option<CloseAction>, bool) {
             nButtonID: KEEP,
             pszButtonText: PCWSTR(keep.as_ptr()),
         },
+        TASKDIALOG_BUTTON {
+            nButtonID: CANCEL,
+            pszButtonText: PCWSTR(cancel.as_ptr()),
+        },
     ];
     let config = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: HWND(parent as *mut core::ffi::c_void),
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
-        dwCommonButtons: TDCBF_CANCEL_BUTTON,
         pszWindowTitle: PCWSTR(caption.as_ptr()),
         pszMainInstruction: PCWSTR(title.as_ptr()),
         pszContent: PCWSTR(message.as_ptr()),

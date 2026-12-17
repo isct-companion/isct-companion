@@ -105,7 +105,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
     let store = store("retired-provider");
     let mut cloud = store.load_workspace().unwrap()["settings"]["cloud"].clone();
     cloud["provider"] = json!("onedrive");
-    cloud["conflict"] = json!("keep-current");
     store
         .write(None, |transaction| {
             records::save_setting(transaction, "cloud", &cloud, "old-device").map(|_| ())
@@ -113,7 +112,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
         .unwrap();
     let workspace = store.load_workspace().unwrap();
     assert_eq!(workspace["settings"]["cloud"]["provider"], "none");
-    assert_eq!(workspace["settings"]["cloud"]["conflict"], "keep-current");
     store.put_workspace_setting("cloud", cloud).unwrap();
     assert_eq!(
         store.load_workspace().unwrap()["settings"]["cloud"]["provider"],
@@ -252,39 +250,46 @@ fn current_term_uses_profile_then_calendar_then_selected_term() {
 }
 
 #[test]
-fn installs_reference_refresh_as_a_user_controllable_scheduled_task() {
-    let store = store("reference-refresh-task");
+fn retires_the_built_in_refresh_tasks_and_keeps_the_persons_own() {
+    let store = store("retired-refresh-tasks");
+    // A new store has no built-in task: the planner reads school and
+    // official data on its own.
     let workspace = store.load_workspace().unwrap();
-    let tasks = workspace["scheduledTasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 2);
-    let reference = tasks
-        .iter()
-        .find(|task| task["id"] == "builtin:reference-subscriptions")
-        .unwrap();
-    assert_eq!(reference["action"], "reference-refresh");
-    assert_eq!(reference["enabled"], true);
-    let lms = tasks
-        .iter()
-        .find(|task| task["id"] == "builtin:lms-background-refresh")
-        .unwrap();
-    assert_eq!(lms["action"], "lms-refresh");
-    assert_eq!(lms["enabled"], false);
-
-    store
-        .delete_user_record("scheduled_tasks", "builtin:reference-subscriptions")
-        .unwrap();
-    // The next launch writes defaults again; a deleted built-in stays deleted.
+    assert_eq!(workspace["scheduledTasks"], json!([]));
+    // A store of an older release still holds them, beside a task of the
+    // person's own.
+    let task = |id: &str, action: &str| json!({"id":id,"name":id,"action":action,"schedule":"RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0","enabled":true});
+    for (id, action) in [
+        ("builtin:reference-subscriptions", "reference-refresh"),
+        ("builtin:lms-background-refresh", "lms-refresh"),
+        ("school", "school-refresh"),
+        ("backup", "export"),
+    ] {
+        store
+            .put_user_record("scheduled_tasks", task(id, action))
+            .unwrap();
+    }
     let directory = store.directory().to_path_buf();
     drop(store);
     let store = DataStore::initialize_dir(directory).unwrap().0;
     let workspace = store.load_workspace().unwrap();
-    let tasks = workspace["scheduledTasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 2);
-    assert!(tasks
+    let live: Vec<_> = workspace["scheduledTasks"]
+        .as_array()
+        .unwrap()
         .iter()
+        .filter(|task| task["deletedAt"].is_null())
+        .map(|task| task["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(live, ["backup"]);
+    // Deleted as a tombstone with a new revision, so other devices take it.
+    let retired = store
+        .user_rows("scheduled_tasks")
+        .unwrap()
+        .into_iter()
         .find(|task| task["id"] == "builtin:reference-subscriptions")
-        .unwrap()["deletedAt"]
-        .is_string());
+        .unwrap();
+    assert!(retired["deletedAt"].is_string());
+    assert!(retired["rev"].as_u64().unwrap() > 1);
     let _ = fs::remove_dir_all(store.directory());
 }
 
@@ -626,7 +631,7 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
 }
 
 /// Synced copies name courses by external key, never by the internal ids
-/// each device mints (`approach/synced-records-use-course-keys`). Another
+/// each device mints (`approach/course-internal-id`). Another
 /// device maps a key it has not seen to a course of its own, which its school
 /// data joins under the same key; an id from before course keys reads as the
 /// key it was made from; and a copy read back is the copy that was sent.
@@ -731,7 +736,7 @@ fn synced_copies_name_courses_by_external_key() {
 }
 
 /// Courses are merged when a source is written, never when read
-/// (`approach/derived-rows-in-write-transaction`). An LMS read merges its
+/// (`approach/single-commit-path-events`). An LMS read merges its
 /// course; a catalog download of that course's offering merges it again
 /// although no LMS row changed; a write that changes no merged course
 /// commits no merged row, so it announces no course change.
@@ -1206,20 +1211,31 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let _ = fs::remove_dir_all(store.directory());
 }
 
-/// Publishes Isct-Data's subject registry and the 2026 course file of
-/// undergraduate-1 (`ISCT_DATA_DIR`) into `store`.
+/// Publishes Isct-Data's subject registry and the 2026 catalog (`ISCT_DATA_DIR`) into `store`.
 fn publish_registry_and_catalog(store: &DataStore) {
     use crate::subscriptions::{
-        apply_courses, apply_subjects, tests::isct_data, validate_course_file, validate_subjects,
-        CourseManifest, CourseManifestFile, SubscriptionError,
+        apply_courses, apply_subjects, tests::isct_data, CourseManifest, CourseManifestFile,
+        SubscriptionError,
     };
-    let registry = validate_subjects(&isct_data("subjects/v1/subjects.json")).unwrap();
-    let file = validate_course_file(
-        &isct_data("courses/2026/undergraduate-1.json"),
-        2026,
-        "undergraduate-1",
-    )
+    let registry = serde_json::from_str::<crate::subscriptions::SubjectRegistry>(&isct_data(
+        "subjects/v1/subjects.json",
+    ))
     .unwrap();
+    let index: Value = serde_json::from_str(&isct_data("index.json")).unwrap();
+    let files = index["academicYears"]["2026"]["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let source = entry["source"].as_str().unwrap();
+            CourseManifestFile {
+                source: source.into(),
+                hash: entry["hash"].as_str().unwrap().into(),
+                file: Some(serde_json::from_str(&isct_data(source)).unwrap()),
+                stored_rows: 0,
+            }
+        })
+        .collect();
     store
         .write(None, |transaction| -> Result<(), SubscriptionError> {
             apply_subjects(transaction, &registry)?;
@@ -1227,12 +1243,7 @@ fn publish_registry_and_catalog(store: &DataStore) {
                 transaction,
                 &CourseManifest {
                     academic_year: 2026,
-                    files: vec![CourseManifestFile {
-                        source: "courses/2026/undergraduate-1.json".into(),
-                        hash: "undergraduate-1".into(),
-                        file: Some(file),
-                        stored_rows: 0,
-                    }],
+                    files,
                 },
             )?;
             Ok(())
@@ -1325,10 +1336,8 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
     assert!(resolve("lms", "9", 2025, None, Some("PHY.M204-01")).starts_with('u'));
     // An LMS course already on PHY.M204 that now names another subject's
     // offering stays where it is: two subjects never merge.
-    let file = crate::subscriptions::validate_course_file(
+    let file = serde_json::from_str::<crate::subscriptions::CourseFile>(
         &crate::subscriptions::tests::isct_data("courses/2026/undergraduate-1.json"),
-        2026,
-        "undergraduate-1",
     )
     .unwrap();
     let other = file
@@ -1535,7 +1544,7 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
     let _ = fs::remove_dir_all(directory);
 }
 
-/// A colour belongs to the subject (`d/3b715b`): another year's offering of
+/// A colour belongs to the subject (`d/86vp5q`): another year's offering of
 /// PHY.M204 shows the colour chosen for 2026, and nothing else of that
 /// offering's overrides (its lesson log stays with its class).
 #[test]
@@ -1584,7 +1593,7 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
 }
 
 /// Synced copies name a course the registry knows by its formal id, the
-/// same on every device (`approach/synced-records-use-course-keys` v2): a
+/// same on every device (`approach/course-internal-id`): a
 /// device without the registry takes it as it is, and a copy of format 2
 /// that names the course by external key resolves to it here.
 #[test]

@@ -6,6 +6,7 @@
 //! query string, a form body, a cookie or a SAML parameter.
 
 use super::{jar::Cookies, Transport, WebCookie};
+use crate::net::cookies::storable;
 use crate::net::{Body, Host, Limits, NetError, NetRequest, Response};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
@@ -38,6 +39,8 @@ pub(super) enum WalkError {
     Http(u16),
     /// The school sent the walk somewhere it does not go.
     Off(&'static str),
+    /// HTTP 429, with its `Retry-After` as sent.
+    RateLimited(Option<String>),
     Net(NetError),
 }
 
@@ -52,6 +55,7 @@ impl std::fmt::Display for WalkError {
         match self {
             Self::Http(status) => write!(formatter, "the school answered HTTP {status}"),
             Self::Off(what) => formatter.write_str(what),
+            Self::RateLimited(_) => formatter.write_str("the school limits requests (HTTP 429)"),
             Self::Net(error) => write!(formatter, "{error}"),
         }
     }
@@ -67,6 +71,16 @@ pub(super) struct Walk<'a> {
     /// only.
     #[cfg(feature = "campus-vpn")]
     agent: Option<&'static str>,
+}
+
+fn rate_limited(response: &Response) -> WalkError {
+    WalkError::RateLimited(
+        response
+            .headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned),
+    )
 }
 
 impl<'a> Walk<'a> {
@@ -117,6 +131,7 @@ impl<'a> Walk<'a> {
                     referer = Some(url);
                     url = next;
                 }
+                429 => return Err(rate_limited(&response)),
                 // A maintenance page may come with an error status: it is the
                 // page, for the caller's maintenance check.
                 status => {
@@ -152,6 +167,7 @@ impl<'a> Walk<'a> {
                 action,
                 response.location().as_deref(),
             )?)),
+            429 => Err(rate_limited(&response)),
             status => match response.text() {
                 Ok(html) if adpt_isct::maintenance_notice(action, &html).is_some() => {
                     Ok(Step::Page(Page {
@@ -245,9 +261,11 @@ impl<'a> Walk<'a> {
                     let mut captured = into
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    captured.extend(set_cookies.iter().map(|line| WebCookie {
-                        url: url.to_string(),
-                        set_cookie: line.clone(),
+                    captured.extend(storable(url, &set_cookies).into_iter().map(|set_cookie| {
+                        WebCookie {
+                            url: url.to_string(),
+                            set_cookie,
+                        }
                     }));
                 }
             }
@@ -256,9 +274,13 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// Host and path only.
+/// Host and path only, without the path's parameters (`;jsessionid=`).
 pub(super) fn loggable(url: &Url) -> String {
-    format!("{}{}", url.host_str().unwrap_or("-"), url.path())
+    format!(
+        "{}{}",
+        url.host_str().unwrap_or("-"),
+        crate::school_browser::bare_path(url)
+    )
 }
 
 /// The few markers that say how a page continues, without logging its body.
@@ -313,4 +335,11 @@ pub(super) fn is_rejection(url: &Url) -> bool {
 /// Where a SAML hand-off may be posted: the LMS's assertion consumer only.
 pub(super) fn is_lms_acs(url: &Url) -> bool {
     Host::of(url) == Some(Host::Moodle) && url.path().contains("/auth/saml2/sp/saml2-acs.php")
+}
+
+/// Moodle's site policies (tool_policy), where it stops a signed-in user
+/// until they agree: a new account, or a new version of a policy. The page
+/// uses Moodle's `secure` layout, which has no log-out action.
+pub(super) fn is_lms_policy(url: &Url) -> bool {
+    Host::of(url) == Some(Host::Moodle) && url.path().contains("/admin/tool/policy/")
 }

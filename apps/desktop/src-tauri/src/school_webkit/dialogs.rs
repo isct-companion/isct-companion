@@ -1,4 +1,4 @@
-use super::{in_front, SchoolUiDelegate};
+use super::{dialog_window, SchoolUiDelegate};
 use app_core::school_browser::BrowserId;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -99,10 +99,7 @@ impl SchoolUiDelegate {
         dialog: Dialog<'_>,
         reply: Rc<Reply<NSString>>,
     ) {
-        if !self.ivars().host.foreground() {
-            return;
-        }
-        let Some(window) = web_view.window().filter(|window| window.isVisible()) else {
+        let Some(window) = dialog_window(&self.ivars().host, self.ivars().view, web_view) else {
             return;
         };
         let alert = NSAlert::new(self.mtm());
@@ -162,13 +159,7 @@ impl SchoolUiDelegate {
         reply: Rc<Reply<NSArray<NSURL>>>,
     ) {
         let view = self.ivars().view;
-        if !self.ivars().host.foreground()
-            || !in_front(view)
-            || web_view.isHiddenOrHasHiddenAncestor()
-        {
-            return;
-        }
-        let Some(window) = web_view.window().filter(|window| window.isVisible()) else {
+        let Some(window) = dialog_window(&self.ivars().host, view, web_view) else {
             return;
         };
         // A sheet already on the window (another panel, a page dialog) keeps it.

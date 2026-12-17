@@ -1,38 +1,60 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useNavigate } from "react-router";
-import { UiButton } from "./ui";
+import { useLocation, useNavigate, useNavigationType } from "react-router";
+import { Tooltip, UiButton } from "./ui";
 import { t } from "../i18n";
 
 /** The history position react-router keeps in `history.state.idx`. */
 const historyIndex = () =>
   (window.history.state as { idx?: number } | null)?.idx ?? 0;
 
+/** The furthest history entry Forward can reach. The browser does not expose
+ * the length of the forward stack, so it is tracked here: a push drops the
+ * entries after it, going back keeps them. Module state, because every page
+ * mounts its own title row. */
+let furthest = 0;
+
+/** Whether Back and Forward have somewhere to go from the current entry. */
+function useHistoryEnds() {
+  const location = useLocation();
+  const type = useNavigationType();
+  // location.key changes with every navigation, Back and Forward included.
+  return useMemo(() => {
+    const index = historyIndex();
+    furthest = type === "PUSH" ? index : Math.max(furthest, index);
+    return { back: index > 0, forward: index < furthest };
+  }, [location.key, type]);
+}
+
 /** Back and Forward through the pages the person visited, as in Codex and
  * Safari: the first buttons after the traffic lights. */
 export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
   const navigate = useNavigate();
+  const ends = useHistoryEnds();
   return (
     <div className="titlebarNav">
-      <UiButton
-        type="button"
-        className="iconButton"
-        aria-label={t("common.back")}
-        title={t("common.back")}
-        disabled={historyIndex() === 0}
-        onClick={() => void navigate(-1)}
-      >
-        <ArrowLeft />
-      </UiButton>
-      <UiButton
-        type="button"
-        className="iconButton"
-        aria-label={t("common.forward")}
-        title={t("common.forward")}
-        onClick={() => void navigate(1)}
-      >
-        <ArrowRight />
-      </UiButton>
+      <Tooltip label={t("common.back")}>
+        <UiButton
+          type="button"
+          className="iconButton"
+          aria-label={t("common.back")}
+          disabled={!ends.back}
+          onClick={() => void navigate(-1)}
+        >
+          <ArrowLeft />
+        </UiButton>
+      </Tooltip>
+      <Tooltip label={t("common.forward")}>
+        <UiButton
+          type="button"
+          className="iconButton"
+          aria-label={t("common.forward")}
+          disabled={!ends.forward}
+          onClick={() => void navigate(1)}
+        >
+          <ArrowRight />
+        </UiButton>
+      </Tooltip>
       {sidebar}
     </div>
   );
@@ -42,7 +64,9 @@ export function TitlebarNav({ sidebar }: { sidebar?: ReactNode }) {
  * One column's header in the window's top row (`--titlebar`): its title
  * and its own controls, where a Mac app keeps its toolbar. The first column
  * after the rail also carries Back, Forward and the sidebar button
- * (`nav`). Empty space in the row moves the window.
+ * (`nav`). Anything in the row that is not a control moves the window:
+ * "deep" lets the title text and spacers drag too, while buttons, inputs and
+ * links keep their clicks (Tauri's drag script skips interactive elements).
  */
 export function TitleRow({
   nav,
@@ -58,7 +82,7 @@ export function TitleRow({
   return (
     <header
       className={className ? `titleRow ${className}` : "titleRow"}
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
     >
       {nav && <TitlebarNav sidebar={sidebar} />}
       {children}

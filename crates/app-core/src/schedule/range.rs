@@ -57,7 +57,8 @@ pub(super) fn timetable_weeks(
         TimetableMode::Calendar => (7, true),
         TimetableMode::Classes => (5, false),
     };
-    let agendas = calendar_between_with_personal(workspace, school, &first, &last, include_personal)?;
+    let agendas =
+        calendar_between_with_personal(workspace, school, &first, &last, include_personal)?;
     agendas
         .chunks(7)
         .map(|week| {
@@ -130,7 +131,7 @@ pub(super) fn calendar_between_with_options(
         .filter(|term| Term::parse(term).is_ok())
         .map(|term| {
             Ok((
-                CourseSessions::new(workspace, term, None)?,
+                CourseSessions::new(workspace, &school.rooms, term, None)?,
                 super::exams::published_sessions_by_date(workspace, school, term),
             ))
         })

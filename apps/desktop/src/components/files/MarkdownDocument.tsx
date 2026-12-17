@@ -30,6 +30,7 @@ import { $prose, replaceAll, callCommand } from "@milkdown/kit/utils";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "katex/dist/katex.min.css";
+import { Tooltip } from "../ui";
 
 export function MarkdownDocument({
   value,
@@ -196,24 +197,24 @@ export function MarkdownDocument({
             aria-label={t("lms.markdownTools")}
           >
             {tools.map(({ label, text, command }) => (
-              <button
-                type="button"
-                key={label}
-                aria-label={t(label)}
-                title={t(label)}
-                disabled={!toolsReady}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  const instance = current.current;
-                  if (!instance) return;
-                  instance.editor.editor.action(callCommand(command.key));
-                  instance.editor.editor.action((ctx) =>
-                    ctx.get(editorViewCtx).focus(),
-                  );
-                }}
-              >
-                {text}
-              </button>
+              <Tooltip key={label} label={t(label)}>
+                <button
+                  type="button"
+                  aria-label={t(label)}
+                  disabled={!toolsReady}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const instance = current.current;
+                    if (!instance) return;
+                    instance.editor.editor.action(callCommand(command.key));
+                    instance.editor.editor.action((ctx) =>
+                      ctx.get(editorViewCtx).focus(),
+                    );
+                  }}
+                >
+                  {text}
+                </button>
+              </Tooltip>
             ))}
           </div>
         </ReaderTools>

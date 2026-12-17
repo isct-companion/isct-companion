@@ -124,6 +124,15 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
               : undefined))
   );
 
+  // Colour follows the state shown, never an outcome line still on screen.
+  const tone =
+    connecting || checking || result
+      ? undefined
+      : connected
+        ? "ok"
+        : status === "sign-in-required"
+          ? "warn"
+          : undefined;
   return (
     <ToolCard
       icon={<Wifi aria-hidden strokeWidth={1.75} />}

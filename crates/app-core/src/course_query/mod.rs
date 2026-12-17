@@ -11,7 +11,7 @@ pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
 pub(crate) use personal::replaceable_drafts;
-pub(crate) use {catalog::department_name_ja, catalog::FinderCatalog, catalog::FinderDepartment};
+pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
     personal::clashes, personal::clashing_courses, personal::total_credits, personal::BusySlot,
@@ -21,6 +21,7 @@ pub(crate) use {
 use conditions::normalized;
 
 use crate::locale::ContentLanguage;
+use crate::rooms::Rooms;
 use crate::workspace_changes::WorkspaceChange;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -173,7 +174,7 @@ pub(crate) struct FinderCache {
     catalog: Mutex<Option<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
-type CatalogEntry = ((u16, u64, u64, ContentLanguage), Arc<FinderCatalog>);
+type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
 impl FinderCache {
     pub(crate) fn page(
@@ -207,8 +208,7 @@ impl FinderCache {
         let version = store.catalog_version();
         let key = (
             year,
-            version,
-            store.subject_version(),
+            [version, store.subject_version(), store.room_table_version()],
             ContentLanguage::of(workspace),
         );
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
@@ -221,7 +221,11 @@ impl FinderCache {
                 FinderError::InvalidInput(message)
             }
         })?;
-        let catalog = Arc::new(FinderCatalog::new(offerings, store.subject_index()?, key.3));
+        let catalog = Arc::new(FinderCatalog::new(
+            offerings,
+            store.subject_index()?,
+            &Rooms::new(store.room_table()?, key.2),
+        ));
         *entry = Some((key, catalog.clone()));
         Ok((version, catalog))
     }
@@ -245,6 +249,16 @@ impl FinderCache {
         Ok(personal)
     }
 }
+#[cfg(test)]
+impl FinderCache {
+    /// The catalog a search would reuse now, if one is built.
+    pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
+        lock(&self.catalog)
+            .as_ref()
+            .map(|(_, catalog)| catalog.clone())
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -279,7 +293,11 @@ pub(crate) fn finder_page(
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
     validate(&request)?;
-    let catalog = FinderCatalog::new(offerings, subjects, ContentLanguage::of(workspace));
+    let catalog = FinderCatalog::new(
+        offerings,
+        subjects,
+        &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
+    );
     let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
     page(&catalog, &personal, request, (0, ""))
 }

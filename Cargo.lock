@@ -126,6 +126,7 @@ dependencies = [
  "jsonwebtoken",
  "log",
  "md-5",
+ "merge3",
  "pdf-writer",
  "percent-encoding",
  "prost",
@@ -1406,6 +1407,12 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "difflib"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6184e33543162437515c2e2b48714794e37845ec9851711914eec9d308f6ebe8"
 
 [[package]]
 name = "digest"
@@ -3021,11 +3028,13 @@ dependencies = [
  "app-core",
  "app-ocr",
  "app-ocr-adapter",
+ "arboard",
  "axum",
  "base64 0.23.1",
  "block2",
  "capture-gate",
  "chrono",
+ "core-foundation 0.9.4",
  "if-addrs",
  "keyring 4.2.0",
  "libc",
@@ -3035,6 +3044,7 @@ dependencies = [
  "objc2-cloud-kit",
  "objc2-core-wlan",
  "objc2-foundation",
+ "objc2-local-authentication",
  "objc2-service-management",
  "objc2-user-notifications",
  "objc2-web-kit",
@@ -3045,7 +3055,9 @@ dependencies = [
  "security-framework 3.7.0",
  "serde",
  "serde_json",
+ "socket2",
  "subtle",
+ "system-configuration-sys",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -3062,6 +3074,7 @@ dependencies = [
  "webview2-com",
  "windows",
  "windows-collections",
+ "windows-future",
  "windows-version",
 ]
 
@@ -3510,6 +3523,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "merge3"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd3e8ff44de522626e1cb360cdc0b29041f3a3d2694dddb90ecfdac59245a2bd"
+dependencies = [
+ "difflib",
 ]
 
 [[package]]
@@ -3966,6 +3988,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-local-authentication"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48e0b8b339e0d9d2ed4416b7f93f9d4daadff7d4dd797f89867cde11aeac607"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-osa-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4006,6 +4039,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b213642d6959cc6023ceb1217aa595eaaf09b8094ce95127c103cab611fe65e8"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",

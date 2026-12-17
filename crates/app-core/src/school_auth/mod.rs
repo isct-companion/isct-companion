@@ -4,6 +4,7 @@ pub(crate) use otp_enrollment::EnrollmentError;
 mod otp_import;
 pub use otp_import::{import_otp, OtpImportAccount, OtpImportError};
 mod otp_setup;
+pub use otp_setup::otp_draft_text;
 mod totp;
 #[cfg(test)]
 use totp::current_otp_at;
@@ -334,6 +335,20 @@ impl Accounts {
             .get(&profile)
             .filter(|refusal| refusal.credentials == digest(verified))
     }
+
+    /// The logins of a backup and of this device. One this device has wins,
+    /// unless the school refused it; neither side lacking one is a sign-out.
+    fn merged_with_backup(
+        &self,
+        mut backup: HashMap<SchoolAuthProfile, SchoolCredentials>,
+    ) -> HashMap<SchoolAuthProfile, SchoolCredentials> {
+        for (profile, credentials) in &self.verified {
+            if self.refusal(*profile).is_none() || !backup.contains_key(profile) {
+                backup.insert(*profile, credentials.clone());
+            }
+        }
+        backup
+    }
 }
 
 fn digest(credentials: &SchoolCredentials) -> String {
@@ -352,6 +367,11 @@ pub struct SchoolAuthService {
     /// Held across a saved session's vault I/O: two writes spread over
     /// several items must not interleave (`secret_parts`).
     session_items: Mutex<()>,
+    /// Accounts whose saved credentials this process's vault read did not
+    /// find. Kept in memory only: a read that comes back empty once (iCloud
+    /// Keychain mid-sync, a locked keychain) must not erase the saved
+    /// metadata, or nothing would read the vault again (`configured`).
+    missing: Mutex<HashSet<SchoolAuthProfile>>,
     status_path: Option<std::path::PathBuf>,
 }
 
@@ -363,6 +383,7 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             status_path: None,
         }
     }
@@ -378,6 +399,7 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             // No file: the markers live in the vault, as long as it does.
             status_path: None,
         };
@@ -414,9 +436,16 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             status_path: Some(path),
         }
     }
+
+    /// The device's vault, for the secrets other parts of Core keep in it.
+    pub(crate) fn vault(&self) -> &dyn SecretVault {
+        self.vault.as_ref()
+    }
+
     // The desktop and mobile shells have a local metadata directory. Pathless
     // embedders keep these non-secret markers in their device-local vault.
     fn marker(&self, key: &str) -> Result<bool, SchoolAuthError> {
@@ -494,7 +523,12 @@ impl SchoolAuthService {
             SchoolAuthProfile::Science => status.science.clone(),
             SchoolAuthProfile::TokyoTech => status.tokyo_tech.clone(),
         };
-        let preserve_previous = availability == CredentialAvailability::AccessDenied;
+        // A denied or empty read keeps what was saved: only a sign-out or a
+        // save replaces it (see `missing`).
+        let preserve_previous = matches!(
+            availability,
+            CredentialAvailability::AccessDenied | CredentialAvailability::Missing
+        );
         let preserve_previous = preserve_previous
             || (profile == SchoolAuthProfile::Science
                 && availability == CredentialAvailability::NotConfigured
@@ -555,10 +589,13 @@ impl SchoolAuthService {
     /// The next use reads the synchronized item again, where another device
     /// can replace it. Core calls this only when the person retries, saves
     /// credentials or imports a credential file: the moments a password
-    /// changed elsewhere is found (`approach/school-credential-change-discovery`).
+    /// changed elsewhere is found (`approach/school-password-submission-limit`).
     pub(crate) fn refresh(&self) {
         if let Ok(mut accounts) = self.accounts.lock() {
             accounts.stale = true;
+        }
+        if let Ok(mut missing) = self.missing.lock() {
+            missing.clear();
         }
     }
 
@@ -760,19 +797,34 @@ impl SchoolAuthService {
     pub(crate) fn export_sync_payload(&self) -> Result<String, SchoolAuthError> {
         let mut accounts = self.lock()?;
         self.unlock_accounts(&mut accounts)?;
+        Self::sync_payload(accounts.verified.clone())
+    }
+
+    /// A credential backup's `payload` brought up to this device's logins, by
+    /// the rule an import follows (`Accounts::merged_with_backup`).
+    pub(crate) fn export_sync_payload_over(
+        &self,
+        payload: &str,
+    ) -> Result<String, SchoolAuthError> {
+        let backup = Self::parse_sync_payload(payload)?;
+        let mut accounts = self.lock()?;
+        self.unlock_accounts(&mut accounts)?;
+        Self::sync_payload(accounts.merged_with_backup(backup))
+    }
+
+    fn sync_payload(
+        accounts: HashMap<SchoolAuthProfile, SchoolCredentials>,
+    ) -> Result<String, SchoolAuthError> {
         serde_json::to_string(&SchoolCredentialBundle {
             version: 1,
-            accounts: accounts.verified.clone(),
+            accounts,
         })
         .map_err(|_| SchoolAuthError::storage("School credentials could not be encoded."))
     }
 
-    /// Validates and replaces the native credential bundle after Rust has
-    /// authenticated and decrypted it. No plaintext is returned to the UI.
-    pub(crate) fn import_sync_payload(
-        &self,
+    fn parse_sync_payload(
         payload: &str,
-    ) -> Result<Vec<SchoolAuthProfile>, SchoolAuthError> {
+    ) -> Result<HashMap<SchoolAuthProfile, SchoolCredentials>, SchoolAuthError> {
         let mut bundle: SchoolCredentialBundle = serde_json::from_str(payload).map_err(|_| {
             SchoolAuthError::compatibility("Synced school credentials are invalid.")
         })?;
@@ -784,10 +836,25 @@ impl SchoolAuthService {
         for (profile, credentials) in &mut bundle.accounts {
             credentials.validate(*profile)?;
         }
+        Ok(bundle.accounts)
+    }
+
+    /// Adds the logins of a credential backup, once Rust has authenticated and
+    /// decrypted it, and returns every account saved now. A login this device
+    /// already has stays, unless the school refused it: the backup may be
+    /// older, and an account it lacks is no sign-out. The bundle synchronizes
+    /// through iCloud Keychain, so dropping one would drop it on every Apple
+    /// device. No plaintext is returned to the UI.
+    pub(crate) fn import_sync_payload(
+        &self,
+        payload: &str,
+    ) -> Result<Vec<SchoolAuthProfile>, SchoolAuthError> {
+        let backup = Self::parse_sync_payload(payload)?;
         let mut accounts = self.lock()?;
         accounts.stale = true;
         self.unlock_accounts(&mut accounts)?;
-        let payload = self.write_accounts(&bundle.accounts)?;
+        let merged = accounts.merged_with_backup(backup);
+        let payload = self.write_accounts(&merged)?;
         // Drops the refusals of the credentials the import replaced.
         self.adopt(&mut accounts, Some(payload))?;
         self.note(&accounts);
@@ -803,7 +870,7 @@ impl SchoolAuthService {
                 },
             );
         }
-        Ok(bundle.accounts.into_keys().collect())
+        Ok(merged.into_keys().collect())
     }
 
     /// The school accepted `credentials`: they become the verified,
@@ -900,6 +967,12 @@ impl SchoolAuthService {
             return Ok(());
         }
         self.accepted(&mut accounts, profile)
+    }
+
+    /// The person got past the page the school stopped at after accepting
+    /// the credentials: that refusal goes.
+    pub(crate) fn lift_refusal(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {
+        self.accepted(&mut *self.lock()?, profile)
     }
 
     /// The refusal of the profile's credentials, as the vault was last read.
@@ -1015,17 +1088,21 @@ impl SchoolAuthService {
             return Err(error);
         }
         let credentials = accounts.verified.get(&profile).cloned();
-        self.record_summary(
-            profile,
-            credentials.as_ref(),
-            if credentials.is_some() {
-                CredentialAvailability::Available
-            } else if expected_saved {
-                CredentialAvailability::Missing
+        let availability = if credentials.is_some() {
+            CredentialAvailability::Available
+        } else if expected_saved {
+            CredentialAvailability::Missing
+        } else {
+            CredentialAvailability::NotConfigured
+        };
+        if let Ok(mut missing) = self.missing.lock() {
+            if availability == CredentialAvailability::Missing {
+                missing.insert(profile);
             } else {
-                CredentialAvailability::NotConfigured
-            },
-        );
+                missing.remove(&profile);
+            }
+        }
+        self.record_summary(profile, credentials.as_ref(), availability);
         Ok(credentials)
     }
 
@@ -1147,8 +1224,26 @@ impl SchoolAuthService {
     pub fn status(&self) -> Result<SchoolCredentialStatus, SchoolAuthError> {
         // Metadata only: launch/session checks must not unlock Keychain merely to draw a badge.
         if let Some(mut status) = self.cached_status() {
-            for summary in [&mut status.science, &mut status.tokyo_tech] {
-                if summary.saved && summary.availability != CredentialAvailability::AccessDenied {
+            let missing = self.missing.lock().map(|m| m.clone()).unwrap_or_default();
+            for (profile, summary) in [
+                (SchoolAuthProfile::Science, &mut status.science),
+                (SchoolAuthProfile::TokyoTech, &mut status.tokyo_tech),
+            ] {
+                // Saved but not found: Missing for the rest of this process,
+                // so sync does not sign in again at once, forever, and the
+                // form asks for every entry again (nothing is kept to fall
+                // back on) with the username filled in. The file keeps the
+                // saved metadata: a new process reads the vault again and
+                // finds an item that only looked absent.
+                if summary.saved && missing.contains(&profile) {
+                    *summary = CredentialSummary {
+                        availability: CredentialAvailability::Missing,
+                        username: std::mem::take(&mut summary.username),
+                        ..CredentialSummary::default()
+                    };
+                } else if summary.saved
+                    && summary.availability != CredentialAvailability::AccessDenied
+                {
                     summary.availability = CredentialAvailability::SavedLocked;
                 } else if summary.availability != CredentialAvailability::Missing
                     && summary.availability != CredentialAvailability::AccessDenied
@@ -1236,6 +1331,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CredentialSummary::decl(cfg),
         SchoolCredentialStatus::decl(cfg),
         SchoolOtpCode::decl(cfg),
+        crate::cloud_credentials::CredentialBackupState::decl(cfg),
     ]
 }
 

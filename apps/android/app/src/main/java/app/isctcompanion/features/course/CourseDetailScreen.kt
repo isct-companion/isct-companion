@@ -25,16 +25,29 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import app.isctcompanion.design.EmptyState
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import app.isctcompanion.core.CourseSearch
+import kotlinx.coroutines.delay
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -92,7 +105,8 @@ import kotlinx.coroutines.launch
  * its lessons (一般, 1, 2, 演習 1, …) one at a time, each with its own text (授業
  * 計画), its files, the pages, labels and announcements shown in place, and
  * the assignments set in it, which open in place. Content comes from Core's
- * `CourseContent`; links and the files folder from `CourseDetail`. */
+ * `CourseContent`; links and the files folder from `CourseDetail`. A search
+ * lists what Core's `CourseSearch` finds, lesson by lesson. */
 @Composable
 fun CourseDetailScreen(courseId: String) {
     val model = LocalModel.current
@@ -100,6 +114,21 @@ fun CourseDetailScreen(courseId: String) {
     var detail by remember { mutableStateOf<CourseDetail?>(null) }
     var content by remember { mutableStateOf<CourseContent?>(null) }
     var assignments by remember { mutableStateOf<List<AssignmentDetail>>(emptyList()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val searching = query.trim()
+    // Core's answer for `searched`; null until it comes.
+    var found by remember { mutableStateOf<CourseSearch?>(null) }
+    var searched by remember { mutableStateOf("") }
+    // Asked once typing pauses, and again when the course's content changes.
+    LaunchedEffect(searching, model.contentRevision) {
+        if (searching.isEmpty()) {
+            found = null
+            return@LaunchedEffect
+        }
+        delay(200)
+        found = model.courseSearch(courseId, searching)
+        searched = searching
+    }
     LaunchedEffect(courseId, model.contentRevision) {
         val loaded = model.courseDetail(courseId) ?: return@LaunchedEffect
         detail = loaded
@@ -111,10 +140,32 @@ fun CourseDetailScreen(courseId: String) {
     val lmsCourseId = detail?.lmsCourseId
     LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
     val title = detail?.title.orEmpty()
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var aligning by remember { mutableStateOf(false) }
+    // Each class-day or lesson change is confirmed with Undo; the page
+    // re-reads Core's answer.
+    val edit: (suspend (LessonEdits) -> Unit) -> Unit = { change ->
+        content?.let { shown ->
+            scope.launch {
+                change(LessonEdits(model, courseId, shown))
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                model.courseContent(courseId)?.let { content = it }
+            }
+        }
+    }
     TabPage(
         title,
         navigationIcon = {
             BackButton { navigator.back() }
+        },
+        actions = {
+            if (content != null) {
+                // An icon alone: a calendar on a course reads as its dates.
+                IconButton(onClick = { aligning = true }) {
+                    Icon(Icons.Rounded.CalendarMonth, t("lessonDates.title"))
+                }
+            }
         },
         onRefresh = { lmsCourseId?.let { model.refresh(SyncScope.Course(it)) } },
     ) {
@@ -137,11 +188,17 @@ fun CourseDetailScreen(courseId: String) {
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 Links(detail, title, courseId)
+                RoomPlaces(detail)
                 RoomLinks(detail)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
-                Lessons(courseId, content!!, lessons, assignments) { reread -> content = reread }
+                SearchField(query) { query = it }
+            }
+            if (lessons.isNotEmpty() && searching.isNotEmpty()) {
+                SearchResults(courseId, content!!, lessons, assignments, found, searched)
+            } else if (lessons.isNotEmpty()) {
+                Lessons(content!!, lessons, assignments, edit)
             } else if (detail != null) {
                 EmptyState(Icons.Rounded.FolderOpen, t("course.noMaterialsYet"))
             } else {
@@ -150,37 +207,37 @@ fun CourseDetailScreen(courseId: String) {
             }
         }
     }
+    if (aligning) LessonDatesSheet(courseId, edit) { aligning = false }
 }
 
 /** The lesson chips and the pages under them, one lesson per page; Core
  * picks where to open (the marked lesson, else the last with material). */
 @Composable
 private fun Lessons(
-    courseId: String,
     content: CourseContent,
     lessons: List<LessonContent>,
     assignments: List<AssignmentDetail>,
-    reread: (CourseContent) -> Unit,
+    edit: (suspend (LessonEdits) -> Unit) -> Unit,
 ) {
-    val model = LocalModel.current
-    val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val opening = lessons.indexOfFirst { it.section == content.currentSection }.coerceAtLeast(0)
     val pager = rememberPagerState(opening) { lessons.size }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
-    GuideTip("lesson-marks", "guide.todaysLesson", "guide.longPressALessonTo")
-    LessonChips(lessons, pager, content) { marked ->
-        val classAt = content.classAt ?: return@LessonChips
-        val sectionId = marked.sectionId ?: return@LessonChips
-        scope.launch {
-            if (!model.recordLesson(courseId, classAt, sectionId)) return@launch
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            model.courseContent(courseId)?.let(reread)
-        }
+    var picking by remember { mutableStateOf<LessonContent?>(null) }
+    GuideTip("lesson-mark", "guide.todaysLesson", "guide.longPressALessonTo")
+    LessonChips(
+        lessons, pager, content,
+        mark = { lesson -> content.classAt?.let { at -> edit { it.set(at, lesson) } } },
+        choose = { picking = it },
+    )
+    picking?.let { lesson ->
+        ClassDatePickerSheet(lesson, content.classes.filter { it.takesPlace }, pick = { item ->
+            picking = null
+            edit { it.set(item.occurrence, lesson) }
+        }) { picking = null }
     }
     PageRelease.Ticks(pager)
     HorizontalPager(
-        pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp,
+        pager, verticalAlignment = Alignment.Top, pageSpacing = Theme.gutter,
         flingBehavior = PageRelease.flingBehavior(pager),
     ) { index ->
         val lesson = lessons[index]
@@ -189,18 +246,83 @@ private fun Lessons(
         LessonPage(
             lesson,
             assignments.filter { it.assignmentId in set },
-            courseId,
+            content.courseId,
             expanded,
         ) { id, open -> expanded = if (open) expanded + id else expanded - id }
     }
 }
 
+@Composable
+private fun SearchField(query: String, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        query, change,
+        singleLine = true,
+        placeholder = { Text(t("lms.searchThisCourse")) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { change("") }) { Icon(Icons.Rounded.Cancel, t("common.clear")) }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Compose gives Search no default action.
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** The lessons with something found, each with only what was found (all of
+ * it when the lesson's own text matched); assignments outside any lesson
+ * last. Nothing found says so. */
+@Composable
+private fun SearchResults(
+    courseId: String,
+    content: CourseContent,
+    lessons: List<LessonContent>,
+    assignments: List<AssignmentDetail>,
+    found: CourseSearch?,
+    searched: String,
+) {
+    if (found == null) {
+        SkeletonRows(3)
+        return
+    }
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    val expand = { id: String, open: Boolean -> expanded = if (open) expanded + id else expanded - id }
+    val items = found.materialIds.toSet()
+    val work = found.assignmentIds.toSet()
+    val shown = lessons.filter { it.section in found.sections }
+    val loose = assignments.filter { it.assignmentId in work && it.assignmentId in content.otherAssignmentIds }
+    if (shown.isEmpty() && loose.isEmpty()) {
+        EmptyState(Icons.Rounded.SearchOff, t("lms.nothingInThisCourseMatches", "query" to searched))
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space10)) {
+        for (lesson in shown) {
+            LessonPage(
+                lesson,
+                assignments.filter { it.assignmentId in lesson.assignmentIds && it.assignmentId in work },
+                courseId, expanded,
+                caption = lesson.name, only = items, expand = expand,
+            )
+        }
+        if (loose.isNotEmpty()) LessonPage(null, loose, courseId, expanded, expand = expand)
+    }
+}
+
 /** Core's rail labels (一般, 1, 2, 演習 1, …), as on the desktop lesson rail;
  * the chosen one stays in view. A dot marks where the course is (Core's
- * `currentSection`); a long press marks a lesson as the one for the coming
- * (or today's) class. */
+ * `currentSection`); a long press makes a lesson the one of the coming (or
+ * today's) class, or of a class date the person chooses. */
 @Composable
-private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content: CourseContent, mark: (LessonContent) -> Unit) {
+private fun LessonChips(
+    lessons: List<LessonContent>,
+    pager: PagerState,
+    content: CourseContent,
+    mark: (LessonContent) -> Unit,
+    choose: (LessonContent) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val row = rememberLazyListState()
     LaunchedEffect(pager.currentPage) { row.animateScrollToItem(maxOf(pager.currentPage - 2, 0)) }
@@ -209,7 +331,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
         itemsIndexed(lessons, key = { _, lesson -> lesson.section }) { index, lesson ->
             val selected = index == pager.currentPage
             var menu by remember { mutableStateOf(false) }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                 Box {
                     Text(
                         lesson.label,
@@ -221,19 +343,29 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
                             .background(if (selected) Theme.colors.accent else Theme.colors.surface)
                             .combinedClickable(
                                 onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = PageRelease.spring()) } },
-                                onLongClick = { if (classDay != null && lesson.sectionId != null) menu = true },
+                                onLongClick = { if (lesson.sectionId != null) menu = true },
                             )
                             .defaultMinSize(minWidth = 34.dp)
                             .widthIn(max = 160.dp)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = Theme.space5, vertical = Theme.space3),
                     )
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (classDay != null) {
+                            DropdownMenuItem(
+                                text = { Text(t("course.makeThisTheDayClass", "day" to classDay)) },
+                                leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                                onClick = {
+                                    menu = false
+                                    mark(lesson)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text(t("course.makeThisTheDayClass", "day" to classDay.orEmpty())) },
-                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                            text = { Text(t("lessonDates.chooseClassDate")) },
+                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
                             onClick = {
                                 menu = false
-                                mark(lesson)
+                                choose(lesson)
                             },
                         )
                     }
@@ -251,19 +383,29 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
  * LMS order, and the assignments set in it. */
 @Composable
 private fun LessonPage(
-    lesson: LessonContent,
+    lesson: LessonContent?,
     work: List<AssignmentDetail>,
     courseId: String,
     expanded: Set<String>,
+    /** Above the heading: which lesson this is, for a search's list. */
+    caption: String? = null,
+    /** The items to show, by material id; all when null. */
+    only: Set<String>? = null,
     expand: (String, Boolean) -> Unit,
 ) {
+    val items = lesson?.items.orEmpty().filter { only == null || it.materialId in only }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Theme.space7)) {
+        caption?.let {
+            Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.muted)
+        }
         // Headed by the plan's first line, as a desktop lesson is, else by its title.
-        (lesson.summary.ifEmpty { null } ?: lesson.title)?.takeIf { it.isNotEmpty() }?.let {
+        (lesson?.summary?.ifEmpty { null } ?: lesson?.title)?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
         }
-        if (lesson.summaryHtml.isNotEmpty()) Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
-        for (group in groups(lesson.items)) {
+        if (lesson != null && lesson.summaryHtml.isNotEmpty()) {
+            Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
+        }
+        for (group in groups(items)) {
             val item = group.first()
             if (group.size == 1 && item.hasInlineContent) {
                 InlineItem(item, courseId)
@@ -285,7 +427,7 @@ private fun LessonPage(
                 AssignmentCard(assignment, assignment.assignmentId in expanded) { expand(assignment.assignmentId, it) }
             }
         }
-        if (lesson.items.isEmpty() && lesson.summaryHtml.isEmpty() && work.isEmpty()) {
+        if (items.isEmpty() && lesson?.summaryHtml.isNullOrEmpty() && work.isEmpty()) {
             EmptyState(Icons.Rounded.Description, t("course.noMaterialsForThisLesson"))
         }
     }
@@ -332,12 +474,12 @@ private fun InlineItem(item: LessonItem, courseId: String) {
     }
 }
 
+/** Text shown in place: the shared [Card], padded as a block of prose. */
 @Composable
 private fun Surface(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.radiusSurface)).background(Theme.colors.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(Theme.space4),
-    ) { content() }
+    Card {
+        Column(Modifier.fillMaxWidth().padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) { content() }
+    }
 }
 
 /** `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101` */
@@ -349,7 +491,7 @@ private fun subtitle(detail: CourseDetail?): String {
             ?.let { Format.periods(byteArrayOf(it.first(), it.last())) }
         val day = meeting.days.firstOrNull()?.toInt() ?: 0
         parts.add("${Format.weekday(day)} ${periods ?: "${meeting.startTime}–${meeting.endTime}"}")
-        meeting.room.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        meeting.roomLabel.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
     }
     return parts.joinToString(" · ")
 }
@@ -361,7 +503,7 @@ private fun examLine(exam: ExamView): String {
     val start = exam.startTime
     val end = exam.endTime
     if (periods != null) time += " $periods" else if (start != null && end != null) time += " $start–$end"
-    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.room.ifEmpty { null })).joinToString(" · ")
+    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
 }
 
 @Composable
@@ -379,14 +521,23 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     }
 }
 
-/** The way to the campus map, one chip per distinct room string in meeting
- * order; a chip shows only once Core can place its string. */
+/** Where each room is. */
+@Composable
+private fun RoomPlaces(detail: CourseDetail?) {
+    for (room in detail?.rooms.orEmpty()) {
+        room.line?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        }
+    }
+}
+
+/** The way to the campus map, one chip per room; a chip shows only once Core
+ * can place it. */
 @Composable
 private fun RoomLinks(detail: CourseDetail?) {
-    val rooms = detail?.meetings.orEmpty().map { it.room }.filter { it.isNotEmpty() }.distinct()
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        for (room in rooms) {
-            RoomMapButton(room, Modifier.clip(CircleShape)) { LinkChip(room, Icons.Rounded.Map) }
+        for (room in detail?.rooms.orEmpty()) {
+            RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
         }
     }
 }

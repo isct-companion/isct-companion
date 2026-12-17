@@ -1,13 +1,12 @@
-//! The one way Core touches the web view's cookies: writing an account's
-//! verified identity before a web operation opens a school page, and
-//! clearing every school website when an account goes. Nothing is read
-//! back. A clear always covers every school site, on every platform: the
-//! account still signed in gets its identity written again by its next web
-//! operation.
+//! The one way Core touches the resident views' cookies: writing an account's
+//! identity before a web operation opens a school page, and clearing every
+//! school website when an account goes. It never reads them. A clear always
+//! covers every school site, on every platform: the account still signed in
+//! gets its identity written again by its next web operation.
 //!
 //! Every write and clear goes through one queue, in order, and the queue
 //! never moves past a call the platform has not answered: a write a caller
-//! stopped waiting for (`SEED_WAIT`) still lands before anything queued
+//! stopped waiting for still lands before anything queued
 //! behind it, never after the clear that follows. The queue alone drops a
 //! stale write: the caller closes both accounts' admission before it queues
 //! a clear, and a write queued under the old admission, or whose identity
@@ -27,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{mpsc, oneshot};
 
-/// One identity cookie as the school sent it.
+/// One cookie as the school sent it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebCookie {
@@ -46,9 +45,9 @@ pub fn is_school_domain(domain: &str) -> bool {
     school_domains().any(|registrable| domain_under(domain, registrable))
 }
 
-/// The shell's write-only port into its web cookie store. A call resolves
-/// once the platform confirmed it, however long that takes: Core bounds the
-/// wait, never the shell.
+/// The shell's port into its web cookie store. A call resolves once the
+/// platform confirmed it, however long that takes: Core bounds the wait,
+/// never the shell.
 pub trait WebCookieSeed: Send + Sync {
     /// Writes `cookies` in order through the platform's own `Set-Cookie`
     /// parser and resolves once the store has committed every one.
@@ -268,10 +267,11 @@ impl WebQueue {
 impl Shared {
     async fn run(&self, command: Command, stop: &RuntimeTasks) {
         let Some(seed) = self.seed.get().cloned() else {
-            let done = match command {
-                Command::Write { done, .. } | Command::Clear { done, .. } => done,
-            };
-            let _ = done.send(Err(WebError::Unsupported));
+            match command {
+                Command::Write { done, .. } | Command::Clear { done, .. } => {
+                    let _ = done.send(Err(WebError::Unsupported));
+                }
+            }
             return;
         };
         match command {
@@ -290,7 +290,9 @@ impl Shared {
                     let _ = done.send(Err(WebError::Stale));
                     return;
                 }
+                let (count, started) = (cookies.len(), tokio::time::Instant::now());
                 let result = self.answer(seed.write(cookies), stop).await;
+                log::info!(target: "app_core::school_session", "{count} web cookies written in {} ms", started.elapsed().as_millis());
                 let _ = done.send(result);
             }
             Command::Clear { done } => {
@@ -308,11 +310,11 @@ impl Shared {
     /// the store is unusable until the answer comes; the queue still waits
     /// for it, so nothing queued behind can overtake it, unless Core is
     /// shutting down.
-    async fn answer(
+    async fn answer<T>(
         &self,
-        call: BoxFuture<'_, Result<(), String>>,
+        call: BoxFuture<'_, Result<T, String>>,
         stop: &RuntimeTasks,
-    ) -> Result<(), WebError> {
+    ) -> Result<T, WebError> {
         tokio::pin!(call);
         let answered = tokio::select! {
             answer = &mut call => Some(answer),

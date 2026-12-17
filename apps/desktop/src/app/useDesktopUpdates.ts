@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createElement, useEffect } from "react";
 import { notify } from "../components/notifications/notify";
 import { desktopBridge } from "../platform/native";
 import type { NoticeDialog } from "../components/confirm";
@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
 import { useAppUpdate } from "../store/app-update";
 import { lastInstallText } from "../lib/app-update-text";
+import { UpdateMessage } from "../components/ReleaseNotes";
 
 let installReported = false;
 
@@ -15,10 +16,11 @@ async function install(status: AppUpdateStatus, version: string) {
     await desktopBridge?.openExternal(status.releaseUrl);
     return;
   }
-  if (status.phase !== "ready")
-    await useAppUpdate.getState().check(true, true, version);
-  const current = useAppUpdate.getState().status;
-  if (current?.version !== version || current.phase !== "ready") return;
+  if (
+    status.phase !== "ready" &&
+    !(await useAppUpdate.getState().download(version))
+  )
+    return;
   await workspaceStore.flush();
   await desktopBridge?.installAppUpdate?.(version);
 }
@@ -29,15 +31,11 @@ export function useDesktopUpdates(
 ): NoticeDialog | undefined {
   const status = useAppUpdate((state) => state.status);
   useEffect(() => {
-    if (!ready || !desktopBridge?.checkAppUpdate) return;
-    void useAppUpdate.getState().check();
-    // The shell supplies a wakeup; Core decides whether a check is due.
-    const timer = window.setInterval(
-      () => void useAppUpdate.getState().check(),
-      60 * 60 * 1000,
+    if (!ready) return;
+    return desktopBridge?.onAppUpdateStatus?.((status) =>
+      useAppUpdate.setState({ status }),
     );
-    return () => window.clearInterval(timer);
-  }, [ready, automatic]);
+  }, [ready]);
 
   useEffect(() => {
     if (status?.lastInstall?.outcome !== "installed" || installReported) return;
@@ -52,10 +50,13 @@ export function useDesktopUpdates(
   return {
     id: `update:${version}`,
     title: t("appUpdate.prompt.title"),
-    message: t(
-      downloaded ? "appUpdate.prompt.ready" : "appUpdate.prompt.available",
-      { version },
-    ),
+    message: createElement(UpdateMessage, {
+      message: t(
+        downloaded ? "appUpdate.prompt.ready" : "appUpdate.prompt.available",
+        { version },
+      ),
+      notes: status.notes,
+    }),
     choices: [
       { id: "off", label: t("appUpdate.prompt.turnOff") },
       { id: "skip", label: t("appUpdate.prompt.skip") },
@@ -69,6 +70,8 @@ export function useDesktopUpdates(
       },
     ],
     onChoice: (choice) => {
+      if (choice === null)
+        void desktopBridge?.setAppUpdateAside?.(version).catch(notify.error);
       if (choice === "update")
         void install(status, version).catch(notify.error);
       if (choice === "skip" || choice === "off")

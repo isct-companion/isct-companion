@@ -28,7 +28,10 @@ export const UPDATED_AT = "2026-10-01T00:00:00.000Z";
 export function emptyTaskView(): TaskView {
   const groups = (): AssignmentGroups => ({
     pinnedIds: [],
+    dueTodayIds: [],
+    dueTomorrowIds: [],
     dueThisWeekIds: [],
+    dueNextWeekIds: [],
     laterIds: [],
     undatedIds: [],
     pastRecentIds: [],
@@ -68,9 +71,10 @@ export function schoolProfiles(
       }[state],
       reasonKey: null,
       recovery: [],
+      time: null,
+      retryWaits: false,
     },
     problem: null,
-    retryAt: null,
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };
@@ -181,10 +185,6 @@ export function workspaceFixture(
   workspace.terms = [TERM];
   // Suites test their own screens; the first-run notice has its own case.
   workspace.settings.dataNoticeAcknowledgedAt = UPDATED_AT;
-  for (const task of workspace.scheduledTasks) {
-    task.updatedAt = UPDATED_AT;
-    task.updatedBy = DEVICE;
-  }
   workspace.courses.push(...(rows.courses ?? []));
   workspace.planItems.push(...(rows.planItems ?? []));
   return workspace;
@@ -235,6 +235,7 @@ export function planningWeekFor(
         title: row.title,
         subtitle: row.code,
         room: meeting.room ?? "",
+        roomLabel: meeting.room ?? "",
         startTime: meeting.startTime ?? "15:25",
         endTime: meeting.endTime ?? "17:05",
         color: row.color,

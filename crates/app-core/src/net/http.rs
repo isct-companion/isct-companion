@@ -16,8 +16,12 @@ use tokio::{
 
 /// No bytes (headers or body) for this long fails the request as stalled.
 const STALL: Duration = Duration::from_secs(20);
+/// The time to reach a host: DNS, TCP and the TLS handshake together. hyper
+/// gives each resolved address an equal share of it for its TCP connect, and
+/// the LMS has two. At 5 s a phone waking its radio or losing one SYN ran out
+/// of it on about one LMS read in twenty.
 #[cfg(any(test, not(feature = "demo")))]
-const CONNECT: Duration = Duration::from_secs(5);
+const CONNECT: Duration = Duration::from_secs(15);
 
 struct Lane {
     client: reqwest::Client,
@@ -245,20 +249,25 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
         bounded(deadline, builder.send()).await?
     };
     let mut response = sent.map_err(classify)?;
-    if response
-        .content_length()
-        .is_some_and(|length| length > max_bytes as u64)
-    {
+    let length = response.content_length();
+    if length.is_some_and(|length| length > max_bytes as u64) {
         return Err(NetError::TooLarge);
     }
     let status = response.status().as_u16();
+    // What a server refuses with only says why. The one in front of 教務Web
+    // names no length and hangs up without ending TLS, so what came is the
+    // answer; anywhere else the same may be data cut short.
+    let may_hang_up = status >= 500 && length.is_none();
     let url = response.url().clone();
     let headers = response.headers().clone();
     let mut body = bytes::BytesMut::new();
-    while let Some(chunk) = bounded(deadline, response.chunk())
-        .await?
-        .map_err(classify)?
-    {
+    loop {
+        let chunk = match bounded(deadline, response.chunk()).await? {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(error) if may_hang_up && hung_up(&error) => break,
+            Err(error) => return Err(classify(error)),
+        };
         if body.len().saturating_add(chunk.len()) > max_bytes {
             return Err(NetError::TooLarge);
         }
@@ -272,10 +281,19 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
     })
 }
 
+/// Whether the connection closed with no end of TLS before it.
+fn hung_up(error: &reqwest::Error) -> bool {
+    std::iter::successors(error.source(), |cause| (*cause).source())
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|io| io.kind() == std::io::ErrorKind::UnexpectedEof)
+}
+
 /// A typed error without the request URL (it may carry a sesskey or token).
 pub(crate) fn classify(error: reqwest::Error) -> NetError {
     let error = error.without_url();
-    if error.is_timeout() {
+    // A connection that never came up within `CONNECT` is a host out of
+    // reach (`Connect` below), not a response that stopped coming.
+    if error.is_timeout() && !error.is_connect() {
         return NetError::Stalled;
     }
     if error.is_dns() {

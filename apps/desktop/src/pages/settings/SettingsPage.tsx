@@ -1,4 +1,7 @@
-import type { SchoolAuthProfile } from "../../generated/persistence";
+import type {
+  Preference,
+  SchoolSite,
+} from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { settingsSection } from "../../app/routes";
@@ -17,20 +20,22 @@ import type { Platform } from "../../platform/capabilities";
 import { performAction } from "../../platform/actions";
 import { resolveCapabilities } from "../../platform/capabilities";
 import { workspaceActions } from "../../store/workspace";
-import { UiButton, UiInput } from "../../components/ui";
+import { SearchInput, UiButton } from "../../components/ui";
 import { SettingsHeader } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { GeneralSettings } from "./GeneralSettings";
 import { AutomationSettings } from "./AutomationSettings";
 import { BackupSettings } from "./BackupSettings";
+import { CloudBackups } from "./CloudBackups";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
 import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
-import { ExtensionsSettings } from "./ExtensionsSettings";
 import { FilesSettings } from "./FilesSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { SchoolAccounts } from "./SchoolAccounts";
+import { SiteStylesSettings } from "./SiteStylesSettings";
 import { StudyProfileSettings } from "./StudyProfileSettings";
 import {
   SETTING_ENTRIES,
@@ -111,10 +116,10 @@ function SettingsBody({
   section: Section;
   setSection: (s: Section) => void;
   notify: (s: string) => void;
-  /** Shows the account's school portal on the Web page; `unsigned` opens its
-   * start page without signing in. */
+  /** Shows a school site on the Web page; `unsigned` opens its start page
+   * without signing in. */
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
   runScheduledTask?: (task: ScheduledTask) => Promise<string>;
@@ -193,17 +198,28 @@ function SettingsBody({
       return Promise.reject(error);
     }
   };
-  const customizeSite = (fn: (d: Workspace) => Workspace) => {
-    void performAction("customize-school-site", platform, () =>
-      update(fn),
-    ).catch((error) => appNotify.error(error));
-  };
+  const customizeSite = (change: Preference) =>
+    performAction("customize-school-site", platform, () =>
+      mutate({ kind: "setPreferences", changes: [change] }),
+    ).then(
+      () => true,
+      (error) => {
+        appNotify.error(error);
+        return false;
+      },
+    );
 
   const page =
-    current === "accounts" ? (
+    current === "general" ? (
+      <GeneralSettings data={data} update={update} />
+    ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
-        <SchoolAccounts notify={notify} showLoginPage={showLoginPage} />
+        <SchoolAccounts
+          notify={notify}
+          showLoginPage={showLoginPage}
+          openSync={() => setSection("backup")}
+        />
       </>
     ) : current === "study" ? (
       <StudyProfileSettings
@@ -233,7 +249,19 @@ function SettingsBody({
     ) : current === "files" ? (
       <FilesSettings data={data} update={update} />
     ) : current === "backup" ? (
-      <BackupSettings data={data} update={update} caps={caps} notify={notify} />
+      <BackupSettings
+        data={data}
+        caps={caps}
+        notify={notify}
+        openBackups={() => open("cloud-backups")}
+      />
+    ) : current === "cloud-backups" ? (
+      <CloudBackups
+        data={data}
+        caps={caps}
+        notify={notify}
+        back={() => open("backup")}
+      />
     ) : current === "sources" || current === "automation" ? (
       <DataUpdatesSettings
         data={data}
@@ -261,7 +289,7 @@ function SettingsBody({
     ) : current === "agent" ? (
       <AgentSettings data={data} update={update} notify={notify} />
     ) : current === "extensions" ? (
-      <ExtensionsSettings data={data} update={customizeSite} />
+      <SiteStylesSettings change={customizeSite} />
     ) : current === "diagnostics" ? (
       <DiagnosticsSettings data={data} notify={notify} />
     ) : null;
@@ -276,17 +304,15 @@ function SettingsBody({
           className="settingsNav pageBody"
           aria-label={t("settings.main.settingsSections")}
         >
-          <UiInput
+          <SearchInput
             className="settingsSearch"
-            type="search"
             value={query}
             placeholder={t("settings.main.searchSettings")}
             aria-label={t("settings.main.searchSettings")}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={setQuery}
             onKeyDown={(event) => {
               if (event.key === "Enter" && results[0])
                 open(results[0].section, results[0].id);
-              if (event.key === "Escape") setQuery("");
             }}
           />
           {query.trim() ? (

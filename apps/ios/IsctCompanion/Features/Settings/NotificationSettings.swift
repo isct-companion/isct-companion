@@ -47,15 +47,6 @@ struct NotificationsScreen: View {
                             }
                         }
                     }
-                    // Also decides Today's upcoming exams, so it stays while
-                    // reminders are off and asks for no permission.
-                    Toggle(isOn: Binding(
-                        get: { choices?.quizzes == true },
-                        set: { on in Task { await model.setPreference(.quizzes(on: on)) } })
-                    ) {
-                        Text(t("settings.main.countQuizzesAsExams"))
-                        Text(t("settings.main.quizzesAppearInUpcomingExams"))
-                    }
                 }
                 Section {
                     Toggle(t("settings.main.remindMeBeforeAssignmentDeadlines"), isOn: binding(choices?.assignments == true) { .assignments(on: $0) })

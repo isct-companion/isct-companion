@@ -4,3 +4,7 @@ src/generated/design/
 # Rendered by scripts/checks/manual-acceptance.mjs; a test compares it to the
 # YAML it is generated from, byte for byte.
 ../../docs/verification/manual-acceptance.md
+
+# Written by `yarn core:types` from crates/app-core/src/ts_export.rs; a Core
+# test compares them byte for byte.
+src/generated/persistence.ts

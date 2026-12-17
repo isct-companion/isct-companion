@@ -376,31 +376,6 @@ pub(crate) fn bind_to_interface(socket: &socket2::Socket, index: u32) -> std::io
     socket.bind_device_by_index_v4(std::num::NonZeroU32::new(index))
 }
 
-/// Whether an established TCP connection has `address`, the tunnel's own,
-/// as its local end: one going through the tunnel, such as an open SSH.
-pub(crate) fn has_connections(address: Ipv4Addr) -> bool {
-    let Ok(out) = Command::new("/usr/sbin/netstat")
-        .args(["-an", "-p", "tcp", "-f", "inet"])
-        .output()
-    else {
-        return false;
-    };
-    established_from(&String::from_utf8_lossy(&out.stdout), address)
-}
-
-/// `netstat -an` lines name the local end as `a.b.c.d.port`.
-pub(crate) fn established_from(table: &str, address: Ipv4Addr) -> bool {
-    table.lines().any(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        fields.len() >= 6
-            && fields[5] == "ESTABLISHED"
-            && fields[3]
-                .rsplit_once('.')
-                .and_then(|(host, _)| host.parse::<Ipv4Addr>().ok())
-                == Some(address)
-    })
-}
-
 /// Bytes in and out of interface `index` so far, from its link counters.
 /// They wrap at 2^32 per direction; only a change is read from them.
 pub(crate) fn traffic(index: u32) -> Option<u64> {

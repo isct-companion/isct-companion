@@ -72,6 +72,13 @@ enum Format {
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    /// When something waited for comes: `14:05`, with its day once that is
+    /// more than half a day away.
+    static func clock(_ raw: String?, now: Date = AppClock.now) -> String? {
+        guard let at = date(raw) else { return nil }
+        return abs(at.timeIntervalSince(now)) > 12 * 3_600 ? "\(dayTitle(at)) \(time(at))" : time(at)
+    }
+
     /// `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59`
     static func due(_ raw: String?, now: Date = AppClock.now) -> String {
         guard let due = date(raw) else { return t("common.noDeadline") }
@@ -163,7 +170,6 @@ struct AssignmentDeadlineTag: View {
     let submitted: Bool
     let grade: String?
     @Environment(AppModel.self) private var model
-    @Environment(\.scenePhase) private var scene
     @State private var visible = true
     @State private var display: TaskDeadlineView?
 
@@ -173,17 +179,10 @@ struct AssignmentDeadlineTag: View {
         Tag(text: submitted ? grade ?? t("common.submitted") : current.map(Format.countdown) ?? t("common.noDeadline"),
             ink: ink, fill: fill)
             .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
-            .task(id: [deadline?.at, deadline?.nextChangeAt, String(submitted || !visible || scene != .active)]) {
-                display = deadline
-                guard !submitted, visible, scene == .active, var current = deadline else { return }
-                while let next = Format.date(current.nextChangeAt) {
-                    do {
-                        try await Task.sleep(for: .seconds(max(0.001, AppClock.until(next))))
-                    } catch { return }
-                    guard let updated = await model.deadlineDisplay(at: current.at), !Task.isCancelled else { return }
-                    display = updated
-                    current = updated
-                }
+            .onChange(of: [deadline?.at, deadline?.nextChangeAt]) { display = nil }
+            .onDeadline(submitted || !visible ? nil : current?.nextChangeAt) {
+                guard let at = current?.at, let updated = await model.deadlineDisplay(at: at), !Task.isCancelled else { return }
+                display = updated
             }
     }
 }

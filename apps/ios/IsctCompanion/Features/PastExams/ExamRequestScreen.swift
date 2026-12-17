@@ -15,50 +15,54 @@ struct ExamRequestScreen: View {
     var body: some View {
         let item = item ?? route.request
         List {
-            Section {
-                VStack(alignment: .leading, spacing: Theme.space3) {
-                    Text(item.subject.code).font(.footnote).foregroundStyle(Theme.muted)
-                    Text(item.subject.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
-                    ExamStatusTag(status: item.status)
-                }
-                let facts = examRequestFacts(item)
-                if !facts.isEmpty { Text(facts).foregroundStyle(Theme.muted) }
-                if !item.teachers.isEmpty {
-                    Text(item.teachers.map(\.name).joined(separator: " / ")).foregroundStyle(Theme.muted)
-                }
-            }
-            if !item.description.isEmpty {
-                Section { Text(item.description).foregroundStyle(Theme.ink) }
-            }
-            Section {
-                if let answer = item.answerExamId {
-                    NavigationLink(value: ExamDocumentRoute(id: answer)) {
-                        Label(t("examShare.viewAnswer"), systemImage: "doc.text")
+            Group {
+                Section {
+                    VStack(alignment: .leading, spacing: Theme.space3) {
+                        Text(item.subject.code).font(.footnote).foregroundStyle(Theme.muted)
+                        Text(item.subject.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+                        ExamStatusTag(status: item.status)
+                    }
+                    let facts = examRequestFacts(item)
+                    if !facts.isEmpty { Text(facts).foregroundStyle(Theme.muted) }
+                    if !item.teachers.isEmpty {
+                        Text(item.teachers.map(\.name).joined(separator: " / ")).foregroundStyle(Theme.muted)
                     }
                 }
-                if !item.mine && item.status == "open" {
-                    Button(t("examShare.upload.answerRequest"), systemImage: "square.and.arrow.up") {
-                        Task { if await page.loadChoices(model) { uploadEntry = .request(item) } }
-                    }
+                if !item.description.isEmpty {
+                    Section { Text(item.description).foregroundStyle(Theme.ink) }
                 }
-                if item.mine {
-                    Button(t(item.status == "open" ? "examShare.closeRequest" : "examShare.reopenRequest")) {
-                        Task { await setOpen(item, item.status != "open") }
-                    }
-                    Button(t("common.delete"), role: .destructive) {
-                        page.confirm("examShare.deleteRequest", notices: model.notices) {
-                            if await page.call(model, .deleteRequest(id: item.id, mine: true)) != nil { dismiss() }
+                Section {
+                    if let answer = item.answerExamId {
+                        NavigationLink(value: ExamDocumentRoute(id: answer)) {
+                            Label(t("examShare.viewAnswer"), systemImage: "doc.text")
                         }
                     }
-                }
-                if let web = page.site.flatMap({ URL(string: $0.requests) }) {
-                    Link(destination: web) { Label(t("examShare.openOnWeb"), systemImage: "safari") }
+                    if !item.mine && item.status == "open" {
+                        Button(t("examShare.upload.answerRequest"), systemImage: "square.and.arrow.up") {
+                            Task { if await page.loadChoices(model) { uploadEntry = .request(item) } }
+                        }
+                    }
+                    if item.mine {
+                        Button(t(item.status == "open" ? "examShare.closeRequest" : "examShare.reopenRequest")) {
+                            Task { await setOpen(item, item.status != "open") }
+                        }
+                        Button(t("common.delete"), role: .destructive) {
+                            page.confirm("examShare.deleteRequest", verb: "common.delete", notices: model.notices) {
+                                if await page.call(model, .deleteRequest(id: item.id, mine: true)) != nil { dismiss() }
+                            }
+                        }
+                    }
+                    if let web = page.site.flatMap({ URL(string: $0.requests) }) {
+                        Link(destination: web) { Label(t("examShare.openOnWeb"), systemImage: "safari") }
+                    }
                 }
             }
+            .themedRows()
         }
-        .themedRows()
         .themedList()
         .disabled(page.busy)
+        // Closing, reopening or deleting runs on the service; say so.
+        .overlay { if page.busy { ProgressView() } }
         .navigationTitle(t("examShare.requests"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await page.loadSite(model) }

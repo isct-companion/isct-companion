@@ -75,7 +75,7 @@ impl Host {
             Host::GetAccess => "portal.nap.gsic.titech.ac.jp",
             Host::GetAccessRouter => "rp.nap.gsic.titech.ac.jp",
             Host::ScienceAccount => "isct.ex-tic.com",
-            Host::IsctData => "raw.githubusercontent.com",
+            Host::IsctData => "data.isctcomp.app",
             #[cfg(feature = "campus-vpn")]
             Host::CampusVpn => "apm.nap.gsic.titech.ac.jp",
         }

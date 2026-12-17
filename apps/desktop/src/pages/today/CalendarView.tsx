@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
-import { Paper, Input, Skeleton } from "../../components/ui";
+import { ErrorBanner, Paper, Input, Skeleton } from "../../components/ui";
 import { UiButton } from "../../components/ui";
 import {
   WeekTimetable,
@@ -131,6 +131,10 @@ export function CalendarView({
       <Paper className="ttCard">
         {view.pending && !view.value ? (
           <Skeleton shape="week" />
+        ) : !view.value && view.error ? (
+          <ErrorBanner onRetry={view.retry} title={view.error}>
+            {t("today.scheduleLoadFailed")}
+          </ErrorBanner>
         ) : (
           <div
             key={from}

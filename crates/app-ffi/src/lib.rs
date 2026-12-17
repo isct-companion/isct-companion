@@ -18,6 +18,7 @@ const _: () = assert!(
     app_core::DEMO == cfg!(feature = "demo"),
     "app-core's `demo` feature must match app-ffi's"
 );
+mod about;
 #[cfg(target_os = "android")]
 mod android_tls;
 mod campus_print;
@@ -34,11 +35,12 @@ mod json;
 pub mod types {
     include!(concat!(env!("OUT_DIR"), "/contracts.rs"));
 }
+pub use about::{project_link_url, ProjectLink};
 pub use campus_print::{
     campus_printer_capabilities, CampusPrintColor, CampusPrintJob, CampusPrintMedia,
     CampusPrintMessage, CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities,
 };
-pub use clock::clock_offset_ms;
+pub use clock::{clock_offset_ms, wake_delay_ms};
 pub use diagnostics::{export_application_logs, feedback_form_url};
 pub use error::SdkError;
 pub use json::JsonValue;
@@ -50,6 +52,8 @@ pub mod ports;
 mod reminders;
 pub use reminders::NativeReminderPort;
 mod reset;
+mod saved_secrets;
+pub use saved_secrets::{copied_secret_seconds, NativeOwnerCheck, OwnerCheckAnswer};
 mod session;
 pub use events::{Event, StreamUpdate, Subscription};
 pub use matrix::{

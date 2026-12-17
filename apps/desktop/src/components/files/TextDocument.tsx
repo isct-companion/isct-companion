@@ -22,6 +22,7 @@ import {
 } from "@codemirror/search";
 import {
   defaultHighlightStyle,
+  HighlightStyle,
   syntaxHighlighting,
   StreamLanguage,
 } from "@codemirror/language";
@@ -30,6 +31,34 @@ import { java } from "@codemirror/lang-java";
 import { python } from "@codemirror/lang-python";
 import { r } from "@codemirror/legacy-modes/mode/r";
 import { t } from "../../i18n";
+import { Tooltip } from "../ui";
+
+/** CodeMirror's default tag groups, coloured with the role tokens instead of
+ * its fixed light-theme hexes, so code follows light and dark mode the way
+ * the rest of the app does. Keyed by the default style's own colours. */
+const TOKEN_COLOURS: Record<string, string> = {
+  "#404740": "var(--muted)", // meta
+  "#708": "var(--accent)", // keywords
+  "#219": "var(--accent)", // atoms, booleans, labels
+  "#164": "var(--danger)", // numbers and other literals
+  "#a11": "var(--ok)", // strings
+  "#e40": "var(--danger)", // regexps and escapes
+  "#00f": "var(--ink)", // definitions
+  "#30a": "var(--ink)", // local variables
+  "#085": "var(--warn)", // types and namespaces
+  "#167": "var(--warn)", // class names
+  "#256": "var(--accent)", // special variables and macros
+  "#00c": "var(--ink)", // property definitions
+  "#940": "var(--muted)", // comments
+  "#f00": "var(--danger)", // invalid
+};
+const tokenHighlightStyle = HighlightStyle.define(
+  defaultHighlightStyle.specs.map((spec) =>
+    typeof spec.color === "string"
+      ? { ...spec, color: TOKEN_COLOURS[spec.color] ?? "var(--ink)" }
+      : spec,
+  ),
+);
 
 /** Matches counted for the panel; past this the count reads as "999+". */
 const COUNT_LIMIT = 999;
@@ -148,9 +177,9 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
             setSearching(searchPanelOpen(update.state)),
           ),
           language.extension,
-          syntaxHighlighting(defaultHighlightStyle),
+          syntaxHighlighting(tokenHighlightStyle),
           EditorView.contentAttributes.of({
-            "aria-label": `${language.name} document`,
+            "aria-label": t("lms.codeDocument", { language: language.name }),
             tabindex: "0",
           }),
           EditorView.theme({
@@ -209,20 +238,21 @@ export function TextDocument({ value, name }: { value: string; name: string }) {
       </div>
       <div className="lmsTextCode">
         {!searching && (
-          <button
-            type="button"
-            className="lmsCodeSearchOpen"
-            title={t("lms.findInDocument")}
-            aria-label={t("lms.findInDocument")}
-            onClick={() => editor.current && openSearchPanel(editor.current)}
-          >
-            <Search
-              size={14}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              focusable="false"
-            />
-          </button>
+          <Tooltip label={t("lms.findInDocument")}>
+            <button
+              type="button"
+              className="lmsCodeSearchOpen"
+              aria-label={t("lms.findInDocument")}
+              onClick={() => editor.current && openSearchPanel(editor.current)}
+            >
+              <Search
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                focusable="false"
+              />
+            </button>
+          </Tooltip>
         )}
         <div ref={host} />
       </div>

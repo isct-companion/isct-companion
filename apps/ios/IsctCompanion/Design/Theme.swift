@@ -153,6 +153,8 @@ struct Card<Content: View>: View {
 /// The three button levels (slotledger `approach/button-hierarchy`): one
 /// solid accent button per screen, accent-soft for standing actions, plain
 /// accent text for the rest; danger replaces the accent for destructive ones.
+/// The style pads its label and keeps the 44pt touch target, so callers set
+/// only the font and, for a full-width button, `.frame(maxWidth: .infinity)`.
 struct CapsuleButtonStyle: ButtonStyle {
     enum Level { case primary, secondary, danger }
     var level: Level = .primary
@@ -160,6 +162,10 @@ struct CapsuleButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .padding(.horizontal, Theme.space8)
+            .padding(.vertical, Theme.space3)
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
             .foregroundStyle(level == .secondary ? Theme.accent : Theme.accentInk)
             .background(fill, in: Capsule())
             .opacity(configuration.isPressed && reduceMotion ? 0.85 : 1)
@@ -216,7 +222,18 @@ struct CourseSquare: View {
     }
 }
 
-/// Thin divider inset past the leading marker, as in grouped lists.
+/// The disclosure chevron a row that pushes draws itself (a card row, a
+/// swipeable list row), the size and grey of the system's, scaled with
+/// Dynamic Type.
+struct RowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color(uiColor: .tertiaryLabel))
+            .accessibilityHidden(true)
+    }
+}
+
 /// A row inside a `Card` that pushes `route`. In a List a nested
 /// NavigationLink gets its disclosure chevron drawn outside the card, so the
 /// row is a button that draws the chevron itself, 20pt from the card's edge as
@@ -236,12 +253,10 @@ struct CardLink<Route: Hashable, Content: View>: View {
             } label: {
                 HStack(spacing: Theme.rowGap) {
                     content
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    RowChevron()
                 }
                 .padding(.leading, Theme.rowX)
-                .padding(.trailing, 20)
+                .padding(.trailing, Theme.space9)
                 .padding(.vertical, Theme.rowY)
                 .contentShape(Rectangle())
             }
@@ -254,6 +269,7 @@ struct CardLink<Route: Hashable, Content: View>: View {
     }
 }
 
+/// Thin divider inset past the leading marker, as in grouped lists.
 struct RowDivider: View {
     var inset: CGFloat = 40
     var body: some View {

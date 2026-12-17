@@ -9,6 +9,7 @@ import {
 } from "react-resizable-panels";
 import { t } from "../i18n";
 import "./resizable-workspace.css";
+import { Tooltip } from "./ui";
 
 /** Layout stays mounted while resizing is off, preserving readers and editors. */
 export function ResizableWorkspace({
@@ -116,44 +117,45 @@ export function WorkspaceSidebarToggle({
   onToggle?: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="workspaceSidebarToggle"
-      aria-label={t("common.toggleSidebar")}
-      aria-expanded={!collapsed}
-      aria-controls={controls}
-      title={t("common.toggleSidebar")}
-      onClick={(event) => {
-        const current = panel.current;
-        if (!current) return;
-        const wasCollapsed = current.isCollapsed();
-        onToggle?.();
-        if (wasCollapsed) current.expand();
-        else current.collapse();
+    <Tooltip label={t("common.toggleSidebar")}>
+      <button
+        type="button"
+        className="workspaceSidebarToggle"
+        aria-label={t("common.toggleSidebar")}
+        aria-expanded={!collapsed}
+        aria-controls={controls}
+        onClick={(event) => {
+          const current = panel.current;
+          if (!current) return;
+          const wasCollapsed = current.isCollapsed();
+          onToggle?.();
+          if (wasCollapsed) current.expand();
+          else current.collapse();
 
-        const isCollapsed = current.isCollapsed();
-        if (event.detail !== 0 || isCollapsed === wasCollapsed) return;
-        const focusVisibleToggle = () => {
-          if (document.activeElement !== document.body) return;
-          const sidebar = document.getElementById(controls);
-          if (!sidebar) return;
-          const toggles = document.querySelectorAll<HTMLButtonElement>(
-            `.workspaceSidebarToggle[aria-controls="${CSS.escape(controls)}"]`,
-          );
-          for (const toggle of toggles) {
-            if (sidebar.contains(toggle) === isCollapsed) continue;
-            toggle.focus({ preventScroll: true });
-            if (document.activeElement === toggle) break;
-          }
-        };
-        requestAnimationFrame(() => {
-          focusVisibleToggle();
-          // Resizing a narrow reader can move the control again after paint.
-          requestAnimationFrame(focusVisibleToggle);
-        });
-      }}
-    >
-      <PanelLeft size={18} strokeWidth={1.75} aria-hidden />
-    </button>
+          const isCollapsed = current.isCollapsed();
+          if (event.detail !== 0 || isCollapsed === wasCollapsed) return;
+          const focusVisibleToggle = () => {
+            if (document.activeElement !== document.body) return;
+            const sidebar = document.getElementById(controls);
+            if (!sidebar) return;
+            const toggles = document.querySelectorAll<HTMLButtonElement>(
+              `.workspaceSidebarToggle[aria-controls="${CSS.escape(controls)}"]`,
+            );
+            for (const toggle of toggles) {
+              if (sidebar.contains(toggle) === isCollapsed) continue;
+              toggle.focus({ preventScroll: true });
+              if (document.activeElement === toggle) break;
+            }
+          };
+          requestAnimationFrame(() => {
+            focusVisibleToggle();
+            // Resizing a narrow reader can move the control again after paint.
+            requestAnimationFrame(focusVisibleToggle);
+          });
+        }}
+      >
+        <PanelLeft size={18} strokeWidth={1.75} aria-hidden />
+      </button>
+    </Tooltip>
   );
 }

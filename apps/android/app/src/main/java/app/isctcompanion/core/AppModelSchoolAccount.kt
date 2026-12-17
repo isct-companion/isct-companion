@@ -2,7 +2,7 @@ package app.isctcompanion.core
 
 import app.isctcompanion.design.t
 
-/** "Save and connect": Core signs in with the entered details and keeps
+/** "Connect": Core signs in with the entered details and keeps
  * them only when the school accepted them (`Connected`); every other
  * outcome saved nothing. */
 internal suspend fun AppModel.connect(profile: SchoolAuthProfile, credentials: SchoolCredentials): SchoolConnectOutcome? {
@@ -25,11 +25,11 @@ internal suspend fun AppModel.schoolOtpCode(): SchoolOtpCode? {
     return (session.schoolOtpCode().value() as? OperationResult.CurrentSchoolOtp)?.snapshot
 }
 
-/** The saved school OTP setup as an `otpauth://` link, read only when the
- * person asks to add it to an authenticator or copy it. */
-internal suspend fun AppModel.otpSetupLink(): String {
+/** A saved secret in plain text, once the phone confirmed its owner
+ * ([OwnerCheck]); throws [SdkException.Cancelled] when the prompt was closed. */
+internal suspend fun AppModel.readSavedSecret(secret: SavedSecret): String {
     val session = session ?: throw IllegalStateException(t("failure.thisIsNotAvailableRight"))
-    return (session.schoolOtpLink().value() as? OperationResult.Text)?.value
+    return (session.readSavedSecret(secret).value() as? OperationResult.Text)?.value
         ?: throw IllegalStateException(t("failure.thisIsNotAvailableRight"))
 }
 

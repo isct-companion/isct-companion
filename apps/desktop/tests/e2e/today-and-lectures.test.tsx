@@ -290,6 +290,7 @@ function lectureBlock(
     title: `Course ${id}`,
     subtitle: id.toUpperCase(),
     room,
+    roomLabel: room,
     startTime,
     endTime,
     color: "#556b8d",

@@ -26,7 +26,7 @@ impl SchoolBrowserEngine {
             state.restore_epoch = state.restore_epoch.saturating_add(1);
             let epoch = state.restore_epoch;
             state.restore = enabled.then_some((path.clone(), epoch));
-            state.browsing.and_then(|site| {
+            state.browsing().and_then(|site| {
                 state
                     .views
                     .get(&site)
@@ -52,6 +52,7 @@ impl SchoolBrowserEngine {
             .then(|| restore_record(&record.url))
             .flatten()
             .filter(|url| SchoolSite::for_url(url) == Some(site))
+            .filter(|url| Url::parse(url).is_ok_and(|url| !is_sign_in_page(&url)))
     }
 }
 

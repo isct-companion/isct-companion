@@ -518,7 +518,7 @@ describe("the course planner", () => {
     await act(async () => searchInput.focus());
     // The whole stored result is counted at once; rows mount in batches.
     await settled(() =>
-      expect(app!.host.textContent).toContain("1000 courses"),
+      expect(app!.host.textContent).toContain("Courses: 1000"),
     );
     while (buttonByText(app.host, "Load more courses")) {
       await click(buttonByText(app.host, "Load more courses")!);
@@ -600,6 +600,7 @@ describe("the course planner", () => {
           },
           runs,
           sources: [],
+          references: [],
         }),
       );
     await snapshot([
@@ -911,7 +912,7 @@ describe("course eligibility", () => {
     await typeInto(input, "graph");
 
     const selected = await required(
-      () => host.querySelector<HTMLInputElement>(`#finder-${eligible.id}`),
+      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
       "the row checkbox",
     );
     await click(selected);
@@ -930,7 +931,7 @@ describe("course eligibility", () => {
     expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
       "Add",
     );
-    expect(selected.checked).toBe(true);
+    expect(selected.getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector(".finderFoot")?.textContent).toContain(
       "1 selected",
     );
@@ -965,7 +966,7 @@ describe("course eligibility", () => {
     await typeInto(input, "graph");
 
     const checkbox = await required(
-      () => host.querySelector<HTMLInputElement>(`#finder-${eligible.id}`),
+      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
       "the row checkbox",
     );
     const add = await required(
@@ -1170,7 +1171,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
 /** Renames the course and saves, returning the intent the host recorded. */
 async function saveEditor(core: FakeCore, selectValue?: string) {
   const title = document.querySelector<HTMLInputElement>(
-    'input[placeholder="並列プログラミング"]',
+    'input[placeholder="Parallel Programming"]',
   );
   if (!title) throw new Error("the title field is not ready");
   await typeInto(title, "Renamed course");
@@ -1368,11 +1369,17 @@ describe("the year and quarter picker", () => {
     );
     expect(expanded.textContent).toBe("2026");
 
-    // Hovering a year opens it but must not select a quarter.
+    // Hovering a year leaves the toolbar as it is; clicking opens the year
+    // but must not select a quarter.
     const past = host.querySelectorAll<HTMLElement>(".yearQuarterGroup")[0];
     const hover = new Event("pointerover", { bubbles: true });
     Object.defineProperty(hover, "pointerType", { value: "mouse" });
     await act(async () => past.dispatchEvent(hover));
+    expect(
+      host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
+        ?.textContent,
+    ).toBe("2026");
+    await click(past.querySelector<HTMLButtonElement>(".yearQuarterYear")!);
 
     expect(host.querySelectorAll(".yearQuarterGroup.expanded")).toHaveLength(1);
     expect(

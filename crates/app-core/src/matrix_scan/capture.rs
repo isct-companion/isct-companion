@@ -495,6 +495,29 @@ impl MatrixCameraScanner {
         }
         Ok(s.snapshot(now))
     }
+    /// How long until `batch` could find work without a new frame or reading:
+    /// the next audit of a cell that holds a candidate, or the session's
+    /// deadline.
+    pub fn idle_wait(&mut self, id: &str, now: Instant) -> Result<Duration, MatrixScanError> {
+        let s = self.session_mut(id)?;
+        if s.finished.is_some() {
+            return Ok(Duration::ZERO);
+        }
+        let deadline = s.started + s.limit;
+        // A batch out for reading comes back through `apply`, a change.
+        if s.lease.is_some() {
+            return Ok(deadline.saturating_duration_since(now));
+        }
+        let audit = (0..CELLS)
+            .filter(|&i| !s.pools[i].is_empty())
+            .filter_map(|i| s.last_dispatch[i])
+            .map(|last| last + AUDIT_INTERVAL)
+            .min();
+        Ok(audit
+            .map_or(deadline, |audit| audit.min(deadline))
+            .saturating_duration_since(now))
+    }
+
     /// Reserves one batch. A second consumer cannot process the same observations.
     pub fn batch(
         &mut self,

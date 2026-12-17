@@ -44,33 +44,32 @@ struct MatrixCameraScreen: View {
                         .accessibilityAddTraits(torch ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 16)
-                Spacer(minLength: 16)
-                CardGuide().padding(.horizontal, 24).allowsHitTesting(false)
-                Spacer(minLength: 16)
+                .padding(.horizontal, Theme.space8)
+                Spacer(minLength: Theme.space8)
+                CardGuide().padding(.horizontal, Theme.space10).allowsHitTesting(false)
+                Spacer(minLength: Theme.space8)
                 VStack(spacing: Theme.space5) {
                     LiveGrid(cells: state?.cells ?? [])
                     Text(error ?? status)
                         .font(.footnote)
-                        .foregroundStyle(error == nil ? Color.white.opacity(0.85) : Theme.danger)
+                        .foregroundStyle(error == nil ? Theme.ink.opacity(0.85) : Theme.danger)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                     if denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Button { openURL(url) } label: {
                             Text(t("settings.main.openSettings"))
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, Theme.space8)
-                                .frame(minHeight: 44)
                         }
                         .buttonStyle(CapsuleButtonStyle())
                     }
                 }
                 .padding(Theme.space7)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
                 .padding(.horizontal, Theme.space6)
                 .padding(.bottom, Theme.space4)
             }
-            .foregroundStyle(.white)
+            // The screen is always dark (over the video), so ink reads light.
+            .foregroundStyle(Theme.ink)
         }
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
@@ -87,7 +86,7 @@ struct MatrixCameraScreen: View {
     /// A round control over the preview, as in the system camera.
     private func overlayIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.body.weight(.semibold))
             .frame(width: 44, height: 44)
             .background(.ultraThinMaterial, in: Circle())
     }
@@ -105,22 +104,29 @@ struct MatrixCameraScreen: View {
             fail(t("settings.matrixCamera.cameraAccessWasDeniedAllow"))
             return
         }
+        guard !Task.isCancelled, error == nil else { return }
         let controller = MatrixCameraController(session: session) { update in
             switch update {
             case let .ready(torch):
                 hasTorch = torch
             case let .state(next):
                 state = next
-                if next.phase == .complete {
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    finish(next.cells)
-                }
             case let .failed(message):
                 fail(message)
             }
         }
         camera = controller
         controller.start()
+        do {
+            let result = try await session.completion()
+            guard !Task.isCancelled, camera === controller, error == nil else { return }
+            state = result
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            finish(result.cells)
+        } catch {
+            guard !Task.isCancelled, camera === controller, self.error == nil else { return }
+            fail(AppModel.describe(error))
+        }
     }
 
     private func fail(_ message: String) {
@@ -138,8 +144,8 @@ struct MatrixCameraScreen: View {
 /// Where to hold the card: an ID-1 card's outline, centred.
 private struct CardGuide: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.7), lineWidth: 2)
+        RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous)
+            .strokeBorder(Theme.ink.opacity(0.7), lineWidth: 2)
             .aspectRatio(85.6 / 53.98, contentMode: .fit)
             .frame(maxWidth: 480)
     }
@@ -150,17 +156,19 @@ private struct LiveGrid: View {
     let cells: [MatrixCell]
 
     var body: some View {
-        Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+        Grid(horizontalSpacing: Theme.space1, verticalSpacing: Theme.space1) {
             ForEach(0..<7, id: \.self) { row in
                 GridRow {
                     ForEach(0..<10, id: \.self) { column in
                         let cell = cells.indices.contains(row * 10 + column) ? cells[row * 10 + column] : nil
                         Text(cell?.text ?? "")
                             .font(.caption.monospaced().weight(.semibold))
-                            .foregroundStyle(cell?.stable == true ? Color.black : Color.white.opacity(0.6))
+                            // The screen is dark, so ink reads light on the
+                            // dark ok fill; a fixed black did not.
+                            .foregroundStyle(cell?.stable == true ? Theme.ink : Theme.ink.opacity(0.6))
                             .frame(maxWidth: .infinity, minHeight: 20)
-                            .background(cell?.stable == true ? Theme.okSoft : Color.white.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 4))
+                            .background(cell?.stable == true ? Theme.okSoft : Theme.ink.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
                     }
                 }
             }
@@ -199,7 +207,9 @@ final class FrameLayerView: UIView {
         super.init(frame: .zero)
         video.videoGravity = .resizeAspectFill
         outline.fillColor = nil
-        outline.strokeColor = UIColor(red: 1, green: 0.27, blue: 0.27, alpha: 1).cgColor
+        // The danger role as the dark screen shows it; a layer colour does
+        // not follow traits on its own.
+        outline.strokeColor = UIColor(Theme.danger).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).cgColor
         outline.lineWidth = 3
         focusBox.fillColor = nil
         focusBox.strokeColor = UIColor.systemYellow.cgColor
@@ -288,8 +298,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
     private var nextFrame: UInt32 = 0
     private var started = CACurrentMediaTime()
     private var stopped = false
-    private var wakeup: DispatchSourceTimer?
-    private var lastFrame = CACurrentMediaTime()
     /// The capture angle, which the preview follows.
     @MainActor private var angle: CGFloat?
     @MainActor weak var display: FrameLayerView? {
@@ -358,12 +366,7 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             report(.ready(torch: device.hasTorch))
             started = CACurrentMediaTime()
             capture.startRunning()
-            // Core's deadline advances even when no frame arrives.
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
-            timer.setEventHandler { [weak self] in self?.wake() }
-            timer.resume()
-            wakeup = timer
+
         }
     }
 
@@ -397,7 +400,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
         queue.async { [self] in
             guard !stopped else { return }
             stopped = true
-            wakeup?.cancel()
             rotationObservation = nil
             if let interruption { NotificationCenter.default.removeObserver(interruption) }
             capture.stopRunning()
@@ -418,11 +420,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
         Task { @MainActor in update(value) }
     }
 
-    private func wake() {
-        guard !stopped, CACurrentMediaTime() - lastFrame >= 0.1 else { return }
-        do { report(.state(try scan.poll())) } catch { fail(error) }
-    }
-
     private func fail(_ error: Error) {
         guard !stopped else { return }
         report(.failed(AppModel.describe(error)))
@@ -431,7 +428,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard !stopped, let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
-        lastFrame = CACurrentMediaTime()
         let frameId = nextFrame
         nextFrame &+= 1
         let frame: MatrixCameraFrame
@@ -466,6 +462,7 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             fail(error)
             return
         }
+        guard state.phase != .complete else { return }
         let size = CGSize(width: Int(frame.width), height: Int(frame.height))
         // Only an outline fitted on this frame; a stale one would point
         // where the card was.
@@ -474,7 +471,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             self?.display?.show(size: size, outline: outline)
             self?.update(.state(state))
         }
-        if state.phase == .complete { stop() }
     }
 }
 

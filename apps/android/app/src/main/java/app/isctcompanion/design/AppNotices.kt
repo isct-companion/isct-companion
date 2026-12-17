@@ -1,7 +1,10 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.Preference
 import android.os.SystemClock
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,15 +17,17 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -30,6 +35,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.isctcompanion.LocalModel
 import app.isctcompanion.features.settings.WelcomeSheet
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,7 +48,8 @@ class AppNotices {
         val body: String? = null,
         val primary: Action,
         val secondary: List<Action> = emptyList(),
-        val announcementId: String? = null,
+        /** The changes a release's notes list, under "What's new". */
+        val notes: List<String> = emptyList(),
         val cancelled: () -> Unit = {},
         val destructive: Boolean = false,
     )
@@ -51,9 +58,30 @@ class AppNotices {
         private set
     private val requests = mutableStateListOf<Message>()
     val nextRequest get() = requests.firstOrNull()
+    /** Screens where an automatic message must wait, such as the sign-in form. */
+    private val flows = mutableStateSetOf<UUID>()
+    val inFlow get() = flows.isNotEmpty()
+    fun setFlow(id: UUID, open: Boolean) { if (open) flows += id else flows -= id }
 
     fun show(text: String) { feedback = Feedback(text) }
+
+    /** Runs what the person asked for; a failure shows its reason as a
+     * snackbar. Whether it succeeded. */
+    suspend fun attempt(work: suspend () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        show(AppModel.describe(error))
+        false
+    }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }
+
+    /** A dialog with nothing to decide. */
+    fun inform(title: String, body: String, closeLabel: String) {
+        requests += Message(UUID.randomUUID().toString(), title, body, primary = Action(closeLabel) {})
+    }
 
     fun confirm(title: String, action: String, body: String? = null, destructive: Boolean = false,
                 cancelLabel: String = t("common.cancel"), run: () -> Unit) {
@@ -64,75 +92,68 @@ class AppNotices {
     fun takeRequest(): Message? = requests.removeFirstOrNull()
 }
 
+/** While this is composed and [open], automatic messages (the update prompt,
+ * the welcome sheet) wait: they never cover a form the person is filling in,
+ * such as signing in. */
+@Composable
+fun NoticeFlow(open: Boolean = true) {
+    val notices = LocalModel.current.notices
+    val id = remember { UUID.randomUUID() }
+    DisposableEffect(open) {
+        notices.setFlow(id, open)
+        onDispose { notices.setFlow(id, false) }
+    }
+}
+
 /** Automatic messages share the same presentation as user confirmations.
  * Focus comes from the activity window, including when a native page,
  * permission prompt, sheet or file picker takes it away. */
 @Composable
-fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -> Unit) {
+fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, openSync: () -> Unit, connect: () -> Unit) {
     val model = LocalModel.current
     val notices = model.notices
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     val interactive = resumed && LocalWindowInfo.current.isWindowFocused
     var welcome by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<AppNotices.Message?>(null) }
-    val offered = remember { mutableSetOf<String>() }
-    val release = model.updater.offer.takeIf { model.preferences?.appUpdateChecks ?: true }
-    val feed = model.announcements
-    val announcementsReady = model.announcementsReady
+    val release = model.updater.offer
     val undo = model.undo
     val request = notices.nextRequest
+    val busy = userFlow || notices.inFlow
 
-    LaunchedEffect(resumed, interactive, userFlow, welcome, message, request, undo, Guide.welcome, release, feed, announcementsReady) {
-        val id = message?.announcementId
-        if (id != null && feed != null && feed.active.none { it.id == id }) {
-            message = null
-            return@LaunchedEffect
-        }
+    LaunchedEffect(resumed, interactive, busy, welcome, message, request, undo, Guide.welcome, release) {
         if (!resumed || message != null || welcome) return@LaunchedEffect
         if (request != null) {
             message = notices.takeRequest()
             return@LaunchedEffect
         }
-        if (!interactive || userFlow || undo != null) return@LaunchedEffect
+        if (!interactive || busy || undo != null) return@LaunchedEffect
         if (!Guide.welcome) {
             welcome = true
             return@LaunchedEffect
         }
-        if (release != null && offered.add("update:${release.version}")) {
-            val close = { model.updater.answered(release.version) }
+        if (release != null) {
+            val close = { model.setUpdateAside(release.version) }
             message = AppNotices.Message(
                 id = "update:${release.version}",
                 title = t("appUpdate.prompt.available", "version" to release.version),
+                notes = release.notes,
                 primary = AppNotices.Action(t("appUpdate.prompt.update")) { close(); model.updater.install(release) },
                 secondary = listOf(
                     AppNotices.Action(t("common.later"), close),
                     AppNotices.Action(t("appUpdate.prompt.skip")) {
-                        close()
+                        model.updater.answered(release.version)
                         scope.launch { model.setPreference(Preference.SkippedAppVersion(release.version)) }
                     },
                 ),
                 cancelled = close,
             )
-            return@LaunchedEffect
         }
-        if (!announcementsReady) return@LaunchedEffect
-        val item = feed?.pending?.firstOrNull { "announcement:${it.id}" !in offered } ?: return@LaunchedEffect
-        val key = "announcement:${item.id}"
-        offered.add(key)
-        val answer = { scope.launch { model.answerAnnouncement(item.id) } }
-        message = AppNotices.Message(
-            id = key, title = item.title, body = item.body, announcementId = item.id,
-            primary = AppNotices.Action(t("announcements.acknowledge")) { answer() },
-            secondary = listOfNotNull(item.link?.let { link ->
-                AppNotices.Action(link.label) { answer(); uriHandler.openUri(link.url) }
-            }),
-        )
     }
 
     val feedback = notices.feedback
-    val showFeedback = interactive && !userFlow && !welcome && message == null
+    val showFeedback = interactive && !busy && !welcome && message == null
     if (undo != null) {
         var remaining by remember(undo.id) { mutableStateOf(4_000L) }
         LaunchedEffect(undo.id, showFeedback) {
@@ -141,7 +162,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             val result = try {
                 withTimeoutOrNull(remaining) {
                     snackbar.showSnackbar(
-                        t("app.hidTitle", "title" to undo.title),
+                        undo.text,
                         actionLabel = t("common.undo"),
                         duration = SnackbarDuration.Indefinite,
                     )
@@ -149,7 +170,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             } finally {
                 remaining = (remaining - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(0)
             }
-            if (result == SnackbarResult.ActionPerformed) scope.launch { model.undoHide(undo) }
+            if (result == SnackbarResult.ActionPerformed) scope.launch { model.applyUndo(undo) }
             else model.dismissUndo(undo)
         }
     } else if (feedback != null) {
@@ -161,7 +182,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
         }
     }
 
-    if (welcome) WelcomeSheet(onClosed = { welcome = false }, connect = connect)
+    if (welcome) WelcomeSheet(onClosed = { welcome = false }, openSync = openSync, connect = connect)
     message?.let { shown ->
         fun close(action: () -> Unit) {
             if (message?.id != shown.id) return
@@ -171,11 +192,18 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
         AlertDialog(
             onDismissRequest = { close(shown.cancelled) },
             title = { Text(shown.title) },
-            text = shown.body?.let { body -> { Text(body, Modifier.verticalScroll(rememberScrollState())) } },
+            text = if (shown.body == null && shown.notes.isEmpty()) null else {
+                {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                        shown.body?.let { Text(it) }
+                        if (shown.notes.isNotEmpty()) ReleaseNotes(shown.notes)
+                    }
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = { close(shown.primary.run) },
-                    colors = if (shown.destructive) ButtonDefaults.buttonColors(containerColor = Theme.colors.danger)
+                    colors = if (shown.destructive) ButtonDefaults.buttonColors(containerColor = Theme.colors.danger, contentColor = Theme.colors.surface)
                     else ButtonDefaults.buttonColors(),
                 ) { Text(shown.primary.label) }
             },
@@ -187,5 +215,19 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
                 }
             },
         )
+    }
+}
+
+/** A release's changes under "What's new", one bullet each. */
+@Composable
+private fun ReleaseNotes(notes: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+        Text(t("appUpdate.prompt.whatsNew"), style = MaterialTheme.typography.titleSmall)
+        notes.forEach { note ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
+                Text("•", style = MaterialTheme.typography.bodyMedium)
+                Text(note, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }

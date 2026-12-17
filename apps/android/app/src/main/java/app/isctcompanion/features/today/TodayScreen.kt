@@ -1,6 +1,6 @@
 package app.isctcompanion.features.today
 
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.InlineDisclosure
 import app.isctcompanion.design.SkeletonRows
@@ -15,7 +15,6 @@ import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
 import kotlin.math.abs
 import app.isctcompanion.features.assignments.todayAssignments
-import app.isctcompanion.features.timetable.firstRoom
 import app.isctcompanion.design.t
 import app.isctcompanion.core.OccurrenceKind
 import app.isctcompanion.core.SchoolAuthProfile
@@ -62,6 +61,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,8 +124,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun TodayScreen() {
     val model = LocalModel.current
+    val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
-    val now = rememberNow(30)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
     TabPage(
         t("common.today"),
@@ -143,7 +145,7 @@ fun TodayScreen() {
             item(key = "today") {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     PageSubtitle(subtitle(model.today))
-                    AnnouncementBanners(model.announcements?.active.orEmpty())
+                    AnnouncementBanners(model.announcements?.items.orEmpty()) { id -> scope.launch { model.dismissAnnouncement(id) } }
                     val problem = model.syncSnapshot?.problem
                     val failure = model.problem
                     if (failure != null) {
@@ -214,12 +216,27 @@ private fun TodayContent(today: TodayView, now: Instant) {
     }
     if (today.recent.isNotEmpty()) {
         RecentLabel()
-        RecentCard(today.recent)
-        if (today.moreRecent.isNotEmpty()) {
-            InlineDisclosure(t("common.countMore", "count" to today.moreRecent.size)) {
-                RecentCard(today.moreRecent)
-            }
-        }
+        RecentFeed(today.recent, today.moreRecent)
+    }
+}
+
+/** Rows of 新着 added each time the list reaches its end. */
+private const val RECENT_PAGE = 30
+
+/** Core's first recent items, then the rest a page at a time as the list
+ * scrolls to its end: hundreds of rows never lay out at once. */
+@Composable
+private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
+    var shown by rememberSaveable { mutableIntStateOf(0) }
+    RecentCard(first + more.take(shown))
+    if (shown < more.size) {
+        // On screen once the page scrolls to it; its clipped bounds are empty
+        // while it is below the fold.
+        Box(
+            Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
+                if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
+            },
+        )
     }
 }
 
@@ -403,7 +420,7 @@ private fun StackCard(item: TodayClass, now: Instant, leads: Boolean, enabled: B
                     style = MaterialTheme.typography.displaySmall.tabular(), color = Theme.colors.ink, maxLines = 1,
                 )
                 Text(
-                    item.occurrence.room, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    item.occurrence.roomLabel, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                     color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = Theme.space2),
                 )
@@ -455,7 +472,7 @@ private fun HeroLine(text: String, tint: Color, trailing: @Composable () -> Unit
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = tint,
-            modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         trailing()
     }
@@ -480,8 +497,6 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
             .nowTint(tint, Theme.colors, RoundedCornerShape(Theme.radiusPanel)),
         onClick = id?.let { { navigator.openCourse(it, HERO_ZOOM) } },
     ) {
-        // The first room only, so the line never wraps; every room is on the
-        // course page.
         HeroLine(
             listOfNotNull(
                 when {
@@ -489,7 +504,7 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
                     item.occurrence.quiz == true -> t("today.quizInProgress")
                     else -> t("today.examInProgress")
                 },
-                Format.periods(item.periods), firstRoom(item.occurrence.room),
+                Format.periods(item.periods), item.occurrence.roomLabel,
             ).filter { it.isNotEmpty() }.joinToString(" · "),
             tint,
         ) {
@@ -521,12 +536,17 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
     }
 }
 
-/** After classes: tonight's nearest deadline on the danger tint. */
+/** After classes: tonight's nearest deadline on the danger tint; the card
+ * opens the assignment, its button the LMS submission page. */
 @Composable
 private fun TonightHero(item: DeadlineItem, now: Instant) {
     val navigator = LocalNavigator.current
-    Hero(Modifier.background(Theme.colors.dangerSoft, RoundedCornerShape(Theme.radiusPanel))) {
-        HeroLine(t("today.dueTonight"), Theme.colors.danger) { DeadlineChip(item) }
+    Hero(
+        Modifier.background(Theme.colors.dangerSoft, RoundedCornerShape(Theme.radiusPanel)),
+        onClick = { navigator.openAssignment(item.assignmentId) },
+    ) {
+        // The chip's own danger-soft fill would vanish into the card.
+        HeroLine(t("today.dueTonight"), Theme.colors.danger) { DeadlineChip(item, fill = Theme.colors.surface) }
         Text(
             Format.date(item.dueAt)?.let(Format::time) ?: Format.due(item.dueAt, now), fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.displaySmall.tabular(), color = Theme.colors.ink,
@@ -588,8 +608,22 @@ private fun ThisClassCard(materials: List<MaterialItem>, assignments: List<Deadl
 @Composable
 private fun UpcomingExams(exams: List<ExamView>) {
     if (exams.isEmpty()) return
-    val navigator = LocalNavigator.current
     SectionLabel(t("common.exam"))
+    ExamCard(exams.take(FOLDED_EXAMS))
+    if (exams.size > FOLDED_EXAMS) {
+        InlineDisclosure(t("common.countMore", "count" to exams.size - FOLDED_EXAMS)) {
+            ExamCard(exams.drop(FOLDED_EXAMS))
+        }
+    }
+}
+
+/** Today shows the first three exams and folds the rest, on every platform
+ * (desktop TodayPage, iOS TodayScreen). */
+private const val FOLDED_EXAMS = 3
+
+@Composable
+private fun ExamCard(exams: List<ExamView>) {
+    val navigator = LocalNavigator.current
     Card {
         exams.forEachIndexed { index, exam ->
             if (index > 0) RowDivider()
@@ -618,7 +652,7 @@ private fun UpcomingExams(exams: List<ExamView>) {
  * quiz says 小テスト first. */
 private fun examDetail(exam: ExamView): String {
     val time = Format.periods(exam.periods) ?: exam.startTime?.let { start -> listOfNotNull(start, exam.endTime).joinToString("–") }
-    return listOfNotNull(if (exam.kind == "quiz") t("common.quiz") else null, Format.dayTitle(exam.date), time, exam.room).filter { it.isNotEmpty() }.joinToString(" · ")
+    return listOfNotNull(if (exam.kind == "quiz") t("common.quiz") else null, Format.dayTitle(exam.date), time, exam.roomLabel).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /**

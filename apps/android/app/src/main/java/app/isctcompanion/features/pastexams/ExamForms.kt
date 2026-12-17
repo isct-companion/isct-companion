@@ -36,6 +36,7 @@ import app.isctcompanion.core.ExamRole
 import app.isctcompanion.core.ExamSubjectPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.design.tapClearsFocus
 
 /** Year and number chips shown before the rest fold into a menu. */
 private const val YEARS_SHOWN = 8
@@ -117,7 +118,9 @@ internal fun RequestDialog(
     var description by remember { mutableStateOf("") }
     val (recent, older) = years(choices)
     AlertDialog(
-        onDismissRequest = dismiss,
+        // Not while posting: the answer would land on a closed form.
+        onDismissRequest = { if (!busy) dismiss() },
+        modifier = Modifier.tapClearsFocus(),
         title = { Text(t("examShare.newRequest")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
@@ -157,9 +160,9 @@ internal fun RequestDialog(
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 submit(ExamRequestDraft(subject.subject.code, classId, year, occasion, role, description.trim()))
-            }) { Text(t("examShare.newRequest")) }
+            }) { Text(t("examShare.sendRequest")) }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(t("common.cancel")) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) } },
     )
 }
 
@@ -175,10 +178,13 @@ internal fun ReportDialog(
     var reason by remember { mutableStateOf(reasons.firstOrNull()) }
     var detail by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = dismiss,
+        // Not while sending: the answer would land on a closed form.
+        onDismissRequest = { if (!busy) dismiss() },
+        modifier = Modifier.tapClearsFocus(),
         title = { Text(t("examShare.report")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            // Scrolls: the reasons and a three-line field outgrow a short screen with the keyboard up.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
                 Choices(null, reasons.map { it to t("examShare.reason.${it.wire}") }, reason) { reason = it }
                 OutlinedTextField(
                     detail, { detail = it.limit(detailLimit) },
@@ -192,6 +198,6 @@ internal fun ReportDialog(
                 Text(t("examShare.report"), color = Theme.colors.danger)
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(t("common.cancel")) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) } },
     )
 }

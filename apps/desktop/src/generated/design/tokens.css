@@ -20,6 +20,14 @@
   --warn-soft: #fff3d6;
   --ok: #24733f;
   --ok-soft: #e1f3e7;
+  --paper: #ffffff; /** Behind school pictures, PDF pages and QR codes: paper stays white in both themes */
+  --file-pdf: #d4483b; /** PDF */
+  --file-image: #2f9e6e; /** Pictures */
+  --file-media: #8b5cf6; /** Video and audio */
+  --file-doc: #3b6fd8; /** Word-processor documents and LMS pages */
+  --file-slides: #e0782f; /** Slides */
+  --file-sheet: #1f8a4c; /** Spreadsheets */
+  --file-text: #5b6b82; /** Text, code, archives and other files */
   --hero-lightness: 0.965;
   --hero-chroma: 0.022; /** Upper bound; a muted course keeps its own lower chroma */
   --hero-fade: 0.45; /** Share of the tint left at the card's bottom edge: a slight top-to-bottom fade, symmetric side to side */
@@ -61,6 +69,10 @@
   --type-display-weight: 700;
   --type-title-size: 19px;
   --type-title-weight: 700;
+  --type-document-size: 26px;
+  --type-document-weight: 600;
+  --type-heading-size: 15px;
+  --type-heading-weight: 600;
   --type-section-size: 12px;
   --type-section-weight: 600;
   --type-row-size: 14px;

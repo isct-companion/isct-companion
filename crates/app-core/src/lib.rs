@@ -11,10 +11,12 @@
     )
 )]
 
+pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
 pub mod app_updates;
+mod backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;
@@ -52,7 +54,6 @@ pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
-#[cfg(feature = "desktop-workspaces")]
 pub(crate) mod html_text;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
@@ -60,6 +61,7 @@ pub mod lifecycle;
 pub mod lms_ingest;
 pub mod locale;
 pub mod matrix_scan;
+pub(crate) mod merge;
 pub mod net;
 pub mod notes;
 pub mod notification;
@@ -68,8 +70,10 @@ pub mod plan;
 pub mod ports;
 pub mod reference_refresh;
 pub mod reset;
+pub(crate) mod rooms;
 pub mod runtime;
 pub mod runtime_tasks;
+pub mod saved_secrets;
 pub mod schedule;
 pub mod scheduler;
 pub mod school_auth;
@@ -85,6 +89,8 @@ pub(crate) mod submissions;
 pub(crate) mod subscriptions;
 pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
+#[cfg(feature = "ts")]
+pub mod ts_export;
 pub mod widgets;
 pub mod workspace;
 pub mod workspace_changes;

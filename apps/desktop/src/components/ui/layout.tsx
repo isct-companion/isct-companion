@@ -211,21 +211,54 @@ export function Badge({
     </Tag>
   );
 }
+/** A full-width tinted notice. With `icon` or `title` it is laid out as an
+ * alert: the severity's icon leading, the bold title with the content below
+ * it, and `end` (a close button) at the far right. */
 export function Alert({
   color,
+  tone,
+  icon,
+  title,
+  end,
   mt,
   children,
   className,
   ...props
-}: HTMLAttributes<HTMLDivElement> & { color?: string; mt?: Size }) {
+}: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
+  color?: string;
+  /** The colour role of the tint and the icon. */
+  tone?: "accent" | "warn" | "danger";
+  icon?: ReactNode;
+  title?: ReactNode;
+  end?: ReactNode;
+  mt?: Size;
+}) {
+  const laidOut =
+    icon !== undefined || title !== undefined || end !== undefined;
   return (
     <div
       {...props}
-      className={cx("uiAlert", className)}
+      className={cx("uiAlert", laidOut && "uiAlertLaidOut", className)}
       data-color={color}
+      data-role={tone}
       style={{ marginTop: spacing(mt), ...props.style }}
     >
-      {children}
+      {laidOut ? (
+        <>
+          {icon !== undefined && (
+            <span className="uiAlertIcon" aria-hidden>
+              {icon}
+            </span>
+          )}
+          <div className="uiAlertContent">
+            {title !== undefined && <div className="uiAlertTitle">{title}</div>}
+            {children}
+          </div>
+          {end}
+        </>
+      ) : (
+        children
+      )}
     </div>
   );
 }

@@ -97,7 +97,11 @@ async fn connect(
     let step = |step| {
         let _ = on_step.send(step);
     };
-    let result = sign_in(&app, leave_science_tokyo_x, step).await;
+    let runtime = app.state::<crate::core_ports::DesktopRuntime>();
+    let result = tokio::select! {
+        result = sign_in(&app, leave_science_tokyo_x, step) => result,
+        () = runtime.closed() => Err("Wi-Fi sign-in stopped.".into()),
+    };
     log::info!("[campus-wifi] {result:?}");
     result
 }

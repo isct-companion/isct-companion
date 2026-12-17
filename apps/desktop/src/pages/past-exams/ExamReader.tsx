@@ -9,7 +9,7 @@ import {
 import { desktopBridge } from "../../platform/native";
 import { notify } from "../../components/notifications/notify";
 import { notifyDownload } from "../../components/DownloadNotice";
-import { ErrorBanner, Tag } from "../../components/ui";
+import { ErrorBanner, Tag, Tooltip } from "../../components/ui";
 import { FileView } from "../../components/files/FileView";
 import { ReaderPane, ReaderTools } from "../../components/files/ReaderPane";
 import type {
@@ -100,16 +100,17 @@ export function ExamReader({
     onClick: () => void,
     { disabled = false, pressed = undefined as boolean | undefined } = {},
   ) => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {icon}
-    </button>
+    <Tooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {icon}
+      </button>
+    </Tooltip>
   );
   const toolbar = (
     <div className="lmsSourceBar lmsFileToolbar">

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PauseCircle
@@ -57,10 +58,11 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AccountWait
 import app.isctcompanion.core.AppModel
+import app.isctcompanion.core.DataState
+import app.isctcompanion.core.DataStatus
 import app.isctcompanion.core.Held
 import app.isctcompanion.core.RunView
 import app.isctcompanion.core.SchoolAuthProfile
-import app.isctcompanion.core.SchoolSessionState
 import app.isctcompanion.core.SourceView
 import app.isctcompanion.core.SyncFailure
 import app.isctcompanion.core.SyncLabel
@@ -71,6 +73,14 @@ import app.isctcompanion.core.SyncAttentionProblem
 import app.isctcompanion.core.SyncWork
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import app.isctcompanion.core.SignInRecovery
+import app.isctcompanion.features.settings.SchoolPageRecovery
+import app.isctcompanion.core.SignInPresentation
+import app.isctcompanion.core.retrySchool
 
 /* Words for Core's sync snapshot (`plan`). Core decides what runs, what
  * waits, what failed and when it retries; these only name it, with the iOS
@@ -116,35 +126,76 @@ fun heldText(held: Held): String = when (held) {
     // Android's Battery Saver, not iOS's Low Power Mode.
     is Held.PowerSaver -> t("syncStatus.pausedPowerSaver")
     is Held.Background -> t("syncStatus.resumesWhenTheAppIs")
-    is Held.Backoff -> retryAt(held.until)
-    is Held.HostPaused -> t("syncStatus.hostIsPausedUntilTime", "host" to held.host, "time" to Format.due(held.until))
+    is Held.Backoff -> Format.waits("syncStatus.retryAtTime", held.until)
+    is Held.HostPaused -> Format.waits("app.hostIsNotAnsweringRetries", held.until)
     // No credential on the key's path can serve it now; not a failure.
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")
         // A pause after a sign-in without a verdict, said as the account row says it.
-        is AccountWait.Paused -> t("schoolSession.state.unavailableRetry", "time" to Format.due(wait.until))
+        is AccountWait.Paused -> Format.waits("schoolSession.state.unavailableRetry", wait.until)
     }
     is Held.Resetting -> t("syncStatus.resetting")
     is Held.Prerequisite -> t("syncStatus.waitingForTheDataIt")
 }
 
-private fun retryAt(raw: String): String = t("syncStatus.retryAtTime", "time" to Format.due(raw))
-
-/** "Could not update Deadlines · Retry at Today 14:05". */
+/** "Could not update Deadlines · reason · retrying at 14:05". */
 private fun failureText(failure: SyncFailure, name: String): String =
-    listOfNotNull(t("syncStatus.couldNotUpdateSource", "source" to name), label(failure.reason), failure.retryAt?.let(::retryAt)).joinToString(" · ")
+    listOfNotNull(
+        t("syncStatus.couldNotUpdateSource", "source" to name),
+        label(failure.reason),
+        failure.retryAt?.let { Format.waits("syncStatus.failure.retriesAt", it) },
+    ).joinToString(" · ")
+
+/** The one line of a データ更新 row: Core's state of `name`, then the check
+ * time of the same records (`DataStatus`). */
+fun dataStatusText(status: DataStatus, name: String): String {
+    val head = when (val state = status.state) {
+        // Not followed, or never read: there is no check time to add.
+        is DataState.Off -> return t("settings.main.off")
+        is DataState.NeedsYear -> return t("settings.dataUpdates.setTheYearYouStarted")
+        is DataState.NeverChecked -> return t("settings.dataUpdates.notCheckedYet")
+        is DataState.Resetting -> t("syncStatus.resetting")
+        is DataState.Checking -> t("settings.academicCalendar.checking")
+        is DataState.Maintenance ->
+            listOfNotNull(t("syncStatus.sourceIsUnderMaintenance", "source" to name), state.note).joinToString(" · ")
+        is DataState.NotConnected -> t("common.notConnected")
+        is DataState.NeedsYou -> t("syncStatus.held.person")
+        is DataState.Offline -> heldText(Held.Offline)
+        is DataState.Failed -> failureText(state.failure, name)
+        is DataState.Waiting -> heldText(state.held)
+        is DataState.Current -> t("syncStatus.upToDate")
+    }
+    val checked = status.checkedAt?.let { t("settings.dataUpdates.lastCheckedDate", "date" to Format.due(it)) }
+        ?: t("settings.dataUpdates.notCheckedYet")
+    val changed = status.changedAt
+        ?.takeIf { status.state is DataState.Current }
+        ?.let { t("settings.dataUpdates.changedDate", "date" to Format.due(it)) }
+    return listOfNotNull(head, checked, changed).joinToString(" · ")
+}
 
 /** What the header shows for Core's runs: a ring only when a run has a
- * total, a spinner for other work, an icon when everything waits or failed. */
+ * total, a spinner for other work, an icon when everything waits or failed,
+ * or the school works on a site. */
 sealed interface SyncIndicator {
     data class Progress(val fraction: Float, val emphasized: Boolean) : SyncIndicator
     data class Spinner(val emphasized: Boolean) : SyncIndicator
     data object Failed : SyncIndicator
     data object Held : SyncIndicator
+    data object Maintenance : SyncIndicator
 }
 
-/** The one thing that needs the person, for 今日's banner. */
-data class SyncProblem(val text: String, val retry: RetryPlan?, val signIn: SchoolAuthProfile?)
+/** The one thing that needs the person, for 今日's banner. [presentation]
+ * and [explanation] are what it opens when tapped: the account's own
+ * explanation and its buttons, or a failure's (a catalog key). */
+data class SyncProblem(
+    val text: String,
+    val retry: RetryPlan?,
+    val signIn: SchoolAuthProfile?,
+    val presentation: SignInPresentation? = null,
+    val explanation: String? = null,
+) {
+    val explains: Boolean get() = presentation?.reasonKey != null || explanation != null
+}
 
 val SyncSnapshot.showsLoading: Boolean
     get() = attention.primary is SyncWork.Active || attention.primary is SyncWork.Resetting
@@ -154,6 +205,7 @@ val SyncSnapshot.indicator: SyncIndicator?
         is SyncWork.Resetting -> SyncIndicator.Spinner(true)
         is SyncWork.Held -> SyncIndicator.Held
         is SyncWork.Problem -> SyncIndicator.Failed
+        is SyncWork.Maintenance -> SyncIndicator.Maintenance
         is SyncWork.Active -> runs.firstOrNull { it.run == work.run }?.let { run ->
             val emphasized = run.priority != SyncPriority.BACKGROUND
             val total = run.total?.toLong()
@@ -166,11 +218,13 @@ val SyncSnapshot.indicator: SyncIndicator?
 val SyncSnapshot.problem: SyncProblem?
     get() = when (val problem = attention.problem) {
         is SyncAttentionProblem.Account -> SyncProblem(
-            problem.presentation?.let { AppModel.signInText(it, problem.retryAt) } ?: t("syncStatus.held.person"),
-            null, problem.profile,
+            problem.presentation?.let { AppModel.stateText(it) } ?: t("syncStatus.held.person"),
+            null, problem.profile, presentation = problem.presentation,
         )
-        is SyncAttentionProblem.RunFailed -> SyncProblem(failureText(problem.failure, dataset(problem.dataset)), problem.retry, null)
-        is SyncAttentionProblem.SourceFailed -> SyncProblem(failureText(problem.failure, sourceName(problem.source)), problem.retry, null)
+        is SyncAttentionProblem.RunFailed ->
+            SyncProblem(failureText(problem.failure, dataset(problem.dataset)), problem.retry, null, explanation = problem.failure.explanation)
+        is SyncAttentionProblem.SourceFailed ->
+            SyncProblem(failureText(problem.failure, sourceName(problem.source)), problem.retry, null, explanation = problem.failure.explanation)
         null -> null
     }
 
@@ -178,6 +232,7 @@ val SyncSnapshot.line: String
     get() = when (val work = attention.primary) {
         is SyncWork.Resetting -> t("syncStatus.resetting")
         is SyncWork.Problem -> problem?.text
+        is SyncWork.Maintenance -> t("syncStatus.sourceIsUnderMaintenance", "source" to sourceName(work.source))
         is SyncWork.Active -> runs.firstOrNull { it.run == work.run }?.let { run ->
             listOfNotNull(label(run.label), run.current?.let(::label)).joinToString(" · ")
         }
@@ -199,6 +254,7 @@ fun SyncIndicatorView(indicator: SyncIndicator) {
         )
         SyncIndicator.Failed -> Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
         SyncIndicator.Held -> Icon(Icons.Rounded.PauseCircle, null, tint = Theme.colors.muted)
+        SyncIndicator.Maintenance -> Icon(Icons.Rounded.Build, null, tint = Theme.colors.warn)
     }
 }
 
@@ -285,26 +341,21 @@ fun ColumnScope.SyncSections() {
     }
 }
 
+/** One source and Core's one status for it (`SourceView.status`). */
 @Composable
 private fun SourceRow(source: SourceView) {
+    val name = sourceName(source.source)
+    val state = source.status.state
+    val text = dataStatusText(source.status, name)
     Column(Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(sourceName(source.source), fontWeight = FontWeight.SemiBold, color = Theme.colors.ink, modifier = Modifier.weight(1f))
-            if (source.running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(name, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink, modifier = Modifier.weight(1f))
+            if (state is DataState.Checking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         }
-        Small(source.lastUpdated?.let { t("syncStatus.updatedDate", "date" to Format.due(it)) } ?: t("common.neverUpdated"))
-        val maintenance = source.maintenance
-        val failure = source.failure
-        val held = source.held
-        when {
-            maintenance != null -> Small(
-                listOf(t("syncStatus.sourceIsUnderMaintenance", "source" to sourceName(source.source)), maintenance)
-                    .filter { it.isNotEmpty() }.joinToString(" · "),
-                Theme.colors.warn,
-            )
-            failure != null -> FailureLine(failureText(failure, sourceName(source.source)), source.retry)
-            held != null -> Small(heldText(held))
-            source.session == SchoolSessionState.NOT_CONFIGURED -> Small(t("common.notConnected"))
+        when (state) {
+            is DataState.Failed -> FailureLine(text, source.retry)
+            is DataState.Maintenance, is DataState.NeedsYou -> Small(text, Theme.colors.warn)
+            else -> Small(text)
         }
     }
 }
@@ -364,23 +415,54 @@ private fun Small(text: String, color: androidx.compose.ui.graphics.Color = Them
 fun SyncProblemBanner(problem: SyncProblem) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Theme.space5),
+    var expanded by remember { mutableStateOf(false) }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.dangerSoft)
+            .clickable(enabled = problem.explains, onClickLabel = t("syncStatus.showExplanation")) { expanded = !expanded }
             .padding(start = Theme.space7, end = Theme.space2, top = Theme.space2, bottom = Theme.space2),
     ) {
-        Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
-        Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space5))
-        val profile = problem.signIn
-        val retry = problem.retry
-        if (profile != null) {
-            TextButton(onClick = { navigator.openSettings(profile) }) { Text(t("syncStatus.signIn"), fontWeight = FontWeight.SemiBold) }
-        } else if (retry != null) {
-            TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space5)) {
+            Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
+            Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space5))
+            val profile = problem.signIn
+            val retry = problem.retry
+            if (profile != null) {
+                TextButton(onClick = { navigator.openSettings(profile) }) { Text(t("syncStatus.signIn"), fontWeight = FontWeight.SemiBold) }
+            } else if (retry != null) {
+                TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        if (expanded) SyncExplanationPanel(problem)
+    }
+}
+
+/** The reason's explanation (Core's words) and, for an account, the button it
+ * names; a failure's Retry is on the banner already. */
+@Composable
+private fun SyncExplanationPanel(problem: SyncProblem) {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    val presentation = problem.presentation
+    val profile = problem.signIn
+    Column(Modifier.padding(end = Theme.space5, bottom = Theme.space5), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+        if (presentation != null && profile != null) {
+            AppModel.reasonText(presentation)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                SchoolPageRecovery(profile, presentation)
+                if (SignInRecovery.RETRY in presentation.recovery) {
+                    val wait = AppModel.retryWaitText(presentation)
+                    OutlinedButton(onClick = { scope.launch { runCatching { model.retrySchool(profile) } } }, enabled = wait == null) {
+                        Text(wait ?: t("common.retry"))
+                    }
+                }
+            }
+        } else problem.explanation?.let { explanation ->
+            Text(t(explanation), style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
         }
     }
 }

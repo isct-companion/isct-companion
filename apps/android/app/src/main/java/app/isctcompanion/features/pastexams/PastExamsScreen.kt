@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +68,7 @@ import app.isctcompanion.core.ExamUploadPhase
 import app.isctcompanion.core.SdkException
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.SectionLabel
+import app.isctcompanion.design.RowChevron
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.NoticeBanner
@@ -83,12 +85,12 @@ private enum class Tab(val key: String) {
 }
 
 /** A destructive step to confirm: [key] titles it, [body] explains it and
- * [confirmKey] names its button. */
+ * [confirmKey] names its button with the verb it performs, never a bare OK. */
 internal data class Confirmation(
     val key: String,
     val action: ExamAction,
+    val confirmKey: String,
     val body: String? = null,
-    val confirmKey: String = "common.ok",
 )
 
 /** The API word an enum value stands for (`WRONG_ANSWER` → `wrongAnswer`),
@@ -166,19 +168,29 @@ internal fun rememberExamSite(calls: ExamCalls): State<ExamSitePages?> {
     }
 }
 
-/** The failure stays on its own page until dismissed or tried again. */
+/** An exam page: a [TabPage] whose failure banner leads its content, under
+ * the bar, and stays until dismissed or tried again. */
 @Composable
-internal fun ExamFrame(calls: ExamCalls, content: @Composable () -> Unit) {
+internal fun ExamPage(
+    calls: ExamCalls,
+    title: String,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    onRefresh: (suspend () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val account = LocalModel.current.examAccount
     val problem = calls.error?.takeIf { account?.status != ExamAccountStatus.UNSUPPORTED }
-    Column(Modifier.fillMaxSize().background(Theme.colors.bg)) {
-        problem?.let {
-            NoticeBanner(Theme.colors.dangerSoft) {
-                Text(it, color = Theme.colors.danger)
-                TextButton(onClick = { calls.error = null }) { Text(t("common.close")) }
+    TabPage(title, navigationIcon, actions, onRefresh) {
+        Column(Modifier.fillMaxSize()) {
+            problem?.let {
+                NoticeBanner(Theme.colors.dangerSoft, Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
+                    Text(it, color = Theme.colors.danger)
+                    TextButton(onClick = { calls.error = null }) { Text(t("common.close")) }
+                }
             }
+            Box(Modifier.weight(1f)) { content() }
         }
-        Box(Modifier.weight(1f)) { content() }
     }
 }
 
@@ -209,68 +221,67 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
         onPauseOrDispose { refresh.cancel() }
     }
 
-    ExamFrame(calls) {
-        TabPage(
-            t("examShare.title"),
-            navigationIcon = {
-                if (onBack != null) BackButton(onBack)
-            },
-            actions = {
-                // The tab's page; before connecting the tabs are hidden, so the search.
-                site?.let { pages ->
-                    ExamLinkButton(links) {
-                        if (account?.status != ExamAccountStatus.CONNECTED) pages.search
-                        else when (tab) {
-                            Tab.Browse -> pages.search
-                            Tab.Requests -> pages.requests
-                            Tab.Library -> pages.library
-                        }
+    ExamPage(
+        calls,
+        t("examShare.title"),
+        navigationIcon = {
+            if (onBack != null) BackButton(onBack)
+        },
+        actions = {
+            // The tab's page; before connecting the tabs are hidden, so the search.
+            site?.let { pages ->
+                ExamLinkButton(links) {
+                    if (account?.status != ExamAccountStatus.CONNECTED) pages.search
+                    else when (tab) {
+                        Tab.Browse -> pages.search
+                        Tab.Requests -> pages.requests
+                        Tab.Library -> pages.library
                     }
                 }
-            },
-            // The account, then the shown list, as returning to the page reads them.
-            onRefresh = { reload(); pulls++ },
-        ) {
-            when (account?.status) {
-                ExamAccountStatus.CONNECTED -> Column(Modifier.fillMaxSize()) {
-                    // An upload the site may have half-taken waits for recovery.
-                    account.upload.takeIf { it.phase == ExamUploadPhase.PENDING }?.let { upload ->
-                        Card(Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
-                            Row(
-                                Modifier.padding(horizontal = Theme.space8, vertical = Theme.space4),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.weight(1f)) { ExamUploadProgress(upload, false) }
-                                TextButton(enabled = !calls.busy, onClick = {
-                                    scope.launch {
-                                        (calls.call(ExamAction.RecoverUpload) as? ExamAnswer.Uploaded)?.let { answer ->
-                                            model.notices.show(t("examShare.upload.uploaded"))
-                                            answer.v1?.let(navigator::openExamDocument)
-                                        }
-                                    }
-                                }) { Text(t("examShare.upload.recover")) }
-                            }
-                        }
-                    }
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
-                        Tab.entries.forEachIndexed { index, choice ->
-                            SegmentedButton(
-                                selected = tab == choice,
-                                onClick = { tab = choice; calls.error = null },
-                                shape = SegmentedButtonDefaults.itemShape(index, Tab.entries.size),
-                                label = { Text(t(choice.key), maxLines = 1) },
-                            )
-                        }
-                    }
-                    when (tab) {
-                        Tab.Browse -> BrowseList(calls)
-                        Tab.Requests -> RequestList(calls, pulls)
-                        Tab.Library -> LibraryList(calls, pulls) { reload(it) }
-                    }
-                }
-                null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                else -> AccountGate(calls, site) { reload(it) }
             }
+        },
+        // The account, then the shown list, as returning to the page reads them.
+        onRefresh = { reload(); pulls++ },
+    ) {
+        when (account?.status) {
+            ExamAccountStatus.CONNECTED -> Column(Modifier.fillMaxSize()) {
+                // An upload the site may have half-taken waits for recovery.
+                account.upload.takeIf { it.phase == ExamUploadPhase.PENDING }?.let { upload ->
+                    Card(Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
+                        Row(
+                            Modifier.padding(horizontal = Theme.space8, vertical = Theme.space4),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) { ExamUploadProgress(upload, false) }
+                            TextButton(enabled = !calls.busy, onClick = {
+                                scope.launch {
+                                    (calls.call(ExamAction.RecoverUpload) as? ExamAnswer.Uploaded)?.let { answer ->
+                                        model.notices.show(t("examShare.upload.uploaded"))
+                                        answer.v1?.let(navigator::openExamDocument)
+                                    }
+                                }
+                            }) { Text(t("examShare.upload.recover")) }
+                        }
+                    }
+                }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Theme.gutter, vertical = Theme.space2)) {
+                    Tab.entries.forEachIndexed { index, choice ->
+                        SegmentedButton(
+                            selected = tab == choice,
+                            onClick = { tab = choice; calls.error = null },
+                            shape = SegmentedButtonDefaults.itemShape(index, Tab.entries.size),
+                            label = { Text(t(choice.key), maxLines = 1) },
+                        )
+                    }
+                }
+                when (tab) {
+                    Tab.Browse -> BrowseList(calls)
+                    Tab.Requests -> RequestList(calls, pulls)
+                    Tab.Library -> LibraryList(calls, pulls) { reload(it) }
+                }
+            }
+            null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            else -> AccountGate(calls, site) { reload(it) }
         }
     }
 }
@@ -317,7 +328,7 @@ internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend
             }
             ExamAccountStatus.UNSUPPORTED -> Text(t("error.exam-share-unsupported"), color = Theme.colors.muted)
             else -> {
-                Text(t(if (calls.connecting) "common.signingIn" else "error.exam-share-signed-out"), color = Theme.colors.muted)
+                Text(t(if (calls.connecting) "common.signingIn" else "examShare.connectHint"), color = Theme.colors.muted)
                 Button(enabled = !calls.busy, onClick = { scope.launch { reload(ExamAction.Connect) } }) {
                     Text(t("examShare.connect"))
                 }
@@ -357,7 +368,8 @@ internal fun ExamCredit() {
     )
 }
 
-/** A tappable row: title, muted line, and what sits at its end. */
+/** A row: title, muted line, and what sits at its end; one that opens a
+ * page ends in [RowChevron]. */
 @Composable
 internal fun ExamRow(
     title: String,
@@ -370,7 +382,7 @@ internal fun ExamRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = Theme.rowX, vertical = 11.dp),
+            .padding(horizontal = Theme.rowX, vertical = Theme.rowY),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.space5),
     ) {
@@ -382,6 +394,7 @@ internal fun ExamRow(
             }
         }
         trailing?.invoke()
+        if (onClick != null) RowChevron()
     }
 }
 
@@ -561,13 +574,17 @@ private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamActio
                         onClick = { navigator.openExamDocument(document.id) },
                         trailing = removal?.let { key ->
                             {
+                                // A download is removed from this device; a submission is deleted from the service.
+                                val download = key == "examShare.removeDownload"
+                                val verb = if (download) "common.remove" else "common.delete"
                                 TextButton(enabled = !calls.busy, onClick = {
                                     confirm(Confirmation(
                                         key,
-                                        if (key == "examShare.removeDownload") ExamAction.RemoveDownload(document.id)
+                                        if (download) ExamAction.RemoveDownload(document.id)
                                         else ExamAction.DeleteSubmission(document.id),
+                                        confirmKey = verb,
                                     ))
-                                }) { Text(t("common.delete"), color = Theme.colors.danger) }
+                                }) { Text(t(verb), color = Theme.colors.danger) }
                             }
                         },
                     )
@@ -580,7 +597,7 @@ private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamActio
                 model.examAccount?.email?.let { ExamRow(it, null, onClick = null) }
                 TextButton(
                     enabled = !calls.busy,
-                    onClick = { confirm(Confirmation("examShare.disconnectHint", ExamAction.Disconnect)) },
+                    onClick = { confirm(Confirmation("examShare.disconnectHint", ExamAction.Disconnect, confirmKey = "examShare.disconnect")) },
                     modifier = Modifier.padding(horizontal = Theme.space2),
                 ) { Text(t("examShare.disconnect"), color = Theme.colors.danger) }
                 // Not while an upload runs: it would lose the account mid-transfer.
@@ -589,7 +606,7 @@ private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamActio
                     onClick = {
                         confirm(Confirmation(
                             "examShare.deleteAccountTitle", ExamAction.DeleteAccount,
-                            body = "examShare.deleteAccountBody", confirmKey = "examShare.deleteAccount",
+                            confirmKey = "examShare.deleteAccount", body = "examShare.deleteAccountBody",
                         ))
                     },
                     modifier = Modifier.padding(horizontal = Theme.space2),

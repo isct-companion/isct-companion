@@ -2,13 +2,14 @@ import { Clock, Route, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
+import { useClock, wallNow } from "../../platform/use-clock";
 import type { VpnStatus } from "../../platform/desktop-bridge";
 import { InfoTip, Switch, UiButton } from "../../components/ui";
 import { VpnPublishers } from "./VpnPublishers";
 import { saveVpnOnDemand, saveVpnPublishers } from "../../store/vpn-settings";
 import { vpnErrorText } from "../../lib/vpn-text";
 import { confirmAction } from "../../components/confirm";
-import { ToolCard } from "./ToolCard";
+import { ToolCard, type ToolTone } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { jstClock } from "../../lib/civil-date";
 
@@ -46,20 +47,20 @@ const vpnRemaining = (expiresAt: string | null | undefined, now: number) => {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
-type Badge = { key: MessageKey; role?: "ok" | "accent" | "warn" | "danger" };
+type VpnState = { key: MessageKey; tone?: ToolTone };
 
-/** The one word for the state, as the card's badge says it. */
-const vpnBadge = (vpn: VpnStatus | undefined, busy: boolean): Badge =>
+/** The one word for the state, as the card's status line says it. */
+const vpnState = (vpn: VpnStatus | undefined, busy: boolean): VpnState =>
   vpn?.error
-    ? { key: "tools.campusWifi.vpnBadgeError", role: "danger" }
+    ? { key: "tools.campusWifi.vpnBadgeError", tone: "danger" }
     : vpn?.state === "connected"
-      ? { key: "tools.campusWifi.vpnBadgeConnected", role: "ok" }
+      ? { key: "tools.campusWifi.vpnBadgeConnected", tone: "ok" }
       : busy || vpn?.state === "connecting"
-        ? { key: "tools.campusWifi.vpnBadgeConnecting", role: "accent" }
+        ? { key: "tools.campusWifi.vpnBadgeConnecting", tone: "accent" }
         : vpn?.onCampus
           ? { key: "tools.campusWifi.vpnBadgeOnCampus" }
           : vpn?.demandPausedUntil
-            ? { key: "tools.campusWifi.vpnBadgePaused", role: "warn" }
+            ? { key: "tools.campusWifi.vpnBadgePaused", tone: "warn" }
             : vpn?.onDemand
               ? { key: "tools.campusWifi.vpnBadgeStandby" }
               : { key: "tools.campusWifi.vpnBadgeOff" };
@@ -72,14 +73,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const [vpn, setVpn] = useState<VpnStatus>();
   const [vpnBusy, setVpnBusy] = useState(false);
   const vpnConnected = vpn?.state === "connected";
-  const [now, setNow] = useState(() => Date.now());
-
-  // The countdown moves by the minute while the tunnel is up.
-  useEffect(() => {
-    if (!vpnConnected || !vpn?.expiresAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [vpnConnected, vpn?.expiresAt]);
+  useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
   useEffect(() => {
     let current = true;
@@ -87,11 +81,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       ?.vpnStatus?.()
       .catch(() => undefined)
       .then((next) => current && setVpn(next));
-    // The minute check reports a tunnel that ended while the page is open.
-    const stop = desktopBridge?.onVpnStatus?.((next) => {
-      setNow(Date.now());
-      setVpn(next);
-    });
+    const stop = desktopBridge?.onVpnStatus?.(setVpn);
     return () => {
       current = false;
       stop?.();
@@ -173,7 +163,6 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
         return;
       setVpn({ state: "connecting" });
       const outcome = await desktopBridge.vpnConnect();
-      setNow(Date.now());
       setVpn(outcome);
       if (outcome.error) notify(vpnErrorText(outcome));
     } catch (error) {
@@ -237,12 +226,14 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   };
 
   const unavailable = vpn?.state === "unavailable";
-  const badge = vpnBadge(vpn, vpnBusy);
-  const remaining = vpnConnected ? vpnRemaining(vpn.expiresAt, now) : undefined;
+  const state = vpnState(vpn, vpnBusy);
+  const remaining = vpnConnected
+    ? vpnRemaining(vpn.expiresAt, wallNow())
+    : undefined;
   const helperNeeded =
     vpn?.error === "helper_needs_approval" ||
     (!!vpn?.error && HELPER_INSTALL_FIXES.has(vpn.error));
-  // A line only when something needs saying beyond the badge.
+  // A line only when something needs saying beyond the state.
   const detail = vpn?.error
     ? vpnErrorText(vpn)
     : vpn?.demandPausedUntil && !vpnConnected
@@ -263,8 +254,11 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
         {t(helperActionLabel(vpn?.error))}
       </UiButton>
     ) : vpn?.onDemand ? null : (
+      // Connect is the card's primary press; Disconnect is a plain secondary
+      // one, so the connected state is read from the status line, not from
+      // a green button.
       <UiButton
-        className={`button small${vpnConnected ? " toolConnected" : ""}`}
+        className={`button small${vpnConnected ? "" : " primary"}`}
         disabled={vpnBusy}
         onClick={() => void (vpnConnected ? disconnectVpn() : connectVpn())}
       >
@@ -294,13 +288,8 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
           {t("tools.campusWifi.vpnRules")}
         </InfoTip>
       }
-      badge={
-        vpn && (
-          <span className="uiTag" data-role={badge.role}>
-            {t(badge.key)}
-          </span>
-        )
-      }
+      status={vpn && t(state.key)}
+      tone={state.tone}
       actions={
         <>
           {vpn && (

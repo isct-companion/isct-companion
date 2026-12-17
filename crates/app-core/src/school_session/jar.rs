@@ -2,6 +2,7 @@
 //! `cookie_store`. A sign-in attempt, each site instance and nothing else
 //! has one; they never share.
 
+use super::WebCookie;
 use crate::net::cookies::storable;
 use cookie_store::CookieStore;
 use std::sync::{Mutex, PoisonError};
@@ -36,11 +37,13 @@ impl Jar {
         }
     }
 
-    /// Whether a non-empty `name` would be sent to `url`.
-    pub(crate) fn has(&self, url: &Url, name: &str) -> bool {
-        self.0
-            .get_request_values(url)
-            .any(|(found, value)| found == name && !value.is_empty())
+    /// Puts a cookie of an identity back. It was filtered where it came from
+    /// (`Walk`, or the browser a person signed in with), and a domain
+    /// cookie's URL may name its domain, which is no school host.
+    pub(crate) fn restore(&mut self, cookie: &WebCookie) {
+        if let Ok(url) = Url::parse(&cookie.url) {
+            let _ = self.0.parse(&cookie.set_cookie, &url);
+        }
     }
 
     /// Every cookie, session cookies included: a school session is mostly

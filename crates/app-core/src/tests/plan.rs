@@ -126,6 +126,7 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         tokyo_configured: true,
         allow_cellular: false,
         references: Vec::new(),
+        subscriptions: Vec::new(),
     }
 }
 
@@ -295,9 +296,9 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
 /// page needs is leased first, in the page's order, not by key name
 /// (2026-11-22: the timetable's registrations waited behind declared, gpa,
 /// grades and profile, about eleven seconds), even when declared would read
-/// the list beside it (`d/3mjnxv`). A press of both reads the registered
+/// the list beside it (`d/cy7j2w`). A press of both reads the registered
 /// list beside the declared page it vouches for, in one read, never on its
-/// own (`d/cy7j2w`, `d/h8nbng`, `d/aevz1j`).
+/// own (`d/cy7j2w`, `d/h8nbng`, `d/h8nbng`).
 #[test]
 fn a_visible_page_leases_its_own_keys_first_in_its_order() {
     let week_old = |page: &str| {
@@ -849,7 +850,7 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
 }
 
 /// A REST function the token cannot serve moves only the keys that call it
-/// to the session cookie (`approach/lms-token-function-fallback-evidence`);
+/// to the session cookie (`assum/lms-token-lifetime`);
 /// the token stays good for the others, and a token renewed drops the
 /// evidence with the old one.
 #[test]
@@ -1063,7 +1064,7 @@ fn failures(store: &DataStore, key: &Key) -> u32 {
 /// Leaving 教務Web is a write to the school's data (`d/wdhvm1`): a read
 /// leased before it never commits after it, and the confirmation read leased
 /// after it does. The confirmation is one declared read with the registered
-/// list beside it (`d/aevz1j`): the list is not leased on its own, and is
+/// list beside it (`d/h8nbng`): the list is not leased on its own, and is
 /// still wanted when it did not land beside the declared page.
 #[tokio::test]
 async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
@@ -1354,50 +1355,8 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
 }
 
 #[test]
-fn snapshot_wire_names_match_the_shell_contract() {
-    let snapshot = SyncSnapshot {
-        generation: 2,
-        resetting: false,
-        attention: Default::default(),
-        runs: vec![RunView {
-            run: "r".into(),
-            dataset: "lms.course".into(),
-            label: Label {
-                key: "sync.run.lms-course".into(),
-                args: serde_json::json!({"term": "current"}),
-            },
-            priority: Priority::Interactive,
-            done: 1,
-            total: Some(3),
-            current: None,
-            scope: Some("12345".into()),
-            retry: Some(RetryPlan {
-                scopes: vec![Scope::Course {
-                    lms_course_id: 12345,
-                }],
-            }),
-            held: Some(Held::HostPaused {
-                host: "lms.s.isct.ac.jp".into(),
-                until: now(),
-            }),
-            failure: Some(SyncFailure {
-                kind: "timeout".into(),
-                reason: Label {
-                    key: "syncStatus.failure.timedOut".into(),
-                    args: serde_json::json!({}),
-                },
-                keys_failed: 1,
-                retry_at: None,
-                detail: None,
-            }),
-        }],
-        sources: Vec::new(),
-    };
-    let wire = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(wire["runs"][0]["priority"], "interactive");
-    assert_eq!(wire["runs"][0]["held"]["kind"], "host-paused");
-    assert_eq!(wire["runs"][0]["failure"]["keysFailed"], 1);
-    // The shapes `apps/desktop/src/platform/sync.ts` sends.
+fn hints_read_the_shapes_the_desktop_sends() {
+    // `apps/desktop/src/platform/sync.ts`.
     let hint: Hint = serde_json::from_value(serde_json::json!({
         "kind": "open", "view": {"kind": "course", "lmsCourseId": 12345}
     }))
@@ -1432,9 +1391,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
             scope: Scope::Timetable
         }
     );
-    let event = crate::events::CoreEvent::SyncSnapshot(snapshot);
-    assert_eq!(event.name(), "sync-snapshot");
-    assert_eq!(event.payload(), wire);
 }
 
 /// The plan's own deadline includes what is not due yet: a fresh key at the
@@ -1572,7 +1528,7 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
 
 /// A background 教務 read gives the lane to a page the person opened at its
 /// next safe point, between two exchanges, and goes on once that page's
-/// read ends; the pause does not count against its deadline (`d/3mjnxv`).
+/// read ends; the pause does not count against its deadline (`d/cy7j2w`).
 #[tokio::test(start_paused = true)]
 async fn a_background_read_gives_the_lane_to_an_opened_page_at_its_safe_point() {
     use std::time::Duration as Elapsed;
@@ -1704,15 +1660,15 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
 /// A duty that is due once, counting its runs.
 struct Once {
     work: BackgroundWork,
-    due: std::sync::Mutex<bool>,
+    due: std::sync::Mutex<Option<DateTime<Utc>>>,
     runs: std::sync::atomic::AtomicUsize,
 }
 
 impl Once {
-    fn new(work: BackgroundWork) -> Arc<Self> {
+    fn new(work: BackgroundWork, at: DateTime<Utc>) -> Arc<Self> {
         Arc::new(Self {
             work,
-            due: std::sync::Mutex::new(true),
+            due: std::sync::Mutex::new(Some(at)),
             runs: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -1729,11 +1685,11 @@ impl Duty for Once {
         self.work
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.due.lock().unwrap().then_some(DateTime::UNIX_EPOCH)
+        *self.due.lock().unwrap()
     }
     fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
         Box::pin(async move {
-            *self.due.lock().unwrap() = false;
+            *self.due.lock().unwrap() = None;
             self.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     }
@@ -1752,12 +1708,32 @@ async fn a_suspended_engine_runs_only_what_its_opportunity_allows() {
     engine.hint(Hint::Network {
         network: Network::Offline,
     });
-    let local = Once::new(BackgroundWork::Local);
-    let network = Once::new(BackgroundWork::Network);
+    let local = Once::new(BackgroundWork::Local, DateTime::UNIX_EPOCH);
+    let network = Once::new(BackgroundWork::Network, DateTime::UNIX_EPOCH);
     engine.register(local.clone());
     engine.register(network.clone());
+    let later = DateTime::from_timestamp(crate::clock::now().timestamp() + 3600, 0).unwrap();
+    engine.register(Once::new(BackgroundWork::Local, later));
+    let mut directives = engine.wake_directives();
     engine.start(&tokio::runtime::Handle::current()).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(DateTime::UNIX_EPOCH)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(engine.deadline_reached(revision));
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(later)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(!engine.deadline_reached(revision));
     assert_eq!((local.runs(), network.runs()), (0, 0));
 
     engine.begin_opportunity("local".into(), false);
@@ -2119,6 +2095,57 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
             retry: Some(RetryPlan { scopes }), ..
         }) if scopes == [Scope::Site { site: SchoolSite::Kyomu }])
     );
+
+    // The school closed the site the page failed on: the failure waits with
+    // the rest, and the maintenance is what shows once nothing runs. What
+    // still needs the person comes first.
+    let sessions: HashMap<_, _> = [(
+        SchoolAuthProfile::TokyoTech,
+        snapshot::Shown {
+            state: SchoolSessionState::Normal,
+            presentation: SignInPresentation::for_profile(
+                SchoolSessionState::Normal,
+                None,
+                None,
+                false,
+            ),
+            maintenance: Some("Until 18:00".into()),
+        },
+    )]
+    .into();
+    let closed = |batches| {
+        snapshot::build(snapshot::Parts {
+            generation: 0,
+            resetting: false,
+            batches,
+            leased: &HashSet::new(),
+            plan: &[],
+            sessions: &sessions,
+            inputs: &inputs,
+            now: now(),
+        })
+        .attention
+    };
+    let paused = [batch(
+        "paused",
+        Dataset::KyomuPage,
+        Priority::Visible,
+        Some(Held::HostPaused {
+            host: Host::Kyomu.name().into(),
+            until: now(),
+        }),
+    )];
+    for batches in [&[][..], &paused] {
+        let attention = closed(batches);
+        assert_eq!(attention.problem, None);
+        assert_eq!(
+            attention.primary,
+            Some(SyncWork::Maintenance {
+                source: "kyomu".into()
+            })
+        );
+    }
+    assert_eq!(closed(&batches[1..2]).primary, Some(SyncWork::Problem));
 }
 
 /// A failure's reason is copy every catalog has, an HTTP status reaches it

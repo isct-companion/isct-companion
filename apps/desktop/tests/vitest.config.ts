@@ -24,6 +24,7 @@ export default defineConfig({
   },
   define: {
     // vite.config.ts injects these at build time; tests need the same globals.
+    "import.meta.env.ISCT_DEV_BUILD": true,
     __APP_VERSION__: JSON.stringify("test"),
     __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(""),
     // The suites run the Windows build's code paths: macOS's differ only

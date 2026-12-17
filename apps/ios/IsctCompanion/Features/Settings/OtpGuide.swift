@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Step-by-step OTP setup guides (slotledger `approach/otp-setup-guide`): the
+/// Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the
 /// same screenshots and step list as the desktop and Android, bundled from
 /// `resources/otp-guide`. Each step is a screenshot, where to tap on it (as a
 /// fraction of its width and height) or `screenshot` when the person should
@@ -81,6 +81,7 @@ private struct OtpGuideSheet: View {
                 }
             }
         }
+        .appNoticeFlow()
     }
 }
 
@@ -106,8 +107,8 @@ private struct Screenshot: View {
                         CaptureMarker(image: image)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel).stroke(Theme.line))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous).stroke(Theme.line))
                 .accessibilityHidden(true)
         }
     }

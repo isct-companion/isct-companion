@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { TitleRow } from "../TitleRow";
 import "./reader.css";
+import { Tooltip } from "../ui";
 
 const ToolsHost = createContext<HTMLElement | null>(null);
 
@@ -31,20 +32,21 @@ export function ReaderPane({
         <span className="lmsReaderTitle" title={title}>
           {title}
         </span>
-        <button
-          type="button"
-          className="lmsViewerClose"
-          aria-label={`${t("common.close")} ${title}`}
-          title={t("common.close")}
-          onClick={close}
-        >
-          <X
-            size={14}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            focusable="false"
-          />
-        </button>
+        <Tooltip label={t("common.close")}>
+          <button
+            type="button"
+            className="lmsViewerClose"
+            aria-label={`${t("common.close")} ${title}`}
+            onClick={close}
+          >
+            <X
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              focusable="false"
+            />
+          </button>
+        </Tooltip>
       </TitleRow>
       {/* The document's own tools sit under the title row, which keeps only
           what the pane is and how to close it (as Codex's panes do). */}

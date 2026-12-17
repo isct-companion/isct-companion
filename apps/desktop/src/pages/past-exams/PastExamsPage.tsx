@@ -203,7 +203,7 @@ export function PastExams({
     [call],
   );
   // Core names subjects in the content language, which these two settings
-  // decide (`approach/content-language-in-core`). When either changes, every
+  // decide (`approach/language-model`). When either changes, every
   // view and the open document are read from Core again; the page keeps what
   // it shows until the new answers arrive.
   const settings = useRecords([])?.settings;
@@ -330,15 +330,20 @@ export function PastExams({
 
   const partner = <span className="examPartner">{t("examShare.partner")}</span>;
   const siteLink = webUrl && (
-    <ExternalLink className="examSiteLink" href={webUrl}>
+    <ExternalLink
+      className="examSiteLink"
+      href={webUrl}
+      aria-label={t("examShare.openOnWeb")}
+      title={t("examShare.openOnWeb")}
+    >
       <Globe size={14} strokeWidth={1.75} aria-hidden />
-      {t("examShare.openOnWeb")}
+      <span>{t("examShare.openOnWeb")}</span>
     </ExternalLink>
   );
   const chrome = account && {
     head: (
       <>
-        <TitleRow nav>
+        <TitleRow nav className="examTitleRow">
           <h1>{t("examShare.title")}</h1>
           <span className="titleRowSpacer" />
           {siteLink}

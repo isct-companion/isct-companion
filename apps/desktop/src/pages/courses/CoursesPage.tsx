@@ -17,6 +17,7 @@ import {
 } from "../../components/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
+import type { EventSlot } from "../../store/course-editors";
 
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
@@ -32,6 +33,7 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
+import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
 
 /**
@@ -74,7 +76,11 @@ function CoursesBody({
   mutate: (intent: WorkspaceIntent) => Promise<unknown>;
   /** Shows a course's details over the search panel. */
   open: (courseId: string) => void;
-  openEvent: (event: PersonalEvent | undefined, term: TermId) => void;
+  openEvent: (
+    event: PersonalEvent | undefined,
+    term: TermId,
+    slot?: EventSlot,
+  ) => void;
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
   copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
@@ -169,7 +175,7 @@ function CoursesBody({
   };
   return (
     <div className="page unifiedSchedule">
-      <TitleRow nav className="pageBar timetableTitle">
+      <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
         </h1>
@@ -243,12 +249,19 @@ function CoursesBody({
           {academic}
           {removable && canEdit && (
             <UiButton
-              className="button"
-              onClick={() =>
-                void mutate({ kind: "removeTerm", termId: term }).catch(
-                  () => undefined,
-                )
-              }
+              className="button danger"
+              onClick={async () => {
+                const confirmed = await confirmAction(
+                  t("courses.removeEmptyQuarterConfirm", {
+                    term: term.replace("-", " "),
+                  }),
+                  t("common.remove"),
+                );
+                if (confirmed)
+                  await mutate({ kind: "removeTerm", termId: term }).catch(
+                    () => undefined,
+                  );
+              }}
             >
               {t("courses.removeEmptyQuarter")}
             </UiButton>
@@ -344,6 +357,12 @@ function CoursesBody({
                 onSelect={select}
                 now={now}
                 onSlot={canEdit ? onSlot : undefined}
+                onAddEvent={
+                  canEdit
+                    ? (day, periods) =>
+                        openEvent(undefined, term, { day, periods })
+                    : undefined
+                }
                 activeSlots={activeSlots}
               />
             </Paper>

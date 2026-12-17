@@ -10,14 +10,11 @@
 use super::*;
 #[cfg(kyomu_captures)]
 use crate::net::Response;
-#[cfg(kyomu_captures)]
 use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
-#[cfg(kyomu_captures)]
-use crate::school_session::{tests::NoVault, SchoolSessions, Transport};
+use crate::school_session::{tests::NoVault, SchoolSessions, Site, Transport};
 #[cfg(kyomu_captures)]
 use std::collections::HashMap;
 
-#[cfg(kyomu_captures)]
 fn offline_attempt(transport: Arc<dyn Transport>) -> (SchoolSessions, Attempt) {
     let sessions =
         SchoolSessions::with_transport(transport, Arc::new(SchoolAuthService::new(NoVault)));
@@ -80,6 +77,46 @@ fn a_redirect_to_getaccess_or_the_kyomu_entry_means_the_session_expired() {
     ] {
         assert_eq!(classify(status, location), Reply::Unexpected(status));
     }
+}
+
+// What the server in front of 教務Web answers for every address while the site
+// is closed (2026-12-15), as it came: 503 and one bare sentence. The host
+// pauses with the sentence as its notice, which is still there once the pause
+// is over: that is when Core tries again, not when the school is back.
+#[tokio::test]
+async fn a_bare_maintenance_sentence_pauses_the_host_with_its_notice() {
+    use crate::net::one_answer::OneAnswer;
+    const CLOSED: &str =
+        "The system is currently undergoing maintenance. We apologize for the inconvenience.";
+    /// The pause is already over.
+    struct PauseOver(OneAnswer);
+    impl Transport for PauseOver {
+        fn send(
+            &self,
+            request: crate::net::NetRequest,
+        ) -> crate::net::BoxFuture<'_, Result<crate::net::Response, NetError>> {
+            self.0.send(request)
+        }
+        fn report_maintenance(&self, _host: Host) {}
+        fn paused_until(&self, _host: Host) -> Option<i64> {
+            None
+        }
+    }
+    let (sessions, attempt) = offline_attempt(Arc::new(PauseOver(OneAnswer {
+        status: 503,
+        content_type: "text/html",
+        body: CLOSED,
+    })));
+    let answer = page(&attempt, &MenuCache::default(), "grades").await;
+    assert!(
+        matches!(answer, Err(NetError::HostPaused { .. })),
+        "{answer:?}"
+    );
+    let maintenance = sessions.snapshot().profile(TokyoTech).maintenance.clone();
+    assert_eq!(
+        maintenance.and_then(|shown| shown.notice).as_deref(),
+        Some(CLOSED)
+    );
 }
 
 // 教務Web's maintenance page may come with an error status. It is the site's

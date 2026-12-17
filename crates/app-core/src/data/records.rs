@@ -3,7 +3,13 @@ use super::*;
 pub(super) fn content_value(value: &Value) -> Value {
     let mut value = value.clone();
     if let Some(object) = value.as_object_mut() {
-        for key in ["rev", "updatedAt", "updatedBy", "deletedAt"] {
+        for key in [
+            "rev",
+            "updatedAt",
+            "updatedBy",
+            "deletedAt",
+            edit_history::HISTORY,
+        ] {
             object.remove(key);
         }
     }
@@ -36,58 +42,35 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
         "manual_courses" => {
             let course = serde_json::from_value::<crate::contracts::Course>(value.clone())
                 .map_err(|error| invalid(&error))?;
-            for meeting in course.meetings {
-                if meeting.periods.is_empty() {
-                    let clock = chrono::NaiveTime::parse_from_str;
-                    let valid = clock(&meeting.start_time, "%H:%M")
-                        .ok()
-                        .zip(clock(&meeting.end_time, "%H:%M").ok())
-                        .is_some_and(|(start, end)| start < end);
-                    if !valid {
-                        return Err(invalid(&"custom meeting times are invalid"));
-                    }
-                    continue;
+            match crate::schedule::course_check(&course.meetings).problem {
+                None => {}
+                Some(crate::schedule::MeetingProblem::Times) => {
+                    return Err(invalid(&"custom meeting times are invalid"))
                 }
-                if meeting
-                    .periods
-                    .windows(2)
-                    .any(|pair| pair[1] != pair[0].saturating_add(1))
-                {
-                    return Err(invalid(
-                        &"meeting periods must be a contiguous ascending range",
-                    ));
-                }
-                crate::schedule::validate_period_range([
-                    meeting.periods[0],
-                    *meeting.periods.last().unwrap_or(&meeting.periods[0]),
-                ])
-                .map_err(|error| invalid(&error))?;
+                Some(crate::schedule::MeetingProblem::Periods) => return Err(invalid(
+                    &"meeting periods must be a contiguous ascending range in the teaching periods",
+                )),
             }
             Ok(())
         }
         "personal_events" => {
             let event = serde_json::from_value::<crate::contracts::PersonalEvent>(value.clone())
                 .map_err(|error| invalid(&error))?;
-            if event.title.trim().is_empty() {
-                return Err(invalid(&"title is required"));
-            }
-            if event.days.is_empty() || event.days.iter().any(|day| !(1..=7).contains(day)) {
-                return Err(invalid(&"days must be weekdays 1 to 7"));
-            }
-            let clock = chrono::NaiveTime::parse_from_str;
-            let ordered = clock(&event.start_time, "%H:%M")
-                .ok()
-                .zip(clock(&event.end_time, "%H:%M").ok())
-                .is_some_and(|(start, end)| start < end);
-            if !ordered {
-                return Err(invalid(&"the event must end after it starts"));
-            }
-            if event
-                .color
-                .as_deref()
-                .is_some_and(|color| !crate::schedule::is_hex_color(color))
-            {
-                return Err(invalid(&"color must be #rrggbb"));
+            use crate::schedule::EventProblem;
+            match crate::schedule::event_problem(
+                &event.title,
+                &event.days,
+                &event.start_time,
+                &event.end_time,
+                event.color.as_deref(),
+            ) {
+                None => {}
+                Some(EventProblem::Title) => return Err(invalid(&"title is required")),
+                Some(EventProblem::Days) => return Err(invalid(&"days must be weekdays 1 to 7")),
+                Some(EventProblem::Order) => {
+                    return Err(invalid(&"the event must end after it starts"))
+                }
+                Some(EventProblem::Color) => return Err(invalid(&"color must be #rrggbb")),
             }
             Ok(())
         }
@@ -108,6 +91,7 @@ pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError>
     if table != "subscriptions" {
         return Ok(row);
     }
+    let history = row.get(edit_history::HISTORY).cloned();
     let typed: crate::contracts::Subscription = serde_json::from_value(row)
         .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
     let mut row = serde_json::to_value(typed).map_err(DataError::from)?;
@@ -115,6 +99,9 @@ pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError>
         if let Some(object) = row.as_object_mut() {
             object.remove("deletedAt");
         }
+    }
+    if let Some(history) = history {
+        row[edit_history::HISTORY] = history;
     }
     Ok(row)
 }
@@ -159,8 +146,15 @@ pub(super) fn row_version(value: &Value) -> Result<VersionedValue, DataError> {
     })
 }
 
+/// Rows as stored, with the edit history a merge reads.
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
     let sql = format!("SELECT value FROM {table} ORDER BY id");
+    read_json_rows(connection, table, &sql, [])
+}
+
+/// Rows as views show them: the edit history is for merging only.
+fn shown_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
+    let sql = format!("SELECT json_remove(value, '$.history') FROM {table} ORDER BY id");
     read_json_rows(connection, table, &sql, [])
 }
 
@@ -174,7 +168,7 @@ pub(super) fn editable_rows(
 ) -> Result<Vec<Value>, DataError> {
     // Concatenation makes the JSON array an opaque text token inside the row.
     let sql = format!(
-        "SELECT json_set(value, '$.editVersion',
+        "SELECT json_set(json_remove(value, '$.history'), '$.editVersion',
              json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
          FROM {table} {filter} ORDER BY id"
     );
@@ -195,7 +189,7 @@ pub(super) fn read_visible_rows(
         return editable_rows(connection, table, "", []);
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
-        return read_rows(connection, table);
+        return shown_rows(connection, table);
     }
     let sql = format!("SELECT value FROM {table} WHERE missing_since IS NULL ORDER BY id");
     read_json_rows(connection, table, &sql, [])
@@ -421,14 +415,16 @@ pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<
 pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>, DataError> {
     let mut statement = connection
         .prepare(
-            "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at
-             FROM settings ORDER BY key",
+            "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at,
+                    (SELECT kept.value FROM settings kept
+                     WHERE kept.key='history:' || settings.key)
+             FROM settings WHERE key NOT LIKE 'history:%' ORDER BY key",
         )
         .map_err(DataError::from)?;
     let rows = statement
         .query_map([], |row| {
             let raw: String = row.get(1)?;
-            Ok(json!({
+            let mut setting = json!({
                 "key": row.get::<_, String>(0)?,
                 "value": serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),
                 "hash": row.get::<_, String>(2)?,
@@ -437,7 +433,14 @@ pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>
                 "rev": row.get::<_, i64>(5)?,
                 "source": row.get::<_, Option<String>>(6)?,
                 "deletedAt": row.get::<_, Option<String>>(7)?
-            }))
+            });
+            if let Some(history) = row
+                .get::<_, Option<String>>(8)?
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            {
+                setting[edit_history::HISTORY] = history;
+            }
+            Ok(setting)
         })
         .map_err(DataError::from)?
         .collect::<Result<Vec<_>, _>>()
@@ -471,11 +474,15 @@ pub(super) fn setting_version(row: &Value) -> Result<VersionedValue, DataError> 
 }
 
 pub(super) fn import_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
+    if row.get("deletedAt").is_none_or(Value::is_null) {
+        validate_setting(string_field(row, "key")?, &setting_version(row)?.value)?;
+    }
+    write_setting(transaction, row)
+}
+
+fn write_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
     let key = string_field(row, "key")?;
     let incoming = setting_version(row)?;
-    if incoming.deleted_at.is_none() {
-        validate_setting(key, &incoming.value)?;
-    }
     transaction
         .execute(
             "INSERT INTO settings
@@ -496,7 +503,55 @@ pub(super) fn import_setting(transaction: &Transaction<'_>, row: &Value) -> Resu
             ],
         )
         .map_err(DataError::from)?;
+    keep_setting_history(transaction, key, row)
+}
+
+/// A setting's value has a row to itself, so its history has another, which
+/// only this device reads (`is_backup_setting`). One an earlier version left
+/// behind is told by its revision.
+fn keep_setting_history(
+    transaction: &Transaction<'_>,
+    key: &str,
+    row: &Value,
+) -> Result<(), DataError> {
+    let name = format!("history:{key}");
+    let Some(history) = row.get(edit_history::HISTORY) else {
+        transaction.execute("DELETE FROM settings WHERE key=?1", [name])?;
+        return Ok(());
+    };
+    transaction.execute(
+        "INSERT OR REPLACE INTO settings
+         (key, value, hash, updated_at, updated_by, rev, source, deleted_at)
+         VALUES (?1, ?2, '', ?3, ?4, ?5, NULL, NULL)",
+        params![
+            name,
+            serde_json::to_string(history)?,
+            string_field(row, "updatedAt")?,
+            string_field(row, "updatedBy")?,
+            row["rev"].as_i64().unwrap_or(0),
+        ],
+    )?;
     Ok(())
+}
+
+/// A default every device starts with, which is no one's edit.
+pub(super) fn seed_setting(
+    transaction: &Transaction<'_>,
+    key: &str,
+    value: &Value,
+    device_id: &str,
+) -> Result<(), DataError> {
+    write_setting(
+        transaction,
+        &json!({
+            "key": key,
+            "value": value,
+            "updatedAt": now(),
+            "updatedBy": device_id,
+            "rev": 1,
+            "source": "user"
+        }),
+    )
 }
 
 pub(super) fn save_setting(
@@ -519,25 +574,26 @@ pub(super) fn save_setting(
     {
         return Ok(false);
     }
-    let rev = existing.map_or(1, |(_, rev)| rev + 1);
-    transaction
-        .execute(
-            "INSERT INTO settings
-             (key, value, hash, updated_at, updated_by, rev, source, deleted_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'user', NULL)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value, hash=excluded.hash,
-             updated_at=excluded.updated_at, updated_by=excluded.updated_by, rev=excluded.rev,
-             source=excluded.source, deleted_at=NULL",
-            params![
-                key,
-                serde_json::to_string(value).map_err(DataError::from)?,
-                hash,
-                now(),
-                device_id,
-                rev
-            ],
-        )
-        .map_err(DataError::from)?;
+    let previous = if is_backup_setting(key) {
+        read_settings_export(transaction)?
+            .into_iter()
+            .find(|row| row["key"] == key)
+    } else {
+        None
+    };
+    let mut row = json!({
+        "key": key,
+        "value": value,
+        "hash": hash,
+        "updatedAt": now(),
+        "updatedBy": device_id,
+        "rev": existing.map_or(1, |(_, rev)| rev + 1),
+        "source": "user"
+    });
+    if is_backup_setting(key) {
+        edit_history::record(key, previous.as_ref(), &mut row);
+    }
+    write_setting(transaction, &row)?;
     Ok(true)
 }
 

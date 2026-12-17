@@ -790,9 +790,7 @@ impl SubmissionService {
             let id = operation.id.clone();
             let settled = self.verify(operation, checks).await?;
             if !settled.state.settled() {
-                let wait = CHECK_FIRST
-                    .saturating_mul(3_i64.saturating_pow(checks.min(8)))
-                    .min(CHECK_MAX);
+                let wait = crate::backoff::delay(CHECK_FIRST, 3, CHECK_MAX, checks);
                 self.ledger.schedule_check(&id, self.now() + wait, false)?;
             }
         }

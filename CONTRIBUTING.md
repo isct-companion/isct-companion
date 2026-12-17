@@ -21,9 +21,9 @@ A change that works but conflicts with them is declined, with a pointer to the p
 Before proposing a feature or a large change, read the product and design decisions and the
 [design tokens](design/README.md). The decisions are kept in the project's slotledger: install it with
 `npx slotledger init`, or read the generated [STATUS.md](STATUS.md). Start from `goal/product-promise`,
-`goal/out-of-scope` and, for the phones, the `approach/mobile-*` keys.
-A proposal starts from a problem in one of the product's primary jobs. Items in `goal/out-of-scope` and the things the
-product decisions rule out (for example a local `Mark complete` that can contradict the LMS, project management or tag taxonomies) are not accepted.
+`goal/product-targets` and, for the phones, the `approach/mobile-*` keys.
+A proposal starts from a problem in one of the product's primary jobs. Things the product decisions
+rule out (for example a local `Mark complete` that can contradict the LMS, project management or tag taxonomies) are not accepted.
 Open an issue before a large change so the direction is agreed first.
 
 Interface changes:

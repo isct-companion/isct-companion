@@ -38,12 +38,13 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.DeadlineRow
+import app.isctcompanion.features.assignments.upcomingGroups
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.shared.Thumbnail
-import java.time.Instant
+import app.isctcompanion.shared.screenNow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -64,7 +65,7 @@ internal fun InboxSheet() {
     val selection = SharedInbox.selection ?: return
     var started by remember(selection) { mutableStateOf(false) }
     var error by remember(selection) { mutableStateOf<String?>(null) }
-    val now = remember(selection) { Instant.now() }
+    val now = remember(selection) { screenNow() }
 
     fun give(target: SharedInbox.Target) {
         error = null
@@ -99,12 +100,11 @@ internal fun InboxSheet() {
         }
         val groups = model.board?.handIn
         val sections = groups?.let {
-            listOf(
-                t("common.pinned") to it.pinned,
-                t("common.thisWeek") to it.dueThisWeek,
-                t("assignments.nextWeekAndLater") to it.later,
-                t("common.noDeadline") to it.undated,
-                t("common.past") to it.pastRecent,
+            (
+                listOf(t("common.pinned") to it.pinned) + it.upcomingGroups() + listOf(
+                    t("common.noDeadline") to it.undated,
+                    t("common.past") to it.pastRecent,
+                )
             ).filter { (_, rows) -> rows.isNotEmpty() }
         }
         LazyColumn {

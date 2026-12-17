@@ -45,6 +45,7 @@ targets:
     platform: iOS
     sources:
       - path: IsctCompanion
+      - path: ../apple-shared/NetworkPath.swift
       - path: Privacy/App/PrivacyInfo.xcprivacy
         buildPhase: resources
       # The desktop's UI catalogs, read by `Localizer` (ja.json, zh.json).
@@ -60,7 +61,7 @@ targets:
       - package: IsctWidgets
       - package: IsctCore
       - package: Pow
-      # The share sheet's entries (slotledger `approach/share-entry-points`): the app-row
+      # The share sheet's entries (slotledger `goal/ios-share-to-submit`): the app-row
       # sheet and the "Open in IsctCompanion" action.
       - target: IsctShare
       - target: IsctOpen
@@ -98,7 +99,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # "Open in IsctCompanion" in another app's share sheet: the system
         # starts the app with a copy of the file, which goes to the hand-in
-        # inbox (slotledger `approach/share-entry-points`).
+        # inbox (slotledger `goal/ios-share-to-submit`).
         # The share extension's "open the app" link.
         CFBundleURLTypes:
           - CFBundleURLName: $(ISCT_APP_ID).inbox
@@ -109,6 +110,7 @@ targets:
             LSItemContentTypes: [public.data, public.content]
         LSSupportsOpeningDocumentsInPlace: false
         NSCameraUsageDescription: 認証アプリの QR コードやマトリクス表の読み取り、過去問の用紙のスキャン、キャンパスマップを補うための建物のフロアの撮影にカメラを使います。
+        NSFaceIDUsageDescription: 保存済みのアカウントとパスワードを表示・コピーする前に、本人確認のために使います。
         NSPhotoLibraryUsageDescription: QR コードやマトリクス表の写真を読み込むために使います。
         # The campus map's blue dot (CampusMapLocation); never in the background.
         NSLocationWhenInUseUsageDescription: キャンパスマップに現在地を表示するために使います。

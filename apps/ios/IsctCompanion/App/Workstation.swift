@@ -1,7 +1,7 @@
 import IsctCore
 import SwiftUI
 
-// The wide container (slotledger `approach/mobile-layout-by-width`): desktop's
+// The wide container (slotledger `approach/ipad-landscape-workstation`): desktop's
 // rail, workbench and status bar around the same page views the tab bar
 // shows.
 
@@ -44,8 +44,8 @@ struct PageRail<Menu: View>: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.space4)
             .foregroundStyle(selected ? Theme.accent : Theme.muted)
-            .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)

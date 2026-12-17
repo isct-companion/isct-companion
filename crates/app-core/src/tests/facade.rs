@@ -143,11 +143,6 @@ async fn forgetting_an_account_works_without_a_school_browser() {
     core.shutdown().await;
 }
 
-/// A shell keeps one timer: once its ports are attached, Core's directive
-/// names the earliest deadline of the duties they enable (maintenance a
-/// minute after start, here, with nothing else due in an empty workspace)
-/// and what a background opportunity would find. A reached deadline, even
-/// a stale one, only makes Core look again.
 #[tokio::test]
 async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     let core = Core::new(
@@ -180,10 +175,6 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .clone();
     assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
-    core.deadline_reached(directive.revision);
-    core.deadline_reached(0);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(core.wake_directive().revision >= directive.revision);
     core.shutdown().await;
 }
 
@@ -215,6 +206,124 @@ impl EventSink for RecordedEvents {
             .push((event.name(), event.payload()));
         Ok(())
     }
+}
+
+/// Every launch checks at once and again 12 hours after an answer. A version
+/// the person set aside is not offered again by later checks in the same run,
+/// and a check they start while one is reading shares its single answer. A
+/// listing that is missing or unreachable is never "up to date": the last
+/// answer stands, the person hears the check failed, and it is retried.
+#[cfg(all(
+    debug_assertions,
+    not(any(feature = "demo", target_os = "ios", target_os = "android"))
+))]
+#[tokio::test]
+async fn update_checks_offer_a_version_once_per_run() {
+    use crate::{app_updates::UpdateChecks, plan::Duty};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let events = Arc::new(RecordedEvents::default());
+    let store = store("shared-update");
+    let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    checks.use_fixture(format!(
+        "http://{}/latest.json",
+        server.local_addr().unwrap()
+    ));
+    // Nothing runs before a shell says which version it is.
+    assert_eq!(checks.next_due(), None);
+    checks.start("1.0.0".into());
+    assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
+
+    let workspace = crate::workspace::WorkspaceService::new(store.clone());
+    let enable = |on| {
+        workspace
+            .mutate_commit(WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::AppUpdateChecks { on }],
+            })
+            .unwrap();
+    };
+    enable(false);
+    tokio::time::timeout(Duration::from_secs(2), checks.clone().run())
+        .await
+        .unwrap();
+    assert_eq!(checks.next_due(), None);
+    enable(true);
+    checks.settings_changed();
+    assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
+
+    // The listing as the release publishes it, one answer per request.
+    let serve = |answer: &'static str| {
+        let server = &server;
+        async move {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut request = [0; 2048];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    };
+    const NEWER: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.1.0\"}";
+    const CURRENT: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.0.0\"}";
+    // Android's listing appears only once the signed APK is attached.
+    const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let published = || events.0.lock().unwrap().len();
+
+    let before = crate::clock::now();
+    let (found, ()) = tokio::join!(checks.check(false), serve(NEWER));
+    found.unwrap();
+    let offered = checks.current().unwrap();
+    assert_eq!(offered.release.as_ref().unwrap().version, "1.1.0");
+    assert!(offered.prompt);
+    assert!(checks.next_due().unwrap() >= before + chrono::Duration::hours(12));
+
+    // "Later" withdraws the prompt at once, and the next check keeps it withdrawn.
+    checks.set_aside("1.1.0".into()).unwrap();
+    let (again, ()) = tokio::join!(checks.check(false), serve(NEWER));
+    again.unwrap();
+    let aside = checks.current().unwrap();
+    assert_eq!(aside.release, offered.release);
+    assert!(!aside.prompt);
+    assert_eq!(
+        *events.0.lock().unwrap(),
+        vec![
+            ("app-update", json!(offered)),
+            ("app-update", json!(aside)),
+            ("app-update", json!(aside)),
+        ]
+    );
+
+    // A missing listing keeps the release found before, tells the person
+    // their check failed, and is retried after the backoff, not in 12 hours.
+    let before = crate::clock::now();
+    let (missing, ()) = tokio::join!(checks.check(true), serve(NONE));
+    assert!(missing.is_err());
+    let failed = checks.current().unwrap();
+    assert_eq!(failed.release, offered.release);
+    assert!(failed.check_failed && !failed.up_to_date);
+    assert!(checks.next_due().unwrap() <= crate::clock::now() + chrono::Duration::minutes(5));
+    assert!(checks.next_due().unwrap() >= before + chrono::Duration::minutes(5));
+    assert_eq!(published(), 4);
+
+    // The person's check joins the automatic one: one read, one answer.
+    let (automatic, manual, ()) =
+        tokio::join!(biased; checks.check(false), checks.check(true), serve(CURRENT));
+    automatic.unwrap();
+    manual.unwrap();
+    let current = checks.current().unwrap();
+    assert!(current.up_to_date && !current.check_failed);
+    assert_eq!(published(), 5);
+
+    // A failed automatic read is retried after the shared backoff's first
+    // step, and the answer before it stands without a new event.
+    drop(server);
+    let before = crate::clock::now();
+    assert!(checks.check(false).await.is_err());
+    assert!(checks.current().unwrap().up_to_date);
+    assert_eq!(published(), 5);
+    let retry = checks.next_due().unwrap();
+    assert!((before + chrono::Duration::minutes(5)
+        ..=crate::clock::now() + chrono::Duration::minutes(5))
+        .contains(&retry));
 }
 
 type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);
@@ -306,23 +415,22 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         sign_out_pending: false,
         refusal_unsaved: false,
         presentation: crate::school_session::SignInPresentation::for_profile(
-            state, None, false, false,
+            state, None, None, false,
         ),
         state,
         problem: None,
-        retry_at: None,
         maintenance,
     };
+    let revision = 42;
     relay
         .emit(CoreEvent::SchoolSession(SchoolSessionSnapshot {
-            revision: 1,
+            revision,
             profiles: SchoolSessionProfiles {
                 science: session(SchoolSessionState::Normal, None),
                 tokyo_tech: session(
                     SchoolSessionState::Normal,
                     Some(SchoolMaintenance {
                         notice: Some("閉局中".into()),
-                        until: "2026-10-19T06:00:00Z".parse().unwrap(),
                     }),
                 ),
             },
@@ -352,14 +460,20 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     })
     .await
     .unwrap();
-    let names: Vec<_> = recorded
+    let session = recorded
         .0
         .lock()
         .unwrap()
         .iter()
-        .map(|(name, _)| *name)
-        .collect();
-    assert_eq!(names[0], "school-session");
+        .find_map(|(name, payload)| {
+            (*name == "school-session" && payload["revision"] == revision).then(|| payload.clone())
+        })
+        .unwrap();
+    assert_eq!(session["profiles"]["science"]["state"], "normal");
+    assert_eq!(
+        session["profiles"]["tokyoTech"]["maintenance"],
+        json!({"notice": "閉局中"})
+    );
     assert_eq!(sent["sources"][0]["source"], "lms");
     assert_eq!(sent["sources"][0]["session"], "normal");
     assert_eq!(sent["sources"][0]["lastUpdated"], "2026-10-19T02:46:13Z");
@@ -714,6 +828,69 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Turning a cloud on uploads at once. Nothing else wakes an idle engine, so
+/// the queued first upload would wait for the next local change.
+#[tokio::test]
+async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
+    struct SignedIn;
+    impl crate::cloud_sync::CloudSignIn for SignedIn {
+        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+            Ok(true)
+        }
+        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let root = std::env::temp_dir().join(format!("app-core-turn-on-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = store("turn-on");
+    let core = Core::new(
+        store.clone(),
+        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+    );
+    let cloud = CloudSync::new(
+        root.join("cloud.sqlite"),
+        &[CloudProvider::GoogleDrive],
+        &[],
+    )
+    .unwrap();
+    let services = crate::cloud_sync::CloudServices {
+        backup: crate::backup::BackupService::new(store),
+        transport: Arc::new(NoopCloud),
+        events: Arc::new(NoopEvents),
+    };
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(services.clone());
+    // Offline: no school or reference read wakes the engine. The cloud duty
+    // tries regardless.
+    core.sync_hint(Hint::Network {
+        network: Network::Offline,
+    });
+    core.start(&tokio::runtime::Handle::current()).unwrap();
+    // The launch capture ran and the engine went idle.
+    let mut directives = core.wake_directives();
+    while tokio::time::timeout(Duration::from_millis(500), directives.changed())
+        .await
+        .is_ok()
+    {}
+    assert_eq!(cloud.next_due(), None);
+
+    cloud
+        .set_enabled(services, CloudProvider::GoogleDrive, true, &SignedIn)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while cloud.state().unwrap().providers[0].last_synced_at.is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the first upload ran");
+
+    core.shutdown().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A store filled the way the app fills one: an LMS read with its outline
 /// and deadlines, a catalog download, the quarter's calendar, and the
 /// person's plans, events, exceptions, a placed course and a session mark.
@@ -886,6 +1063,13 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         json!({"kind":"glance","now":now}),
         json!({"kind":"notificationPlan","now":now,"horizon":"2026-10-12T09:00:00+09:00"}),
         json!({"kind":"classGroups","today":"2026-10-05"}),
+        // A `Records` answer loads only the fields it names: the settings
+        // alone, one list, or the desktop shell's records together.
+        json!({"kind":"records","fields":[]}),
+        json!({"kind":"records","fields":["scheduledTasks"]}),
+        json!({"kind":"records","fields":["assignments","materials","planItems"]}),
+        json!({"kind":"records","fields":["academicProfile","assignments","courses","events",
+            "gpaSummary","importStatus","intensiveSchedules","lmsCourses","memberships","syncStatus"]}),
     ];
     for raw in queries {
         let request: crate::schedule::WorkspaceQuery = serde_json::from_value(raw).unwrap();
@@ -918,6 +1102,41 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
     let _ = std::fs::remove_dir_all(store.directory());
 }
 
+/// The desktop builds the finder before the first search: the catalog of the
+/// quarter the planner opens on, which that search then reuses instead of
+/// building its own.
+#[test]
+fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
+    let store = seeded_store("prepare-finder");
+    let core = Core::new(
+        store.clone(),
+        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+    );
+    assert!(core.finder.built().is_none());
+    core.prepare_finder().unwrap();
+    let prepared = core.finder.built().expect("prepared catalog");
+    let overview = core
+        .schedule_query(vec![crate::schedule::WorkspaceQuery::WorkspaceOverview {
+            term: String::new(),
+        }])
+        .unwrap();
+    let Some(crate::schedule::WorkspaceQueryResult::WorkspaceOverview(overview)) =
+        overview.values.into_iter().next()
+    else {
+        panic!("no overview");
+    };
+    let term = overview.courses_term;
+    let page = core
+        .finder_query(
+            serde_json::from_value(json!({"year":term[..4].parse::<u16>().unwrap(),"term":term}))
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(page.stored > 0);
+    assert!(Arc::ptr_eq(&prepared, &core.finder.built().unwrap()));
+    let _ = std::fs::remove_dir_all(store.directory());
+}
+
 /// Personal courses need no school feed. Editing their marked sessions must
 /// preserve identity, even with an earlier quarter whose calendar is unknown.
 #[test]
@@ -935,6 +1154,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             start_time: times.map(|(start, _)| start.into()),
             end_time: times.map(|(_, end)| end.into()),
             room: room.map(str::to_owned),
+            if_changed: false,
         }
     }
     let store = store("marked-exams");

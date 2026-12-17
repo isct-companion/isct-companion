@@ -119,6 +119,8 @@ pub(crate) fn scan_error(e: MatrixScanError) -> SdkError {
 pub struct MatrixCameraSession {
     #[cfg(feature = "ocr")]
     driver: Arc<MatrixCameraDriver>,
+    #[cfg(feature = "ocr")]
+    result: tokio::sync::watch::Receiver<Option<Result<MatrixCameraState, SdkError>>>,
     #[cfg_attr(not(feature = "ocr"), allow(dead_code))]
     id: String,
 }
@@ -156,14 +158,16 @@ impl MatrixCameraSession {
             Err(unavailable("OCR backend"))
         }
     }
-    /// A wakeup without a frame: the ten-second budget still advances.
-    pub fn poll(&self) -> Result<MatrixCameraState, SdkError> {
+    /// Resolves even if capture stalls, using the result of the OCR worker.
+    pub async fn completion(&self) -> Result<MatrixCameraState, SdkError> {
         #[cfg(feature = "ocr")]
         {
-            self.driver
-                .poll(&self.id)
-                .map(Into::into)
-                .map_err(scan_error)
+            let mut result = self.result.clone();
+            let ready = result
+                .wait_for(Option::is_some)
+                .await
+                .map_err(|_| SdkError::Closed)?;
+            ready.clone().ok_or(SdkError::Closed)?
         }
         #[cfg(not(feature = "ocr"))]
         Err(unavailable("OCR backend"))
@@ -189,16 +193,25 @@ impl Session {
             let driver = self.inner.matrix.clone();
             let id = driver.begin().map_err(scan_error)?;
             let consumer = (driver.clone(), id.clone());
+            let (completed, result) = tokio::sync::watch::channel(None);
             std::thread::Builder::new()
                 .name("matrix-ocr".into())
                 .spawn(move || {
                     // Ends with the session: completion, stop or the deadline.
-                    let _ = consumer.0.process(&consumer.1, |_| true);
+                    let state = consumer
+                        .0
+                        .process(&consumer.1, |_| true)
+                        .map(Into::into)
+                        .map_err(scan_error);
+                    completed.send_replace(Some(state));
                 })
-                .map_err(|e| SdkError::Internal {
-                    detail: e.to_string(),
+                .map_err(|e| {
+                    driver.stop(&id);
+                    SdkError::Internal {
+                        detail: e.to_string(),
+                    }
                 })?;
-            Ok(Arc::new(MatrixCameraSession { driver, id }))
+            Ok(Arc::new(MatrixCameraSession { driver, id, result }))
         }
         #[cfg(not(feature = "ocr"))]
         Err(unavailable("OCR backend"))

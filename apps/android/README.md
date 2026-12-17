@@ -45,9 +45,9 @@ UniFFI checks signatures when the library loads.
 |---|---|
 | `core/AppModel.kt` | Owns the `Session`: subscription, read models (`today`, `assignmentBoard`, `timetableWeeks`, `courseDetail`), intents and lifecycle facts |
 | `core/AppModel*.kt` | Campus map, hand-in, cloud backup and school account adapters for the same session |
-| `core/SchoolBrowserHost.kt` | `NativeBrowser`: one resident WebView per school site, driven by Core; injects Core's scripts after each load |
-| `core/WebRouter.kt` | Which school page is on screen; `openSchool` and the visibility fact |
-| `core/WebCookieSeed.kt` | `NativeWebCookies`: writes Core's verified sign-in cookies into the WebView store before a school page opens; clears every school site only (WebView cannot clear one account's), on reset or the person's choice after a sign-out; Core never reads it |
+| `core/SchoolBrowserHost.kt` | `NativeBrowser`: one resident WebView per school site, driven by Core; injects Core's scripts after each load. A sign-in by hand opens in a view over a WebView profile of its account (`sign-in-…`), which the host empties before and after |
+| `core/WebRouter.kt` | The web tab and pushed school pages, each its own surface: `openSchool(site, surface, entry)` claims Core's foreground, `leaveSchool(surface)` releases it |
+| `core/WebCookieSeed.kt` | `NativeWebCookies`: writes Core's verified sign-in cookies into the WebView store before a school page opens; clears every school site only (WebView cannot clear one account's), on reset or the person's choice after a sign-out; Core reads only the store of a sign-in by hand |
 | `core/KeystoreVault.kt` | `NativeVault`: secrets sealed with an Android Keystore AES-GCM key, kept on this device |
 | `core/NotificationScheduler.kt` | Reports permission and stored alarms, then applies Core's reminder plan through `AlarmManager` and `NotificationManager` |
 | `core/DriveTokens.kt` | `NativeDriveTokens`: drive.appdata tokens from Google Identity's authorization API; Core owns every Drive request |
@@ -72,7 +72,9 @@ UniFFI checks signatures when the library loads.
   system's print notification, with its retry. iOS has no print service an
   app can provide.
 - The campus map draws with MapLibre over OpenFreeMap's base map rather than
-  MapKit over Apple's; footprints sit under the base map's labels and the
+  MapKit over Apple's, asking for it through `api.isctcomp.app/basemap/`, which
+  redirects to the provider; when it cannot be read the map keeps a plain
+  background and Core's scene; footprints sit under the base map's labels and the
   floor above them, as on iOS. MapLibre paints the marks into its one
   surface, so `FloorMapView.kt` lays an unpainted box over each mark in view
   for TalkBack: it reads the mark's name and picks a room or an entrance as
@@ -87,6 +89,9 @@ UniFFI checks signatures when the library loads.
   the new building's street level.
 - Logins stay on the device (Keystore); there is no iCloud Keychain to share
   them with the desktop app.
+- A copied password, Matrix or code stays on the clipboard until Android empties
+  it. iOS gives the copy an expiry and the desktop app clears it; Android has no
+  expiry to set, and an app in the background cannot read the clipboard.
 - The quarter export is a share button in the 時間割 header rather than a long
   press on the tab, and opened files go to a viewer app instead of Quick Look.
 - 授業 is a tab only on windows at least 600 dp wide; there is no two-pane

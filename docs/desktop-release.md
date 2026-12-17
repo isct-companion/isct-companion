@@ -52,9 +52,16 @@ rerun. Publication writes the notes on that draft (or creates it for a manual
 dispatch), uploads installers and signed updater bundles, then publishes the
 complete release. The published version is marked Latest. Release notes record the source commit. Existing published releases require explicit `replace_existing=true`.
 
-When `ISCT_UPDATER_PUBLIC_KEY` is configured, every platform must supply a signed
-update bundle using `TAURI_SIGNING_PRIVATE_KEY`. The complete set produces
-`latest.json`, consumed by desktop update checks from this source repository.
+Publication requires a signed update bundle from every platform
+(`ISCT_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY`). The three produce
+`latest.json`, the manifest the desktop app reads to learn of a release and the
+native updater reads to install it; a release without it would reach no one, so
+the publish job fails instead. The API Worker's hourly reconcile copies the
+latest release's manifest to `https://api.isctcomp.app/version/desktop`, which
+the app reads, so a release reaches desktop clients within the hour. Builds up
+to 1.4.2 read the attached file directly. The update prompt's notes come from
+`https://api.isctcomp.app/release-notes/X.Y.Z.md`, which copies
+`docs/releases/X.Y.Z.md` from the release's tag.
 
 Mac signing and notarization are controlled by `sign_macos` or
 `MACOS_SIGNING_ENABLED`; Windows signing by `sign_windows` or
@@ -103,7 +110,12 @@ synchronizable Keychain access in the distributed desktop app.
 
 macOS bundles require Xcode and XcodeGen for the WidgetKit extension.
 The extension is signed before Tauri places it in `Contents/PlugIns`.
-Campus VPN is built for Apple Silicon and Windows x64.
+Campus VPN is built for both Macs and Windows x64. Each Mac target builds on
+a runner of its own architecture (`macos-15`, `macos-15-intel`), and
+`yarn desktop:vpn` there bundles that host's Homebrew openconnect; Homebrew
+no longer bottles for Intel, so the Intel runner builds openconnect and its
+libraries from source. A Mac bundle carries the payload only for the host's
+own target.
 For a standalone development bundle, run
 `yarn desktop:build --debug --bundles app`. The app and widget use the same
 Apple Development identity as `yarn desktop:dev`. A Mac with one valid

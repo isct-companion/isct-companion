@@ -61,7 +61,7 @@ fn logger_keeps_this_projects_crates_and_drops_dependencies() {
     assert!(kept(module_path!(), log::Level::Warn));
     assert!(kept("app_core::net::moodle", log::Level::Info));
     assert!(kept(
-        "isct_companion_lib::school_windows",
+        "isct_companion_lib::school_webview2",
         log::Level::Error
     ));
     assert!(!kept("app_core::net::moodle", log::Level::Debug));

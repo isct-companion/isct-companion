@@ -91,10 +91,12 @@ pub(crate) struct Inputs {
     pub(crate) tokyo_configured: bool,
     pub(crate) allow_cellular: bool,
     pub(crate) references: Vec<ReferenceWatch>,
+    /// Every official dataset the person can follow, for its status row.
+    pub(crate) subscriptions: Vec<crate::reference_refresh::Subscription>,
 }
 
 impl Inputs {
-    fn configured(&self, profile: SchoolAuthProfile) -> bool {
+    pub(crate) fn configured(&self, profile: SchoolAuthProfile) -> bool {
         match profile {
             SchoolAuthProfile::Science => self.science_configured,
             SchoolAuthProfile::TokyoTech => self.tokyo_configured,
@@ -432,7 +434,7 @@ pub(crate) fn prerequisite(key: &Key) -> Option<Key> {
 
 /// The key a read of `key` also reads, in the same operation: the declared
 /// page is read with the registered list beside it, whose scope alone may
-/// drop declared courses (`d/aevz1j`). A plan with both due reads the list
+/// drop declared courses (`d/h8nbng`). A plan with both due reads the list
 /// there, once ([`read_once`]).
 pub(crate) fn read_beside(key: &Key) -> Option<Key> {
     (key.dataset == Dataset::KyomuPage && key.key == "declared")
@@ -1030,7 +1032,7 @@ pub(crate) fn plan(
 /// ([`read_beside`]), so it is fetched once; that read takes the earlier
 /// place of the two. Only an unheld host wanted at least as urgently (tier,
 /// then priority) takes it: a visible page waits for one request, not for
-/// the host's page too (`d/3mjnxv`). Whether the key was read is its own
+/// the host's page too (`d/cy7j2w`). Whether the key was read is its own
 /// committed state; the runner answers what was wanted of it when the
 /// host's read committed it.
 fn read_once(candidates: &mut Vec<Candidate>) {

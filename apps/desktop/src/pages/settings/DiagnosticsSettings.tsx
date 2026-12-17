@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Switch } from "../../components/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
-import { formatTimestamp, tokyoDate } from "../../lib/civil-date";
+import { formatTimestamp } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import { saveExportFile } from "../../platform/save-export";
-import { errorText } from "../../lib/error-text";
+import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../platform/desktop-bridge";
 import { SettingsHeader } from "../../components/forms";
 import { UiButton } from "../../components/ui";
@@ -25,38 +24,21 @@ export function DiagnosticsSettings({
   const [follow, setFollow] = useState(true);
   const viewport = useRef<HTMLDivElement>(null);
   const automaticScroll = useRef(false);
-  useEffect(() => {
-    if (!desktopBridge?.applicationLogs) return;
-    let disposed = false;
-    let pending = false;
-    let cursor: number | undefined;
-    const read = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const snapshot = await desktopBridge!.applicationLogs!(cursor);
-        if (disposed) return;
-        cursor = snapshot.cursor;
-        setError(false);
-        if (snapshot.entries.length || snapshot.dropped)
+  useEffect(
+    () =>
+      desktopBridge?.watchApplicationLogs?.(
+        (snapshot) => {
+          setError(false);
           setLogs((current) =>
             [...(snapshot.dropped ? [] : current), ...snapshot.entries].slice(
               -LOG_LIMIT,
             ),
           );
-      } catch {
-        if (!disposed) setError(true);
-      } finally {
-        pending = false;
-      }
-    };
-    void read();
-    const timer = window.setInterval(() => void read(), 1000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+        },
+        () => setError(true),
+      ),
+    [],
+  );
   const rows = useVirtualizer({
     count: logs.length,
     getScrollElement: () => viewport.current,
@@ -82,21 +64,7 @@ export function DiagnosticsSettings({
       automaticScroll.current = false;
     };
   }, [follow, logs, rows]);
-  const saveLogs = () =>
-    void saveExportFile(
-      `IsctCompanion-logs-${tokyoDate(new Date())}.txt`,
-      () => desktopBridge!.exportApplicationLogs!(),
-      notify,
-    );
-  const copyLogs = () =>
-    void desktopBridge!.copyApplicationLogs!()
-      .then(() => notify(t("settings.credentialImport.copied")))
-      .catch((reason: unknown) =>
-        notify(errorText(reason) ?? t("settings.otp.copyFailed")),
-      );
-  const canExport = Boolean(
-    desktopBridge?.exportApplicationLogs && desktopBridge.copyApplicationLogs,
-  );
+  const canExport = applicationLogs.available();
   return (
     <>
       <SettingsHeader
@@ -115,10 +83,16 @@ export function DiagnosticsSettings({
           />
           {canExport && (
             <>
-              <UiButton className="textButton" onClick={saveLogs}>
+              <UiButton
+                className="textButton"
+                onClick={() => applicationLogs.save(notify)}
+              >
                 {t("settings.main.saveToFile")}
               </UiButton>
-              <UiButton className="textButton" onClick={copyLogs}>
+              <UiButton
+                className="textButton"
+                onClick={() => applicationLogs.copy(notify)}
+              >
                 {t("settings.schoolAccounts.copy")}
               </UiButton>
             </>

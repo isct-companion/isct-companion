@@ -135,6 +135,7 @@ pub struct NewWindowRequest {
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum DenyReason {
     Closed,
+    Background,
     Cleartext,
     Credentials,
     Scheme,
@@ -146,6 +147,7 @@ impl From<browser::DenyReason> for DenyReason {
         use browser::DenyReason as R;
         match reason {
             R::Closed => Self::Closed,
+            R::Background => Self::Background,
             R::Cleartext => Self::Cleartext,
             R::Credentials => Self::Credentials,
             R::Scheme => Self::Scheme,
@@ -183,26 +185,41 @@ pub enum NewWindowDecision {
         reason: DenyReason,
     },
 }
-/// What the host reports; Core stands in for the rest.
-#[derive(Clone, Copy, Debug, uniffi::Record)]
-pub struct HostCapabilities {
-    /// Shows popups inside the web pane over their opener.
-    pub inline_popups: bool,
-}
-
 /// Callbacks enqueue native UI work and return promptly. BrowserEvents correlates
 /// the completion. A callback must never synchronously wait for the UI thread.
 #[uniffi::export(rust, foreign)]
+#[async_trait::async_trait]
 pub trait NativeBrowser: Send + Sync {
-    fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
+    fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
     fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
+    /// Creates `browser` at `initial_url` with a cookie store of its own,
+    /// empty, for the person to sign in by hand in. Until it is disposed, and
+    /// what its store holds with it, it is shown in the place of the views of
+    /// the sites `over`, popups included; covered, none of them shows. An
+    /// engine that cannot keep a second store answers with an error, and the
+    /// person signs in on the page itself.
+    fn ensure_apart(
+        &self,
+        browser: BrowserId,
+        initial_url: String,
+        over: Vec<crate::types::SchoolSite>,
+    ) -> Result<(), SdkError>;
+    /// The school websites' cookies (`is_school_domain`) in the store
+    /// `ensure_apart` made, those of the account's identity at least.
+    async fn apart_cookies(&self, browser: BrowserId) -> Result<Vec<WebCookieRead>, SdkError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), SdkError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), SdkError>;
     /// Takes the view, with its popups, out of sight and out of input while
     /// Core signs it in (`covered`), or gives it back; the screen shows Core's
     /// sign-in panel (the page's `access`) in its place.
     fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), SdkError>;
+    /// The scripts every view and popup runs at the start of each document,
+    /// in the main frame only, before the page's own scripts: `WKUserScript`
+    /// at `.atDocumentStart`, `WebViewCompat.addDocumentStartJavaScript`.
+    /// They replace the ones sent before, in the views and popups open now
+    /// and in those created later; an empty list runs nothing.
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), SdkError>;
     fn shutdown(&self) -> Result<(), SdkError>;
 }
 #[derive(uniffi::Object)]
@@ -221,6 +238,10 @@ impl BrowserEvents {
 }
 #[uniffi::export]
 impl BrowserEvents {
+    pub fn can_present_ui(&self, browser: BrowserId) -> Result<bool, SdkError> {
+        Ok(self.listener()?.can_present_ui(project_input(browser)?))
+    }
+
     pub fn page_loaded(
         &self,
         page: PageId,
@@ -384,12 +405,6 @@ fn dispatch_error(e: SdkError) -> browser::BrowserError {
     browser::BrowserError::Dispatch(e.to_string())
 }
 impl browser::SchoolBrowser for Browser {
-    fn capabilities(&self) -> browser::HostCapabilities {
-        let capabilities = self.native.capabilities();
-        browser::HostCapabilities {
-            inline_popups: capabilities.inline_popups,
-        }
-    }
     fn attach(
         &self,
         listener: Weak<dyn browser::SchoolBrowserListener>,
@@ -403,10 +418,46 @@ impl browser::SchoolBrowser for Browser {
             .attach(self.events.clone())
             .map_err(dispatch_error)
     }
+    fn present(
+        &self,
+        front: Option<browser::SchoolWebSurface>,
+    ) -> Result<(), browser::BrowserError> {
+        self.native
+            .present(project(front).map_err(dispatch_error)?)
+            .map_err(dispatch_error)
+    }
     fn ensure(&self, id: browser::BrowserId, initial: Url) -> Result<(), browser::BrowserError> {
         self.native
             .ensure(project(id).map_err(dispatch_error)?, initial.into())
             .map_err(dispatch_error)
+    }
+    fn ensure_apart(
+        &self,
+        id: browser::BrowserId,
+        initial: Url,
+        over: Vec<app_core::lifecycle::SchoolSite>,
+    ) -> Result<(), browser::BrowserError> {
+        self.native
+            .ensure_apart(
+                project(id).map_err(dispatch_error)?,
+                initial.into(),
+                project(over).map_err(dispatch_error)?,
+            )
+            .map_err(dispatch_error)
+    }
+    fn apart_cookies(
+        &self,
+        id: browser::BrowserId,
+    ) -> browser::BrowserFuture<'_, Vec<app_core::school_session::WebCookieRead>> {
+        Box::pin(async move {
+            let id = project(id).map_err(dispatch_error)?;
+            let reads = self
+                .native
+                .apart_cookies(id)
+                .await
+                .map_err(dispatch_error)?;
+            Ok(reads.into_iter().map(Into::into).collect())
+        })
     }
     fn dispatch(&self, command: browser::BrowserCommand) -> Result<(), browser::BrowserError> {
         let action = match command.command {
@@ -436,6 +487,9 @@ impl browser::SchoolBrowser for Browser {
         self.native
             .cover(project(id).map_err(dispatch_error)?, covered)
             .map_err(dispatch_error)
+    }
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), browser::BrowserError> {
+        self.native.set_look(scripts).map_err(dispatch_error)
     }
     fn shutdown(&self) -> browser::BrowserFuture<'_, ()> {
         Box::pin(async move {
@@ -469,11 +523,83 @@ pub struct WebCookie {
     pub set_cookie: String,
 }
 
+/// One cookie as the shell read it from the store of a sign-in by hand
+/// (`NativeBrowser::apart_cookies`), with every attribute the platform keeps.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct WebCookieRead {
+    pub name: String,
+    pub value: String,
+    /// As the platform reports it, a leading dot for a domain cookie.
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    /// The `SameSite` value; `None` when the platform reports none.
+    pub same_site: Option<String>,
+    /// Unix seconds; `None` for a session cookie.
+    pub expires: Option<i64>,
+}
+
+impl From<WebCookieRead> for app_core::school_session::WebCookieRead {
+    fn from(read: WebCookieRead) -> Self {
+        Self {
+            name: read.name,
+            value: read.value,
+            domain: read.domain,
+            path: read.path,
+            secure: read.secure,
+            http_only: read.http_only,
+            same_site: read.same_site,
+            expires: read.expires,
+        }
+    }
+}
+
+#[cfg(not(feature = "volatile-web-sessions"))]
+impl From<app_core::school_session::WebCookieRead> for WebCookieRead {
+    fn from(read: app_core::school_session::WebCookieRead) -> Self {
+        Self {
+            name: read.name,
+            value: read.value,
+            domain: read.domain,
+            path: read.path,
+            secure: read.secure,
+            http_only: read.http_only,
+            same_site: read.same_site,
+            expires: read.expires,
+        }
+    }
+}
+
+/// The catalog key of the name of the school site `url` belongs to, for the
+/// HTTP sign-in sheet's title (`schoolWeb.signIn.title`); `None` for a page
+/// of no school site, which shows its host.
+#[uniffi::export]
+pub fn school_site_name(url: String) -> Option<String> {
+    app_core::lifecycle::school_site_name_key(&url).map(str::to_owned)
+}
+
 /// Whether a cookie's or a website data record's domain is a school
 /// website's, which the shell's `NativeWebCookies::clear` removes.
 #[uniffi::export]
 pub fn is_school_domain(domain: String) -> bool {
     app_core::school_session::is_school_domain(&domain)
+}
+
+/// The addresses whose cookies `NativeBrowser::apart_cookies` answers for a
+/// sign-in view of `site`, where the engine is asked by address (Android).
+#[cfg(not(feature = "volatile-web-sessions"))]
+#[uniffi::export]
+pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, SdkError> {
+    let pages = app_core::school_browser::identity_pages(project_input(site)?);
+    Ok(pages.iter().map(|page| (*page).to_owned()).collect())
+}
+
+/// The cookie a line of Android's `CookieManagerCompat.getCookieInfo` names.
+#[cfg(not(feature = "volatile-web-sessions"))]
+#[uniffi::export]
+pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
+    app_core::school_session::WebCookieRead::from_cookie_info(&line).map(Into::into)
 }
 
 /// Whether a school attachment (`Content-Disposition: attachment`) of
@@ -484,19 +610,17 @@ pub fn attachment_shown_in_place(mime: String) -> bool {
     app_core::school_browser::attachment_shown_in_place(&mime)
 }
 
-/// The shell's web cookie store, written only. Core writes an account's
-/// verified identity cookies before it opens a school page for the person
-/// and clears every school website when an account goes; it never reads
-/// them back. Core runs the calls one at a time, in order, and decides which
-/// writes are stale: a shell answers each call once the platform's
-/// completion callback ran, however long that takes, and never gives up on
-/// one itself.
+/// The shell's web cookie store. Core writes an account's identity before it
+/// opens a school page for the person, and clears every school website when an
+/// account goes; it never reads the store. Core runs the calls one at a time,
+/// in order, and decides which writes are stale: a shell answers each call once
+/// the platform's completion callback ran, however long that takes, and never
+/// gives up on one itself.
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeWebCookies: Send + Sync {
     /// Writes each cookie with the platform's own `Set-Cookie` parser for its
-    /// URL (never rebuilt from properties: that loses a Domain's leading
-    /// dot).
+    /// URL (never rebuilt from properties: that loses a Domain's leading dot).
     async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
     /// Removes every school website's data (`is_school_domain`), both
     /// accounts' alike.
@@ -542,8 +666,6 @@ pub struct CloudObject {
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeCloud: Send + Sync {
-    /// The name cloud version lists show for this device, if the OS gives one.
-    fn device_name(&self) -> Option<String>;
     fn disconnect(&self, provider: CloudProvider) -> Result<(), SdkError>;
     async fn read(&self, provider: CloudProvider) -> Result<Option<CloudObject>, SdkError>;
     /// `expected` is the tag of the object last read, or none when nothing
@@ -822,8 +944,8 @@ impl DriveAuthorization for SharedDrive {
 pub(crate) fn cloud_stores(
     native: Option<Arc<dyn NativeCloud>>,
     drive: Option<Arc<DriveAuth>>,
+    name: Option<String>,
 ) -> Result<DocumentCloud<Providers>, SdkError> {
-    let name = native.as_ref().and_then(|native| native.device_name());
     let mut stores = Providers::default();
     if let Some(native) = native {
         stores = stores.with(

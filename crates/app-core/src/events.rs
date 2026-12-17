@@ -32,9 +32,7 @@ pub struct SchoolDownloadEvent {
     pub path: Option<String>,
 }
 
-/// Every event a shell forwards to its UI. Events are hints: the UI queries
-/// what it shows (`Core::schedule_query`, `sync_snapshot`, `cloud_sync_state`)
-/// on load, so a delivery that happens before a window exists is not lost state.
+/// Shells can read the current snapshot if an event arrives before the UI opens.
 #[derive(Clone, Debug)]
 pub enum CoreEvent {
     WorkspaceChanged {
@@ -83,10 +81,12 @@ pub enum CoreEvent {
     /// The ScienceTokyoExam account or its upload changed; the `Account`
     /// action reads the current value.
     ExamAccount(crate::exam_share::ExamAccount),
+    /// What the update checks found; read `Core::app_update` for the
+    /// current value.
+    AppUpdate(crate::app_updates::AppUpdate),
 }
 
 impl CoreEvent {
-    /// The event name the desktop UI listens for.
     pub fn name(&self) -> &'static str {
         match self {
             Self::WorkspaceChanged { .. } => "workspace-changed",
@@ -101,10 +101,10 @@ impl CoreEvent {
             Self::CloudSyncState(_) => "cloud-sync-state",
             Self::WakeDirective(_) => "wake-directive",
             Self::ExamAccount(_) => "exam-account",
+            Self::AppUpdate(_) => "app-update",
         }
     }
 
-    /// The existing desktop event payload is also the portable event contract.
     pub fn payload(&self) -> Value {
         match self {
             Self::WorkspaceChanged {
@@ -137,6 +137,7 @@ impl CoreEvent {
             Self::CloudSyncState(state) => json!(state),
             Self::WakeDirective(directive) => json!(directive),
             Self::ExamAccount(account) => json!(account),
+            Self::AppUpdate(update) => json!(update),
         }
     }
 }

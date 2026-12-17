@@ -3,6 +3,7 @@
  * due or when to sign in. */
 import type {
   AccountWait,
+  DataStatus,
   RetryPlan,
   RunView,
   SchoolAuthProfile,
@@ -14,7 +15,7 @@ import type {
   SyncSnapshot,
 } from "../generated/persistence";
 import type { ProgressLine } from "../platform/sync";
-import { formatJst } from "./civil-date";
+import { formatDay, formatJst } from "./civil-date";
 import { wallNow } from "../platform/use-clock";
 import { lookup, relativeTimeAgo, t, type MessageKey } from "../i18n";
 
@@ -137,6 +138,63 @@ export function sourceFailureText(
     .join(" · ");
 }
 
+/** The one line of a Settings → Data updates row: Core's state of `name`,
+ * then the check time of the same records (`DataStatus`). */
+export function dataStatusText(
+  status: DataStatus,
+  name: string,
+  locale: string,
+) {
+  const state = status.state;
+  const head = (() => {
+    switch (state.kind) {
+      case "off":
+        return t("settings.main.off");
+      case "needs-year":
+        return t("settings.dataUpdates.setTheYearYouStarted");
+      case "resetting":
+        return t("syncStatus.resetting");
+      case "checking":
+        return t("settings.academicCalendar.checking");
+      case "maintenance":
+        return [
+          t("syncStatus.sourceIsUnderMaintenance", { source: name }),
+          state.note,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      case "not-connected":
+        return t("common.notConnected");
+      case "needs-you":
+        return t("syncStatus.held.person");
+      case "offline":
+        return heldText({ kind: "offline" }, locale);
+      case "failed":
+        return sourceFailureText(name, state.failure, locale);
+      case "waiting":
+        return heldText(state.held, locale);
+      case "never-checked":
+        return t("settings.dataUpdates.notCheckedYet");
+      case "current":
+        return t("syncStatus.upToDate");
+    }
+  })();
+  // Not followed, or never read: there is no check time to add.
+  if (["off", "needs-year", "never-checked"].includes(state.kind)) return head;
+  const checked = status.checkedAt
+    ? t("settings.dataUpdates.lastCheckedDate", {
+        date: formatDay(status.checkedAt, locale, { time: true }),
+      })
+    : t("settings.dataUpdates.notCheckedYet");
+  const changed =
+    state.kind === "current" && status.changedAt
+      ? t("settings.dataUpdates.changedDate", {
+          date: formatDay(status.changedAt, locale),
+        })
+      : "";
+  return [head, checked, changed].filter(Boolean).join(" · ");
+}
+
 /** "3 hours ago", "just now", or "never". */
 export function ageText(at: string | null, now: string, locale: string) {
   if (!at) return t("common.neverUpdated");
@@ -168,6 +226,13 @@ export function statusOverview(
     };
   if (line.kind === "held")
     return { kind: "held", text: heldText(line.held, locale) };
+  if (line.kind === "maintenance")
+    return {
+      kind: "held",
+      text: t("syncStatus.sourceIsUnderMaintenance", {
+        source: sourceName(line.source),
+      }),
+    };
   if (line.kind !== "idle")
     return { kind: "busy", text: t("syncStatus.summary.updating") };
   const held = snapshot.sources.find((source) => source.held)?.held;
@@ -187,45 +252,50 @@ const MAINTENANCE_SOURCES: Record<SchoolAuthProfile, MessageKey> = {
   "tokyo-tech": "syncStatus.source.kyomu",
 };
 
-export function signInText(
-  presentation: SignInPresentation,
-  retryAt: string | null,
+export const timedText = (
+  key: string,
+  time: string | null | undefined,
   locale: string,
-) {
-  return lookup(
-    presentation.stateKey,
-    retryAt ? { time: clock(retryAt, locale) } : undefined,
-  );
-}
+) => lookup(key, time ? { time: clock(time, locale) } : undefined);
 
-export function signInReason(presentation: SignInPresentation) {
-  return presentation.reasonKey ? lookup(presentation.reasonKey) : undefined;
-}
+export const signInText = (presentation: SignInPresentation, locale: string) =>
+  timedText(presentation.stateKey, presentation.time, locale);
+
+export const signInReason = (
+  presentation: SignInPresentation,
+  locale: string,
+) =>
+  presentation.reasonKey
+    ? timedText(presentation.reasonKey, presentation.time, locale)
+    : undefined;
+
+/** Retry while nobody may sign in: shown greyed out, saying when it works. */
+export const retryWaitText = (
+  presentation: SignInPresentation,
+  locale: string,
+) =>
+  presentation.retryWaits
+    ? timedText("schoolSession.retryWhen", presentation.time, locale)
+    : undefined;
 
 export function sessionText(session: SchoolProfileSession, locale: string) {
-  return signInText(session.presentation, session.retryAt, locale);
+  return signInText(session.presentation, locale);
 }
 
 /** The sentences under the label: the reason by kind, what the person can
- * do about it, and a maintenance pause with its end. */
+ * do about it, and the site's maintenance in the school's words. */
 export function sessionDetails(
   profile: SchoolAuthProfile,
   session: SchoolProfileSession,
   locale: string,
 ): string[] {
   const lines: string[] = [];
-  // A kind this build does not know yet shows Core's own diagnostic.
-  const reason = signInReason(session.presentation);
+  const reason = signInReason(session.presentation, locale);
   if (reason) lines.push(reason);
   if (session.refusalUnsaved) lines.push(t("schoolSession.refusalUnsaved"));
-  if (session.presentation.recovery.includes("open-school-page"))
-    lines.push(t("schoolSession.needsWeb.signInYourself"));
   if (session.maintenance)
     lines.push(
-      t("schoolSession.maintenance.until", {
-        site: t(MAINTENANCE_SOURCES[profile]),
-        time: clock(session.maintenance.until, locale),
-      }),
+      t("schoolSession.maintenance", { site: t(MAINTENANCE_SOURCES[profile]) }),
       ...(session.maintenance.notice ? [session.maintenance.notice] : []),
     );
   return lines;
@@ -248,6 +318,13 @@ export type StatusMenuEntry =
  * Retry in a menu scanned top-down is not needed. */
 const failureLines = (failure: SyncFailure): StatusMenuEntry[] =>
   failure.detail ? [{ kind: "label", text: failure.detail }] : [];
+
+/** The full explanation of a failure's reason, after the failure's own line;
+ * the Retry it names is that line's action. */
+const explanationLines = (failure: SyncFailure): StatusMenuEntry[] => {
+  const text = failure.explanation && lookup(failure.explanation);
+  return text ? [{ kind: "label", text }] : [];
+};
 
 const ACCOUNTS: [SchoolAuthProfile, string][] = [
   ["science", "Science Tokyo"],
@@ -274,12 +351,17 @@ export function statusMenu(
         ].join(" · ")
       : t("app.checkingSession");
     entries.push({ kind: "label", text: `${name} — ${state}` });
+    const wait = session && retryWaitText(session.presentation, locale);
     if (session?.presentation.recovery.includes("retry"))
-      entries.push({
-        kind: "action",
-        text: `${t("common.retry")} · ${name}`,
-        action: { kind: "retryAccount", profile },
-      });
+      entries.push(
+        wait
+          ? { kind: "label", text: `${wait} · ${name}` }
+          : {
+              kind: "action",
+              text: `${t("common.retry")} · ${name}`,
+              action: { kind: "retryAccount", profile },
+            },
+      );
   }
   const now =
     line.kind === "resetting"
@@ -308,6 +390,7 @@ export function statusMenu(
                   kind: "label",
                   text: failureText(run.dataset, run.failure, locale),
                 },
+            ...explanationLines(run.failure),
           ]
         : [],
     ),
@@ -327,6 +410,7 @@ export function statusMenu(
               action: { kind: "retrySync", plan: source.retry },
             }
           : { kind: "label", text },
+        ...explanationLines(source.failure),
       ];
     }),
   ];

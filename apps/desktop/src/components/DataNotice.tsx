@@ -11,9 +11,14 @@ export function dataNoticeDialog(
   return {
     id: `data-notice:${attempt}`,
     title: t("dataNotice.beforeYouRelyOnThis"),
+    // Only the button counts as having read it: neither a click outside nor
+    // Escape may dismiss the notice as acknowledged.
     closeOnClickOutside: false,
+    closeOnEscape: false,
     message: <DataNoticeLine />,
     choices: [{ id: "acknowledge", label: t("dataNotice.iUnderstand") }],
-    onChoice: () => acknowledge(),
+    onChoice: (choice) => {
+      if (choice === "acknowledge") acknowledge();
+    },
   };
 }

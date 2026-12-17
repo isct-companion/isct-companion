@@ -1,15 +1,13 @@
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { UiInput } from "../../components/ui";
+import { Tooltip, UiInput } from "../../components/ui";
 import { themePreviews } from "../../generated/design/theme-previews";
-import { nativeOs } from "../../platform/desktop-bridge";
 import {
   Choice,
   MoreOptions,
   Row,
   SettingsGroup,
   SettingsHeader,
-  Toggle,
 } from "../../components/forms";
 
 type Settings = Workspace["settings"];
@@ -38,25 +36,25 @@ function ThemeSwatches({
       aria-label={t("settings.main.theme")}
     >
       {themes.map((theme) => (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === theme.id}
-          aria-label={t(theme.title)}
-          title={t(theme.title)}
-          className="themeSwatch"
-          data-theme-value={theme.id}
-          key={theme.id}
-          style={
-            {
-              "--swatch-bg-light": themePreviews[theme.id].light.bg,
-              "--swatch-surface-light": themePreviews[theme.id].light.surface,
-              "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
-              "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
-            } as React.CSSProperties
-          }
-          onClick={() => onChange(theme.id)}
-        />
+        <Tooltip key={theme.id} label={t(theme.title)}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === theme.id}
+            aria-label={t(theme.title)}
+            className="themeSwatch"
+            data-theme-value={theme.id}
+            style={
+              {
+                "--swatch-bg-light": themePreviews[theme.id].light.bg,
+                "--swatch-surface-light": themePreviews[theme.id].light.surface,
+                "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
+                "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
+              } as React.CSSProperties
+            }
+            onClick={() => onChange(theme.id)}
+          />
+        </Tooltip>
       ))}
     </div>
   );
@@ -74,39 +72,10 @@ export function AppearanceSettings({
       draft.settings[key] = value;
       return draft;
     });
-  // Only the macOS and Windows shells keep running after the window closes.
-  const os = nativeOs();
-  const closeOs = os === "macos" || os === "windows" ? os : undefined;
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
       <SettingsGroup>
-        <Row id="language" group title="common.language">
-          <Choice
-            value={data.settings.locale}
-            options={[
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-              { value: "zh", label: "中文" },
-            ]}
-            onChange={(locale) => set("locale", locale)}
-          />
-        </Row>
-        <Row
-          id="content-language"
-          group
-          title="settings.main.schoolContentLanguage"
-        >
-          <Choice
-            value={data.settings.contentLanguage ?? "auto"}
-            options={[
-              { value: "auto", label: t("common.automatic") },
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-            ]}
-            onChange={(language) => set("contentLanguage", language)}
-          />
-        </Row>
         <Row
           id="appearance-mode"
           group
@@ -137,42 +106,6 @@ export function AppearanceSettings({
               { value: "large", label: t("settings.appearance.large") },
             ]}
             onChange={(textSize) => set("textSize", textSize)}
-          />
-        </Row>
-        {closeOs && (
-          <Row
-            id="close-window"
-            group
-            title="settings.appearance.closeWindow.title"
-          >
-            <Choice
-              value={data.settings.closeWindow ?? "ask"}
-              options={[
-                {
-                  value: "ask",
-                  label: t("settings.appearance.closeWindow.ask"),
-                },
-                { value: "quit", label: t("common.quit") },
-                {
-                  value: "background",
-                  label: t(
-                    closeOs === "macos"
-                      ? "window.close.keepInDock"
-                      : "window.close.minimizeToTray",
-                  ),
-                },
-              ]}
-              onChange={(closeWindow) => set("closeWindow", closeWindow)}
-            />
-          </Row>
-        )}
-        <Row
-          id="bilingual"
-          title="settings.appearance.showOneLanguageInBilingual"
-        >
-          <Toggle
-            checked={data.settings.lmsBilingualFilter ?? false}
-            onChange={(checked) => set("lmsBilingualFilter", checked)}
           />
         </Row>
       </SettingsGroup>

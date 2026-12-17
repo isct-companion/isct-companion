@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
-import { COURSE_PALETTE } from "../../generated/persistence";
-import { t } from "../../i18n";
+import {
+  COURSE_PALETTE,
+  type CourseCheck,
+  type EventCheck,
+  type EventProblem,
+  type MeetingProblem,
+  type NewEventDraft,
+} from "../../generated/persistence";
+import { t, type MessageKey } from "../../i18n";
+import { scheduleQuery } from "../../platform/core-query";
 import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
@@ -123,6 +131,7 @@ function EditorDrawer({
   onClose,
   onSubmit,
   narrow = false,
+  danger,
   children,
 }: {
   title: string;
@@ -132,6 +141,8 @@ function EditorDrawer({
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
   narrow?: boolean;
+  /** Deleting, kept apart under the form's own actions. */
+  danger?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -158,6 +169,9 @@ function EditorDrawer({
         onSubmit={onSubmit}
         aria-busy={busy}
       >
+        {children}
+        {/* Cancel and Save close the form at its bottom right, as in every
+            other dialog; the form scrolls above them. */}
         <Group className="sheetActions" justify="flex-end" py="space-5">
           <UiButton
             type="button"
@@ -167,15 +181,11 @@ function EditorDrawer({
           >
             {t("common.cancel")}
           </UiButton>
-          <UiButton
-            type="submit"
-            className="button primary"
-            disabled={busy}
-          >
+          <UiButton type="submit" className="button primary" disabled={busy}>
             {t("common.save")}
           </UiButton>
         </Group>
-        {children}
+        {danger}
       </form>
     </Drawer>
   );
@@ -225,24 +235,28 @@ export function CourseEditor({
     );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const meetings: Meeting[] = [];
-    for (const row of rows) {
-      if (!row.days.length) continue;
-      if (row.startTime >= row.endTime)
-        return setError(t("courses.aMeetingMustEndAfter"));
-      meetings.push({
+    // A row without weekdays is an unused row of the form, not a meeting.
+    const meetings: Meeting[] = rows
+      .filter((row) => row.days.length)
+      .map((row) => ({
         days: row.days,
         periods: [...row.periods],
         startTime: row.startTime,
         endTime: row.endTime,
         room: row.room.trim(),
-      });
-    }
+      }));
     const timetableChange =
       timetable?.kind === "lms" ? timetableChoice : onTimetable;
-    void submission.run(() =>
-      onSave({ ...values, meetings, onTimetable: timetableChange }),
-    );
+    void submission.run(async () => {
+      // Core judges the meetings as saving would (`CourseCheck`); saving
+      // checks again, so a form Core has not answered for still saves.
+      const check = await scheduleQuery<CourseCheck | null>({
+        kind: "courseCheck",
+        meetings,
+      });
+      if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
+      await onSave({ ...values, meetings, onTimetable: timetableChange });
+    });
   };
   return (
     <EditorDrawer
@@ -252,6 +266,48 @@ export function CourseEditor({
       busy={submission.busy}
       onClose={onClose}
       onSubmit={submit}
+      danger={
+        course &&
+        onDelete && (
+          <footer className="sheetDangerZone">
+            <div>
+              <b>
+                {t(
+                  deletingPlan
+                    ? "courses.removeCoursePlan"
+                    : "courses.deleteCourse",
+                )}
+              </b>
+              {!deletingPlan && (
+                <span>{t("courses.removeThisLocalCourseAnd")}</span>
+              )}
+            </div>
+            <UiButton
+              type="button"
+              className="button danger"
+              disabled={submission.busy}
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    t(
+                      deletingPlan
+                        ? "courses.removeCoursePlanTitle"
+                        : "courses.deleteTitleThisCannotBe",
+                      {
+                        title: course.title,
+                      },
+                    ),
+                    t(deletingPlan ? "common.remove" : "common.delete"),
+                  )
+                )
+                  void submission.run(onDelete);
+              }}
+            >
+              {t(deletingPlan ? "common.remove" : "common.delete")}
+            </UiButton>
+          </footer>
+        )
+      }
     >
       <div className="sheetBody courseEditBody">
         <section className="sheetCol">
@@ -261,10 +317,8 @@ export function CourseEditor({
               autoFocus
               required
               value={values.title}
-              onChange={(e) =>
-                setValues({ ...values, title: e.target.value })
-              }
-              placeholder="並列プログラミング"
+              onChange={(e) => setValues({ ...values, title: e.target.value })}
+              placeholder={t("courses.titleExample")}
             />
           </label>
           <label className="field">
@@ -458,45 +512,6 @@ export function CourseEditor({
           )}
         </section>
       </div>
-      {course && onDelete && (
-        <footer className="sheetDangerZone">
-          <div>
-            <b>
-              {t(
-                deletingPlan
-                  ? "courses.removeCoursePlan"
-                  : "courses.deleteCourse",
-              )}
-            </b>
-            {!deletingPlan && (
-              <span>{t("courses.removeThisLocalCourseAnd")}</span>
-            )}
-          </div>
-          <UiButton
-            type="button"
-            className="button danger"
-            disabled={submission.busy}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  t(
-                    deletingPlan
-                      ? "courses.removeCoursePlanTitle"
-                      : "courses.deleteTitleThisCannotBe",
-                    {
-                      title: course.title,
-                    },
-                  ),
-                  t(deletingPlan ? "common.remove" : "common.delete"),
-                )
-              )
-                void submission.run(onDelete);
-            }}
-          >
-            {t(deletingPlan ? "common.remove" : "common.delete")}
-          </UiButton>
-        </footer>
-      )}
     </EditorDrawer>
   );
 }
@@ -506,14 +521,31 @@ export type EventDraft = Pick<
   "title" | "room" | "days" | "startTime" | "endTime" | "color"
 >;
 
+/** What the course form says for each problem Core finds (`MeetingProblem`). */
+const MEETING_PROBLEMS: Record<MeetingProblem, MessageKey> = {
+  times: "courses.aMeetingMustEndAfter",
+  periods: "courses.aMeetingsPeriodsMustRun",
+};
+
+/** What the form says for each problem Core finds (`EventProblem`). */
+const EVENT_PROBLEMS: Record<EventProblem, MessageKey> = {
+  title: "courses.eventNeedsATitle",
+  days: "courses.pickAtLeastOneWeekday",
+  order: "courses.theEventMustEndAfter",
+  color: "courses.eventColorIsInvalid",
+};
+
 export function EventEditor({
   event,
+  defaults,
   term,
   onClose,
   onSave,
   onDelete,
 }: {
   event?: PersonalEvent;
+  /** A new event's day and times (Core's `NewEventDraft`). */
+  defaults?: Pick<NewEventDraft, "days" | "startTime" | "endTime">;
   term: TermId;
   onClose: () => void;
   onSave: (draft: EventDraft) => Promise<unknown> | void;
@@ -523,20 +555,32 @@ export function EventEditor({
   const [draft, setDraft] = useState<EventDraft>({
     title: event?.title ?? "",
     room: event?.room ?? "",
-    days: event?.days ?? [3],
-    startTime: event?.startTime ?? "13:30",
-    endTime: event?.endTime ?? "15:10",
+    days: event?.days ?? defaults?.days ?? [],
+    startTime: event?.startTime ?? defaults?.startTime ?? "",
+    endTime: event?.endTime ?? defaults?.endTime ?? "",
     color: event?.color,
   });
   const [error, setError] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (draft.startTime >= draft.endTime)
-      return setError(t("courses.theEventMustEndAfter"));
-    if (!draft.days.length) return setError(t("courses.pickAtLeastOneWeekday"));
-    void submission.run(() =>
-      onSave({ ...draft, title: draft.title.trim(), room: draft.room.trim() }),
-    );
+    void submission.run(async () => {
+      // Core judges the form as saving would (`EventCheck`); saving checks
+      // again, so a form Core has not answered for still saves.
+      const check = await scheduleQuery<EventCheck | null>({
+        kind: "eventCheck",
+        title: draft.title,
+        days: draft.days,
+        startTime: draft.startTime,
+        endTime: draft.endTime,
+        color: draft.color,
+      });
+      if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
+      await onSave({
+        ...draft,
+        title: draft.title.trim(),
+        room: draft.room.trim(),
+      });
+    });
   };
   return (
     <EditorDrawer
@@ -547,6 +591,33 @@ export function EventEditor({
       onClose={onClose}
       onSubmit={submit}
       narrow
+      danger={
+        event &&
+        onDelete && (
+          <footer className="sheetDangerZone">
+            <div>
+              <b>{t("courses.deleteEvent")}</b>
+              <span>{t("courses.removeThisEventFromYour")}</span>
+            </div>
+            <UiButton
+              type="button"
+              className="button danger"
+              disabled={submission.busy}
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    t("courses.deleteTitle", { title: event.title }),
+                    t("common.delete"),
+                  )
+                )
+                  void submission.run(onDelete);
+              }}
+            >
+              {t("common.delete")}
+            </UiButton>
+          </footer>
+        )
+      }
     >
       <div className="sheetBody single">
         <label className="field wide">
@@ -556,7 +627,7 @@ export function EventEditor({
             required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder="研究室ゼミ"
+            placeholder={t("courses.titleExampleEvent")}
           />
         </label>
         <label className="field wide">
@@ -602,9 +673,7 @@ export function EventEditor({
             type="time"
             required
             value={draft.startTime}
-            onChange={(e) =>
-              setDraft({ ...draft, startTime: e.target.value })
-            }
+            onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
           />
         </label>
         <label className="field">
@@ -627,30 +696,6 @@ export function EventEditor({
           </p>
         )}
       </div>
-      {event && onDelete && (
-        <footer className="sheetDangerZone">
-          <div>
-            <b>{t("courses.deleteEvent")}</b>
-            <span>{t("courses.removeThisEventFromYour")}</span>
-          </div>
-          <UiButton
-            type="button"
-            className="button danger"
-            disabled={submission.busy}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  t("courses.deleteTitle", { title: event.title }),
-                  t("common.delete"),
-                )
-              )
-                void submission.run(onDelete);
-            }}
-          >
-            {t("common.delete")}
-          </UiButton>
-        </footer>
-      )}
     </EditorDrawer>
   );
 }

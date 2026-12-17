@@ -69,7 +69,6 @@ export function openMatrixCamera(
   let cameraReleased = false;
   let stream: MediaStream | undefined;
   let sessionId: string | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let videoFrame: number | undefined;
   let captureStarted: number | undefined;
   let firstOutlineAt: number | undefined;
@@ -91,7 +90,6 @@ export function openMatrixCamera(
   const releaseCamera = () => {
     if (cameraReleased) return;
     cameraReleased = true;
-    clearTimeout(timer);
     if (videoFrame !== undefined) video.cancelVideoFrameCallback(videoFrame);
     stream?.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
@@ -198,6 +196,7 @@ export function openMatrixCamera(
       if (disposed) return false;
       if (snapshot.bounds) firstOutlineAt ??= performance.now();
       if (snapshot.phase === "capturing") {
+        if (processing) return false;
         // An older reply must not replace an outline from a newer frame.
         if (snapshot.sequence < lastSequence) return true;
         lastSequence = snapshot.sequence;
@@ -248,11 +247,9 @@ export function openMatrixCamera(
       .then(receive)
       .catch(fail);
     const frame = async () => {
-      if (disposed) return;
+      if (disposed || processing) return;
       const started = performance.now();
       try {
-        let snapshot: MatrixCameraSnapshot;
-        let entry: MatrixFrameTimeline | undefined;
         if (hasNewFrame()) {
           lastTime = video.currentTime;
           const scale = Math.min(
@@ -280,7 +277,7 @@ export function openMatrixCamera(
           );
           const planes = analysisPlanes(data, small.width * small.height);
           const sentMs = performance.now();
-          snapshot = await invoke<MatrixCameraSnapshot>(
+          const snapshot = await invoke<MatrixCameraSnapshot>(
             "track_matrix_camera_frame",
             planes,
             {
@@ -294,7 +291,7 @@ export function openMatrixCamera(
             },
           );
           if (disposed) return;
-          entry = {
+          const entry: MatrixFrameTimeline = {
             frameId,
             mediaMs: lastTime * 1000,
             capturedMs,
@@ -314,34 +311,10 @@ export function openMatrixCamera(
           // The full canvas still holds this frame until the next one is drawn.
           if (snapshot.keyframeFrameId === frameId)
             sendKeyframe(frameId, capturedMs);
-        } else {
-          // Core's acquisition deadline still advances when video stalls.
-          snapshot = await invoke<MatrixCameraSnapshot>("poll_matrix_camera", {
-            sessionId: id,
-          });
+          if (!(await receive(snapshot, entry))) return;
         }
-        if (!(await receive(snapshot, entry))) return;
-        if (hasNewFrame()) {
-          timer = setTimeout(() => void frame(), 0);
-        } else {
-          // The timeout is a lifecycle wakeup, not a fixed capture FPS budget.
-          let woken = false;
-          const wake = () => {
-            // WebKit and WebView2 can queue the video callback at the same time
-            // as the fallback timer. Only one may start the next native frame;
-            // two concurrent captures would submit out-of-order observations.
-            if (woken || disposed) return;
-            woken = true;
-            clearTimeout(timer);
-            if (videoFrame !== undefined)
-              video.cancelVideoFrameCallback(videoFrame);
-            videoFrame = undefined;
-            void frame();
-          };
-          timer = setTimeout(wake, 100);
-          if (typeof video.requestVideoFrameCallback === "function")
-            videoFrame = video.requestVideoFrameCallback(wake);
-        }
+        if (hasNewFrame()) void frame();
+        else videoFrame = video.requestVideoFrameCallback(() => void frame());
       } catch (error) {
         fail(error);
       }

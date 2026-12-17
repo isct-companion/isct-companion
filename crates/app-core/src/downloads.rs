@@ -166,11 +166,13 @@ trait DownloadTransport: Send + Sync {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, u64>;
 
+    /// Streams the LMS file at `url` into `file`. The downloader makes what
+    /// was written durable before the file lands (`landed`).
     fn download<'a>(
         &'a self,
         session: Session,
         url: &'a Url,
-        file: File,
+        file: &'a mut File,
         limit: Option<u64>,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched>;
@@ -184,13 +186,14 @@ trait DownloadTransport: Send + Sync {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, ResolvedResource>;
 
-    /// Streams the school file at `url` into `file`, whatever its size.
+    /// Streams the school file at `url` into `file`, whatever its size. The
+    /// downloader makes what was written durable (`landed`).
     fn school_file<'a>(
         &'a self,
         session: Session,
         url: &'a Url,
         referer: Option<&'a Url>,
-        file: File,
+        file: &'a mut File,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse>;
 }
@@ -348,7 +351,7 @@ impl DownloadTransport for HttpTransport {
         &'a self,
         session: Session,
         url: &'a Url,
-        mut file: File,
+        file: &'a mut File,
         limit: Option<u64>,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched> {
@@ -378,8 +381,6 @@ impl DownloadTransport for HttpTransport {
                     .await
                     .map_err(|_| FetchError::Network)?;
             }
-            file.flush().await.map_err(|_| FetchError::Network)?;
-            file.sync_all().await.map_err(|_| FetchError::Network)?;
             Ok(Fetched::Saved)
         })
     }
@@ -452,7 +453,7 @@ impl DownloadTransport for HttpTransport {
         session: Session,
         url: &'a Url,
         referer: Option<&'a Url>,
-        mut file: File,
+        file: &'a mut File,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse> {
         Box::pin(async move {
@@ -490,8 +491,6 @@ impl DownloadTransport for HttpTransport {
                 let Some(chunk) = chunk else { break };
                 file.write_all(&chunk).await.map_err(write_error)?;
             }
-            file.flush().await.map_err(write_error)?;
-            file.sync_all().await.map_err(write_error)?;
             Ok(answer)
         })
     }
@@ -808,12 +807,12 @@ impl Downloader {
             };
             (None, Some(permit))
         };
-        let (file, mut temp) = self.create_temp(target).await?;
+        let (mut file, mut temp) = self.create_temp(target).await?;
         let outcome = tokio::select! {
             _ = self.0.tasks.closed() => Err(FetchError::Cancelled),
             outcome = tokio::time::timeout(
                 DOWNLOAD_TIMEOUT,
-                self.0.transport.download(Some(session), url, file, limit, self.0.tasks.clone()),
+                self.0.transport.download(Some(session), url, &mut file, limit, self.0.tasks.clone()),
             ) => outcome.map_err(|_| FetchError::Timeout)?,
         };
         match outcome? {
@@ -827,6 +826,7 @@ impl Downloader {
                 if permit.is_cancelled() {
                     return Err(FetchError::Cancelled);
                 }
+                landed(file).await?;
                 tokio::fs::rename(&temp.path, target)
                     .await
                     .map_err(write_error)?;
@@ -956,12 +956,13 @@ impl Downloader {
             .await
             .map_err(write_error)?;
         school_files::sweep_staging(directory);
-        let (file, temp) = self.create_temp(&directory.join("download")).await?;
+        let (mut file, temp) = self.create_temp(&directory.join("download")).await?;
         let answer = self
             .0
             .transport
-            .school_file(session, url, referer, file, self.0.tasks.clone())
+            .school_file(session, url, referer, &mut file, self.0.tasks.clone())
             .await?;
+        landed(file).await?;
         // The bare type (`application/pdf`), as a file store records it.
         let essence = |value: &str| {
             let essence = value.split(';').next().unwrap_or("").trim();
@@ -997,7 +998,19 @@ impl Downloader {
     }
 }
 
-/// Moves a finished staging file to the first free name in `directory`.
+/// Waits until what a transport wrote is in the file and on disk, before
+/// the file is renamed into place and its waiters are told. A tokio `File`
+/// answers a write once the bytes are handed to a blocking thread, so
+/// without this a caller could read the finished file before they land.
+async fn landed(mut file: File) -> Result<(), FetchError> {
+    file.flush().await.map_err(write_error)?;
+    file.sync_all().await.map_err(write_error)
+}
+
+/// Moves a finished staging file to the first free name in `directory`. The
+/// name is taken by creating its file (`create_new`), so two files of one
+/// name that finish together get two names; the rename then replaces that
+/// empty file.
 async fn publish(
     mut temp: TempPath,
     directory: &Path,
@@ -1006,12 +1019,20 @@ async fn publish(
 ) -> Result<SchoolFile, FetchError> {
     for candidate in crate::download_names::name_candidates(name) {
         let path = directory.join(&candidate);
-        if tokio::fs::try_exists(&path).await.map_err(write_error)? {
-            continue;
-        }
-        tokio::fs::rename(&temp.path, &path)
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
             .await
-            .map_err(write_error)?;
+        {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(write_error(error)),
+        }
+        if let Err(error) = tokio::fs::rename(&temp.path, &path).await {
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(write_error(error));
+        }
         temp.disarm();
         let viewer = {
             let (path, name, mime) = (path.clone(), candidate.clone(), mime_type.clone());

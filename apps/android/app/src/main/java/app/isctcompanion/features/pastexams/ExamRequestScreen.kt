@@ -72,66 +72,64 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
         onPauseOrDispose { job.cancel() }
     }
 
-    ExamFrame(calls) {
-        TabPage(t("examShare.requests"), navigationIcon = { BackButton { navigator.back() } }) {
-            val item = request
-            when {
-                item != null -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Theme.gutter),
-                    verticalArrangement = Arrangement.spacedBy(Theme.space6),
-                ) {
-                    RequestDetail(item)
-                    item.answerExamId?.let { answer ->
-                        Button(onClick = { navigator.openExamDocument(answer) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(t("examShare.viewAnswer"))
-                        }
+    ExamPage(calls, t("examShare.requests"), navigationIcon = { BackButton { navigator.back() } }) {
+        val item = request
+        when {
+            item != null -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Theme.gutter),
+                verticalArrangement = Arrangement.spacedBy(Theme.space6),
+            ) {
+                RequestDetail(item)
+                item.answerExamId?.let { answer ->
+                    Button(onClick = { navigator.openExamDocument(answer) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(t("examShare.viewAnswer"))
                     }
-                    if (!item.mine && item.status == "open") {
-                        Button(enabled = !calls.busy, onClick = {
+                }
+                if (!item.mine && item.status == "open") {
+                    Button(enabled = !calls.busy, onClick = {
+                        scope.launch {
+                            val choices = calls.choices() ?: return@launch
+                            val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Request(item))) as? ExamAnswer.UploadForm)?.v1
+                            upload = form?.let { it to choices }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(t("examShare.upload.answerRequest")) }
+                }
+                if (item.mine) {
+                    OutlinedButton(
+                        enabled = !calls.busy,
+                        onClick = {
                             scope.launch {
-                                val choices = calls.choices() ?: return@launch
-                                val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Request(item))) as? ExamAnswer.UploadForm)?.v1
-                                upload = form?.let { it to choices }
+                                val open = item.status != "open"
+                                val answer = calls.call(ExamAction.SetRequestOpen(item.id, open, mine))
+                                // A closed request may leave the open board; its status is then the one asked for.
+                                if (take(answer) && request?.status == item.status) request = item.copy(status = if (open) "open" else "closed")
                             }
-                        }, modifier = Modifier.fillMaxWidth()) { Text(t("examShare.upload.answerRequest")) }
-                    }
-                    if (item.mine) {
-                        OutlinedButton(
-                            enabled = !calls.busy,
-                            onClick = {
-                                scope.launch {
-                                    val open = item.status != "open"
-                                    val answer = calls.call(ExamAction.SetRequestOpen(item.id, open, mine))
-                                    // A closed request may leave the open board; its status is then the one asked for.
-                                    if (take(answer) && request?.status == item.status) request = item.copy(status = if (open) "open" else "closed")
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(t(if (item.status == "open") "examShare.closeRequest" else "examShare.reopenRequest")) }
-                        TextButton(enabled = !calls.busy, onClick = {
-                            model.notices.confirm(t("examShare.deleteRequest"), t("common.ok"), destructive = true) {
-                                scope.launch {
-                                    if (take(calls.call(ExamAction.DeleteRequest(id, mine)))) {
-                                        ExamViews.requests.remove(id)
-                                        navigator.back()
-                                    }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(t(if (item.status == "open") "examShare.closeRequest" else "examShare.reopenRequest")) }
+                    TextButton(enabled = !calls.busy, onClick = {
+                        model.notices.confirm(t("examShare.deleteRequest"), t("common.delete"), destructive = true) {
+                            scope.launch {
+                                if (take(calls.call(ExamAction.DeleteRequest(id, mine)))) {
+                                    ExamViews.requests.remove(id)
+                                    navigator.back()
                                 }
                             }
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(t("common.delete"), color = Theme.colors.danger)
                         }
-                    }
-                    site?.let { pages ->
-                        TextButton(onClick = { links.open(pages.requests) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(t("examShare.openOnWeb"))
-                        }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(t("common.delete"), color = Theme.colors.danger)
                     }
                 }
-                missing -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text(t("error.unavailable"), color = Theme.colors.muted) }
-                calls.busy -> Loading()
-                else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    TextButton(onClick = { scope.launch { refresh() } }) { Text(t("common.retry")) }
+                site?.let { pages ->
+                    TextButton(onClick = { links.open(pages.requests) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(t("examShare.openOnWeb"))
+                    }
                 }
+            }
+            missing -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text(t("error.unavailable"), color = Theme.colors.muted) }
+            calls.busy -> Loading()
+            else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = { scope.launch { refresh() } }) { Text(t("common.retry")) }
             }
         }
     }

@@ -62,6 +62,44 @@ fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
     assert!(journal.upload_due(CloudProvider::GoogleDrive, now));
 }
 
+/// The restore list shows one row per version however many clouds hold it,
+/// names the device in words, and already leaves out what retention drops.
+#[test]
+fn history_lists_each_version_once_with_its_device_newest_first() {
+    let now: chrono::DateTime<chrono::Utc> = "2026-10-30T12:00:00Z".parse().unwrap();
+    let (drive, icloud) = (CloudProvider::GoogleDrive, CloudProvider::Icloud);
+    let (mac, pixel, ipad) = ("macos · d1cb098e", "Pixel 8", "Study iPad");
+    let versions = [
+        ("drive:3", drive, "2026-10-29T08:00:00Z", pixel, "b"),
+        ("icloud:7", icloud, "2026-10-30T11:00:00Z", mac, "a"),
+        ("drive:4", drive, "2026-10-30T11:00:00Z", mac, "a"),
+        ("icloud:6", icloud, "2026-10-29T20:00:00Z", ipad, "c"),
+        // Same day as "c" and past the newest three: retention drops it.
+        ("icloud:5", icloud, "2026-10-29T07:00:00Z", ipad, "d"),
+        // Older than four weeks.
+        ("icloud:1", icloud, "2026-09-01T00:00:00Z", ipad, "e"),
+    ]
+    .map(|(id, provider, saved_at, device, version)| CloudVersion {
+        id: id.into(),
+        provider,
+        saved_at: saved_at.into(),
+        device: device.into(),
+        version: version.into(),
+    });
+    let rows = history(&versions, now)
+        .into_iter()
+        .map(|entry| (entry.id, entry.device, entry.providers))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            ("icloud:7".into(), "Mac".into(), vec![icloud, drive]),
+            ("icloud:6".into(), ipad.into(), vec![icloud]),
+            ("drive:3".into(), pixel.into(), vec![drive]),
+        ]
+    );
+}
+
 #[test]
 fn queue_retains_changes_and_restart_recovers_running_delivery() {
     let mut journal = journal();
@@ -992,7 +1030,7 @@ async fn pending_apply_survives_journal_failure_and_replays() {
 /// and giving Restore the exact prior document on either provider.
 #[tokio::test]
 async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
-    for provider in [CloudProvider::GoogleDrive, CloudProvider::Icloud] {
+    for (provider, legacy_schema) in [(CloudProvider::GoogleDrive, 7), (CloudProvider::Icloud, 8)] {
         let clouds = Arc::new(MemoryClouds::default());
         let source = Fixture::on("migration-source", &[provider], &clouds);
         source.add_event("remote only");
@@ -1005,7 +1043,14 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             let mut storage = clouds.0.lock().unwrap();
             let file = storage.get_mut(&provider).unwrap();
             file.format_version = 2;
-            file.document["schemaVersion"] = json!(8);
+            file.document["schemaVersion"] = json!(legacy_schema);
+            file.document["tables"]["settings"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "key": "userPreferences", "value": {"theme": "moss", "notifications": {"classes": false}},
+                    "updatedAt": "2026-10-21T00:00:00Z", "updatedBy": "old-device", "rev": 30, "source": "user"
+                }));
             file.clone()
         };
 
@@ -1022,6 +1067,18 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
         assert_eq!(upgraded.format_version, 3);
         assert_eq!(upgraded.revision, old.revision + 1);
         assert_eq!(upgraded.previous[0].document, old.document);
+        let theme = |file: &document::CloudWorkspaceFile| {
+            file.document["tables"]["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["key"] == "preference.theme")
+                .map(|row| row["value"].clone())
+        };
+        assert_eq!(theme(&upgraded), Some(json!("moss")));
+        let settings = || device.store.load_workspace().unwrap()["settings"].clone();
+        assert_eq!(settings()["theme"], "moss");
+        assert_eq!(settings()["notifications"]["exams"], false);
         let old_version = state
             .versions
             .iter()
@@ -1038,6 +1095,21 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             upgraded.revision
         );
 
+        crate::workspace::WorkspaceService::new(device.store.clone())
+            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+                shown: None,
+                edited: json!({"theme": "warm"}),
+            })
+            .unwrap();
+        device
+            .sync
+            .sync(device.services(), Direction::Upload)
+            .await
+            .unwrap();
+        assert_eq!(
+            theme(&clouds.0.lock().unwrap()[&provider]),
+            Some(json!("warm"))
+        );
         device
             .sync
             .restore(device.services(), old_version.id.clone())
@@ -1045,6 +1117,11 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             .unwrap();
         assert_eq!(device.titles(), ["remote only"]);
         assert_eq!(clouds.titles(provider), ["remote only"]);
+        assert_eq!(settings()["theme"], "moss");
+        assert_eq!(
+            theme(&clouds.0.lock().unwrap()[&provider]),
+            Some(json!("moss"))
+        );
     }
 }
 
@@ -1226,6 +1303,50 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
         "a device that never met the cloud keeps its records"
     );
     for device in [android, iphone, mac, tablet] {
+        device.sync.shutdown().await;
+    }
+}
+
+/// A cloud the person turns on syncs from then on. One that is on already,
+/// as iCloud is from the start, leaves the automatic switch as it was.
+#[tokio::test]
+async fn turning_a_cloud_on_starts_automatic_sync() {
+    use CloudProvider::{GoogleDrive as Drive, Icloud};
+    struct SignedIn;
+    impl CloudSignIn for SignedIn {
+        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+            Ok(true)
+        }
+        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let clouds = Arc::new(MemoryClouds::default());
+    let windows = Fixture::on("turn-on-windows", &[Drive], &clouds);
+    windows.add_event("windows");
+    windows
+        .sync
+        .sync(windows.services(), Direction::Upload)
+        .await
+        .unwrap();
+
+    let mac = Fixture::on("turn-on-mac", &[Drive, Icloud], &clouds);
+    mac.add_event("mac");
+    let set = |provider, on| {
+        mac.sync
+            .set_enabled(mac.services(), provider, on, &SignedIn)
+    };
+    assert!(!set(Drive, false).await.unwrap().automatic);
+    assert!(!set(Icloud, true).await.unwrap().automatic);
+    assert!(set(Drive, true).await.unwrap().automatic);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(clouds.titles(Drive), ["mac", "windows"]);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(mac.titles(), ["mac", "windows"]);
+
+    mac.sync.set_automatic(mac.services(), false).await.unwrap();
+    assert!(!set(Drive, true).await.unwrap().automatic);
+    for device in [windows, mac] {
         device.sync.shutdown().await;
     }
 }

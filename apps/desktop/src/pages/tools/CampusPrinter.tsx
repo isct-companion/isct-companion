@@ -93,6 +93,16 @@ export function CampusPrinter({
           : !reachable
             ? t("tools.campusPrinter.connectScienceTokyo")
             : `${t("tools.campusPrinter.readyToPrint")} · ${accountText(status.account)}`;
+  // Ready to print is the one good state; an account problem asks for
+  // something from the person. An Add outcome stays neutral.
+  const tone =
+    checking || result || !status
+      ? undefined
+      : ready && reachable
+        ? "ok"
+        : !ready
+          ? "warn"
+          : undefined;
   return (
     <ToolCard
       icon={<Printer aria-hidden strokeWidth={1.75} />}
@@ -107,6 +117,7 @@ export function CampusPrinter({
         </InfoTip>
       }
       status={line}
+      tone={tone}
       note="tools.campusPrinter.printerHint"
       actions={
         <>
@@ -125,7 +136,7 @@ export function CampusPrinter({
           )}
           {ready && (
             <UiButton
-              className="button small"
+              className="button small primary"
               disabled={adding || checking}
               aria-busy={adding || undefined}
               onClick={() => void add()}

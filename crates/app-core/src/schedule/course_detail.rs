@@ -21,6 +21,9 @@ pub struct CourseDetail {
     pub title: String,
     pub code: Option<String>,
     pub meetings: Vec<CourseMeeting>,
+    /// Its distinct rooms: the meetings', then those of slots without a
+    /// weekly time.
+    pub rooms: Vec<CourseRoom>,
     pub material_ids: Vec<String>,
     pub sections: Vec<i32>,
     pub assignment_ids: Vec<String>,
@@ -57,6 +60,66 @@ pub struct CourseMeeting {
     pub start_time: String,
     pub end_time: String,
     pub room: String,
+    /// As shown (`Occurrence::room_label`).
+    #[serde(default)]
+    pub room_label: String,
+}
+
+/// One of a course's rooms, as its page lists them under the times.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CourseRoom {
+    /// The school's own text, or the person's, which the map opens with.
+    pub room: String,
+    /// As shown (`Occurrence::room_label`).
+    pub label: String,
+    /// The line that says more than the times above it: the label with the
+    /// building, the room's name and the school's own text, or the label
+    /// alone of a room without a weekly time.
+    pub line: Option<String>,
+}
+
+/// School and personal room text shared by the course page and lecture search.
+pub(super) fn course_rooms<'a>(
+    school: &'a SchoolReads,
+    course: &'a Value,
+) -> impl Iterator<Item = (&'a str, bool)> {
+    let timed = array(course, "meetings")
+        .iter()
+        .filter_map(|meeting| text(meeting, "room"))
+        .map(|raw| (raw, true));
+    let untimed = text(course, "offeringId")
+        .and_then(|id| school.offering(id))
+        .into_iter()
+        .flat_map(|offering| &offering.untimed_rooms)
+        .map(|raw| (raw.as_str(), false));
+    timed.chain(untimed)
+}
+
+/// The distinct rooms of `course`, in order.
+fn rooms(school: &SchoolReads, course: &Value) -> Vec<CourseRoom> {
+    let mut rooms = Vec::<CourseRoom>::new();
+    for (raw, timed) in course_rooms(school, course) {
+        let room = if timed {
+            school.rooms.of_course(course, raw)
+        } else {
+            school.rooms.printed(raw)
+        };
+        if room.label.is_empty() || rooms.iter().any(|known| known.label == room.label) {
+            continue;
+        }
+        let line = match room.place {
+            Some(place) => Some(format!("{} · {place}", room.label)),
+            None => (!timed).then(|| room.label.clone()),
+        };
+        rooms.push(CourseRoom {
+            room: room.raw,
+            label: room.label,
+            line,
+        });
+    }
+    rooms
 }
 
 impl CourseDetail {
@@ -189,7 +252,12 @@ pub(crate) fn course_detail(
         meetings: array(course, "meetings")
             .iter()
             .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
+            .map(|meeting: CourseMeeting| CourseMeeting {
+                room_label: school.rooms.of_course(course, &meeting.room).label,
+                ..meeting
+            })
             .collect(),
+        rooms: rooms(school, course),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),
@@ -264,15 +332,7 @@ pub(crate) fn assignment_detail(
 ) -> Option<AssignmentDetail> {
     let assignment = super::visible_by_id(workspace, "assignments", assignment_id)?;
     let course_id = text(assignment, "courseId").unwrap_or_default();
-    let cmid = assignment.get("lmsCmid").and_then(Value::as_u64);
-    let source = cmid.and_then(|cmid| {
-        array(workspace, "materials")
-            .iter()
-            .find(|row| visible(row) && row.get("cmid").and_then(Value::as_u64) == Some(cmid))
-    });
-    let raw = source
-        .and_then(|row| text(row, "bodyHtml"))
-        .unwrap_or_default();
+    let raw = assignment_source_html(workspace, assignment);
     let owned = |key: &str| text(assignment, key).map(str::to_owned);
     let state = assignment_state(assignment, now);
     let html =
@@ -300,6 +360,20 @@ pub(crate) fn assignment_detail(
         original_body_html: html.original,
         details: text(assignment, "details").unwrap_or_default().into(),
     })
+}
+
+/// The LMS text of an assignment: the module row with the same cmid.
+pub(super) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Value) -> &'a str {
+    assignment
+        .get("lmsCmid")
+        .and_then(Value::as_u64)
+        .and_then(|cmid| {
+            array(workspace, "materials")
+                .iter()
+                .find(|row| visible(row) && row.get("cmid").and_then(Value::as_u64) == Some(cmid))
+        })
+        .and_then(|row| text(row, "bodyHtml"))
+        .unwrap_or_default()
 }
 
 /// LMS files the description links (`pluginfile.php`), once each, named by

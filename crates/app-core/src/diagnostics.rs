@@ -27,7 +27,7 @@ pub struct LogSnapshot {
     /// Retained entries in chronological order.
     pub(crate) entries: Vec<LogEntry>,
     /// Pass as `after` to continue reading this app session.
-    pub(crate) cursor: u64,
+    pub cursor: u64,
     /// Some entries after the requested cursor have already been evicted.
     pub dropped: bool,
 }
@@ -122,10 +122,22 @@ pub fn export_text(about: &str) -> Result<String, DiagnosticsError> {
         .map_err(|_| DiagnosticsError::Unavailable)
 }
 
+static LOG_CHANGES: OnceLock<tokio::sync::watch::Sender<()>> = OnceLock::new();
+
+/// Subscribe before taking the first snapshot, so a concurrent write is covered.
+pub fn log_changes() -> tokio::sync::watch::Receiver<()> {
+    LOG_CHANGES
+        .get_or_init(|| tokio::sync::watch::channel(()).0)
+        .subscribe()
+}
+
 fn write(level: &str, target: &str, message: &str) {
     let message: String = redact_text(message).chars().take(MESSAGE_LIMIT).collect();
     if let Ok(mut buffer) = buffer().lock() {
         buffer.push(level, target, &message);
+        if let Some(changes) = LOG_CHANGES.get() {
+            let _ = changes.send(());
+        }
     }
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "[{level}] [{target}] {message}");

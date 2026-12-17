@@ -36,7 +36,12 @@ struct ResetScreen: View {
     private var deletes: [String] {
         everything
             ? Self.schoolCaches + ["settings.reset.item.webSession", "settings.reset.item.userData", "settings.reset.item.settings", "settings.reset.item.logins"]
-            : Self.schoolCaches + (signOutWeb ? ["settings.reset.item.webSession"] : []) + (deleteDownloads ? ["settings.reset.item.downloads"] : [])
+            : Self.schoolCaches + extras
+    }
+
+    /// What the person ticked beyond the caches themselves.
+    private var extras: [String] {
+        (signOutWeb ? ["settings.reset.item.webSession"] : []) + (deleteDownloads ? ["settings.reset.item.downloads"] : [])
     }
 
     private var keeps: [String] {
@@ -83,6 +88,17 @@ struct ResetScreen: View {
                         if everything {
                             model.notices.confirm(title: t("settings.reset.full.title"),
                                                   message: t("settings.reset.full.acknowledge"),
+                                                  action: confirmLabel, destructive: true,
+                                                  cancelLabel: t("settings.reset.cancel")) {
+                                Task { await reset() }
+                            }
+                        } else if !extras.isEmpty {
+                            // Signing out or deleting downloads goes past
+                            // what a cache clear takes, so it asks once.
+                            model.notices.confirm(title: t("settings.reset.caches.title"),
+                                                  message: t("settings.reset.caches.alsoDeletes", [
+                                                      "items": extras.map { "• \(t($0))" }.joined(separator: "\n"),
+                                                  ]),
                                                   action: confirmLabel, destructive: true,
                                                   cancelLabel: t("settings.reset.cancel")) {
                                 Task { await reset() }

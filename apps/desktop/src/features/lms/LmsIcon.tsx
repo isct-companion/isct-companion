@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import type { FileFamily } from "../../lib/file-types";
 
-/** LMS glyphs, all from lucide (slotledger approach/icons-per-platform). */
+/** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<
   | FileFamily
   | "chevron"
@@ -104,7 +104,8 @@ export function LmsIcon({
   );
 }
 
-/** Tinted tile for an outline row; `data-family` selects the tint in CSS. */
+/** Tinted tile for an outline row or an attachment card; `data-family` selects
+ * the tint in CSS. */
 export function FileTile({ family }: { family: FileFamily }) {
   return (
     <span className="lmsFileTile" data-family={family} aria-hidden="true">

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktopBridge } from "../../platform/native";
 import { errorText } from "../../lib/error-text";
@@ -17,6 +17,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Tooltip,
   UiTextarea,
 } from "../../components/ui";
 import { lookup, t, type MessageKey } from "../../i18n";
@@ -398,37 +399,41 @@ export function UploadDialog({
                   <span title={file.name}>{file.name}</span>
                   {files.length > 1 && (
                     <>
-                      <button
-                        type="button"
-                        disabled={disabled || index === 0}
-                        aria-label={`${t("examShare.upload.moveUp")} ${file.name}`}
-                        title={t("examShare.upload.moveUp")}
-                        onClick={() => move(index, index - 1)}
-                      >
-                        <ChevronLeft size={12} aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={disabled || index + 1 === files.length}
-                        aria-label={`${t("examShare.upload.moveDown")} ${file.name}`}
-                        title={t("examShare.upload.moveDown")}
-                        onClick={() => move(index, index + 1)}
-                      >
-                        <ChevronRight size={12} aria-hidden />
-                      </button>
+                      {/* The files run left to right, so earlier/later. */}
+                      <Tooltip label={t("examShare.upload.moveEarlier")}>
+                        <button
+                          type="button"
+                          disabled={disabled || index === 0}
+                          aria-label={`${t("examShare.upload.moveEarlier")} ${file.name}`}
+                          onClick={() => move(index, index - 1)}
+                        >
+                          <ChevronLeft size={12} aria-hidden />
+                        </button>
+                      </Tooltip>
+                      <Tooltip label={t("examShare.upload.moveLater")}>
+                        <button
+                          type="button"
+                          disabled={disabled || index + 1 === files.length}
+                          aria-label={`${t("examShare.upload.moveLater")} ${file.name}`}
+                          onClick={() => move(index, index + 1)}
+                        >
+                          <ChevronRight size={12} aria-hidden />
+                        </button>
+                      </Tooltip>
                     </>
                   )}
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    aria-label={`${t("common.remove")} ${file.name}`}
-                    title={t("common.remove")}
-                    onClick={() =>
-                      setFiles(files.filter(({ path }) => path !== file.path))
-                    }
-                  >
-                    <X size={12} aria-hidden />
-                  </button>
+                  <Tooltip label={t("common.remove")}>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-label={`${t("common.remove")} ${file.name}`}
+                      onClick={() =>
+                        setFiles(files.filter(({ path }) => path !== file.path))
+                      }
+                    >
+                      <X size={12} aria-hidden />
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
               <li>
@@ -451,17 +456,21 @@ export function UploadDialog({
                   <span title={subject.code}>{subject.name}</span>
                   <small>{subject.code}</small>
                   {removable && (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      aria-label={`${t("common.remove")} ${subject.name}`}
-                      title={t("common.remove")}
-                      onClick={() =>
-                        void edit({ kind: "removeSubject", code: subject.code })
-                      }
-                    >
-                      <X size={12} aria-hidden />
-                    </button>
+                    <Tooltip label={t("common.remove")}>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-label={`${t("common.remove")} ${subject.name}`}
+                        onClick={() =>
+                          void edit({
+                            kind: "removeSubject",
+                            code: subject.code,
+                          })
+                        }
+                      >
+                        <X size={12} aria-hidden />
+                      </button>
+                    </Tooltip>
                   )}
                 </span>
               ))}
@@ -491,10 +500,10 @@ export function UploadDialog({
                     type="button"
                     className="examUploadSearchGo"
                     disabled={disabled || !query.trim()}
-                    aria-label={t("examShare.upload.addSubject")}
+                    aria-label={t("examShare.search")}
                     onClick={() => void searchSubjects()}
                   >
-                    <Plus size={14} strokeWidth={1.75} aria-hidden />
+                    <Search size={14} strokeWidth={1.75} aria-hidden />
                   </button>
                 }
               />
@@ -656,23 +665,24 @@ export function UploadDialog({
                     setName(index, "givenName", e.currentTarget.value)
                   }
                 />
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  size="compact-sm"
-                  disabled={teachersDisabled}
-                  aria-label={t("common.remove")}
-                  title={t("common.remove")}
-                  onClick={() =>
-                    update({
-                      newTeachers: draft.newTeachers.filter(
-                        (_, position) => position !== index,
-                      ),
-                    })
-                  }
-                >
-                  <X size={14} aria-hidden />
-                </Button>
+                <Tooltip label={t("common.remove")}>
+                  <Button
+                    variant="subtle"
+                    color="gray"
+                    size="compact-sm"
+                    disabled={teachersDisabled}
+                    aria-label={t("common.remove")}
+                    onClick={() =>
+                      update({
+                        newTeachers: draft.newTeachers.filter(
+                          (_, position) => position !== index,
+                        ),
+                      })
+                    }
+                  >
+                    <X size={14} aria-hidden />
+                  </Button>
+                </Tooltip>
               </Group>
             ))}
             <Button

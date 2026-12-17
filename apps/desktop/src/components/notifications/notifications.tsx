@@ -4,12 +4,15 @@ import { create } from "zustand";
 import { useTranslation } from "react-i18next";
 import { t } from "../../i18n";
 import { trackNativeModals, useSurfaceBlocked } from "../ui/modal-state";
+import { CloseButton } from "../ui/controls";
 
 type Notice = {
   id: string;
   message: string;
   action?: { label: string; run: () => void };
   undo?: boolean;
+  /** An error is marked in the danger role; the shape stays the same. */
+  tone?: "error";
   revision: number;
 };
 
@@ -67,6 +70,7 @@ function NoticeToast({
   return (
     <Toast.Root
       className="uiToast"
+      data-color={notice.tone === "error" ? "red" : undefined}
       duration={Infinity}
       onPause={() => setPaused(true)}
       onResume={() => setPaused(false)}
@@ -86,6 +90,9 @@ function NoticeToast({
           {notice.action.label}
         </Toast.Action>
       )}
+      <Toast.Close asChild>
+        <CloseButton aria-label={t("common.close")} />
+      </Toast.Close>
     </Toast.Root>
   );
 }

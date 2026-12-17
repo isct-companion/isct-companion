@@ -1,7 +1,8 @@
 // Third-party notices: the license texts of everything shipped in the app.
 // MIT, BSD and Apache components require their notices to travel with the
 // binary, so the build collects them instead of keeping a list by hand. The
-// file lands in dist/ and is copied into the public release repository.
+// file lands in dist/ and is copied into the public release repository; the
+// same notices as data (NOTICES_DATA) stay in the app for its About page.
 //
 // - Frontend: npm packages that actually end up in the bundle.
 // - Native: Rust crates linked into the backend (normal dependencies only),
@@ -13,11 +14,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasCampusVpn } from "./desktop-target.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)/i;
 export const NOTICES_FILE = "THIRD-PARTY-NOTICES.txt";
+/** `buildNotices`' result, which the About page's license list reads. */
+export const NOTICES_DATA = "third-party-notices.json";
 
 function licenseTexts(dir) {
   if (!existsSync(dir)) return [];
@@ -143,7 +145,7 @@ export function buildNotices({ moduleIds, native }) {
     ...npmComponents(moduleIds),
     ...(native ? crateComponents(native) : []),
     ...modelComponents(),
-    ...(hasCampusVpn(native) ? vpnComponents() : []),
+    ...(native ? vpnComponents() : []),
   ].sort(
     (a, b) =>
       a.group.localeCompare(b.group) ||
@@ -215,7 +217,7 @@ export function renderNotices({ components, texts }) {
   return lines.join("\n");
 }
 
-/** Vite plugin: emits THIRD-PARTY-NOTICES.txt next to the built app. */
+/** Vite plugin: emits the notices, as text and as data, next to the built app. */
 export function thirdPartyNotices() {
   return {
     name: "isct-third-party-notices",
@@ -231,6 +233,11 @@ export function thirdPartyNotices() {
         type: "asset",
         fileName: NOTICES_FILE,
         source: renderNotices(notices),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: NOTICES_DATA,
+        source: JSON.stringify(notices),
       });
     },
   };

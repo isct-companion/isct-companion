@@ -12,23 +12,32 @@ export type ListenNative = <T>(
   callback: (payload: T) => void,
 ) => Promise<() => void>;
 
-/** Listens to a native event, decoding payloads for the caller. */
+/** Register before reading the initial snapshot. A live event supersedes a pending read. */
 export function subscribe<T>(
   listen: ListenNative,
   event: string,
   decode: (payload: T) => T | undefined,
   callback: (payload: T) => void,
+  snapshot?: () => Promise<T>,
 ): () => void {
   let disposed = false;
+  let received = false;
   let unlisten: (() => void) | undefined;
   void listen<T>(event, (payload) => {
     if (disposed) return;
     const decoded = decode(payload);
-    if (decoded !== undefined) callback(decoded);
+    if (decoded !== undefined) {
+      received = true;
+      callback(decoded);
+    }
   })
-    .then((fn) => {
-      if (disposed) quietly(fn);
-      else unlisten = fn;
+    .then(async (fn) => {
+      if (disposed) return quietly(fn);
+      unlisten = fn;
+      if (snapshot && !received) {
+        const initial = await snapshot();
+        if (!disposed && !received) callback(initial);
+      }
     })
     .catch(() => undefined);
   return () => {

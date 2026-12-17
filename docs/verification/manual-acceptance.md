@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 171 checks must be re-run before the next release.**
+**5 of 174 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,19 +25,21 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**166 checks have never been run or could not be run:**
+**169 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
 - `WIDGET-ANDROID-BACKGROUND` — never verified
 - `SCHOOL-SIGNIN-SCIENCE` — never verified
 - `SCHOOL-SESSION-WINDOWS-VAULT` — never verified
+- `SCHOOL-WEB-SESSION-RELAUNCH` — never verified
 - `SCHOOL-LMS-TOKEN-PULL` — never verified
 - `SCHOOL-SYNC-REFUSED-PASSWORD-TOKEN` — never verified
 - `IDENTITY-FIRST-YEAR-GATE` — never verified
 - `SCHOOL-KYOMU-GRADUATE-TABLES` — unreached: No graduate account available; a borrowed account is pending.
 - `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` — never verified
 - `CLOUD-DRIVE-WRITE` — never verified
+- `SAVED-SECRETS-DEVICE-CHECK` — never verified
 - `CLOUD-CREDENTIAL-BACKUP` — never verified
 - `CLOUD-RESILIENCE` — never verified
 - `ANDROID-CAMPUS-MAP-SYSTEM` — never verified
@@ -99,6 +101,7 @@ an unverified area becomes an assumed-good one.
 - `SCHOOL-SESSION-RESTART` — never verified
 - `SCHOOL-WEB-RESTORED-IDENTITY` — never verified
 - `SCHOOL-WEB-RELOAD-SIGN-IN` — never verified
+- `SCHOOL-WEB-RETURN-REOPENS` — never verified
 - `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` — never verified
 - `DESKTOP-SCHOOL-COOKIES-WINDOWS` — never verified
 - `IOS-CREDENTIAL-SOURCE-TILES` — never verified
@@ -203,6 +206,7 @@ an unverified area becomes an assumed-good one.
 | `WIDGET-ANDROID-BACKGROUND` | native | Mobile commuter checking class and assignment widgets | —<br>not run | apps/android/app/src/main/AndroidManifest.xml<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/java/app/isctcompanion/widgets/**<br>crates/app-core/src/widgets.rs |
 | `SCHOOL-SIGNIN-SCIENCE` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-core/src/school_session/**<br>crates/adpt-isct/src/login.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx |
 | `SCHOOL-SESSION-WINDOWS-VAULT` | school | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/secret_parts.rs<br>crates/app-core/src/school_session/store.rs |
+| `SCHOOL-WEB-SESSION-RELAUNCH` | school | Mobile commuter checking class and assignment widgets | —<br>not run | crates/app-core/src/school_session/exchange.rs<br>crates/app-core/src/school_session/cookies.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
 | `SCHOOL-LMS-TOKEN-HTTP` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-20 · codex · `07bc592` | crates/app-core/src/downloads.rs |
 | `SCHOOL-LMS-PULL` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-core/src/lms_ingest.rs<br>crates/app-core/src/school_session/site.rs<br>crates/adpt-isct/src/lms.rs<br>crates/adpt-isct/src/lms/pages.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/data/school_projection.rs<br>crates/app-core/src/schedule/search.rs<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
 | `SCHOOL-LMS-TOKEN-PULL` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/moodle/mod.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/mapping.rs<br>crates/app-core/src/net/moodle/token.rs<br>crates/app-core/src/net/moodle/rest.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/plan/planner.rs<br>docs/lms-api/README.md |
@@ -211,7 +215,8 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-KYOMU-GRADUATE-TABLES` | school | 修士課程 1年・前期課程 | **unreached**<br>2026-10-16 · human · `b598ae6` | crates/app-core/src/kyomu_ingest.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/study_profile.rs |
 | `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/kyomu_ingest.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/school_browser/engine/mod.rs |
 | `CLOUD-DRIVE-WRITE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/**<br>apps/desktop/src-tauri/src/cloud.rs |
-| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt |
+| `SAVED-SECRETS-DEVICE-CHECK` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/owner_check*.rs<br>apps/desktop/src-tauri/src/secret_clipboard*.rs<br>apps/ios/IsctCompanion/Core/OwnerCheck.swift<br>apps/ios/IsctCompanion/Design/SecretField.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt |
+| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/app-ocr/**<br>crates/app-ocr-adapter/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>crates/app-core/src/matrix_scan/mod.rs<br>crates/app-core/src/matrix_scan/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
 | `ANDROID-CAMPUS-MAP-SYSTEM` | native | 理工学系 1年生・初学期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/map/FloorMapView.kt |
@@ -220,12 +225,12 @@ an unverified area becomes an assumed-good one.
 | `OCR-CAMERA-GEOMETRY` | ocr | 理工学系 1年生・初学期 | —<br>not run | crates/app-ocr/src/engine/grid/**<br>crates/app-ocr/src/engine/vendor/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs |
 | `DESKTOP-SCHOOL-WEBVIEW` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-POPUPS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/features/school-web/** |
-| `DESKTOP-SCHOOL-NO-RESUBMIT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/policy.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src/pages/web/WebPage.tsx |
+| `DESKTOP-SCHOOL-NO-RESUBMIT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/policy.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-LOAD-FAILURE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
-| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
-| `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx |
+| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
+| `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
@@ -275,8 +280,9 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-SESSION-RESTART` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs |
 | `SCHOOL-WEB-RESTORED-IDENTITY` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_session/identity.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_browser/engine/operation.rs<br>apps/desktop/src-tauri/src/school_cookies.rs |
 | `SCHOOL-WEB-RELOAD-SIGN-IN` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/operation.rs<br>crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/features/school-web/SchoolWebControls.tsx<br>apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
+| `SCHOOL-WEB-RETURN-REOPENS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>crates/app-core/src/facade.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt |
 | `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/web.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
-| `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_windows.rs |
+| `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_webview2/** |
 | `IOS-CREDENTIAL-SOURCE-TILES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift |
 | `MOBILE-OTP-AUTHENTICATOR-EXPORT` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>crates/app-ffi/src/session.rs |
 | `DESKTOP-HIDDEN-VIEW-KEYBOARD-FOCUS` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
@@ -738,6 +744,72 @@ whether a real session fits the bound and comes back signed in.
 
 **Last recorded** never run
 
+### The school web view stays signed in across a quit and relaunch (`SCHOOL-WEB-SESSION-RELAUNCH`)
+
+**Area** school · **Persona** Mobile commuter checking class and assignment widgets · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A build of this commit (macOS, Windows, iPhone or Android) with a real
+Science Tokyo account saved and signed in, a network reaching the LMS,
+and no other instance of the app running. Look at log lines only,
+never at a cookie's value.
+
+**Steps**
+
+1. Open the LMS in the Web page and wait until the dashboard shows. If
+   it went through the sign-in, wait for "web operation ... ended".
+   - *Why:* The web's sign-in is kept only after a page landed signed in past
+     the identity provider; a run that never reached the dashboard saved
+     nothing.
+2. Send the app to the background (another window in front, the home
+   screen on a phone), then quit it fully: Quit from the menu or tray,
+   or swipe it away on a phone.
+   - *Why:* The identity provider's and the sites' cookies are session cookies:
+     WebKit and WebView2 drop them when the process ends, and Android's
+     CookieManager writes them out only when the app flushes it on the
+     way to the background. A quit is exactly what this is for.
+3. Start the app again and open the same LMS page. Read the log from
+   this launch.
+   - *Why:* Before this change the page landed on isct.ex-tic.com/auth/session
+     and was covered for about two seconds while Core verified or signed
+     in again; a restore that only appeared to work would still do that.
+
+**Where to look**
+
+The LMS in the Web page, and the log in Settings → Diagnostics (or the
+platform's log stream).
+
+**Expected**
+
+After the relaunch the log has no "signing in profile=Science" or
+"identity checked" for that open, and the dashboard shows without the
+"正在登录此页面…" cover. On macOS, Windows and iPhone the log also has
+"writing the saved identity into a cold view profile=Science",
+followed by "web cookies written" and no "web cookies not written"
+(on Windows the first view did not exist yet when its cookies came).
+
+**Why this is manual**
+
+Needs a real account's session and each platform's real cookie store
+(WebKit, WebView2, Android's CookieManager) across a real process end;
+Core's tests drive the records and the barrier over a test store, but
+only the app shows that a platform takes the written cookies back and
+the school honours them.
+
+**Covers**
+
+- `crates/app-core/src/school_session/exchange.rs`
+- `crates/app-core/src/school_session/cookies.rs`
+- `apps/desktop/src-tauri/src/school_cookies.rs`
+- `apps/desktop/src-tauri/src/school_browser_native.rs`
+- `apps/ios/IsctCompanion/Core/WebCookieSeed.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
+
+**Last recorded** never run
+
 ### Token-backed native reads and resource bytes (`SCHOOL-LMS-TOKEN-HTTP`)
 
 **Area** school · **Persona** 理工学系 3年生・履修計画期 · **Result** pass ⚠
@@ -1067,7 +1139,7 @@ timetable refresh runs by itself and completes.
 
 Needs a real account whose password the school refuses while its LMS
 token still works, which no fixture reproduces (the session suite does
-not simulate the school, `approach/school-sign-in-verification`). The
+not simulate the school, `approach/ios-device-verification`). The
 planner rule behind it, which keys wait for which credential facts, is
 covered by the plan unit tests; this check proves the facts the
 real school produces lead there.
@@ -1249,8 +1321,8 @@ itself, where courses are still being edited, is not yet observed.
 8. On Timetable, rename an LMS-placed course of the current quarter and
    change its colour, then use the manual 教務Web refresh and Refresh now,
    and look at the course and at the own-course list.
-   - *Why:* The LMS grid owns a course's day, periods and times; the 教務Web
-     registration adds its official room only where the LMS left none. The
+   - *Why:* The LMS grid owns a course's day, periods and times, and the syllabus
+     catalog its room; the 教務Web registration changes neither. The
      course moving to the registration's day, losing the rename or colour, or
      appearing as a copy among the person's own courses is the failure; its
      tests on hand-built kyomu payloads and LMS enrolments were removed.
@@ -1309,7 +1381,7 @@ A real Google account; a workspace with at least one editable record.
 
 **Steps**
 
-1. Enable Google Drive in Settings → Backup and complete the consent
+1. Enable Google Drive in Settings → Sync & backup and complete the consent
    screen in the real browser.
    - *Why:* The consent hand-off is the part no test can drive. A failure here
      is a redirect or scope problem, not a sync problem.
@@ -1362,7 +1434,81 @@ that cannot be automated without live credentials.
 
 **Last recorded** never run
 
-### School logins back up to Drive and restore on a second desktop and Android (`CLOUD-CREDENTIAL-BACKUP`)
+### A saved password shows or copies only after the device's own check, and leaves the clipboard (`SAVED-SECRETS-DEVICE-CHECK`)
+
+**Area** school · **Persona** Two devices, interrupted work · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A saved Science Tokyo account on a Mac with Touch ID, a Windows PC with
+Windows Hello, an iPhone with Face ID and an Android phone with a
+fingerprint. Clipboard history (Win+V) is on, and the Mac and the iPhone
+share an Apple Account with Handoff on.
+
+**Steps**
+
+1. On each device, open the account in Settings, press the password's eye
+   and close the system's prompt. Press it again and pass the prompt with
+   the device's PIN or password instead of the finger or face.
+   - *Why:* The closed prompt must show nothing; a port that answered "confirmed"
+     for it would open every saved secret. Someone whose finger or face is
+     not read must still get in with the passcode.
+2. Leave the password on screen, send the app to the background (minimize
+   the desktop window) and look at the app switcher, then come back. On
+   the desktops, show it again, close the window so that it stays in the
+   Dock or the tray, bring it back and press the eye.
+   - *Why:* The password must be hidden again, and the switcher's picture must not
+     hold it. A closed window reads as a finished session, so it must also
+     ask again, however recent the last prompt was.
+3. Within five minutes of passing the prompt, copy the hidden password:
+   no prompt may show. Paste it once, open
+   Win+V on the PC, try to paste on the other Apple device, and, except
+   on Android, paste again after two minutes. Repeat with something else
+   copied meanwhile.
+   - *Why:* The copy must stay out of the clipboard history and off the other
+     device, and go after two minutes, without taking away what was copied
+     after it. Android empties the clipboard on its own schedule.
+4. Right after passing a prompt on the Mac and the PC, let the computer
+   sleep for over five minutes, wake it and press the eye.
+   - *Why:* One passed prompt counts for five minutes, sleep included; only a real
+     sleep stops the clock the app runs on.
+5. On a phone without a screen lock, press the eye.
+   - *Why:* With nothing to check the owner by, the password must stay closed and
+     the message must say to set a screen lock first.
+
+**Where to look**
+
+The password field, the system's prompt, the app switcher, Win+V and what
+pastes.
+
+**Expected**
+
+Nothing shows or copies without a prompt passed in the last five minutes;
+the passcode works in
+place of biometrics; a shown password hides with the app; a copied one
+pastes on that device only, for two minutes except on Android.
+
+**Why this is manual**
+
+The prompts need biometric hardware and a person, and the clipboard
+history and Universal Clipboard exist only in the real systems. That Core
+reads nothing before the check is covered by
+`every_saved_secret_waits_for_the_device_check`.
+
+**Covers**
+
+- `apps/desktop/src-tauri/src/owner_check*.rs`
+- `apps/desktop/src-tauri/src/secret_clipboard*.rs`
+- `apps/ios/IsctCompanion/Core/OwnerCheck.swift`
+- `apps/ios/IsctCompanion/Design/SecretField.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt`
+
+**Last recorded** never run
+
+### School logins back up to Drive and restore on a second desktop and the phones (`CLOUD-CREDENTIAL-BACKUP`)
 
 **Area** cloud · **Persona** Two devices, interrupted work · **Result** —
 
@@ -1374,11 +1520,12 @@ Two desktops (Windows on one side makes the Drive file the only path,
 since Macs also share logins through iCloud Keychain), both with
 Google Drive on under the same account. Desktop A has a working school
 login; desktop B has none. An Android phone C with Drive on under the
-same account and no school login.
+same account and no school login, and an iPhone D likewise, on another
+Apple Account than any Mac here.
 
 **Steps**
 
-1. On A, Settings › Backup › Login credential sync › Set up: type an
+1. On A, Settings › Sync & backup › Login credential sync › Set up: type an
    11-character password, then a passphrase of four or more words
    (over 20 characters) in both fields, and turn it on.
    - *Why:* The hint must name 12–128 characters and the button must stay off
@@ -1390,38 +1537,50 @@ same account and no school login.
      shows "The encryption password is wrong." and must leave A's file in
      Drive untouched (A can still change its password afterwards); the
      right one must make B sign in to the school without typing anything.
-3. On A, turn the network off, choose Change password and save a new
-   passphrase; turn the network on and save it again.
+3. On A, turn the network off, choose Change password, enter the
+   current password and a new passphrase and save; turn the network on
+   and save it again.
    - *Why:* The offline save must fail and leave the old password working: Core
      keeps a password only after the upload it encrypted succeeded. The
      old shell wrote the new password first and kept it after a failed
      upload, so A and Drive disagreed.
-4. On C, open Settings › Backup: under Login credentials the row reads
+4. On C and on D, open a school account in Settings and follow "Used it on
+   another device?" to Sync & backup: under Login credentials the row reads
    "Restore login credentials". Enter a wrong password, then the right one.
-   - *Why:* Android had no way into the Drive file, so a phone restored from a
+   - *Why:* The phones had no way into the Drive file, so a phone restored from a
      backup stayed signed out. It must offer to restore (one field, no
      confirmation), refuse the wrong password with Core's message, and
      after the right one sign in to the school without typing anything.
+5. On B, open the row again and restore with the new passphrase. Then
+   choose Delete there and confirm, and open the row on A.
+   - *Why:* B's old password opens nothing now, so B must ask for the new one
+     instead of reading "On". Deleting must remove every file of that
+     name from Drive's hidden app data, which only the real service
+     shows: A must read "Off" and offer to set up, and both must stay
+     signed in to the school.
 
 **Where to look**
 
 The row's hint, button state and messages on both desktops and the
-phone, and whether B and C reach the school portal signed in.
+phones, and whether B, C and D reach the school portal signed in.
 
 **Expected**
 
 A accepts only a 12–128 character new password, including a long
 passphrase; B restores only with the right password and a wrong one
 changes nothing in Drive; an offline password change fails and the
-next successful one replaces the backup; C restores the same way and
-signs in.
+next successful one replaces the backup, after which B asks for the
+new password; deleting on B turns A off and signs nobody out; C and D
+restore the same way and sign in.
 
 **Why this is manual**
 
 Needs a real Google account, Drive's app-data folder and two signed
 desktop installs with a school login. Core's side, including the
-offline change and the wrong password on a second device, is covered
-by `the_password_is_kept_only_when_the_backup_agrees` over an
+offline change, the wrong password on a second device and a copy
+changed or deleted elsewhere, is covered by
+`the_password_is_kept_only_when_the_backup_agrees` and
+`any_device_changes_the_password_or_deletes_the_copy` over an
 in-memory store.
 
 **Covers**
@@ -1432,6 +1591,8 @@ in-memory store.
 - `crates/app-ffi/src/services.rs`
 - `apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt`
+- `apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift`
+- `apps/ios/IsctCompanion/Core/AppModelCloud.swift`
 
 **Last recorded** never run
 
@@ -1875,9 +2036,10 @@ A Signed in account; at least one course with downloadable material.
      another site's view, means the rule table or the site mapping is
      wrong.
 2. Open an LMS course page. Click LMS in the site list again and
-   watch the page reload. Follow a link and use Back to return.
-   - *Why:* The selected site acts as a browser tab. Re-selecting it uses
-     Reload, and Back follows the history of that tab.
+   watch the LMS start page open. Follow a link and use Back to return.
+   - *Why:* The selected site acts as a browser tab. Re-selecting it opens the
+     start page, the way back from a sign-out that left the view on the
+     Portal, and Back follows the history of that tab.
 3. Go Back and Forward with the app's buttons across a page reached by
    a 教務Web postback (a 学期 or page switch on the 成績 list).
    - *Why:* Back and Forward are WebKit's own history now. A page served from
@@ -1944,8 +2106,8 @@ sheet on the app window, and the draft area's file list.
 
 **Expected**
 
-Each site opens in its own view. Re-selecting LMS reloads the course
-page. Back and Forward move through
+Each site opens in its own view. Re-selecting LMS opens the LMS
+start page. Back and Forward move through
 the pages without the 教務Web error page or a resent form, and the OS
 reveals the saved file. On macOS the LMS draft area accepts Finder
 files, in the main view and in a popup, before and after switching
@@ -2116,10 +2278,11 @@ at hand, signed in to 教務Web.
      this page is used. The app's Reload never asks the engine: Core
      opens the last page with a GET on every platform, so nothing needs
      to be refused and no notice appears.
-2. Do the same on the Windows build.
-   - *Why:* The Windows host reports no navigation facts at all; Reload must
-     still be the same GET, because it no longer depends on what a host
-     reports.
+2. Do the same on the Windows build, then switch the 学期 again and
+   press F5 inside the page.
+   - *Why:* WebView2 tells the host neither a form from a link nor the method,
+     so the Windows host takes F5 and Ctrl+R itself and runs the app's
+     Reload; the engine's own reload would send the form again.
 3. Signed in to the LMS, open a forum discussion from a course's
    announcements, then press the app's Reload.
    - *Why:* Reload reopens the page the person was on, its discussion id
@@ -2148,7 +2311,7 @@ Core's and tested there.
 
 - `crates/app-core/src/school_browser/policy.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
-- `apps/desktop/src-tauri/src/school_windows.rs`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 - `apps/desktop/src/pages/web/WebPage.tsx`
 
 **Last recorded** never run
@@ -2289,7 +2452,7 @@ The print panel is native UI on a real school page; it is a glance.
 
 **Preconditions**
 
-macOS desktop build of this commit, signed in to the Tokyo Tech Portal
+macOS or Windows desktop build of this commit, signed in to the Tokyo Tech Portal
 and TSUBAME.
 
 **Steps**
@@ -2311,10 +2474,13 @@ and TSUBAME.
      confirmation sheet is the evidence.
 3. On any school page that raises an alert, read it and press OK;
    then leave the school view and let a background refresh run.
-   - *Why:* alert() goes through the same delegate and must show and return.
-     A view the person is not looking at raises no dialog and gets
-     Cancel, so background work must never put a sheet over the app.
-4. In Settings, choose another course folder, then cancel the
+   - *Why:* The alert must show and return. A hidden school page must leave
+     the current app screen usable.
+4. On Windows, open a school popup over the page. Trigger a page
+   dialog there, then switch away from the school site and return.
+   - *Why:* Only the page Core has in front raises a dialog. Switching sites
+     hides the popup and returning reuses its document and form.
+5. In Settings, choose another course folder, then cancel the
    picker; export a backup and save it.
    - *Why:* The file dialogs now come from rfd instead of the dialog plugin; a
      picker that does not open, ignores Cancel, or saves without the
@@ -2328,7 +2494,7 @@ folder picker and save panel attached to the main window.
 
 **Expected**
 
-Both school pages show the native confirmation sheet and honour
+Both school pages show the confirmation dialog and honour
 Cancel; the alert shows and closes on OK; no sheet appears while the
 school view is hidden; the
 folder picker titled "Course materials and notes" keeps the old folder
@@ -2347,6 +2513,7 @@ headless suite runs.
 - `apps/desktop/src-tauri/src/native_dialog.rs`
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 - `apps/desktop/src-tauri/src/school_browser_native.rs`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
 - `apps/desktop/src-tauri/src/commands/backup.rs`
@@ -2363,7 +2530,7 @@ headless suite runs.
 **Preconditions**
 
 macOS and Windows desktop builds of this commit with no close choice
-remembered (Settings → Appearance → When closing the window: Ask every
+remembered (Settings → General → When closing the window: Ask every
 time).
 
 **Steps**
@@ -2413,7 +2580,7 @@ headless suite drives.
 - `apps/desktop/src-tauri/src/window_close_macos.rs`
 - `apps/desktop/src-tauri/src/window_close_windows.rs`
 - `apps/desktop/src-tauri/src/lib.rs`
-- `apps/desktop/src/pages/settings/AppearanceSettings.tsx`
+- `apps/desktop/src/pages/settings/GeneralSettings.tsx`
 
 **Last recorded** never run
 
@@ -2903,8 +3070,10 @@ build has is in the Campus VPN suite.
 **Preconditions**
 
 A signed and notarized macOS build, off campus, with a working school
-login. Clash or Tailscale running if the person normally uses them. The
-campus VPN helper not yet installed for the first run.
+login. Run once on Apple Silicon and once on an Intel Mac: each ships
+its own openconnect and libraries, built on a runner of that
+architecture. Clash or Tailscale running if the person normally uses
+them. The campus VPN helper not yet installed for the first run.
 
 **Steps**
 
@@ -3048,26 +3217,22 @@ Run once on macOS and once on Windows.
    - *Why:* The first packets carry the standby address, not the one F5 assigns;
      only the held connection being dialled again through the tunnel lets
      them succeed without a retry.
-3. Leave the tunnel unused for more than 5 minutes, then use ssh again.
-   Once, with on-demand off, press Connect and leave it unused too.
+3. Leave an ssh session at its prompt with ServerAliveInterval 30 for
+   more than 15 minutes without typing, then use ssh again. Once, with
+   on-demand off, press Connect and leave the tunnel unused too.
    - *Why:* The school asks for disconnecting as soon as possible: the helper
-     must end any unused tunnel, a demanded one without a notice, and
-     standby must take the routes back so the next use reconnects.
-4. Keep an ssh session open at its prompt for more than 5 minutes, once
-   with ServerAliveInterval 30 for more than 30 minutes, without typing.
-   - *Why:* An open connection must keep the tunnel past the idle time, or an
-     SSH dies mid-session; but keepalives alone must not hold one of the
-     school's few VPN ports past half an hour, which ends with a notice.
-     The connection check reads the system's TCP table, which only a
-     real tunnel address fills.
-5. On ScienceTokyo or ScienceTokyoX with automatic management on, open
+     must end a tunnel without real traffic after 15 minutes, a demanded
+     one without a notice, and standby must take the routes back so the
+     next use reconnects. Only a real tunnel's interface counters show
+     that an SSH's keepalives stay under what counts as use.
+4. On ScienceTokyo or ScienceTokyoX with automatic management on, open
    the card, check the routes, and reach a campus host; then press
    Connect with automatic management off.
    - *Why:* On campus the school's network reaches campus hosts already: standby
      must let the routes go and sign in for nothing, and a press must ask
      before taking one of the few VPN ports. Leaving the campus network
      must bring standby back within seconds.
-6. Off campus, with automatic management on and no tunnel up, open
+5. Off campus, with automatic management on and no tunnel up, open
    https://www.sciencedirect.com/ and a paper the library subscribes
    to; then add nature.com from the card's pencil and open a Nature
    article. On macOS check `route -n get www.sciencedirect.com` (the
@@ -3079,10 +3244,10 @@ Run once on macOS and once on Windows.
      refused so a browser on an IPv6 network falls back to the tunnel.
      Windows leaves IPv6 alone, so there an IPv6 network may still go
      around the tunnel.
-7. Save a wrong password in the school account, then reach a campus host.
+6. Save a wrong password in the school account, then reach a campus host.
    - *Why:* A refused password must turn on-demand off with one notice, not post
      the password again on every connection.
-8. Quit the app (and once, force-quit it), then check the routes again.
+7. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3093,10 +3258,9 @@ results, `netstat -rn -f inet` or `route print`, and the helper log.
 
 **Expected**
 
-First use connects within the sign-in time and succeeds, an idle tunnel
-ends after 5 minutes (quietly when it was demanded), an open ssh keeps
-it until 30 minutes without real traffic and then ends with the unused
-notice, a subscribed paper opens in full through the tunnel and an added
+First use connects within the sign-in time and succeeds, a tunnel with
+only ssh keepalives or nothing at all ends after 15 minutes (quietly
+when it was demanded), a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
 stops it once, and no standby route or
@@ -4776,8 +4940,8 @@ The assignment card footer in the course workspace and the right-hand official L
 
 The open assignment keeps its draft hint and both buttons; View in LMS
 opens the plain LMS page without adding draft files. After the Finder
-delete the card is replaced by "The workspace folder “…” is gone…", the
-main button reads View in LMS and Create workspace is offered, and no
+delete the card is replaced by "The assignment folder “…” is gone…", the
+main button reads View in LMS and Create assignment folder is offered, and no
 "os error" text shows anywhere. Closed work shows only View in LMS and
 no notice. The late-allowed assignment shows Prepare in LMS; the one past
 cut-off shows only View in LMS.
@@ -4839,11 +5003,11 @@ Stop screen sharing/mirroring, or allow notifications while sharing.
    - *Why:* Verifies that Core's reminder deadline (no periodic wake any more)
      delivers the selected times even when the settings page and the
      application window are inactive, within a minute of each time.
-5. Arrange one more reminder ten minutes out, put the Mac to sleep
-   for five minutes, wake it and wait.
-   - *Why:* The timer runs on a clock that stops during system sleep; it reads
-     the wall clock again at least every five minutes, so the reminder
-     must arrive no more than five minutes late, and not twice.
+5. Arrange one more reminder two minutes out, put the Mac to sleep
+   for three minutes, then wake it.
+   - *Why:* The timer runs on a clock that stops during system sleep; the
+     system's wake notification sets it again from the wall clock, so
+     the reminder must arrive right after waking, and not twice.
 
 **Where to look**
 
@@ -5525,6 +5689,73 @@ page Reload reopens are in the Core web operation suite.
 
 **Last recorded** never run
 
+### A school page back in sight after five minutes away is opened again, and an ended session recovers there (`SCHOOL-WEB-RETURN-REOPENS`)
+
+**Area** school · **Persona** 理工学系 3年生・履修計画期 · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A macOS desktop build from this source, an iPhone and an Android build
+from this source, each with the Science Tokyo account connected and the
+LMS open in the Web page on a course page.
+
+**Steps**
+
+1. Clear the log. Switch to another app for about one minute, then come
+   back to the app's window.
+   - *Why:* A glance away reloads nothing: the course page keeps its scroll
+     position. A reload here means the threshold or the focus fact is
+     wrong.
+2. Switch to another app for more than five minutes, then come back.
+   - *Why:* The main window's focus is the lifecycle fact the planner already
+     gets; Core opens the same course page again with a GET, as Reload
+     does. No reload means the fact does not reach the school web.
+3. Open Today, delete the LMS session cookie (or wait for the session to
+   expire), wait more than five minutes, and open the Web page again.
+   - *Why:* The site's own time off screen counts too. The reopened page lands on
+     the sign-in page, the view hides behind "Signing in to this page…",
+     and the course page comes back signed in without the person typing
+     anything. Extic's form left on screen means the recovery did not run.
+4. On the iPhone and on Android, leave the app for the home screen for
+   more than five minutes with the LMS on screen, then come back.
+   - *Why:* The phones report the same fact from the scene phase and the process
+     lifecycle; the page must reopen the same way.
+5. Copy the log.
+   - *Why:* One `reopening after time away` line per return longer than five
+     minutes, none for the short one, tells the rule ran on the real
+     lifecycle facts.
+
+**Where to look**
+
+The LMS view and its scroll position, the sign-in panel, and the copied
+log.
+
+**Expected**
+
+The one-minute absence leaves the page as it was. Each absence over five
+minutes, with the app or with the Web page, reopens the same course page;
+an ended session shows the sign-in panel and returns to the course page
+signed in, on the desktop and on both phones.
+
+**Why this is manual**
+
+Needs real window focus, scene phase and process lifecycle events and a
+real LMS session that ended; the threshold and the skip rules are in the
+Core school browser suite.
+
+**Covers**
+
+- `crates/app-core/src/school_browser/engine/mod.rs`
+- `crates/app-core/src/facade.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+- `apps/ios/IsctCompanion/Core/AppModel.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/App.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt`
+
+**Last recorded** never run
+
 ### Signing one account out clears every school web sign-in, and the other account signs in again (`SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT`)
 
 **Area** school · **Persona** Two devices, interrupted work · **Result** —
@@ -5649,7 +5880,7 @@ carry over to another engine.
 **Covers**
 
 - `apps/desktop/src-tauri/src/school_cookies.rs`
-- `apps/desktop/src-tauri/src/school_windows.rs`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 
 **Last recorded** never run
 
@@ -5750,11 +5981,10 @@ failure path.
      nothing registered for the scheme.
 3. Tap 設定をコピー, paste into a notes field, then check the keyboard
    clipboard suggestion (Android) or another Apple device's Universal
-   Clipboard (iOS), and paste again after two minutes on both.
+   Clipboard (iOS), and on iOS paste again after two minutes.
    - *Why:* The button reads コピーしました for two seconds on both phones. The
-     copy is marked sensitive on Android and local-only on iOS, and both
-     clear it after two minutes (Android only if nothing else was copied
-     since); these are system clipboard behaviours.
+     copy is marked sensitive on Android, and local-only on iOS with an
+     expiry of two minutes; these are system clipboard behaviours.
 
 **Where to look**
 
@@ -5765,7 +5995,7 @@ The authenticator app, the error line under the buttons, and the pasted text.
 The authenticator adds a working Science Tokyo entry; without one, a red
 line says to copy instead. The copied link pastes once on the phone, is
 hidden from Android's clipboard preview, never reaches another Apple
-device, and is gone from both clipboards after two minutes. The
+device, and is gone from the iPhone's clipboard after two minutes. The
 warning about the old entry after a school reset shows under the
 buttons.
 
@@ -6019,8 +6249,9 @@ between the first period's start and the last period's end (Tokyo time).
 6. Find a two-period class with a long English title and one whose
    room field lists several rooms.
    - *Why:* The title fills the block's height instead of stopping at three
-     lines over empty space, and only the first room shows; a cut title
-     over blank space or a room list ending in … is the old layout.
+     lines over empty space, and the rooms stay on one line, cut with …
+     where they do not fit; a cut title over blank space or only the
+     first room of a list is the old layout.
 7. Long press a class and choose 試験にする, then 休講にする, then
    通常の授業に戻す, reopening the menu each time.
    - *Why:* Each mark is Core's MarkSession and must redraw at once: a deeper
@@ -6040,7 +6271,7 @@ between the first period's start and the last period's end (Tokyo time).
    open a dated week in another quarter. Check that the week chip,
    今日 and the share icon share one row with the share icon at the
    trailing edge. Tap it and check the menu title against the week label. With VoiceOver
-   on, check that the icon is announced as ICSを書き出す. On a quarter with
+   on, check that the icon is announced as カレンダーアプリに書き出す. On a quarter with
    both classes and weekly events, export each scope to Files and
    open both files in Calendar. Visit a week marked 休み and check the
    export button there.
@@ -6283,8 +6514,8 @@ several rooms.
 **Steps**
 
 1. On 今日, read the in-class line and the 課題 header.
-   - *Why:* The in-class line names one room on one line, and 課題 stays on one
-     line beside the quarter note and すべて表示; a header broken as
+   - *Why:* The in-class line stays on one line, its rooms cut with … where
+     they do not fit, and 課題 stays on one line beside the quarter note and すべて表示; a header broken as
      "課/題" or "Assign-ments" is the old size.
 2. Open ウェブ, tap the site name in the navigation bar and pick another
    site; then use ‹ ›, the … menu and pull down on the page.
@@ -6702,16 +6933,17 @@ actual LMS draft require Android and a Science Tokyo account.
 **Preconditions**
 
 An Android build older than the latest published GitHub release, whose
-APK is attached to that release, signed with the release key; automatic
-update checks on in 設定 › 情報 (the default).
+release-signed APK is attached to that release and whose version
+api.isctcomp.app/version/android reports; automatic update checks on in
+設定 › 情報 (the default). Start with the app closed.
 
 **Steps**
 
 1. Open the app (or bring it to the front).
-   - *Why:* Core finds the newer release with its APK and offers it: a dialog
-     「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
-     「自動で確認しない」. No dialog while the release still lacks its APK
-     means Core waits for it, as it should.
+   - *Why:* Core reads api.isctcomp.app/version/android and offers its version:
+     a dialog 「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
+     「自動で確認しない」. No dialog while the listing still names the
+     previous version means Core waits for the APK, as it should.
 2. Tap 「アップデート」; allow installing from this app if the system asks,
    then tap 設定 › 情報's update row.
    - *Why:* The APK downloads with the system's download manager (its
@@ -6720,7 +6952,7 @@ update checks on in 設定 › 情報 (the default).
      package means the release APK was signed with another key.
 3. On a second older install, answer the dialog with
    「このバージョンをスキップ」, clear the app from recents and open it
-   again after 12 hours (or change the device clock).
+   again.
    - *Why:* A skipped version is a device setting Core reads: the dialog must not
      come back for it, while 設定 › 情報 still names the version.
 4. Turn 「アップデートを自動で確認」 off in 設定 › 情報, then tap the update
@@ -6734,7 +6966,7 @@ The dialog, 設定 › 情報's update rows, the download notification and the s
 
 **Expected**
 
-A newer release is offered once its APK is attached, downloads, and
+A newer release is offered once the listing names it, downloads, and
 installs through the system installer after the person confirms; a
 skipped version and turned-off checks stop the dialog, and Settings turns
 the checks on again.
@@ -6762,8 +6994,9 @@ its app_updates suite.
 **Preconditions**
 
 A desktop build and an iPhone or iPad build older than the latest
-release (on iOS, the version the App Store lists in Japan); automatic
-update checks on (the default) and automatic updates off on the desktop.
+release (on iOS, the version api.isctcomp.app/version/ios reports);
+automatic update checks on (the default) and automatic updates off on the
+desktop. Start with both apps closed.
 
 **Steps**
 
@@ -7394,7 +7627,8 @@ desktop app on the same workspace.
 **Steps**
 
 1. Open the course from 時間割 and read the header.
-   - *Why:* Code · day and periods · room, one orange 試験 line per visible exam
+   - *Why:* Code · day and periods · room code, a line with each room's building
+     and the school's own text, one orange 試験 line per visible exam
      (struck through when cancelled), and LMS / シラバス chips that open the
      in-app pages.
 2. Swipe the lesson page left and right, then tap a lesson chip.
@@ -7405,7 +7639,9 @@ desktop app on the same workspace.
    open the course on the desktop Lecture Desk.
    - *Why:* The mark is Core's RecordLesson on CourseContent.classAt, so M/D is
      the class it attaches to; the dot moves and the desktop rail shows
-     the same lesson. Without class meetings the menu does not open.
+     the same lesson. The menu's other choice lists only the course's
+     class dates (CourseContent.classes); without class meetings it has
+     no M/D choice and that list says so.
 4. Tap the PDF, then expand the lesson's assignment and tap 提出.
    - *Why:* Core downloads the file with the LMS session and a viewer app opens
      it; a sign-in failure says so instead of opening a browser. The
@@ -7574,9 +7810,9 @@ The Android app with an exam linked to a course within the next 14 days
      room); it is absent with no exams, and a row opens its course.
 2. During a session marked 試験にする (mark the current class in
    時間割 if no exam is running), read the top card of 今日.
-   - *Why:* The hero says 試験中, not 授業中, with the periods and only the
-     first of several rooms, as on iOS; 授業中 or a wrapped room list
-     means the occurrence kind is ignored.
+   - *Why:* The hero says 試験中, not 授業中, with the periods and the rooms on
+     one line, cut with … where they do not fit, as on iOS; 授業中 means
+     the occurrence kind is ignored.
 3. Pull to refresh and watch the title bar, then tap the indicator.
    - *Why:* A ring while a counted run reads, a spinner otherwise, a check for a
      moment when it finishes; the sheet lists each source's last update
@@ -7713,8 +7949,8 @@ needed, the SSO login page is enough.
 4. Follow a link inside the page, then pick the shown site again from
    the title; follow another link and tap the ウェブ tab in the bottom
    bar.
-   - *Why:* Re-selecting the site in the title menu uses Reload. Tapping the
-     bottom Web tab again opens the site's start page, as on iOS.
+   - *Why:* Re-selecting the site in the title menu and tapping the bottom Web
+     tab again both open the site's start page, as on iOS and desktop.
 5. At the top of a page, pull down; then scroll down a long page and
    pull again.
    - *Why:* A pull at the top shows the spinner and reloads through Core; mid
@@ -7733,8 +7969,8 @@ The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
 **Expected**
 
 The bars match the iOS layout, the size and first site survive a
-relaunch and match in both places. Re-selecting the site and pulling
-at the top both use Reload. Re-selecting the bottom Web tab goes home.
+relaunch and match in both places. Pulling at the top uses Reload.
+Re-selecting the site or the bottom Web tab goes home.
 
 **Why this is manual**
 
@@ -8073,10 +8309,9 @@ Tokyo Tech Portal and TSUBAME.
 
 1. On the ポータル site, tap the logout link and press キャンセル in the
    dialog that appears.
-   - *Why:* The views run in a context wrapper, not an Activity, so WebView's
-     own dialogs never appeared and confirm() answered Cancel unseen.
-     The host now shows the app's dialog titled with the page's origin;
-     staying signed in after キャンセル means the answer reaches the page.
+   - *Why:* WebView uses the Activity attached to the resident view to display
+     its default confirmation. Staying signed in after キャンセル
+     verifies that the answer reaches the page.
 2. On TSUBAME, open the password change form and press its submit
    button; stop at the confirmation and press キャンセル without
    changing the password.
@@ -8095,7 +8330,7 @@ other screens during the background refresh.
 
 **Expected**
 
-Each dialog shows the page's origin as its title and the page's text;
+The visible page shows its confirmation;
 キャンセル keeps the Portal session and the TSUBAME password unchanged;
 no dialog appears outside ウェブ.
 
@@ -8311,8 +8546,8 @@ that has an assignment card inside a lesson.
 2. Scroll the outline by hand to just past a lesson's start and let go.
    - *Why:* Gravity still pulls a scroll the person made; the fix must not
      switch it off.
-3. Scroll to the middle of a long lesson with pictures, open another
-   lecture, and come back while the pictures load.
+3. Scroll to the middle of a long lesson with files in folders and ZIPs, open
+   another lecture, and come back while the files list.
    - *Why:* The outline returns to the same place in that section even as content
      above it changes height.
 
@@ -8358,8 +8593,8 @@ Desktop and iOS devices on the same account with LMS lessons, a course with mixe
    - *Why:* This interaction previously crashed during HTML rendering and must leave the app running.
 4. Long-press a lesson chip to mark it for the displayed class date, compare the current lesson with the desktop rail, and try a course without meetings.
    - *Why:* The date and shared mark must agree and the mark action must be absent without a class.
-5. Open a lesson containing consecutive image-only labels and a page activity.
-   - *Why:* Images should form a coherent grid and page text should remain inline without opening a document panel.
+5. Open a lesson containing labels and a page activity.
+   - *Why:* Label and page text should remain inline without opening a document panel.
 6. On desktop, open the mixed lecture/recitation course in Lectures.
    Compare its lesson rail with the iPad's, click the first lesson, then
    double-click the next lesson in the rail and reopen the course.
@@ -8426,8 +8661,9 @@ CloudKit database; `codesign -d --entitlements - <app>` on each shows it.
 
 **Steps**
 
-1. On the Mac, Settings → Backup: turn on iCloud and Upload. On the
-   iPhone, 設定 › バックアップ: turn on iCloud and Pull.
+1. On the Mac, Settings → Sync & backup: turn on iCloud, turn Sync
+   automatically off again, and Upload. On the iPhone, 設定 ›
+   同期とバックアップ: the same, then Pull.
    - *Why:* The phone must load the Mac's weekly events, notes and hidden assignments.
      Nothing arriving usually means the two builds use different CloudKit
      environments or containers, not a merge bug.
@@ -8514,7 +8750,7 @@ project profile and its matching certificate are already installed.
    - *Why:* Recompiling the app or packaging an existing binary must preserve
      access to the development app's Keychain items.
 3. Set `ISCT_MACOS_PROVISIONING_PROFILE` to the project-team development
-   profile's path, rebuild, and open IsctCompanion → Settings → Backup.
+   profile's path, rebuild, and open IsctCompanion → Settings → Sync & backup.
    - *Why:* The explicitly selected profile must use the release identity and
      authorize the CloudKit code compiled into the app.
 
@@ -8568,7 +8804,7 @@ the other copies like any edit.
 **Steps**
 
 1. On the Mac, add a third weekly event, turn on iCloud and Google Drive in
-   Settings → Backup (Drive through the browser consent), then Upload.
+   Settings → Sync & backup (Drive through the browser consent), then Upload.
    - *Why:* The two clouds hold copies started apart. An old build refused the
      second provider with "a different workspace"; any error here, or a
      missing weekly event, means the copies were not merged.
@@ -8893,12 +9129,12 @@ school account configured.
 
 **Where to look**
 
-The Settings row and the public GitHub privacy policy opened by the system.
+The Settings row and the privacy policy page opened by the system.
 
 **Expected**
 
-The localized row opens docs/legal/PRIVACY.md in the public repository
-without requiring school or GitHub sign-in.
+The localized row opens isctcomp.app/privacy/, which shows
+docs/legal/PRIVACY.md, without requiring any sign-in.
 
 **Why this is manual**
 
@@ -9097,7 +9333,7 @@ each OS verifier; no test can reach the school server.
 
 **Last recorded** never run
 
-### Clear school caches and resync, and Full reset, from Settings → Backup (`SETTINGS-RESET`)
+### Clear school caches and resync, and Full reset, from Settings → Sync & backup (`SETTINGS-RESET`)
 
 **Area** desktop · **Persona** Two devices, interrupted work · **Result** —
 
@@ -9145,7 +9381,7 @@ recent upload.
 
 **Where to look**
 
-Settings → Backup (panel, buttons, the notice after each reset), the
+Settings → Sync & backup (panel, buttons, the notice after each reset), the
 status line, Today / Assignments / course search, a course page's files
 and notes, Settings → School accounts, and the second device.
 
@@ -9859,7 +10095,7 @@ Tech Portal and TSUBAME.
      button do nothing. An alert is the evidence.
 3. Leave ウェブ for another tab and pull to refresh Today so a
    background school refresh runs.
-   - *Why:* A view that is parked off screen raises no alert and gets Cancel;
+   - *Why:* A hidden view raises no alert and gets Cancel;
      background work must never put an alert over another screen.
 
 **Where to look**
@@ -9930,8 +10166,8 @@ the LMS, with a course whose material includes a PDF.
    - *Why:* A popup used to be a subview of its opener's web view, and WebKit
      answers a drag at the outermost web view under it, so the file
      went to the page underneath. Popups are siblings of their view
-     now, and must stay over it, at its size, after the view is parked
-     and taken back or resized.
+     now, and must stay over it, at its size, after the view is detached
+     and attached again or resized.
 
 **Where to look**
 
@@ -10225,7 +10461,7 @@ iPad app left running in the background.
    When the account shows the old secret refused, tap Retry.
    - *Why:* A refused account reads the synchronized item again only on Retry,
      a save or a credential import, never by itself
-     (approach/school-credential-change-discovery). Retry must find the
+     (approach/school-password-submission-limit). Retry must find the
      Mac's new secret and sign in with it without a relaunch.
 3. On the iPad, change only the password field (to the same password)
    and tap 保存して接続; then check the Mac still signs in.
@@ -10295,7 +10531,7 @@ password was not accepted", entry kept, card unchanged.
 **Why this is manual**
 
 Needs the live Extic second factor; Core has no scripted school
-(approach/school-sign-in-verification).
+(approach/ios-device-verification).
 
 **Covers**
 
@@ -10564,7 +10800,7 @@ exercise the owner check. Keep working email access for resetting.
    school site or leave the web screen, then return. On each phone, also put the app in
    the background while it is checking the settings, then resume.
    Check the school's settings before starting another enrollment.
-   - *Why:* Native script execution is queued. A parked or background view,
+   - *Why:* Native script execution is queued. A hidden or background view,
      replaced main document or expired authorization must not mutate
      the school's authenticator settings through a delayed command.
 
@@ -10801,7 +11037,7 @@ on Wednesday afternoon, and a later quarter with no weekly events.
    any way to add an event there.
    - *Why:* Today shows and edits weekly events but has no add entry; an add
      button or a dead click means the page kept or lost the wrong path.
-6. Open 导出 ICS and verify that the menu names the selected academic
+6. Open 导出到日历应用 and verify that the menu names the selected academic
    year and quarter. Choose 课程＋固定日程, save the file and import it
    into Apple Calendar.
    - *Why:* The export used to skip events entirely. 组会 missing on the
@@ -10992,13 +11228,13 @@ desktop; the FFI calls themselves are covered by the SDK suite.
 **Preconditions**
 
 macOS desktop build of this commit with a quarter of classes and a
-backup exported earlier (Settings → Backup) after which a weekly event and a
+backup exported earlier (Settings → Sync & backup) after which a weekly event and a
 session mark were added.
 
 **Steps**
 
 1. Open the calendar and the planner, then import the earlier backup
-   from Settings → Backup.
+   from Settings → Sync & backup.
    - *Why:* The import answers nothing now; the pages hear the restore's
      commit by name. A page still showing the later weekly event or mark means
      the restore's changes did not reach its query.

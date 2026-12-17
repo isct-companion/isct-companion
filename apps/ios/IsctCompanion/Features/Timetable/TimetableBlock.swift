@@ -19,12 +19,6 @@ enum BlockText {
         let taken = CGFloat((tagged ? 1 : 0) + (footer ? 1 : 0))
         return max(1, Int(((height - taken * (line + spacing) - 2 * padding) / line).rounded(.down)))
     }
-
-    /// The first of several rooms joined by commas.
-    static func firstRoom(_ room: String) -> String {
-        room.split(whereSeparator: { ",、，".contains($0) }).first
-            .map { $0.trimmingCharacters(in: .whitespaces) } ?? room
-    }
 }
 
 /// 試験 above an exam block's title, solid in the course colour; a quiz's
@@ -180,9 +174,9 @@ extension TimetableScreen {
         } else if snapped {
             Text("\(Self.clock(block.startTime))–\(Self.clock(block.endTime))").monospacedDigit()
         } else if block.usualRoom != nil {
-            Tag(text: block.room, ink: Theme.warn, fill: Theme.warnSoft, fitsWidth: true)
+            Tag(text: block.roomLabel, ink: Theme.warn, fill: Theme.warnSoft, fitsWidth: true)
         } else {
-            Text(BlockText.firstRoom(block.room))
+            Text(block.roomLabel)
         }
     }
 
@@ -192,8 +186,9 @@ extension TimetableScreen {
     }
 }
 
-/// Diagonal stripes on a class that does not take place.
-private struct Stripes: View {
+/// Diagonal stripes on a class that does not take place, in the timetable
+/// and on a class day (`ClassDayChip`).
+struct Stripes: View {
     var body: some View {
         Canvas { context, size in
             var path = Path()

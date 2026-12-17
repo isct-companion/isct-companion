@@ -12,8 +12,7 @@ import android.os.Looper
 import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
-import android.view.DragEvent
-import android.view.MotionEvent
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -29,20 +28,23 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.webkit.CookieManagerCompat
+import androidx.webkit.Profile
+import androidx.webkit.ProfileStore
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONTokener
 
-/** `NativeBrowser` over one resident WebView per school site and the popups
- * its pages open (docs/core-school-browser.md). Core decides every
- * navigation and window, and what Back and Forward do; this adapter reports
- * what WebView tells it (each view's and popup's history included), creates,
- * shows and hides the views, executes dispatched commands on the main
- * thread, and shows page dialogs for the view on screen. Port methods arrive
- * on Core workers and only enqueue main-thread work. */
+/** Native storage and UI transport for Core’s resident views and popup trees. */
 class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     private val lock = Any()
     private var events: BrowserEvents? = null
@@ -50,9 +52,18 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     private val main = Handler(Looper.getMainLooper())
 
     // Main-thread state.
-    private val views = mutableMapOf<SchoolSite, Tab>()
+    private val views = mutableStateMapOf<SchoolSite, Tab>()
     private val tabs = mutableMapOf<BrowserId, Tab>()
-    private var parking: FrameLayout? = null
+
+    /** A view for signing in by hand (`ensureApart`), and the sites whose
+     * views it stands in for. */
+    private class Apart(val tab: Tab, val over: List<SchoolSite>)
+    private val apart = mutableStateListOf<Apart>()
+
+    /** The surface Core last put in front: the screen that holds its site's
+     * front page, and the only site whose pages hand over files. */
+    var presented by mutableStateOf<SchoolWebSurface?>(null)
+        private set
     /** The activity in front. Views outlive it, so each holds it through a
      * MutableContextWrapper: WebView adds the windows for a page's own
      * controls (a `<select>` list, a date picker) with that context, and an
@@ -62,13 +73,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     /** A file a page handed over: its URL, the linking page, and WebView's
      * Content-Disposition and MIME type. Core fetches and names it. */
     var onDownload: ((url: String, referer: String?, contentDisposition: String?, mimeType: String?) -> Unit)? = null
-
-    /** Bumped when a view or popup appears or leaves, so containers re-attach. */
-    var revision by mutableIntStateOf(0)
-        private set
-
-    /** The page dialog waiting for the person, if the page on screen asked. */
-    var dialog by mutableStateOf<PageDialog?>(null)
 
     /** The sign-in a server of the page on screen asked for. */
     var signIn by mutableStateOf<SignInRequest?>(null)
@@ -88,10 +92,18 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     )
         private set
 
-    // NativeBrowser (Core worker threads)
+    /** The sites' looks Core sent (`setLook`), for every view and popup from
+     * the start of each document. */
+    private var look: List<String> = emptyList()
 
-    /** Popups show inside the web screen over their opener. */
-    override fun capabilities() = HostCapabilities(inlinePopups = true)
+    /** The app left the screen and may be killed there: the session cookies
+     * the school pages set go to disk now, not at the next periodic sync.
+     * Without a view none were set, and the store is left alone. */
+    fun background() {
+        if (tabs.isNotEmpty()) CookieManager.getInstance().flush()
+    }
+
+    // NativeBrowser (Core worker threads)
 
     override fun attach(events: BrowserEvents) {
         synchronized(lock) { this.events = events }
@@ -100,6 +112,25 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     override fun ensure(browser: BrowserId, initialUrl: String) {
         admit()
         main.post { create(browser, initialUrl) }
+    }
+
+    override fun ensureApart(browser: BrowserId, initialUrl: String, over: List<SchoolSite>) {
+        admit()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
+        ) {
+            throw SdkException.Callback("This WebView keeps one cookie store")
+        }
+        main.post { createApart(browser, initialUrl, over) }
+    }
+
+    override suspend fun apartCookies(browser: BrowserId): List<WebCookieRead> = withContext(Dispatchers.Main) {
+        val view = apart.firstOrNull { it.tab.id == browser }?.tab ?: throw SdkException.Closed()
+        val store = WebViewCompat.getProfile(view.webView).cookieManager
+        identityPages(browser.site)
+            .flatMap { CookieManagerCompat.getCookieInfo(store, it) }
+            .distinct()
+            .mapNotNull(::readCookieInfo)
     }
 
     override fun dispatch(command: BrowserCommand) {
@@ -114,12 +145,24 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         }
     }
 
+    override fun setLook(scripts: List<String>) {
+        admit()
+        main.post {
+            look = scripts
+            for (tab in tabs.values) addLook(tab)
+        }
+    }
+
+    override fun present(front: SchoolWebSurface?) {
+        main.post { presented = front }
+    }
+
     /** While Core signs a view in, it and its popups are out of sight and take
      * no touch; the web screen shows Core's panel (`access`) instead. */
     override fun cover(browser: BrowserId, covered: Boolean) {
         main.post {
-            if (views[browser.site]?.id != browser) return@post
-            for (tab in tabs.values.filter { it.id.site == browser.site }) {
+            val view = tabs[browser]?.takeIf { it.opener == null } ?: return@post
+            for (tab in view.popups + view) {
                 tab.webView.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
             }
         }
@@ -130,7 +173,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             closedForGood = true
         }
         main.post {
-            for (view in views.values.toList()) discard(view)
+            for (view in views.values + apart.map { it.tab }) discard(view)
         }
     }
 
@@ -142,15 +185,21 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
 
     // Presentation (main thread)
 
-    /** The resident view for `site`, if Core created one. */
-    fun webView(site: SchoolSite): WebView? = views[site]?.webView
+    /** What stands for `site`: its resident view, if Core created one, or
+     * the sign-in by hand in its place. */
+    private fun view(site: SchoolSite): Tab? = signInOver(site) ?: views[site]
+
+    private fun signInOver(site: SchoolSite): Tab? = apart.firstOrNull { site in it.over }?.tab
+
+    fun webView(site: SchoolSite): WebView? = view(site)?.webView
 
     /** What the person sees for `site`: its newest popup, else its view. */
-    fun front(site: SchoolSite): WebView? = views[site]?.front?.webView
+    fun front(site: SchoolSite): WebView? = view(site)?.front?.webView
 
-    /** Closes the popup in front of `site`'s view, as its close bar does. */
+    /** Closes the popup in front of `site`'s view, or leaves the sign-in by
+     * hand in its place, as the bar over it does. */
     fun closeFront(site: SchoolSite) {
-        views[site]?.popups?.lastOrNull()?.let(::close)
+        (signInOver(site) ?: views[site]?.popups?.lastOrNull())?.let(::close)
     }
 
     /** Prints the page on screen through the system print panel. Pages that
@@ -163,24 +212,9 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             ?.print(name, webView.createPrintDocumentAdapter(name), PrintAttributes.Builder().build())
     }
 
-    /** The off-screen host that keeps views running while no screen shows them.
-     * Its views stay laid out and nearly transparent, so WebView keeps running
-     * them, but they take no input: a touch or a dropped file that the screen
-     * above lets through, or a page focusing a field, must never reach a page
-     * the person cannot see. */
-    fun attachParking(activity: Activity) {
-        val root = activity.findViewById<ViewGroup>(android.R.id.content)
-        val host = parking ?: object : FrameLayout(context) {
-            override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
-            override fun dispatchDragEvent(event: DragEvent): Boolean = false
-        }.apply {
-            alpha = 0.01f
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
-        (host.parent as? ViewGroup)?.removeView(host)
-        root.addView(host, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        parking = host
+    /** Hands every view the activity now in front, for the windows its
+     * page's own controls add. */
+    fun attachActivity(activity: Activity) {
         this.activity = activity
         for (tab in tabs.values) (tab.webView.context as? MutableContextWrapper)?.baseContext = activity
     }
@@ -192,30 +226,26 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         for (tab in tabs.values) (tab.webView.context as? MutableContextWrapper)?.baseContext = context
     }
 
-    /** Returns a view to the parking host so it keeps running. */
-    fun park(webView: WebView) {
-        val host = parking ?: return
-        if (webView.parent === host) return
-        webView.clearFocus()
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        host.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-    }
-
-    /** Applies and keeps a text scale on every resident page. */
+    /** Applies and keeps a text scale on every open page. */
     fun chooseTextScale(percent: Int) {
         textScale = percent
         preferences.edit().putInt(TEXT_SCALE, percent).apply()
         for (tab in tabs.values) tab.webView.settings.textZoom = percent
     }
 
+    /** A view over the app's one store, or over that of `profile`. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun newWebView(): WebView {
+    private fun newWebView(profile: Profile? = null): WebView {
         val webView = WebView(MutableContextWrapper(activity ?: context))
+        // Before anything else is asked of the view.
+        profile?.let { WebViewCompat.setProfile(webView, it.name) }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            // WebView names no address for a new window, so Core could not
+            // open one in a sign-in's place; without windows WebView does.
+            setSupportMultipleWindows(profile == null)
             // Larger text without zooming the layout, so fixed-width pages still fit.
             textZoom = textScale
             builtInZoomControls = true
@@ -225,7 +255,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         }
         // One cookie store, which Core seeds with the account's sign-in; SSO
         // crosses sites.
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        (profile?.cookieManager ?: CookieManager.getInstance()).setAcceptThirdPartyCookies(webView, true)
         return webView
     }
 
@@ -242,6 +272,20 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         view.webView.loadUrl(initialUrl)
     }
 
+    /** The sign-in's store is a profile of its own, one per account (`id`
+     * names the account's portal). A profile is on disk and cannot be deleted
+     * once used, so it is emptied before the first page, whatever a killed
+     * process left, and again as the view goes (`discard`). */
+    private fun createApart(id: BrowserId, initialUrl: String, over: List<SchoolSite>) {
+        val profile = ProfileStore.getInstance().getOrCreateProfile(SIGN_IN_PROFILE + id.site.name)
+        val view = Tab(id, newWebView(profile), opener = null)
+        apart.add(Apart(view, over))
+        register(view)
+        emptyStore(profile.cookieManager, profile.webStorage) {
+            if (tabs[id] === view) view.webView.loadUrl(initialUrl)
+        }
+    }
+
     /** A window Core admitted as `id`, handed to WebView to load the page's
      * own request into, so a posted form and `window.opener` survive. */
     private fun openPopup(id: BrowserId, opener: Tab): Tab {
@@ -253,13 +297,25 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         return popup
     }
 
+    /** Puts the looks in place of those `tab` had, from its next document
+     * on: before its first, for a tab being registered. WebView runs them in
+     * every frame; each script leaves frames alone itself. */
+    private fun addLook(tab: Tab) {
+        tab.look.forEach(ScriptHandler::remove)
+        tab.look = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            look.map { WebViewCompat.addDocumentStartJavaScript(tab.webView, it, setOf("*")) }
+        } else {
+            if (look.isNotEmpty()) Log.w("school-web", "This WebView runs no document-start scripts")
+            emptyList()
+        }
+    }
+
     private fun register(tab: Tab) {
+        addLook(tab)
         tabs[tab.id] = tab
         tab.webView.webViewClient = tab.client
         tab.webView.webChromeClient = tab.chrome
         tab.webView.setDownloadListener(tab.downloads)
-        revision++
-        park(tab.webView)
     }
 
     private fun perform(command: BrowserCommand) {
@@ -283,7 +339,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             is BrowserAction.EvaluateOtp -> {
                 val events = listener() ?: return
                 // Recheck the visible main document after commands reach the UI thread.
-                val allowed = tab.opener == null && tab.page == action.page && !tab.loading && shown(tab)
+                val allowed = tab.opener == null && tab.page == action.page && !tab.loading && webView.isShown
                     && webView.hasWindowFocus() && webView.windowVisibility == View.VISIBLE
                     && runCatching {
                         events.otpScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
@@ -317,7 +373,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         val root = tab.root
         val gone = root.popups.filter { it.descendsFrom(tab) } + listOfNotNull(root.takeIf { it === tab })
         for (each in gone) {
-            if (dialog?.browser == each.id) dialog?.answer(false, null)
             if (signIn?.browser == each.id) signIn?.answer(null, null)
             if (files?.browser == each.id) files?.answer(null)
             tabs.remove(each.id)
@@ -325,36 +380,31 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             each.webView.destroy()
         }
         root.popups.removeAll(gone)
-        if (tab === root) views.remove(root.id.site)
-        revision++
-    }
-
-    /** Whether the person has `tab`'s site on screen, whichever of its pages
-     * is in front: a popup opened for a file may not be attached yet. */
-    private fun siteShown(tab: Tab): Boolean =
-        (listOf(tab.root) + tab.root.popups).any {
-            val parent = it.webView.parent
-            parent != null && parent !== parking && it.webView.isShown
+        if (views[tab.id.site] === tab) views.remove(tab.id.site)
+        if (apart.removeAll { it.tab === tab }) {
+            ProfileStore.getInstance().getProfile(SIGN_IN_PROFILE + tab.id.site.name)
+                ?.let { emptyStore(it.cookieManager, it.webStorage) {} }
         }
+    }
 
     private fun decide(request: NavigationRequest): NavigationDecision? =
         runCatching { listener()?.navigation(request) }.getOrNull()
 
-    /** Whether the person is looking at `tab`: the front page of a site
-     * whose screen holds it. */
-    private fun shown(tab: Tab): Boolean {
-        val parent = tab.webView.parent ?: return false
-        return tab.root.front === tab && parent !== parking && tab.webView.isShown
-    }
+    /** Whether the person is looking at `tab`: the front page of the site
+     * Core presents, attached to a screen and not covered. */
+    private fun shown(tab: Tab): Boolean =
+        tab.webView.isShown && runCatching { listener()?.canPresentUi(tab.id) }.getOrNull() == true
 
     /** A view or popup, its load sequence and its WebView callbacks. */
     private inner class Tab(val id: BrowserId, val webView: WebView, val opener: Tab?) {
         val root: Tab = opener?.root ?: this
 
         /** On a resident view: its popups and theirs, oldest first. */
-        val popups = mutableListOf<Tab>()
+        val popups = mutableStateListOf<Tab>()
 
         val front: Tab get() = popups.lastOrNull() ?: this
+
+        var look: List<ScriptHandler> = emptyList()
 
         var sequence: ULong = 0u
             private set
@@ -489,11 +539,12 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         }
 
         /** WebView hands over a response it cannot show; Core downloads it
-         * (`onDownload`), never the system DownloadManager. Only a site the
-         * person is looking at saves files. */
+         * (`onDownload`), never the system DownloadManager. Only the site
+         * Core presents saves files, whichever of its pages handed it over:
+         * a popup opened for a file may not be attached yet. */
         val downloads = DownloadListener { url, _, contentDisposition, mimeType, _ ->
             val save = onDownload
-            if (!siteShown(this) || save == null) return@DownloadListener
+            if (presented?.site != id.site || save == null) return@DownloadListener
             // The page that linked the file; a popup opened for it has none yet.
             val referer = generateSequence(this) { it.opener }
                 .firstNotNullOfOrNull { tab -> tab.webView.url?.takeIf { it.startsWith("https:") } }
@@ -527,16 +578,16 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
 
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.ALERT, url, message, null, result)
+                handleHiddenDialog(result)
 
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.CONFIRM, url, message, null, result)
+                handleHiddenDialog(result)
 
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult) =
-                ask(PageDialog.Kind.PROMPT, url, message, defaultValue, result)
+                handleHiddenDialog(result)
 
             override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.LEAVE, url, message, null, result)
+                handleHiddenDialog(result, leaving = true)
 
             /** A file input opens the system picker for the page on screen,
              * as a dialog does; a page off screen chooses nothing. */
@@ -557,22 +608,10 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
         }
 
-        /** Shows a page dialog for the page on screen. A page off screen is
-         * answered at once without UI: Cancel, except that it may always
-         * leave, so it is never held on a page nobody sees. */
-        private fun ask(kind: PageDialog.Kind, url: String, message: String, value: String?, result: JsResult): Boolean {
-            if (!shown(this) || dialog != null) {
-                if (kind == PageDialog.Kind.LEAVE) result.confirm() else result.cancel()
-                return true
-            }
-            dialog = PageDialog(id, kind, origin(url), message, value) { ok, text ->
-                dialog = null
-                when {
-                    !ok -> result.cancel()
-                    result is JsPromptResult -> result.confirm(text.orEmpty())
-                    else -> result.confirm()
-                }
-            }
+        // The default WebView dialog opens on the Activity, even for a detached tab.
+        private fun handleHiddenDialog(result: JsResult, leaving: Boolean = false): Boolean {
+            if (shown(this)) return false
+            if (leaving) result.confirm() else result.cancel()
             return true
         }
     }
@@ -595,28 +634,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         }
     }
 
-    /** A dialog a page asked for. [answer] runs once: OK with the prompt's
-     * text, or Cancel. */
-    class PageDialog(
-        val browser: BrowserId,
-        val kind: Kind,
-        /** The asking frame's origin, as browsers title these. */
-        val origin: String,
-        val message: String,
-        val value: String?,
-        answer: (Boolean, String?) -> Unit,
-    ) {
-        enum class Kind { ALERT, CONFIRM, PROMPT, LEAVE }
-
-        private var reply: ((Boolean, String?) -> Unit)? = answer
-
-        fun answer(ok: Boolean, text: String?) {
-            val reply = reply ?: return
-            this.reply = null
-            reply(ok, text)
-        }
-    }
-
     /** Files a page's file input asked for: the picker [intent] to launch,
      * once, and [answer], which runs once with the chosen files or null. */
     class FileRequest(val browser: BrowserId, val intent: Intent, answer: (Array<Uri>?) -> Unit) {
@@ -636,6 +653,9 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     companion object {
         private const val TEXT_SCALE = "textScale"
         private const val BLANK = "about:blank"
+
+        /** Starts the name of every profile a sign-in by hand uses. */
+        const val SIGN_IN_PROFILE = "sign-in-"
 
         /** The text scales offered for school pages, in percent. */
         val textScales = listOf(100, 115, 130)
@@ -663,12 +683,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             val clip = data.clipData
             val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
             return uris.toTypedArray().takeIf { it.isNotEmpty() }
-        }
-
-        private fun origin(url: String): String {
-            val uri = Uri.parse(url)
-            val host = uri.host ?: return url
-            return "${uri.scheme}://$host" + if (uri.port != -1) ":${uri.port}" else ""
         }
 
         /** WebView's main-frame error, in Core's terms. Chromium's net error

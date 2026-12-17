@@ -52,8 +52,8 @@ enum SyncText {
         case .cellular: return t("syncStatus.waitingForWifi")
         case .powerSaver: return t("syncStatus.pausedLowPowerMode")
         case .background: return t("syncStatus.resumesWhenTheAppIs")
-        case let .backoff(until): return retry(at: until)
-        case let .hostPaused(host, until): return t("syncStatus.hostIsPausedUntilTime", ["host": host, "time": Format.due(until)])
+        case let .backoff(until): return waits("syncStatus.retryAtTime", until: until)
+        case let .hostPaused(_, until): return waits("app.hostIsNotAnsweringRetries", until: until)
         case let .account(_, wait): return account(wait)
         case .resetting: return t("syncStatus.resetting")
         case .prerequisite: return t("syncStatus.waitingForTheDataIt")
@@ -64,53 +64,95 @@ enum SyncText {
     static func account(_ wait: AccountWait) -> String {
         switch wait {
         case .person: return t("syncStatus.held.person")
-        case let .paused(until): return t("schoolSession.state.unavailableRetry", ["time": Format.due(until)])
+        case let .paused(until): return waits("schoolSession.state.unavailableRetry", until: until)
         }
     }
 
-    static func retry(at raw: String) -> String {
-        t("syncStatus.retryAtTime", ["time": Format.due(raw)])
+    /// A catalog text, with the time it names (`{{time}}`) when it names one.
+    static func waits(_ key: String, until raw: String?) -> String {
+        t(key, Format.clock(raw).map { ["time": $0] } ?? [:])
     }
 
-    /// "Could not update Deadlines · Retry at Today 14:05".
+    /// "Could not update Deadlines · reason · retrying at 14:05".
     static func failure(_ failure: SyncFailure, name: String) -> String {
-        [t("syncStatus.couldNotUpdateSource", ["source": name]), label(failure.reason), failure.retryAt.map(retry(at:))]
+        let retry = failure.retryAt.map { waits("syncStatus.failure.retriesAt", until: $0) }
+        return [t("syncStatus.couldNotUpdateSource", ["source": name]), label(failure.reason), retry]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-
+    /// The one line of a データ更新 row: Core's state of `name`, then the
+    /// check time of the same records (`DataStatus`).
+    static func status(_ status: DataStatus, name: String) -> String {
+        let head: String
+        switch status.state {
+        // Not followed, or never read: there is no check time to add.
+        case .off: return t("settings.main.off")
+        case .needsYear: return t("settings.dataUpdates.setTheYearYouStarted")
+        case .neverChecked: return t("settings.dataUpdates.notCheckedYet")
+        case .resetting: head = t("syncStatus.resetting")
+        case .checking: head = t("settings.academicCalendar.checking")
+        case let .maintenance(note):
+            head = ([t("syncStatus.sourceIsUnderMaintenance", ["source": name])] + [note].compactMap { $0 })
+                .joined(separator: " · ")
+        case .notConnected: head = t("common.notConnected")
+        case .needsYou: head = t("syncStatus.held.person")
+        case .offline: head = Self.held(.offline)
+        case let .failed(failure): head = Self.failure(failure, name: name)
+        case let .waiting(held): head = Self.held(held)
+        case .current: head = t("syncStatus.upToDate")
+        }
+        let checked = status.checkedAt.map { t("settings.dataUpdates.lastCheckedDate", ["date": Format.due($0)]) }
+            ?? t("settings.dataUpdates.notCheckedYet")
+        var changed: String?
+        if case .current = status.state, let at = status.changedAt {
+            changed = t("settings.dataUpdates.changedDate", ["date": Format.due(at)])
+        }
+        return [head, checked, changed].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// Words for Core's school sign-in read model (`SchoolSessionSnapshot`). Core
 /// decides the state, why an account is stuck and when it tries again; these
 /// only name it. Core's `message` is a diagnostic and never shown.
 enum SchoolSessionText {
-    static func line(_ presentation: SignInPresentation, retryAt: String? = nil) -> String {
-        let args = Format.date(retryAt).map { ["time": Format.time($0)] } ?? [:]
-        return [t(presentation.stateKey, args), presentation.reasonKey.map { t($0) }]
-            .compactMap { $0 }.joined(separator: " · ")
+    static func line(_ presentation: SignInPresentation) -> String {
+        [state(presentation), reason(presentation)].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func line(_ session: SchoolProfileSession) -> String {
-        line(session.presentation, retryAt: session.retryAt)
+        line(session.presentation)
     }
 
-    /// The paused site of an account (LMS for Science Tokyo, 教務Web for Tokyo
-    /// Tech), until when, and the school's own notice.
+    static func state(_ presentation: SignInPresentation) -> String {
+        SyncText.waits(presentation.stateKey, until: presentation.time)
+    }
+
+    static func reason(_ presentation: SignInPresentation) -> String? {
+        presentation.reasonKey.map { SyncText.waits($0, until: presentation.time) }
+    }
+
+    /// Retry while nobody may sign in: greyed out, saying when it works.
+    static func retryWait(_ presentation: SignInPresentation) -> String? {
+        presentation.retryWaits ? SyncText.waits("schoolSession.retryWhen", until: presentation.time) : nil
+    }
+
+    /// An account's site under maintenance (LMS for Science Tokyo, 教務Web for
+    /// Tokyo Tech), with the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
         let source = SyncText.source(profile == .science ? "lms" : "kyomu")
-        let until = t("schoolSession.maintenance.until", ["site": source, "time": Format.due(maintenance.until)])
-        return ([until] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
+        return ([t("schoolSession.maintenance", ["site": source])] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }
 
 /// What the header shows for Core's runs: a ring only when a run has a total,
-/// a spinner for other work, an icon when everything waits or failed.
+/// a spinner for other work, an icon when everything waits or failed, or the
+/// school works on a site.
 enum SyncIndicator: Equatable {
     case progress(Double, emphasized: Bool)
     case spinner(emphasized: Bool)
     case failed
     case held
+    case maintenance
 }
 
 /// The one thing that needs the person, for 今日's banner.
@@ -118,6 +160,12 @@ struct SyncProblem {
     let text: String
     let retry: RetryPlan?
     let signIn: SchoolAuthProfile?
+    /// What the banner opens when tapped: the account's own explanation and
+    /// its buttons, or a failure's (a catalog key).
+    var presentation: SignInPresentation? = nil
+    var explanation: String? = nil
+
+    var explains: Bool { presentation?.reasonKey != nil || explanation != nil }
 }
 
 extension SyncSnapshot {
@@ -133,6 +181,7 @@ extension SyncSnapshot {
         case .resetting: return .spinner(emphasized: true)
         case .held: return .held
         case .problem: return .failed
+        case .maintenance: return .maintenance
         case let .active(id):
             guard let run = runs.first(where: { $0.run == id }) else { return nil }
             let emphasized = run.priority != .background
@@ -146,13 +195,15 @@ extension SyncSnapshot {
 
     var problem: SyncProblem? {
         switch attention.problem {
-        case let .account(profile, presentation, retryAt):
-            let text = presentation.map { SchoolSessionText.line($0, retryAt: retryAt) } ?? SyncText.account(.person)
-            return SyncProblem(text: text, retry: nil, signIn: profile)
+        case let .account(profile, presentation):
+            let text = presentation.map { SchoolSessionText.state($0) } ?? SyncText.account(.person)
+            return SyncProblem(text: text, retry: nil, signIn: profile, presentation: presentation)
         case let .runFailed(dataset, failure, retry):
-            return SyncProblem(text: SyncText.failure(failure, name: SyncText.dataset(dataset)), retry: retry, signIn: nil)
+            return SyncProblem(text: SyncText.failure(failure, name: SyncText.dataset(dataset)), retry: retry, signIn: nil,
+                               explanation: failure.explanation)
         case let .sourceFailed(source, failure, retry):
-            return SyncProblem(text: SyncText.failure(failure, name: SyncText.source(source)), retry: retry, signIn: nil)
+            return SyncProblem(text: SyncText.failure(failure, name: SyncText.source(source)), retry: retry, signIn: nil,
+                               explanation: failure.explanation)
         case nil: return nil
         }
     }
@@ -169,6 +220,8 @@ extension SyncSnapshot {
             if let run = runs.first(where: { $0.run == id }), let held = run.held {
                 return "\(SyncText.label(run.label)) · \(SyncText.held(held))"
             }
+        case let .maintenance(source):
+            return t("syncStatus.sourceIsUnderMaintenance", ["source": SyncText.source(source)])
         case nil: break
         }
         return t("syncStatus.upToDate")
@@ -176,7 +229,7 @@ extension SyncSnapshot {
 }
 
 /// The sync ring beside the settings button (slotledger
-/// `approach/mobile-today-phases`): the shape of desktop's `PullRing`.
+/// `approach/today-phase-boundary-in-core`): the shape of desktop's `PullRing`.
 struct SyncRing: View {
     let progress: Double
     var emphasized = true
@@ -207,6 +260,8 @@ struct SyncIndicatorView: View {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
         case .held:
             Image(systemName: "pause.circle").foregroundStyle(Theme.muted)
+        case .maintenance:
+            Image(systemName: "wrench.and.screwdriver").foregroundStyle(Theme.warn)
         }
     }
 }
@@ -269,11 +324,12 @@ struct SyncStatusSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(t("common.close")) { dismiss() }
+                    Button(t("common.done")) { dismiss() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        .appNoticeFlow()
     }
 }
 
@@ -305,30 +361,26 @@ struct SyncSections: View {
     }
 }
 
+/// One source and Core's one status for it (`SourceView.status`).
 private struct SyncSourceRow: View {
     let source: SourceView
 
     var body: some View {
+        let name = SyncText.source(source.source)
+        let text = SyncText.status(source.status, name: name)
         VStack(alignment: .leading, spacing: Theme.space2) {
             HStack {
-                Text(SyncText.source(source.source)).font(.body.weight(.semibold))
+                Text(name).font(.body.weight(.semibold))
                 Spacer()
-                if source.running { ProgressView().controlSize(.small) }
+                if case .checking = source.status.state { ProgressView().controlSize(.small) }
             }
-            Text(source.lastUpdated.map { t("syncStatus.updatedDate", ["date": Format.due($0)]) } ?? t("common.neverUpdated"))
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-            if let maintenance = source.maintenance {
-                Text([t("syncStatus.sourceIsUnderMaintenance", ["source": SyncText.source(source.source)]), maintenance]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.warn)
-            } else if let failure = source.failure {
-                FailureLine(text: SyncText.failure(failure, name: SyncText.source(source.source)), retry: source.retry)
-            } else if let held = source.held {
-                Text(SyncText.held(held)).font(.footnote).foregroundStyle(Theme.muted)
-            } else if source.session == .notConfigured {
-                Text(t("common.notConnected")).font(.footnote).foregroundStyle(Theme.muted)
+            switch source.status.state {
+            case .failed:
+                FailureLine(text: text, retry: source.retry)
+            case .maintenance, .needsYou:
+                Text(text).font(.footnote).foregroundStyle(Theme.warn)
+            default:
+                Text(text).font(.footnote).foregroundStyle(Theme.muted)
             }
         }
         .padding(.vertical, Theme.space1)
@@ -397,25 +449,60 @@ struct SyncProblemBanner: View {
     let problem: SyncProblem
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
+    @State private var expanded = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.space5) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
-            Text(problem.text).font(.subheadline).foregroundStyle(Theme.ink)
-            Spacer()
-            if let profile = problem.signIn {
-                Button {
-                    push(SettingsRoute.account(profile))
-                } label: {
-                    Text(t("syncStatus.signIn")).font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: Theme.space5) {
+            HStack(alignment: .top, spacing: Theme.space5) {
+                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
+                Text(problem.text).font(.subheadline).foregroundStyle(Theme.ink)
+                Spacer()
+                if let profile = problem.signIn {
+                    Button {
+                        push(SettingsRoute.account(profile))
+                    } label: {
+                        Text(t("syncStatus.signIn")).font(.subheadline.weight(.semibold))
+                    }
+                } else if let retry = problem.retry {
+                    Button(t("common.retry")) { model.retrySync(retry) }
+                        .font(.subheadline.weight(.semibold))
                 }
-            } else if let retry = problem.retry {
-                Button(t("common.retry")) { model.retrySync(retry) }
-                    .font(.subheadline.weight(.semibold))
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if problem.explains { expanded.toggle() } }
+            if expanded {
+                explanation
             }
         }
         .padding(Theme.space7)
         .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
+        .accessibilityHint(problem.explains ? t("syncStatus.showExplanation") : "")
+    }
+
+    /// The reason's explanation (Core's words) and, for an account, the button
+    /// it names; a failure's Retry is on the banner already.
+    @ViewBuilder private var explanation: some View {
+        if let presentation = problem.presentation, let profile = problem.signIn {
+            VStack(alignment: .leading, spacing: Theme.space4) {
+                if let reason = SchoolSessionText.reason(presentation) {
+                    Text(reason).font(.footnote).foregroundStyle(Theme.ink)
+                }
+                HStack(spacing: Theme.space4) {
+                    SchoolPageRecovery(presentation: presentation, profile: profile)
+                    if presentation.recovery.contains(.retry) {
+                        let wait = SchoolSessionText.retryWait(presentation)
+                        Button(wait ?? t("common.retry")) {
+                            Task { try? await model.retrySchool(profile) }
+                        }
+                        .disabled(wait != nil)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        } else if let explanation = problem.explanation {
+            Text(t(explanation)).font(.footnote).foregroundStyle(Theme.ink)
+        }
     }
 }
 

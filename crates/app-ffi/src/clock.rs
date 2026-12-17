@@ -8,3 +8,19 @@
 pub fn clock_offset_ms() -> i64 {
     app_core::clock::offset().num_milliseconds()
 }
+
+use crate::SdkError;
+
+/// Native schedulers take milliseconds. Round up so the shell never consumes
+/// a directive before its deadline; Core accounts for the demo clock too.
+#[uniffi::export]
+pub fn wake_delay_ms(at: String) -> Result<i64, SdkError> {
+    let deadline =
+        at.parse::<chrono::DateTime<chrono::Utc>>()
+            .map_err(|e| SdkError::InvalidInput {
+                detail: e.to_string(),
+            })?;
+    Ok(app_core::clock::until(deadline)
+        .as_nanos()
+        .div_ceil(1_000_000) as i64)
+}

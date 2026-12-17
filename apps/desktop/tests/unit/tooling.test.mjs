@@ -613,10 +613,11 @@ describe("desktop update distribution", () => {
         "updater-assets",
       ])
         rmSync(path.join(root, directory), { recursive: true });
-      const incomplete = assembleRelease();
-      expect(incomplete.status).not.toBe(0);
-      expect(incomplete.stderr + incomplete.stdout).toContain(
-        "Incomplete signed update set",
+      // Without all three signed updates no manifest is written and the
+      // release is not assembled: the app learns of a release from it alone.
+      expect(assembleRelease().status).not.toBe(0);
+      expect(existsSync(path.join(root, "release-assets/latest.json"))).toBe(
+        false,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -24,7 +24,8 @@ pub fn now() -> DateTime<Utc> {
 
 /// How far [`now`] runs ahead of the system clock: zero outside a `demo`
 /// build. The desktop demo injects it into its page as
-/// `__ISCT_COMPANION_CLOCK_OFFSET_MS__`; iOS reads it through the FFI.
+/// `__ISCT_COMPANION_CLOCK_OFFSET_MS__`; iOS and Android read it through the
+/// FFI.
 #[cfg(not(feature = "demo"))]
 pub fn offset() -> TimeDelta {
     TimeDelta::zero()
@@ -38,4 +39,9 @@ pub fn offset() -> TimeDelta {
     use std::sync::OnceLock;
     static OFFSET: OnceLock<TimeDelta> = OnceLock::new();
     *OFFSET.get_or_init(|| crate::demo::scene_start() - Utc::now())
+}
+
+/// The remaining system wait for a deadline on Core's clock.
+pub fn until(at: chrono::DateTime<chrono::Utc>) -> std::time::Duration {
+    (at - now()).to_std().unwrap_or_default()
 }

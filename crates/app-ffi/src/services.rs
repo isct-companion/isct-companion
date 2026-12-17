@@ -6,6 +6,7 @@ use crate::{
     types::*,
     JsonValue, Operation, OperationResult, SdkError, Session,
 };
+use app_core::cloud_credentials::CredentialBackup;
 use std::sync::Arc;
 fn note_error(e: app_core::notes::NoteError) -> SdkError {
     crate::error::coded(&e)
@@ -150,14 +151,6 @@ impl Session {
             })
         })
     }
-    pub fn school_browsing(&self, site: Option<SchoolSite>) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            i.core
-                .school_browser()?
-                .user_browsing(project_input(site)?)?;
-            Ok(OperationResult::Done)
-        })
-    }
     pub fn reload_school(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::Flag {
@@ -196,6 +189,15 @@ impl Session {
             let (sync, services) = i.cloud()?;
             Ok(OperationResult::Cloud {
                 state: project(sync.set_automatic(services.clone(), enabled).await?)?,
+            })
+        })
+    }
+    /// What `restore_cloud` would change on this device; changes nothing.
+    pub fn preview_cloud_restore(&self, id: String) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let (sync, services) = i.cloud()?;
+            Ok(OperationResult::RestorePreview {
+                preview: project(sync.preview_restore(services.clone(), id).await?)?,
             })
         })
     }
@@ -292,96 +294,52 @@ pub enum SchoolFile {
     External { url: String },
 }
 
-/// Where this platform's releases come from, fixed at build time.
-#[cfg(all(not(feature = "demo"), target_os = "android"))]
-async fn fetch_release(
-    running: &str,
-) -> Result<Option<app_core::app_updates::MobileRelease>, app_core::app_updates::AppUpdateError> {
-    app_core::app_updates::fetch_android(running).await
-}
-
-#[cfg(all(not(feature = "demo"), target_os = "ios"))]
-async fn fetch_release(
-    running: &str,
-) -> Result<Option<app_core::app_updates::MobileRelease>, app_core::app_updates::AppUpdateError> {
-    app_core::app_updates::fetch_app_store(running).await
-}
-
-/// Host builds (tests, binding generation) have no store to read.
-#[cfg(all(
-    not(feature = "demo"),
-    not(any(target_os = "android", target_os = "ios"))
-))]
-async fn fetch_release(
-    _running: &str,
-) -> Result<Option<app_core::app_updates::MobileRelease>, app_core::app_updates::AppUpdateError> {
-    Err(app_core::app_updates::AppUpdateError::Network(
-        "This build has no update source.".into(),
-    ))
-}
-
-const APP_UPDATE_NOT_CHECKED: OperationResult = OperationResult::AppUpdate {
-    checked: false,
-    release: None,
-    prompt: false,
-};
-
-/// A newer release for this device: its version and where it comes from (the
-/// APK on Android, the App Store page on iOS and iPadOS).
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct AppRelease {
-    pub version: String,
-    pub url: String,
-}
-
 #[uniffi::export]
 impl Session {
-    /// The update check of a phone or tablet: a newer release, when a check
-    /// is due after `last_checked` and this device's settings let it run, or
-    /// now (`manual`). Core decides whether the release is offered in the
-    /// prompt (`prompt`), skipping the version the person skipped. Android
-    /// reads GitHub's release with its APK, which the shell hands to the
-    /// system installer; iOS and iPadOS read the App Store listing, which the
-    /// shell opens.
-    pub fn check_app_update(
-        &self,
-        running: String,
-        last_checked: Option<String>,
-        manual: bool,
-    ) -> Result<Arc<Operation>, SdkError> {
-        // The demo scene never offers an update.
-        #[cfg(feature = "demo")]
-        {
-            let _ = (running, last_checked, manual);
-            self.start(false, |_, _| async { Ok(APP_UPDATE_NOT_CHECKED) })
-        }
-        #[cfg(not(feature = "demo"))]
+    pub fn start_app_updates(&self) {
+        self.inner
+            .core
+            .start_app_updates(self.inner.app_version.clone());
+    }
+
+    /// What the update checks know now; read on start, then follow
+    /// `app-update` events.
+    pub fn app_update(&self) -> Result<AppUpdate, SdkError> {
+        let update = self
+            .inner
+            .core
+            .app_update()
+            .map_err(|error| crate::error::coded(&error))?;
+        crate::json::project_input(update)
+    }
+
+    /// "Later" on the update prompt: Core stops offering `version` for this
+    /// run and says so in an `app-update` event.
+    pub fn set_app_update_aside(&self, version: String) -> Result<(), SdkError> {
+        self.inner
+            .core
+            .set_app_update_aside(version)
+            .map_err(|error| crate::error::coded(&error))
+    }
+
+    /// The person's update check: now, whatever the settings say. Its
+    /// release shows where they asked, not in the prompt.
+    pub fn check_app_update(&self) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |inner, _| async move {
-            let workspace = inner.core.store.load_fields(&[])?;
-            if !app_core::app_updates::check_now(
-                &workspace,
-                last_checked.as_deref(),
-                app_core::clock::now(),
-                manual,
-            ) {
-                return Ok(APP_UPDATE_NOT_CHECKED);
-            }
-            let found = fetch_release(&running)
+            inner
+                .core
+                .check_app_update()
                 .await
                 .map_err(|error| crate::error::coded(&error))?;
-            let prompt = found.as_ref().is_some_and(|release| {
-                app_core::app_updates::prompts(&workspace, &release.version, manual)
-            });
-            Ok(OperationResult::AppUpdate {
-                checked: true,
-                release: found.map(|release| AppRelease {
-                    version: release.version,
-                    url: release.url,
-                }),
-                prompt,
-            })
+            Ok(OperationResult::Done)
         })
     }
+}
+
+/// Decodes the payload of an `app-update` stream event.
+#[uniffi::export]
+pub(crate) fn decode_app_update(payload: crate::json::JsonValue) -> Result<AppUpdate, SdkError> {
+    crate::json::project_input(payload.0)
 }
 
 /// The campus map over the file Core downloaded. Each call runs off the
@@ -481,60 +439,68 @@ pub(crate) fn credential_password_length() -> CredentialPasswordLength {
 }
 
 /// School logins in an encrypted Google Drive file, as on the desktop. Core
-/// decides whether a password restores an existing backup or encrypts this
-/// device's logins under a new one, and keeps it only when that succeeded.
+/// decides what a password does and keeps it only when that succeeded.
 #[uniffi::export]
 impl Session {
-    /// Whether this device holds the backup password.
-    pub fn credential_backup_configured(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            Ok(OperationResult::Flag {
-                value: backup.configured().map_err(credential_backup_error)?,
-            })
-        })
-    }
-    /// Whether Drive holds a backup that some device made.
-    pub fn credential_backup_exists(&self) -> Result<Arc<Operation>, SdkError> {
+    pub fn credential_backup_state(&self) -> Result<Arc<Operation>, SdkError> {
         self.start(false, |i, _| async move {
             let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            Ok(OperationResult::Flag {
-                value: backup.exists().await.map_err(credential_backup_error)?,
+            Ok(OperationResult::CredentialBackup {
+                state: project(
+                    CredentialBackup::new(&i.credential_vault, &files)
+                        .state()
+                        .await
+                        .map_err(credential_backup_error)?,
+                )?,
             })
         })
     }
-    /// Restores the Drive backup with `password` on a device without one;
-    /// otherwise encrypts this device's logins under `password`, a new one.
-    /// Answers `restored` or `uploaded`. Restored logins reach sync through
-    /// the sessions' own credential signal.
+    /// Opens an existing copy with `password` and adds the logins this device
+    /// lacks; without one, encrypts this device's logins under `password`, a
+    /// new one. Restored logins reach sync through the sessions' own
+    /// credential signal.
     pub fn enable_credential_backup(&self, password: String) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            let outcome = backup
+            CredentialBackup::new(&i.credential_vault, &files)
                 .enable(&password, i.core.sessions())
                 .await
                 .map_err(credential_backup_error)?;
-            Ok(OperationResult::Text {
-                value: match outcome {
-                    app_core::cloud_credentials::BackupOutcome::Restored => "restored",
-                    app_core::cloud_credentials::BackupOutcome::Uploaded => "uploaded",
-                }
-                .into(),
-            })
+            Ok(OperationResult::Done)
+        })
+    }
+    /// Encrypts the copy again under `new`, once `current` has opened it.
+    pub fn change_credential_backup_password(
+        &self,
+        current: String,
+        new: String,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let files = i.credential_files()?;
+            CredentialBackup::new(&i.credential_vault, &files)
+                .change_password(&current, &new, i.core.sessions())
+                .await
+                .map_err(credential_backup_error)?;
+            Ok(OperationResult::Done)
         })
     }
     /// Forgets this device's password; the Drive file stays for other devices.
     pub fn disable_credential_backup(&self) -> Result<Arc<Operation>, SdkError> {
         self.blocking(|i| {
             let files = i.credential_files()?;
-            app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files)
+            CredentialBackup::new(&i.credential_vault, &files)
                 .disable()
+                .map_err(credential_backup_error)?;
+            Ok(OperationResult::Done)
+        })
+    }
+    /// Deletes the Drive file, which turns the sync off on every device.
+    pub fn delete_credential_backup(&self) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, |i, _| async move {
+            let files = i.credential_files()?;
+            CredentialBackup::new(&i.credential_vault, &files)
+                .delete()
+                .await
                 .map_err(credential_backup_error)?;
             Ok(OperationResult::Done)
         })

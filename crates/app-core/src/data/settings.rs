@@ -1,5 +1,8 @@
 use super::*;
+use crate::merge::{three_way, Changed};
 use crate::study_profile::ADMISSION_YEARS;
+
+const LEGACY_PREFERENCES: &str = "userPreferences";
 
 /// Each preference that follows the person to every device is a settings
 /// record of its own, so two devices that change different preferences both
@@ -9,47 +12,57 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ("preference.departmentId", "/departmentId"),
     ("preference.campusMapRoomView", "/campusMapRoomView"),
     ("preference.theme", "/theme"),
-    // Each school page's CSS, script and switch is its own field: an edit
+    // Each school site's CSS and script is its own field, the person's text
+    // with the app's it was written from (`presets::updated`): an edit
     // of one must not replace another device's edit of the next.
     (
         "preference.customization.background",
         "/customization/background",
     ),
     (
-        "preference.customization.sites.portal.css",
-        "/customization/sites/portal/css",
-    ),
-    (
-        "preference.customization.sites.portal.js",
-        "/customization/sites/portal/js",
-    ),
-    (
-        "preference.customization.sites.portal.enabled",
-        "/customization/sites/portal/enabled",
-    ),
-    (
-        "preference.customization.sites.lms.css",
+        "preference.siteStyle.lms.css",
         "/customization/sites/lms/css",
     ),
+    ("preference.siteStyle.lms.js", "/customization/sites/lms/js"),
     (
-        "preference.customization.sites.lms.js",
-        "/customization/sites/lms/js",
+        "preference.siteStyle.kyomu.css",
+        "/customization/sites/kyomu/css",
     ),
     (
-        "preference.customization.sites.lms.enabled",
-        "/customization/sites/lms/enabled",
+        "preference.siteStyle.kyomu.js",
+        "/customization/sites/kyomu/js",
     ),
     (
-        "preference.customization.sites.syllabus.css",
+        "preference.siteStyle.sciencePortal.css",
+        "/customization/sites/sciencePortal/css",
+    ),
+    (
+        "preference.siteStyle.sciencePortal.js",
+        "/customization/sites/sciencePortal/js",
+    ),
+    (
+        "preference.siteStyle.tokyoPortal.css",
+        "/customization/sites/tokyoPortal/css",
+    ),
+    (
+        "preference.siteStyle.tokyoPortal.js",
+        "/customization/sites/tokyoPortal/js",
+    ),
+    (
+        "preference.siteStyle.tsubame.css",
+        "/customization/sites/tsubame/css",
+    ),
+    (
+        "preference.siteStyle.tsubame.js",
+        "/customization/sites/tsubame/js",
+    ),
+    (
+        "preference.siteStyle.syllabus.css",
         "/customization/sites/syllabus/css",
     ),
     (
-        "preference.customization.sites.syllabus.js",
+        "preference.siteStyle.syllabus.js",
         "/customization/sites/syllabus/js",
-    ),
-    (
-        "preference.customization.sites.syllabus.enabled",
-        "/customization/sites/syllabus/enabled",
     ),
     ("preference.customization.hooks", "/customization/hooks"),
     ("preference.notifications.classes", "/notifications/classes"),
@@ -73,12 +86,80 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ),
 ];
 
+/// A school site's CSS or script, kept as a `contracts::SiteText`.
+fn is_site_style(key: &str) -> bool {
+    key.starts_with("preference.siteStyle.")
+}
+
+/// Whether `value` can stand in the settings as the preference `key`. One of
+/// another shape, which another build may have synced, must not: no view of
+/// the settings would validate, and so no edit of anything could be saved.
+pub(super) fn fits_preference(key: &str, value: &Value) -> bool {
+    !is_site_style(key) || (value["text"].is_string() && value["base"].is_string())
+}
+
 /// Where the synced preference `key` sits in the settings.
 pub(super) fn synced_preference(key: &str) -> Option<&'static str> {
     SYNCED_PREFERENCES
         .iter()
         .find(|(name, _)| *name == key)
         .map(|(_, pointer)| *pointer)
+}
+
+/// Old releases carried every synced preference in a single settings row.
+pub(super) fn legacy_preference_rows(row: &Value) -> impl Iterator<Item = Value> + '_ {
+    SYNCED_PREFERENCES.iter().filter_map(move |(key, pointer)| {
+        // The site styles of those releases had another shape and are not
+        // carried over.
+        if row["key"] != LEGACY_PREFERENCES || is_site_style(key) {
+            return None;
+        }
+        let settings = &row["value"];
+        let value = settings.pointer(pointer).cloned().or_else(|| {
+            let notifications = settings["notifications"].as_object()?;
+            // The old reader made exams follow class reminders until they
+            // acquired independent settings.
+            match *pointer {
+                "/notifications/exams" => {
+                    Some(notifications.get("classes").cloned().unwrap_or(json!(true)))
+                }
+                "/notifications/examLeadMinutes" => Some(
+                    notifications
+                        .get("classLeadMinutes")
+                        .cloned()
+                        .unwrap_or(json!(10)),
+                ),
+                _ => None,
+            }
+        })?;
+        let hash = content_hash(&value).ok()?;
+        // The old revision counted edits across all preferences. Start each
+        // field at its first revision and retain the old edit time and writer.
+        Some(json!({
+            "key": key,
+            "value": value,
+            "hash": hash,
+            "rev": 1,
+            "updatedAt": row["updatedAt"],
+            "updatedBy": row["updatedBy"],
+            "source": row["source"],
+            "deletedAt": row["deletedAt"]
+        }))
+    })
+}
+
+pub(super) fn migrate_legacy_preferences(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    if read_setting(transaction, LEGACY_PREFERENCES)?.is_none() {
+        return Ok(());
+    }
+    let local = read_settings_export(transaction)?;
+    // Keep the old row readable in a downgrade and fill only missing fields.
+    for row in local.iter().flat_map(legacy_preference_rows) {
+        if !local.iter().any(|existing| existing["key"] == row["key"]) {
+            import_setting(transaction, &row)?;
+        }
+    }
+    Ok(())
 }
 
 /// `value` placed at `pointer` in `target`, replacing what was there.
@@ -142,6 +223,7 @@ pub(super) fn settings_parts(
         })),
         // A per-device acknowledgement; it does not sync.
         "dataNoticeAcknowledgedAt": settings.get("dataNoticeAcknowledgedAt"),
+        "backgroundNoticeShown": settings.get("backgroundNoticeShown"),
         "notifications": {"localPermission": settings.pointer("/notifications/localPermission")}
     });
     let cloud = settings
@@ -178,13 +260,7 @@ const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ),
     ("/subscriptionRefresh/frequency", &["daily"]),
 ];
-const CLOUD_CHOICES: &[(&str, &[&str])] = &[
-    ("/provider", &["none", "google-drive", "icloud"]),
-    (
-        "/conflict",
-        &["keep-current", "use-latest", "resolve-manually"],
-    ),
-];
+const CLOUD_CHOICES: &[(&str, &[&str])] = &[("/provider", &["none", "google-drive", "icloud"])];
 
 pub(super) fn validate_choices(
     value: &Value,
@@ -341,9 +417,9 @@ pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), DataError
 }
 
 /// Applies to `stored` the fields a form changed from what it was `shown`.
-/// Fields the form left alone keep what is stored now; a changed field that
-/// is no longer stored as the form showed it is a conflict
-/// (`approach/workspace-revision-conflict`).
+/// Fields the form left alone keep what is stored now; a field changed to
+/// another value elsewhere meanwhile is a conflict
+/// (`approach/single-commit-path-events`).
 pub(crate) fn apply_form_edit(
     stored: &mut Value,
     shown: &Value,
@@ -363,18 +439,20 @@ pub(crate) fn apply_form_edit(
     Ok(())
 }
 
-/// Whether every field `patch` writes that the form showed is stored as it
-/// was shown, including a field that was absent.
+/// Whether no field `patch` writes was changed to another value since the
+/// form showed it, including a field that was absent.
 fn unchanged_since(stored: &Value, shown: &Value, patch: &Map<String, Value>) -> bool {
     patch.iter().all(
         |(key, change)| match (stored.get(key), shown.get(key), change) {
-            (stored, None, _) => stored.is_none(),
             (
                 Some(stored @ Value::Object(_)),
                 Some(shown @ Value::Object(_)),
                 Value::Object(change),
             ) => unchanged_since(stored, shown, change),
-            (stored, Some(shown), _) => stored == Some(shown),
+            (stored, shown, change) => {
+                let mine = Some(change).filter(|change| !change.is_null());
+                three_way(&shown, &mine, &stored) != Changed::Conflict
+            }
         },
     )
 }

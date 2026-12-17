@@ -11,7 +11,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The helper this app bundles. An installed helper that reports less (or
 /// nothing, as the first ones did) is replaced before the next connect.
-pub const HELPER_REVISION: u32 = 9;
+pub const HELPER_REVISION: u32 = 10;
 
 /// Socket the daemon listens on; the daemon creates it as root:staff 0660.
 #[cfg(unix)]
@@ -149,26 +149,11 @@ pub struct Reply {
     pub expires: Option<i64>,
     /// The answering helper's `HELPER_REVISION`.
     pub revision: u32,
-    /// Why the helper ended the last tunnel itself, until the next start or
-    /// stop. `None` when nothing has, or the person stopped it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ended: Option<Ending>,
     /// The file the answering helper runs from, in a status reply. On macOS
     /// launchd runs the helper inside whichever copy of the app registered
     /// it, so the app tells its own helper from another copy's by this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-}
-
-/// A tunnel the helper ended on its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Ending {
-    /// No traffic and no open connection through it for the idle time.
-    Idle,
-    /// No real traffic for half an hour, whatever connections it still held:
-    /// a forgotten session holding one of the school's few VPN ports.
-    Unused,
 }
 
 impl Reply {
@@ -182,7 +167,6 @@ impl Reply {
             pid: None,
             expires: None,
             revision: HELPER_REVISION,
-            ended: None,
             program: None,
         }
     }
@@ -197,7 +181,6 @@ impl Reply {
             pid: None,
             expires: None,
             revision: HELPER_REVISION,
-            ended: None,
             program: None,
         }
     }

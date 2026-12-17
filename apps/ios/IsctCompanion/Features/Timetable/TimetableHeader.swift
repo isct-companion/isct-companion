@@ -13,6 +13,8 @@ struct TimetableHeader: View {
     let atThisWeek: Bool
     let openPicker: () -> Void
     let toToday: () -> Void
+    /// Opens a new weekly event for today.
+    let addEvent: () -> Void
     @Environment(\.exportCalendar) private var exportCalendar
 
     var body: some View {
@@ -75,13 +77,19 @@ struct TimetableHeader: View {
             Button(action: toToday) {
                 Text(t("common.today"))
                     .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, Theme.space8)
-                    .padding(.vertical, Theme.space5)
             }
             .buttonStyle(CapsuleButtonStyle(level: .secondary))
             .disabled(atThisWeek)
             .opacity(atThisWeek ? 0.35 : 1)
             .accessibilityLabel(t("timetable.backToThisWeek"))
+            Button(action: addEvent) {
+                Image(systemName: "plus")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(t("courses.newWeeklyEvent"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.
             Menu {
