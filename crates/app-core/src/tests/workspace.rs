@@ -1926,14 +1926,14 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
     add("2026-4Q", offering("202630020", "BBB.B200", &["4Q"]));
     let before = live_plans(&service.read_back().unwrap().workspace);
-    // Added in 3Q, the 3Q–4Q offering goes into both quarters; the clashing
-    // draft in 3Q leaves the timetable.
+    // Added in 3Q, the 3Q–4Q offering goes into both quarters, beside the draft
+    // it clashes with in 3Q.
     let added = add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     assert_eq!(
         placed_terms(&added, &id("202630020")),
         vec!["2026-3Q", "2026-4Q"]
     );
-    assert!(placed_terms(&added, &id("202630010")).is_empty());
+    assert_eq!(placed_terms(&added, &id("202630010")), ["2026-3Q"]);
     let course = rows(&added, "courses")
         .unwrap()
         .find(|row| row["id"] == id("202630020"))
@@ -1948,8 +1948,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"));
     assert_eq!(detail.format.unwrap().kinds, ["lecture"]);
 
-    // Undo removes the 3Q plan item the add placed, keeps the earlier 4Q
-    // one, and brings back the replaced draft itself.
+    // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
+    // one.
     let undone = run(
         &service,
         WorkspaceIntent::UndoCatalogCourses {
@@ -2057,6 +2057,13 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     };
     assert!(!search.course_ids.contains(&course_id));
 
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveCatalogPlans {
+            course_ids: vec![id("202630010")],
+            term_id: "2026-3Q".into(),
+        },
+    );
     let before_batch = live_plans(&removed.workspace);
     let batch = mutate(
         &service,
@@ -2068,7 +2075,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
             ],
         },
     );
-    assert!(placed_terms(&batch.workspace, &id("202630010")).is_empty());
+    assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
     let undone = mutate(
         &service,
@@ -2116,20 +2123,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     crate::backup::BackupService::new(other_device.store.clone())
         .apply(&with_plan, crate::data::WorkspaceChangeSource::CloudSync)
         .unwrap();
-    let replaced = mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![offering("202630020", "BBB.B200", &["3Q", "4Q"])],
-        },
-    );
-    let courses = crate::schedule::scheduled_courses(&replaced.workspace, "2026-3Q");
-    assert!(courses
-        .iter()
-        .all(|course| course["offeringId"] != "202630010"));
-    assert!(courses
-        .iter()
-        .any(|course| course["offeringId"] == "202630020"));
     let backup = crate::backup::BackupService::new(other_device.store.clone());
     backup
         .restore(&with_plan, crate::data::WorkspaceChangeSource::CloudRestore)
@@ -2150,15 +2143,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
                 language: None,
                 instructor: None,
             },
-        },
-    );
-    let mut bbb = offering("202630020", "BBB.B200", &["3Q", "4Q"]);
-    bbb["schedule"][0]["day"] = 2.into();
-    mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![bbb],
         },
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);

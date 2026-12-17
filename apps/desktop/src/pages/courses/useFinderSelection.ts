@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/error-text";
 import { useState } from "react";
-import { type FinderCourse } from "../../lib/course-query";
+import { clashesWithCourse, type FinderCourse } from "../../lib/course-query";
 import type { FinderRowView } from "../../platform/finder-query";
 import type { Finder } from "./useFinder";
 
@@ -40,7 +40,9 @@ export function useFinderSelection(
     )
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
-  const chosenClashes = chosen.filter((row) => row.clash).length;
+  const chosenClashes = chosen.filter((row) =>
+    clashesWithCourse(row.clashes),
+  ).length;
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return;
     setSelected((current) => {

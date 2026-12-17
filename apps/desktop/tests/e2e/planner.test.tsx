@@ -108,8 +108,7 @@ function finderPage(
       course,
       matched: [],
       placed: placedOfferingIds.includes(course.id),
-      clash: false,
-      replaces: [],
+      clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
       ...(verdict && verdict.status !== "allowed"
@@ -127,7 +126,6 @@ function finderPage(
       currentQuarter: 3,
       recommended: options.recommended ?? {},
       departments: [],
-      busy: [],
     },
     factors: nextKeys.map(factorFor),
     duplicates: 0,
@@ -280,12 +278,16 @@ afterEach(async () => {
   app = undefined;
 });
 
-function plannerQueries(allTerms: TermId[] = [FALLBACK]) {
+function plannerQueries(
+  allTerms: TermId[] = [FALLBACK],
+  placements: Record<string, unknown> = {},
+) {
   return {
     workspaceOverview: (query: unknown, core: FakeCore) =>
       overviewFor(core.workspace, {
         term: (query as { term: string }).term || core.workspace.selectedTerm,
         allTerms,
+        placements,
         coursesTerm: core.workspace.selectedTerm,
         selectedTerm: core.workspace.selectedTerm,
         currentTerm: core.workspace.currentTerm,
@@ -1029,11 +1031,11 @@ describe("course eligibility", () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Clashes and replacement.
+ * Clashes.
  * ------------------------------------------------------------------ */
 
-describe("replacing a clashing course", () => {
-  it("explains a placed clash where the course is clicked and offers both ways out", async () => {
+describe("a clashing course", () => {
+  it("explains a placed clash where the course is clicked and offers every way out", async () => {
     const sectioned = { ...clashingCourse, code: "CSC.T999-02" };
     const workspace = workspaceFixture({
       courses: [eligibleCourse, sectioned],
@@ -1055,7 +1057,14 @@ describe("replacing a clashing course", () => {
       {
         workspace,
         queries: {
-          ...plannerQueries(),
+          // Only the other course is a draft the person can take off here.
+          ...plannerQueries([FALLBACK], {
+            [sectioned.id]: {
+              canRemovePlan: true,
+              canDeleteCourse: false,
+              timetable: null,
+            },
+          }),
           planningWeek: (_query: unknown, core: FakeCore) =>
             planningWeekFor(core.workspace, { conflictCount: 1, conflicts }),
         },
@@ -1086,6 +1095,14 @@ describe("replacing a clashing course", () => {
     expect(notice()?.textContent).toContain("Clashing Lecture");
     expect(notice()?.textContent).toContain("10:45–12:25");
 
+    await click(button("Remove")!);
+    expect(recordedIntent(core, "removeCatalogPlans")).toMatchObject({
+      courseIds: [sectioned.id],
+    });
+    expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
+      "Graph Algorithms",
+    );
+
     await click(button("Open")!);
     await settled(() =>
       expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
@@ -1093,6 +1110,7 @@ describe("replacing a clashing course", () => {
       ),
     );
     expect(notice()?.textContent).toContain("Graph Algorithms");
+    expect(button("Remove")).toBeUndefined();
 
     await click(button("Find another class time")!);
     await settled(() => expect(panel()).toBeNull());

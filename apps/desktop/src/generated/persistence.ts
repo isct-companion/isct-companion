@@ -1697,13 +1697,9 @@ matched: Array<string>,
  */
 placed: boolean, 
 /**
- * One of its weekly slots overlaps the timetable.
+ * What adding it would put it beside.
  */
-clash: boolean, 
-/**
- * The placed plan courses adding it would replace.
- */
-replaces: Array<string>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
+clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, recommended?: Recommendation, };
 
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
 /**
@@ -1713,7 +1709,7 @@ export type Suggestion = { "kind": "category", key: string, label: string, } | {
  */
 outside: boolean, } | { "kind": "text", key: string, count: number, };
 
-export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, busy: Array<BusySlot>, };
+export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, };
 
 export type Recommendation = { group: string, mark?: string | null, };
 
@@ -1723,7 +1719,15 @@ export type FinderDepartment = { id: string,
  */
 name: string, unitCode: string, codePrefix: string, scope: string | null, };
 
-export type BusySlot = { day: number, from: number, to: number, };
+export type FinderClash = { 
+/**
+ * None for a weekly event of the person's own.
+ */
+courseId: string | null, title: string, 
+/**
+ * The quarter it clashes in, when that is not the one on screen.
+ */
+termId: string | null, };
 
 export type Condition = { type: string, key: string, label: string, values: (string | number | TimeValue | { id: string; value: string })[], prefix?: boolean, exclude?: boolean, };
 

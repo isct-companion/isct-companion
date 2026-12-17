@@ -8,6 +8,8 @@ import { UiButton } from "../../components/ui";
 import {
   DAYS,
   LOCAL_TYPES,
+  clashText,
+  clashesWithCourse,
   type Condition,
   type FinderCourse,
   type Suggestion,
@@ -657,8 +659,7 @@ export function CourseFinder({
             const eligibilityUnknown =
               row.eligibility?.status === "unknown" && Boolean(eligibilityNote);
             const rec = row.recommended;
-            const clash = !isPlaced && row.clash;
-            const replacing = clash && row.replaces.length > 0;
+            const clashes = isPlaced ? [] : row.clashes;
             return (
               <div
                 key={course.id}
@@ -706,7 +707,15 @@ export function CourseFinder({
                             : ` ${t("syncStatus.source.kyomu")}`}
                       </i>
                     )}
-                    {clash && <i className="clash">{t("courses.conflict")}</i>}
+                    {clashes.length > 0 && (
+                      <i
+                        className={
+                          clashesWithCourse(clashes) ? "clash" : "eventClash"
+                        }
+                      >
+                        {clashText(clashes)}
+                      </i>
+                    )}
                     {blocked && (
                       <i className="clash">{unavailableLabel(row)}</i>
                     )}
@@ -725,18 +734,12 @@ export function CourseFinder({
                 ) : (
                   <UiButton
                     type="button"
-                    className={`finderAdd${replacing ? " replace" : ""}`}
+                    className="finderAdd"
                     disabled={readOnly || mutating || blocked}
-                    title={
-                      blocked
-                        ? unavailableLabel(row)
-                        : replacing
-                          ? t("courses.replacesTheCourseInThe")
-                          : undefined
-                    }
+                    title={blocked ? unavailableLabel(row) : undefined}
                     onClick={() => void addCourses([course])}
                   >
-                    {replacing ? t("courses.replace") : t("common.add")}
+                    {t("common.add")}
                   </UiButton>
                 )}
               </div>

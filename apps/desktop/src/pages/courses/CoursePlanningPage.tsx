@@ -151,18 +151,25 @@ export function CoursePlanningPage({
       offerings: rows,
     });
   };
-  const removePlan = async (course: Course) => {
+  const removePlan = async (courseId: string) => {
     try {
       await academicIntentOrThrow({
         kind: "removeCatalogPlans",
-        courseIds: [course.id],
+        courseIds: [courseId],
         termId: courseTerm,
       });
-      setPanelCourseId(null);
+      setPanelCourseId((shown) => (shown === courseId ? null : shown));
     } catch (error) {
       notify.error(error);
     }
   };
+  /** Only a draft leaves the plan here; the school keeps its own courses. */
+  const planRemoval = (courseId: string) =>
+    !readOnly &&
+    workspaceView.term === courseTerm &&
+    workspaceView.placements[courseId]?.canRemovePlan
+      ? () => void removePlan(courseId)
+      : undefined;
   const showOnTimetable = async (course: Course, on: boolean) => {
     if (
       !on &&
@@ -266,10 +273,7 @@ export function CoursePlanningPage({
               key={shownOffering.course.id}
               course={shownOffering.course}
               placed={finder.placedOfferingIds.has(shownOffering.course.id)}
-              replaces={shownOffering.replaces.map(
-                (id) =>
-                  data.courses.find((course) => course.id === id)?.title ?? "",
-              )}
+              clashes={shownOffering.clashes}
               readOnly={readOnly}
               close={() => setOfferingPanel(null)}
               add={() => {
@@ -288,12 +292,7 @@ export function CoursePlanningPage({
               readOnly={readOnly}
               close={() => setPanelCourseId(null)}
               timetable={panelPlacement?.timetable}
-              removePlan={
-                workspaceView.term === courseTerm &&
-                panelPlacement?.canRemovePlan
-                  ? () => void removePlan(panelCourse)
-                  : undefined
-              }
+              removePlan={planRemoval(panelCourse.id)}
               showOnTimetable={(on) => void showOnTimetable(panelCourse, on)}
               edit={() =>
                 courseEditors.editCourse({
@@ -312,6 +311,7 @@ export function CoursePlanningPage({
               conflicts={(cachedTimetable?.planning?.conflicts ?? []).filter(
                 (conflict) => conflict.courseId === panelCourse.id,
               )}
+              conflictRemoval={planRemoval}
               openCourse={(courseId) => setPanelCourseId(courseId)}
               findOtherTimes={() => {
                 // Class groups share the code without the "-NN" class suffix.

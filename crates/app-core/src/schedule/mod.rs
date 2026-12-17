@@ -118,7 +118,7 @@ pub(crate) use today::classes_on;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
-    alternation::class_group_choices, alternation::validate_class_groups,
+    alternation::class_group_choices, alternation::takes_turns, alternation::validate_class_groups,
     alternation::validate_semester, alternation::ClassGroup, alternation::ClassGroupChoice,
 };
 #[cfg(feature = "agent")]

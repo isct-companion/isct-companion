@@ -13,7 +13,8 @@ pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
+    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
+    planned_catalog_course,
 };
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};

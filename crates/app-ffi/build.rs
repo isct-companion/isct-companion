@@ -221,7 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if matches!(
                     (name, child.as_str()),
                     ("schedule/occurrence/mod.rs", "planning")
-                        | ("course_query/mod.rs", "catalog" | "personal" | "conditions")
+                        | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
                         | ("school_auth/mod.rs", "matrix")
                         | ("school_session/mod.rs", "presentation" | "snapshot")
                 ) {

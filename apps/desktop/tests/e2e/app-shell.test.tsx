@@ -184,7 +184,6 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
     currentQuarter: 3,
     recommended: {},
     departments: [],
-    busy: [],
   },
   factors: [],
   duplicates: 0,

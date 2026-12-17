@@ -4,8 +4,8 @@ use super::{
 };
 use crate::rooms::Rooms;
 use crate::schedule::{
-    add_days, alternation, array, teaching_periods, text, visible, ScheduleError, Term,
-    TimetableAxis,
+    add_days, agenda_layout::place_on_grid, alternation, array, teaching_periods, text, visible,
+    ScheduleError, Term, TimetableAxis,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -159,6 +159,8 @@ pub(crate) fn planning_week(
                 .cmp(&right.start_time)
                 .then(left.key.cmp(&right.key))
         });
+        // Clashing classes sit side by side, as the week's agenda draws them.
+        place_on_grid(&mut blocks, &teaching_periods);
         days.push(PlanningDay { day, blocks });
     }
     let carry_over = if events.is_empty() {
