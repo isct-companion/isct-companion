@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.RoomSlot
+import app.isctcompanion.core.TimetableSave
 import app.isctcompanion.core.setCourseRoom
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -34,6 +35,9 @@ internal fun CourseRoomDialog(request: CourseRoomRequest, dismiss: () -> Unit) {
     val school = request.slot.schoolRoom
     var room by remember { mutableStateOf(request.slot.room) }
     var busy by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    if (gone) return DeletedElsewhere(dismiss)
     AlertDialog(
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
@@ -41,6 +45,7 @@ internal fun CourseRoomDialog(request: CourseRoomRequest, dismiss: () -> Unit) {
         title = { Text(t("timetable.changeRoom")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                failure?.let { Text(it, color = Theme.colors.danger) }
                 Text(request.title, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
                 OutlinedTextField(
                     room, { room = it }, enabled = !busy, singleLine = true,
@@ -59,9 +64,13 @@ internal fun CourseRoomDialog(request: CourseRoomRequest, dismiss: () -> Unit) {
                 if (room == request.slot.room) return@TextButton dismiss()
                 busy = true
                 scope.launch {
-                    val saved = model.setCourseRoom(request.courseId, request.slot, room)
+                    val save = model.setCourseRoom(request.courseId, request.slot, room)
                     busy = false
-                    if (saved) dismiss()
+                    when (save) {
+                        TimetableSave.Saved -> dismiss()
+                        TimetableSave.Gone -> gone = true
+                        is TimetableSave.Failed -> failure = save.reason
+                    }
                 }
             }) { Text(t("common.save")) }
         },

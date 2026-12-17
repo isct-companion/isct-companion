@@ -802,17 +802,26 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
     internal suspend fun commit(intent: WorkspaceIntent): Boolean {
-        val session = session ?: return false
-        var committed = false
-        try {
-            committed = session.mutateCommit(intent).value() is OperationResult.Committed
-        } catch (error: SdkException.Conflict) {
-            // Re-read below.
+        if (session == null) return false
+        val error = tryCommit(intent) ?: return true
+        if (error !is SdkException.Conflict) problem = describe(error)
+        return false
+    }
+
+    /** [commit] for a form that says itself why it was not saved: what Core
+     * refused it for, or null once committed. */
+    internal suspend fun tryCommit(intent: WorkspaceIntent): Exception? {
+        val session = session ?: return SdkException.Closed()
+        val failure = try {
+            if (session.mutateCommit(intent).value() is OperationResult.Committed) null
+            else SdkException.Unavailable("workspace commit")
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            problem = describe(error)
+            error
         }
-        if (committed) scheduleRefresh()?.join() else refresh()
-        return committed
+        if (failure == null) scheduleRefresh()?.join() else refresh()
+        return failure
     }
 
     /** The study profile as the workspace stores it (`academicProfile`). */

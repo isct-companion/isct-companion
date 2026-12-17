@@ -75,7 +75,10 @@ pub(crate) fn planning_week(
     let courses = scheduled_courses(workspace, term);
     let events: Vec<_> = array(workspace, "events")
         .iter()
-        .filter(|row| visible(row) && text(row, "termId") == Some(term))
+        // A one-date event an older app synced has no weekday here.
+        .filter(|row| {
+            visible(row) && text(row, "termId") == Some(term) && !array(row, "days").is_empty()
+        })
         .collect();
     let mut days = Vec::new();
     let mut conflict_count = 0;

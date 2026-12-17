@@ -1547,6 +1547,7 @@
   "timetable.breakBand": "Break",
   "timetable.breakBetweenQuarters": "Break between quarters",
   "timetable.changeRoom": "Change room",
+  "timetable.deletedElsewhere": "This was deleted on another device.",
   "timetable.chooseAWeek": "Choose a week",
   "timetable.findCoursesAtThisTime": "Find courses at this time",
   "timetable.addWeeklyEventHere": "Add a weekly event here",

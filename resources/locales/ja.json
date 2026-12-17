@@ -1547,6 +1547,7 @@
   "timetable.breakBand": "休憩",
   "timetable.breakBetweenQuarters": "休み",
   "timetable.changeRoom": "教室を変更",
+  "timetable.deletedElsewhere": "ほかの端末で削除されました。",
   "timetable.chooseAWeek": "週を選ぶ",
   "timetable.findCoursesAtThisTime": "この時間の科目を検索",
   "timetable.addWeeklyEventHere": "ここに定例の予定を追加",

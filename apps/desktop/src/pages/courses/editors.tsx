@@ -340,7 +340,8 @@ export function CourseEditor({
             <span>{t("courses.title")}</span>
             <UiInput
               autoFocus
-              required
+              // Emptied, a school course takes the school's name again.
+              required={canEditSchedule}
               value={values.title}
               onChange={(e) => setValues({ ...values, title: e.target.value })}
               placeholder={t("courses.titleExample")}
@@ -615,7 +616,12 @@ export function EventEditor({
         color: draft.color,
       });
       if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
-      await onSave(changedFields(event && shown, draft));
+      const changed = changedFields(event && shown, draft);
+      const { days, startTime, endTime } = draft;
+      // The days and times say one thing together, so they go together.
+      const when = { days, startTime, endTime };
+      const moved = Object.keys(when).some((key) => key in changed);
+      await onSave({ ...changed, ...(moved && when) });
     });
   };
   return (

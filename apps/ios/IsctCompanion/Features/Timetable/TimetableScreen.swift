@@ -12,7 +12,12 @@ import SwiftUI
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    @State private var monday = TimetableScreen.monday(of: AppClock.now)
+    @State private var monday = TimetableScreen.week(of: AppClock.now)
+    /// The week 今日 goes to (Core's `TimetableHome`): this one, or the coming
+    /// one from an empty weekend.
+    @State private var home = TimetableScreen.week(of: AppClock.now)
+    /// The week shown was chosen, by Core as the page opened or by the person.
+    @State private var placed = false
     private var week: TimetablePage? { model.timetableWeeks[monday] }
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
@@ -63,15 +68,14 @@ struct TimetableScreen: View {
         // grid's data, and a vertical pull would fight the week swipe.
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space6) {
-                let thisWeek = Self.monday(of: AppClock.now)
                 TimetableHeader(
                     monday: monday,
                     days: Self.dayCount(week),
                     year: year,
                     exportTerm: shownTerm,
-                    atThisWeek: monday == thisWeek,
+                    atThisWeek: monday == home,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(home) } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -105,6 +109,11 @@ struct TimetableScreen: View {
         .onAppear {
             model.syncHint(.open(view: .timetable))
         }
+        .task(id: "\(AppModel.civil(AppClock.now))-\(weekRevision)") {
+            guard let answer = await model.timetableHome(on: AppClock.now), !Task.isCancelled else { return }
+            home = answer
+            if !placed { show(answer) }
+        }
         .task(id: "\(monday.timeIntervalSince1970)-\(weekRevision)") { [monday] in
             guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
             guard let loaded = await model.week(starting: monday), !Task.isCancelled else { return }
@@ -119,7 +128,7 @@ struct TimetableScreen: View {
             }
         }
         .sheet(isPresented: $showsPicker) {
-            WeekPicker(year: year, monday: monday) { picked in
+            WeekPicker(year: year, monday: monday, home: home) { picked in
                 withAnimation(Motion.base(reduceMotion)) { show(picked) }
                 showsPicker = false
             }
@@ -170,6 +179,7 @@ struct TimetableScreen: View {
     private func show(_ next: Date) {
         passing = nil
         dragOffset = 0
+        placed = true
         monday = next
     }
 
@@ -455,15 +465,6 @@ struct TimetableScreen: View {
         let start = calendar.startOfDay(for: date)
         let sinceMonday = (calendar.component(.weekday, from: start) + 5) % 7
         return calendar.date(byAdding: .day, value: -sinceMonday, to: start) ?? start
-    }
-
-    static func monday(of date: Date) -> Date {
-        let calendar = Calendar.tokyo
-        let start = calendar.startOfDay(for: date)
-        let weekday = calendar.component(.weekday, from: start)
-        // Saturday and Sunday look ahead to the coming week.
-        let offset = weekday == 1 ? 1 : weekday == 7 ? 2 : 2 - weekday
-        return calendar.date(byAdding: .day, value: offset, to: start) ?? start
     }
 }
 

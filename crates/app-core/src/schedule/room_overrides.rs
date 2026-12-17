@@ -110,10 +110,11 @@ pub(super) fn conflicts(course: &Value, terms: &[String], rooms: &Rooms) -> Vec<
 
 /// The course's overrides after `edits`, the `{slot, room, base}` the person
 /// decided in its form; every other slot keeps what it had. `base` is the
-/// school's room they saw, absent for a slot it no longer lists: a decision
-/// made against another is refused, as the person has not seen the change. The
-/// school's own room, or none, drops the override; any other is kept with that
-/// base, which settles a conflict. `Value::Null` when none is left.
+/// school's room they saw, absent for a slot it no longer lists, which can
+/// only be dropped. That room, the school's of now, or none, drops the
+/// override; any other is kept with that base, which settles a conflict the
+/// person saw and leaves one they did not to `conflicts`. `Value::Null` when
+/// none is left.
 pub(crate) fn edited(
     course: &Value,
     edits: &[Value],
@@ -123,19 +124,15 @@ pub(crate) fn edited(
     for edit in edits {
         let slot = text_or_empty(edit, "slot");
         let room = text_or_empty(edit, "room").trim();
-        let now = meeting_at(course, slot).map(school_room);
-        let seen = match (text(edit, "base"), now) {
-            (Some(base), Some(now)) => table.same(base, now),
-            (None, None) => room.is_empty(),
-            _ => false,
-        };
-        if !seen {
-            return Err(DataError::conflict(
-                "the school changed this class since the form showed it",
+        let base = text(edit, "base");
+        if read_key(slot).is_none() || (base.is_none() && !room.is_empty()) {
+            return Err(DataError::from(
+                "a room is set on a class the school lists".to_string(),
             ));
         }
         entries.retain(|entry| text(entry, "slot") != Some(slot));
-        if let Some(base) = now.filter(|now| !room.is_empty() && !table.same(room, now)) {
+        let school = [base, meeting_at(course, slot).map(school_room)];
+        if !room.is_empty() && !school.iter().flatten().any(|own| table.same(room, own)) {
             entries.push(json!({"slot": slot, "room": room, "base": base}));
         }
     }

@@ -1127,7 +1127,6 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
     meetings: [meeting],
     source: { provider: "manual" },
     id: "course-1",
-    editVersion: "opened-course",
     rev: 1,
     updatedAt: "2026-10-15T00:00:00Z",
     updatedBy: "test",

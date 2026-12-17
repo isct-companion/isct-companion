@@ -61,6 +61,26 @@ pub(super) fn timetable_weeks(
         .collect()
 }
 
+/// The Monday of the week a timetable opens on at `date`, and goes back to:
+/// that week, or the coming one from a weekend with nothing on it.
+pub(super) fn timetable_home(
+    workspace: &Value,
+    school: &SchoolReads,
+    date: &str,
+) -> Result<String, ScheduleError> {
+    let weekday = parse_civil_date(date)?.weekday().num_days_from_monday();
+    let monday = super::add_days(date, -i64::from(weekday))?;
+    if weekday < 5 {
+        return Ok(monday);
+    }
+    let (saturday, sunday) = (super::add_days(&monday, 5)?, super::add_days(&monday, 6)?);
+    let weekend = calendar_between(workspace, school, &saturday, &sunday)?;
+    if weekend.iter().any(|day| !day.occurrences.is_empty()) {
+        return Ok(monday);
+    }
+    super::add_days(&monday, 7)
+}
+
 /// Inclusive civil-date range with the timetable's cancellation context.
 pub(crate) fn calendar_between(
     workspace: &Value,

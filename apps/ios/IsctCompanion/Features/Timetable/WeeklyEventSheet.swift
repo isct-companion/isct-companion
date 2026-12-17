@@ -23,6 +23,8 @@ struct WeeklyEventSheet: View {
     let request: EventRequest
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    private enum Phase { case loading, unread, gone, ready }
+    @State private var phase = Phase.loading
     /// The stored event as the form opened on it; none for a new one.
     @State private var shown: EventForm?
     @State private var term: String?
@@ -31,8 +33,9 @@ struct WeeklyEventSheet: View {
     @State private var days: Set<UInt8> = []
     @State private var start = AppClock.now
     @State private var end = AppClock.now
-    @State private var ready = false
     @State private var busy = false
+    /// Why the last save failed.
+    @State private var failure: String?
     /// Core's answer for the form as it is (`EventCheck`); none yet until
     /// it has answered.
     @State private var check: EventCheck?
@@ -41,6 +44,9 @@ struct WeeklyEventSheet: View {
         NavigationStack {
             Form {
                 Group {
+                    if let failure {
+                        Section { Text(failure).foregroundStyle(Theme.danger) }
+                    }
                     Section {
                         TextField(t("courses.title"), text: $title)
                         TextField(t("common.room"), text: $room)
@@ -51,7 +57,7 @@ struct WeeklyEventSheet: View {
                     Section {
                         DatePicker(t("courses.starts"), selection: $start, displayedComponents: .hourAndMinute)
                         DatePicker(t("courses.ends"), selection: $end, displayedComponents: .hourAndMinute)
-                        if ready, check?.problem == .order {
+                        if phase == .ready, check?.problem == .order {
                             Text(t("courses.theEventMustEndAfter")).foregroundStyle(Theme.danger)
                         }
                     } footer: {
@@ -63,8 +69,23 @@ struct WeeklyEventSheet: View {
                 .themedRows()
             }
             .themedList()
-            .disabled(!ready)
-            .navigationTitle(t(isNew ? "courses.newWeeklyEvent" : "courses.editWeeklyEvent"))
+            .disabled(phase != .ready)
+            .overlay {
+                switch phase {
+                case .unread:
+                    ContentUnavailableView {
+                        Label(t("today.scheduleLoadFailed"), systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button(t("common.retry")) { Task { await load() } }
+                    }
+                    .background(Theme.bg)
+                case .gone:
+                    DeletedElsewhere()
+                case .loading, .ready:
+                    EmptyView()
+                }
+            }
+            .navigationTitle(t(eventId == nil ? "courses.newWeeklyEvent" : "courses.editWeeklyEvent"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel")) { dismiss() } }
@@ -80,26 +101,7 @@ struct WeeklyEventSheet: View {
         }
         .appNoticeFlow()
         .interactiveDismissDisabled(busy)
-        .task {
-            // Without Core's answer the form still opens, with nothing chosen
-            // and no quarter to save to.
-            switch request {
-            case let .new(day, periods):
-                if let draft = await model.newEventDraft(on: day, periods: periods) {
-                    term = draft.termId
-                    fill(days: Set(draft.days), from: draft.startTime, to: draft.endTime)
-                }
-            case let .edit(id):
-                if let form = await model.eventForm(id) {
-                    shown = form
-                    term = form.termId
-                    title = form.title
-                    room = form.room
-                    fill(days: Set(form.days), from: form.startTime, to: form.endTime)
-                }
-            }
-            ready = true
-        }
+        .task { await load() }
         // Core says whether the form can be saved, as saving judges it.
         .task(id: [title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
             check = await model.eventCheck(
@@ -107,11 +109,30 @@ struct WeeklyEventSheet: View {
         }
     }
 
-    private var isNew: Bool {
-        if case .new = request { true } else { false }
+    /// The event edited; none for a new one.
+    private var eventId: String? {
+        if case let .edit(id) = request { id } else { nil }
     }
 
-    private var canSave: Bool { ready && term != nil && check != nil && check?.problem == nil }
+    private func load() async {
+        switch request {
+        case let .new(day, periods):
+            guard let draft = await model.newEventDraft(on: day, periods: periods) else { return phase = .unread }
+            term = draft.termId
+            fill(days: Set(draft.days), from: draft.startTime, to: draft.endTime)
+        case let .edit(id):
+            guard let answer = await model.eventForm(id) else { return phase = .unread }
+            guard let form = answer else { return phase = .gone }
+            shown = form
+            term = form.termId
+            title = form.title
+            room = form.room
+            fill(days: Set(form.days), from: form.startTime, to: form.endTime)
+        }
+        phase = .ready
+    }
+
+    private var canSave: Bool { phase == .ready && term != nil && check != nil && check?.problem == nil }
 
     private func fill(days: Set<UInt8>, from: String, to: String) {
         self.days = days
@@ -119,15 +140,18 @@ struct WeeklyEventSheet: View {
         end = Self.time(to) ?? end
     }
 
-    /// What the form changed, or all of a new event's fields.
+    /// What the form changed, or all of a new event's fields. The days and
+    /// times say one thing together, so they go together.
     private var changes: [String: Any] {
         var fields: [String: Any] = [:]
         if title != shown?.title { fields["title"] = title }
         if room != shown?.room { fields["room"] = room }
-        if days != shown.map({ Set($0.days) }) { fields["days"] = days.sorted().map(Int.init) }
         let (from, to) = (Self.clock(start), Self.clock(end))
-        if from != shown?.startTime { fields["startTime"] = from }
-        if to != shown?.endTime { fields["endTime"] = to }
+        if days != shown.map({ Set($0.days) }) || from != shown?.startTime || to != shown?.endTime {
+            fields["days"] = days.sorted().map(Int.init)
+            fields["startTime"] = from
+            fields["endTime"] = to
+        }
         return fields
     }
 
@@ -137,7 +161,11 @@ struct WeeklyEventSheet: View {
         guard !changes.isEmpty else { return dismiss() }
         busy = true
         defer { busy = false }
-        if await model.saveEvent(termId: term, fields: changes, editing: shown?.editing) { dismiss() }
+        switch await model.saveEvent(termId: term, fields: changes, eventId: eventId) {
+        case .saved: dismiss()
+        case .gone: phase = .gone
+        case let .failed(reason): failure = reason
+        }
     }
 
     /// `13:30` as a time today in Tokyo, for the pickers.
@@ -151,6 +179,14 @@ struct WeeklyEventSheet: View {
     private static func clock(_ date: Date) -> String {
         let parts = Calendar.tokyo.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+}
+
+/// Covers a form whose subject was deleted while it was open; Cancel leaves.
+struct DeletedElsewhere: View {
+    var body: some View {
+        ContentUnavailableView(t("timetable.deletedElsewhere"), systemImage: "trash")
+            .background(Theme.bg)
     }
 }
 

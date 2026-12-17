@@ -97,15 +97,16 @@ pub enum WorkspaceIntent {
     RemoveTerm {
         term_id: String,
     },
-    /// Creates a course, or changes the one `editing` names: only the fields
-    /// the draft carries are written, and a null clears the person's own.
+    /// Creates a course, or changes `course_id`: only the fields the draft
+    /// carries are written, over whatever they hold by now, and a null clears
+    /// the person's own.
     SaveCourse {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
+        course_id: Option<String>,
     },
     /// Sets the room of one weekly slot of a school course
     /// (`Occurrence.roomSlot`) for its whole quarter. An empty room, or the
@@ -114,11 +115,12 @@ pub enum WorkspaceIntent {
         course_id: String,
         slot: String,
         room: String,
-        /// The school's room the form showed; another by now is a conflict.
+        /// The school's room the form showed. When the school gives another
+        /// by now, the course shows both (`CourseDetail.roomConflicts`).
         base: String,
     },
     DeleteCourseBatch {
-        courses: Vec<EditedRow>,
+        course_ids: Vec<String>,
     },
     RemoveCatalogPlans {
         course_ids: Vec<String>,
@@ -141,18 +143,20 @@ pub enum WorkspaceIntent {
         term_id: String,
         offering_ids: Vec<String>,
     },
-    /// Adds a weekly event, or changes the one `editing` names: only the
-    /// fields the draft carries are written.
+    /// Adds a weekly event, or changes `event_id`: only the fields the draft
+    /// carries are written, over whatever they hold by now. The days and
+    /// times mean something only together, so a form that changed one of them
+    /// sends all three.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
+        event_id: Option<String>,
     },
     DeleteEvent {
-        event: EditedRow,
+        event_id: String,
     },
     /// Copies every weekly event of `from_term_id` into `term_id`.
     CopyEvents {
@@ -324,8 +328,8 @@ pub enum WorkspaceIntent {
     },
 }
 
-/// The row a form edits, as the form was opened on it. The save is refused
-/// when the row changed or was deleted since
+/// The row a form that saves whole edits, as the form was opened on it. The
+/// save is refused when the row changed or was deleted since
 /// (`approach/single-commit-path-events`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -527,7 +531,7 @@ pub(crate) fn save_event(
     current: &Value,
     draft: &Value,
     term_id: &str,
-    editing: Option<EditedRow>,
+    event_id: Option<&str>,
 ) -> Result<String, DataError> {
     validate_term(term_id)?;
     let mut fields = Map::new();
@@ -548,10 +552,11 @@ pub(crate) fn save_event(
         fields.insert(key.into(), value);
     }
     fields.insert("termId".into(), term_id.into());
-    let id = match editing {
-        Some(editing) => {
-            edited_row(current, "events", &editing)?;
-            editing.id
+    match event_id {
+        Some(id) => {
+            live_row(current, "events", id)?;
+            write.patch("personal_events", id, fields)?;
+            Ok(id.into())
         }
         None => {
             fields.entry("room").or_insert_with(|| "".into());
@@ -560,17 +565,12 @@ pub(crate) fn save_event(
                 fields.insert("color".into(), color.into());
             }
             fields.insert("kind".into(), "event".into());
-            Uuid::now_v7().to_string()
+            let id = Uuid::now_v7().to_string();
+            fields.insert("id".into(), id.as_str().into());
+            write.put("personal_events", fields.into(), None)?;
+            Ok(id)
         }
-    };
-    write.patch(
-        "personal_events",
-        &id,
-        fields
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.clone())),
-    )?;
-    Ok(id)
+    }
 }
 
 pub(crate) fn delete_event(
@@ -678,13 +678,13 @@ fn apply_intent(
         WorkspaceIntent::SaveCourse {
             draft,
             term_id,
-            editing,
+            course_id,
         } => save_course(
             write,
             current,
             draft,
             term_id,
-            editing,
+            course_id.as_deref(),
             school.rooms.table(),
         ),
         WorkspaceIntent::SetCourseRoom {
@@ -699,8 +699,8 @@ fn apply_intent(
             json!({"slot": slot, "room": room, "base": base}),
             school.rooms.table(),
         ),
-        WorkspaceIntent::DeleteCourseBatch { courses } => {
-            delete_course_batch(write, current, courses)
+        WorkspaceIntent::DeleteCourseBatch { course_ids } => {
+            delete_course_batch(write, current, course_ids)
         }
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids,
@@ -728,12 +728,9 @@ fn apply_intent(
         WorkspaceIntent::SaveEvent {
             draft,
             term_id,
-            editing,
-        } => save_event(write, current, &draft, &term_id, editing).map(|_| ()),
-        WorkspaceIntent::DeleteEvent { event } => {
-            edited_row(current, "events", &event)?;
-            delete_event(write, current, &event.id)
-        }
+            event_id,
+        } => save_event(write, current, &draft, &term_id, event_id.as_deref()).map(|_| ()),
+        WorkspaceIntent::DeleteEvent { event_id } => delete_event(write, current, &event_id),
         WorkspaceIntent::CopyEvents {
             from_term_id,
             term_id,
@@ -1044,8 +1041,14 @@ fn rows<'a>(
         .ok_or_else(|| format!("workspace {field} must be an array").into())
 }
 
-/// The row a form edits, still live. A target deleted since the form opened
-/// is a conflict, not a row to bring back.
+/// The row an edit names, still live. One deleted since the form opened is a
+/// conflict, not a row to bring back.
+fn live_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Result<&'a Value, DataError> {
+    visible_row(workspace, field, id)
+        .ok_or_else(|| DataError::conflict(format!("{field}/{id} was deleted")))
+}
+
+/// The row a form that saves whole edits, as that form showed it.
 fn edited_row<'a>(
     workspace: &'a Value,
     field: &str,

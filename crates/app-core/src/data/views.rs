@@ -594,11 +594,8 @@ impl DataStore {
                 if let Some(row) = overlay {
                     course["overlayId"] = row["id"].clone();
                 }
-                // The course editor writes a catalog or LMS course's
-                // effective overlay, including its deletion or absence.
+                // A catalog or LMS course changes with its effective overlay.
                 if course.pointer("/source/provider").and_then(Value::as_str) != Some("manual") {
-                    course["editVersion"] =
-                        overlay.map_or_else(|| json!("missing"), |row| row["editVersion"].clone());
                     let rev = overlay.as_ref().and_then(|row| row["rev"].as_u64());
                     course["rev"] = rev.unwrap_or(0).into();
                 }

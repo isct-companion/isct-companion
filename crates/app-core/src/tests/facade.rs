@@ -1173,14 +1173,14 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     mutate(WorkspaceIntent::SaveCourse {
         draft: json!({"title":"Old personal course","meetings":[]}),
         term_id: "2025-1Q".into(),
-        editing: None,
+        course_id: None,
     });
     let added = mutate(WorkspaceIntent::SaveCourse {
         draft: json!({"title":"Personal seminar","meetings":[{
             "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
         }]}),
         term_id: "2026-1Q".into(),
-        editing: None,
+        course_id: None,
     });
     let course = added.workspace["courses"]
         .as_array()

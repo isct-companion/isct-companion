@@ -1547,6 +1547,7 @@
   "timetable.breakBand": "休息",
   "timetable.breakBetweenQuarters": "学季间休息",
   "timetable.changeRoom": "修改教室",
+  "timetable.deletedElsewhere": "此内容已在别的设备上删除。",
   "timetable.chooseAWeek": "选择周",
   "timetable.findCoursesAtThisTime": "搜索此时段课程",
   "timetable.addWeeklyEventHere": "在这里添加固定日程",

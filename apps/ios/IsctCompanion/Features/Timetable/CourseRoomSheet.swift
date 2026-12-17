@@ -16,6 +16,9 @@ struct CourseRoomSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var room: String
     @State private var busy = false
+    @State private var gone = false
+    /// Why the last save failed.
+    @State private var failure: String?
     @FocusState private var focused: Bool
 
     init(request: CourseRoomRequest) {
@@ -27,6 +30,9 @@ struct CourseRoomSheet: View {
         NavigationStack {
             Form {
                 Group {
+                    if let failure {
+                        Section { Text(failure).foregroundStyle(Theme.danger) }
+                    }
                     Section {
                         TextField(request.slot.schoolRoom.isEmpty ? t("common.room") : request.slot.schoolRoom, text: $room)
                             .focused($focused)
@@ -45,6 +51,8 @@ struct CourseRoomSheet: View {
                 .themedRows()
             }
             .themedList()
+            .disabled(gone)
+            .overlay { if gone { DeletedElsewhere() } }
             .navigationTitle(t("timetable.changeRoom"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -54,6 +62,7 @@ struct CourseRoomSheet: View {
                         ProgressView()
                     } else {
                         Button(t("common.save")) { Task { await save() } }
+                            .disabled(gone)
                     }
                 }
             }
@@ -68,6 +77,10 @@ struct CourseRoomSheet: View {
         guard room != request.slot.room else { return dismiss() }
         busy = true
         defer { busy = false }
-        if await model.setCourseRoom(request.courseId, request.slot, room: room) { dismiss() }
+        switch await model.setCourseRoom(request.courseId, request.slot, room: room) {
+        case .saved: dismiss()
+        case .gone: gone = true
+        case let .failed(reason): failure = reason
+        }
     }
 }

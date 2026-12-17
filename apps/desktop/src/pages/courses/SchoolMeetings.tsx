@@ -8,8 +8,7 @@ import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 
 /** A room decided in the form, and the school's room it was decided against:
- * none for a class the school no longer lists. Core refuses the save when the
- * school has changed it since. */
+ * none for a class the school no longer lists. */
 export type RoomEdit = {
   room: string;
   base?: string;

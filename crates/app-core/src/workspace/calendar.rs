@@ -170,8 +170,7 @@ pub(super) fn delete_visible(
     table: &str,
     id: &str,
 ) -> Result<(), DataError> {
-    let row =
-        visible_row(current, field, id).ok_or_else(|| format!("{field} record was not found"))?;
+    let row = live_row(current, field, id)?;
     write.delete(table, id, revision(row)).map(|_| ())
 }
 

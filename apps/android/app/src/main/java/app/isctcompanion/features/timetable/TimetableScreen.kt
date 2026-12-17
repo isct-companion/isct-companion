@@ -89,6 +89,7 @@ import app.isctcompanion.core.TimetableAxis
 import app.isctcompanion.core.TimetableYear
 import app.isctcompanion.core.TodayPhase
 import app.isctcompanion.core.deleteEvent
+import app.isctcompanion.core.timetableHome
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.PageRelease
@@ -130,11 +131,10 @@ fun TimetableScreen() {
     val navigator = LocalNavigator.current
     // Weeks are a pager's pages around the week first shown; the shown week is
     // the page the pager rests on.
-    val anchor = rememberSaveable { monday(Format.today()) }
+    val anchor = rememberSaveable { startOfWeek(Format.today()) }
     val pager = rememberPagerState(initialPage = weekCenter) { weekPages }
     fun mondayOf(page: Int): LocalDate = anchor.plusWeeks((page - weekCenter).toLong())
-    fun pageOf(date: LocalDate): Int =
-        weekCenter + ChronoUnit.WEEKS.between(anchor, date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt()
+    fun pageOf(date: LocalDate): Int = weekCenter + ChronoUnit.WEEKS.between(anchor, startOfWeek(date)).toInt()
     val monday by remember { derivedStateOf { mondayOf(pager.settledPage) } }
     val weekRevision = model.timetableWeeks.revision
     val week = model.timetableWeeks[monday]
@@ -151,10 +151,23 @@ fun TimetableScreen() {
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { model.open(SyncView.Timetable) }
+    // The week 今日 goes to (Core's `TimetableHome`): this one, or the coming
+    // one from an empty weekend. The page opens there unless a link names a day.
+    val today = Format.today()
+    var home by rememberSaveable { mutableStateOf(startOfWeek(today)) }
+    var placed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navigator.timetableDate) {
         val date = navigator.timetableDate ?: return@LaunchedEffect
+        placed = true
         pager.scrollToPage(pageOf(LocalDate.parse(date)))
         navigator.timetableDate = null
+    }
+    LaunchedEffect(today, weekRevision) {
+        home = model.timetableHome(today) ?: return@LaunchedEffect
+        if (!placed) {
+            placed = true
+            pager.scrollToPage(pageOf(home))
+        }
     }
     val requestedMonday = monday
     LaunchedEffect(requestedMonday, weekRevision) {
@@ -225,8 +238,9 @@ fun TimetableScreen() {
         Column(Modifier.padding(horizontal = Theme.space6), verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
             TimetableHeader(
                 monday, dayCount(week), year, exportTerm,
+                atThisWeek = monday == home,
                 openPicker = { picker = true },
-                toToday = { go(thisWeek()) },
+                toToday = { go(home) },
             )
             GuideTip("timetable-marks", "timetable.longPressAClassTo")
         }
@@ -280,7 +294,7 @@ fun TimetableScreen() {
         }
     }
     if (picker) {
-        WeekPicker(year, monday, dismiss = { picker = false }) { picked ->
+        WeekPicker(year, monday, home, dismiss = { picker = false }) { picked ->
             picker = false
             go(picked)
         }
@@ -304,18 +318,12 @@ fun TimetableScreen() {
 
 private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)
 
-internal fun thisWeek() = monday(Format.today())
-
 /** Monday to Friday, and the weekend as far as something is on it. */
 private fun dayCount(week: TimetablePage?): Int =
     maxOf(5, (week?.agendas?.indexOfLast { it.occurrences.isNotEmpty() } ?: 0) + 1)
 
-/** Saturday and Sunday look ahead to the coming week. */
-fun monday(date: LocalDate): LocalDate = when (date.dayOfWeek) {
-    DayOfWeek.SATURDAY -> date.plusDays(2)
-    DayOfWeek.SUNDAY -> date.plusDays(1)
-    else -> date.minusDays((date.dayOfWeek.value - 1).toLong())
-}
+/** The Monday of the week [date] is in. */
+private fun startOfWeek(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 @Composable
 private fun Grid(

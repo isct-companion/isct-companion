@@ -1,6 +1,15 @@
 import Foundation
 import IsctCore
 
+/// How saving a timetable form ended.
+enum TimetableSave {
+    case saved
+    /// What it edits was deleted while the form was open.
+    case gone
+    /// Not saved, with what to tell the person.
+    case failed(String)
+}
+
 /// What the person changes on the timetable besides a session's mark: their
 /// weekly events, and the room of a school course's weekly class. A save
 /// carries only the fields that changed; Core writes those.
@@ -14,10 +23,19 @@ extension AppModel {
         return draft
     }
 
-    /// A stored weekly event for its form; none once it is gone.
-    func eventForm(_ id: String) async -> EventForm? {
+    /// A stored weekly event for its form: `.some(nil)` once it is deleted,
+    /// none when it could not be read.
+    func eventForm(_ id: String) async -> EventForm?? {
         guard case let .eventForm(form)? = await timetableAnswer(.eventForm(eventId: id)) else { return nil }
-        return form
+        return .some(form)
+    }
+
+    /// The Monday the timetable opens on and goes back to (Core's
+    /// `TimetableHome`).
+    func timetableHome(on day: Date) async -> Date? {
+        guard case let .timetableHome(monday)? = await timetableAnswer(.timetableHome(date: Self.civil(day)))
+        else { return nil }
+        return Format.civilDate(monday)
     }
 
     /// Whether a weekly event's form can be saved, as saving judges it
@@ -29,24 +47,35 @@ extension AppModel {
         return check
     }
 
-    /// Adds a weekly event to `termId`, or changes the one `editing` names by
-    /// `fields`. `false` when Core did not take it.
-    func saveEvent(termId: String, fields: [String: Any], editing: EditedRow?) async -> Bool {
-        guard let data = try? JSONSerialization.data(withJSONObject: fields),
-            let json = String(data: data, encoding: .utf8)
-        else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: editing))
+    /// Adds a weekly event to `termId`, or changes `eventId` by `fields`.
+    func saveEvent(termId: String, fields: [String: Any], eventId: String?) async -> TimetableSave {
+        let json: String
+        do {
+            json = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+        } catch { return .failed(Self.describe(error)) }
+        return await save(.saveEvent(draft: json, termId: termId, eventId: eventId))
     }
 
     func deleteEvent(_ id: String) async {
-        guard let form = await eventForm(id) else { return }
-        _ = await editWorkspace(.deleteEvent(event: form.editing))
+        _ = await editWorkspace(.deleteEvent(eventId: id))
     }
 
     /// Sets the room of one weekly class of a school course for its quarter;
     /// the school's own room, or none, follows the school again.
-    func setCourseRoom(_ courseId: String, _ slot: RoomSlot, room: String) async -> Bool {
-        await editWorkspace(.setCourseRoom(courseId: courseId, slot: slot.slot, room: room, base: slot.schoolRoom))
+    func setCourseRoom(_ courseId: String, _ slot: RoomSlot, room: String) async -> TimetableSave {
+        await save(.setCourseRoom(courseId: courseId, slot: slot.slot, room: room, base: slot.schoolRoom))
+    }
+
+    /// A conflict means only that: these saves go over whatever else changed.
+    private func save(_ intent: WorkspaceIntent) async -> TimetableSave {
+        do {
+            try await commit(intent)
+            return .saved
+        } catch SdkError.Conflict {
+            return .gone
+        } catch {
+            return .failed(Self.describe(error))
+        }
     }
 
     private func timetableAnswer(_ query: WorkspaceQuery) async -> WorkspaceQueryResult? {

@@ -28,20 +28,22 @@ pub(super) fn validate_contract<T: DeserializeOwned>(
     table: &str,
     value: &Value,
 ) -> Result<(), DataError> {
-    serde_json::from_value::<T>(value.clone())
-        .map(|_| ())
+    read_contract::<T>(table, value).map(|_| ())
+}
+
+fn read_contract<T: DeserializeOwned>(table: &str, value: &Value) -> Result<T, DataError> {
+    T::deserialize(value)
         .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))
 }
 
-/// Domain rules every local writer (workspace intents, MCP, scheduler) must
-/// meet beyond the wire shape. Synced and imported rows are only shape-checked;
+/// The wire shape, and the domain rules every local writer (workspace
+/// intents, MCP, scheduler) must meet beyond it. Synced and imported rows are only shape-checked;
 /// read models skip and report a stored record they cannot evaluate.
 pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), DataError> {
     let invalid = |error: &dyn std::fmt::Display| DataError::from(format!("{table}: {error}"));
     match table {
         "manual_courses" => {
-            let course = serde_json::from_value::<crate::contracts::Course>(value.clone())
-                .map_err(|error| invalid(&error))?;
+            let course = read_contract::<crate::contracts::Course>(table, value)?;
             match crate::schedule::course_check(&course.meetings).problem {
                 None => {}
                 Some(crate::schedule::MeetingProblem::Times) => {
@@ -54,8 +56,7 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
             Ok(())
         }
         "personal_events" => {
-            let event = serde_json::from_value::<crate::contracts::PersonalEvent>(value.clone())
-                .map_err(|error| invalid(&error))?;
+            let event = read_contract::<crate::contracts::PersonalEvent>(table, value)?;
             use crate::schedule::EventProblem;
             match crate::schedule::event_problem(
                 &event.title,
@@ -74,13 +75,10 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
             }
             Ok(())
         }
-        "schedule_overrides" => {
-            serde_json::from_value::<crate::contracts::ScheduleOverride>(value.clone())
-                .map_err(|error| invalid(&error))?
-                .validate()
-                .map_err(|error| invalid(&error))
-        }
-        _ => Ok(()),
+        "schedule_overrides" => read_contract::<crate::contracts::ScheduleOverride>(table, value)?
+            .validate()
+            .map_err(|error| invalid(&error)),
+        _ => validate_user_record(table, value),
     }
 }
 

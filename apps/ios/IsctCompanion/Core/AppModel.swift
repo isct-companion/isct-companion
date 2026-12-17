@@ -743,7 +743,7 @@ final class AppModel {
     func dismissProblem() { problem = nil }
 
     /// Route a committed intent through the same pending read as its event.
-    private func commit(_ intent: WorkspaceIntent) async throws {
+    func commit(_ intent: WorkspaceIntent) async throws {
         guard let session else { throw SdkError.Closed }
         do {
             guard case .committed = try await session.mutateCommit(intent: intent).value()

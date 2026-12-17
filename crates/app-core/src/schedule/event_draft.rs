@@ -8,14 +8,15 @@ use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+use super::calendar::{academic_year_of, quarter_range};
 use super::{parse_civil_date, text, timing::teaching_periods, ScheduleError};
-use crate::workspace::EditedRow;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NewEventDraft {
-    /// The quarter `date` falls in, else the workspace's current one.
+    /// The quarter `date` falls in, or between quarters the one that starts
+    /// next.
     pub term_id: Option<String>,
     /// 1 = Monday … 7 = Sunday.
     pub days: Vec<u8>,
@@ -35,8 +36,6 @@ pub struct EventForm {
     pub days: Vec<u8>,
     pub start_time: String,
     pub end_time: String,
-    /// What `SaveEvent` and `DeleteEvent` name it by.
-    pub editing: EditedRow,
 }
 
 pub(super) fn event_form(
@@ -45,9 +44,7 @@ pub(super) fn event_form(
 ) -> Result<Option<EventForm>, ScheduleError> {
     super::visible_by_id(workspace, "events", event_id)
         .map(|row| {
-            let mut form = row.clone();
-            form["editing"] = serde_json::json!({"id": event_id, "version": row["editVersion"]});
-            serde_json::from_value(form)
+            EventForm::deserialize(row)
                 .map_err(|error| ScheduleError::InvalidInput(error.to_string()))
         })
         .transpose()
@@ -107,6 +104,27 @@ pub(crate) fn event_problem(
 /// afternoon's first block.
 const AFTERNOON: u8 = 5;
 
+/// The first quarter not over on `date`: the one it falls in, or between
+/// quarters the next. None when the calendar knows no quarter around it.
+fn event_term(workspace: &Value, date: &str) -> Result<Option<String>, ScheduleError> {
+    let year = academic_year_of(date)?;
+    let mut over = false;
+    for (year, quarter) in (1..=4)
+        .map(|quarter| (year, quarter))
+        .chain([(year + 1, 1)])
+    {
+        let term = format!("{year}-{quarter}Q");
+        match quarter_range(workspace, &term)? {
+            Some(range) if date <= range.to.as_str() => return Ok(Some(term)),
+            Some(_) => over = true,
+            // Not published yet, but next after one that is over.
+            None if over => return Ok(Some(term)),
+            None => {}
+        }
+    }
+    Ok(None)
+}
+
 /// A new event on `date` (a civil date), on `weekday` when a timetable
 /// column without dates names one, at `periods` when a cell chose them.
 pub(super) fn new_event_draft(
@@ -147,8 +165,11 @@ pub(super) fn new_event_draft(
     };
     let (start_time, end_time) = (start.start_time.clone(), end.end_time.clone());
     Ok(NewEventDraft {
-        term_id: crate::data::current_term_for(workspace, day)
-            .or_else(|| text(workspace, "currentTerm").map(str::to_owned)),
+        term_id: match event_term(workspace, date)? {
+            Some(term) => Some(term),
+            None => crate::data::current_term_for(workspace, day)
+                .or_else(|| text(workspace, "currentTerm").map(str::to_owned)),
+        },
         days: vec![weekday],
         start_time,
         end_time,

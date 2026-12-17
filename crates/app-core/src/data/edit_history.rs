@@ -69,8 +69,13 @@ fn is_unwritten(stamp: &Stamp) -> bool {
 }
 
 impl History {
+    /// When `unit` was written. An item of a list a history names has that
+    /// list's time unless it has one of its own (`UNKNOWN_BEFORE`).
     fn at(&self, unit: &str) -> &Stamp {
-        self.fields.get(unit).unwrap_or(&self.rest)
+        self.fields
+            .get(unit)
+            .or_else(|| self.fields.get(unit.split_once('/')?.0))
+            .unwrap_or(&self.rest)
     }
 
     fn latest(&self) -> &Stamp {
@@ -97,6 +102,13 @@ const OBJECTS: &[&str] = &["academicProfile", "classGroups"];
 /// Settings every device starts with. Their first revision is the app's, not
 /// the person's, so it is older than any edit.
 const SEEDED: &[&str] = &["terms", "academicProfile", "classGroups"];
+
+/// Lists the versions without a history do not know: they drop them from a
+/// record they rewrite, which is no edit.
+const UNKNOWN_BEFORE: &[(&str, &str)] = &[
+    ("course_overrides", "extraClasses"),
+    ("course_overrides", "rooms"),
+];
 
 type Units = BTreeMap<String, Value>;
 
@@ -227,6 +239,11 @@ fn history_of(kind: &str, row: &Value) -> History {
             text(row, "updatedBy").to_owned(),
         )
     };
+    let fields = UNKNOWN_BEFORE
+        .iter()
+        .filter(|(table, field)| *table == kind && row[*field].is_null())
+        .map(|(_, field)| ((*field).to_owned(), Stamp::default()))
+        .collect();
     History {
         rev: revision(row),
         deletion: deleted.map(|deleted| Deletion {
@@ -234,7 +251,7 @@ fn history_of(kind: &str, row: &Value) -> History {
             deleted: Some(deleted.to_owned()),
         }),
         rest,
-        fields: BTreeMap::new(),
+        fields,
     }
 }
 
@@ -289,7 +306,9 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
         if let Some(value) = value {
             units.insert(unit.clone(), value.clone());
         }
-        if *at != history.rest {
+        // A list comes before its items, which then need a time of their own
+        // only when it differs from the list's.
+        if at != history.at(unit) {
             history.fields.insert(unit.clone(), at.clone());
         }
     }

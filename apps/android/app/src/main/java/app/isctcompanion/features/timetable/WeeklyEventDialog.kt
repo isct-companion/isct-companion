@@ -23,6 +23,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +38,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.core.EventCheck
 import app.isctcompanion.core.EventForm
 import app.isctcompanion.core.EventProblem
+import app.isctcompanion.core.TimetableSave
 import app.isctcompanion.core.eventCheck
 import app.isctcompanion.core.eventForm
 import app.isctcompanion.core.newEventDraft
@@ -74,21 +76,34 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var room by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(emptySet<Int>()) }
-    var ready by remember { mutableStateOf(false) }
+    var phase by remember { mutableStateOf(FormPhase.LOADING) }
+    val ready = phase == FormPhase.READY
+    var attempt by remember { mutableIntStateOf(0) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val start = rememberTimePickerState(is24Hour = true)
     val end = rememberTimePickerState(is24Hour = true)
-    LaunchedEffect(request) {
-        // Without Core's answer the form still opens, with nothing chosen and
-        // no quarter to save to.
+    LaunchedEffect(request, attempt) {
+        phase = FormPhase.LOADING
         when (request) {
-            is EventRequest.New -> model.newEventDraft(request.day, request.periods)?.let { draft ->
+            is EventRequest.New -> {
+                val draft = model.newEventDraft(request.day, request.periods)
+                if (draft == null) {
+                    phase = FormPhase.UNREAD
+                    return@LaunchedEffect
+                }
                 term = draft.termId
                 days = draft.days.map { it.toInt() }.toSet()
                 start.set(draft.startTime)
                 end.set(draft.endTime)
             }
-            is EventRequest.Edit -> model.eventForm(request.id)?.let { form ->
+            is EventRequest.Edit -> {
+                val answer = model.eventForm(request.id)
+                val form = answer?.v1
+                if (form == null) {
+                    phase = if (answer == null) FormPhase.UNREAD else FormPhase.GONE
+                    return@LaunchedEffect
+                }
                 shown = form
                 term = form.termId
                 title = form.title
@@ -98,7 +113,7 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
                 end.set(form.endTime)
             }
         }
-        ready = true
+        phase = FormPhase.READY
     }
     // Core says whether the form can be saved, as saving judges it.
     var check by remember { mutableStateOf<EventCheck?>(null) }
@@ -108,6 +123,15 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
         check = model.eventCheck(title, days.sorted(), startTime, endTime)
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
+    if (phase == FormPhase.GONE) return DeletedElsewhere(dismiss)
+    if (phase == FormPhase.UNREAD) {
+        return AlertDialog(
+            onDismissRequest = dismiss,
+            text = { Text(t("today.scheduleLoadFailed")) },
+            confirmButton = { TextButton(onClick = { attempt++ }) { Text(t("common.retry")) } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(t("common.cancel")) } },
+        )
+    }
     AlertDialog(
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
@@ -115,6 +139,7 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
         title = { Text(t(if (request is EventRequest.New) "courses.newWeeklyEvent" else "courses.editWeeklyEvent")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
+                failure?.let { Text(it, color = Theme.colors.danger) }
                 OutlinedTextField(
                     title, { title = it }, enabled = ready, singleLine = true,
                     label = { Text(t("courses.title")) }, modifier = Modifier.fillMaxWidth(),
@@ -136,24 +161,43 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
                 val quarter = term ?: return@TextButton
-                // What the form changed, or all of a new event's fields.
+                // What the form changed, or all of a new event's fields. The
+                // days and times say one thing together, so they go together.
                 val before = shown
                 val fields = JSONObject()
                 if (title != before?.title) fields.put("title", title)
                 if (room != before?.room) fields.put("room", room)
-                if (days != before?.days?.map { it.toInt() }?.toSet()) fields.put("days", JSONArray(days.sorted()))
-                if (startTime != before?.startTime) fields.put("startTime", startTime)
-                if (endTime != before?.endTime) fields.put("endTime", endTime)
+                if (days != before?.days?.map { it.toInt() }?.toSet() ||
+                    startTime != before?.startTime || endTime != before?.endTime
+                ) {
+                    fields.put("days", JSONArray(days.sorted())).put("startTime", startTime).put("endTime", endTime)
+                }
                 if (fields.length() == 0) return@TextButton dismiss()
                 busy = true
                 scope.launch {
-                    val saved = model.saveEvent(quarter, fields, before?.editing)
+                    val save = model.saveEvent(quarter, fields, (request as? EventRequest.Edit)?.id)
                     busy = false
-                    if (saved) dismiss()
+                    when (save) {
+                        TimetableSave.Saved -> dismiss()
+                        TimetableSave.Gone -> phase = FormPhase.GONE
+                        is TimetableSave.Failed -> failure = save.reason
+                    }
                 }
             }) { Text(t("common.save")) }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(t("common.cancel")) } },
+    )
+}
+
+private enum class FormPhase { LOADING, UNREAD, GONE, READY }
+
+/** In place of a form whose subject was deleted while it was open. */
+@Composable
+internal fun DeletedElsewhere(dismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        text = { Text(t("timetable.deletedElsewhere")) },
+        confirmButton = { TextButton(onClick = dismiss) { Text(t("common.close")) } },
     )
 }
 

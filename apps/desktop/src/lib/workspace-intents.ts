@@ -10,7 +10,7 @@ export type WorkspaceIntent = GeneratedWorkspaceIntent;
 /** A committed intent: what it changed and Core's commit sequence. */
 export type CoreWorkspaceCommit = GeneratedWorkspaceCommit;
 
-/** An editable read carries Core's baseline for the actual stored row. */
+/** What a form that saves its row whole names it by: the row as it showed it. */
 export function editedRow(row: {
   id: string;
   editVersion?: string;

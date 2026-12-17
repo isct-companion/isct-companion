@@ -45,10 +45,10 @@ internal fun TimetableHeader(
     days: Int,
     year: TimetableYear?,
     term: String?,
+    atThisWeek: Boolean,
     openPicker: () -> Unit,
     toToday: () -> Unit,
 ) {
-    val atThisWeek = monday == thisWeek()
     Column(
         Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2, end = Theme.space2),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),

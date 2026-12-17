@@ -3484,6 +3484,9 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
         ),
         (Some("2026-4Q"), vec![1], "10:45", "15:10")
     );
+    // Between quarters, the one that starts next.
+    let between = draft(json!({"kind":"newEventDraft","date":"2026-11-27"})).unwrap();
+    assert_eq!(between.term_id.as_deref(), Some("2026-4Q"));
     let column = draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":2})).unwrap();
     assert_eq!(column.days, [2]);
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":8})).is_err());

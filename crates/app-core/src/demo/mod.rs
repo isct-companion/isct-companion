@@ -20,7 +20,7 @@ use crate::lms_ingest::{
 use crate::notes::CourseFolder;
 use crate::ports::{SecretError, SecretVault};
 use crate::sync_state::{self, Key};
-use crate::workspace::{EditedRow, WorkspaceIntent};
+use crate::workspace::WorkspaceIntent;
 use crate::Core;
 use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
 use chrono::{DateTime, TimeZone, Utc};
@@ -201,11 +201,7 @@ pub fn seed(core: &Core, course_root: &Path) -> Result<(), String> {
             WorkspaceIntent::SaveCourse {
                 draft: json!({"color": color, "onTimetable": true}),
                 term_id: "2026-2Q".into(),
-                // A new demo store holds no course overlay yet.
-                editing: Some(EditedRow {
-                    id: course_id(store, *lms_course)?,
-                    version: "missing".into(),
-                }),
+                course_id: Some(course_id(store, *lms_course)?),
             },
         )?;
     }

@@ -42,17 +42,15 @@ pub(super) fn save_course(
     current: &Value,
     draft: Value,
     term_id: String,
-    editing: Option<EditedRow>,
+    course_id: Option<&str>,
     table: &crate::rooms::RoomTable,
 ) -> Result<(), DataError> {
     validate_term(&term_id)?;
     let draft = require_object(&draft, "course draft")?;
-    let existing = editing
-        .as_ref()
-        .map(|editing| edited_row(current, "courses", editing))
+    let existing = course_id
+        .map(|id| live_row(current, "courses", id))
         .transpose()?;
-    // A course from the catalog or the LMS is edited through its overlay
-    // row, whose edit version the course carries (`DataStore::view`).
+    // A course from the catalog or the LMS is edited through its overlay row.
     if let Some(existing) = existing
         .filter(|row| row.pointer("/source/provider").and_then(Value::as_str) != Some("manual"))
     {
@@ -121,13 +119,7 @@ pub(super) fn save_course(
     let on_timetable = draft.get("onTimetable").and_then(Value::as_bool);
     if let Some(existing) = existing {
         let id = string(existing, "id")?;
-        write.patch(
-            "manual_courses",
-            id,
-            changes
-                .iter()
-                .map(|(key, value)| (key.as_str(), value.clone())),
-        )?;
+        write.patch("manual_courses", id, changes)?;
         return match on_timetable {
             Some(on) => set_course_on_timetable(write, current, id, on),
             None => Ok(()),
@@ -161,8 +153,7 @@ pub(super) fn set_course_room(
     edit: Value,
     table: &crate::rooms::RoomTable,
 ) -> Result<(), DataError> {
-    let course = visible_row(current, "courses", course_id)
-        .ok_or_else(|| "course was not found".to_string())?;
+    let course = live_row(current, "courses", course_id)?;
     let rooms = crate::schedule::room_overrides::edited(course, &[edit], table)?;
     put_course_override(write, course, [("rooms", rooms)])
 }
@@ -171,12 +162,12 @@ pub(super) fn set_course_room(
 pub(super) fn delete_course_batch(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    courses: Vec<EditedRow>,
+    course_ids: Vec<String>,
 ) -> Result<(), DataError> {
     let mut owned = Vec::new();
-    for course in courses {
-        if edited_row(current, "courses", &course)?["source"]["provider"] == "manual" {
-            owned.push(course.id);
+    for id in course_ids {
+        if live_row(current, "courses", &id)?["source"]["provider"] == "manual" {
+            owned.push(id);
         }
     }
     owned.sort_unstable();

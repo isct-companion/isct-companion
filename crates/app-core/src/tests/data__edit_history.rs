@@ -158,6 +158,14 @@ fn records_of_earlier_versions_merge_by_their_edit_time() {
         assert!(joined.get("title").is_none());
         assert_eq!(joined["color"], "#222222");
     }
+    // Lists it does not know are missing from what it rewrote, not cleared.
+    let lists = json!({"extraClasses":["2026-10-05"],"rooms":[{"slot":"2026-3Q:1:5-6","room":"M-178","base":"W8E-307"}]});
+    let mine = edit(T, None, "02", "laptop", lists.clone());
+    let rewritten = stamped(7, "03", "old phone", json!({"color":"#222222"}));
+    let joined = merged(T, &mine, &rewritten);
+    assert_eq!(joined["color"], "#222222");
+    assert_eq!(joined["rooms"], lists["rooms"]);
+    assert_eq!(joined["extraClasses"], lists["extraClasses"]);
 }
 
 #[test]
@@ -284,8 +292,12 @@ fn any_order_of_merges_gives_the_same_valid_record() {
             let day = format!("{:02}", 1 + next(28));
             let device = format!("device {i}");
             copies[i] = if i == 3 {
-                // The earlier version: no history, a revision more.
+                // The earlier version: no history, a revision more, and
+                // nothing of the lists it does not know.
                 content.as_object_mut().unwrap().remove(HISTORY);
+                for (_, field) in UNKNOWN_BEFORE.iter().filter(|(table, _)| *table == kind) {
+                    content.as_object_mut().unwrap().remove(*field);
+                }
                 stamped(revision(&mine) + 1, &day, &device, content)
             } else {
                 edit(kind, Some(&mine), &day, &device, content)
