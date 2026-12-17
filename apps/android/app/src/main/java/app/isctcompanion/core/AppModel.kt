@@ -136,7 +136,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Core's digests of the dashboard's views as shown, by query. */
     private var dashboardHashes: List<String> = emptyList()
     /** Core's answers to the screens' queries, until Core says what they read
-     * changed (`approach/query-cache-consistency`, as the desktop's query
+     * changed (`approach/frontend-query-cache`, as the desktop's query
      * cache): a screen asks again only when one of its own reads moved. */
     private val answers = mutableMapOf<String, Answer>()
     private val opening = Mutex()

@@ -1,4 +1,4 @@
-//! Merged courses (`approach/derived-rows-in-write-transaction`).
+//! Merged courses (`approach/single-commit-path-events`).
 //!
 //! A course merges its LMS rows, its catalog offering and the person's own
 //! course record. Its rooms are the catalog's, as the syllabus prints them.

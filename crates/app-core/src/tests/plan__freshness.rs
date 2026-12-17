@@ -4,7 +4,7 @@ fn now() -> DateTime<Utc> {
     "2026-10-20T03:00:00Z".parse().unwrap()
 }
 
-/// One function says whether a key is current or over (`d/wtgqyz`): a month
+/// One function says whether a key is current or over (`d/azfvr2`): a month
 /// that is over is frozen, this month and the 教務 pages are current, and a
 /// course the stored enrolment list dropped is not read at all.
 #[test]

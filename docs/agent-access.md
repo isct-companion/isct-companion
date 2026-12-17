@@ -121,7 +121,7 @@ AI agents to write to LMS**, off by default and kept on this device only.
 Core reads it on every LMS write call and again before each request that
 changes the LMS, so turning it off stops a write that has not sent its save.
 IsctCompanion never asks for confirmation itself
-(`approach/mcp-submit-confirmation`): the MCP client does. The two LMS write
+(`approach/mcp-local-server`): the MCP client does. The two LMS write
 tools carry `destructiveHint`, `openWorldHint` and
 `_meta["anthropic/requiresUserInteraction"] = true`, which Claude Code honours
 even in bypass mode; Codex, Cursor and other clients follow their own

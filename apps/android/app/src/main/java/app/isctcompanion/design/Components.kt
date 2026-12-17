@@ -413,7 +413,7 @@ fun ActionButton(
 }
 
 /** An empty list or page: a muted system icon, one line, and at most one
- * action (slotledger `approach/empty-state`). */
+ * action (slotledger `approach/loading-skeleton`). */
 @Composable
 fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null) {
     Column(

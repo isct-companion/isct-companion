@@ -132,7 +132,7 @@ pub(crate) async fn page(
 }
 
 /// One request with the site instance's cookies; never follows redirects.
-/// The one place a 教務 answer is classified (`d/wm1bwz`): the page, or the
+/// The one place a 教務 answer is classified (`approach/kyomu-maintenance-handling`): the page, or the
 /// session gone (a redirect to the sign-in, or a sign-in form served with
 /// 200), the site in maintenance (the host pauses), or an unexpected
 /// redirect or status. Every 教務 read starts from what this returns.

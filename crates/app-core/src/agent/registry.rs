@@ -41,7 +41,7 @@ const fn asks(effect: Effect) -> bool {
 }
 
 /// The `_meta` key that has Claude Code ask the person before every call,
-/// even in bypass mode (`approach/mcp-submit-confirmation`).
+/// even in bypass mode (`approach/mcp-local-server`).
 const REQUIRES_INTERACTION: &str = "anthropic/requiresUserInteraction";
 
 pub struct ToolSpec {

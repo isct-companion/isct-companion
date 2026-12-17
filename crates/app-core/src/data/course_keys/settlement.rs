@@ -1,7 +1,7 @@
 use super::*;
 
 /// Gives every temporary course its formal id where the registry now names
-/// its subject (`approach/course-id-merge` v2), keeping the old id as an
+/// its subject (`approach/course-internal-id`), keeping the old id as an
 /// alias; a course the person made keeps its own. Runs when the store opens,
 /// when Isct-Data's registry or catalog changes and with a school write's
 /// keys; running it again changes nothing. Returns the courses that moved.

@@ -1,11 +1,11 @@
-//! Course identity (`approach/course-internal-id` v2, `approach/course-id-merge`
+//! Course identity (`approach/course-internal-id`, `approach/course-internal-id`
 //! v2).
 //!
 //! A course on the timetable is one offering of a subject. Its id is formal
 //! when Isct-Data's subject registry names its subject: `{subject}.{year}.
 //! {offering}` ([`formal_id`]), the same on every device, so subject-level
 //! data (colours) finds the subject in it and offering-level data stays with
-//! that year's class (`d/3b715b`). Otherwise the course gets a temporary id,
+//! that year's class (`d/86vp5q`). Otherwise the course gets a temporary id,
 //! `u` and hex ([`temporary_id`]), which no formal id can be; ids minted
 //! before (UUIDv7, `2026-202602431`, `2026-lms-42`) are temporary alike.
 //!

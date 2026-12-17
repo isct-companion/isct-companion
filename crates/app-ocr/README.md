@@ -229,7 +229,7 @@ with a separate expected-text file. Do not upload private recordings.
 
 Card recordings become training data through the camera path itself. Where
 each step runs (decoding and export locally, training on TSUBAME) is recorded
-in slotledger `env/matrix-iqrsh-replay`; private recordings are never
+in slotledger `approach/matrix-ocr-dataset-pipeline`; private recordings are never
 uploaded.
 
 A local manifest names each card once, with its seven human-checked rows and

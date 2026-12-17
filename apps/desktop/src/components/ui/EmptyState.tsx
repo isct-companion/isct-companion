@@ -5,7 +5,7 @@ import { cx } from "./layout";
 import { t } from "../../i18n";
 
 /**
- * The one empty state (slotledger approach/empty-state): a muted icon, one
+ * The one empty state (slotledger approach/loading-skeleton): a muted icon, one
  * short line and at most one action, centred. `compact` sits inside a list
  * or a narrow pane and keeps the icon small.
  */
@@ -39,7 +39,7 @@ export function EmptyState({
 
 /**
  * An error that makes a page or panel unusable (slotledger
- * approach/feedback-banner-toast): a danger-soft banner at its top with one
+ * approach/loading-skeleton): a danger-soft banner at its top with one
  * line and one "Retry". Transient results go to the toast instead.
  */
 export function ErrorBanner({

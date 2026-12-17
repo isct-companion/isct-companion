@@ -1,7 +1,7 @@
 //! The session rules that need no school: the jar, the identity snapshot,
 //! the account barrier and the web cookie queue. Sign-ins, verification and
 //! reads are not simulated beyond a bare HTTP status
-//! (`approach/school-sign-in-verification`): they
+//! (`approach/ios-device-verification`): they
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;

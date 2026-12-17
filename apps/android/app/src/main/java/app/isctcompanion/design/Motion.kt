@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.TextUnit
 // The finish the content components share (slotledger `approach/mobile-moment-first`), the
 // Compose counterpart of iOS's `Design/Polish.swift`. Only Compose's own
 // animation APIs. Motion is quiet and never overshoots (`approach/motion-tokens`),
-// and "Remove animations" is read explicitly (`approach/motion-reduced`).
+// and "Remove animations" is read explicitly (`approach/motion-tokens`).
 
 /** The system asks for less motion: "Remove animations" sets the animator or
  * transition scale to 0. Read once at start and provided by the root. */

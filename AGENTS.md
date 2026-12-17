@@ -38,7 +38,7 @@ A UI change lands on all four platforms by default. A change to what a screen
 shows or how it behaves on desktop makes the same change in the iOS and
 Android shells in the same change, and the other way round. The exceptions
 are a feature a slotledger decision keeps on some platforms (for example
-`approach/course-editing-desktop-only`, `approach/desktop-tools-page`) and
+`approach/course-editing-desktop-only`, `approach/settings-layering`) and
 behaviour that exists on only one platform (the desktop webview's own
 right-click menu). The report names which shells changed and why any did not.
 

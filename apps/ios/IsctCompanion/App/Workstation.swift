@@ -1,7 +1,7 @@
 import IsctCore
 import SwiftUI
 
-// The wide container (slotledger `approach/mobile-layout-by-width`): desktop's
+// The wide container (slotledger `approach/ipad-landscape-workstation`): desktop's
 // rail, workbench and status bar around the same page views the tab bar
 // shows.
 

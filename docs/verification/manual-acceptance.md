@@ -1141,7 +1141,7 @@ timetable refresh runs by itself and completes.
 
 Needs a real account whose password the school refuses while its LMS
 token still works, which no fixture reproduces (the session suite does
-not simulate the school, `approach/school-sign-in-verification`). The
+not simulate the school, `approach/ios-device-verification`). The
 planner rule behind it, which keys wait for which credential facts, is
 covered by the plan unit tests; this check proves the facts the
 real school produces lead there.
@@ -10502,7 +10502,7 @@ iPad app left running in the background.
    When the account shows the old secret refused, tap Retry.
    - *Why:* A refused account reads the synchronized item again only on Retry,
      a save or a credential import, never by itself
-     (approach/school-credential-change-discovery). Retry must find the
+     (approach/school-password-submission-limit). Retry must find the
      Mac's new secret and sign in with it without a relaunch.
 3. On the iPad, change only the password field (to the same password)
    and tap 保存して接続; then check the Mac still signs in.
@@ -10572,7 +10572,7 @@ password was not accepted", entry kept, card unchanged.
 **Why this is manual**
 
 Needs the live Extic second factor; Core has no scripted school
-(approach/school-sign-in-verification).
+(approach/ios-device-verification).
 
 **Covers**
 

@@ -89,7 +89,7 @@ fn internal_of(transaction: &Transaction<'_>, reference: &str) -> Result<String,
 }
 
 /// `row` as a synced copy carries it: course references by external key
-/// (`approach/synced-records-use-course-keys`).
+/// (`approach/course-internal-id`).
 pub(crate) fn to_synced(
     connection: &Connection,
     table: &str,

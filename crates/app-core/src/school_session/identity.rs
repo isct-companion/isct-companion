@@ -992,7 +992,7 @@ impl Inner {
             // credentials': no verdict, and the host's pause bounds the next
             // sign-in.
             login::LoginEnd::Maintenance(notice) => {
-                // A Tokyo Tech sign-in meets only GetAccess (d/jbch5b): its
+                // A Tokyo Tech sign-in meets only GetAccess (approach/getaccess-cert-page-redirect): its
                 // maintenance pauses the sign-in, never 教務Web.
                 let left = match profile {
                     SchoolAuthProfile::Science => match self.under_maintenance(Site::Lms, notice) {

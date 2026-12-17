@@ -805,7 +805,7 @@ fn error_kind(error: &ReferenceError) -> &'static str {
 
 /// The year a kind's file is chosen by: the admission year for the study
 /// guide (`departments`), never falling back to another cohort's
-/// (`constraint/subscription-cohort-axes`); the academic year of the term
+/// (`approach/subscription-polling`); the academic year of the term
 /// being viewed for everything else.
 pub(crate) fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
     if kind == "departments" {

@@ -419,7 +419,7 @@ pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), DataError
 /// Applies to `stored` the fields a form changed from what it was `shown`.
 /// Fields the form left alone keep what is stored now; a field changed to
 /// another value elsewhere meanwhile is a conflict
-/// (`approach/workspace-revision-conflict`).
+/// (`approach/single-commit-path-events`).
 pub(crate) fn apply_form_edit(
     stored: &mut Value,
     shown: &Value,

@@ -296,9 +296,9 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
 /// page needs is leased first, in the page's order, not by key name
 /// (2026-11-22: the timetable's registrations waited behind declared, gpa,
 /// grades and profile, about eleven seconds), even when declared would read
-/// the list beside it (`d/3mjnxv`). A press of both reads the registered
+/// the list beside it (`d/cy7j2w`). A press of both reads the registered
 /// list beside the declared page it vouches for, in one read, never on its
-/// own (`d/cy7j2w`, `d/h8nbng`, `d/aevz1j`).
+/// own (`d/cy7j2w`, `d/h8nbng`, `d/h8nbng`).
 #[test]
 fn a_visible_page_leases_its_own_keys_first_in_its_order() {
     let week_old = |page: &str| {
@@ -850,7 +850,7 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
 }
 
 /// A REST function the token cannot serve moves only the keys that call it
-/// to the session cookie (`approach/lms-token-function-fallback-evidence`);
+/// to the session cookie (`assum/lms-token-lifetime`);
 /// the token stays good for the others, and a token renewed drops the
 /// evidence with the old one.
 #[test]
@@ -1064,7 +1064,7 @@ fn failures(store: &DataStore, key: &Key) -> u32 {
 /// Leaving 教務Web is a write to the school's data (`d/wdhvm1`): a read
 /// leased before it never commits after it, and the confirmation read leased
 /// after it does. The confirmation is one declared read with the registered
-/// list beside it (`d/aevz1j`): the list is not leased on its own, and is
+/// list beside it (`d/h8nbng`): the list is not leased on its own, and is
 /// still wanted when it did not land beside the declared page.
 #[tokio::test]
 async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
@@ -1528,7 +1528,7 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
 
 /// A background 教務 read gives the lane to a page the person opened at its
 /// next safe point, between two exchanges, and goes on once that page's
-/// read ends; the pause does not count against its deadline (`d/3mjnxv`).
+/// read ends; the pause does not count against its deadline (`d/cy7j2w`).
 #[tokio::test(start_paused = true)]
 async fn a_background_read_gives_the_lane_to_an_opened_page_at_its_safe_point() {
     use std::time::Duration as Elapsed;

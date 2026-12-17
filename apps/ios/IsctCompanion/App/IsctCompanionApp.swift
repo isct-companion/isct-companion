@@ -72,7 +72,7 @@ enum AppTab: Hashable, CaseIterable {
     }
 }
 
-/// Which container the pages sit in (slotledger `approach/mobile-layout-by-width`).
+/// Which container the pages sit in (slotledger `approach/ipad-landscape-workstation`).
 /// The window's size picks it, on iPhone and iPad alike: the tab bar when
 /// stacked, the desktop's workstation otherwise.
 enum Layout {
@@ -393,7 +393,7 @@ struct RootView: View {
     }
 
     /// Wide: the desktop's workstation (slotledger
-    /// `approach/mobile-layout-by-width`): the page rail, one page beside it and the school status bar
+    /// `approach/ipad-landscape-workstation`): the page rail, one page beside it and the school status bar
     /// under the page.
     private var workstation: some View {
         HStack(spacing: 0) {

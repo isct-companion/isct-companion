@@ -693,7 +693,7 @@ impl Inner {
 
     /// One SSO of `profile`'s account from a new jar holding `snapshot`
     /// (the LMS for Science Tokyo, GetAccess's resource list for Tokyo Tech:
-    /// `d/jbch5b`), keeping the identity cookies the school sets on the way: a
+    /// `approach/getaccess-cert-page-redirect`), keeping the identity cookies the school sets on the way: a
     /// verification
     /// (`identity::verify`). Nothing of it is installed as a site instance.
     pub(super) async fn check_sso(
@@ -708,7 +708,7 @@ impl Inner {
             SchoolAuthProfile::TokyoTech => &[Host::GetAccess, Host::GetAccessRouter],
         };
         let walk = Walk::new(self.transport.as_ref(), &jar).capturing(hosts, &captured);
-        // Tokyo Tech's identity is GetAccess's to judge (d/jbch5b): a
+        // Tokyo Tech's identity is GetAccess's to judge (approach/getaccess-cert-page-redirect): a
         // maintenance page there pauses no site of the account.
         let (site, ended) = match profile {
             SchoolAuthProfile::Science => (Some(Site::Lms), lms_sso(&walk).await),
@@ -819,7 +819,7 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
     Err(WalkError::Off("the LMS did not open its dashboard").into())
 }
 
-/// The Tokyo Tech identity's check (`d/jbch5b`): GetAccess's resource list
+/// The Tokyo Tech identity's check (`approach/getaccess-cert-page-redirect`): GetAccess's resource list
 /// opened with it. `Some` is a maintenance notice.
 pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
     let list =
@@ -851,7 +851,7 @@ async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, Sso
         return match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
             adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
             // The portal menu: the identity holds and 教務Web did not take
-            // it, which is 教務Web's failure, not the account's (d/jbch5b).
+            // it, which is 教務Web's failure, not the account's (approach/getaccess-cert-page-redirect).
             adpt_isct::login::ResourceList::SignedIn => {
                 Err(WalkError::Off("教務Web sent the sign-in to the portal menu").into())
             }

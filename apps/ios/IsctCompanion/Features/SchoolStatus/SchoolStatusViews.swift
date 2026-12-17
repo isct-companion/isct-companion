@@ -229,7 +229,7 @@ extension SyncSnapshot {
 }
 
 /// The sync ring beside the settings button (slotledger
-/// `approach/mobile-today-phases`): the shape of desktop's `PullRing`.
+/// `approach/today-phase-boundary-in-core`): the shape of desktop's `PullRing`.
 struct SyncRing: View {
     let progress: Double
     var emphasized = true

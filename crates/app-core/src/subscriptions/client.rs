@@ -33,7 +33,7 @@ struct AcademicYearEntry {
 }
 
 /// One admission year. Its `departments` entry (format 1) is for apps that
-/// predate format 2; this app reads only `departmentsV2` (`d/vx44pa`).
+/// predate format 2; this app reads only `departmentsV2` (`approach/subscription-polling`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AdmissionYearEntry {
