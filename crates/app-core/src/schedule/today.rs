@@ -111,6 +111,7 @@ pub struct MaterialItem {
     /// The address `open_material` opens, the same as the course page's
     /// `LessonItem.source`.
     pub url: String,
+    /// When it was added or last changed for the student, where known.
     pub updated_at: Option<String>,
     pub added_today: bool,
 }
@@ -141,12 +142,31 @@ pub(crate) fn recent_key(kind: RecentKind, id: &str) -> String {
     }
 }
 
-/// The `updatedAt` a recent item is shown for; seeing it records this value.
-pub(crate) fn recent_version<'a>(
-    workspace: &'a Value,
-    kind: RecentKind,
-    id: &str,
-) -> Option<&'a str> {
+/// When a row last had news for the student. Its `updatedAt` does not say so:
+/// it moves with every rewrite of the row, such as a link resolved by opening
+/// it. A grade is news when a read found it; a material when a read found it
+/// new or changed (`newAt`), or when LMS dates its file or newest post, which
+/// also covers what the first read of a course brings.
+fn news_at(kind: RecentKind, row: &Value) -> Option<DateTime<FixedOffset>> {
+    let stamp = |key: &str| DateTime::parse_from_rfc3339(text(row, key)?).ok();
+    match kind {
+        RecentKind::Grade => stamp("gradedAt"),
+        RecentKind::Material => {
+            let modified = row
+                .get("modified")
+                .and_then(Value::as_i64)
+                .and_then(|at| DateTime::from_timestamp(at, 0))
+                .map(|at| at.fixed_offset());
+            stamp("newAt")
+                .max(modified)
+                .max(crate::lms_ingest::newest_post(row))
+        }
+    }
+}
+
+/// The time of the news a recent item is shown for; seeing it records this
+/// value.
+pub(crate) fn recent_version(workspace: &Value, kind: RecentKind, id: &str) -> Option<String> {
     let field = match kind {
         RecentKind::Grade => "assignments",
         RecentKind::Material => "materials",
@@ -154,7 +174,8 @@ pub(crate) fn recent_version<'a>(
     array(workspace, field)
         .iter()
         .find(|row| text(row, "id") == Some(id))
-        .and_then(|row| text(row, "updatedAt"))
+        .and_then(|row| news_at(kind, row))
+        .map(|at| at.to_rfc3339())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -290,7 +311,7 @@ pub(super) fn deadline_item_with_course(
 fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
     let course_id = text(row, "courseId")?;
     let course = super::visible_by_id(workspace, "courses", course_id);
-    let updated_at = text(row, "updatedAt");
+    let updated_at = news_at(RecentKind::Material, row);
     Some(MaterialItem {
         material_id: text(row, "id")?.into(),
         course_id: course_id.into(),
@@ -309,10 +330,8 @@ fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialI
             })
         }),
         url: item_source(row)?.into(),
-        updated_at: updated_at.map(str::to_owned),
-        added_today: updated_at
-            .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-            .is_some_and(|at| tokyo_date(at) == date),
+        added_today: updated_at.is_some_and(|at| tokyo_date(at) == date),
+        updated_at: updated_at.map(|at| at.to_rfc3339()),
     })
 }
 
@@ -570,7 +589,7 @@ pub(crate) fn unseen_recent(
 }
 
 /// A new recent item with its `recentSeen` entry: the key and the
-/// `updatedAt` seeing it records.
+/// time of its news, which seeing it records.
 struct Unseen {
     key: String,
     version: String,
@@ -581,19 +600,19 @@ fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unse
     let since = now - Duration::days(RECENT_DAYS);
     let seen = workspace.get("recentSeen");
     let changed = |kind: RecentKind, row: &Value| {
-        let raw = text(row, "updatedAt")?;
+        let at = news_at(kind, row).filter(|at| *at >= since && *at <= now)?;
         let key = recent_key(kind, text(row, "id")?);
-        if seen.and_then(|seen| seen.get(&key)).and_then(Value::as_str) == Some(raw) {
-            return None;
-        }
-        DateTime::parse_from_rfc3339(raw)
-            .ok()
-            .filter(|at| *at >= since && *at <= now)
+        let seen_at = seen
+            .and_then(|seen| seen.get(&key)?.as_str())
+            .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok());
+        // Entries of earlier versions hold the row's `updatedAt`, never
+        // before its news.
+        seen_at.is_none_or(|seen| seen < at).then_some(at)
     };
     let entry = |kind: RecentKind, row: &Value, item: RecentItem| {
         Some(Unseen {
             key: recent_key(kind, text(row, "id")?),
-            version: text(row, "updatedAt")?.to_owned(),
+            version: news_at(kind, row)?.to_rfc3339(),
             item,
         })
     };

@@ -1578,7 +1578,11 @@ sectionLabel: string | null,
  * The address `open_material` opens, the same as the course page's
  * `LessonItem.source`.
  */
-url: string, updatedAt: string | null, addedToday: boolean, };
+url: string, 
+/**
+ * When it was added or last changed for the student, where known.
+ */
+updatedAt: string | null, addedToday: boolean, };
 
 export type RecentItem = { "type": "grade" } & DeadlineItem | { "type": "material" } & MaterialItem;
 

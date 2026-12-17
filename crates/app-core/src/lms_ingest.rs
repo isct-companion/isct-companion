@@ -266,6 +266,9 @@ struct Assignment {
     due_at: Option<String>,
     submission: String,
     grade: Option<String>,
+    /// When a read found this grade, for Today's new items; none for a grade
+    /// the first read of the course already had.
+    graded_at: Option<String>,
     accepts_submission: Option<bool>,
 }
 
@@ -280,6 +283,7 @@ impl Assignment {
             due_at: None,
             submission: "unknown".into(),
             grade: None,
+            graded_at: None,
             accepts_submission: None,
         }
     }
@@ -307,6 +311,7 @@ impl Assignment {
             due_at: text("dueAt"),
             submission: text("submission").unwrap_or_else(|| "unknown".into()),
             grade: text("grade"),
+            graded_at: text("gradedAt"),
             accepts_submission: value.get("acceptsSubmission").and_then(Value::as_bool),
         }))
     }
@@ -331,6 +336,9 @@ impl Assignment {
             "dueAt":self.due_at,"submission":self.submission});
         if let Some(grade) = &self.grade {
             assignment["grade"] = grade.clone().into();
+        }
+        if let Some(at) = &self.graded_at {
+            assignment["gradedAt"] = at.clone().into();
         }
         if let Some(accepts) = self.accepts_submission {
             assignment["acceptsSubmission"] = accepts.into();
@@ -415,6 +423,38 @@ pub fn apply_lms_enrolment(
     Ok(changed)
 }
 
+/// Whether a read of a course read before found something new in a module
+/// for the student: the module itself, a newer file, or a newer forum post.
+/// Any other rewrite of its row (a resolved link, a moved section, a row that
+/// came back) is not news.
+fn module_news(previous: Option<&Value>, item: &Value) -> bool {
+    let Some(previous) = previous else {
+        return true;
+    };
+    let shown = |row: &Value| row.get("visible").and_then(Value::as_bool) != Some(false);
+    if shown(item) && !shown(previous) {
+        return true;
+    }
+    let modified = |row: &Value| row.get("modified").and_then(Value::as_i64);
+    if let (Some(old), Some(new)) = (modified(previous), modified(item)) {
+        if new > old {
+            return true;
+        }
+    }
+    // Posts not read before say nothing about which of them are new.
+    previous.get("forumPosts").is_some_and(Value::is_array)
+        && newest_post(item) > newest_post(previous)
+}
+
+/// When the newest post of a forum's stored row was posted.
+pub(crate) fn newest_post(item: &Value) -> Option<DateTime<chrono::FixedOffset>> {
+    item.get("forumPosts")?
+        .as_array()?
+        .iter()
+        .filter_map(|post| DateTime::parse_from_rfc3339(post.get("postedAt")?.as_str()?).ok())
+        .max()
+}
+
 /// Commits `lms.course/{id}`: the course's sections and every module as one
 /// unit. Modules the outline no longer lists, and their assignment rows, are
 /// marked missing in the same transaction.
@@ -427,6 +467,8 @@ pub fn apply_lms_course(
     let lms_course_id = format!("lms-course:{course_id}");
     let stored = enrolled_course(tx, course_id)?.ok_or(IngestError::NotEnrolled(course_id))?;
     let linked = linked_course(tx, course_id, &stored)?;
+    let read_before = sync_state::get(tx, &Key::new(Dataset::LmsCourse, course_id.to_string()))?
+        .is_some_and(|state| state.fetched_at.is_some());
     let mut changed = 0;
 
     // Sections: the new outline; a section read without a body keeps its
@@ -508,6 +550,12 @@ pub fn apply_lms_course(
             "visible":cm.get("visible").and_then(Value::as_bool).unwrap_or(false) && cm.get("uservisible").and_then(Value::as_bool).unwrap_or(false)});
         if let Some(posts) = posts {
             item["forumPosts"] = posts.clone();
+        }
+        // Only a row with news carries the stamp, so the others keep their hash.
+        if read_before && module_news(previous.as_ref(), &item) {
+            item["newAt"] = now.to_rfc3339().into();
+        } else if let Some(at) = previous.as_ref().and_then(|row| row.get("newAt")) {
+            item["newAt"] = at.clone();
         }
         changed += usize::from(upsert_versioned(tx, "lms_items", &item_id, &item)?);
         if matches!(module, "assign" | "quiz") {
@@ -693,6 +741,17 @@ pub fn apply_lms_deadlines(
     Ok(changed)
 }
 
+/// Whether a recent read found the module itself new, so a grade on it is new
+/// too although no state of it was stored before.
+fn module_is_new(tx: &Transaction<'_>, cmid: u64, now: DateTime<Utc>) -> Result<bool, IngestError> {
+    let since = now - chrono::Duration::days(crate::schedule::RECENT_DAYS);
+    Ok(stored_value(tx, "lms_items", &format!("lms-item:{cmid}"))?
+        .as_ref()
+        .and_then(|row| row.get("newAt")?.as_str())
+        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        .is_some_and(|at| at >= since))
+}
+
 /// Commits `lms.assign/{id}`: one's own state of each assignment and quiz
 /// the course's outline has a row for. Due dates, titles and links stay.
 pub(crate) fn apply_lms_assign(
@@ -711,6 +770,13 @@ pub(crate) fn apply_lms_assign(
             continue;
         }
         let state = &states.states[cmid];
+        if state.grade.is_none() {
+            row.graded_at = None;
+        } else if row.grade != state.grade
+            && (row.submission != "unknown" || module_is_new(tx, *cmid, now)?)
+        {
+            row.graded_at = Some(now.to_rfc3339());
+        }
         row.submission = state.submission.clone();
         row.grade = state.grade.clone();
         row.accepts_submission = state.accepts_submission;
