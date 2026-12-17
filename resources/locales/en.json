@@ -1596,7 +1596,7 @@
   "timetable.findCoursesAtThisTime": "Find courses at this time",
   "timetable.addWeeklyEventHere": "Add a weekly event here",
   "timetable.intensiveUnscheduled": "Intensive / unscheduled",
-  "timetable.longPressAClassTo": "Long-press a class to mark it as an exam, a quiz, or canceled, or to change its room.",
+  "timetable.longPressToMarkOrAdd": "Long-press a class to mark it as an exam, a quiz, or canceled, or to change its room. Long-press an empty period to add a weekly event.",
   "timetable.slotAppendHint": "{{modifier}}-click to add another time",
   "timetable.nextYear": "Next year",
   "timetable.notTheUsualRoom": "Not the usual room ({{room}})",

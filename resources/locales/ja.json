@@ -1597,7 +1597,7 @@
   "timetable.addWeeklyEventHere": "ここに定例の予定を追加",
   "timetable.slotAppendHint": "{{modifier}}+クリックで時間帯を追加",
   "timetable.intensiveUnscheduled": "集中・時間未定",
-  "timetable.longPressAClassTo": "授業を長押しすると、試験・小テスト・休講に設定したり、教室を変更したりできます。",
+  "timetable.longPressToMarkOrAdd": "授業を長押しすると、試験・小テスト・休講に設定したり、教室を変更したりできます。空きコマを長押しすると定例の予定を追加できます。",
   "timetable.nextYear": "次の年度",
   "timetable.notTheUsualRoom": "いつもの教室（{{room}}）とは別の部屋です",
   "timetable.planned": "計画",

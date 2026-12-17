@@ -1597,7 +1597,7 @@
   "timetable.addWeeklyEventHere": "在这里添加固定日程",
   "timetable.slotAppendHint": "{{modifier}}+点击可再加一个时段",
   "timetable.intensiveUnscheduled": "集中授课／时间未定",
-  "timetable.longPressAClassTo": "长按课程可标记为考试、小测或停课，也可修改教室。",
+  "timetable.longPressToMarkOrAdd": "长按课程可标记为考试、小测或停课，也可修改教室；长按空白时段可新建固定日程。",
   "timetable.nextYear": "下一学年",
   "timetable.notTheUsualRoom": "不在平时的教室（{{room}}）",
   "timetable.planned": "计划",

@@ -289,9 +289,8 @@ fun TimetableScreen() {
                     focus = Format.today()
                     go(model.timetableMonday)
                 },
-                addEvent = { eventForm = EventRequest.New(Format.today()) },
             )
-            GuideTip("timetable-marks", "timetable.longPressAClassTo")
+            GuideTip("timetable-long-press", "timetable.longPressToMarkOrAdd")
         }
         // Period rows share the height the screen leaves, so the week fits
         // without scrolling; past the floor (a tablet on its side, split

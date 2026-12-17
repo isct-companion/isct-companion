@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,8 +48,6 @@ internal fun TimetableHeader(
     term: String?,
     openPicker: () -> Unit,
     toToday: () -> Unit,
-    /** Opens a new weekly event for today. */
-    addEvent: () -> Unit,
 ) {
     val atThisWeek = monday == LocalModel.current.timetableMonday
     Column(
@@ -62,11 +56,14 @@ internal fun TimetableHeader(
     ) {
         // One row: the chip takes what the actions leave and ellipsizes a
         // label that does not fit, so the export stays at the trailing edge.
+        // Add no more icons here: with a third action the chip cut an exam
+        // week's name short. A weekly event starts from a long press on an
+        // empty period instead.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
             Box(Modifier.weight(1f)) {
                 WeekChip(weekChip(year, year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }), openPicker)
             }
-            Actions(term, atThisWeek, toToday, addEvent)
+            Actions(term, atThisWeek, toToday)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val typography = MaterialTheme.typography
@@ -103,7 +100,7 @@ private fun WeekChip(label: String, openPicker: () -> Unit) {
 }
 
 @Composable
-private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit, addEvent: () -> Unit) {
+private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // 今日 rests while this week is shown, which doubles as "you are here".
         ActionButton(
@@ -112,12 +109,6 @@ private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit, add
             level = ButtonLevel.Secondary,
             enabled = !atThisWeek,
         )
-        IconButton(
-            onClick = addEvent,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = Theme.colors.accent),
-        ) {
-            Icon(Icons.Rounded.Add, t("courses.newWeeklyEvent"))
-        }
         ExportButton(term)
     }
 }

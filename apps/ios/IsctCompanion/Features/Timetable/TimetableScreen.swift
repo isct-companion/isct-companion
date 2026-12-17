@@ -77,8 +77,7 @@ struct TimetableScreen: View {
                     exportTerm: shownTerm,
                     atThisWeek: monday == model.timetableMonday,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(model.timetableMonday, focus: AppClock.now) } },
-                    addEvent: { eventForm = .new(day: AppClock.now) }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(model.timetableMonday, focus: AppClock.now) } }
                 )
                 // Equal by what it shows, so a drag frame does not rebuild it.
                 .equatable()

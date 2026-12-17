@@ -32,10 +32,12 @@ enum Guide {
     }
 }
 
-/// The one gesture 時間割 has no button for; weeks and the export are in its
-/// header.
-struct TimetableMarkTip: Tip {
-    var title: Text { Text(t("timetable.longPressAClassTo")) }
+/// The gestures 時間割 has no button for: marking a class and adding a weekly
+/// event; weeks and the export are in its header.
+struct TimetableLongPressTip: Tip {
+    /// The same guide id as the Android tip.
+    var id: String { "timetable-long-press" }
+    var title: Text { Text(t("timetable.longPressToMarkOrAdd")) }
     var image: Image? { Image(systemName: "hand.draw") }
     var rules: [Rule] { #Rule(Guide.$welcomed) { $0 == true } }
 }
