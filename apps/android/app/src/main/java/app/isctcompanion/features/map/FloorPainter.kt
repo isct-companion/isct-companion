@@ -239,7 +239,7 @@ internal class FloorPainter(private val view: MapView) {
     private fun layOut(map: MapLibreMap) {
         val gap = (CONTROL_GAP_DP * density).roundToInt()
         val inset = (PAGE_INSET_DP * density).roundToInt()
-        map.uiSettings.setCompassMargins(0, chrome.top - (CONTROL_DP * density).roundToInt(), inset, 0)
+        map.uiSettings.setCompassMargins(0, chrome.top, inset, 0)
         map.uiSettings.setAttributionMargins(inset, 0, 0, chrome.bottom + gap)
     }
 
@@ -447,8 +447,7 @@ internal class FloorPainter(private val view: MapView) {
     private companion object {
         /** The span across a tap that measures the map's scale there. */
         const val SCALE_DP = 20f
-        /** The page's control size, gap and side inset (`CampusMapScreen`). */
-        const val CONTROL_DP = 44
+        /** The gap between the page's controls and its side inset (`CampusMapScreen`). */
         val CONTROL_GAP_DP = Theme.space4.value
         val PAGE_INSET_DP = Theme.space6.value
         /** Room between the visible part's edges and what a framing shows. */
