@@ -9,8 +9,8 @@ use serde::Serialize;
 use std::{future::Future, sync::Arc, time::Duration};
 use url::Url;
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub mod apple;
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+pub mod bound;
 
 /// Addresses from one physical Wi-Fi interface, excluding VPN and cellular.
 #[derive(Clone, Copy)]

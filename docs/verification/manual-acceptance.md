@@ -3025,9 +3025,8 @@ A macOS and a Windows desktop build from this source.
 
 1. Look at the left rail, press ⌘5, and read the cards. Narrow the window
    until the cards wrap. Press ⌘6.
-   - *Why:* Tools sits between Web and Settings and ⌘6 now opens Settings. macOS
-     shows Campus Wi-Fi, Campus VPN and Campus printer; a Wi-Fi card on
-     Windows would offer a sign-in that build does not have. Buttons stay
+   - *Why:* Tools sits between Web and Settings and ⌘6 now opens Settings. Both
+     systems show Campus Wi-Fi, Campus VPN and Campus printer. Buttons stay
      at the bottom of a card and no text overflows when they wrap.
 2. Turn the VPN card's 用到时自动连接 switch on and off.
    - *Why:* The switch sits inside the VPN card; a card that grows and pushes its
@@ -3042,8 +3041,8 @@ The rail, the Tools cards and the Settings sidebar.
 
 **Expected**
 
-macOS shows three cards, Windows two (Campus VPN, Campus printer), each
-with its state and actions on the page. Settings no longer has them.
+macOS and Windows each show three cards, each with its state and
+actions on the page. Settings no longer has them.
 
 **Why this is manual**
 

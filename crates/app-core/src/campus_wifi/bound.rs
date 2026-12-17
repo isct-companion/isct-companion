@@ -1,5 +1,6 @@
-//! On Apple platforms an unvalidated Wi-Fi can be outside the default route.
-//! Bind HTTP to its interface and DNS to its leased IPv4 address.
+//! Until the splash is passed, the system can keep the Wi-Fi out of the default
+//! route and system DNS. Bind HTTP to the Wi-Fi and resolve names from its
+//! leased IPv4 address. Android hands its own bound network over instead.
 use super::{Network, WifiError, WifiHttp, WifiReply};
 use hickory_resolver::{
     config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig},
@@ -14,12 +15,20 @@ use std::{
 };
 use url::Url;
 
+/// The network `interface` is on: a BSD name on Apple platforms, the adapter's
+/// GUID in braces on Windows.
 pub fn network(interface: &str) -> Network {
     Network::from_addresses(
         if_addrs::get_if_addrs()
             .unwrap_or_default()
             .into_iter()
-            .filter(|entry| entry.name == interface)
+            .filter(|entry| {
+                #[cfg(target_os = "windows")]
+                let name = &entry.adapter_name;
+                #[cfg(not(target_os = "windows"))]
+                let name = &entry.name;
+                name == interface
+            })
             .map(|entry| entry.ip()),
     )
 }
@@ -47,6 +56,8 @@ impl WifiHttp for Client {
 }
 
 /// After a join, the ScienceTokyo address the interface leases, within 30 s.
+/// The desktop app watches address changes instead.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub async fn wait_for_portal(interface: &str) -> Result<Ipv4Addr, WifiError> {
     for _ in 0..60 {
         if let Network::Portal(address) = network(interface) {
@@ -59,7 +70,7 @@ pub async fn wait_for_portal(interface: &str) -> Result<Ipv4Addr, WifiError> {
 
 /// Use the lease's resolver when supplied. ScienceTokyo also permits public DNS before sign-in.
 pub fn client(
-    interface: &str,
+    #[cfg_attr(target_os = "windows", allow(unused_variables))] interface: &str,
     address: Ipv4Addr,
     lease: Option<Ipv4Addr>,
 ) -> Result<Client, WifiError> {
@@ -81,10 +92,15 @@ pub fn client(
     let resolver = builder.build().map_err(|_| WifiError::Network)?;
     // Bound to the Wi-Fi interface: a system proxy would carry the splash
     // requests off it.
-    crate::net::client_builder()
+    let builder = crate::net::client_builder();
+    #[cfg(not(target_os = "windows"))]
+    let builder = builder.interface(interface);
+    // Windows sends from the interface that owns the source address.
+    #[cfg(target_os = "windows")]
+    let builder = builder.local_address(std::net::IpAddr::V4(address));
+    builder
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .interface(interface)
         .dns_resolver(Arc::new(WifiResolver(resolver)))
         .cookie_store(true)
         .connect_timeout(Duration::from_secs(5))

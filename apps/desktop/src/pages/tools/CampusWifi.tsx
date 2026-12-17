@@ -86,7 +86,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
     if ((await connect(false)) !== "science-tokyo-x") return;
     if (
       await confirmAction(
-        t("tools.campusWifi.thisMacIsOnScienceTokyoX"),
+        t("tools.campusWifi.onScienceTokyoXSwitch"),
         t("tools.campusWifi.switch"),
         { title: t("tools.campusWifi.switchToScienceTokyo"), danger: false },
       )
@@ -145,6 +145,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
       status={
         status === "needs-account" ? t(OUTCOME_TEXT["needs-account"]) : hint
       }
+      tone={tone}
       note="tools.campusWifi.wifiHint"
       actions={
         <>
@@ -163,7 +164,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           {/* Signed in, there is nothing to press until the sign-in expires. */}
           {!connected && (
             <UiButton
-              className="button small"
+              className="button small primary"
               disabled={
                 !status || status === "needs-account" || checking || connecting
               }

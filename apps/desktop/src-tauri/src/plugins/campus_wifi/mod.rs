@@ -1,6 +1,6 @@
 //! ScienceTokyo campus Wi-Fi sign-in, as the `campus-wifi` plugin
-//! (`plugin:campus-wifi|status`, `connect`). `build.rs` builds it for macOS
-//! only.
+//! (`plugin:campus-wifi|status`, `connect`). `build.rs` names the systems it
+//! is built for.
 //!
 //! `ScienceTokyo` is WPA2-PSK with a passphrase the NOC publishes, followed by
 //! a Cisco Meraki sign-on splash that lasts 12 hours. Science and engineering
@@ -8,22 +8,27 @@
 //! `TokyoTech` profile. Sign-in runs only when the user asks; a failure is
 //! reported and not retried.
 //!
-//! Until the splash is passed, macOS keeps Wi-Fi out of the default route and
-//! system DNS, so requests are bound to the Wi-Fi interface and names are
-//! resolved by hickory against the lease's DNS server, from the Wi-Fi address.
+//! Core signs in over a client bound to the Wi-Fi (`campus_wifi::bound`). The
+//! system half (`system`) finds the interface, joins ScienceTokyo, reports
+//! address changes and reads the lease's DNS server.
 use crate::{coded, shell, CommandError};
 
 use app_core::{
     campus_wifi::{
-        self, apple, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, PASSPHRASE,
-        SSID,
+        self, bound, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, WifiError,
     },
     school_auth::SchoolAuthService,
 };
-use objc2_core_wlan::CWWiFiClient;
 use serde::Serialize;
-use std::{net::Ipv4Addr, process::Command, sync::Arc};
+use std::{net::Ipv4Addr, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
+
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod system;
+#[cfg(target_os = "windows")]
+#[path = "windows.rs"]
+mod system;
 
 /// What the Wi-Fi interface is on right now, checked when the page opens.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -61,8 +66,8 @@ async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandErro
 }
 
 async fn read_status() -> Result<CampusWifiStatus, CommandError> {
-    let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
-    let address = match apple::network(&interface) {
+    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
+    let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX => return Ok(CampusWifiStatus::ScienceTokyoX),
         Network::Other => return Ok(CampusWifiStatus::Other),
@@ -90,17 +95,14 @@ async fn connect(
     on_step: tauri::ipc::Channel<CampusWifiStep>,
 ) -> Result<CampusWifiOutcome, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "A Wi-Fi sign-in is already running.".to_string())?;
+    let _busy = state.0.try_lock().map_err(|_| "error.busy")?;
     let step = |step| {
         let _ = on_step.send(step);
     };
     let runtime = app.state::<crate::core_ports::DesktopRuntime>();
     let result = tokio::select! {
         result = sign_in(&app, leave_science_tokyo_x, step) => result,
-        () = runtime.closed() => Err("Wi-Fi sign-in stopped.".into()),
+        () = runtime.closed() => Err("error.stopped".into()),
     };
     log::info!("[campus-wifi] {result:?}");
     result
@@ -115,8 +117,8 @@ async fn sign_in(
     let Some(credentials) = campus_wifi::saved_account(auth).await.map_err(coded)? else {
         return Ok(CampusWifiOutcome::NeedsAccount);
     };
-    let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
-    let address = match apple::network(&interface) {
+    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
+    let address = match bound::network(&interface) {
         Network::Portal(address) => address,
         Network::ScienceTokyoX if !leave_science_tokyo_x => {
             return Ok(CampusWifiOutcome::ScienceTokyoX)
@@ -124,10 +126,14 @@ async fn sign_in(
         _ => {
             step(CampusWifiStep::Joining);
             let name = interface.clone();
-            tauri::async_runtime::spawn_blocking(move || join(&name))
+            tauri::async_runtime::spawn_blocking(move || system::join(&name))
                 .await
-                .map_err(shell)??;
-            apple::wait_for_portal(&interface).await.map_err(coded)?
+                .map_err(shell)?
+                .map_err(|error| {
+                    log::warn!("[campus-wifi] join failed: {error}");
+                    "tools.campusWifi.joinFailed"
+                })?;
+            wait_for_address(&interface).await?
         }
     };
     campus_wifi::sign_in(&client(&interface, address)?, &credentials, step)
@@ -135,41 +141,24 @@ async fn sign_in(
         .map_err(coded)
 }
 
-/// BSD name of the Wi-Fi interface, e.g. `en0`.
-fn wifi_interface() -> Option<String> {
-    // SAFETY: CoreWLAN getters without side effects; reading the interface
-    // name needs no location permission (only SSID/BSSID do).
-    unsafe {
-        CWWiFiClient::sharedWiFiClient()
-            .interface()?
-            .interfaceName()
-            .map(|name| name.to_string())
-    }
+/// The ScienceTokyo address the interface leases after a join. The default path
+/// can stay on Ethernet meanwhile, so the interface's own addresses are watched.
+async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
+    // Subscribe before the first check: DHCP can complete during the join.
+    let mut changes = system::AddressChanges::new()?;
+    let address = async {
+        loop {
+            if let Network::Portal(address) = bound::network(interface) {
+                return Ok(address);
+            }
+            changes.next().await?;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), address)
+        .await
+        .map_err(|_| coded(WifiError::NoAddress))?
 }
 
-fn join(interface: &str) -> Result<(), CommandError> {
-    let output = Command::new("/usr/sbin/networksetup")
-        .args(["-setairportnetwork", interface, SSID, PASSPHRASE])
-        .output()
-        .map_err(|error| format!("Could not run networksetup: {error}"))?;
-    // networksetup reports most failures on stdout with exit status 0.
-    let message = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    match (output.status.success(), message.is_empty()) {
-        (true, true) => Ok(()),
-        (_, false) => Err(message.into()),
-        (false, true) => Err(format!("Could not join {SSID}.").into()),
-    }
-}
-
-/// HTTP over the Wi-Fi interface with a cookie store (the splash keeps its
-/// session in cookies) and a resolver bound to the Wi-Fi address.
 fn client(interface: &str, address: Ipv4Addr) -> Result<reqwest::Client, CommandError> {
-    // The lease's DNS server, then a public one (the campus allows public DNS
-    // before sign-in).
-    let lease = Command::new("/usr/sbin/ipconfig")
-        .args(["getoption", interface, "domain_name_server"])
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8_lossy(&output.stdout).trim().parse().ok());
-    apple::client(interface, address, lease).map_err(coded)
+    bound::client(interface, address, system::lease_dns(interface)).map_err(coded)
 }

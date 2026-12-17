@@ -61,7 +61,7 @@ type CampusPrinterSetup =
   | { kind: "account"; account: PrinterAccount }
   | { kind: "failed" };
 export interface CampusToolsBridge {
-  /** What the Wi-Fi interface is on now (macOS builds only). */
+  /** What the Wi-Fi interface is on now. */
   campusWifiStatus?(): Promise<CampusWifiStatus>;
   /** Campus VPN state from the privileged helper. */
   vpnStatus?(): Promise<VpnStatus>;

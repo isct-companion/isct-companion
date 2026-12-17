@@ -118,22 +118,22 @@ impl Session {
     ) -> Result<Arc<Operation>, SdkError> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
-            use campus_wifi::apple;
+            use campus_wifi::bound;
             self.wifi_login(async move {
                 let mut interface = interface.unwrap_or_default();
-                let mut network = apple::network(&interface);
+                let mut network = bound::network(&interface);
                 // Off both campus networks, the phone joins ScienceTokyo first.
                 if matches!(network, Network::Other) {
                     interface = join
                         .join(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
                         .await?;
-                    let address = apple::wait_for_portal(&interface)
+                    let address = bound::wait_for_portal(&interface)
                         .await
                         .map_err(|error| coded(&error))?;
                     network = Network::Portal(address);
                 }
                 Ok((network, move |address| {
-                    apple::client(&interface, address, None)
+                    bound::client(&interface, address, None)
                 }))
             })
         }
