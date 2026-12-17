@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.RowScope
@@ -92,9 +93,10 @@ fun BackButton(onBack: () -> Unit) {
 @Composable
 fun androidx.compose.ui.text.TextStyle.tabular() = merge(tabular)
 
+/** Stays open when the person comes back from a page opened inside it. */
 @Composable
 fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) t("common.showLess") else label)
     }
