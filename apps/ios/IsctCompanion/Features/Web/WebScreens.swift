@@ -382,8 +382,8 @@ struct WebPageScreen: View {
 }
 
 /// What sits between the navigation bar and the page, outside the school
-/// page, all from Core's page of the site: the close bar of a popup the page
-/// opened over itself, a load that failed, and Core's one-time note that a
+/// page, all from Core's page of the site: the account being signed in by hand
+/// with its Cancel, the close bar of a popup the page opened over itself, a load that failed, and Core's one-time note that a
 /// reload opened again without resending a form. A sign-in Core runs or
 /// stopped, and the saved account's card, are over the page (`SignInCover`).
 private struct PageBars: View {
@@ -404,7 +404,25 @@ private struct PageBars: View {
 
     var body: some View {
         let popups = web.pages[site]?.popups ?? 0
+        let signingIn = web.pages[site].flatMap { $0.byHand && $0.access == nil ? $0.account : nil }
         VStack(spacing: 0) {
+            if let signingIn {
+                HStack {
+                    Label(
+                        t("web.signIn.byHand", ["account": SignInCover.name(signingIn)]),
+                        systemImage: "person.crop.circle"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(t("common.cancel")) { web.closePopup(site) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, Theme.space4)
+                Divider()
+            }
             if popups > 0 {
                 HStack {
                     Label(t("web.popupWindow"), systemImage: "macwindow.on.rectangle")
@@ -439,6 +457,7 @@ private struct PageBars: View {
         }
         .background(.bar)
         .animation(.default, value: popups)
+        .animation(.default, value: signingIn)
         .animation(.default, value: web.failure(site))
         .animation(.default, value: web.notes[site])
     }
@@ -584,7 +603,7 @@ private struct SignInCover: View {
         }
     }
 
-    private static func name(_ account: SchoolAuthProfile) -> String {
+    static func name(_ account: SchoolAuthProfile) -> String {
         switch account {
         case .science: t("settings.registry.scienceTokyoAccount")
         case .tokyoTech: t("settings.registry.tokyoTechAccount")

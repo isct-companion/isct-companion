@@ -19,11 +19,22 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
   `ensure(browser, initialUrl)`. Its session is the web page's alone: Core
   signs in and reads over HTTP with sessions of its own
   (`crates/app-core/src/school_session`), and only writes an identity into the
-  view when a page needs one.
+  view when a page needs one. It never takes one from a view: a sign-in of
+  the person's runs in a sign-in view.
 - A **popup** is a window a page opened. Core gives it a `BrowserId` of its
   own (the opener's site, a new generation) and registers it as a child of its
   opener, which may be the view or another popup. A popup lives and closes
   with its opener.
+- A **sign-in view** is one Core asks for when the person signs in by hand
+  (`ensureApart(browser, initialUrl, over)`). It has a cookie store of its
+  own, which is empty as it opens, stands in for the views of the sites
+  `over` until it is disposed, and leaves nothing in the store. Core reads
+  the store (`apartCookies`) when the school accepted the person. The store
+  is in memory on macOS, iOS and Windows, where each account's has a data
+  directory of its own: InPrivate views of one directory share one store.
+  Android's is a WebView profile per account, which is on disk, so the host
+  empties it before and after; a WebView without profiles answers with an
+  error, and the person signs in on the page itself.
 - `BrowserId { site, generation }` names a view or popup generation.
   `PageId { browser, sequence }` names a page in it: the host increments
   `sequence` for every page it reports loaded or failed, and passes the last
@@ -179,7 +190,8 @@ disposes a view's popups before the view.
 
 OTP enrollment on every platform shares Core's state machine and
 `adpt-isct/assets/otp-enrollment.js`. Settings consent starts
-`openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual. Before
+`openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual,
+in a sign-in view. Before
 executing `EvaluateOtp` on the UI thread, the host checks that the exact
 main document is current, finished loading and visible in the foreground,
 then calls `otpScriptAllowed(page, actionId, url)`. It sends the script's
@@ -292,12 +304,13 @@ app shows it for a few seconds; a surface that misses it loses nothing.
 
 ## Signing a view in (web operations)
 
-Core signs a school view in only when the person acts: an App link that opens
-a new target (`Go`, a `Return` taken as one, a view's first page), or the
-App's Reload while the page in front is a known identity-provider sign-in
-page. Resuming a view, a surface mounting again and a page moving to the
-sign-in page by itself start nothing, and nothing watches a page afterwards
-(`engine/operation.rs`).
+Core signs a school view in when an App link opens a new target (`Go`, a
+`Return` taken as one, a view's first page), on the App's Reload while the
+page in front is a known identity-provider sign-in page, and by itself when
+the page in front reaches that sign-in page or comes back on it. By itself it
+does so once; the person's own navigation, an App action or a newer identity
+(they signed in again in Settings) allows another (`Visit::recovers` in
+`engine/operation.rs`).
 
 An operation has an id, its view (or the popup in front, for Reload), the
 account and web-store generations it began in, and one deadline; a new

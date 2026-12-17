@@ -174,7 +174,7 @@ struct TimetableScreen: View {
     }
 
     /// The weeks lie side by side and follow the finger; a release turns or
-    /// settles as `PageRelease` decides (slotledger `approach/motion-week-swipe`).
+    /// settles as `PageRelease` decides (slotledger `approach/motion-course-zoom`).
     /// With Reduce Motion the grid stays put and the week cross-fades.
     private func follow(_ dx: CGFloat) {
         // A drag that starts before a turn rests takes over from the new week.

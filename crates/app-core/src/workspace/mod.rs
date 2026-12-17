@@ -3,7 +3,7 @@
 //! An intent reads its declared fields and writes them under one SQLite
 //! IMMEDIATE transaction. A form checks the displayed row's full edit version
 //! under that lock. The commit tells shells which queries to refresh
-//! (`approach/workspace-revision-conflict`).
+//! (`approach/single-commit-path-events`).
 
 mod calendar;
 mod catalog;
@@ -326,7 +326,7 @@ pub enum WorkspaceIntent {
 
 /// The row a form edits, as the form was opened on it. The save is refused
 /// when the row changed or was deleted since
-/// (`approach/workspace-revision-conflict`).
+/// (`approach/single-commit-path-events`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]

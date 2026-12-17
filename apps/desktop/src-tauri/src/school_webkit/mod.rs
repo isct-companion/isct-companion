@@ -1094,11 +1094,13 @@ impl SchoolNavigationDelegate {
                     .map(|popup| popup.web_view.clone())
             })
             .or_else(|| {
-                MAIN_VIEWS.with_borrow(|views| {
-                    views
-                        .iter()
-                        .find(|(id, _)| *id == view)
-                        .and_then(|(_, web_view)| web_view.load())
+                [&MAIN_VIEWS, &SIGN_IN_VIEWS].into_iter().find_map(|views| {
+                    views.with_borrow(|views| {
+                        views
+                            .iter()
+                            .find(|(id, _)| *id == view)
+                            .and_then(|(_, web_view)| web_view.load())
+                    })
                 })
             })
     }
@@ -1177,6 +1179,10 @@ thread_local! {
     /// `WKDownload.delegate` is weak, so the shim must outlive its popup
     /// until the file is written.
     static DRAINING: RefCell<Vec<Retained<SchoolNavigationDelegate>>> = const { RefCell::new(Vec::new()) };
+
+    /// The views for signing in by hand: no site's main view, so no popup
+    /// goes over them.
+    static SIGN_IN_VIEWS: RefCell<Vec<(BrowserId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
 
     /// Main views by id, for the history step a resubmission skips. Weak:
     /// tauri owns them.
@@ -1391,6 +1397,7 @@ unsafe impl Send for DelegateHandle {}
 pub(crate) unsafe fn install(
     web_view: *mut c_void,
     view: BrowserId,
+    apart: bool,
     host: Rc<SiteHost>,
     built_with: &[String],
 ) -> Option<DelegateHandle> {
@@ -1398,7 +1405,8 @@ pub(crate) unsafe fn install(
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
     stay_out_while_hidden(web_view);
     ask_menu_first(web_view);
-    MAIN_VIEWS.with_borrow_mut(|views| {
+    let views = if apart { &SIGN_IN_VIEWS } else { &MAIN_VIEWS };
+    views.with_borrow_mut(|views| {
         views.retain(|(id, web_view)| id.site != view.site && web_view.load().is_some());
         views.push((view, Weak::new(web_view)));
     });

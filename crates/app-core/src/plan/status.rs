@@ -1,5 +1,5 @@
 //! The one status of a Settings → Data updates row
-//! (`approach/data-status-one-read-model`): a source (LMS, 教務Web, the
+//! (`goal/core-decides-shells-render`): a source (LMS, 教務Web, the
 //! official data) or one official dataset. Every row is decided here in one
 //! order from the facts of its freshness keys and the planner, so shells
 //! render it instead of combining records themselves.

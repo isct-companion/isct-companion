@@ -354,22 +354,24 @@ fn source_view(source: &Source, parts: &Parts<'_>) -> SourceView {
                 .filter(|held| *held != Held::Prerequisite)
         })
     };
-    let failure = failure(
-        states()
-            .map(|(_, state)| state)
-            .filter(|state| backing_off(state, parts.now))
-            .map(failed_read),
-    );
-    let mut failed_keys: Vec<_> = states()
-        .filter(|(_, state)| backing_off(state, parts.now))
-        .map(|(key, _)| key)
-        .collect();
-    failed_keys.sort_unstable();
     let shown = source
         .profile
         .and_then(|profile| parts.sessions.get(&profile));
     let session = shown.map(|shown| shown.state);
     let maintenance = shown.and_then(|shown| shown.maintenance.clone());
+    // What failed before the school closed the site waits with the rest.
+    let backing_off = |state: &KeyState| maintenance.is_none() && backing_off(state, parts.now);
+    let failure = failure(
+        states()
+            .map(|(_, state)| state)
+            .filter(|state| backing_off(state))
+            .map(failed_read),
+    );
+    let mut failed_keys: Vec<_> = states()
+        .filter(|(_, state)| backing_off(state))
+        .map(|(key, _)| key)
+        .collect();
+    failed_keys.sort_unstable();
     let status = decide(&StatusFacts {
         resetting: parts.resetting,
         checking: running || ready,
@@ -524,6 +526,12 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
     let held_work = |run: &RunView| SyncWork::Held {
         run: run.run.clone(),
     };
+    let closed = sources.iter().find(|source| source.maintenance.is_some());
+    // A host paused by maintenance is said as the maintenance.
+    let waits = |run: &RunView| match run.held {
+        Some(Held::HostPaused { .. }) => closed.is_none(),
+        ref held => held.is_some(),
+    };
     let primary = active
         .filter(|_| busy)
         .map(active_work)
@@ -531,18 +539,17 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
         .or_else(|| {
             foreground_held
                 .clone()
-                .find(|run| run.held.is_some())
+                .find(|run| waits(run))
                 .map(held_work)
         })
         .or_else(|| active.map(active_work))
         .or_else(|| problem.as_ref().map(|_| SyncWork::Problem))
         .or_else(|| {
-            ranked
-                .iter()
-                .copied()
-                .find(|run| run.held.is_some())
-                .map(held_work)
-        });
+            closed.map(|source| SyncWork::Maintenance {
+                source: source.source.clone(),
+            })
+        })
+        .or_else(|| ranked.iter().copied().find(|run| waits(run)).map(held_work));
     SyncAttention {
         primary,
         problem,

@@ -358,9 +358,18 @@ pub struct ReferenceStatus {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SyncWork {
     Resetting,
-    Active { run: String },
-    Held { run: String },
+    Active {
+        run: String,
+    },
+    Held {
+        run: String,
+    },
     Problem,
+    /// The school works on the site of `source` (`SourceView::source`), and
+    /// nothing else asks for a look.
+    Maintenance {
+        source: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

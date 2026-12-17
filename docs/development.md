@@ -169,8 +169,8 @@ The displayed version stays fixed after the build is committed.
 Cloud provider registration is documented in
 [docs/cloud-provider-setup.md](cloud-provider-setup.md). Persistence
 boundaries are documented in [docs/data-ownership.md](data-ownership.md);
-school import rules are slotledger decisions (`approach/school-parser-boundary`,
-`constraint/school-failure-keeps-data`).
+school import rules are slotledger decisions (`approach/school-provider-boundary`,
+`d/sgfx8a`).
 
 ## Scope
 

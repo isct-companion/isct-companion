@@ -1,7 +1,6 @@
-//! The rules for the cookies the web view holds, where Core keeps the
-//! identity among them across a restart (the `web-cookie-records` feature:
-//! WebKit and WebView2 keep session cookies in memory only). Which of them
-//! are an account's identity, and when two identities are one.
+//! The rules for the cookies a web view holds: which of them are an
+//! account's identity, and when two identities are one. Core reads them from
+//! the store a person signed in by hand in.
 
 use super::WebCookie;
 use crate::school_auth::SchoolAuthProfile;
@@ -27,6 +26,32 @@ pub struct WebCookieRead {
 }
 
 impl WebCookieRead {
+    /// The cookie a line of Android's `CookieManagerCompat.getCookieInfo`
+    /// names. It is written as a `Set-Cookie` value, except that a host-only
+    /// cookie has a `domain` too, without the leading dot of a domain
+    /// cookie's, which a `Set-Cookie` parser would not tell apart.
+    #[cfg(any(test, not(feature = "volatile-web-sessions")))]
+    pub fn from_cookie_info(line: &str) -> Option<Self> {
+        let parsed = cookie_store::RawCookie::parse(line).ok()?;
+        let domain = line.split(';').skip(1).find_map(|attribute| {
+            let (name, value) = attribute.split_once('=')?;
+            let named = name.trim().eq_ignore_ascii_case("domain");
+            named.then(|| value.trim().to_owned())
+        })?;
+        Some(Self {
+            name: parsed.name().to_owned(),
+            value: parsed.value().to_owned(),
+            domain,
+            path: parsed.path().unwrap_or("/").to_owned(),
+            secure: parsed.secure().unwrap_or(false),
+            http_only: parsed.http_only().unwrap_or(false),
+            same_site: parsed.same_site().map(|policy| policy.to_string()),
+            expires: parsed
+                .expires_datetime()
+                .map(|expires| expires.unix_timestamp()),
+        })
+    }
+
     /// The cookie as the `Set-Cookie` line a browser would have received.
     pub(crate) fn cookie(&self) -> WebCookie {
         let mut parts = vec![format!("{}={}", self.name, self.value)];
@@ -97,7 +122,8 @@ pub(crate) fn same_identity(current: &[WebCookie], offered: &[WebCookie]) -> boo
             .all(|(key, value)| offered.get(key) == Some(value))
 }
 
-fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
+/// The identity provider's pages, whose cookies are the account's identity.
+pub(crate) fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
     match profile {
         SchoolAuthProfile::Science => &["https://isct.ex-tic.com/auth/session"],
         SchoolAuthProfile::TokyoTech => &[

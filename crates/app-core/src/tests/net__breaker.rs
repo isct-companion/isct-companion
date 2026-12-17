@@ -68,7 +68,7 @@ fn an_unfinished_probe_releases_the_next_probe() {
     assert_eq!(breaker.admit(HOST, end), Ok(Admission::Probe));
 }
 
-/// Requests admitted before a pause say nothing about it (`d/qrj1bk`): a
+/// Requests admitted before a pause say nothing about it (`d/kt8ts2`): a
 /// late failure does not lengthen it, and a late success, as Moodle's
 /// several slots produce, neither ends it nor the probe already out.
 #[test]

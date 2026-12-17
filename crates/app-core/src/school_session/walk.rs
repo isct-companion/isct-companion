@@ -6,6 +6,7 @@
 //! query string, a form body, a cookie or a SAML parameter.
 
 use super::{jar::Cookies, Transport, WebCookie};
+use crate::net::cookies::storable;
 use crate::net::{Body, Host, Limits, NetError, NetRequest, Response};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
@@ -260,9 +261,11 @@ impl<'a> Walk<'a> {
                     let mut captured = into
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    captured.extend(set_cookies.iter().map(|line| WebCookie {
-                        url: url.to_string(),
-                        set_cookie: line.clone(),
+                    captured.extend(storable(url, &set_cookies).into_iter().map(|set_cookie| {
+                        WebCookie {
+                            url: url.to_string(),
+                            set_cookie,
+                        }
                     }));
                 }
             }

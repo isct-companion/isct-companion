@@ -104,21 +104,47 @@ struct View {
 struct PopupRecord {
     page: AtomicU64,
 }
+/// A view with a store of its own for signing in by hand
+/// (`SchoolBrowser::ensure_apart`), from when Core asks for it.
+struct Apart {
+    /// The sites it stands in for.
+    over: Vec<SchoolSite>,
+    view: Option<View>,
+}
 #[derive(Default)]
 struct Presentation {
     views: HashMap<SchoolSite, View>,
+    apart: HashMap<BrowserId, Apart>,
     popups: HashMap<BrowserId, PopupRecord>,
     visible: Option<SchoolSite>,
     /// Views Core is signing in: out of sight and out of input, Core's
     /// panel in their place (`SchoolBrowser::cover`).
     covered: std::collections::HashSet<BrowserId>,
     bounds: WebBounds,
+    /// The zoom the surface last set, for a sign-in view, which opens by
+    /// itself.
+    zoom: Option<f64>,
 }
 impl Presentation {
-    fn shown_site(&self) -> Option<SchoolSite> {
+    /// The view the person sees, popups over it included.
+    fn shown(&self) -> Option<BrowserId> {
         let site = self.visible?;
+        let apart = self
+            .apart
+            .iter()
+            .find(|(_, apart)| apart.over.contains(&site));
+        if let Some((id, _)) = apart {
+            return (!self.covered.contains(id)).then_some(*id);
+        }
         let view = self.views.get(&site)?;
-        (!self.covered.contains(&view.id)).then_some(site)
+        (!self.covered.contains(&view.id)).then_some(view.id)
+    }
+    /// The main view or sign-in view `id`.
+    fn view(&self, id: BrowserId) -> Option<&View> {
+        if let Some(apart) = self.apart.get(&id) {
+            return apart.view.as_ref();
+        }
+        self.views.get(&id.site).filter(|view| view.id == id)
     }
 }
 
@@ -133,8 +159,14 @@ fn place_view(view: &NativeWebview, shown: bool, bounds: WebBounds) -> Result<()
     Ok(())
 }
 
+/// Views are placed, shown and hidden on the queue alone, each time from the
+/// state of then: two threads doing so could each leave what the other's
+/// older state said. (`hide_all` hides at once as well; what it queues comes
+/// last.)
 enum Operation {
     Present,
+    /// The pane moved or changed size.
+    Place,
     Ensure(BrowserId, Url),
     Dispatch(BrowserCommand),
     Dispose(BrowserId),
@@ -216,6 +248,12 @@ impl NativeBrowser {
             Operation::Present => {
                 if let Err(error) = self.apply_visibility() {
                     log::warn!("[school-web] presentation failed: {error}");
+                }
+                return;
+            }
+            Operation::Place => {
+                if let Err(error) = self.apply_bounds() {
+                    log::warn!("[school-web] placement failed: {error}");
                 }
                 return;
             }
@@ -353,6 +391,18 @@ impl NativeBrowser {
             .lock()
             .ok()
             .map(|mut state| {
+                if let Some(apart) = state.apart.remove(&id) {
+                    state.covered.remove(&id);
+                    // Off the screen at once, and nothing of the sign-in
+                    // stays: wry never releases a closed view. On Windows the
+                    // store goes as the view closes.
+                    #[cfg(target_os = "macos")]
+                    if let Some(view) = &apart.view {
+                        let _ = view.native.hide();
+                        let _ = view.native.with_webview(crate::school_cookies::empty_view);
+                    }
+                    return (apart.view, Vec::new());
+                }
                 if !state.views.get(&id.site).is_some_and(|v| v.id == id) {
                     return (None, Vec::new());
                 }
@@ -372,12 +422,20 @@ impl NativeBrowser {
         if let Some(view) = view {
             #[cfg(target_os = "macos")]
             self.end_file_panels(move |owner| owner == id);
-            #[cfg(windows)]
-            if let Ok(app) = self.app() {
-                let _ = app.run_on_main_thread(move || host::forget(id));
-            }
-            let _ = view.native.close();
+            self.close_view(&view);
         }
+        // The views a sign-in view stood in for show again.
+        if let Err(error) = self.apply_visibility() {
+            log::warn!("[school-web] presentation failed: {error}");
+        }
+    }
+    fn close_view(&self, view: &View) {
+        #[cfg(windows)]
+        if let Ok(app) = self.app() {
+            let id = view.id;
+            let _ = app.run_on_main_thread(move || host::forget(id));
+        }
+        let _ = view.native.close();
     }
     /// Ends the file panels of the views and popups `owner` names, each
     /// answering Cancel.
@@ -406,19 +464,28 @@ impl NativeBrowser {
         }
     }
     /// Where each site's popups go: over the view's bounds while the person
-    /// sees that view, else out of sight.
+    /// sees that view, else out of sight. A sign-in view has none.
     #[cfg(windows)]
     pub(crate) fn placement(&self, focus: bool) -> host::Placement {
         let (shown, bounds) = self
             .presentation
             .lock()
-            .map(|p| (p.shown_site(), p.bounds))
+            .map(|p| {
+                let shown = p.shown().filter(|id| !p.apart.contains_key(id));
+                (shown.map(|id| id.site), p.bounds)
+            })
             .unwrap_or_default();
         host::Placement {
             shown,
             bounds,
             focus,
         }
+    }
+    /// The site in front, which a key pressed in a view is for: a sign-in view
+    /// stands in for other sites than its own.
+    #[cfg(windows)]
+    pub(crate) fn front_site(&self) -> Option<SchoolSite> {
+        self.presentation.lock().ok()?.visible
     }
     /// The view's own page closed it (`window.close()`): Core forgets this
     /// generation and creates a new view next time.
@@ -455,12 +522,14 @@ impl NativeBrowser {
                 page.load(Ordering::Acquire)
             }
         };
-        let sequence = self.presentation.lock().ok().and_then(|p| {
-            match p.views.get(&id.site).filter(|v| v.id == id) {
+        let sequence = self
+            .presentation
+            .lock()
+            .ok()
+            .and_then(|p| match p.view(id) {
                 Some(view) => Some(step(&view.page)),
                 None => p.popups.get(&id).map(|popup| step(&popup.page)),
-            }
-        })?;
+            })?;
         Some(PageId {
             browser: id,
             sequence,
@@ -547,24 +616,22 @@ impl NativeBrowser {
             .presentation
             .lock()
             .map_err(|_| BrowserError::Stopped)?
-            .views
-            .get(&id.site)
-            .filter(|v| v.id == id)
+            .view(id)
             .map(|v| v.native.clone())
             .ok_or_else(|| BrowserError::Unavailable("School view is unavailable.".into()))?;
         work(view).map_err(BrowserError::Dispatch)
     }
     fn create(self: &Arc<Self>, id: BrowserId, url: Url) -> Result<(), BrowserError> {
-        if self
-            .presentation
-            .lock()
-            .map_err(|_| BrowserError::Stopped)?
-            .views
-            .get(&id.site)
-            .is_some_and(|view| view.id == id)
-        {
-            return Ok(());
-        }
+        let apart = {
+            let p = self
+                .presentation
+                .lock()
+                .map_err(|_| BrowserError::Stopped)?;
+            if p.view(id).is_some() {
+                return Ok(());
+            }
+            p.apart.contains_key(&id)
+        };
         // A view Core has replaced goes with its popups and file panels:
         // popups are siblings, so closing the view alone would leave them
         // over the new one, taking its clicks and drops.
@@ -574,7 +641,8 @@ impl NativeBrowser {
             .map_err(|_| BrowserError::Stopped)?
             .views
             .get(&id.site)
-            .map(|view| view.id);
+            .map(|view| view.id)
+            .filter(|_| !apart);
         if let Some(previous) = previous {
             self.discard(previous);
         }
@@ -615,17 +683,18 @@ impl NativeBrowser {
         let look = self.look.lock().map_err(|_| BrowserError::Stopped)?.clone();
         let view = create_webview(
             &app,
-            id.site,
+            id,
             start,
             callbacks,
+            apart,
             #[cfg(target_os = "macos")]
             &look,
         )
         .map_err(BrowserError::Dispatch)?;
         #[cfg(target_os = "macos")]
-        let host = self.install_host(id, &view, look);
+        let host = self.install_host(id, &view, apart, look);
         #[cfg(windows)]
-        if let Err(error) = self.install_host(id, &view) {
+        if let Err(error) = self.install_host(id, &view, apart) {
             let _ = view.close();
             return Err(error);
         }
@@ -634,17 +703,28 @@ impl NativeBrowser {
                 .presentation
                 .lock()
                 .map_err(|_| BrowserError::Stopped)?;
-            state.views.insert(
-                id.site,
-                View {
-                    id,
-                    native: view.clone(),
-                    page: sequence,
-                    #[cfg(target_os = "macos")]
-                    _host: host,
-                },
-            );
-            (state.shown_site() == Some(id.site), state.bounds)
+            let opened = View {
+                id,
+                native: view.clone(),
+                page: sequence,
+                #[cfg(target_os = "macos")]
+                _host: host,
+            };
+            if apart {
+                // Core may have disposed it while it was being built.
+                let Some(waiting) = state.apart.get_mut(&id) else {
+                    drop(state);
+                    self.close_view(&opened);
+                    return Ok(());
+                };
+                waiting.view = Some(opened);
+                if let Some(zoom) = state.zoom {
+                    let _ = view.set_zoom(zoom);
+                }
+            } else {
+                state.views.insert(id.site, opened);
+            }
+            (state.shown() == Some(id), state.bounds)
         };
         // A view Core starts blank is blank already, and Core's own first
         // navigation follows: a second blank load would only be cut short by
@@ -670,6 +750,7 @@ impl NativeBrowser {
         self: &Arc<Self>,
         id: BrowserId,
         view: &NativeWebview,
+        apart: bool,
         built_with: Vec<String>,
     ) -> Option<crate::school_webkit::DelegateHandle> {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -684,6 +765,7 @@ impl NativeBrowser {
                 crate::school_webkit::install(
                     platform.inner(),
                     id,
+                    apart,
                     std::rc::Rc::new(host),
                     &built_with,
                 )
@@ -710,6 +792,7 @@ impl NativeBrowser {
         self: &Arc<Self>,
         id: BrowserId,
         view: &NativeWebview,
+        apart: bool,
     ) -> Result<(), BrowserError> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let host = SiteHost {
@@ -717,7 +800,7 @@ impl NativeBrowser {
         };
         let webview = view.clone();
         view.with_webview(move |platform| {
-            let _ = sender.send(host::install(&platform, webview, id, host));
+            let _ = sender.send(host::install(&platform, webview, id, apart, host));
         })
         .map_err(|error| BrowserError::Dispatch(error.to_string()))?;
         // `create` runs off the main thread, so waiting here cannot block it.
@@ -727,26 +810,45 @@ impl NativeBrowser {
             .map_err(BrowserError::Dispatch)
     }
 
+    /// Moves the view on screen, popups included. One out of sight takes the
+    /// bounds as it shows (`place_view`).
+    fn apply_bounds(&self) -> Result<(), String> {
+        let (view, bounds) = {
+            let p = self
+                .presentation
+                .lock()
+                .map_err(|_| "School presentation unavailable.")?;
+            let view = p.shown().and_then(|id| p.view(id));
+            (view.map(|view| view.native.clone()), p.bounds)
+        };
+        if let Some(view) = view {
+            apply_bounds(&view, bounds)?;
+            self.arrange_popups(false);
+        }
+        Ok(())
+    }
+
     fn apply_visibility(&self) -> Result<(), String> {
         let (views, visible, bounds) = {
             let p = self
                 .presentation
                 .lock()
                 .map_err(|_| "School presentation unavailable.")?;
-            let shown = p.shown_site();
-            let views = p.views.values().map(|view| {
+            let shown = p.shown();
+            let apart = p.apart.values().filter_map(|apart| apart.view.as_ref());
+            let views = p.views.values().chain(apart).map(|view| {
                 #[cfg(all(target_os = "macos", feature = "dev-school-drag-diagnostics"))]
                 log::info!("[school-web] presentation visible={:?} view={:?} window={} covered={} shown={}",
-                    p.visible, view.id, view.native.window().label(), p.covered.contains(&view.id), shown == Some(view.id.site));
-                (view.id.site, view.native.clone())
+                    p.visible, view.id, view.native.window().label(), p.covered.contains(&view.id), shown == Some(view.id));
+                (view.id, view.native.clone())
             }).collect::<Vec<_>>();
             (views, shown, p.bounds)
         };
         // A file panel answers a page the person can see.
         #[cfg(target_os = "macos")]
-        self.end_file_panels(move |owner| Some(owner.site) != visible);
-        for (site, view) in views {
-            place_view(&view, Some(site) == visible, bounds)?;
+        self.end_file_panels(move |owner| Some(owner.site) != visible.map(|id| id.site));
+        for (id, view) in views {
+            place_view(&view, Some(id) == visible, bounds)?;
         }
         self.arrange_popups(true);
         Ok(())
@@ -766,6 +868,38 @@ impl SchoolBrowser for NativeBrowser {
     }
     fn ensure(&self, id: BrowserId, url: Url) -> Result<(), BrowserError> {
         self.send(Operation::Ensure(id, url))
+    }
+    /// The sites it stands in for leave the screen first, not once it exists.
+    fn ensure_apart(
+        &self,
+        id: BrowserId,
+        url: Url,
+        over: Vec<SchoolSite>,
+    ) -> Result<(), BrowserError> {
+        self.presentation
+            .lock()
+            .map_err(|_| BrowserError::Stopped)?
+            .apart
+            .insert(id, Apart { over, view: None });
+        self.send(Operation::Present)?;
+        self.send(Operation::Ensure(id, url))
+    }
+    fn apart_cookies(
+        &self,
+        id: BrowserId,
+    ) -> BrowserFuture<'_, Vec<app_core::school_session::WebCookieRead>> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let asked = self.with_view(id, |view| {
+            view.with_webview(move |platform| crate::school_cookies::read_view(platform, sender))
+                .map_err(|error| error.to_string())
+        });
+        Box::pin(async move {
+            asked?;
+            receiver
+                .await
+                .map_err(|_| BrowserError::Dispatch("The sign-in view went away.".into()))?
+                .map_err(BrowserError::Dispatch)
+        })
     }
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError> {
         self.send(Operation::Dispatch(command))
@@ -797,7 +931,7 @@ impl SchoolBrowser for NativeBrowser {
             id.site,
             id.generation
         );
-        self.apply_visibility().map_err(BrowserError::Dispatch)
+        self.send(Operation::Present)
     }
     fn shutdown(&self) -> BrowserFuture<'_, ()> {
         Box::pin(async move {
@@ -808,11 +942,12 @@ impl SchoolBrowser for NativeBrowser {
                     .presentation
                     .lock()
                     .map_err(|_| BrowserError::Stopped)?;
+                let apart = std::mem::take(&mut p.apart).into_values();
+                let views = std::mem::take(&mut p.views)
+                    .into_values()
+                    .chain(apart.filter_map(|apart| apart.view));
                 (
-                    p.views
-                        .drain()
-                        .map(|(_, view)| view.native)
-                        .collect::<Vec<_>>(),
+                    views.map(|view| view.native).collect::<Vec<_>>(),
                     p.popups.keys().copied().collect::<Vec<_>>(),
                 )
             };
@@ -867,25 +1002,16 @@ impl SchoolWebController {
             .map_err(|e| e.to_string())
     }
     pub(crate) fn set_bounds(&self, bounds: WebBounds) -> Result<bool, String> {
-        let bounds = bounds.sanitized();
-        let view = {
-            let mut state = self
-                .native
-                .presentation
-                .lock()
-                .map_err(|_| "School presentation unavailable.")?;
-            state.bounds = bounds;
-            state
-                .visible
-                .and_then(|site| state.views.get(&site).map(|view| view.native.clone()))
-        };
-        if let Some(view) = view {
-            apply_bounds(&view, bounds)?;
-            self.native.arrange_popups(false);
-        }
+        self.native
+            .presentation
+            .lock()
+            .map_err(|_| "School presentation unavailable.")?
+            .bounds = bounds.sanitized();
+        self.native
+            .send(Operation::Place)
+            .map_err(|error| error.to_string())?;
         Ok(true)
     }
-    /// The app leaves its web routes: no site stays on screen.
     pub(crate) fn hide_all(&self) -> Result<bool, String> {
         self.engine.leave_screen().map_err(|e| e.to_string())?;
         self.native.apply_visibility()?;
@@ -921,19 +1047,28 @@ impl SchoolWebController {
         if !scale.is_finite() {
             return Err("School view scale must be finite.".into());
         }
-        let view = self
-            .native
-            .presentation
-            .lock()
-            .map_err(|_| "School presentation unavailable.")?
-            .views
-            .get(&site)
-            .map(|v| v.native.clone());
-        let Some(view) = view else {
-            return Ok(false);
-        };
         let scale = scale.clamp(0.5, 2.);
-        view.set_zoom(scale).map_err(|e| e.to_string())?;
+        let views: Vec<_> = {
+            let mut p = self
+                .native
+                .presentation
+                .lock()
+                .map_err(|_| "School presentation unavailable.")?;
+            p.zoom = Some(scale);
+            let apart = p.apart.values().filter(|apart| apart.over.contains(&site));
+            p.views
+                .get(&site)
+                .into_iter()
+                .chain(apart.filter_map(|apart| apart.view.as_ref()))
+                .map(|view| view.native.clone())
+                .collect()
+        };
+        if views.is_empty() {
+            return Ok(false);
+        }
+        for view in views {
+            view.set_zoom(scale).map_err(|e| e.to_string())?;
+        }
         self.native
             .app()
             .and_then(|app| {

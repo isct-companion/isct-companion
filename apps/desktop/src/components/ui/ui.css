@@ -1016,7 +1016,7 @@ textarea.uiInput {
   font-weight: 600;
 }
 
-/* Glyphs come from lucide (approach/icons-per-platform); inline ones sit on
+/* Glyphs come from lucide (approach/press-feedback-native); inline ones sit on
    the text's baseline and never shrink. */
 button svg.lucide,
 .uiSelectIndicator svg,

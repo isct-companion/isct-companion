@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
   CircleAlert,
   Clock,
@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
+import { chooseAction } from "../../components/confirm";
 import { Button, CoverPanel, Tooltip, UiButton } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { timedText } from "../../lib/sync-text";
@@ -57,8 +58,8 @@ const failureText: Record<SchoolLoadFailure, MessageKey> = {
 };
 
 /**
- * The lines between a surface's toolbar and the school page: the popup in
- * front with its close button, a failed load with Retry and Open in browser
+ * The lines between a surface's toolbar and the school page: the account being
+ * signed in by hand with its Cancel, the popup in front with its close button, a failed load with Retry and Open in browser
  * (all from Core's page, so every surface shows the same), Core's one-time
  * note that a reload was sent without the form, and a file being saved to
  * Downloads, then saved with its Reveal button. They sit outside the element
@@ -118,6 +119,21 @@ export function SchoolWebNotices({
           onError={onError}
           openAccounts={openAccounts}
         />
+      )}
+      {page?.byHand && !page.access && page.account && (
+        <WebNotice>
+          <span>
+            {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
+          </span>
+          <UiButton
+            type="button"
+            onClick={() =>
+              void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+            }
+          >
+            {t("common.cancel")}
+          </UiButton>
+        </WebNotice>
       )}
       {page && page.popups > 0 && (
         <WebNotice>
@@ -320,16 +336,28 @@ function OtpNotice({
 }) {
   const send = (intent: SchoolOtpIntent) =>
     desktopBridge?.schoolOtpIntent?.(otp.id, intent).catch(onError);
-  const active = ["sign-in", "checking", "setting-up"].includes(otp.stage);
+  const active = ["sign-in", "checking", "setting-up", "saving"].includes(
+    otp.stage,
+  );
+  // Nothing is left to do on the school's page, and the next step, adding the
+  // code to another app, is in Settings. The old code no longer works, so the
+  // person is told in a dialog that stays.
+  const complete = otp.stage === "complete";
+  const finish = useEffectEvent(() => {
+    void send("stop");
+    openAccounts?.();
+    void chooseAction(
+      t(otpMessages.complete),
+      [{ id: "done", label: t("common.done") }],
+      { title: t("otpEnrollment.completeTitle") },
+    );
+  });
+  useEffect(() => {
+    if (complete) finish();
+  }, [complete]);
   return (
-    <WebNotice className="otpEnrollmentNotice">
+    <WebNotice className="otpEnrollmentNotice" warning={!active && !complete}>
       <span>{t(otpMessages[otp.stage], { account: otp.owner ?? "" })}</span>
-      {openAccounts && otp.stage === "complete" && (
-        <OpenAccounts
-          label="otpEnrollment.settings"
-          openAccounts={openAccounts}
-        />
-      )}
       {otp.stage === "save-failed" && (
         <UiButton type="button" onClick={() => void send("retry-save")}>
           {t("otpEnrollment.retrySave")}

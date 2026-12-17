@@ -771,7 +771,7 @@ checks:
     why_manual: |
       Needs a real account whose password the school refuses while its LMS
       token still works, which no fixture reproduces (the session suite does
-      not simulate the school, `approach/school-sign-in-verification`). The
+      not simulate the school, `approach/ios-device-verification`). The
       planner rule behind it, which keys wait for which credential facts, is
       covered by the plan unit tests; this check proves the facts the
       real school produces lead there.
@@ -9244,7 +9244,7 @@ checks:
         reason: |
           A refused account reads the synchronized item again only on Retry,
           a save or a credential import, never by itself
-          (approach/school-credential-change-discovery). Retry must find the
+          (approach/school-password-submission-limit). Retry must find the
           Mac's new secret and sign in with it without a relaunch.
       - action: |
           On the iPad, change only the password field (to the same password)
@@ -9300,7 +9300,7 @@ checks:
       password was not accepted", entry kept, card unchanged.
     why_manual: |
       Needs the live Extic second factor; Core has no scripted school
-      (approach/school-sign-in-verification).
+      (approach/ios-device-verification).
     covers:
       - crates/app-core/src/school_session/login.rs
     verified: null

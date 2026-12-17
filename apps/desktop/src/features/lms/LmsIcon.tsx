@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import type { FileFamily } from "../../lib/file-types";
 
-/** LMS glyphs, all from lucide (slotledger approach/icons-per-platform). */
+/** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
 const glyphs: Record<
   | FileFamily
   | "chevron"

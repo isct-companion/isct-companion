@@ -3,5 +3,5 @@
   "acceptAfterSessions": 3,
   "language": "简体中文",
   "strictness": "balanced",
-  "requires": "0.3.0"
+  "requires": "0.4.1"
 }

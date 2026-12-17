@@ -853,6 +853,7 @@ describe("Tauri bridge contract", () => {
         action: null,
       },
       signIn: false,
+      byHand: false,
       account: null,
       otp: null,
       styles: null,

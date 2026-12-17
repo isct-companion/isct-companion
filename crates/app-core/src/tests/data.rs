@@ -631,7 +631,7 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
 }
 
 /// Synced copies name courses by external key, never by the internal ids
-/// each device mints (`approach/synced-records-use-course-keys`). Another
+/// each device mints (`approach/course-internal-id`). Another
 /// device maps a key it has not seen to a course of its own, which its school
 /// data joins under the same key; an id from before course keys reads as the
 /// key it was made from; and a copy read back is the copy that was sent.
@@ -736,7 +736,7 @@ fn synced_copies_name_courses_by_external_key() {
 }
 
 /// Courses are merged when a source is written, never when read
-/// (`approach/derived-rows-in-write-transaction`). An LMS read merges its
+/// (`approach/single-commit-path-events`). An LMS read merges its
 /// course; a catalog download of that course's offering merges it again
 /// although no LMS row changed; a write that changes no merged course
 /// commits no merged row, so it announces no course change.
@@ -1544,7 +1544,7 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
     let _ = fs::remove_dir_all(directory);
 }
 
-/// A colour belongs to the subject (`d/3b715b`): another year's offering of
+/// A colour belongs to the subject (`d/86vp5q`): another year's offering of
 /// PHY.M204 shows the colour chosen for 2026, and nothing else of that
 /// offering's overrides (its lesson log stays with its class).
 #[test]
@@ -1593,7 +1593,7 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
 }
 
 /// Synced copies name a course the registry knows by its formal id, the
-/// same on every device (`approach/synced-records-use-course-keys` v2): a
+/// same on every device (`approach/course-internal-id`): a
 /// device without the registry takes it as it is, and a copy of format 2
 /// that names the course by external key resolves to it here.
 #[test]

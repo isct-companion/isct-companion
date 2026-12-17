@@ -6,6 +6,8 @@ mod port;
 pub(crate) mod presets;
 mod submission;
 
+#[cfg(not(feature = "volatile-web-sessions"))]
+pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
 pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;
@@ -117,6 +119,10 @@ pub struct SchoolWebPage {
     /// sign-in (Reload) shows, whether the person signs in by hand there or
     /// the automatic one got stuck (`hhdakh`).
     pub sign_in: bool,
+    /// The person signs the account in by hand in a view of its own, which
+    /// stands in for all the account's sites: the surface says so, with a
+    /// Cancel (`close_popup`). One an App OTP setup is for is told by `otp`.
+    pub by_hand: bool,
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.
     pub account: Option<SchoolAuthProfile>,

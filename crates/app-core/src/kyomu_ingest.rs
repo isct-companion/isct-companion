@@ -254,7 +254,7 @@ fn grade_row_id(
 
 /// What a complete registered-courses page covers: the academic year its
 /// courses belong to and the quarters it lists. Only such a page, read in
-/// the same operation, may say a declared course is gone (`d/aevz1j`).
+/// the same operation, may say a declared course is gone (`d/h8nbng`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RegistrationScope {
     pub year: i32,
@@ -396,7 +396,7 @@ fn apply_page(
             }
             // Rows leave the declared list only inside the scope the
             // registered list read in this operation covers, and only when
-            // every listed row is of that year (`d/aevz1j`).
+            // every listed row is of that year (`d/h8nbng`).
             if let Some(scope) =
                 scope.filter(|scope| rows_of_year(&live, "kyomu-declared:", scope.year))
             {

@@ -2,7 +2,7 @@
 
 Date: 2026-11-01. A record of what was measured against the real schools, not
 a design or a plan; decisions live in slotledger
-(`approach/school-sign-in-core-identity` and the keys around it).
+(`approach/school-session-core-owned` and the keys around it).
 
 Cookie values, CSRF tokens, SAML/RelayState and ViewState were never written
 down; comparisons used the first 8 hex digits of a SHA-256. URLs keep host and

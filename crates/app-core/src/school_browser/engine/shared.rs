@@ -6,12 +6,14 @@
 //! view that loads later takes over the return target.
 //!
 //! So the engine:
-//! - reads the identity back, where Core keeps the web's, only when a view
-//!   just landed signed in (`signed_in`);
+//! - never takes an identity from the views: a sign-in of the person's runs
+//!   in a store of its own (`sign_in`), and every other is Core's;
 //! - once the shared identity changed (Core wrote one, or a view landed
 //!   signed in), reopens, one at a time and with a GET to each one's own
 //!   target, the account's other views left on the provider's sign-in page,
 //!   unless the person signs in there by hand (`reopen_stuck`);
+//! - opens a view's own page once the person has signed in there, wherever
+//!   the school sent it (`Visit::landed`, `return_to`);
 //! - writes no identity for an account while the person signs in by hand in
 //!   one of its views, except for their own Reload (`by_hand`).
 
@@ -166,12 +168,12 @@ impl Inner {
         });
     }
 
-    /// A finished sign-in landed `browser` on another site's portal page
-    /// (`operation::misdirected`): opens its own `target` with a GET. A web
-    /// operation waiting for the view's landing waits for this page instead,
-    /// as the navigation it sent.
-    pub(super) fn reroute(&self, browser: BrowserId, target: Url) {
-        log::info!(target: "app_core::school_browser", "{:?} landed on the portal after a sign-in; reopening host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
+    /// A finished sign-in landed `browser` on another page than its own
+    /// (`Visit::landed`): opens its `own` with a GET. A web operation waiting
+    /// for the view's landing waits for this page instead, as the navigation
+    /// it sent.
+    pub(super) fn return_to(&self, browser: BrowserId, own: Url) {
+        log::info!(target: "app_core::school_browser", "{:?} signed in; opening its own page host={} path={}", browser.site, own.host_str().unwrap_or("-"), bare_path(&own));
         let op = self.state.with(|state| {
             state
                 .views
@@ -180,7 +182,7 @@ impl Inner {
                 .filter(|op| op.browser == browser)
                 .map(WebOp::id)
         });
-        self.navigate_for(browser, target, op);
+        self.navigate_for(browser, own, op);
     }
 
     /// A page of `browser` just ended a sign-in (`Visit::signs_in`): the
@@ -190,13 +192,6 @@ impl Inner {
         let Some(profile) = site_profile(browser.site) else {
             return;
         };
-        #[cfg(feature = "web-cookie-records")]
-        {
-            let sessions = self.sessions.clone();
-            self.tasks.spawn_on(&self.runtime, async move {
-                sessions.read_web_identity(profile).await;
-            });
-        }
         self.reopen_stuck(profile, Some(browser));
     }
 

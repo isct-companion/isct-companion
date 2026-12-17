@@ -167,7 +167,7 @@ pub fn tokyo(html: &str, base: &str) -> TokyoPage {
 }
 
 /// Where GetAccess's resource list leaves a Tokyo Tech identity
-/// (`d/jbch5b`): GetAccess alone decides whether the account is signed in,
+/// (`approach/getaccess-cert-page-redirect`): GetAccess alone decides whether the account is signed in,
 /// whatever 教務Web answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceList {

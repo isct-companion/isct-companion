@@ -253,7 +253,7 @@ jobs:
         if: inputs.full
         run: >-
           cargo test --workspace --exclude isct-companion --exclude app-ffi --locked --no-fail-fast
-          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/web-cookie-records
+          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
 
   apple:
     name: macOS Rust (${{ matrix.target }})
@@ -311,14 +311,14 @@ jobs:
         if: inputs.warm || needs.route.outputs.core-contracts != 'true'
         # iOS's and Android's feature sets.
         run: |
-          cargo check -p app-ffi --features campus-map,web-cookie-records --locked
+          cargo check -p app-ffi --features campus-map,volatile-web-sessions --locked
           cargo check -p app-ffi --features campus-map --locked
       - name: Prepare Isct-Data fixtures
         if: needs.route.outputs.core-contracts == 'true'
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-ffi/web-cookie-records,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-syntax:
     name: Swift syntax

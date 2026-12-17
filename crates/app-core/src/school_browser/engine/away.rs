@@ -92,14 +92,15 @@ impl SchoolBrowserEngine {
             let Some(view) = state.views.get(&site) else {
                 return false;
             };
-            let enrolling = site == SchoolSite::SciencePortal
-                && state.otp.as_ref().is_some_and(otp::Enrollment::active);
+            if state.hand(site).is_some() {
+                return false;
+            }
             state.seen() == Some(site)
                 && site_profile(site).is_some()
                 && view.last_page > 0
                 && view.popups.is_empty()
                 && view.op.is_none()
-                && !enrolling
+                && !state.enrolling(site)
                 && view.failure.is_none()
                 && !crate::school_browser::outside_school(&view.url)
                 && Url::parse(&view.url).is_ok_and(|url| !is_sign_in_page(&url))

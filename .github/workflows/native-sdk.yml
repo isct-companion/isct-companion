@@ -47,9 +47,9 @@ jobs:
         run: |
           test_args=()
           if [[ "$WARM_ONLY" == true ]]; then test_args=(--no-run); fi
-          # iOS's feature set; Android's, without Core's copy of the web's
-          # cookies, is linted and compiled.
-          cargo test -p app-core -p app-ffi --features app-ffi/web-cookie-records --locked -j 2 "${test_args[@]}"
+          # iOS's feature set; Android's, whose web view keeps its sessions, is
+          # linted and compiled.
+          cargo test -p app-core -p app-ffi --features app-ffi/volatile-web-sessions --locked -j 2 "${test_args[@]}"
           cargo test -p app-ffi --features ocr --locked -j 2 "${test_args[@]}"
           # The map's geometry tests; its rules over the published export run
           # in campus-map.yml.
@@ -57,7 +57,7 @@ jobs:
           # The campus map is compiled into the phone SDKs only; its lint runs
           # with the feature. Its data is checked in the map's own repository.
           cargo clippy -p app-core -p app-ffi --all-targets --locked -j 2 -- -D warnings
-          cargo clippy -p app-core -p app-ffi --features campus-map,web-cookie-records --all-targets --locked -j 2 -- -D warnings
+          cargo clippy -p app-core -p app-ffi --features campus-map,volatile-web-sessions --all-targets --locked -j 2 -- -D warnings
 
   ios:
     name: ${{ inputs.warm-only && 'Warm iOS SDK cache' || 'Swift SDK and iOS Simulator' }}

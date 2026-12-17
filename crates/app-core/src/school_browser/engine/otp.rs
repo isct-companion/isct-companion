@@ -1,4 +1,6 @@
-//! User-authorized enrollment on the visible Extic portal.
+//! User-authorized enrollment on the visible Extic portal. Where the portal
+//! asks for a sign-in, the person signs in apart from it as anywhere else
+//! (`sign_in`), and the enrollment goes on once that is the account's.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
@@ -40,6 +42,8 @@ pub(super) struct Enrollment {
     mutation: bool,
     reset_removed: bool,
     redirected: bool,
+    /// The settings page was asked what the last request did.
+    asked: bool,
     /// The first load must be the navigation that opens the setup visit.
     first_page: u64,
 }
@@ -91,9 +95,10 @@ enum Reply {
     Error,
 }
 
+/// The setup's page at `url`, whatever the portal added to it (`?continue`
+/// once it made its own session).
 fn otp_path(url: &Url) -> Option<&str> {
     if url.origin().ascii_serialization() != ORIGIN
-        || url.query().is_some()
         || !url.username().is_empty()
         || url.password().is_some()
     {
@@ -107,8 +112,14 @@ fn otp_path(url: &Url) -> Option<&str> {
 }
 
 impl State {
+    /// Whether `site`'s view is the one an enrollment runs in.
+    pub(super) fn enrolling(&self, site: SchoolSite) -> bool {
+        site == SITE && self.otp.as_ref().is_some_and(Enrollment::active)
+    }
+
     fn otp_document(&self, page: PageId) -> bool {
         self.browsing() == Some(SITE)
+            && self.hand(SITE).is_none()
             && page.browser.site == SITE
             && self.views.get(&SITE).is_some_and(|view| {
                 view.id == page.browser
@@ -164,6 +175,7 @@ impl SchoolBrowserEngine {
                 mutation: false,
                 reset_removed: false,
                 redirected: false,
+                asked: false,
                 first_page,
             });
             true
@@ -191,6 +203,12 @@ impl SchoolBrowserEngine {
         let inner = &self.0;
         match intent {
             SchoolOtpIntent::Stop => {
+                let running = |state: &State| {
+                    state.enrolling(SITE) && state.otp.as_ref().is_some_and(|otp| otp.view.id == id)
+                };
+                if inner.state.with(|state| running(state)) {
+                    self.close_by_hand(SITE);
+                }
                 inner.stop_otp(id);
                 Ok(true)
             }
@@ -291,6 +309,7 @@ impl Inner {
             if let Some(phase) = mutation {
                 otp.phase = phase;
                 otp.mutation = true;
+                otp.asked = false;
                 otp.view.stage = SchoolOtpStage::SettingUp;
             }
             true
@@ -364,8 +383,12 @@ impl Inner {
                 _ => false,
             };
             if !expected {
-                // A submitted form may return to its own page with an error.
-                // It doesn't prove whether a destructive request took effect.
+                // Where a submitted form ends doesn't prove whether the
+                // request took effect: the settings page does.
+                if otp.mutation && path != Some(SETTINGS) && !otp.asked {
+                    otp.asked = true;
+                    return Some((otp.view.id, None));
+                }
                 otp.stop();
                 return None;
             }
@@ -378,7 +401,25 @@ impl Inner {
         match ready {
             Some((id, Some(path))) => self.otp_eval(id, page, path, "inspect", json!({}), None),
             Some((id, None)) => self.otp_navigate(id, page, ENTRY),
-            None => {}
+            // A sign-in page is the person's.
+            None => self.hand_over(SITE),
+        }
+    }
+
+    /// The person signed in for the enrollment (`sign_in`): its settings page
+    /// opens, now on screen.
+    pub(super) fn resume_otp(&self) {
+        let waiting = self.state.with(|state| {
+            let otp = state.otp.as_ref().filter(|otp| otp.active())?;
+            let view = state.views.get(&SITE)?;
+            let page = PageId {
+                browser: view.id,
+                sequence: view.last_page,
+            };
+            Some((otp.view.id, page))
+        });
+        if let Some((id, page)) = waiting {
+            self.otp_navigate(id, page, ENTRY);
         }
     }
 
