@@ -702,6 +702,11 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
             "2026-12-06T23:59:00+09:00",
             Some("ftp://example.com"),
         ),
+        (
+            "Essay",
+            "2026-12-06T23:59:00+09:00",
+            Some("mailto:a@example.com"),
+        ),
         ("Essay", "2026-12-06T23:59:00+09:00", Some("not a url")),
         ("Essay", "2026-12-06T23:59:00+09:00", Some("essay")),
     ] {
@@ -728,7 +733,7 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
     save(
         " Essay ",
         "2026-12-06T23:59:00+09:00",
-        Some(" example.com/form "),
+        Some(" example.com/form?next=https://example.com/done "),
         None,
     )
     .unwrap();
@@ -749,7 +754,7 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
     assert!(essay.custom && essay.other && essay.assignment_id.starts_with("custom:"));
     assert_eq!(
         essay.source_url.as_deref(),
-        Some("https://example.com/form")
+        Some("https://example.com/form?next=https://example.com/done")
     );
     assert_eq!(essay.hand_in_availability, HandInAvailability::OpenLms);
     assert_eq!(read.other.past_recent[0].state, AssignmentState::Overdue);

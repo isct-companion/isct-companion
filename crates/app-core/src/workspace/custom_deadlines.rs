@@ -24,18 +24,24 @@ fn trimmed(value: Option<String>) -> Option<String> {
 
 /// A web page's address as typed: `lms.s.isct.ac.jp/…` or `www.…` without a
 /// scheme opens over https, as a browser's address bar would. Only http and
-/// https pages with a dotted host are kept.
+/// https pages with a dotted host are kept. A `://` further in, as in
+/// `example.com/?next=https://…`, is part of the address, not its scheme.
 fn web_address(typed: &str) -> Result<String, DataError> {
     let invalid =
         || DataError::InvalidInput("Enter a web address, such as lms.s.isct.ac.jp.".into());
-    let full = if typed.contains("://") {
+    let has_scheme = typed
+        .split_once("://")
+        .is_some_and(|(before, _)| !before.contains(['/', '?', '#']));
+    let full = if has_scheme {
         typed.to_owned()
     } else {
         format!("https://{typed}")
     };
     let parsed = url::Url::parse(&full).map_err(|_| invalid())?;
     let dotted = parsed.host_str().is_some_and(|host| host.contains('.'));
-    if !matches!(parsed.scheme(), "http" | "https") || !dotted {
+    // `mailto:a@example.com` and `a@example.com` would read as a user name.
+    let mail = !has_scheme && !parsed.username().is_empty();
+    if !matches!(parsed.scheme(), "http" | "https") || !dotted || mail {
         return Err(invalid());
     }
     Ok(parsed.into())
