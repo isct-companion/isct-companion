@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import android.net.Uri
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Motion
 import app.isctcompanion.design.LocalReducedMotion
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
@@ -65,10 +71,12 @@ import app.isctcompanion.features.assignments.CustomDeadlineEditor
 import app.isctcompanion.features.assignments.confirmDeleteCustomDeadline
 import app.isctcompanion.features.assignments.customValue
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.isctcompanion.design.EmptyState
+import app.isctcompanion.design.RowChevron
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
@@ -105,13 +113,13 @@ fun AssignmentScreen(assignmentId: String) {
             val detail = assignment
             when {
                 detail != null -> {
-                    // A deadline the person added may name no course.
-                    if (detail.courseTitle.isNotEmpty()) Text(
+                    // The person's own work names its course in its card.
+                    if (!detail.custom) Text(
                         detail.courseTitle,
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
                         modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
                     )
-                    AssignmentBody(detail, leavesOnDelete = true)
+                    AssignmentBody(detail, onPage = true)
                     if (detail.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(detail)
                 }
                 answered -> EmptyState(Icons.Rounded.SearchOff, t("courses.notFound"))
@@ -121,34 +129,81 @@ fun AssignmentScreen(assignmentId: String) {
     }
 }
 
-/** Done (or not done again), edit and delete, for a deadline the person
- * added; deleting it leaves its own page ([leavesOnDelete]). */
+/** Work the person added to a course: what it is in one card, then done (or
+ * not done again), edit and delete in one line. [onPage] is its own page,
+ * which names the course and closes once it is deleted; in a lesson the card
+ * around it shows the course's name and the state already. */
 @Composable
-private fun CustomDeadlineActions(detail: AssignmentDetail, leavesOnDelete: Boolean) {
+private fun CustomWorkBody(detail: AssignmentDetail, onPage: Boolean) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
     val done = detail.state == CoreAssignmentState.SUBMITTED
-    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        ActionButton(
-            t(if (done) "assignments.reopen" else "common.done"),
-            { scope.launch { model.setCustomDeadlineDone(detail.assignmentId, !done) } },
-            level = if (done) ButtonLevel.Secondary else ButtonLevel.Primary,
-            icon = Icons.Rounded.CheckCircle,
-        )
-        ActionButton(t("common.edit"), { editing = true }, level = ButtonLevel.Secondary, icon = Icons.Rounded.Edit)
-        ActionButton(
-            t("assignments.deleteDeadline"),
-            {
-                model.confirmDeleteCustomDeadline(detail.title, detail.assignmentId, scope) {
-                    if (leavesOnDelete) navigator.back()
-                }
-            },
-            level = ButtonLevel.Text, danger = true,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space7)) {
+        Card {
+            if (onPage && detail.courseTitle.isNotEmpty()) {
+                // A catalog course the person does not have opens no page.
+                val open = { navigator.openCourse(detail.courseId) }.takeIf { detail.courseId.isNotEmpty() }
+                FactRow(t("assignments.course"), detail.courseTitle, open) { if (open != null) RowChevron() }
+                RowDivider(Theme.rowX)
+            }
+            FactRow(t("assignments.dueDate"), Format.due(detail.dueAt)) {
+                if (onPage) AssignmentState(detail)
+            }
+            detail.sourceUrl?.let { url ->
+                RowDivider(Theme.rowX)
+                FactRow(
+                    t("assignments.openLink"), Uri.parse(url).host ?: url,
+                    { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, detail.title)) },
+                ) { RowChevron() }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            ActionButton(
+                t(if (done) "assignments.reopen" else "common.done"),
+                { scope.launch { model.setCustomDeadlineDone(detail.assignmentId, !done) } },
+                Modifier.weight(1f).heightIn(min = 48.dp),
+                level = if (done) ButtonLevel.Secondary else ButtonLevel.Primary,
+                icon = Icons.Rounded.CheckCircle,
+            )
+            IconButton({ editing = true }, Modifier.background(Theme.colors.accentSoft, CircleShape)) {
+                Icon(Icons.Rounded.Edit, t("common.edit"), tint = Theme.colors.accent, modifier = Modifier.size(20.dp))
+            }
+            IconButton(
+                {
+                    model.confirmDeleteCustomDeadline(detail.title, detail.assignmentId, scope) {
+                        if (onPage) navigator.back()
+                    }
+                },
+                Modifier.background(Theme.colors.dangerSoft, CircleShape),
+            ) {
+                Icon(Icons.Rounded.Delete, t("common.delete"), tint = Theme.colors.danger, modifier = Modifier.size(20.dp))
+            }
+        }
     }
     if (editing) CustomDeadlineEditor(detail.customValue()) { editing = false }
+}
+
+/** One fact of [CustomWorkBody]'s card: its name, its value and what ends the
+ * row; [onClick] opens what it names. */
+@Composable
+private fun FactRow(label: String, value: String, onClick: (() -> Unit)? = null, end: @Composable () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = Theme.rowX, vertical = Theme.space6),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
+        Text(
+            value, color = Theme.colors.ink, textAlign = TextAlign.End,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        end()
+    }
 }
 
 /** One assignment inside a lesson: state first, the teacher's text on tap. */
@@ -177,18 +232,23 @@ fun AssignmentCard(assignment: AssignmentDetail, expanded: Boolean, onExpand: (B
             expanded,
             enter = if (reduced) fadeIn(Motion.fast()) else expandVertically(Motion.base()) + fadeIn(Motion.base()),
             exit = if (reduced) fadeOut(Motion.fast()) else shrinkVertically(Motion.base()) + fadeOut(Motion.base()),
-        ) { AssignmentBody(assignment, showsState = false) }
+        ) { AssignmentBody(assignment) }
     }
 }
 
-/** Deadline, the LMS text, its files and the way to the submission page; a
- * deadline the person added has its own actions. */
+/** Deadline, the LMS text, its files and the way to the submission page, or
+ * [CustomWorkBody]. [onPage] is the assignment's own page; a lesson's card
+ * shows the state in its heading. */
 @Composable
-fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true, leavesOnDelete: Boolean = false) {
+fun AssignmentBody(assignment: AssignmentDetail, onPage: Boolean = false) {
+    if (assignment.custom) {
+        CustomWorkBody(assignment, onPage)
+        return
+    }
     val navigator = LocalNavigator.current
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space7)) {
         val due = assignment.dueAt?.let { t("course.dueDate", "date" to Format.due(it)) }
-        if (showsState) {
+        if (onPage) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                 AssignmentState(assignment)
                 due?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted) }
@@ -211,18 +271,11 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true, lea
         }
         assignment.sourceUrl?.takeIf { assignment.handInAvailability != HandInAvailability.UNAVAILABLE }?.let { url ->
             ActionButton(
-                t(
-                    when {
-                        assignment.custom -> "assignments.openLink"
-                        assignment.handInAvailability == HandInAvailability.OPEN_LMS -> "common.openInLMS"
-                        else -> "common.submitInLMS"
-                    },
-                ),
+                t(if (assignment.handInAvailability == HandInAvailability.OPEN_LMS) "common.openInLMS" else "common.submitInLMS"),
                 { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, assignment.title)) },
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
             )
         }
-        if (assignment.custom) CustomDeadlineActions(assignment, leavesOnDelete)
     }
 }
 

@@ -776,7 +776,14 @@ export function CustomDeadlineEditor({
   return (
     <EditorDrawer
       title={t(
-        assignment ? "assignments.editDeadline" : "assignments.newDeadline",
+        // With a course it is that course's assignment.
+        course
+          ? assignment
+            ? "assignments.editAssignment"
+            : "assignments.newAssignment"
+          : assignment
+            ? "assignments.editDeadline"
+            : "assignments.newDeadline",
       )}
       subtitle={t("assignments.deadlineCourseHint")}
       width={440}
@@ -788,7 +795,7 @@ export function CustomDeadlineEditor({
         assignment &&
         onDelete && (
           <DangerZone
-            title={t("assignments.deleteDeadline")}
+            title={t("common.delete")}
             detail={t("assignments.deleteDeadlineDetail")}
             confirm={t("courses.deleteTitle", { title: assignment.title })}
             action={t("common.delete")}

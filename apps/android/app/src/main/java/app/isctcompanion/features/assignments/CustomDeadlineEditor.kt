@@ -127,7 +127,18 @@ fun CustomDeadlineEditor(existing: CustomDeadlineValue?, course: DeadlineCourseC
     var pickingTime by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(t(if (existing == null) "assignments.newDeadline" else "assignments.editDeadline")) },
+        // With a course it is that course's assignment.
+        title = {
+            Text(
+                t(
+                    when {
+                        chosen == null -> if (existing == null) "assignments.newDeadline" else "assignments.editDeadline"
+                        existing == null -> "assignments.newAssignment"
+                        else -> "assignments.editAssignment"
+                    },
+                ),
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 Text(t("assignments.deadlineCourseHint"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)

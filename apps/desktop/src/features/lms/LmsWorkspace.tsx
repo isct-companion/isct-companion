@@ -851,7 +851,7 @@ export function LmsWorkspaceBody({
                       type="button"
                       onClick={() => deadlines.add(course.id)}
                     >
-                      + {t("assignments.addDeadline")}
+                      + {t("assignments.addAssignment")}
                     </button>
                   )}
                 </div>

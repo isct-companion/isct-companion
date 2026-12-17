@@ -23,8 +23,8 @@ struct AssignmentScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space7) {
                 if let assignment {
-                    // A deadline the person added may name no course.
-                    if !assignment.courseId.isEmpty {
+                    // The person's own work names its course in its card.
+                    if !assignment.custom {
                         NavigationLink(value: CourseRoute(id: assignment.courseId)) {
                             Text(assignment.courseTitle)
                                 .font(.subheadline.weight(.semibold))
@@ -36,7 +36,7 @@ struct AssignmentScreen: View {
                         .font(.title.bold())
                         .foregroundStyle(Theme.ink)
                         .titleScrolledAway($titleAway)
-                    AssignmentBody(assignment: assignment, leavesOnDelete: true)
+                    AssignmentBody(assignment: assignment, onPage: true)
                     if assignment.handInAvailability == .prepareDraft { HandInCard(assignment: assignment) }
                 } else if missing {
                     ContentUnavailableView(t("courses.notFound"), systemImage: "doc.questionmark")
@@ -84,12 +84,13 @@ struct AssignmentScreen: View {
     }
 }
 
-/// Done (or not done again), edit and delete, for a deadline the person
-/// added, on its own page and in its course's lesson; deleting it leaves its
-/// own page.
-private struct CustomDeadlineActions: View {
+/// Work the person added to a course: what it is in one card, then done (or
+/// not done again), edit and delete in one line. `onPage` is its own page,
+/// which names the course and closes once it is deleted; in a lesson the card
+/// around it shows the course's name and the state already.
+private struct CustomWorkBody: View {
     let assignment: AssignmentDetail
-    let leavesOnDelete: Bool
+    let onPage: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
@@ -97,32 +98,64 @@ private struct CustomDeadlineActions: View {
 
     var body: some View {
         let done = assignment.state == .submitted
-        VStack(spacing: Theme.space4) {
-            Button {
-                Task { await model.setCustomDeadlineDone(assignment.assignmentId, !done) }
-            } label: {
-                Label(t(done ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.space6)
+        VStack(spacing: Theme.space7) {
+            Card {
+                if onPage, !assignment.courseTitle.isEmpty {
+                    // A catalog course the person does not have opens no page.
+                    CardLink(route: assignment.courseId.isEmpty ? nil : CourseRoute(id: assignment.courseId)) {
+                        fact(t("assignments.course"), assignment.courseTitle)
+                    }
+                    RowDivider(inset: Theme.rowX)
+                }
+                HStack(spacing: Theme.space4) {
+                    fact(t("assignments.dueDate"), Format.due(assignment.dueAt))
+                    if onPage { AssignmentState(assignment: assignment) }
+                }
+                .padding(.horizontal, Theme.rowX)
+                .padding(.vertical, Theme.rowY)
+                if let url = assignment.sourceUrl {
+                    RowDivider(inset: Theme.rowX)
+                    CardLink(route: WebRouter.PushedPage(site: .scienceLms, target: url, title: assignment.title)) {
+                        fact(t("assignments.openLink"), URL(string: url)?.host() ?? url)
+                    }
+                }
             }
-            .buttonStyle(CapsuleButtonStyle(level: done ? .secondary : .primary))
-            Button {
-                editing = true
-            } label: {
-                Label(t("common.edit"), systemImage: "pencil")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.space6)
+            HStack(spacing: Theme.space4) {
+                Button {
+                    Task { await model.setCustomDeadlineDone(assignment.assignmentId, !done) }
+                } label: {
+                    Label(t(done ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CapsuleButtonStyle(level: done ? .secondary : .primary))
+                round(t("common.edit"), "pencil", Theme.accent, Theme.accentSoft) { editing = true }
+                round(t("common.delete"), "trash", Theme.danger, Theme.dangerSoft) { deleting = true }
             }
-            .buttonStyle(CapsuleButtonStyle(level: .secondary))
-            Button(t("assignments.deleteDeadline"), role: .destructive) { deleting = true }
-                .foregroundStyle(Theme.danger)
         }
         .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: assignment.customValue) }
         .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: assignment.title, assignmentId: assignment.assignmentId) {
-            if leavesOnDelete { dismiss() }
+            if onPage { dismiss() }
         })
+    }
+
+    private func fact(_ name: String, _ value: String) -> some View {
+        HStack(spacing: Theme.space4) {
+            Text(name).font(.subheadline).foregroundStyle(Theme.muted)
+            Spacer(minLength: 0)
+            Text(value).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func round(_ title: String, _ icon: String, _ ink: Color, _ fill: Color, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: icon)
+                .foregroundStyle(ink)
+                .frame(width: 44, height: 44)
+                .background(fill, in: Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
     }
 }
 
@@ -152,7 +185,7 @@ struct AssignmentCard: View {
             }
             .buttonStyle(.plain)
             if expanded {
-                AssignmentBody(assignment: assignment, showsState: false)
+                AssignmentBody(assignment: assignment)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -162,22 +195,29 @@ struct AssignmentCard: View {
     }
 }
 
-/// Deadline, the LMS text, its files and the way to the submission page.
+/// Deadline, the LMS text, its files and the way to the submission page, or
+/// `CustomWorkBody`. `onPage` is the assignment's own page; a lesson's card
+/// shows the state in its heading.
 struct AssignmentBody: View {
     let assignment: AssignmentDetail
-    var showsState = true
-    /// Deleting a deadline the person added closes the page it is on.
-    var leavesOnDelete = false
+    var onPage = false
     @Environment(\.push) private var push
 
     private var linkLabel: String {
-        if assignment.custom { return "assignments.openLink" }
-        return assignment.handInAvailability == .openLms ? "common.openInLMS" : "common.submitInLMS"
+        assignment.handInAvailability == .openLms ? "common.openInLMS" : "common.submitInLMS"
     }
 
     var body: some View {
+        if assignment.custom {
+            CustomWorkBody(assignment: assignment, onPage: onPage)
+        } else {
+            school
+        }
+    }
+
+    private var school: some View {
         VStack(alignment: .leading, spacing: Theme.space7) {
-            if showsState {
+            if onPage {
                 HStack(spacing: Theme.space4) {
                     AssignmentState(assignment: assignment)
                     if let due = assignment.dueAt {
@@ -210,7 +250,6 @@ struct AssignmentBody: View {
                 }
                 .buttonStyle(CapsuleButtonStyle())
             }
-            if assignment.custom { CustomDeadlineActions(assignment: assignment, leavesOnDelete: leavesOnDelete) }
         }
     }
 }

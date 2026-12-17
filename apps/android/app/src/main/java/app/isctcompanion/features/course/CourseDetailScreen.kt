@@ -535,7 +535,7 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
             RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
         }
         if (detail != null) {
-            LinkChip(t("assignments.addDeadline"), Icons.Rounded.Add) { adding = true }
+            LinkChip(t("assignments.addAssignment"), Icons.Rounded.Add) { adding = true }
             LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
         }
     }

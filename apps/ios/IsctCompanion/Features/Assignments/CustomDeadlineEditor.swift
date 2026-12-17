@@ -143,7 +143,7 @@ struct CustomDeadlineEditor: View {
                 }
             }
             .themedList()
-            .navigationTitle(t(existing == nil ? "assignments.newDeadline" : "assignments.editDeadline"))
+            .navigationTitle(t(heading))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -156,6 +156,12 @@ struct CustomDeadlineEditor: View {
             }
             .interactiveDismissDisabled(busy)
         }
+    }
+
+    /// With a course it is that course's assignment.
+    private var heading: String {
+        if course == nil { return existing == nil ? "assignments.newDeadline" : "assignments.editDeadline" }
+        return existing == nil ? "assignments.newAssignment" : "assignments.editAssignment"
     }
 
     private static let none = "none"

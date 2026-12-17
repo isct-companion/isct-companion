@@ -362,7 +362,7 @@ struct CourseDetailScreen: View {
             Button {
                 addingDeadline = true
             } label: {
-                LinkChip(title: t("assignments.addDeadline"), icon: "plus")
+                LinkChip(title: t("assignments.addAssignment"), icon: "plus")
             }
             NavigationLink(value: PastExamsRoute(courseId: courseId)) {
                 LinkChip(title: t("examShare.openCourse"), icon: "doc.on.doc")
