@@ -780,6 +780,9 @@ impl PlanEngine {
             }
             evaluate
         };
+        if probe {
+            self.0.probes.forget_failures();
+        }
         let probed = probe && self.probe_paused_hosts();
         if evaluate || probed {
             self.0.wake.notify_one();

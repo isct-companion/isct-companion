@@ -163,3 +163,21 @@ fn data_errors_keep_their_reference_category() {
         ReferenceError::Storage(message) if message == "disk"
     ));
 }
+
+// A failed look at the index is shared by one round of reads only: the
+// person's next press has to ask the server again, not repeat the old error.
+#[tokio::test]
+async fn a_failed_index_probe_is_forgotten_on_request() {
+    let probes = IndexProbes::default();
+    let failed = || (Instant::now(), Err(ReferenceError::Network("down".into())));
+    let read = || (Instant::now(), Ok("hash".to_string()));
+    probes
+        .0
+        .lock()
+        .await
+        .extend([("failed".into(), failed()), ("read".into(), read())]);
+    assert!(probes.hash("failed").await.is_err());
+    probes.forget_failures();
+    assert!(!probes.0.lock().await.contains_key("failed"));
+    assert_eq!(probes.hash("read").await.unwrap(), "hash");
+}
