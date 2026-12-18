@@ -51,10 +51,10 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("materials.open"), &["open_course_material"], &["open_material"]),
     (Planned("materials.clean"), &["clean_course_materials"], &["clean_materials"]),
     (Planned("materials.folder"), &["course_storage_info", "choose_course_storage"], &[]),
-    (Planned("notes.save"), &["save_course_note"], &["save_note"]),
-    (Planned("notes.read"), &["read_course_note"], &["read_note"]),
+    (Planned("notes.save"), &["save_course_note"], &[]),
+    (Planned("notes.read"), &["read_course_note"], &[]),
     (Planned("notes.move"), &["move_course_note"], &[]),
-    (Planned("notes.list"), &["list_course_notes"], &["list_notes"]),
+    (Planned("notes.list"), &["list_course_notes"], &[]),
     (Planned("workspaces.show"), &["assignment_workspace"], &[]),
     (Planned("workspaces.create"), &["create_assignment_workspace"], &[]),
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),
@@ -81,7 +81,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("hands Core a port of the platform"), &[], &["attach_reminder_port", "refresh_reminder_port", "attach_owner_check", "attach_widgets", "refresh_widgets", "widget_route", "vault_item", "cloudkit_record", "read_cookie_info", "identity_pages"]),
     (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
-    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session", "parse_lms_resource"]),
+    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
 ];
 
 fn source(path: &str) -> String {

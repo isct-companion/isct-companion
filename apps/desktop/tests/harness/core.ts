@@ -256,15 +256,12 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
           }
         }
         const values = queries.map((query) => ({
-          // These requests return a normalized value with a different tag,
+          // This request returns a normalized value with a different tag,
           // matching WorkspaceQueryResult on the native side.
           kind:
-            (
-              {
-                validateAcademicProfile: "academicProfile",
-                academicTermForDate: "academicTerm",
-              } as Record<string, string>
-            )[query.kind] ?? query.kind,
+            query.kind === "validateAcademicProfile"
+              ? "academicProfile"
+              : query.kind,
           value: answerQuery(query),
         }));
         return {

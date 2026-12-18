@@ -260,7 +260,6 @@ fn reconcile_workspace(
         school,
         now - Duration::seconds(REMINDER_GRACE_SECONDS),
         now + Duration::days(REGISTRATION_DAYS),
-        None,
         &tracked,
     )?;
     let open_assignments = array(workspace, "assignments")

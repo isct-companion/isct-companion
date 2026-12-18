@@ -92,7 +92,7 @@ row the shell showed carries that row's `rev`, which Core checks;
 | Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                     |
 | School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload            |
 | Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
-| Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
+| Files/notes           | `openMaterial`, `cleanMaterials`                                                                                 |
 | Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                    |
 | Backup/cloud          | `exportBackup`, `applyBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud` |
 | Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate` |

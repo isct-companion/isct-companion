@@ -177,7 +177,6 @@ fn ownership_survives_an_interrupted_registration_until_the_os_confirms_failure(
         &SchoolReads::default(),
         now,
         now + Duration::hours(1),
-        None,
     )
     .unwrap();
     let history = History::new();
@@ -215,7 +214,7 @@ fn denying_permission_does_not_claim_due_items_or_register_future_items() {
 fn full_queue_reuses_cancelled_slots_and_refills_at_its_next_wake() {
     let history = History::new();
     let due = instant(DUE);
-    let mut items = notification_plan(&workspace(), &SchoolReads::default(), due, due, None)
+    let mut items = notification_plan(&workspace(), &SchoolReads::default(), due, due)
         .unwrap()
         .items;
     for (key, at) in [

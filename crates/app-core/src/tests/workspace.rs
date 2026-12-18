@@ -364,8 +364,9 @@ fn core_validates_every_settings_value() {
         assert!(matches!(error, DataError::InvalidInput(_)), "{patch}");
     }
     for intent in [
-        WorkspaceIntent::SetAdmissionYear {
+        WorkspaceIntent::SetStudyProfile {
             admission_year: Some(1999),
+            study_enrollments: Vec::new(),
         },
         WorkspaceIntent::EditAcademicProfile {
             shown: json!({}),
@@ -396,8 +397,9 @@ fn core_validates_every_settings_value() {
     assert_eq!(service.read_back().unwrap().seq, before.seq);
     let year = mutate(
         &service,
-        WorkspaceIntent::SetAdmissionYear {
+        WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2024),
+            study_enrollments: Vec::new(),
         },
     );
     assert_eq!(year.workspace["academicProfile"]["admissionYear"], 2024);
@@ -642,26 +644,6 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
-}
-
-#[test]
-fn schedule_override_periods_must_name_a_class_slot() {
-    let service = service("override-periods");
-    let original = service.read_back().unwrap();
-    for draft in [
-        json!({"targetKey":"course-weekly-0-2026-10-14","targetKind":"course","periods":[5,3],"hidden":false}),
-        // Exams have their own intents so a link cannot freeze published facts.
-        json!({"targetKey":"exam:any","targetKind":"exam","courseId":"course","hidden":false}),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::SaveScheduleOverride {
-                draft,
-                editing: None,
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().seq, original.seq);
-    }
 }
 
 #[test]
@@ -968,23 +950,6 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             Some(course_id.as_str())
         );
     }
-}
-
-#[test]
-fn course_batch_validation_happens_before_any_row_is_changed() {
-    let service = service("course-batch");
-    let original = service.read_back().unwrap();
-    let error = service
-        .apply(WorkspaceIntent::EditCourseBatch {
-            course_ids: vec!["missing".into()],
-            changes: CourseBatchChanges {
-                credits: Some(21.0),
-                ..CourseBatchChanges::default()
-            },
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
-    assert_eq!(service.read_back().unwrap().seq, original.seq);
 }
 
 /// The course form asks Core what saving would refuse (`CourseCheck`): the
@@ -1317,43 +1282,6 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert!(service.apply(set_all(vec![bad])).is_err());
     assert_eq!(marks_of(&mutate(&service, set_all(original))).len(), 1);
 
-    let edited = mutate(
-        &service,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![catalog_id.clone(), manual_id.clone()],
-            changes: CourseBatchChanges {
-                credits: Some(4.0),
-                ..CourseBatchChanges::default()
-            },
-        },
-    );
-    let catalog = course(&edited, &catalog_id);
-    assert_eq!(catalog["credits"], 4.0);
-    assert_eq!(catalog["overrides"]["title"], "Renamed");
-    assert_eq!(catalog["overrides"]["instructor"], "Teacher A");
-    assert_eq!(catalog["overrides"]["lessonLog"][0]["sectionId"], 3);
-    assert_eq!(course(&edited, &manual_id)["credits"], 4.0);
-    assert_eq!(course(&edited, &manual_id)["instructor"], "Me");
-
-    let renamed = mutate(
-        &service,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![catalog_id.clone(), manual_id.clone()],
-            changes: CourseBatchChanges {
-                instructor: Some(" Teacher B ".into()),
-                language: Some("en".into()),
-                ..CourseBatchChanges::default()
-            },
-        },
-    );
-    let catalog = course(&renamed, &catalog_id);
-    assert_eq!(catalog["overrides"]["instructor"], "Teacher B");
-    assert_eq!(catalog["overrides"]["color"], "#123456");
-    assert_eq!(catalog["instructionLanguage"], "en");
-    assert_eq!(catalog["credits"], 4.0);
-    assert_eq!(course(&renamed, &manual_id)["instructor"], "Teacher B");
-    assert_eq!(course(&renamed, &manual_id)["instructionLanguage"], "en");
-
     // Removing a personal plan for the same identity preserves the manually
     // created course and its own timetable placement.
     service
@@ -1378,7 +1306,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert!(
         crate::schedule::scheduled_courses(&removed.workspace, "2026-3Q")
             .iter()
-            .any(|row| row["id"] == manual_id && row["instructor"] == "Teacher B")
+            .any(|row| row["id"] == manual_id && row["instructor"] == "Me")
     );
     let deleted = mutate(
         &service,
@@ -1474,72 +1402,6 @@ fn add_export_task(service: &WorkspaceService) {
                 "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
         )
         .unwrap();
-}
-
-#[test]
-fn scheduled_task_run_is_committed_with_the_workspace_revision() {
-    let service = service("scheduled-task-run");
-    add_export_task(&service);
-    let original = service.read_back().unwrap();
-    let task_id = original.workspace["scheduledTasks"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let next = service
-        .apply(WorkspaceIntent::RecordScheduledTaskRun {
-            task_id: task_id.clone(),
-            occurrence_at: "2026-09-29T12:00:00.000Z".into(),
-            run_at: "2026-09-29T12:00:01.000Z".into(),
-            result: "Export completed".into(),
-        })
-        .unwrap();
-    // Run bookkeeping commits.
-    assert!(next.seq > original.seq);
-    let task = next.workspace["scheduledTasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|task| task["id"] == task_id)
-        .unwrap();
-    assert_eq!(task["lastOccurrenceAt"], "2026-09-29T12:00:00.000Z");
-    assert_eq!(task["lastRunAt"], "2026-09-29T12:00:01.000Z");
-    assert_eq!(task["lastResult"], "Export completed");
-    assert_eq!(service.read_back().unwrap().workspace, next.workspace);
-
-    // A run claim with a malformed clock, or for a task that is gone, is
-    // rejected before any row changes.
-    let before = service.read_back().unwrap();
-    let tasks_before = before.workspace["scheduledTasks"].clone();
-    for (task, occurrence_at, run_at) in [
-        (
-            task_id.clone(),
-            "not-a-time".to_string(),
-            "2026-09-30T12:00:01.000Z".to_string(),
-        ),
-        (
-            task_id.clone(),
-            "2026-09-30T12:00:00.000Z".to_string(),
-            "not-a-time".to_string(),
-        ),
-        (
-            "missing-task".to_string(),
-            "2026-09-30T12:00:00.000Z".to_string(),
-            "2026-09-30T12:00:01.000Z".to_string(),
-        ),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::RecordScheduledTaskRun {
-                task_id: task.clone(),
-                occurrence_at,
-                run_at,
-                result: "Rejected".into(),
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)), "{task}");
-        let after = service.read_back().unwrap();
-        assert_eq!(after.seq, before.seq);
-        assert_eq!(after.workspace["scheduledTasks"], tasks_before);
-    }
 }
 
 #[test]
@@ -2127,22 +1989,18 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     backup
         .restore(&with_plan, crate::data::WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    let aaa_id = rows(&other_device.read_back().unwrap().workspace, "courses")
+    let held = other_device.read_back().unwrap();
+    let opened = rows(&held.workspace, "courses")
         .unwrap()
         .find(|course| course["offeringId"] == "202630010")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+        .map(|course| EditedRow::current(course).unwrap())
+        .unwrap();
     mutate(
         &other_device,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![aaa_id],
-            changes: CourseBatchChanges {
-                credits: Some(3.0),
-                language: None,
-                instructor: None,
-            },
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Own title"}),
+            term_id: "2026-3Q".into(),
+            editing: Some(opened),
         },
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);
@@ -2159,7 +2017,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         assert_eq!(courses.len(), 1);
         assert_eq!(courses[0]["offeringId"], "202630010");
         assert_eq!(courses[0]["meetings"][0]["days"], json!([2]));
-        assert_eq!(courses[0]["credits"], 3.0);
+        assert_eq!(courses[0]["title"], "Own title");
     };
     check_tuesday(&refreshed.workspace);
     let offline = self::service("catalog-updated-clock-offline");

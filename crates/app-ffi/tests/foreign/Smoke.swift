@@ -156,22 +156,21 @@ func require(_ condition: Bool, _ detail: String) throws {
         }
         try require(!status.tokyoTech.saved, "An offline connect must save nothing")
         let stream = try session.subscribe()
-        let write = try session.mutateCommit(intent: .setAdmissionYear(admissionYear: 2026))
+        let write = try session.mutateCommit(intent: .setStudyProfile(admissionYear: 2026, studyEnrollments: []))
         try require(try !write.cancel(), "Transactions must not be aborted")
         guard case let .committed(committed) = try await write.value() else { throw NSError(domain:"mutation",code:1) }
         try require(!committed.changes.isEmpty, "Mutation did not commit")
         do {
-            _ = try await session.mutateCommit(intent: .setAdmissionYear(admissionYear: 1999)).value()
+            _ = try await session.mutateCommit(intent: .setStudyProfile(admissionYear: 1999, studyEnrollments: [])).value()
             throw NSError(domain:"missing-rejection",code:1)
         } catch let error as SdkError where error.code == .invalidInput { }
         guard case .event = try await stream.next() else { throw NSError(domain:"missing-event",code:1) }
-        let queries: [WorkspaceQuery] = [.glance(now:"2026-10-15T09:00:00+09:00"), .notificationPlan(now:"2026-10-15T09:00:00+09:00",horizon:"2026-10-16T09:00:00+09:00",locale:nil)]
+        let queries: [WorkspaceQuery] = [.today(now:"2026-10-15T09:00:00+09:00"), .taskView(now:"2026-10-15T09:00:00+09:00")]
         guard case let .schedule(result) = try await session.scheduleQuery(queries:queries).value() else { throw NSError(domain:"query",code:1) }
         try require(result.seq >= committed.seq && result.values.count == 2, "Query contract differs")
         guard case let .schedule(clockResult) = try await session.scheduleQuery(queries:[.teachingPeriods]).value(),
               case let .some(.teachingPeriods(periods)) = clockResult.values.first else { throw NSError(domain:"teaching-periods",code:1) }
         try require(periods.count == 6 && periods[5].periods == Data([11,12]) && periods[5].startTime == "19:05" && periods[5].endTime == "20:45", "Native teaching clock differs")
-        _ = try await session.parseLmsResource(html:"<html></html>",responseUrl:"https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=1",module:"resource").value()
         _ = try await session.exportBackup().value()
         if try session.capabilities().ocr {
             _ = try await session.prepareScanner().value()

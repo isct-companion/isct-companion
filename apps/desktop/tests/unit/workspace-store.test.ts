@@ -86,7 +86,7 @@ import {
 describe("queries without a native host", () => {
   it("refuses schedule and finder reads instead of inventing data", async () => {
     await expect(
-      scheduleQuery({ kind: "declaredCredits", term: "2026-3Q" }),
+      scheduleQuery({ kind: "scheduledCourses", term: "2026-3Q" }),
     ).rejects.toThrow();
     await expect(
       finderQuery({ year: 2026, term: "2026-3Q" }),
@@ -302,14 +302,14 @@ describe("the query cache", () => {
 describe("schedule query batches", () => {
   it("returns a batch's values in query order and a single query's value", async () => {
     const queries: ScheduleQuery[] = [
-      { kind: "declaredCredits", term: "2026-3Q" },
-      { kind: "quarterRange", term: "2026-3Q" },
+      { kind: "scheduledCourses", term: "2026-3Q" },
+      { kind: "academicYear", year: 2026 },
     ];
     installHost({
       workspace: workspaceFixture(),
       queries: {
-        declaredCredits: 6,
-        quarterRange: { from: "2026-09-28", to: "2026-12-02" },
+        scheduledCourses: 6,
+        academicYear: { from: "2026-09-28", to: "2026-12-02" },
       },
     });
 
@@ -318,7 +318,7 @@ describe("schedule query batches", () => {
 
     expect(values).toEqual([6, { from: "2026-09-28", to: "2026-12-02" }]);
     await expect(
-      scheduleQuery<number>({ kind: "declaredCredits", term: "2026-3Q" }),
+      scheduleQuery<number>({ kind: "scheduledCourses", term: "2026-3Q" }),
     ).resolves.toBe(6);
   });
 
@@ -327,7 +327,7 @@ describe("schedule query batches", () => {
       // Fewer values than queries.
       [],
       // A value of another kind in the query's place.
-      [{ kind: "quarterRange", value: { from: "a", to: "b" } }],
+      [{ kind: "academicYear", value: { from: "a", to: "b" } }],
     ]) {
       installHost({
         workspace: workspaceFixture(),
@@ -336,41 +336,29 @@ describe("schedule query batches", () => {
       });
 
       await expect(
-        scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
+        scheduleQueries([{ kind: "scheduledCourses", term: "2026-3Q" }]),
       ).rejects.toThrow();
     }
   });
 
-  it("accepts the academic-profile and academic-term query aliases", async () => {
+  it("accepts the academic-profile query's alias", async () => {
     const profile = { name: "test", gradePath: [], years: [] };
-
     installHost({
       workspace: workspaceFixture(),
-      handle: (command, args) => {
-        if (command !== "schedule_query") return undefined;
-        const coreKinds: Record<string, string> = {
-          validateAcademicProfile: "academicProfile",
-          academicTermForDate: "academicTerm",
-        };
-        const queries = args.queries as { kind: string }[];
-        return {
-          reads: [],
-          seq: 0,
-          values: queries.map((query) => ({
-            kind: coreKinds[query.kind] ?? query.kind,
-            value: query.kind === "validateAcademicProfile" ? true : "2026-3Q",
-          })),
-          hashes: queries.map((query) => query.kind),
-        };
-      },
+      handle: (command) =>
+        command === "schedule_query"
+          ? {
+              reads: [],
+              seq: 0,
+              values: [{ kind: "academicProfile", value: true }],
+              hashes: ["1"],
+            }
+          : undefined,
     });
 
     await expect(
-      scheduleQueries<[boolean, string]>([
-        { kind: "validateAcademicProfile", profile },
-        { kind: "academicTermForDate", date: "2026-10-01", profile },
-      ]),
-    ).resolves.toEqual([true, "2026-3Q"]);
+      scheduleQueries<[boolean]>([{ kind: "validateAcademicProfile", profile }]),
+    ).resolves.toEqual([true]);
   });
 
   it("retries a projection after the host answered with a failure", async () => {
@@ -382,7 +370,7 @@ describe("schedule query batches", () => {
         attempts += 1;
         if (attempts === 1) throw new Error("temporary failure");
         return {
-          values: [{ kind: "declaredCredits", value: 4 }],
+          values: [{ kind: "scheduledCourses", value: 4 }],
           reads: ["registrations", "settings"],
           seq: 0,
           hashes: ["4"],
@@ -391,10 +379,10 @@ describe("schedule query batches", () => {
     });
 
     await expect(
-      scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
+      scheduleQueries([{ kind: "scheduledCourses", term: "2026-3Q" }]),
     ).rejects.toThrow("temporary failure");
     await expect(
-      scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
+      scheduleQueries([{ kind: "scheduledCourses", term: "2026-3Q" }]),
     ).resolves.toEqual([4]);
   });
 });

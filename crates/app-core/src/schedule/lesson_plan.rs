@@ -174,7 +174,7 @@ pub(crate) fn course_classes(
     };
     let mut classes: Vec<ClassTime> = Vec::new();
     for term in course_terms(workspace, course) {
-        let sessions = CourseSessions::new(workspace, &school.rooms, &term, None)?;
+        let sessions = CourseSessions::new(workspace, &school.rooms, &term)?;
         let Some(range) = sessions.range.clone() else {
             continue;
         };
@@ -190,7 +190,6 @@ pub(crate) fn course_classes(
             let options = AgendaOptions {
                 include_personal: false,
                 include_cancelled_courses: true,
-                ..AgendaOptions::default()
             };
             for block in sessions.agenda_on(&date, &published, options)? {
                 let Some(slot) = block

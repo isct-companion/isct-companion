@@ -1,7 +1,7 @@
 use super::*;
 use crate::schedule::SchoolReads;
 use crate::schedule::{
-    lesson_plan::course_classes, occurrences_on_date, planning_week, resolve_day_agenda,
+    lesson_plan::course_classes, occurrences_on_date, planning_week, tests::resolve_day_agenda,
     AgendaOptions, Occurrence,
 };
 use serde_json::json;

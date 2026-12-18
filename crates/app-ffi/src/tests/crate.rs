@@ -109,8 +109,9 @@ impl Fixture {
 async fn commits_and_core_queries_cross_the_typed_boundary() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
-    let mutation = WorkspaceIntent::SetAdmissionYear {
+    let mutation = WorkspaceIntent::SetStudyProfile {
         admission_year: Some(2026),
+        study_enrollments: Vec::new(),
     };
     let committed = f.commit(mutation.clone()).await.unwrap();
     assert_eq!(
@@ -161,13 +162,11 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     let result = f
         .session
         .schedule_query(vec![
-            WorkspaceQuery::Glance {
+            WorkspaceQuery::Today {
                 now: "2026-10-15T09:00:00+09:00".into(),
             },
-            WorkspaceQuery::NotificationPlan {
+            WorkspaceQuery::TaskView {
                 now: "2026-10-15T09:00:00+09:00".into(),
-                horizon: "2026-10-16T09:00:00+09:00".into(),
-                locale: None,
             },
         ])
         .unwrap()
@@ -181,8 +180,9 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     // A shell hears a commit as its changes and sequence.
     let OperationResult::Committed { commit } = f
         .session
-        .mutate_commit(WorkspaceIntent::SetAdmissionYear {
+        .mutate_commit(WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2027),
+            study_enrollments: Vec::new(),
         })
         .unwrap()
         .await_result()
@@ -312,8 +312,9 @@ async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
         .start(false, move |i, _| async move {
             release.notified().await;
             let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
+                app_core::workspace::WorkspaceIntent::SetStudyProfile {
                     admission_year: Some(2025),
+                    study_enrollments: Vec::new(),
                 },
             )?;
             Ok(OperationResult::Committed {
@@ -369,8 +370,9 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
         .start(false, move |i, _| async move {
             release.notified().await;
             let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
+                app_core::workspace::WorkspaceIntent::SetStudyProfile {
                     admission_year: Some(2024),
+                    study_enrollments: Vec::new(),
                 },
             )?;
             Ok(OperationResult::Committed {
@@ -431,47 +433,8 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
     f.finish().await;
 }
 #[tokio::test]
-async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
+async fn backup_and_disabled_ocr_share_the_real_core() {
     let f = Fixture::new().await;
-    // A note belongs to a course Core knows; Core names its folder.
-    f.commit(WorkspaceIntent::SaveCourse {
-        draft: JsonValue(
-            json!({"code":"X.1","title":"Sample","instructor":"Me","credits":1,"meetings":[]}),
-        ),
-        term_id: "2026-3Q".into(),
-        editing: None,
-    })
-    .await
-    .unwrap();
-    let course_id = f.records(&["courses"]).await["courses"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let context = CourseFolder {
-        course_id,
-        section: "lesson".into(),
-    };
-    let saved = f
-        .session
-        .save_note(context.clone(), String::new(), "SDK fixture".into())
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
-    let OperationResult::File { file } = saved else {
-        panic!("wrong result")
-    };
-    let read = f
-        .session
-        .read_note(context, file.id)
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
-    let OperationResult::File { file } = read else {
-        panic!("wrong result")
-    };
-    assert_eq!(file.text.as_deref(), Some("SDK fixture"));
     assert!(matches!(
         f.session
             .export_backup()
@@ -480,19 +443,6 @@ async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
             .await
             .unwrap(),
         OperationResult::Text { .. }
-    ));
-    assert!(matches!(
-        f.session
-            .parse_lms_resource(
-                "<html></html>".into(),
-                "https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=1".into(),
-                "resource".into()
-            )
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap(),
-        OperationResult::Document { .. }
     ));
     #[cfg(not(feature = "ocr"))]
     assert!(refused(

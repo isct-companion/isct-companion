@@ -493,8 +493,9 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
 }
 
 fn admission_year(core: &Core, year: i32) -> Result<ReadBack, crate::data::DataError> {
-    core.workspace.apply(WorkspaceIntent::SetAdmissionYear {
+    core.workspace.apply(WorkspaceIntent::SetStudyProfile {
         admission_year: Some(year),
+        study_enrollments: Vec::new(),
     })
 }
 
@@ -1059,17 +1060,11 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         json!({"kind":"lectureSearch","term":"2026-3Q","query":"handout"}),
         json!({"kind":"timetableWeeks","monday":"2026-10-05","reach":1}),
         json!({"kind":"todayAgenda","date":null,"now":now}),
-        json!({"kind":"dayAgenda","term":"2026-3Q","date":"2026-10-05"}),
-        json!({"kind":"calendarState","date":"2026-10-14"}),
-        json!({"kind":"quarterRange","term":"2026-3Q"}),
         json!({"kind":"scheduledCourses","term":"2026-3Q"}),
         json!({"kind":"academicYear","year":2026}),
         json!({"kind":"timetableYear","year":2026}),
         json!({"kind":"quarterIcs","term":"2026-3Q","generatedAt":now}),
-        json!({"kind":"declaredCredits","term":"2026-3Q"}),
         json!({"kind":"intensiveDays","from":"2026-10-01","to":"2026-10-31","periods":[1,2]}),
-        json!({"kind":"glance","now":now}),
-        json!({"kind":"notificationPlan","now":now,"horizon":"2026-10-12T09:00:00+09:00"}),
         json!({"kind":"classGroups","today":"2026-10-05"}),
         // A `Records` answer loads only the fields it names: the settings
         // alone, one list, or the desktop shell's records together.
@@ -1325,16 +1320,19 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         panic!("expected search results");
     };
     assert!(found.exam_keys.contains(&second));
-    let answer = core
-        .schedule_query(vec![WorkspaceQuery::NotificationPlan {
-            now: "2026-10-05T08:00:00+09:00".into(),
-            horizon: "2026-10-05T11:00:00+09:00".into(),
-            locale: None,
-        }])
+    let (workspace, school, _) = store
+        .view(&crate::workspace_changes::loaded_fields(
+            WorkspaceChange::ALL,
+        ))
         .unwrap();
-    let WorkspaceQueryResult::NotificationPlan(plan) = &answer.values[0] else {
-        panic!("expected notifications");
-    };
+    let at = |time: &str| chrono::DateTime::parse_from_rfc3339(time).unwrap();
+    let plan = crate::schedule::notification_plan(
+        &workspace,
+        &school,
+        at("2026-10-05T08:00:00+09:00"),
+        at("2026-10-05T11:00:00+09:00"),
+    )
+    .unwrap();
     assert_eq!(plan.items.len(), 2);
     for key in [&first, &second] {
         assert!(plan

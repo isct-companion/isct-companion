@@ -1,4 +1,4 @@
-use crate::{types::*, JsonValue, SdkError};
+use crate::{types::*, SdkError};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -61,12 +61,6 @@ pub enum OperationResult {
     RestorePreview {
         preview: RestorePreview,
     },
-    File {
-        file: LocalFile,
-    },
-    Files {
-        files: Vec<LocalFile>,
-    },
     DraftUpload {
         id: String,
         url: String,
@@ -96,9 +90,6 @@ pub enum OperationResult {
     #[cfg(feature = "campus-map")]
     CampusMapSearch {
         search: CampusMapSearch,
-    },
-    Document {
-        value: JsonValue,
     },
     Text {
         value: String,

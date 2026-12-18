@@ -87,15 +87,6 @@ fn page_queries(course: &str) -> Vec<(&'static str, WorkspaceQuery)> {
             "timetableYear",
             WorkspaceQuery::TimetableYear { year: 2026 },
         ),
-        ("glance", WorkspaceQuery::Glance { now: now.into() }),
-        (
-            "notificationPlan",
-            WorkspaceQuery::NotificationPlan {
-                now: now.into(),
-                horizon: "2026-06-08T10:00:00+09:00".into(),
-                locale: None,
-            },
-        ),
     ]
 }
 

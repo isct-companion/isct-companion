@@ -703,7 +703,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
 /// class moved into 4Q, a corrected published exam, a published exam no
 /// course matches, and an override with periods Core cannot apply.
 fn seed_personal_schedule(fixture: &Fixture) {
-    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession, SaveScheduleOverride};
+    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession};
     fixture.seed_offering();
     fixture.seed_calendar();
     let planned = fixture
@@ -722,10 +722,6 @@ fn seed_personal_schedule(fixture: &Fixture) {
     fixture.intent(MarkSession {
         key: key("2026-10-26"),
         mark: "cancelled".into(),
-    });
-    fixture.intent(SaveScheduleOverride {
-        draft: json!({"targetKey":key("2026-11-16"),"targetKind":"course","date":"2026-12-10","hidden":false}),
-        editing: None,
     });
     let feed = crate::subscriptions::tests::exams(include_str!(
         "../../tests/fixtures/schedule/published-exams.json"
@@ -748,19 +744,37 @@ fn seed_personal_schedule(fixture: &Fixture) {
         room: Some("W2".into()),
         if_changed: false,
     });
-    // Sync can bring a row the editor would refuse.
-    let broken = json!({"id":"broken","targetKey":key("2026-11-09"),"targetKind":"course","periods":[5,3],
-        "hidden":false,"title":"Broken","rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"sync"});
+    // Rows sync brings: a class moved to another date, and one the editor
+    // would refuse.
+    let row = |id: &str, date: &str, change: serde_json::Value| {
+        let mut row = json!({"id":id,"targetKey":key(date),"targetKind":"course","hidden":false,
+            "rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"sync"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        (id.to_owned(), key(date), row.to_string())
+    };
+    let rows = [
+        row("moved", "2026-11-16", json!({"date":"2026-12-10"})),
+        row(
+            "broken",
+            "2026-11-09",
+            json!({"periods":[5,3],"title":"Broken"}),
+        ),
+    ];
     fixture
         .store
         .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
-                     VALUES ('broken',?1,?2,'seed','2026-10-01T00:00:00Z','sync',1)",
-                    rusqlite::params![key("2026-11-09"), broken.to_string()],
-                )
-                .map_err(DataError::from)
+            for row in &rows {
+                transaction
+                    .execute(
+                        "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
+                         VALUES (?1,?2,?3,'seed','2026-10-01T00:00:00Z','sync',1)",
+                        rusqlite::params![row.0, row.1, row.2],
+                    )
+                    .map_err(DataError::from)?;
+            }
+            Ok::<_, DataError>(())
         })
         .unwrap();
 }

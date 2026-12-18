@@ -10,6 +10,19 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use super::*;
 
+/// One date's blocks with the published exams, as every agenda draws them.
+pub(super) fn resolve_day_agenda(
+    workspace: &Value,
+    school: &SchoolReads,
+    term: &str,
+    date: &str,
+    options: AgendaOptions,
+) -> Result<Vec<Occurrence>, ScheduleError> {
+    let sessions = occurrence::CourseSessions::new(workspace, &school.rooms, term)?;
+    let published = exams::published_exam_views(workspace, school, term);
+    sessions.agenda_on(date, &published, options)
+}
+
 pub(super) fn workspace() -> Value {
     json!({
         "currentTerm":"2026-1Q", "selectedTerm":"2026-1Q", "terms":[],
@@ -554,6 +567,7 @@ fn ics_and_cancelled_context_cover_desktop_boundaries() {
     assert!(expanded.contains("UID:seminar-2026-04-13@isctcompanion.local"));
     assert!(expanded.contains("UID:seminar-2026-04-20@isctcompanion.local"));
 
+    data["events"] = json!([{"id":"personal","termId":"2026-1Q","title":"Personal","days":[1],"room":"","startTime":"09:00","endTime":"10:00"}]);
     for kind in ["holiday", "no-class", "break"] {
         data["academicCalendar"]
             .as_array_mut()
@@ -563,7 +577,16 @@ fn ics_and_cancelled_context_cover_desktop_boundaries() {
             .as_array_mut()
             .unwrap()
             .push(json!({"id":"off","date":"2026-04-13","type":kind,"label":{"en":"Off"}}));
-        let rows=occurrences_on_date(&data,"2026-1Q","2026-04-13",AgendaOptions{include_cancelled_courses:true,events:Some(vec![json!({"id":"personal","termId":"2026-1Q","title":"Personal","days":[1],"room":"","startTime":"09:00","endTime":"10:00"})]),..Default::default()}).unwrap();
+        let rows = occurrences_on_date(
+            &data,
+            "2026-1Q",
+            "2026-04-13",
+            AgendaOptions {
+                include_cancelled_courses: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rows
             .iter()
             .any(|row| row.kind == OccurrenceKind::Course && row.cancelled == Some(true)));
@@ -678,7 +701,6 @@ fn due_plan(data: &Value, now: &str) -> NotificationPlan {
         &SchoolReads::fixture(data),
         through - chrono::Duration::minutes(5),
         through,
-        Some(NotificationLocale::En),
     )
     .unwrap()
 }
@@ -1144,14 +1166,6 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     )
     .unwrap();
     assert_eq!(monday[0].course_id.as_deref(), Some("multi"));
-    let today = glance(
-        &data,
-        &SchoolReads::fixture(&data),
-        at("2026-12-07T07:00:00+09:00"),
-    )
-    .unwrap();
-    assert_eq!(today.term, "2026-4Q");
-    assert_eq!(today.agenda[0].course_id.as_deref(), Some("multi"));
 
     // Reminders and calendar export.
     let reminders = notification_plan(
@@ -1159,7 +1173,6 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
         &SchoolReads::fixture(&data),
         at("2026-12-07T08:30:00+09:00"),
         at("2026-12-07T09:00:00+09:00"),
-        Some(NotificationLocale::En),
     )
     .unwrap();
     assert!(reminders
@@ -1192,12 +1205,16 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     let mut off = data.clone();
     off["planItems"][1]["deletedAt"] = json!("2026-12-01T00:00:00Z");
     assert!(scheduled_courses(&off, "2026-4Q").is_empty());
-    let today = glance(
+    let WorkspaceQueryResult::Today(today) = query(
         &off,
         &SchoolReads::fixture(&off),
-        at("2026-12-07T07:00:00+09:00"),
+        WorkspaceQuery::Today {
+            now: "2026-12-07T07:00:00+09:00".into(),
+        },
     )
-    .unwrap();
+    .unwrap() else {
+        panic!("today expected")
+    };
     assert_eq!(today.term, "2026-3Q");
 }
 
@@ -1620,10 +1637,12 @@ fn ics_folds_utf8() {
 
 #[test]
 fn query_wire_is_camel_case_and_tagged() {
-    let request:WorkspaceQuery=serde_json::from_value(json!({"kind":"dayAgenda","term":"2026-1Q","date":"2026-04-13","options":{"includePersonal":false}})).unwrap();
+    let request: WorkspaceQuery =
+        serde_json::from_value(json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":0}))
+            .unwrap();
     let result = query(&workspace(), &SchoolReads::default(), request).unwrap();
     let wire = serde_json::to_value(result).unwrap();
-    assert_eq!(wire["kind"], "dayAgenda");
+    assert_eq!(wire["kind"], "timetableWeeks");
     assert!(wire.get("value").unwrap().is_array());
 }
 
@@ -1872,9 +1891,8 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
 #[test]
 fn query_request_contracts_reject_unstructured_inputs() {
     for request in [
-        json!({"kind":"displayColor","course":{"color":42}}),
         json!({"kind":"validateAcademicProfile","profile":[]}),
-        json!({"kind":"academicTermForDate","date":"2026-10-16","profile":{"name":"missing years"}}),
+        json!({"kind":"courseCheck","meetings":[{"days":"Monday"}]}),
     ] {
         assert!(serde_json::from_value::<WorkspaceQuery>(request).is_err());
     }
@@ -2145,14 +2163,7 @@ fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
     data["settings"]["notifications"]["assignmentLeadMinutes"] = json!([180, 30]);
     let from = DateTime::parse_from_rfc3339("2026-04-13T00:00:00+09:00").unwrap();
     let to = DateTime::parse_from_rfc3339("2026-04-14T18:00:00+09:00").unwrap();
-    let plan = notification_plan(
-        &data,
-        &SchoolReads::fixture(&data),
-        from,
-        to,
-        Some(NotificationLocale::En),
-    )
-    .unwrap();
+    let plan = notification_plan(&data, &SchoolReads::fixture(&data), from, to).unwrap();
     assert_eq!(
         plan.items
             .iter()
@@ -2162,7 +2173,7 @@ fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
     );
     for selected in [vec![17], vec![17, 1, 2, 3, 4, 5, 6, 7]] {
         data["settings"]["notifications"]["assignmentLeadMinutes"] = json!(selected);
-        let plan = notification_plan(&data, &SchoolReads::fixture(&data), from, to, None).unwrap();
+        let plan = notification_plan(&data, &SchoolReads::fixture(&data), from, to).unwrap();
         assert_eq!(plan.items.len(), selected.len());
     }
     for invalid in [
@@ -2175,7 +2186,7 @@ fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
         json!([1, 2, 3, 4, 5, 6, 7, 8, 9]),
     ] {
         data["settings"]["notifications"]["assignmentLeadMinutes"] = invalid;
-        assert!(notification_plan(&data, &SchoolReads::fixture(&data), from, to, None).is_err());
+        assert!(notification_plan(&data, &SchoolReads::fixture(&data), from, to).is_err());
     }
 }
 
@@ -2323,7 +2334,7 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
         json!({"classes":false,"exams":true,"examLeadMinutes":1440,"assignments":false});
     let now = DateTime::parse_from_rfc3339("2026-10-18T00:20:00+09:00").unwrap();
     let horizon = now + chrono::Duration::minutes(20);
-    let plan = notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None).unwrap();
+    let plan = notification_plan(&data, &SchoolReads::fixture(&data), now, horizon).unwrap();
     assert_eq!(plan.items.len(), 1);
     assert_eq!(plan.items[0].key, "class:reference:mine");
     assert!(matches!(plan.items[0].priority, NotificationPriority::Exam));
@@ -2343,7 +2354,7 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
     );
     data["settings"]["notifications"]["exams"] = json!(false);
     assert!(
-        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None)
+        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon)
             .unwrap()
             .items
             .is_empty()
@@ -2352,7 +2363,7 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
     // A deleted (unlinked) exam is no longer the student's: no reminder.
     data["scheduleOverrides"][0]["courseId"] = json!("");
     assert!(
-        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None)
+        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon)
             .unwrap()
             .items
             .is_empty()
@@ -3199,7 +3210,7 @@ fn reminders_follow_marks_exam_week_classes_and_timetable_exams() {
     }
     let now = DateTime::parse_from_rfc3339("2026-04-12T00:00:00+09:00").unwrap();
     let horizon = DateTime::parse_from_rfc3339("2026-06-03T00:00:00+09:00").unwrap();
-    let plan = notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None).unwrap();
+    let plan = notification_plan(&data, &SchoolReads::fixture(&data), now, horizon).unwrap();
     let items: Vec<_> = plan
         .items
         .iter()
@@ -3231,8 +3242,7 @@ fn reminders_follow_marks_exam_week_classes_and_timetable_exams() {
     );
     // With quizzes off, the quiz reminds as its class.
     data["settings"]["notifications"]["quizzes"] = json!(false);
-    let quiz_off =
-        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None).unwrap();
+    let quiz_off = notification_plan(&data, &SchoolReads::fixture(&data), now, horizon).unwrap();
     assert!(quiz_off
         .items
         .iter()
@@ -3242,7 +3252,7 @@ fn reminders_follow_marks_exam_week_classes_and_timetable_exams() {
     // Turning exams off keeps the exam-week class, a class reminder.
     data["settings"]["notifications"]["exams"] = json!(false);
     let classes_only =
-        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon, None).unwrap();
+        notification_plan(&data, &SchoolReads::fixture(&data), now, horizon).unwrap();
     assert!(classes_only
         .items
         .iter()
@@ -3864,7 +3874,6 @@ fn every_query_lists_the_changes_its_result_reads() {
         json!({"kind":"planningWeek","term":"2026-1Q"}),
         json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":1}),
         json!({"kind":"todayAgenda","date":null,"now":now}),
-        json!({"kind":"dayAgenda","term":"2026-1Q","date":"2026-04-13"}),
         json!({"kind":"taskView","now":now}),
         json!({"kind":"today","now":now}),
         json!({"kind":"assignmentBoard","now":now}),
@@ -3874,11 +3883,7 @@ fn every_query_lists_the_changes_its_result_reads() {
         json!({"kind":"courseSearch","courseId":"course","query":"slides"}),
         json!({"kind":"newEventDraft","date":"2026-04-13","periods":[3,4]}),
         json!({"kind":"scheduledCourses","term":"2026-1Q"}),
-        json!({"kind":"quarterRange","term":"2026-1Q"}),
         json!({"kind":"academicYear","year":2026}),
-        json!({"kind":"declaredCredits","term":"2026-1Q"}),
-        json!({"kind":"glance","now":now}),
-        json!({"kind":"notificationPlan","now":now,"horizon":"2026-04-20T10:00:00+09:00"}),
         json!({"kind":"classGroups","today":"2026-04-13"}),
         json!({"kind":"records","fields":["events","exceptions"]}),
     ];

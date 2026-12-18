@@ -34,7 +34,14 @@ impl Drop for Data {
 async fn a_change_and_the_queries_after_it_need_no_shell() {
     let data = Data::new();
     let commit = data
-        .run(&["commit", "set-admission-year", "--admission-year", "2024"])
+        .run(&[
+            "commit",
+            "set-study-profile",
+            "--admission-year",
+            "2024",
+            "--study-enrollments",
+            "[]",
+        ])
         .await
         .unwrap();
     assert!(commit["seq"].is_number());
