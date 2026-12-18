@@ -243,7 +243,7 @@ describe("manual acceptance table", () => {
 
   it("rejects a check that covers only test files, which belongs in tests/", () => {
     const doc = load();
-    doc.checks[0].covers = ["tests/**"];
+    doc.checks[0].covers = ["apps/desktop/tests/**"];
     expect(validate(doc)).toContainEqual(
       expect.stringContaining("automate it instead"),
     );
