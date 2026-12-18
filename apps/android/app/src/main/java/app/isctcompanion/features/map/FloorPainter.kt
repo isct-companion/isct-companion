@@ -40,7 +40,6 @@ internal class FloorPainter(private val view: MapView) {
     var onTap: (CampusMapIntent) -> Unit = {}
     var drawnStack by mutableStateOf<StackPicture?>(null)
         private set
-    private var labelSize = 0f
     /** The marks in the visible part and where they are, for a screen reader. */
     var onPlaced: (List<PlacedMark>) -> Unit = {}
     var onStack: (StackPicture?) -> Unit = {}
@@ -188,10 +187,8 @@ internal class FloorPainter(private val view: MapView) {
         chrome: MapInsets,
         showsPosition: Boolean,
         animates: Boolean,
-        fontPx: Float,
     ) {
-        val layoutChanged = labelSize != fontPx || this.chrome != chrome
-        labelSize = fontPx
+        val layoutChanged = this.chrome != chrome
         this.animates = animates
         this.scene = scene
         this.icons = icons
@@ -291,7 +288,7 @@ internal class FloorPainter(private val view: MapView) {
         val open = RectF(chrome.left.toFloat(), chrome.top.toFloat(),
             (view.width - chrome.right).toFloat(), (view.height - chrome.bottom).toFloat())
         layout = if (view.height > 0) {
-            StackLayout.project(stack.scene, map, view.height, open, stack.plan, density, labelSize)
+            StackLayout.project(stack.scene, map, view.height, open, stack.plan, density)
         } else null
         onStack(layout?.picture(stack.scene, stack.selection))
     }

@@ -56,7 +56,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             coords[i * 2 + 1] = y(mark.point)
         }
     }
-    class Label(val index: Int, val box: RectF, val baseline: Float)
+    class Label(val index: Int, val box: RectF)
 
     private fun path(polygons: List<CampusMapPolygon>, lines: List<List<CampusMapPoint>>) = Path().apply {
         fillType = Path.FillType.EVEN_ODD
@@ -70,7 +70,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         for (line in lines) append(line, false)
     }
 
-    fun project(sight: Sight, altitude: Double, viewport: RectF, density: Float, fontPx: Float): Layout? {
+    fun project(sight: Sight, altitude: Double, viewport: RectF, density: Float): Layout? {
         val pixels = FloatArray(8)
         for ((i, corner) in corners.withIndex()) {
             val at = sight.project(corner, altitude) ?: return null
@@ -80,12 +80,10 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         val matrix = Matrix()
         if (!matrix.setPolyToPoly(rectangle, 0, pixels, 0, 4)) return null
         val scale = hypot(pixels[2] - pixels[0], pixels[3] - pixels[1]) / width
-        return Layout(matrix, scale, labelBounds(matrix, viewport, density, fontPx))
+        return Layout(matrix, scale, labelBounds(matrix, viewport, density))
     }
 
-    private fun labelBounds(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): List<Label> {
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fontPx }
-        val metrics = text.fontMetrics
+    private fun labelBounds(matrix: Matrix, viewport: RectF, density: Float): List<Label> {
         val coords = labelCenters.copyOf()
         matrix.mapPoints(coords)
         val visible = mutableListOf<Label>()
@@ -93,19 +91,9 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             val x = coords[2 * i]
             val y = coords[2 * i + 1]
             if (!viewport.contains(x, y)) continue
-            val baseline = y - (metrics.ascent + metrics.descent) / 2
-            val box = when (val kind = mark.kind) {
-                is CampusMapMarkKind.Room -> {
-                    val half = text.measureText(kind.label) / 2 + density
-                    RectF(x - half, baseline + metrics.ascent, x + half, baseline + metrics.descent)
-                }
-                is CampusMapMarkKind.Amenity -> {
-                    val half = FloorMapIcons.sidePx(kind.tone, density) / 2f
-                    RectF(x - half, y - half, x + half, y + half)
-                }
-                else -> continue
-            }
-            visible.add(Label(i, box, baseline))
+            val kind = mark.kind as? CampusMapMarkKind.Amenity ?: continue
+            val half = FloorMapIcons.sidePx(kind.tone, density) / 2f
+            visible.add(Label(i, RectF(x - half, y - half, x + half, y + half)))
         }
         return visible
     }
@@ -119,12 +107,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         fun mark(label: Label) = selection.labels[label.index]
 
         fun hit(x: Float, y: Float, onFloor: Boolean): CampusMapStackHit? {
-            val mark = labels.lastOrNull { it.box.contains(x, y) }?.let(::mark)
-            when (val kind = mark?.kind) {
-                is CampusMapMarkKind.Room -> return CampusMapStackHit.Label(kind.unitId)
-                is CampusMapMarkKind.Amenity -> return CampusMapStackHit.Amenity
-                else -> Unit
-            }
+            if (labels.any { it.box.contains(x, y) }) return CampusMapStackHit.Amenity
             if (!onFloor) return null
             val inverse = Matrix()
             if (!matrix.invert(inverse)) return null
@@ -135,7 +118,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             return CampusMapStackHit.Floor(point)
         }
 
-        fun draw(canvas: Canvas, icons: FloorMapIcons, density: Float, fontPx: Float, drawBorder: () -> Unit) {
+        fun draw(canvas: Canvas, icons: FloorMapIcons, density: Float, drawBorder: () -> Unit) {
             val colors = icons.palette
             val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
             val saved = canvas.save()
@@ -171,22 +154,10 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
 
             ink.style = Paint.Style.FILL
             ink.isFilterBitmap = true
-            ink.textSize = fontPx
-            ink.textAlign = Paint.Align.CENTER
+            ink.alpha = 255
             for (label in labels) {
-                when (val kind = mark(label).kind) {
-                    is CampusMapMarkKind.Room -> {
-                        ink.color = colors.surface.copy(alpha = 0.85f).toArgb()
-                        canvas.drawRect(label.box, ink)
-                        ink.color = colors.ink.toArgb()
-                        canvas.drawText(kind.label, label.box.centerX(), label.baseline, ink)
-                    }
-                    is CampusMapMarkKind.Amenity -> {
-                        ink.alpha = 255
-                        canvas.drawBitmap(icons.amenity(kind), null, label.box, ink)
-                    }
-                    else -> Unit
-                }
+                val kind = mark(label).kind as? CampusMapMarkKind.Amenity ?: continue
+                canvas.drawBitmap(icons.amenity(kind), null, label.box, ink)
             }
         }
     }

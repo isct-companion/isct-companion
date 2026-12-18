@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -128,13 +127,11 @@ fun FloorMapView(
     LaunchedEffect(painter, scene?.page, scene?.revision, scene?.dataHash, scene?.stacked) {
         painter.prepareStack(scene)
     }
-    val font = MaterialTheme.typography.labelSmall.fontSize
-    val fontPx = with(LocalDensity.current) { font.toPx() }
     Box(modifier) {
         AndroidView(
             factory = { view },
             modifier = Modifier.fillMaxSize(),
-            update = { painter.show(scene, icons, dark, chrome, showsPosition, animates, fontPx) },
+            update = { painter.show(scene, icons, dark, chrome, showsPosition, animates) },
         )
         val current = scene
         val picture = stack?.takeIf { current?.stacked == true && it.page == current.page && it.hash == current.dataHash }

@@ -26,10 +26,9 @@ impl Page {
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels: self
-                            .amenity_marks(&record.id)
-                            .chain(self.room_marks(&record.id))
-                            .collect(),
+                        // The raised floor names no room: the highlight and
+                        // the card say which one is picked.
+                        labels: self.amenity_marks(&record.id).collect(),
                     });
                 }
             } else {

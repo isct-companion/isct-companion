@@ -138,12 +138,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .filter(|mark| matches!(mark.kind, CampusMapMarkKind::Amenity { .. }))
             .collect();
         assert!(!flat_icons.is_empty(), "W9-324's floor has facilities");
-        // The raised floor draws the same icons first, then the room names over them.
-        let (icons, names) = plan.labels.split_at(flat_icons.len());
-        assert!(flat_icons.into_iter().all(|icon| icons.contains(icon)));
-        assert!(names
-            .iter()
-            .all(|mark| matches!(mark.kind, CampusMapMarkKind::Room { .. })));
+        // The raised floor draws the same icons and names no room.
+        assert_eq!(plan.labels.len(), flat_icons.len());
+        assert!(flat_icons
+            .into_iter()
+            .all(|icon| plan.labels.contains(icon)));
         assert!(overview.marks.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview
@@ -160,8 +159,9 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .all(|pair| pair[0].base_m > pair[1].base_m));
         assert!(overview.levels.iter().filter(|l| l.entered).count() > 1);
         let level_id = level.to_string();
-        let label = plan
-            .labels
+        // W9-324, where the flat floor names it.
+        let label = found
+            .marks
             .iter()
             .find_map(|mark| match &mark.kind {
                 CampusMapMarkKind::Room { unit_id, label, .. } if label == "W9-324" => {
@@ -209,12 +209,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             longitude: 139.6831135,
         };
         for (blank, pick) in [
-            (
-                floor(lower_room),
-                tap(CampusMapStackHit::Label {
-                    unit_id: label.0.clone(),
-                }),
-            ),
+            (floor(lower_room), tap(floor(label.1))),
             (
                 CampusMapStackHit::Covered,
                 CampusMapIntent::Activate {

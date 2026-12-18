@@ -85,7 +85,7 @@ pub struct CampusMapLevel {
     pub plan: Option<CampusMapFloorPlan>,
 }
 
-/// The interior layers, room labels and amenities of the flat map, registered to this floor.
+/// The interior layers and amenity icons of the flat map, registered to this floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMapFloorPlan {
@@ -143,9 +143,6 @@ pub enum CampusMapPlace {
 pub enum CampusMapStackHit {
     /// An informational badge consumes the tap and preserves the selection.
     Amenity,
-    Label {
-        unit_id: String,
-    },
     Floor {
         point: CampusMapPoint,
     },
