@@ -197,8 +197,9 @@ tools (set up with `npx slotledger init`; usage in
 write handoff, PLAN, TODO or notes files, including notes between sessions, and
 do not keep project state in agent memory (Claude's auto memory, Codex
 memories). Hand work over with the task's `handoff`; record what you would
-otherwise remember with `record` or `task`. `STATUS.md` is generated from
-`.project/events.jsonl`; never edit either by hand.
+otherwise remember with `record` or `task`. Never edit `.project/events.jsonl`
+or the compiled tables by hand; `npx slotledger status` writes a readable
+`STATUS.md` locally, which stays out of git.
 
 ## 8. Preserve human authorship when squashing
 

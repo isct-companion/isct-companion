@@ -20,7 +20,8 @@ A change that works but conflicts with them is declined, with a pointer to the p
 
 Before proposing a feature or a large change, read the product and design decisions and the
 [design tokens](design/README.md). The decisions are kept in the project's slotledger: install it with
-`npx slotledger init`, or read the generated [STATUS.md](STATUS.md). Start from `goal/product-promise`,
+`npx slotledger init`, then read them with `npx slotledger status` (writes `STATUS.md` locally) or
+`npx slotledger web`. Start from `goal/product-promise`,
 `goal/product-targets` and, for the phones, the `approach/mobile-*` keys.
 A proposal starts from a problem in one of the product's primary jobs. Things the product decisions
 rule out (for example a local `Mark complete` that can contradict the LMS, project management or tag taxonomies) are not accepted.
@@ -35,14 +36,13 @@ Interface changes:
   in light and dark appearance.
 - **Each platform's conventions.**
   - Phones keep the system frame: tab bars, navigation bars, sheets, switches, pickers, system fonts and gestures come
-    from the platform, and layouts survive the largest text sizes (`approach/mobile-moment-first` and `approach/mobile-gestures`
-    in [STATUS.md](STATUS.md)).
+    from the platform, and layouts survive the largest text sizes (`approach/mobile-moment-first` and `approach/mobile-gestures`).
   - Desktop is quiet and compact, like software that ships with the system: system font and desktop density, context menus,
     focus rings only during keyboard use, shadows only on floating layers, and motion only for continuity
-    (150–250 ms, honouring reduced motion). This is `goal/desktop-polish-direction` in [STATUS.md](STATUS.md).
+    (150–250 ms, honouring reduced motion). This is `goal/desktop-polish-direction`.
   - Platform differences are separated at compile time ([AGENTS.md §3](AGENTS.md#3-isolate-native-differences-at-compile-time-not-with-runtime-checks)).
 - **Content before decoration.** Layout and spacing before cards, borders or shadows; short utility labels, no tutorial
-  copy or promotional sentences (`goal/desktop-polish-direction` and `approach/settings-layering` in [STATUS.md](STATUS.md)).
+  copy or promotional sentences (`goal/desktop-polish-direction` and `approach/settings-layering`).
 - **Screenshots.** Include screenshots of each affected platform and list the states they cover.
 
 ## Open an issue
