@@ -11,12 +11,10 @@ uniffi::custom_type!(JsonValue, String, {
 pub(crate) fn project<T: Serialize, U: serde::de::DeserializeOwned>(
     value: T,
 ) -> Result<U, crate::SdkError> {
-    let value = serde_json::to_value(value).map_err(|e| crate::SdkError::Internal {
-        detail: e.to_string(),
-    })?;
-    serde_json::from_value(value).map_err(|e| crate::SdkError::Internal {
-        detail: e.to_string(),
-    })
+    let value = serde_json::to_value(value)
+        .map_err(|e| crate::SdkError::new(crate::types::ErrorCode::Internal, e))?;
+    serde_json::from_value(value)
+        .map_err(|e| crate::SdkError::new(crate::types::ErrorCode::Internal, e))
 }
 
 /// Foreign records can contain values Core cannot represent (for example a
@@ -24,10 +22,8 @@ pub(crate) fn project<T: Serialize, U: serde::de::DeserializeOwned>(
 pub(crate) fn project_input<T: Serialize, U: serde::de::DeserializeOwned>(
     value: T,
 ) -> Result<U, crate::SdkError> {
-    let value = serde_json::to_value(value).map_err(|e| crate::SdkError::Internal {
-        detail: e.to_string(),
-    })?;
-    serde_json::from_value(value).map_err(|e| crate::SdkError::InvalidInput {
-        detail: e.to_string(),
-    })
+    let value = serde_json::to_value(value)
+        .map_err(|e| crate::SdkError::new(crate::types::ErrorCode::Internal, e))?;
+    serde_json::from_value(value)
+        .map_err(|e| crate::SdkError::new(crate::types::ErrorCode::InvalidInput, e))
 }

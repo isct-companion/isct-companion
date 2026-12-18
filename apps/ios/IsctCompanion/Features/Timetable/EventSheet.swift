@@ -1,20 +1,34 @@
 import IsctCore
 import SwiftUI
 
-/// Where a new weekly event was asked for: the 「＋」 above the week (today),
-/// or a long press on an empty cell (that day and its periods).
-struct NewEventRequest: Identifiable {
+/// What a weekly event's form opens on: a new event from 「＋」 (today) or a
+/// long press on an empty cell (that day and its periods), or the stored
+/// event a long press on its block names.
+struct EventRequest: Identifiable {
+    enum Source {
+        case new(day: Date, periods: Data?)
+        case stored(id: String)
+    }
+
     let id = UUID()
-    let day: Date
-    var periods: Data?
+    let source: Source
+
+    static func new(day: Date, periods: Data? = nil) -> Self { Self(source: .new(day: day, periods: periods)) }
+    static func stored(_ id: String) -> Self { Self(source: .stored(id: id)) }
+
+    var editsStored: Bool {
+        if case .stored = source { return true }
+        return false
+    }
 }
 
-/// A new weekly event, laid out as the desktop's event editor: title, room,
-/// the weekdays it repeats on and its times. Core gives the day, the times
-/// and the quarter it starts with (`NewEventDraft`) and saves it
-/// (`saveEvent`), giving it a colour.
-struct NewEventSheet: View {
-    let request: NewEventRequest
+/// A weekly event's form, laid out as the desktop's event editor: title,
+/// room, the weekdays it repeats on and its times. Core gives what it opens
+/// with (`NewEventDraft` for a new event: the day, the times and the
+/// quarter; `EventDraft` for a stored one) and saves it (`saveEvent`); a
+/// stored event can also be deleted (`deleteEvent`).
+struct EventSheet: View {
+    let request: EventRequest
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var term: String?
@@ -23,8 +37,12 @@ struct NewEventSheet: View {
     @State private var days: Set<UInt8> = []
     @State private var start = AppClock.now
     @State private var end = AppClock.now
+    /// The stored event and its colour, kept when it is saved again.
+    @State private var editing: EditedRow?
+    @State private var color: String?
     @State private var ready = false
     @State private var busy = false
+    @State private var confirmsDelete = false
     /// Core's answer for the form as it is (`EventCheck`); none yet until
     /// it has answered.
     @State private var check: EventCheck?
@@ -51,12 +69,19 @@ struct NewEventSheet: View {
                     }
                     // School times are Tokyo times wherever the phone is.
                     .environment(\.timeZone, .tokyo)
+                    if editing != nil {
+                        Section {
+                            Button(t("courses.deleteEvent"), role: .destructive) { confirmsDelete = true }
+                        } footer: {
+                            Text(t("courses.removeThisEventFromYour"))
+                        }
+                    }
                 }
                 .themedRows()
             }
             .themedList()
-            .disabled(!ready)
-            .navigationTitle(t("courses.newWeeklyEvent"))
+            .disabled(!ready || busy)
+            .navigationTitle(t(request.editsStored ? "courses.editWeeklyEvent" : "courses.newWeeklyEvent"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel")) { dismiss() } }
@@ -69,24 +94,44 @@ struct NewEventSheet: View {
                     }
                 }
             }
+            .confirmationDialog(
+                t("courses.deleteTitle", ["title": title]), isPresented: $confirmsDelete, titleVisibility: .visible
+            ) {
+                Button(t("common.delete"), role: .destructive) { Task { await delete() } }
+            }
         }
         .interactiveDismissDisabled(busy)
-        .task {
-            // Without Core's answer the form still opens, with nothing chosen
-            // and no quarter to save to.
-            if let draft = await model.newEventDraft(on: request.day, periods: request.periods) {
-                term = draft.termId
-                days = Set(draft.days)
-                start = Self.time(draft.startTime) ?? start
-                end = Self.time(draft.endTime) ?? end
-            }
-            ready = true
-        }
+        .task { await open() }
         // Core says whether the form can be saved, as saving judges it.
         .task(id: [title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
             check = await model.eventCheck(
                 title: title, days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
         }
+    }
+
+    /// Without Core's answer a new event's form still opens, with nothing
+    /// chosen and no quarter to save to; a stored event that is gone closes.
+    private func open() async {
+        switch request.source {
+        case let .new(day, periods):
+            if let draft = await model.newEventDraft(on: day, periods: periods) {
+                term = draft.termId
+                days = Set(draft.days)
+                start = Self.time(draft.startTime) ?? start
+                end = Self.time(draft.endTime) ?? end
+            }
+        case let .stored(id):
+            guard let draft = await model.eventDraft(id: id) else { return dismiss() }
+            editing = draft.editing
+            color = draft.color
+            term = draft.termId
+            title = draft.title
+            room = draft.room
+            days = Set(draft.days)
+            start = Self.time(draft.startTime) ?? start
+            end = Self.time(draft.endTime) ?? end
+        }
+        ready = true
     }
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -96,12 +141,20 @@ struct NewEventSheet: View {
         guard let term, canSave else { return }
         busy = true
         defer { busy = false }
-        if await model.addEvent(
+        if await model.saveEvent(
             termId: term, title: trimmedTitle, room: room.trimmingCharacters(in: .whitespacesAndNewlines),
-            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
+            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end),
+            color: color, editing: editing)
         {
             dismiss()
         }
+    }
+
+    private func delete() async {
+        guard let editing else { return }
+        busy = true
+        defer { busy = false }
+        if await model.deleteEvent(editing) { dismiss() }
     }
 
     /// `13:30` as a time today in Tokyo, for the pickers.

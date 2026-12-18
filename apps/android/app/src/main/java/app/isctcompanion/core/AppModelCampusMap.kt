@@ -14,10 +14,8 @@ internal suspend fun AppModel.campusMapHas(room: String): Boolean {
         (session.campusMapHas(room).value() as? OperationResult.Flag)?.value == true
     } catch (error: CancellationException) {
         throw error
-    } catch (error: SdkException.Unavailable) {
-        false
     } catch (error: Exception) {
-        Log.w("isct", "campus map has", error)
+        if (error.sdkCode != ErrorCode.UNAVAILABLE) Log.w("isct", "campus map has", error)
         false
     }
 }
@@ -30,10 +28,9 @@ internal suspend fun AppModel.campusMapOpen(room: String?): CampusMapOpening {
         if (scene != null) CampusMapOpening.Ready(scene) else CampusMapOpening.Failed(t("error.internal"))
     } catch (error: CancellationException) {
         throw error
-    } catch (error: SdkException.Unavailable) {
-        CampusMapOpening.Missing
     } catch (error: Exception) {
-        CampusMapOpening.Failed(describe(error))
+        if (error.sdkCode == ErrorCode.UNAVAILABLE) CampusMapOpening.Missing
+        else CampusMapOpening.Failed(describe(error))
     }
 }
 

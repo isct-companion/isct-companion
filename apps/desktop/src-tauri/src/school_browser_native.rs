@@ -5,11 +5,12 @@
 use crate::school_webkit as host;
 #[cfg(windows)]
 use crate::school_webview2 as host;
+use crate::{failed, CommandError};
 use crate::{
     lifecycle::SchoolSite,
     school_web::{apply_bounds, create_webview, NativeWebview},
 };
-use app_core::{runtime_tasks::RuntimeTasks, school_browser::*};
+use app_core::{error_code::ErrorCode, runtime_tasks::RuntimeTasks, school_browser::*};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -989,38 +990,39 @@ impl SchoolWebController {
         &self,
         app: &AppHandle,
         policy: SchoolWebPolicy,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, CommandError> {
         use tauri::Manager;
         self.engine
             .configure_restore(
                 policy.restore_across_restarts,
                 app.path()
                     .app_data_dir()
-                    .map_err(|e| e.to_string())?
+                    .map_err(failed(ErrorCode::Storage))?
                     .join("school-web-restore.json"),
             )
-            .map_err(|e| e.to_string())
+            .map_err(CommandError::from)
     }
-    pub(crate) fn set_bounds(&self, bounds: WebBounds) -> Result<bool, String> {
+    pub(crate) fn set_bounds(&self, bounds: WebBounds) -> Result<bool, CommandError> {
         self.native
             .presentation
             .lock()
-            .map_err(|_| "School presentation unavailable.")?
+            .map_err(failed(ErrorCode::Internal))?
             .bounds = bounds.sanitized();
-        self.native
-            .send(Operation::Place)
-            .map_err(|error| error.to_string())?;
+        self.native.send(Operation::Place)?;
         Ok(true)
     }
-    pub(crate) fn hide_all(&self) -> Result<bool, String> {
-        self.engine.leave_screen().map_err(|e| e.to_string())?;
-        self.native.apply_visibility()?;
+    /// The app leaves its web routes: no site stays on screen.
+    pub(crate) fn hide_all(&self) -> Result<bool, CommandError> {
+        self.engine.leave_screen()?;
+        self.native
+            .apply_visibility()
+            .map_err(failed(ErrorCode::Platform))?;
         Ok(true)
     }
     /// `surface` stops showing its site; Core ignores a surface that no
     /// longer presents it.
-    pub(crate) fn leave(&self, surface: &str) -> Result<bool, String> {
-        self.engine.leave(surface).map_err(|e| e.to_string())?;
+    pub(crate) fn leave(&self, surface: &str) -> Result<bool, CommandError> {
+        self.engine.leave(surface)?;
         Ok(true)
     }
     pub(crate) fn open(
@@ -1029,23 +1031,27 @@ impl SchoolWebController {
         bounds: Option<WebBounds>,
         surface: &str,
         entry: SchoolWebEntry,
-    ) -> Result<SchoolWebResult, crate::CommandError> {
+    ) -> Result<SchoolWebResult, CommandError> {
         if let Some(bounds) = bounds {
             self.native
                 .presentation
                 .lock()
-                .map_err(|_| "School presentation unavailable.")?
+                .map_err(failed(ErrorCode::Internal))?
                 .bounds = bounds.sanitized();
         }
-        // Coded, so the page shows why in the person's language.
-        self.engine.open(site, surface, entry).map_err(crate::coded)
+        self.engine
+            .open(site, surface, entry)
+            .map_err(CommandError::from)
     }
-    pub(crate) fn close_popup(&self, site: SchoolSite) -> Result<bool, String> {
-        self.engine.close_popup(site).map_err(|e| e.to_string())
+    pub(crate) fn close_popup(&self, site: SchoolSite) -> Result<bool, CommandError> {
+        self.engine.close_popup(site).map_err(CommandError::from)
     }
-    pub(crate) fn set_zoom(&self, site: SchoolSite, scale: f64) -> Result<bool, String> {
+    pub(crate) fn set_zoom(&self, site: SchoolSite, scale: f64) -> Result<bool, CommandError> {
         if !scale.is_finite() {
-            return Err("School view scale must be finite.".into());
+            return Err(CommandError::new(
+                ErrorCode::InvalidInput,
+                "the view scale must be finite",
+            ));
         }
         let scale = scale.clamp(0.5, 2.);
         let views: Vec<_> = {
@@ -1053,7 +1059,7 @@ impl SchoolWebController {
                 .native
                 .presentation
                 .lock()
-                .map_err(|_| "School presentation unavailable.")?;
+                .map_err(failed(ErrorCode::Internal))?;
             p.zoom = Some(scale);
             let apart = p.apart.values().filter(|apart| apart.over.contains(&site));
             p.views
@@ -1067,15 +1073,12 @@ impl SchoolWebController {
             return Ok(false);
         }
         for view in views {
-            view.set_zoom(scale).map_err(|e| e.to_string())?;
+            view.set_zoom(scale).map_err(failed(ErrorCode::Platform))?;
         }
-        self.native
-            .app()
-            .and_then(|app| {
-                app.run_on_main_thread(move || host::zoom_popups(site, scale))
-                    .map_err(|e| BrowserError::Dispatch(e.to_string()))
-            })
-            .map_err(|e| e.to_string())?;
+        self.native.app().and_then(|app| {
+            app.run_on_main_thread(move || host::zoom_popups(site, scale))
+                .map_err(|e| BrowserError::Dispatch(e.to_string()))
+        })?;
         Ok(true)
     }
 }

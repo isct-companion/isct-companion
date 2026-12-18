@@ -4,6 +4,7 @@
 
 use app_core::cloud_sync::document::{BoxFuture, DocumentError, ObjectStore, StoredObject};
 use app_core::cloud_sync::CloudProvider;
+use app_core::error_code::ErrorCode;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -32,12 +33,28 @@ fn record_id(name: &str) -> Retained<CKRecordID> {
     unsafe { CKRecordID::initWithRecordName(CKRecordID::alloc(), &NSString::from_str(name)) }
 }
 
-unsafe fn error_text(error: *mut NSError, fallback: &str) -> String {
-    error
-        .as_ref()
-        .map(|error| error.localizedDescription().to_string())
-        .filter(|message| !message.is_empty())
-        .unwrap_or_else(|| fallback.to_string())
+/// CloudKit's own error, its text kept for the log only.
+unsafe fn cloudkit(error: *mut NSError, doing: &str) -> DocumentError {
+    use objc2_cloud_kit::CKErrorCode;
+    let Some(error) = error.as_ref() else {
+        return DocumentError::failed(
+            ErrorCode::Unavailable,
+            format!("{doing}: no CloudKit error"),
+        );
+    };
+    let code = match CKErrorCode(error.code()) {
+        CKErrorCode::NetworkUnavailable | CKErrorCode::NetworkFailure => ErrorCode::Network,
+        CKErrorCode::NotAuthenticated => ErrorCode::IcloudSignedOut,
+        // CKErrorServerRecordChanged: the conditional save lost a race.
+        CKErrorCode::ServerRecordChanged => return DocumentError::Conflict,
+        _ => ErrorCode::Unavailable,
+    };
+    DocumentError::failed(code, format!("{doing}: {}", error.localizedDescription()))
+}
+
+/// CloudKit dropped the callback without calling it.
+fn unanswered(_: oneshot::error::RecvError) -> DocumentError {
+    DocumentError::failed(ErrorCode::Unavailable, "CloudKit did not answer")
 }
 
 unsafe fn is_missing(error: *mut NSError) -> bool {
@@ -45,7 +62,7 @@ unsafe fn is_missing(error: *mut NSError) -> bool {
 }
 
 #[cfg_attr(not(icloud), allow(dead_code))]
-fn account_request() -> oneshot::Receiver<Result<(), String>> {
+fn account_request() -> oneshot::Receiver<Result<(), DocumentError>> {
     let container =
         unsafe { CKContainer::containerWithIdentifier(&NSString::from_str(CONTAINER_ID)) };
     let (tx, rx) = oneshot::channel();
@@ -54,15 +71,24 @@ fn account_request() -> oneshot::Receiver<Result<(), String>> {
         let result = if status == CKAccountStatus::Available {
             Ok(())
         } else if !error.is_null() {
-            Err(unsafe { error_text(error, "iCloud account is unavailable.") })
+            Err(unsafe { cloudkit(error, "account status") })
         } else {
-            Err(match status {
-                CKAccountStatus::NoAccount => "Sign in to iCloud to use iCloud sync.",
-                CKAccountStatus::Restricted => "iCloud access is restricted on this device.",
-                CKAccountStatus::TemporarilyUnavailable => "iCloud is temporarily unavailable.",
-                _ => "iCloud account status could not be determined.",
-            }
-            .to_string())
+            let (code, detail) = match status {
+                CKAccountStatus::NoAccount => (ErrorCode::IcloudSignedOut, "no iCloud account"),
+                CKAccountStatus::Restricted => (
+                    ErrorCode::IcloudRestricted,
+                    "the iCloud account is restricted",
+                ),
+                CKAccountStatus::TemporarilyUnavailable => (
+                    ErrorCode::Unavailable,
+                    "the iCloud account is temporarily unavailable",
+                ),
+                _ => (
+                    ErrorCode::Unavailable,
+                    "the iCloud account status is undetermined",
+                ),
+            };
+            Err(DocumentError::failed(code, detail))
         };
         if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
             let _ = sender.send(result);
@@ -77,16 +103,17 @@ fn account_request() -> oneshot::Receiver<Result<(), String>> {
 // Every public entry point checks the account first. A build without the
 // iCloud container entitlement (see build.rs) never touches CloudKit, which
 // traps (SIGILL) there instead of returning an error.
-pub(crate) async fn account_available() -> Result<(), String> {
+pub(crate) async fn account_available() -> Result<(), DocumentError> {
     #[cfg(not(icloud))]
-    return Err("iCloud needs a build signed with the iCloud entitlement.".into());
+    return Err(DocumentError::failed(
+        ErrorCode::Unavailable,
+        "this build is not signed with the iCloud entitlement",
+    ));
     #[cfg(icloud)]
-    account_request()
-        .await
-        .map_err(|_| "iCloud account check did not complete.".to_string())?
+    account_request().await.map_err(unanswered)?
 }
 
-type ReadResult = Result<Option<(Vec<u8>, String)>, String>;
+type ReadResult = Result<Option<StoredObject>, DocumentError>;
 
 fn change_tag(record: &CKRecord) -> String {
     unsafe { record.recordChangeTag() }
@@ -104,7 +131,7 @@ fn read_request(name: &str) -> oneshot::Receiver<ReadResult> {
             if unsafe { is_missing(error) } {
                 Ok(None)
             } else {
-                Err(unsafe { error_text(error, "iCloud backup read failed.") })
+                Err(unsafe { cloudkit(error, "read") })
             }
         } else {
             let key = NSString::from_str(ASSET_KEY);
@@ -113,15 +140,19 @@ fn read_request(name: &str) -> oneshot::Receiver<ReadResult> {
             let asset = record
                 .and_then(|record| unsafe { record.objectForKey(&key) })
                 .and_then(|value| value.downcast::<CKAsset>().ok());
-            match asset.and_then(|asset| unsafe { asset.fileURL() }) {
-                Some(url) => match url.path() {
-                    Some(path) => std::fs::read(path.to_string())
-                        .map(|bytes| Some((bytes, tag)))
-                        .map_err(|_| "iCloud returned an unreadable backup asset.".to_string()),
-                    None => Err("iCloud returned an invalid backup asset.".to_string()),
-                },
-                None => Err("iCloud backup record has no payload.".to_string()),
-            }
+            asset
+                .and_then(|asset| unsafe { asset.fileURL() })
+                .and_then(|url| url.path())
+                .ok_or_else(|| {
+                    DocumentError::failed(ErrorCode::CloudFormat, "the record has no asset file")
+                })
+                .and_then(|path| {
+                    std::fs::read(path.to_string())
+                        .map(|bytes| Some(StoredObject { bytes, tag }))
+                        .map_err(|error| {
+                            DocumentError::failed(ErrorCode::Storage, error.to_string())
+                        })
+                })
         };
         if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
             let _ = sender.send(result);
@@ -136,9 +167,7 @@ fn read_request(name: &str) -> oneshot::Receiver<ReadResult> {
 
 async fn read_tagged(name: &str) -> ReadResult {
     account_available().await?;
-    read_request(name)
-        .await
-        .map_err(|_| "iCloud backup read did not complete.".to_string())?
+    read_request(name).await.map_err(unanswered)?
 }
 
 fn write_request(
@@ -158,9 +187,7 @@ fn write_request(
         let record = if record.is_null() {
             if unsafe { !is_missing(error) } {
                 if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
-                    let _ = sender.send(Err(DocumentError::Transport(unsafe {
-                        error_text(error, "iCloud backup lookup failed.")
-                    })));
+                    let _ = sender.send(Err(unsafe { cloudkit(error, "lookup before write") }));
                 }
                 let _ = std::fs::remove_file(&temp_for_fetch);
                 return;
@@ -194,13 +221,8 @@ fn write_request(
         let save_callback = RcBlock::new(move |_record: *mut CKRecord, error: *mut NSError| {
             let result = if error.is_null() {
                 Ok(())
-            } else if unsafe { error.as_ref().is_some_and(|e| e.code() == 14) } {
-                // CKErrorServerRecordChanged: the conditional save lost a race.
-                Err(DocumentError::Conflict)
             } else {
-                Err(DocumentError::Transport(unsafe {
-                    error_text(error, "iCloud backup write failed.")
-                }))
+                Err(unsafe { cloudkit(error, "write") })
             };
             let _ = std::fs::remove_file(&temp_for_save);
             if let Some(sender) = sender_for_save
@@ -229,12 +251,7 @@ pub(crate) struct Store;
 
 impl ObjectStore for Store {
     fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<StoredObject>> {
-        Box::pin(async move {
-            Ok(read_tagged(app_core::cloud_sync::document::CLOUD_FILE_NAME)
-                .await
-                .map_err(DocumentError::Transport)?
-                .map(|(bytes, tag)| StoredObject { bytes, tag }))
-        })
+        Box::pin(read_tagged(app_core::cloud_sync::document::CLOUD_FILE_NAME))
     }
 
     fn write<'a>(
@@ -244,18 +261,17 @@ impl ObjectStore for Store {
         expected: Option<String>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            account_available()
-                .await
-                .map_err(DocumentError::Transport)?;
+            account_available().await?;
             let temp = temp_asset_path();
-            std::fs::write(&temp, bytes).map_err(|e| DocumentError::Transport(e.to_string()))?;
+            std::fs::write(&temp, bytes)
+                .map_err(|error| DocumentError::failed(ErrorCode::Storage, error.to_string()))?;
             write_request(
                 app_core::cloud_sync::document::CLOUD_FILE_NAME.to_string(),
                 temp,
                 expected,
             )
             .await
-            .map_err(|_| DocumentError::Transport("iCloud write did not complete".into()))?
+            .map_err(unanswered)?
         })
     }
 

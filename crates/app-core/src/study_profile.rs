@@ -116,7 +116,7 @@ pub struct CourseEligibility {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-pub(crate) enum StudyProfileError {
+pub enum StudyProfileError {
     #[error("study-stage admission term must look like 2026-1Q, got {term}")]
     InvalidAdmissionTerm { term: String },
     #[error("study-stage entry grade must be between 1 and 9")]

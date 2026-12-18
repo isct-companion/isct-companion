@@ -4,7 +4,8 @@
 //! with an async function and `window.alert` with an IPC call there, so
 //! school pages skipped their confirmations
 //! (slotledger approach/desktop-no-plugin-scripts-in-school-views).
-use crate::{shell, CommandError};
+use crate::{failed, CommandError};
+use app_core::error_code::ErrorCode;
 use rfd::AsyncFileDialog;
 use std::future::Future;
 use std::path::PathBuf;
@@ -80,8 +81,8 @@ where
                 .set_can_create_directories(true);
             let _ = send.send(open(dialog));
         })
-        .map_err(shell)?;
-    let pending = receive.await.map_err(shell)?;
+        .map_err(failed(ErrorCode::Internal))?;
+    let pending = receive.await.map_err(CommandError::join)?;
     Ok(pending.await)
 }
 

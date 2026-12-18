@@ -542,7 +542,7 @@ fn invalid_study_history_is_rejected_atomically() {
                 study_enrollments,
             })
             .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
+        assert!(matches!(error, DataError::StudyProfile(_)));
         let after = service.read_back().unwrap();
         assert_eq!(after.seq, before.seq);
         assert_eq!(
@@ -1633,6 +1633,31 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 }
 
 #[test]
+fn the_empty_quarter_on_screen_can_be_removed() {
+    let service = service("remove-shown-term");
+    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert_eq!(added.workspace["selectedTerm"], "2030-1Q");
+    // The bar offers removal only on the quarter on screen.
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert!(!removed.workspace["terms"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2030-1Q")));
+    assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
@@ -1901,14 +1926,14 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
     add("2026-4Q", offering("202630020", "BBB.B200", &["4Q"]));
     let before = live_plans(&service.read_back().unwrap().workspace);
-    // Added in 3Q, the 3Q–4Q offering goes into both quarters; the clashing
-    // draft in 3Q leaves the timetable.
+    // Added in 3Q, the 3Q–4Q offering goes into both quarters, beside the draft
+    // it clashes with in 3Q.
     let added = add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     assert_eq!(
         placed_terms(&added, &id("202630020")),
         vec!["2026-3Q", "2026-4Q"]
     );
-    assert!(placed_terms(&added, &id("202630010")).is_empty());
+    assert_eq!(placed_terms(&added, &id("202630010")), ["2026-3Q"]);
     let course = rows(&added, "courses")
         .unwrap()
         .find(|row| row["id"] == id("202630020"))
@@ -1923,8 +1948,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"));
     assert_eq!(detail.format.unwrap().kinds, ["lecture"]);
 
-    // Undo removes the 3Q plan item the add placed, keeps the earlier 4Q
-    // one, and brings back the replaced draft itself.
+    // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
+    // one.
     let undone = run(
         &service,
         WorkspaceIntent::UndoCatalogCourses {
@@ -2032,6 +2057,13 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     };
     assert!(!search.course_ids.contains(&course_id));
 
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveCatalogPlans {
+            course_ids: vec![id("202630010")],
+            term_id: "2026-3Q".into(),
+        },
+    );
     let before_batch = live_plans(&removed.workspace);
     let batch = mutate(
         &service,
@@ -2043,7 +2075,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
             ],
         },
     );
-    assert!(placed_terms(&batch.workspace, &id("202630010")).is_empty());
+    assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
     let undone = mutate(
         &service,
@@ -2091,20 +2123,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     crate::backup::BackupService::new(other_device.store.clone())
         .apply(&with_plan, crate::data::WorkspaceChangeSource::CloudSync)
         .unwrap();
-    let replaced = mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![offering("202630020", "BBB.B200", &["3Q", "4Q"])],
-        },
-    );
-    let courses = crate::schedule::scheduled_courses(&replaced.workspace, "2026-3Q");
-    assert!(courses
-        .iter()
-        .all(|course| course["offeringId"] != "202630010"));
-    assert!(courses
-        .iter()
-        .any(|course| course["offeringId"] == "202630020"));
     let backup = crate::backup::BackupService::new(other_device.store.clone());
     backup
         .restore(&with_plan, crate::data::WorkspaceChangeSource::CloudRestore)
@@ -2125,15 +2143,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
                 language: None,
                 instructor: None,
             },
-        },
-    );
-    let mut bbb = offering("202630020", "BBB.B200", &["3Q", "4Q"]);
-    bbb["schedule"][0]["day"] = 2.into();
-    mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![bbb],
         },
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);
@@ -2406,4 +2415,252 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
             ["assignmentLeadMinutes"],
         json!([180, 17])
     );
+}
+
+use crate::schedule::RoomScope;
+
+/// A device that plans these published courses in `term`, with the published
+/// calendar, and each course's id there.
+fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
+    let service = service(name);
+    let calendar = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+    ))
+    .unwrap();
+    service
+        .store
+        .write(None, |tx| {
+            crate::subscriptions::apply_reference(tx, Some(&calendar), None)
+        })
+        .unwrap();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: term.into(),
+            offerings: offerings.to_vec(),
+        },
+    );
+    let ids = offerings
+        .iter()
+        .map(|offering| {
+            let courses = added.workspace["courses"].as_array().unwrap();
+            let course = courses
+                .iter()
+                .find(|row| row["offeringId"] == offering["id"]);
+            course.unwrap()["id"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    (service, ids)
+}
+
+fn set_room(
+    service: &WorkspaceService,
+    key: &str,
+    room: &str,
+    scope: RoomScope,
+) -> Result<ReadBack, DataError> {
+    service.apply(WorkspaceIntent::SetClassRoom {
+        key: key.into(),
+        room: room.into(),
+        scope,
+    })
+}
+
+/// The form for a class's room, and the room its dated block shows.
+fn class_room(snapshot: &ReadBack, key: &str) -> crate::schedule::ClassRoom {
+    let query = crate::schedule::WorkspaceQuery::ClassRoom { key: key.into() };
+    match crate::schedule::query(&snapshot.workspace, &snapshot.school, query) {
+        Ok(crate::schedule::WorkspaceQueryResult::ClassRoom(form)) => form,
+        other => panic!("class room expected, got {other:?}"),
+    }
+}
+
+/// Each class of the course on its page, with the room it shows.
+fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
+    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .meetings
+        .into_iter()
+        .map(|meeting| meeting.room)
+        .collect()
+}
+
+/// 202602375 meets on Monday 5–6限 and Thursday 3–4限 in W8E-307.
+#[test]
+fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
+    let offering = crate::subscriptions::tests::science("202602375");
+    let (mac, ids) = planning("rooms-mac", "2026-3Q", std::slice::from_ref(&offering));
+    let id = ids[0].as_str();
+    let monday = |date: &str| format!("{id}-weekly-0-{date}");
+    let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
+
+    let weekly = set_room(&mac, &first, " M-178 ", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&weekly, id), ["M-178", "W8E-307"]);
+    let form = class_room(&weekly, &second);
+    assert_eq!((form.room.as_str(), form.scope), ("M-178", RoomScope::Slot));
+    // It meets twice a week, so every class is a choice of its own.
+    let all = [RoomScope::Course, RoomScope::Slot, RoomScope::Once];
+    assert_eq!(form.scopes, all);
+    let slot = form.slot.unwrap();
+    assert_eq!((slot.day, slot.periods), (1, Some([5, 6])));
+    assert_eq!(form.school_room.as_deref(), Some("W8E-307"));
+    assert_eq!(form.conflict, None);
+
+    // One class alone has its own, also beside a mark, until it is set to the
+    // weekly one again.
+    let once = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
+    assert_eq!(class_room(&once, &first).room, "M-178");
+    let form = class_room(&once, &second);
+    assert_eq!(
+        (form.room.as_str(), form.scope),
+        ("W9-324", RoomScope::Once)
+    );
+    let same = set_room(&mac, &second, "M-178", RoomScope::Once).unwrap();
+    assert_eq!(class_room(&same, &second).scope, RoomScope::Slot);
+    assert!(!rows(&same.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+
+    // Setting every week from a class with its own room shows there too.
+    set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
+    let slot = set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
+    for key in [&first, &second] {
+        assert_eq!(class_room(&slot, key).room, "W9-321");
+    }
+    // Every class of the course takes it, and empty gives them back.
+    let thursday = format!("{id}-weekly-1-2026-10-22");
+    let every = set_room(&mac, &first, "W9-322", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&every, id), ["W9-322", "W9-322"]);
+    let back = set_room(&mac, &thursday, "", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&back, id), ["W8E-307", "W8E-307"]);
+    set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
+
+    // Two devices that each set another class keep both.
+    let (pc, there) = planning("rooms-pc", "2026-3Q", &[offering]);
+    let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
+    set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
+    mac.store
+        .merge_cloud_data(
+            &pc.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    assert_eq!(
+        rooms_of(&mac.read_back().unwrap(), id),
+        ["W9-321", "W9-324"]
+    );
+
+    let cleared = set_room(&mac, &first, "", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&cleared, id), ["W8E-307", "W9-324"]);
+    assert!(set_room(&mac, &monday("2026-10-20"), "M-178", RoomScope::Slot).is_err());
+
+    // The form of a school course takes what is the person's; the rest is
+    // refused instead of reported saved.
+    let save = |draft: Value| {
+        let shown = mac.read_back().unwrap();
+        mac.apply(WorkspaceIntent::SaveCourse {
+            draft,
+            term_id: "2026-3Q".into(),
+            editing: Some(EditedRow::current(course(&shown, id)).unwrap()),
+        })
+    };
+    let renamed = save(json!({"title":"Sys"})).unwrap();
+    assert_eq!(rooms_of(&renamed, id), ["W8E-307", "W9-324"]);
+    assert!(save(json!({"title":"Sys","credits":4})).is_err());
+}
+
+/// A course of the person's own has no school room: its meeting takes the room.
+#[test]
+fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
+    let (service, _) = planning("rooms-own", "2026-3Q", &[]);
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"OWN.O100","title":"Own","meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"},
+                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    let id = saved.workspace["courses"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = format!("{id}-weekly-1-2026-10-14");
+    let form = class_room(&saved, &key);
+    assert_eq!(form.scopes[0], RoomScope::Course);
+    assert_eq!(form.school_room, None);
+    assert_eq!(form.slot.unwrap().periods, None);
+    let changed = set_room(&service, &key, "C", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
+}
+
+/// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
+/// before that stays and is flagged until the person decides; one the school
+/// itself moved to is no conflict.
+#[test]
+fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
+    let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
+    let before = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/before.json"
+    ));
+    let after = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/after.json"
+    ));
+    // The person's room, what they then choose, and the room that leaves:
+    // an empty one follows the school.
+    for (own, choice, left) in [
+        ("M-178", "M-178", "M-178"),
+        ("M-178", "", "M-103"),
+        ("M-103", "M-103", "M-103"),
+    ] {
+        let (service, ids) = planning("rooms-changed", "2026-4Q", std::slice::from_ref(&before));
+        let id = ids[0].as_str();
+        let key = format!("{id}-weekly-0-2026-12-11");
+        let flagged = |snapshot: &ReadBack| {
+            let detail = crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id);
+            let form = class_room(snapshot, &key).conflict;
+            assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
+            form.map(|conflict| (conflict.room, conflict.school_room))
+        };
+        assert_eq!(
+            flagged(&set_room(&service, &key, own, RoomScope::Slot).unwrap()),
+            None
+        );
+        service
+            .store
+            .catalog_upsert_offerings(std::slice::from_ref(&after))
+            .unwrap();
+        let moved = service.read_back().unwrap();
+        assert_eq!(rooms_of(&moved, id), [own]);
+        let expected = (own != "M-103").then(|| (own.to_owned(), "M-103".to_owned()));
+        assert_eq!(flagged(&moved), expected);
+
+        let decided = set_room(&service, &key, choice, RoomScope::Slot).unwrap();
+        assert_eq!(rooms_of(&decided, id), [left]);
+        assert_eq!(flagged(&decided), None);
+    }
+}
+
+/// 202630177 publishes one Monday class as 5–8 and 7–8. The timetable and the
+/// course page show it once, also after the person gives it another room, so
+/// the sessions after it keep the index their own edits are stored under.
+#[test]
+fn a_room_set_on_a_class_published_twice_keeps_it_one() {
+    let offering = crate::subscriptions::tests::science("202630177");
+    let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]["meetings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = classes(&service.read_back().unwrap());
+    let key = format!("{}-weekly-0-2026-04-20", ids[0]);
+    let after = set_room(&service, &key, "M-178", RoomScope::Slot).unwrap();
+    assert_eq!(classes(&after), before);
+    assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");
 }

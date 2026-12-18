@@ -50,22 +50,35 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","date":"2026-12-02","type":"quarter-end","label":{"en":"3Q ends"}},
         {"id":"festival","academicYear":2026,"date":"2026-10-09","type":"no-class","label":{"en":"No classes due to Campus Festival","ja":"工大祭のため授業休み"}}
     ]);
+    data["events"] = json!([{"id":"seminar","termId":"2026-3Q","days":[1],"title":"Seminar","room":"","startTime":"18:00","endTime":"19:00"}]);
 
     let template = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
     assert_eq!(template.days[4].blocks.len(), 1);
+    assert_eq!(template.week_length, 5);
     let view = query(
         &data,
         &SchoolReads::fixture(&data),
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-10-05".into(),
             reach: 0,
-            mode: TimetableMode::Classes,
         },
     )
     .unwrap();
     let WorkspaceQueryResult::TimetableWeeks(weeks) = view else {
         panic!("expected schedule view")
     };
+    // The phones' class timetable shows the weekly events added there.
+    assert!(weeks[0].agendas[0]
+        .occurrences
+        .iter()
+        .any(|b| b.id == "seminar"));
+    // Without a weekend class the week runs Monday to Friday, and a weekend
+    // day opens the coming week.
+    assert_eq!(weeks[0].agendas.len(), 5);
+    let school = SchoolReads::fixture(&data);
+    let opens = |date: &str, data: &Value| range::class_week_monday(data, &school, date).unwrap();
+    assert_eq!(opens("2026-10-07", &data), "2026-10-05");
+    assert_eq!(opens("2026-10-10", &data), "2026-10-12");
     let friday = weeks[0]
         .agendas
         .iter()
@@ -96,6 +109,28 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
             .unwrap()
             .is_empty()
     );
+
+    // A Saturday event of the quarter adds Saturday to every week of it,
+    // and Saturday then opens its own week; Sunday still looks ahead.
+    data["events"].as_array_mut().unwrap().push(json!({"id":"club","termId":"2026-3Q","days":[6],"title":"Club","room":"","startTime":"10:00","endTime":"12:00"}));
+    let template = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
+    assert_eq!(template.week_length, 6);
+    let WorkspaceQueryResult::TimetableWeeks(weeks) = query(
+        &data,
+        &SchoolReads::fixture(&data),
+        WorkspaceQuery::TimetableWeeks {
+            monday: "2026-11-02".into(),
+            reach: 1,
+        },
+    )
+    .unwrap() else {
+        panic!("expected schedule view")
+    };
+    assert!(weeks.iter().all(|week| week.agendas.len() == 6));
+    let school = SchoolReads::fixture(&data);
+    let opens = |date: &str| range::class_week_monday(&data, &school, date).unwrap();
+    assert_eq!(opens("2026-10-10"), "2026-10-05");
+    assert_eq!(opens("2026-10-11"), "2026-10-12");
 }
 
 /// `approach/language-model`: one rule picks every school text.
@@ -1916,6 +1951,15 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
     assert_eq!(planned(&agendas[0], "course"), Some(None));
     assert_eq!(planned(&agendas[3], "fourth"), Some(None));
     assert_eq!(planned(&agendas[3], "maybe"), Some(Some(true)));
+    // Only a class that takes place, and is the person's, takes a room.
+    let editable = |day: &DatedAgenda, id: &str| {
+        let block = day.occurrences.iter().find(|b| b.id == id);
+        block.is_some_and(|b| b.room_editable == Some(true))
+    };
+    assert!(editable(&agendas[0], "course"));
+    assert!(!editable(&agendas[0], "weekly3"));
+    assert!(!editable(&agendas[1], "course"));
+    assert!(!editable(&agendas[3], "maybe"));
     assert!(agendas[4]
         .occurrences
         .iter()
@@ -1965,7 +2009,6 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-11-30".into(),
             reach: 1,
-            mode: TimetableMode::Calendar,
         },
     )
     .unwrap() else {
@@ -3444,10 +3487,15 @@ fn a_course_search_finds_sections_items_and_assignments() {
 
 /// A new weekly event starts on the day it is added for, at the times of
 /// the teaching periods it is added at (5–6限 when none), in the quarter
-/// that day falls in.
+/// that day falls in; a stored one opens with what it holds and the version
+/// its save is checked against.
 #[test]
 fn a_new_event_starts_on_its_day_periods_and_quarter() {
-    let data = multi_quarter_workspace();
+    let mut data = multi_quarter_workspace();
+    data["events"] = json!([
+        {"id":"club","termId":"2026-3Q","days":[2,6],"title":"Club","room":"W8E","startTime":"18:00","endTime":"19:30","color":"#2a6f97","editVersion":"v7"},
+        {"id":"gone","termId":"2026-3Q","days":[1],"title":"Gone","room":"","startTime":"18:00","endTime":"19:00","deletedAt":"2026-10-01T00:00:00Z"}
+    ]);
     let draft = |raw: Value| {
         let request: WorkspaceQuery = serde_json::from_value(raw).unwrap();
         match query(&data, &SchoolReads::fixture(&data), request) {
@@ -3523,6 +3571,42 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
             problem: Some(EventProblem::Color)
         })
     ));
+
+    let stored = |id: &str| {
+        let request = WorkspaceQuery::EventDraft { id: id.into() };
+        match query(&data, &SchoolReads::fixture(&data), request) {
+            Ok(WorkspaceQueryResult::EventDraft(draft)) => Ok(draft),
+            Ok(_) => panic!("eventDraft expected"),
+            Err(error) => Err(error),
+        }
+    };
+    let club = stored("club").unwrap();
+    assert_eq!(
+        (
+            club.editing.id.as_str(),
+            club.editing.version.as_str(),
+            club.term_id.as_str(),
+            club.title.as_str(),
+            club.room.as_str(),
+            club.days,
+            club.start_time.as_str(),
+            club.end_time.as_str(),
+            club.color.as_str()
+        ),
+        (
+            "club",
+            "v7",
+            "2026-3Q",
+            "Club",
+            "W8E",
+            vec![2, 6],
+            "18:00",
+            "19:30",
+            "#2a6f97"
+        )
+    );
+    // A deleted event has no form to open.
+    assert!(stored("gone").is_err());
 }
 
 /// Every class of the quarter that takes place is a lesson in order: a
@@ -3778,7 +3862,7 @@ fn every_query_lists_the_changes_its_result_reads() {
     let queries = [
         json!({"kind":"workspaceOverview","term":"2026-1Q"}),
         json!({"kind":"planningWeek","term":"2026-1Q"}),
-        json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":1,"mode":"calendar"}),
+        json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":1}),
         json!({"kind":"todayAgenda","date":null,"now":now}),
         json!({"kind":"dayAgenda","term":"2026-1Q","date":"2026-04-13"}),
         json!({"kind":"taskView","now":now}),

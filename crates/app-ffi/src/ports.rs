@@ -27,9 +27,10 @@ pub trait NativeVault: Send + Sync {
     fn delete(&self, account: String) -> Result<(), SdkError>;
 }
 fn vault_error(error: SdkError) -> core::SecretError {
-    match error {
-        SdkError::Callback { detail } => core::SecretError::Callback(detail),
-        other => core::SecretError::Access(other.to_string()),
+    let failure = error.failure();
+    match failure.code {
+        ErrorCode::Callback => core::SecretError::Callback(failure.detail),
+        _ => core::SecretError::Access(failure.to_string()),
     }
 }
 pub(crate) struct Vault(pub Arc<dyn NativeVault>);
@@ -230,10 +231,10 @@ impl BrowserEvents {
     fn listener(&self) -> Result<Arc<dyn browser::SchoolBrowserListener>, SdkError> {
         self.listener
             .lock()
-            .map_err(|_| SdkError::Closed)?
+            .map_err(|_| SdkError::closed())?
             .as_ref()
             .and_then(Weak::upgrade)
-            .ok_or(SdkError::Closed)
+            .ok_or_else(SdkError::closed)
     }
 }
 #[uniffi::export]
@@ -510,9 +511,7 @@ impl browser::SchoolBrowser for Browser {
     }
 }
 pub(crate) fn parse_url(text: &str) -> Result<Url, SdkError> {
-    Url::parse(text).map_err(|e| SdkError::InvalidInput {
-        detail: e.to_string(),
-    })
+    Url::parse(text).map_err(|e| SdkError::new(ErrorCode::InvalidInput, e))
 }
 
 /// One identity cookie as the school sent it: the response URL and the raw
@@ -669,7 +668,7 @@ pub trait NativeCloud: Send + Sync {
     fn disconnect(&self, provider: CloudProvider) -> Result<(), SdkError>;
     async fn read(&self, provider: CloudProvider) -> Result<Option<CloudObject>, SdkError>;
     /// `expected` is the tag of the object last read, or none when nothing
-    /// existed. Fail with `SdkError::Conflict` when the stored object differs.
+    /// existed. Fail with the code `conflict` when the stored object differs.
     async fn write(
         &self,
         provider: CloudProvider,
@@ -679,9 +678,10 @@ pub trait NativeCloud: Send + Sync {
 }
 pub(crate) struct Cloud(Arc<dyn NativeCloud>);
 fn cloud_error(e: SdkError) -> DocumentError {
-    match e {
-        SdkError::Conflict { .. } => DocumentError::Conflict,
-        other => DocumentError::Transport(other.to_string()),
+    let failure = e.failure();
+    match failure.code {
+        ErrorCode::Conflict => DocumentError::Conflict,
+        _ => DocumentError::Failed(failure),
     }
 }
 impl ObjectStore for Cloud {
@@ -721,7 +721,7 @@ impl ObjectStore for Cloud {
     }
 }
 /// iOS's web authentication session. It returns the URL the session ended
-/// at, whose scheme is `callback_scheme`; fail with `SdkError::Cancelled`
+/// at, whose scheme is `callback_scheme`; fail with the code `cancelled`
 /// when the person closed it.
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
@@ -741,8 +741,8 @@ pub trait NativeBrowserOpener: Send + Sync {
 
 #[cfg(any(target_os = "ios", not(feature = "demo")))]
 fn browser_error(error: SdkError) -> OAuthError {
-    match error {
-        SdkError::Cancelled => OAuthError::Cancelled,
+    match error.failure().code {
+        ErrorCode::Cancelled => OAuthError::Cancelled,
         _ => OAuthError::Browser,
     }
 }
@@ -829,8 +829,7 @@ impl DriveAuth {
             return Ok(None);
         };
         Ok(Some(Self::Pkce {
-            pkce: Pkce::new(Vault(vault), OAuthClient { id, secret: None })
-                .map_err(|e| crate::error::coded(&e))?,
+            pkce: Pkce::new(Vault(vault), OAuthClient { id, secret: None })?,
             browser: BrowserAuth(session),
         }))
     }
@@ -849,11 +848,11 @@ impl DriveAuth {
     pub(crate) fn authorized(&self) -> Result<bool, CloudSyncError> {
         match self {
             #[cfg(target_os = "ios")]
-            Self::Pkce { pkce, .. } => pkce.authorized().map_err(drive_error),
+            Self::Pkce { pkce, .. } => Ok(pkce.authorized()?),
             #[cfg(not(target_os = "ios"))]
             Self::Tokens { vault, .. } => core::SecretVault::load(vault, VAULT_ACCOUNT)
                 .map(|saved| saved.as_deref() == Some(DRIVE_CONNECTED))
-                .map_err(drive_error),
+                .map_err(|error| DocumentError::from(error).into()),
         }
     }
 
@@ -867,21 +866,19 @@ impl DriveAuth {
                     .access_token(SCOPE.into(), true)
                     .await
                     .map_err(sign_in_error)?;
-                core::SecretVault::store(vault, VAULT_ACCOUNT, DRIVE_CONNECTED).map_err(drive_error)
+                core::SecretVault::store(vault, VAULT_ACCOUNT, DRIVE_CONNECTED)
+                    .map_err(|error| DocumentError::from(error).into())
             }
         }
     }
 }
 
-fn drive_error(error: impl ToString) -> CloudSyncError {
-    CloudSyncError::Transport(error.to_string())
-}
-
 #[cfg(not(target_os = "ios"))]
 fn sign_in_error(e: SdkError) -> CloudSyncError {
-    match e {
-        SdkError::Cancelled => CloudSyncError::Cancelled,
-        other => drive_error(other),
+    let failure = e.failure();
+    match failure.code {
+        ErrorCode::Cancelled => CloudSyncError::Cancelled,
+        _ => DocumentError::Failed(failure).into(),
     }
 }
 
@@ -896,7 +893,7 @@ impl DriveAuthorization for DriveAuth {
                 tokens
                     .access_token(SCOPE.into(), false)
                     .await
-                    .map_err(|error| DocumentError::Transport(error.to_string()))
+                    .map_err(|error| DocumentError::Failed(error.failure()))
             }),
         }
     }
@@ -906,11 +903,10 @@ impl DriveAuthorization for DriveAuth {
             Self::Pkce { pkce, .. } => pkce.disconnect(),
             #[cfg(not(target_os = "ios"))]
             Self::Tokens { tokens, vault } => {
-                core::SecretVault::delete(vault, VAULT_ACCOUNT)
-                    .map_err(|e| DocumentError::Transport(e.to_string()))?;
+                core::SecretVault::delete(vault, VAULT_ACCOUNT)?;
                 tokens
                     .sign_out()
-                    .map_err(|e| DocumentError::Transport(e.to_string()))
+                    .map_err(|error| DocumentError::Failed(error.failure()))
             }
         }
     }
@@ -919,14 +915,18 @@ impl DriveAuthorization for DriveAuth {
 pub(crate) struct DriveSignIn<'a>(pub Option<&'a DriveAuth>, pub &'a CancellationToken);
 impl CloudSignIn for DriveSignIn<'_> {
     fn signed_in(&self, _: app_core::cloud_sync::CloudProvider) -> Result<bool, CloudSyncError> {
-        self.0.ok_or_else(no_drive)?.authorized()
+        self.0
+            .ok_or(CloudSyncError::UnsupportedProvider)?
+            .authorized()
     }
     fn sign_in(&self, _: app_core::cloud_sync::CloudProvider) -> CloudFuture<'_, ()> {
-        Box::pin(async move { self.0.ok_or_else(no_drive)?.connect(self.1).await })
+        Box::pin(async move {
+            self.0
+                .ok_or(CloudSyncError::UnsupportedProvider)?
+                .connect(self.1)
+                .await
+        })
     }
-}
-fn no_drive() -> CloudSyncError {
-    CloudSyncError::Transport("Google Drive is not available on this device.".into())
 }
 /// Lets the session keep the `DriveAuth` it signs in with while Drive's
 /// store, inside the transport, uses the same one.
@@ -956,7 +956,7 @@ pub(crate) fn cloud_stores(
     if let Some(drive) = drive {
         stores = stores.with(
             app_core::cloud_sync::CloudProvider::GoogleDrive,
-            GoogleDrive::new(SharedDrive(drive)).map_err(|e| crate::error::coded(&e))?,
+            GoogleDrive::new(SharedDrive(drive))?,
         );
     }
     Ok(DocumentCloud::new(stores, name))
@@ -975,7 +975,7 @@ impl app_core::cloud_sync::CloudTransport for NoCloud {
         &'a self,
         _: app_core::cloud_sync::CloudProvider,
     ) -> app_core::cloud_sync::CloudFuture<'a, Option<serde_json::Value>> {
-        Box::pin(async { Err(no_cloud()) })
+        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn merge_and_push<'a>(
         &'a self,
@@ -983,26 +983,22 @@ impl app_core::cloud_sync::CloudTransport for NoCloud {
         _: &'a serde_json::Value,
         _: &'a str,
     ) -> app_core::cloud_sync::CloudFuture<'a, serde_json::Value> {
-        Box::pin(async { Err(no_cloud()) })
+        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn versions<'a>(
         &'a self,
         _: app_core::cloud_sync::CloudProvider,
     ) -> app_core::cloud_sync::CloudFuture<'a, Vec<app_core::cloud_sync::CloudVersion>> {
-        Box::pin(async { Err(no_cloud()) })
+        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn restore_documents<'a>(
         &'a self,
         _: app_core::cloud_sync::CloudProvider,
         _: u64,
     ) -> app_core::cloud_sync::CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
-        Box::pin(async { Err(no_cloud()) })
+        Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
 }
-fn no_cloud() -> app_core::cloud_sync::CloudSyncError {
-    app_core::cloud_sync::CloudSyncError::Transport("No cloud store is installed.".into())
-}
-
 /// Keychain location of a `NativeVault` account, shared with the desktop app.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct VaultItem {
@@ -1042,9 +1038,7 @@ pub fn school_start_url(site: crate::types::SchoolSite) -> Result<String, SdkErr
 
 #[uniffi::export]
 pub fn vault_item(account: String) -> Result<VaultItem, SdkError> {
-    let item = core::vault_item(&account).map_err(|e| SdkError::InvalidInput {
-        detail: e.to_string(),
-    })?;
+    let item = core::vault_item(&account).map_err(|e| SdkError::new(ErrorCode::InvalidInput, e))?;
     Ok(VaultItem {
         service: item.service.into(),
         key: item.key,
@@ -1061,39 +1055,19 @@ pub struct OtpImportAccount {
     pub setup: String,
 }
 
-#[derive(Clone, Debug, thiserror::Error, uniffi::Error)]
-pub enum OtpImportError {
-    #[error("This is not a supported authenticator QR code.")]
-    Invalid,
-    /// A multi-page Google Authenticator export; export the school account alone.
-    #[error("Export only your school account, then scan its QR code again.")]
-    MultiplePages,
-    #[error("This account uses an unsupported verification code format.")]
-    Unsupported,
-}
-
 /// Reads a decoded QR payload or pasted text: an `otpauth://totp` link or a
 /// Google Authenticator transfer (`otpauth-migration://`). QR pixels and the
 /// camera stay in the shell.
 #[uniffi::export]
-pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, OtpImportError> {
-    use app_core::school_auth::OtpImportError as E;
-    app_core::school_auth::import_otp(&payload)
-        .map(|accounts| {
-            accounts
-                .into_iter()
-                .map(|a| OtpImportAccount {
-                    label: a.label,
-                    issuer: a.issuer,
-                    setup: a.setup,
-                })
-                .collect()
+pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, SdkError> {
+    Ok(app_core::school_auth::import_otp(&payload)?
+        .into_iter()
+        .map(|a| OtpImportAccount {
+            label: a.label,
+            issuer: a.issuer,
+            setup: a.setup,
         })
-        .map_err(|e| match e {
-            E::Invalid => OtpImportError::Invalid,
-            E::MultiplePages => OtpImportError::MultiplePages,
-            E::Unsupported => OtpImportError::Unsupported,
-        })
+        .collect())
 }
 
 /// Reads pasted Matrix text into the 70 cells in row order: letters along

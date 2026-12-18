@@ -158,7 +158,7 @@ export function StudyProfileSettings({
     } catch (reason) {
       // The fields show what is stored; the alert says why the choice did
       // not stay.
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
+      setError(errorText(reason));
       adopt();
     } finally {
       setSaving(false);

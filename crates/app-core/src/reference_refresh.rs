@@ -9,6 +9,7 @@ use crate::rooms::RoomTableFile;
 use crate::{
     data::{DataError, WorkspaceChangeSource},
     plan::{Gated, KeyEnd, Lease},
+    read_failure::ReadFailure,
     subscriptions::{
         self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
         KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
@@ -156,7 +157,9 @@ pub enum ReferenceError {
 impl From<DataError> for ReferenceError {
     fn from(error: DataError) -> Self {
         match error {
-            DataError::ExamUnavailable => Self::InvalidInput(error.to_string()),
+            DataError::ExamUnavailable | DataError::StudyProfile(_) => {
+                Self::InvalidInput(error.to_string())
+            }
             DataError::InvalidInput(message) => Self::InvalidInput(message),
             DataError::Conflict(message) => Self::Conflict(message),
             DataError::Compatibility(message) => Self::Compatibility(message),
@@ -169,7 +172,9 @@ impl From<DataError> for ReferenceError {
 impl From<SubscriptionError> for ReferenceError {
     fn from(error: SubscriptionError) -> Self {
         match error {
-            SubscriptionError::Validation(message) => Self::InvalidInput(message),
+            SubscriptionError::Validation(_) | SubscriptionError::NotPublished(_) => {
+                Self::InvalidInput(error.to_string())
+            }
             SubscriptionError::Network(message) => Self::Network(message),
             SubscriptionError::Storage(message) => Self::Storage(message),
         }
@@ -480,13 +485,17 @@ pub(crate) async fn read_reference(lease: &Lease, probes: &IndexProbes) -> KeyEn
         .clone()
         .unwrap_or_else(|| PUBLIC_INDEX.to_string());
     let Some((kind, scope)) = parse_key(&lease.key.key) else {
-        return KeyEnd::failed("unsupported", index_url);
+        return KeyEnd::failed(
+            ReadFailure::Unsupported,
+            index_url,
+            "not an official data key",
+        );
     };
     match read_scope(lease, &kind, scope, &index_url, probes).await {
         Ok(changed) => KeyEnd::Done { changed },
         Err(ReferenceError::Cancelled) => KeyEnd::Cancelled { source: index_url },
         Err(ReferenceError::Superseded) => KeyEnd::Stale,
-        Err(error) => KeyEnd::failed(error_kind(&error), index_url),
+        Err(error) => KeyEnd::failed(error_kind(&error), index_url, error),
     }
 }
 
@@ -540,16 +549,13 @@ async fn read_file(
                 Gated::Failed(error) => error,
             })
         };
-    let record = |connection: &Transaction<'_>,
-                  outcome: RunOutcome,
-                  changed: usize,
-                  source: &str,
-                  error_kind: Option<&str>| {
-        sync_state::record_run(
-            connection,
-            &lease.run_record(outcome, changed, source, error_kind, crate::clock::now()),
-        )
-    };
+    let record =
+        |connection: &Transaction<'_>, outcome: RunOutcome, changed: usize, source: &str| {
+            sync_state::record_run(
+                connection,
+                &lease.run_record(outcome, changed, source, crate::clock::now()),
+            )
+        };
     let index_hash = probes.hash(index_url).await?;
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
@@ -566,7 +572,7 @@ async fn read_file(
                 if !sync_state::renew(transaction, key, now)? {
                     return Err(ReferenceError::Superseded);
                 }
-                record(transaction, RunOutcome::Unchanged, 0, index_url, None)?;
+                record(transaction, RunOutcome::Unchanged, 0, index_url)?;
                 Ok(0)
             },
         );
@@ -581,7 +587,21 @@ async fn read_file(
     } else {
         &no_files
     };
-    let fetched = fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await?;
+    let (fetched, outcome) =
+        match fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await {
+            // 2025 has no course catalog, and a new year starts with its
+            // calendar. Stored rows stay, and nothing is read again until the
+            // index changes.
+            Err(SubscriptionError::NotPublished(_)) => {
+                let nothing = TransportFetch {
+                    value: None,
+                    data_url: index_url.to_string(),
+                    remote_hash: "unpublished".into(),
+                };
+                (nothing, Outcome::Unavailable)
+            }
+            fetched => (fetched?, Outcome::Complete),
+        };
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
     }
@@ -594,8 +614,9 @@ async fn read_file(
         data_url: fetched.data_url.clone(),
     };
     let Some(payload) = fetched.value.as_ref() else {
-        // Only the index changed; the stored file is still current.
-        if known_hash.is_none() {
+        // Only the index changed, or the year has no file: what is stored
+        // is still current.
+        if known_hash.is_none() && outcome == Outcome::Complete {
             return Err(ReferenceError::InvalidInput(
                 "The reference source returned no data.".into(),
             ));
@@ -612,18 +633,12 @@ async fn read_file(
                 key,
                 Commit {
                     validator: Some(&encoded),
-                    outcome: Outcome::Complete,
+                    outcome,
                     message: None,
                 },
                 now,
             )?;
-            record(
-                transaction,
-                RunOutcome::Unchanged,
-                0,
-                &fetched.data_url,
-                None,
-            )?;
+            record(transaction, RunOutcome::Unchanged, 0, &fetched.data_url)?;
             Ok(0)
         });
     };
@@ -648,7 +663,6 @@ async fn read_file(
                 RunOutcome::Complete,
                 changed,
                 &fetched.data_url,
-                None,
             )?;
             Ok(changed)
         },
@@ -792,14 +806,13 @@ fn stored_rows(connection: &Connection, kind: &str, scope: FileScope) -> Result<
     Ok(rows)
 }
 
-/// The short `error_kind` code of a failed read; never the message.
-fn error_kind(error: &ReferenceError) -> &'static str {
+fn error_kind(error: &ReferenceError) -> ReadFailure {
     match error {
-        ReferenceError::Network(_) => "network",
-        ReferenceError::InvalidInput(_) | ReferenceError::Compatibility(_) => "parse",
-        ReferenceError::Storage(_) | ReferenceError::Conflict(_) => "storage",
-        ReferenceError::Cancelled => "cancelled",
-        ReferenceError::Superseded => "superseded",
+        ReferenceError::Network(_) => ReadFailure::Network,
+        ReferenceError::InvalidInput(_) | ReferenceError::Compatibility(_) => ReadFailure::Parse,
+        ReferenceError::Storage(_) | ReferenceError::Conflict(_) => ReadFailure::Storage,
+        ReferenceError::Cancelled => ReadFailure::Cancelled,
+        ReferenceError::Superseded => ReadFailure::Superseded,
     }
 }
 

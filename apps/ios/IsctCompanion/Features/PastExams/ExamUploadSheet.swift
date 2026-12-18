@@ -539,7 +539,7 @@ struct ExamUploadSheet: View {
                 if entry.start == nil { dismiss() }
             default: break
             }
-        } catch SdkError.Cancelled {}
+        } catch let error as SdkError where error.code == .cancelled {}
         catch is CancellationError {}
         catch { problem = AppModel.describe(error) }
     }

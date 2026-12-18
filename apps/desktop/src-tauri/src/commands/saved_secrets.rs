@@ -1,6 +1,7 @@
 //! Showing and copying saved secrets. Core reads one only after the device
 //! check, so each command may wait on the system's prompt.
-use crate::{coded, core_ports, require_local_main, secret_clipboard, CommandError};
+use crate::{core_ports, failed, require_local_main, secret_clipboard, CommandError};
+use app_core::error_code::ErrorCode;
 use app_core::saved_secrets::{SavedSecret, COPIED_SECRET_SECONDS};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
@@ -8,17 +9,14 @@ use tauri::Emitter;
 const COPIED: Duration = Duration::from_secs(COPIED_SECRET_SECONDS as u64);
 
 fn copy(app: &tauri::AppHandle, text: &str, lifetime: Duration) -> Result<(), CommandError> {
-    secret_clipboard::copy(app, text, lifetime).map_err(|error| {
-        log::error!("[clipboard] {error}");
-        "settings.otp.copyFailed".to_string().into()
-    })
+    secret_clipboard::copy(app, text, lifetime).map_err(failed(ErrorCode::CopyFailed))
 }
 
 async fn read(app: &tauri::AppHandle, secret: SavedSecret) -> Result<String, CommandError> {
     core_ports::core(app)
         .read_saved_secret(secret)
         .await
-        .map_err(coded)
+        .map_err(CommandError::from)
 }
 
 /// Has the page hide the secrets it shows. A hidden or minimized window does
@@ -88,6 +86,6 @@ pub(crate) async fn copy_otp_draft(
     otp_setup: String,
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
-    let text = app_core::school_auth::otp_draft_text(&otp_setup).map_err(coded)?;
+    let text = app_core::school_auth::otp_draft_text(&otp_setup)?;
     copy(&app, &text, COPIED)
 }

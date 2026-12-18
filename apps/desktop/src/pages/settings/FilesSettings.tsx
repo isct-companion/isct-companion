@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { useState } from "react";
 import { UiButton, UiInput } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
@@ -79,7 +80,7 @@ function CleanWorkspaces() {
               }),
             );
           } catch (error) {
-            setResult(String(error));
+            setResult(errorText(error));
           } finally {
             setBusy(false);
           }

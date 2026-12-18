@@ -1,11 +1,12 @@
 //! Desktop adapters. Domain services and their task lifetime belong to Core.
 use app_core::{
+    backup::BackupError,
     events::CoreEvent,
     plan::Hint,
     ports::{EventError, EventSink},
     runtime::CoreRuntime,
     runtime_tasks::RuntimeTasks,
-    scheduler::{ExportError, ScheduledExporter},
+    scheduler::ScheduledExporter,
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -38,10 +39,15 @@ impl EventSink for DesktopEvents {
 
 struct DesktopExport(AppHandle);
 impl ScheduledExporter for DesktopExport {
-    fn export(&self) -> Result<(), ExportError> {
-        crate::commands::backup::write_scheduled_export_inner(&self.0)
+    fn export(&self) -> Result<(), BackupError> {
+        let data = self
+            .0
+            .path()
+            .app_data_dir()
+            .map_err(std::io::Error::other)?;
+        crate::commands::backup::service(&self.0)
+            .write_scheduled(&data.join("scheduled-exports"))
             .map(|_| ())
-            .map_err(|error| ExportError::Failed(error.to_string()))
     }
 }
 
@@ -89,13 +95,7 @@ impl DesktopRuntime {
             notifications: Some(Arc::new(
                 crate::commands::notifications::DesktopNotifications(app.clone()),
             )),
-            cloud: match crate::cloud_sync::services(app) {
-                Ok(services) => Some(services),
-                Err(error) => {
-                    log::error!("[cloud] automatic sync is unavailable: {error}");
-                    None
-                }
-            },
+            cloud: Some(crate::cloud_sync::services(app)),
         });
         // The MCP listener exists only while Allow local agents is on; Core
         // starts, stops and retries it.

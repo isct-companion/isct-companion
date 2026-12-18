@@ -72,7 +72,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
       setResult(t(OUTCOME_TEXT[outcome]));
       return outcome;
     } catch (error) {
-      const message = errorText(error) ?? t("common.signInFailed");
+      const message = errorText(error);
       setResult(message);
       notify(message);
     } finally {

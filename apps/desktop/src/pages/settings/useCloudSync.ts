@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { t, type MessageKey } from "../../i18n";
+import { t } from "../../i18n";
 import { errorText } from "../../lib/error-text";
 import { desktopBridge } from "../../platform/native";
 import type { resolveCapabilities } from "../../platform/capabilities";
@@ -27,10 +27,7 @@ export function useCloudSync(
         if (!disposed) setSync(state);
       })
       .catch((error) => {
-        if (!disposed)
-          setSyncError(
-            errorText(error) ?? t("settings.backup.syncIsUnavailable"),
-          );
+        if (!disposed) setSyncError(errorText(error));
       });
     const stop = bridge.onCloudSyncState?.((state) => {
       if (!disposed) setSync(state);
@@ -43,16 +40,13 @@ export function useCloudSync(
 
   // A failed action shows as a toast: the button may be a scroll away from the
   // top of the page. What stays wrong shows in the provider's row.
-  const run = async (
-    failure: MessageKey,
-    action: () => Promise<CloudSyncState | undefined>,
-  ) => {
+  const run = async (action: () => Promise<CloudSyncState | undefined>) => {
     try {
       setBusy(true);
       const next = await action();
       if (next) setSync(next);
     } catch (error) {
-      notify(errorText(error) ?? t(failure));
+      notify(errorText(error));
     } finally {
       setBusy(false);
     }

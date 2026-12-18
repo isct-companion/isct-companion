@@ -26,11 +26,11 @@ internal suspend fun AppModel.schoolOtpCode(): SchoolOtpCode? {
 }
 
 /** A saved secret in plain text, once the phone confirmed its owner
- * ([OwnerCheck]); throws [SdkException.Cancelled] when the prompt was closed. */
+ * ([OwnerCheck]); throws [ErrorCode.CANCELLED] when the prompt was closed. */
 internal suspend fun AppModel.readSavedSecret(secret: SavedSecret): String {
-    val session = session ?: throw IllegalStateException(t("failure.thisIsNotAvailableRight"))
+    val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "saved secret")
     return (session.readSavedSecret(secret).value() as? OperationResult.Text)?.value
-        ?: throw IllegalStateException(t("failure.thisIsNotAvailableRight"))
+        ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "saved secret")
 }
 
 /** Whether this build can read a Matrix card (arm64; not the x86_64 emulator). */
@@ -39,7 +39,7 @@ internal val AppModel.canScanMatrix: Boolean
 
 /** Starts a live Matrix scan; its ten-second budget starts now. */
 internal fun AppModel.beginMatrixCamera(): MatrixCameraSession =
-    session?.beginMatrixCamera() ?: throw SdkException.Closed()
+    session?.beginMatrixCamera() ?: throw sessionClosed()
 
 /** Forgets an account. Returns once Core's account barrier passed: its
  * reads stopped, and its credentials, cookies and LMS token are gone, with

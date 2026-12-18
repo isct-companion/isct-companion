@@ -76,7 +76,7 @@ libc = "0.2"
 objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext", "LAError", "LAPublicDefines"] }
 security-framework = { version = "3.7", features = ["OSX_10_15"] }
 block2 = "0.6"
-objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKRecord", "CKRecordID", "block2"] }
+objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKError", "CKRecord", "CKRecordID", "block2"] }
 # Campus Wi-Fi: interface address notifications and the Wi-Fi interface (campus_wifi/macos.rs).
 socket2 = { version = "0.6", features = ["all"] }
 objc2-core-wlan = { version = "0.3.2", default-features = false, features = ["std", "CWWiFiClient", "CWInterface"] }

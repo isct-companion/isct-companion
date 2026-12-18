@@ -3,6 +3,7 @@
 //! moves bytes. The webview sends every new video frame as two raw 960 px
 //! planes (luma, R-G) over binary IPC and, when Core asks, the
 //! full-resolution luma of that same frame for the 70 cells.
+use crate::CommandError;
 use app_core::matrix_scan::{
     MatrixCameraDriver, MatrixCameraSnapshot, MatrixCaptureMetrics, MatrixLuma, MatrixPlanes,
     MatrixScanError,
@@ -67,9 +68,6 @@ fn frame_request<'a>(
     }
     Ok((parsed, body))
 }
-fn backend(error: impl std::fmt::Display) -> MatrixScanError {
-    MatrixScanError::Backend(error.to_string())
-}
 #[cfg(debug_assertions)]
 fn log_frame_quality(cut: &app_core::matrix_scan::MatrixCut) {
     // Numeric measurements only: no photographs, glyph pixels or letters.
@@ -131,9 +129,9 @@ fn record_frame(frame: &FrameHeader, kind: &str, bytes: &[u8]) {
 pub(crate) fn begin_matrix_camera(
     webview: tauri::Webview,
     scan: State<'_, MatrixScan>,
-) -> Result<String, MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
-    scan.0.begin()
+) -> Result<String, CommandError> {
+    crate::require_local_main(&webview)?;
+    scan.0.begin().map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) fn stop_matrix_camera(
@@ -142,8 +140,8 @@ pub(crate) fn stop_matrix_camera(
     session_id: String,
     app: tauri::AppHandle,
     capture: Option<MatrixCaptureMetrics>,
-) -> Result<(), MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
+) -> Result<(), CommandError> {
+    crate::require_local_main(&webview)?;
     if let Some(diagnostics) = scan.0.stop(&session_id) {
         // Aggregate performance only; never serialize candidates or their letters.
         let save = || -> Result<(), Box<dyn std::error::Error>> {
@@ -168,8 +166,8 @@ pub(crate) async fn track_matrix_camera_frame(
     webview: tauri::Webview,
     scan: State<'_, MatrixScan>,
     request: tauri::ipc::Request<'_>,
-) -> Result<MatrixCameraSnapshot, MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
+) -> Result<MatrixCameraSnapshot, CommandError> {
+    crate::require_local_main(&webview)?;
     let (frame, body) = frame_request(&request, 2)?;
     let body = body.to_vec();
     let driver = scan.0.clone();
@@ -194,7 +192,8 @@ pub(crate) async fn track_matrix_camera_frame(
         )
     })
     .await
-    .map_err(backend)?
+    .map_err(CommandError::join)?
+    .map_err(CommandError::from)
 }
 /// A requested keyframe: the full-resolution luma of the frame named in the
 /// last snapshot's `keyframeFrameId`.
@@ -203,8 +202,8 @@ pub(crate) async fn capture_matrix_keyframe(
     webview: tauri::Webview,
     scan: State<'_, MatrixScan>,
     request: tauri::ipc::Request<'_>,
-) -> Result<MatrixCameraSnapshot, MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
+) -> Result<MatrixCameraSnapshot, CommandError> {
+    crate::require_local_main(&webview)?;
     let (frame, body) = frame_request(&request, 1)?;
     let body = body.to_vec();
     let driver = scan.0.clone();
@@ -222,7 +221,8 @@ pub(crate) async fn capture_matrix_keyframe(
         )
     })
     .await
-    .map_err(backend)?
+    .map_err(CommandError::join)?
+    .map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) async fn process_matrix_camera(
@@ -230,8 +230,8 @@ pub(crate) async fn process_matrix_camera(
     scan: State<'_, MatrixScan>,
     session_id: String,
     on_progress: tauri::ipc::Channel<MatrixCameraSnapshot>,
-) -> Result<MatrixCameraSnapshot, MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
+) -> Result<MatrixCameraSnapshot, CommandError> {
+    crate::require_local_main(&webview)?;
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         driver.process(&session_id, |snapshot| {
@@ -239,5 +239,6 @@ pub(crate) async fn process_matrix_camera(
         })
     })
     .await
-    .map_err(backend)?
+    .map_err(CommandError::join)?
+    .map_err(CommandError::from)
 }

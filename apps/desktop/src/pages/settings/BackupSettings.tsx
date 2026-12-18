@@ -1,3 +1,4 @@
+import { failureText } from "../../platform/native-error";
 import { useEffect, useState } from "react";
 import { FileButton, PasswordInput, UiButton } from "../../components/ui";
 import {
@@ -61,17 +62,11 @@ export function BackupSettings({
   const bridge = desktopBridge;
   const when = (iso: string) => formatDay(iso, locale, { time: true });
   const setProvider = (provider: CloudSyncProvider, enabled: boolean) =>
-    run("settings.backup.couldNotChangeSync", async () =>
-      bridge?.setCloudSyncProvider?.(provider, enabled),
-    );
+    run(async () => bridge?.setCloudSyncProvider?.(provider, enabled));
   const setAutomatic = (automatic: boolean) =>
-    run("settings.backup.couldNotChangeSync", async () =>
-      bridge?.setCloudSyncAutomatic?.(automatic),
-    );
+    run(async () => bridge?.setCloudSyncAutomatic?.(automatic));
   const syncNow = (direction: "upload" | "pull") =>
-    run("settings.backup.couldNotSync", async () =>
-      bridge?.syncCloudNow?.(direction),
-    );
+    run(async () => bridge?.syncCloudNow?.(direction));
 
   const exportWorkspace = () =>
     saveExportFile("IsctCompanion.json", workspaceActions.exportData, notify);
@@ -89,7 +84,7 @@ export function BackupSettings({
     } catch (error) {
       notify(
         t("settings.backup.importFailedReason", {
-          reason: errorText(error) ?? t("common.unknownError"),
+          reason: errorText(error),
         }),
       );
     }
@@ -97,11 +92,11 @@ export function BackupSettings({
   const providers = sync?.providers ?? [];
   // Keychain sync only helps once iCloud itself works on this device.
   const icloud = enabled.some(
-    (item) => item.provider === "icloud" && !item.error,
+    (item) => item.provider === "icloud" && !item.failure,
   );
   const drive = enabled.some((item) => item.provider === "google-drive");
   const latest = sync?.history?.[0];
-  const needsAttention = enabled.some((item) => item.error);
+  const needsAttention = enabled.some((item) => item.failure);
   const lastSynced = enabled
     .map((item) => item.lastSyncedAt)
     .filter((value): value is string => Boolean(value))
@@ -152,7 +147,7 @@ export function BackupSettings({
             id={item.provider === "google-drive" ? "cloud" : "icloud"}
             titleText={providerName[item.provider]}
             hint={
-              !item.enabled ? undefined : item.error ? (
+              item.failure ? (
                 <span>
                   <span className="danger">
                     {t("settings.backup.couldNotUpdateThisCloud")}
@@ -160,7 +155,7 @@ export function BackupSettings({
                   <br />
                   {/* The provider's own reason (signed out, another workspace,
                       offline): without it every failure looks the same. */}
-                  {item.error}
+                  {failureText(item.failure)}
                   {item.lastSyncedAt && (
                     <>
                       <br />
@@ -170,7 +165,7 @@ export function BackupSettings({
                     </>
                   )}
                 </span>
-              ) : item.lastSyncedAt ? (
+              ) : !item.enabled ? undefined : item.lastSyncedAt ? (
                 t("settings.backup.syncedDate", {
                   date: when(item.lastSyncedAt),
                 })
@@ -341,18 +336,14 @@ function DriveCredentialSync({
   };
   /** Another device may have changed the password or deleted the copy, so the
    * state is read back after a failure too. */
-  const run = async (
-    failure: MessageKey,
-    done: MessageKey,
-    action: () => Promise<unknown>,
-  ) => {
+  const run = async (done: MessageKey, action: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await action();
       reset();
       notify(t(done));
     } catch (error) {
-      notify(errorText(error) ?? t(failure));
+      notify(errorText(error));
     }
     try {
       const next = await desktopBridge!.cloudCredentialSyncState();
@@ -366,16 +357,11 @@ function DriveCredentialSync({
   };
   const save = () =>
     changing
-      ? run(
-          "settings.backup.couldNotChangePassword",
-          "settings.backup.passwordChanged",
-          () =>
-            desktopBridge!.changeCloudCredentialSyncPassword(current, password),
+      ? run("settings.backup.passwordChanged", () =>
+          desktopBridge!.changeCloudCredentialSyncPassword(current, password),
         )
-      : run(
-          "settings.backup.couldNotEnableCredentialSync",
-          "settings.backup.loginCredentialsHaveBeenSynced",
-          () => desktopBridge!.enableCloudCredentialSync(password),
+      : run("settings.backup.loginCredentialsHaveBeenSynced", () =>
+          desktopBridge!.enableCloudCredentialSync(password),
         );
   const turnOff = async () => {
     if (
@@ -385,10 +371,8 @@ function DriveCredentialSync({
       )
     )
       // Only this device's key is removed; the Drive file stays unlockable.
-      await run(
-        "settings.backup.couldNotDisableCredentialSync",
-        "settings.backup.loginCredentialSyncIsDisabled",
-        () => desktopBridge!.clearCloudCredentialSyncPassword(),
+      await run("settings.backup.loginCredentialSyncIsDisabled", () =>
+        desktopBridge!.clearCloudCredentialSyncPassword(),
       );
   };
   const remove = async () => {
@@ -398,10 +382,8 @@ function DriveCredentialSync({
         t("common.delete"),
       )
     )
-      await run(
-        "settings.backup.couldNotDeleteCredentials",
-        "settings.backup.loginCredentialsAreDeleted",
-        () => desktopBridge!.deleteCloudCredentialSync(),
+      await run("settings.backup.loginCredentialsAreDeleted", () =>
+        desktopBridge!.deleteCloudCredentialSync(),
       );
   };
 

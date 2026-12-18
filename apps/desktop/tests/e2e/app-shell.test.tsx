@@ -184,7 +184,6 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
     currentQuarter: 3,
     recommended: {},
     departments: [],
-    busy: [],
   },
   factors: [],
   duplicates: 0,
@@ -718,7 +717,12 @@ describe("web-page residency", () => {
         }),
         queries: {
           ...shellQueries(),
-          courseDetail: { meetings: [], rooms: [], lmsUrl: url },
+          courseDetail: {
+            meetings: [],
+            rooms: [],
+            roomConflicts: [],
+            lmsUrl: url,
+          },
         },
       }),
       { route: paths.timetable() },

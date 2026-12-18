@@ -40,8 +40,9 @@ pub use campus_print::{
 };
 pub use clock::{clock_offset_ms, wake_delay_ms};
 pub use diagnostics::{export_application_logs, feedback_form_url};
-pub use error::SdkError;
+pub use error::{error_copy_key, CoreFailure, SdkError};
 pub use json::JsonValue;
+pub use types::ErrorCode;
 
 mod events;
 mod matrix;

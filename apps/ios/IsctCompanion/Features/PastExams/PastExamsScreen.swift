@@ -101,7 +101,7 @@ final class ExamPage {
             if connect { connecting = false }
         }
         do { return try await model.examShare(action) }
-        catch SdkError.Cancelled { return nil }
+        catch let error as SdkError where error.code == .cancelled { return nil }
         catch is CancellationError { return nil }
         catch {
             problem = AppModel.describe(error)

@@ -33,11 +33,11 @@ impl Events {
         })
     }
     pub(crate) fn publish(&self, name: &str, value: serde_json::Value) -> Result<(), SdkError> {
-        let mut sequence = self.sequence.lock().map_err(|_| SdkError::Closed)?;
+        let mut sequence = self.sequence.lock().map_err(|_| SdkError::closed())?;
         if self.closed.is_cancelled() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
-        *sequence = sequence.checked_add(1).ok_or(SdkError::Closed)?;
+        *sequence = sequence.checked_add(1).ok_or_else(SdkError::closed)?;
         let _ = self.sender.send(Event {
             sequence: *sequence,
             name: name.into(),
@@ -46,9 +46,9 @@ impl Events {
         Ok(())
     }
     pub(crate) fn subscribe(&self) -> Result<Arc<Subscription>, SdkError> {
-        let _sequence = self.sequence.lock().map_err(|_| SdkError::Closed)?;
+        let _sequence = self.sequence.lock().map_err(|_| SdkError::closed())?;
         if self.closed.is_cancelled() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         Ok(Arc::new(Subscription {
             receiver: AsyncMutex::new(self.sender.subscribe()),
@@ -79,11 +79,11 @@ impl Subscription {
     pub async fn next(&self) -> Result<StreamUpdate, SdkError> {
         tokio::select! {
             biased;
-            _=self.closed.cancelled()=>Err(SdkError::Closed),
+            _=self.closed.cancelled()=>Err(SdkError::closed()),
             result=async {self.receiver.lock().await.recv().await}=>match result{
                 Ok(event)=>Ok(StreamUpdate::Event{event}),
                 Err(broadcast::error::RecvError::Lagged(missed))=>Ok(StreamUpdate::SnapshotRequired{missed}),
-                Err(broadcast::error::RecvError::Closed)=>Err(SdkError::Closed),
+                Err(broadcast::error::RecvError::Closed)=>Err(SdkError::closed()),
             }
         }
     }

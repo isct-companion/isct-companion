@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { ReaderTools } from "../../components/files/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
@@ -125,7 +126,7 @@ export function NoteEditor({
       .catch((error) => {
         draft.current.dirty = true;
         if (mounted.current) {
-          setStatus(String(error));
+          setStatus(errorText(error));
           setFailure(true);
         }
         // Retain a recovery draft even when disk is full or a folder is unavailable.
@@ -167,7 +168,7 @@ export function NoteEditor({
         })
         .catch((error) => {
           if (!cancelled) {
-            setStatus(String(error));
+            setStatus(errorText(error));
             setFailure(true);
           }
         });
@@ -194,7 +195,7 @@ export function NoteEditor({
       onDeleted?.();
     } catch (error) {
       removed.current = false;
-      setStatus(String(error));
+      setStatus(errorText(error));
       setFailure(true);
       setDeleting(false);
     }

@@ -68,6 +68,7 @@ pub mod notification;
 pub mod oauth;
 pub mod plan;
 pub mod ports;
+pub(crate) mod read_failure;
 pub mod reference_refresh;
 pub mod reset;
 pub(crate) mod rooms;

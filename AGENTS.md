@@ -189,14 +189,14 @@ of assertions.
 
 ## 7. Keep project state in slotledger only
 
-Decisions, plans, tasks, handoffs and notes live in slotledger, through its MCP
-tools (set up with `npx slotledger init`; usage in
-`.claude/skills/slotledger/SKILL.md`). Do not
-write handoff, PLAN, TODO or notes files, including notes between sessions, and
-do not keep project state in agent memory (Claude's auto memory, Codex
-memories). Hand work over with the task's `handoff`; record what you would
-otherwise remember with `record` or `task`. `STATUS.md` is generated from
-`.project/events.jsonl`; never edit either by hand.
+Lasting decisions and handovers live in slotledger, through its MCP tools (set
+up with `npx slotledger init`; usage in `.claude/skills/slotledger/SKILL.md`).
+Record a lasting decision with `record`; hand unfinished work over with
+`handover` only when the user calls it a handover. Plans, progress and run
+results are not recorded there. Do not write handoff, PLAN, TODO or notes
+files, including notes between sessions, and do not keep project state in agent
+memory (Claude's auto memory, Codex memories). `STATUS.md` is generated from
+`.project/events.jsonl` and kept out of git; never edit the log by hand.
 
 ## 8. Preserve human authorship when squashing
 

@@ -4,8 +4,8 @@ use super::{
 };
 use crate::rooms::Rooms;
 use crate::schedule::{
-    add_days, alternation, array, teaching_periods, text, visible, ScheduleError, Term,
-    TimetableAxis,
+    add_days, agenda_layout::place_on_grid, alternation, array, teaching_periods, text, visible,
+    ScheduleError, Term, TimetableAxis,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,6 +27,8 @@ pub struct PlanningWeek {
     #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
     pub courses: Vec<Value>,
     pub days: Vec<PlanningDay>,
+    /// The days from Monday a week of the quarter shows (`week_length`).
+    pub week_length: u8,
     pub axis: TimetableAxis,
     pub conflict_count: usize,
     /// Every clash, once per course involved, so a shell can explain a
@@ -62,6 +64,33 @@ pub struct CourseConflict {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub with_course_id: Option<String>,
     pub with_title: String,
+}
+
+/// The days from Monday a week of `term` shows: Monday to Friday, on to
+/// Saturday or Sunday when a course or a weekly event of the quarter meets
+/// then every week.
+pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
+    let courses = scheduled_courses(workspace, term);
+    let course_days = courses
+        .iter()
+        .filter_map(|course| course.get("meetings").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|meeting| meeting.get("days").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_u64)
+        .collect::<Vec<_>>();
+    let event_days = array(workspace, "events")
+        .iter()
+        .filter(|row| visible(row) && text(row, "termId") == Some(term))
+        .filter_map(|row| row.get("days").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_u64);
+    course_days
+        .into_iter()
+        .chain(event_days)
+        .filter(|day| (6..=7).contains(day))
+        .max()
+        .map_or(5, |day| day as u8)
 }
 
 pub(crate) fn planning_week(
@@ -159,6 +188,8 @@ pub(crate) fn planning_week(
                 .cmp(&right.start_time)
                 .then(left.key.cmp(&right.key))
         });
+        // Clashing classes sit side by side, as the week's agenda draws them.
+        place_on_grid(&mut blocks, &teaching_periods);
         days.push(PlanningDay { day, blocks });
     }
     let carry_over = if events.is_empty() {
@@ -182,6 +213,7 @@ pub(crate) fn planning_week(
         days.iter().flat_map(|day| &day.blocks),
     )?;
     Ok(PlanningWeek {
+        week_length: week_length(workspace, term),
         courses,
         days,
         axis,

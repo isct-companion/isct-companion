@@ -41,6 +41,7 @@ export function CourseEditors({
     : undefined;
   const canRemovePlan =
     workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
+  const owned = !editorCourse || Boolean(placement?.owned);
   const currentTerm = workspaceView.currentTerm;
   // A new event starts as Core lays it out: the cell's day and periods when
   // a timetable cell asked for it, else today's weekday at 5–6限.
@@ -90,21 +91,25 @@ export function CourseEditors({
               ? (placement?.timetable ?? null)
               : { kind: "manual", visible: true }
           }
-          deletingPlan={canRemovePlan && !placement?.canDeleteCourse}
+          owned={owned}
+          deletingPlan={canRemovePlan && !owned}
           onClose={() => courseEditors.editCourse(null)}
           onSave={async (draft) => {
             await academicIntentOrThrow({
               kind: "saveCourse",
               draft: {
                 title: draft.title.trim(),
-                code: draft.code.trim(),
                 instructor: draft.instructor.trim(),
-                credits: draft.credits,
-                instructionLanguage: draft.language,
                 color: draft.color,
-                url: draft.url.trim() || undefined,
-                meetings: draft.meetings,
                 onTimetable: draft.onTimetable,
+                // Core refuses what the school sets.
+                ...(owned && {
+                  code: draft.code.trim(),
+                  credits: draft.credits,
+                  instructionLanguage: draft.language,
+                  url: draft.url.trim() || undefined,
+                  meetings: draft.meetings,
+                }),
               },
               termId: editorCourse?.termId ?? courseEditor.term,
               editing: editorCourse && editedRow(editorCourse),
@@ -115,10 +120,10 @@ export function CourseEditors({
             );
           }}
           onDelete={
-            editorCourse && (placement?.canDeleteCourse || canRemovePlan)
+            editorCourse && (placement?.owned || canRemovePlan)
               ? async () => {
                   await academicIntentOrThrow(
-                    placement?.canDeleteCourse
+                    placement?.owned
                       ? {
                           kind: "deleteCourseBatch",
                           courses: [editedRow(editorCourse)],
@@ -132,7 +137,7 @@ export function CourseEditors({
                   courseEditors.editCourse(null);
                   notify.info(
                     t(
-                      placement?.canDeleteCourse
+                      placement?.owned
                         ? "app.courseDeleted"
                         : "courses.coursePlanRemoved",
                     ),

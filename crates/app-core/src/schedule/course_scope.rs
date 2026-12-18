@@ -69,7 +69,7 @@ pub(super) fn placement_actions(
                 id.into(),
                 CoursePlacementActions {
                     can_remove_plan: planned.contains(id),
-                    can_delete_course: owned,
+                    owned,
                     timetable,
                 },
             ))

@@ -13,14 +13,15 @@ pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
+    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
+    planned_catalog_course,
 };
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind};
+use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind, RoomScope};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -209,6 +210,14 @@ pub enum WorkspaceIntent {
             ts(type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\"")
         )]
         mark: String,
+    },
+    /// Sets the room of the class session `key` names (`Occurrence.key`), for
+    /// the classes `scope` names (`ClassRoom::scopes`). Empty follows what the
+    /// room would be otherwise: the school's, or the weekly one.
+    SetClassRoom {
+        key: String,
+        room: String,
+        scope: RoomScope,
     },
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
@@ -427,6 +436,7 @@ impl WorkspaceIntent {
             // A session or exam is found on the dated agenda.
             Self::EditExam { .. }
             | Self::MarkSession { .. }
+            | Self::SetClassRoom { .. }
             | Self::UndoMarkSession { .. }
             | Self::EditClassDays { .. }
             | Self::UndoClassDays { .. }
@@ -637,8 +647,7 @@ fn apply_intent(
             admission_year,
             mut study_enrollments,
         } => {
-            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)
-                .map_err(|error| DataError::InvalidInput(error.to_string()))?;
+            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)?;
             let mut profile = academic_profile_with_admission_year(current, admission_year)?;
             profile.insert(
                 "studyEnrollments".into(),
@@ -776,6 +785,16 @@ fn apply_intent(
             save_exam_override(write, current, school, &key, row)?;
             undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
+        }
+        WorkspaceIntent::SetClassRoom { key, room, scope } => {
+            let mut once = room.trim();
+            if scope != RoomScope::Once {
+                save_weekly_room(write, current, school, &key, once, scope)?;
+                // The weekly room then shows on this class too.
+                once = "";
+            }
+            let row = crate::schedule::session_room_override(current, school, &key, once)?;
+            save_exam_override(write, current, school, &key, row)
         }
         WorkspaceIntent::UndoMarkSession { key } => {
             let receipt = undo

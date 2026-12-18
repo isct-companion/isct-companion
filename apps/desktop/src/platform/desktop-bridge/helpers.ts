@@ -1,5 +1,3 @@
-import { nativeError } from "../native-error";
-
 /** A file saved to Downloads by any desktop source. */
 export type SavedDownload = { name: string; path: string };
 
@@ -74,13 +72,7 @@ export function createBridgeCommands(invoke: InvokeNative) {
   const invokeCommand = async <T>(
     command: string,
     payload?: Record<string, unknown>,
-  ): Promise<T> => {
-    try {
-      return (await invoke(command, payload)) as T;
-    } catch (error) {
-      throw nativeError(error, `${command} failed`);
-    }
-  };
+  ) => (await invoke(command, payload)) as T;
   const result = async <T>(
     command: string,
     payload?: Record<string, unknown>,

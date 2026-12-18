@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use super::agenda_layout::finalize_agenda;
 use super::calendar::{academic_year_of, calendar_state, shown_label};
-use super::occurrence::{personal_occurrences, CourseSessions};
+use super::occurrence::{personal_occurrences, week_length, CourseSessions};
 use super::{
     array, parse_civil_date, teaching_periods, text, visible, DatedAgenda, Occurrence,
     ScheduleError, Term, TimetableAxis,
@@ -27,22 +27,11 @@ pub struct TimetablePage {
     pub axis: TimetableAxis,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum TimetableMode {
-    /// The calendar shows classes and personal events for all seven days.
-    Calendar,
-    /// The class timetable shows courses and exams from Monday to Friday.
-    Classes,
-}
-
 pub(super) fn timetable_weeks(
     workspace: &Value,
     school: &SchoolReads,
     monday: &str,
     reach: u8,
-    mode: TimetableMode,
 ) -> Result<Vec<TimetablePage>, ScheduleError> {
     if reach > 4 || parse_civil_date(monday)?.weekday() != chrono::Weekday::Mon {
         return Err(ScheduleError::InvalidInput(
@@ -53,16 +42,13 @@ pub(super) fn timetable_weeks(
     let first = super::add_days(monday, -reach)?;
     let last = super::add_days(monday, reach + 6)?;
     let periods = teaching_periods(workspace)?;
-    let (days_per_page, include_personal) = match mode {
-        TimetableMode::Calendar => (7, true),
-        TimetableMode::Classes => (5, false),
-    };
-    let agendas =
-        calendar_between_with_personal(workspace, school, &first, &last, include_personal)?;
+    let agendas = calendar_between(workspace, school, &first, &last)?;
     agendas
         .chunks(7)
         .map(|week| {
-            let days = &week[..days_per_page];
+            // Classes, exams and personal events, Monday to Friday and the
+            // weekend days the week reaches.
+            let days = &week[..class_week_length(workspace, &week[0].date, &week[5..])?];
             let axis = super::timing::axis_for_occurrences(
                 &periods,
                 days.iter().flat_map(|day| &day.occurrences),
@@ -74,6 +60,57 @@ pub(super) fn timetable_weeks(
             })
         })
         .collect()
+}
+
+/// The days from Monday the class timetable shows for the week of `monday`:
+/// Monday to Friday, on to Saturday or Sunday when a quarter the week falls
+/// in meets then every week (`week_length`), or when something takes place
+/// that day this week. `weekend` holds the week's Saturday and Sunday.
+pub(super) fn class_week_length(
+    workspace: &Value,
+    monday: &str,
+    weekend: &[DatedAgenda],
+) -> Result<usize, ScheduleError> {
+    let mut length = weekend
+        .iter()
+        .rposition(|day| !day.occurrences.is_empty())
+        .map_or(5, |last| 6 + last);
+    let mut terms = Vec::new();
+    for offset in 0..7 {
+        let date = parse_civil_date(&super::add_days(monday, offset)?)?;
+        if let Some(term) = crate::data::current_term_for(workspace, date) {
+            if !terms.contains(&term) {
+                length = length.max(usize::from(week_length(workspace, &term)));
+                terms.push(term);
+            }
+        }
+    }
+    Ok(length)
+}
+
+/// The Monday the class timetable opens on for `date`: the week of `date`,
+/// or the coming one on a weekend day that week does not show.
+pub(super) fn class_week_monday(
+    workspace: &Value,
+    school: &SchoolReads,
+    date: &str,
+) -> Result<String, ScheduleError> {
+    let weekday = parse_civil_date(date)?.weekday().num_days_from_monday() as usize;
+    let monday = super::add_days(date, -(weekday as i64))?;
+    if weekday < 5 {
+        return Ok(monday);
+    }
+    let weekend = calendar_between(
+        workspace,
+        school,
+        &super::add_days(&monday, 5)?,
+        &super::add_days(&monday, 6)?,
+    )?;
+    if weekday < class_week_length(workspace, &monday, &weekend)? {
+        Ok(monday)
+    } else {
+        super::add_days(&monday, 7)
+    }
 }
 
 /// Inclusive civil-date range with the timetable's cancellation context.
