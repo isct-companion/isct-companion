@@ -1057,8 +1057,6 @@
   "tools.campusWifi.openingTheSignInPage": "Opening the sign-in page…",
   "tools.campusWifi.saveTheTokyoTechPortal": "Save the Tokyo Tech Portal account first",
   "tools.campusWifi.signedInToScienceTokyo": "Signed in to ScienceTokyo",
-  "tools.campusWifi.joinFailed": "Couldn't join ScienceTokyo. Check that Wi-Fi is on and in range, then try again.",
-  "tools.campusWifi.noInterface": "No Wi-Fi adapter found. Check that Wi-Fi is available on this computer.",
   "tools.campusWifi.switch": "Switch",
   "tools.campusWifi.switchToScienceTokyo": "Switch to ScienceTokyo?",
   "tools.campusWifi.thePortalRefusedTheTokyo": "The portal refused the Tokyo Tech account",

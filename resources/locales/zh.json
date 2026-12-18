@@ -1057,8 +1057,6 @@
   "tools.campusWifi.openingTheSignInPage": "正在打开认证页面…",
   "tools.campusWifi.saveTheTokyoTechPortal": "请先保存 Tokyo Tech Portal 账号",
   "tools.campusWifi.signedInToScienceTokyo": "已登录 ScienceTokyo",
-  "tools.campusWifi.joinFailed": "未能加入 ScienceTokyo。请确认 Wi-Fi 已打开且在信号范围内，然后重试。",
-  "tools.campusWifi.noInterface": "找不到 Wi-Fi 网卡。请确认这台电脑的 Wi-Fi 可用。",
   "tools.campusWifi.switch": "切换",
   "tools.campusWifi.switchToScienceTokyo": "切换到 ScienceTokyo？",
   "tools.campusWifi.thePortalRefusedTheTokyo": "认证页面拒绝了 Tokyo Tech 账号",

@@ -11,6 +11,7 @@ pub(crate) mod moodle;
 pub(crate) mod redact;
 mod tls;
 
+pub(crate) use http::chain;
 pub(crate) use http::classify;
 pub(crate) use http::Http;
 

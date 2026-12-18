@@ -1,18 +1,38 @@
-//! One foreground operation over the Wi-Fi selected by the phone.
+//! One foreground campus Wi-Fi sign-in over the Wi-Fi the phone selects. Core
+//! runs it (`campus_wifi::connect`); the native callbacks here are its ports.
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
 use crate::{error::coded, OperationResult};
 use crate::{Operation, SdkError, Session};
+#[cfg(target_os = "android")]
+use app_core::campus_wifi::WifiHttp;
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
-use app_core::campus_wifi::{self, Network, Outcome, WifiError, WifiHttp};
+use app_core::campus_wifi::{self, Joined, Network, WifiError, WifiPorts};
 use std::sync::Arc;
 
-pub use app_core::campus_wifi::WifiReply;
+pub use app_core::campus_wifi::{CampusWifiOutcome, WifiReply};
 
 #[uniffi::remote(Record)]
 struct WifiReply {
     pub status: u16,
     pub location: Option<String>,
     pub body: String,
+}
+
+#[uniffi::remote(Enum)]
+enum CampusWifiOutcome {
+    SignedIn,
+    AlreadyOnline,
+    NeedsAccount,
+    Rejected,
+    ScienceTokyoX,
+    Saved,
+    NotSaved,
+}
+
+/// The key of an outcome's copy in the shared locale catalogs.
+#[uniffi::export]
+pub fn campus_wifi_copy_key(outcome: CampusWifiOutcome) -> String {
+    outcome.copy_key().into()
 }
 
 #[uniffi::export(rust, foreign)]
@@ -39,6 +59,64 @@ pub trait NativeWifiSave: Send + Sync {
     async fn save(&self, ssid: String, passphrase: String) -> Result<bool, SdkError>;
 }
 
+/// A native port's failure keeps the code the shell gave it.
+#[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
+fn platform(error: SdkError) -> WifiError {
+    WifiError::Platform(error.failure())
+}
+
+/// The phone's Wi-Fi interface from Network.framework. A join can move the
+/// phone to another interface, which the client then binds to.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+struct AppleWifi {
+    interface: std::sync::Mutex<String>,
+    join: Arc<dyn NativeWifiJoin>,
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+impl AppleWifi {
+    fn interface(&self) -> String {
+        self.interface
+            .lock()
+            .map(|name| name.clone())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+impl WifiPorts for AppleWifi {
+    type Http = campus_wifi::bound::Client;
+
+    fn network(&self) -> Network {
+        campus_wifi::bound::network(&self.interface())
+    }
+
+    async fn join(&self) -> Result<Joined, WifiError> {
+        let interface = self
+            .join
+            .join(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
+            .await
+            .map_err(platform)?;
+        let address = campus_wifi::bound::wait_for_portal(&interface).await?;
+        if let Ok(mut current) = self.interface.lock() {
+            *current = interface;
+        }
+        Ok(Joined::Address(address))
+    }
+
+    fn http(&self, address: std::net::Ipv4Addr) -> Result<campus_wifi::bound::Client, WifiError> {
+        campus_wifi::bound::client(&self.interface(), address, None)
+    }
+}
+
+/// The addresses and HTTP of one Android `Network` handle.
+#[cfg(target_os = "android")]
+struct AndroidWifi {
+    addresses: Vec<std::net::IpAddr>,
+    http: Arc<dyn NativeWifiHttp>,
+    save: Arc<dyn NativeWifiSave>,
+}
+
 #[cfg(target_os = "android")]
 struct AndroidHttp(Arc<dyn NativeWifiHttp>);
 
@@ -48,106 +126,51 @@ impl WifiHttp for AndroidHttp {
         self.0
             .request(url.to_string(), form)
             .await
-            .map_err(|error| {
-                log::warn!("[campus-wifi] {}: {error}", campus_wifi::place(url));
-                WifiError::Network
-            })
+            .map_err(|error| WifiError::Network(error.failure().detail))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl WifiPorts for AndroidWifi {
+    type Http = AndroidHttp;
+
+    fn network(&self) -> Network {
+        Network::from_addresses(self.addresses.iter().copied())
+    }
+
+    /// Android cannot join for the app; it can only keep the network.
+    async fn join(&self) -> Result<Joined, WifiError> {
+        let saved = self
+            .save
+            .save(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
+            .await
+            .map_err(platform)?;
+        Ok(if saved {
+            Joined::Saved
+        } else {
+            Joined::NotSaved
+        })
+    }
+
+    fn http(&self, _: std::net::Ipv4Addr) -> Result<AndroidHttp, WifiError> {
+        Ok(AndroidHttp(self.http.clone()))
     }
 }
 
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
 impl Session {
-    /// `wifi` answers with the network the phone is on, joining first where
-    /// the platform does, and the transport over it. Off both campus networks,
-    /// Android asks `save` to keep ScienceTokyo; iOS has joined it by then.
-    fn wifi_login<H, F, Fut>(
+    fn campus_wifi(
         &self,
-        wifi: Fut,
-        save: Option<Arc<dyn NativeWifiSave>>,
-    ) -> Result<Arc<Operation>, SdkError>
-    where
-        H: WifiHttp + Send + 'static,
-        F: FnOnce(std::net::Ipv4Addr) -> Result<H, WifiError> + Send + 'static,
-        Fut: std::future::Future<Output = Result<(Network, F), SdkError>> + Send + 'static,
-    {
+        wifi: impl WifiPorts + Send + 'static,
+    ) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |inner, _| async move {
-            let result = Self::wifi_key(inner, wifi, save).await;
-            match &result {
-                Ok(key) => log::info!("[campus-wifi] {key}"),
-                Err(error) => log::warn!("[campus-wifi] failed: {error}"),
-            }
-            Ok(OperationResult::Text {
-                value: result?.into(),
-            })
+            // Phones never leave ScienceTokyoX: it needs no sign-in.
+            let outcome = campus_wifi::connect(&wifi, inner.core.auth.clone(), false, |_| {})
+                .await
+                .map_err(|error| coded(&error))?;
+            log::info!("[campus-wifi] {outcome:?}");
+            Ok(OperationResult::CampusWifi { outcome })
         })
-    }
-
-    /// The message key one tap ends with.
-    async fn wifi_key<H, F, Fut>(
-        inner: Arc<crate::session::Inner>,
-        wifi: Fut,
-        save: Option<Arc<dyn NativeWifiSave>>,
-    ) -> Result<&'static str, SdkError>
-    where
-        H: WifiHttp + Send + 'static,
-        F: FnOnce(std::net::Ipv4Addr) -> Result<H, WifiError> + Send + 'static,
-        Fut: std::future::Future<Output = Result<(Network, F), SdkError>> + Send + 'static,
-    {
-        let (network, transport) = wifi.await?;
-        log::info!(
-            "[campus-wifi] on {}",
-            match network {
-                Network::Portal(_) => "ScienceTokyo",
-                Network::ScienceTokyoX => "ScienceTokyoX",
-                Network::Other => "neither campus network",
-            }
-        );
-        let key = match network {
-            Network::Other => match save {
-                Some(save) => {
-                    let saved = save
-                        .save(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
-                        .await?;
-                    log::info!("[campus-wifi] ScienceTokyo saved: {saved}");
-                    if saved {
-                        "tools.campusWifi.savedTapOnceConnected"
-                    } else {
-                        "tools.campusWifi.notSaved"
-                    }
-                }
-                None => "tools.campusWifi.notOnCampusWifi",
-            },
-            Network::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
-            Network::Portal(address) => {
-                if app_core::DEMO {
-                    return Err(crate::session::unavailable("Campus Wi-Fi"));
-                }
-                static SIGN_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-                let _guard = SIGN_IN.try_lock().map_err(|_| SdkError::Busy {
-                    detail: "busy".into(),
-                })?;
-                let outcome = match campus_wifi::saved_account(inner.core.auth.clone())
-                    .await
-                    .map_err(|error| coded(&error))?
-                {
-                    Some(credentials) => {
-                        let http = transport(address).map_err(|error| coded(&error))?;
-                        campus_wifi::sign_in(&http, &credentials, |_| {})
-                            .await
-                            .map_err(|error| coded(&error))?
-                    }
-                    None => Outcome::NeedsAccount,
-                };
-                match outcome {
-                    Outcome::SignedIn => "tools.campusWifi.signedInToScienceTokyo",
-                    Outcome::AlreadyOnline => "tools.campusWifi.alreadyConnected",
-                    Outcome::NeedsAccount => "tools.campusWifi.saveTheTokyoTechPortal",
-                    Outcome::Rejected => "tools.campusWifi.thePortalRefusedTheTokyo",
-                    Outcome::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
-                }
-            }
-        };
-        Ok(key)
     }
 }
 
@@ -162,27 +185,10 @@ impl Session {
     ) -> Result<Arc<Operation>, SdkError> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
-            use campus_wifi::bound;
-            self.wifi_login(
-                async move {
-                    let mut interface = interface.unwrap_or_default();
-                    let mut network = bound::network(&interface);
-                    // Off both campus networks, the phone joins ScienceTokyo first.
-                    if matches!(network, Network::Other) {
-                        interface = join
-                            .join(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
-                            .await?;
-                        let address = bound::wait_for_portal(&interface)
-                            .await
-                            .map_err(|error| coded(&error))?;
-                        network = Network::Portal(address);
-                    }
-                    Ok((network, move |address| {
-                        bound::client(&interface, address, None)
-                    }))
-                },
-                None,
-            )
+            self.campus_wifi(AppleWifi {
+                interface: std::sync::Mutex::new(interface.unwrap_or_default()),
+                join,
+            })
         }
         #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         {
@@ -203,12 +209,11 @@ impl Session {
         #[cfg(target_os = "android")]
         {
             log::info!("[campus-wifi] the Wi-Fi has {} addresses", addresses.len());
-            let network =
-                Network::from_addresses(addresses.iter().filter_map(|ip| ip.parse().ok()));
-            self.wifi_login(
-                async move { Ok((network, move |_| Ok(AndroidHttp(http)))) },
-                Some(save),
-            )
+            self.campus_wifi(AndroidWifi {
+                addresses: addresses.iter().filter_map(|ip| ip.parse().ok()).collect(),
+                http,
+                save,
+            })
         }
         #[cfg(not(target_os = "android"))]
         {

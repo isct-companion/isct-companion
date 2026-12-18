@@ -1,12 +1,13 @@
-//! Foreground ScienceTokyo portal sign-in. The transport belongs to one Wi-Fi
-//! connection and cookie jar; Core owns redirects, credentials and verification.
-use crate::{
-    error_code::{Coded, ErrorCode},
-    school_auth::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
+//! Foreground ScienceTokyo sign-in, one per tap or click. Core decides every
+//! step: which network the device is on, whether to join, the portal's
+//! redirects, form and verification. Each platform supplies `WifiPorts`: what
+//! the Wi-Fi is on, how to join, and HTTP bound to that one connection.
+use crate::school_auth::{
+    SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
 };
 use adpt_isct::login::{campus_wifi_form, campus_wifi_rejected};
 use serde::Serialize;
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{future::Future, net::Ipv4Addr, sync::Arc, time::Duration};
 use url::Url;
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
@@ -15,7 +16,7 @@ pub mod bound;
 /// Addresses from one physical Wi-Fi interface, excluding VPN and cellular.
 #[derive(Clone, Copy)]
 pub enum Network {
-    Portal(std::net::Ipv4Addr),
+    Portal(Ipv4Addr),
     ScienceTokyoX,
     Other,
 }
@@ -43,16 +44,41 @@ pub const SSID: &str = "ScienceTokyo";
 pub const PASSPHRASE: &str = "STWireless";
 const PROBE: &str = "http://captive.apple.com/hotspot-detect.html";
 
+/// How one tap ended. Shells show the copy for it.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Outcome {
+pub enum CampusWifiOutcome {
     SignedIn,
+    /// The network was already open; nothing was submitted.
     AlreadyOnline,
     NeedsAccount,
     Rejected,
+    /// On ScienceTokyoX and leaving it was not asked for; nothing changed.
     ScienceTokyoX,
+    /// The person kept ScienceTokyo among their networks; the device joins it
+    /// by itself, and a second tap signs in.
+    Saved,
+    /// The person declined to keep ScienceTokyo.
+    NotSaved,
 }
 
+impl CampusWifiOutcome {
+    /// The key of the outcome's copy in the shared locale catalogs.
+    pub fn copy_key(self) -> &'static str {
+        match self {
+            Self::SignedIn => "tools.campusWifi.signedInToScienceTokyo",
+            Self::AlreadyOnline => "tools.campusWifi.alreadyConnected",
+            Self::NeedsAccount => "tools.campusWifi.saveTheTokyoTechPortal",
+            Self::Rejected => "tools.campusWifi.thePortalRefusedTheTokyo",
+            Self::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
+            Self::Saved => "tools.campusWifi.savedTapOnceConnected",
+            Self::NotSaved => "tools.campusWifi.notSaved",
+        }
+    }
+}
+
+/// Sign-in stages, in order, reported as they start. A stage that is not
+/// needed (already on ScienceTokyo) is skipped.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Step {
@@ -62,31 +88,32 @@ pub enum Step {
     Verifying,
 }
 
+/// Mapped to codes in `error_code`.
 #[derive(Debug, thiserror::Error)]
 pub enum WifiError {
-    #[error("Could not reach the campus Wi-Fi portal.")]
-    Network,
-    #[error("The ScienceTokyo sign-in page has changed.")]
-    Page,
-    #[error("The portal answered but the network is still closed.")]
-    StillClosed,
-    #[error("ScienceTokyo did not assign an address.")]
+    #[error("no Wi-Fi interface")]
+    NoInterface,
+    #[error("could not join ScienceTokyo: {0}")]
+    Join(String),
+    #[error("ScienceTokyo did not assign an address")]
     NoAddress,
+    #[error("could not reach the campus Wi-Fi portal: {0}")]
+    Network(String),
+    #[error("the ScienceTokyo sign-in page has changed: {0}")]
+    Page(String),
+    #[error("the portal answered but the network is still closed")]
+    StillClosed,
+    #[error("a campus Wi-Fi sign-in is already running")]
+    Busy,
+    #[error("campus Wi-Fi is not in the demo")]
+    Demo,
     #[error(transparent)]
     Credentials(#[from] SchoolAuthError),
-    #[error("Could not load the campus Wi-Fi account.")]
-    Worker,
-}
-
-impl Coded for WifiError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Network | Self::StillClosed | Self::NoAddress => ErrorCode::Network,
-            Self::Page => ErrorCode::SchoolSiteChanged,
-            Self::Credentials(error) => error.code(),
-            Self::Worker => ErrorCode::Internal,
-        }
-    }
+    #[error("{0}")]
+    System(String),
+    /// A platform port's own failure, with the code it chose.
+    #[error(transparent)]
+    Platform(crate::error_code::CoreFailure),
 }
 
 pub struct WifiReply {
@@ -104,22 +131,74 @@ pub trait WifiHttp: Sync {
     ) -> impl Future<Output = Result<WifiReply, WifiError>> + Send;
 }
 
-/// Where a request went, for the log: host and path only. The splash's query
-/// names the device, and a form body carries the account.
-pub fn place(url: &Url) -> String {
-    format!("{}{}", url.host_str().unwrap_or_default(), url.path())
+/// How the platform brought the device toward ScienceTokyo.
+pub enum Joined {
+    /// On ScienceTokyo, with this leased address.
+    Address(Ipv4Addr),
+    /// The platform only keeps the network; the device joins it later.
+    Saved,
+    NotSaved,
 }
 
-/// An error with the causes under it, as the log shows a failed request.
-pub(crate) fn causes(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
+/// The platform half of one sign-in.
+pub trait WifiPorts: Sync {
+    type Http: WifiHttp + Send;
+    /// The network the Wi-Fi is on now.
+    fn network(&self) -> Network;
+    /// Brings the device onto ScienceTokyo from another network or none.
+    fn join(&self) -> impl Future<Output = Result<Joined, WifiError>> + Send;
+    /// HTTP over the Wi-Fi, from its ScienceTokyo `address`.
+    fn http(&self, address: Ipv4Addr) -> Result<Self::Http, WifiError>;
+}
+
+/// One tap: the saved account, then the network, joining when needed, then
+/// the portal. Leaving ScienceTokyoX needs `leave_science_tokyo_x`, so the
+/// person can confirm it first.
+pub async fn connect(
+    ports: &impl WifiPorts,
+    auth: Arc<SchoolAuthService>,
+    leave_science_tokyo_x: bool,
+    step: impl Fn(Step) + Sync,
+) -> Result<CampusWifiOutcome, WifiError> {
+    if crate::DEMO {
+        return Err(WifiError::Demo);
     }
-    text
+    static SIGN_IN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _busy = SIGN_IN.try_lock().map_err(|_| WifiError::Busy)?;
+    // Read once per tap, before any network change or request.
+    let Some(credentials) = saved_account(auth).await? else {
+        return Ok(CampusWifiOutcome::NeedsAccount);
+    };
+    let network = ports.network();
+    log::info!(
+        "[campus-wifi] on {}",
+        match network {
+            Network::Portal(_) => "ScienceTokyo",
+            Network::ScienceTokyoX => "ScienceTokyoX",
+            Network::Other => "neither campus network",
+        }
+    );
+    let address = match network {
+        Network::Portal(address) => address,
+        Network::ScienceTokyoX if !leave_science_tokyo_x => {
+            return Ok(CampusWifiOutcome::ScienceTokyoX)
+        }
+        _ => {
+            step(Step::Joining);
+            match ports.join().await? {
+                Joined::Address(address) => address,
+                Joined::Saved => return Ok(CampusWifiOutcome::Saved),
+                Joined::NotSaved => return Ok(CampusWifiOutcome::NotSaved),
+            }
+        }
+    };
+    sign_in(&ports.http(address)?, &credentials, step).await
+}
+
+/// Where a request went, for the log: host and path only. The splash's query
+/// names the device, and a form body carries the account.
+fn place(url: &Url) -> String {
+    format!("{}{}", url.host_str().unwrap_or_default(), url.path())
 }
 
 async fn fetch(
@@ -130,33 +209,43 @@ async fn fetch(
     for _ in 0..=10 {
         let was_post = form.is_some();
         let method = if was_post { "POST" } else { "GET" };
-        let reply = match http.request(&url, form.take()).await {
-            Ok(reply) => reply,
-            Err(error) => {
-                log::warn!("[campus-wifi] {method} {} failed: {error}", place(&url));
-                return Err(error);
-            }
-        };
+        let reply = http
+            .request(&url, form.take())
+            .await
+            .map_err(|error| match error {
+                WifiError::Network(cause) => {
+                    WifiError::Network(format!("{method} {}: {cause}", place(&url)))
+                }
+                other => other,
+            })?;
         log::info!("[campus-wifi] {method} {} -> {}", place(&url), reply.status);
         match reply.status {
             301 | 302 | 303 | 307 | 308 => {
                 // A body-preserving redirect must never replay the account.
                 if was_post && matches!(reply.status, 307 | 308) {
-                    return Err(WifiError::Page);
+                    return Err(WifiError::Page(format!(
+                        "{} would resend the account",
+                        reply.status
+                    )));
                 }
+                let location = reply
+                    .location
+                    .as_deref()
+                    .ok_or_else(|| WifiError::Page("a redirect without a Location".into()))?;
                 url = url
-                    .join(reply.location.as_deref().ok_or(WifiError::Page)?)
-                    .map_err(|_| WifiError::Page)?;
+                    .join(location)
+                    .map_err(|_| WifiError::Page("an unreadable redirect".into()))?;
                 if !matches!(url.scheme(), "http" | "https") {
-                    return Err(WifiError::Page);
+                    return Err(WifiError::Page(format!("a redirect to {}:", url.scheme())));
                 }
             }
             _ => return Ok((url, reply)),
         }
     }
-    Err(WifiError::Page)
+    Err(WifiError::Page("more than 10 redirects".into()))
 }
 
+/// Meraki's hosted splash pages.
 fn is_splash(url: &Url) -> bool {
     url.scheme() == "https"
         && url
@@ -165,15 +254,17 @@ fn is_splash(url: &Url) -> bool {
         && url.path().starts_with("/splash/")
 }
 
+/// `None` when online, otherwise the splash page the network redirects to,
+/// with its HTML.
 async fn probe(http: &(impl WifiHttp + ?Sized)) -> Result<Option<(Url, String)>, WifiError> {
-    let (url, reply) = fetch(http, Url::parse(PROBE).map_err(|_| WifiError::Page)?, None).await?;
+    let start = Url::parse(PROBE).map_err(|error| WifiError::System(error.to_string()))?;
+    let (url, reply) = fetch(http, start, None).await?;
     if !(200..300).contains(&reply.status) {
-        log::warn!(
-            "[campus-wifi] the probe ended at {} with {}",
+        return Err(WifiError::Network(format!(
+            "the probe ended at {} with {}",
             place(&url),
             reply.status
-        );
-        return Err(WifiError::Network);
+        )));
     }
     let body = reply.body;
     if is_splash(&url) {
@@ -181,11 +272,10 @@ async fn probe(http: &(impl WifiHttp + ?Sized)) -> Result<Option<(Url, String)>,
     } else if url.as_str() == PROBE && body.contains("<TITLE>Success</TITLE>") {
         Ok(None)
     } else {
-        log::warn!(
-            "[campus-wifi] the probe ended at {}, neither the sign-in page nor the open internet",
+        Err(WifiError::Page(format!(
+            "the probe ended at {}, neither the sign-in page nor the open internet",
             place(&url)
-        );
-        Err(WifiError::Page)
+        )))
     }
 }
 
@@ -198,17 +288,17 @@ fn login_form(
     html: &str,
     credentials: &SchoolCredentials,
 ) -> Result<(Url, String), WifiError> {
-    let Some(mut form) = campus_wifi_form(html, page, SSID) else {
-        log::warn!("[campus-wifi] no sign-in form on {}", place(page));
-        return Err(WifiError::Page);
-    };
-    let action = Url::parse(&form.action).map_err(|_| WifiError::Page)?;
+    // Meraki serves one template to every network; only the title names
+    // ScienceTokyo, and it gates where the portal password may go.
+    let mut form = campus_wifi_form(html, page, SSID)
+        .ok_or_else(|| WifiError::Page(format!("no sign-in form on {}", place(page))))?;
+    let action = Url::parse(&form.action)
+        .map_err(|_| WifiError::Page("an unreadable form action".into()))?;
     if !is_splash(&action) || action.origin() != page.origin() {
-        log::warn!(
-            "[campus-wifi] the form sends to {}, off the sign-in page",
+        return Err(WifiError::Page(format!(
+            "the form sends to {}, off the sign-in page",
             place(&action)
-        );
-        return Err(WifiError::Page);
+        )));
     }
     form.set("email", &credentials.username);
     form.set("password", &credentials.password);
@@ -218,46 +308,48 @@ fn login_form(
     Ok((action, body))
 }
 
-/// Read the saved account once per tap, before any network change or request.
-pub async fn saved_account(
+async fn saved_account(
     auth: Arc<SchoolAuthService>,
 ) -> Result<Option<SchoolCredentials>, WifiError> {
     Ok(
         tokio::task::spawn_blocking(move || auth.load(SchoolAuthProfile::TokyoTech))
             .await
-            .map_err(|_| WifiError::Worker)??,
+            .map_err(|error| WifiError::System(error.to_string()))??,
     )
 }
 
-pub async fn sign_in(
+async fn sign_in(
     http: &(impl WifiHttp + ?Sized),
     credentials: &SchoolCredentials,
     step: impl Fn(Step),
-) -> Result<Outcome, WifiError> {
+) -> Result<CampusWifiOutcome, WifiError> {
     step(Step::OpeningPortal);
     let Some((page, html)) = probe(http).await? else {
         log::info!("[campus-wifi] already online");
-        return Ok(Outcome::AlreadyOnline);
+        return Ok(CampusWifiOutcome::AlreadyOnline);
     };
     step(Step::SigningIn);
     let (action, form) = login_form(&page, &html, credentials)?;
-    // A grant can take effect before the redirect finishes. Never repeat a POST.
+    // A grant can take effect before the redirect finishes, so a failure here
+    // is left to the probes below. Never repeat a POST.
     if let Ok((url, reply)) = fetch(http, action, Some(form)).await {
+        // A refused login returns to the splash with its error box shown.
         if is_splash(&url)
             && (matches!(reply.status, 401 | 403) || campus_wifi_rejected(&reply.body))
         {
-            log::warn!("[campus-wifi] the sign-in page refused the account");
-            return Ok(Outcome::Rejected);
+            log::info!("[campus-wifi] the sign-in page refused the account");
+            return Ok(CampusWifiOutcome::Rejected);
         }
     }
+    // The access point applies the grant a moment after the portal answers;
+    // errors meanwhile are transient.
     step(Step::Verifying);
     for _ in 0..6 {
         if matches!(online(http).await, Ok(true)) {
             log::info!("[campus-wifi] signed in");
-            return Ok(Outcome::SignedIn);
+            return Ok(CampusWifiOutcome::SignedIn);
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    log::warn!("[campus-wifi] still closed 6 s after signing in");
     Err(WifiError::StillClosed)
 }

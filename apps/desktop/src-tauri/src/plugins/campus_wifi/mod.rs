@@ -8,15 +8,18 @@
 //! `TokyoTech` profile. Sign-in runs only when the user asks; a failure is
 //! reported and not retried.
 //!
-//! Core signs in over a client bound to the Wi-Fi (`campus_wifi::bound`). The
-//! system half (`system`) finds the interface, joins ScienceTokyo, reports
-//! address changes and reads the lease's DNS server.
-use crate::{coded, shell, CommandError};
+//! Core runs the sign-in (`campus_wifi::connect`) over a client bound to the
+//! Wi-Fi (`campus_wifi::bound`). The system half (`system`) finds the
+//! interface, joins ScienceTokyo, reports address changes and reads the
+//! lease's DNS server.
+use crate::CommandError;
 
 use app_core::{
     campus_wifi::{
-        self, bound, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, WifiError,
+        self, bound, CampusWifiOutcome, Joined, Network, Step as CampusWifiStep, WifiError,
+        WifiPorts,
     },
+    error_code::ErrorCode,
     school_auth::SchoolAuthService,
 };
 use serde::Serialize;
@@ -42,15 +45,10 @@ pub(crate) enum CampusWifiStatus {
     Other,
 }
 
-/// Serialises clicks: one sign-in at a time.
-#[derive(Default)]
-struct CampusWifi(tokio::sync::Mutex<()>);
-
 pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("campus-wifi")
         .invoke_handler(tauri::generate_handler![status, connect])
         .setup(|app, _| {
-            app.manage(CampusWifi::default());
             super::grant_main(app, "campus-wifi")?;
             Ok(())
         })
@@ -60,90 +58,87 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 #[tauri::command]
 async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandError> {
     crate::require_local_main(&webview)?;
-    let result = read_status().await;
-    log::info!("[campus-wifi] status {result:?}");
-    result
+    let status = read_status().await?;
+    log::info!("[campus-wifi] status {status:?}");
+    Ok(status)
 }
 
-async fn read_status() -> Result<CampusWifiStatus, CommandError> {
-    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
-    let address = match bound::network(&interface) {
+async fn read_status() -> Result<CampusWifiStatus, WifiError> {
+    let wifi = Wifi::find()?;
+    let address = match wifi.network() {
         Network::Portal(address) => address,
         Network::ScienceTokyoX => return Ok(CampusWifiStatus::ScienceTokyoX),
         Network::Other => return Ok(CampusWifiStatus::Other),
     };
-    Ok(
-        if campus_wifi::online(&client(&interface, address)?)
-            .await
-            .map_err(coded)?
-        {
-            CampusWifiStatus::SignedIn
-        } else {
-            CampusWifiStatus::SignInRequired
-        },
-    )
+    Ok(if campus_wifi::online(&wifi.http(address)?).await? {
+        CampusWifiStatus::SignedIn
+    } else {
+        CampusWifiStatus::SignInRequired
+    })
 }
 
-/// Joins ScienceTokyo if needed, then signs in once. Leaving ScienceTokyoX
-/// needs `leave_science_tokyo_x`, so the user can confirm it first.
+/// One sign-in, run by Core. Leaving ScienceTokyoX needs
+/// `leave_science_tokyo_x`, so the user can confirm it first.
 #[tauri::command]
 async fn connect(
     webview: tauri::Webview,
     app: AppHandle,
-    state: tauri::State<'_, CampusWifi>,
     leave_science_tokyo_x: bool,
     on_step: tauri::ipc::Channel<CampusWifiStep>,
 ) -> Result<CampusWifiOutcome, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state.0.try_lock().map_err(|_| "error.busy")?;
+    let auth = app.state::<Arc<SchoolAuthService>>().inner().clone();
+    let wifi = Wifi::find()?;
     let step = |step| {
         let _ = on_step.send(step);
     };
     let runtime = app.state::<crate::core_ports::DesktopRuntime>();
-    let result = tokio::select! {
-        result = sign_in(&app, leave_science_tokyo_x, step) => result,
-        () = runtime.closed() => Err("error.stopped".into()),
+    let outcome = tokio::select! {
+        result = campus_wifi::connect(&wifi, auth, leave_science_tokyo_x, step) => result?,
+        () = runtime.closed() => {
+            return Err(CommandError::new(ErrorCode::Stopped, "the app is closing"))
+        }
     };
-    log::info!("[campus-wifi] {result:?}");
-    result
+    log::info!("[campus-wifi] {outcome:?}");
+    Ok(outcome)
 }
 
-async fn sign_in(
-    app: &AppHandle,
-    leave_science_tokyo_x: bool,
-    step: impl Fn(CampusWifiStep),
-) -> Result<CampusWifiOutcome, CommandError> {
-    let auth = app.state::<Arc<SchoolAuthService>>().inner().clone();
-    let Some(credentials) = campus_wifi::saved_account(auth).await.map_err(coded)? else {
-        return Ok(CampusWifiOutcome::NeedsAccount);
-    };
-    let interface = system::interface().ok_or("tools.campusWifi.noInterface")?;
-    let address = match bound::network(&interface) {
-        Network::Portal(address) => address,
-        Network::ScienceTokyoX if !leave_science_tokyo_x => {
-            return Ok(CampusWifiOutcome::ScienceTokyoX)
-        }
-        _ => {
-            step(CampusWifiStep::Joining);
-            let name = interface.clone();
-            tauri::async_runtime::spawn_blocking(move || system::join(&name))
-                .await
-                .map_err(shell)?
-                .map_err(|error| {
-                    log::warn!("[campus-wifi] join failed: {error}");
-                    "tools.campusWifi.joinFailed"
-                })?;
-            wait_for_address(&interface).await?
-        }
-    };
-    campus_wifi::sign_in(&client(&interface, address)?, &credentials, step)
-        .await
-        .map_err(coded)
+/// This computer's Wi-Fi interface, as Core's ports.
+struct Wifi {
+    interface: String,
+}
+
+impl Wifi {
+    fn find() -> Result<Self, WifiError> {
+        Ok(Self {
+            interface: system::interface().ok_or(WifiError::NoInterface)?,
+        })
+    }
+}
+
+impl WifiPorts for Wifi {
+    type Http = reqwest::Client;
+
+    fn network(&self) -> Network {
+        bound::network(&self.interface)
+    }
+
+    async fn join(&self) -> Result<Joined, WifiError> {
+        let name = self.interface.clone();
+        tauri::async_runtime::spawn_blocking(move || system::join(&name))
+            .await
+            .map_err(|error| WifiError::System(error.to_string()))??;
+        wait_for_address(&self.interface).await.map(Joined::Address)
+    }
+
+    fn http(&self, address: Ipv4Addr) -> Result<reqwest::Client, WifiError> {
+        bound::client(&self.interface, address, system::lease_dns(&self.interface))
+    }
 }
 
 /// The ScienceTokyo address the interface leases after a join. The default path
 /// can stay on Ethernet meanwhile, so the interface's own addresses are watched.
-async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
+async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, WifiError> {
     // Subscribe before the first check: DHCP can complete during the join.
     let mut changes = system::AddressChanges::new()?;
     let address = async {
@@ -156,9 +151,5 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
     };
     tokio::time::timeout(Duration::from_secs(30), address)
         .await
-        .map_err(|_| coded(WifiError::NoAddress))?
-}
-
-fn client(interface: &str, address: Ipv4Addr) -> Result<reqwest::Client, CommandError> {
-    bound::client(interface, address, system::lease_dns(interface)).map_err(coded)
+        .map_err(|_| WifiError::NoAddress)?
 }

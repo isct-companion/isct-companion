@@ -49,6 +49,9 @@ pub enum OperationResult {
     SchoolConnect {
         outcome: SchoolConnectOutcome,
     },
+    CampusWifi {
+        outcome: crate::campus_wifi::CampusWifiOutcome,
+    },
     Sync {
         snapshot: SyncSnapshot,
     },

@@ -1,13 +1,15 @@
 //! Until the splash is passed, the system can keep the Wi-Fi out of the default
 //! route and system DNS. Bind HTTP to the Wi-Fi and resolve names from its
 //! leased IPv4 address. Android hands its own bound network over instead.
-use super::{causes, Network, WifiError, WifiHttp, WifiReply};
+use super::{Network, WifiError, WifiHttp, WifiReply};
+use crate::net::chain;
 use hickory_resolver::{
     config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
     TokioResolver,
 };
-use reqwest::Client;
+/// The client `client` builds, for ports to name.
+pub use reqwest::Client;
 use std::{
     net::{Ipv4Addr, SocketAddr},
     sync::Arc,
@@ -43,10 +45,7 @@ impl WifiHttp for Client {
             None => self.get(url.clone()),
         };
         // The error names the cause; the URL is left out, as its query names the device.
-        let failed = |error: reqwest::Error| {
-            log::warn!("[campus-wifi] {}", causes(&error.without_url()));
-            WifiError::Network
-        };
+        let failed = |error: reqwest::Error| WifiError::Network(chain(&error.without_url()));
         let response = request.send().await.map_err(failed)?;
         Ok(WifiReply {
             status: response.status().as_u16(),
@@ -94,10 +93,9 @@ pub fn client(
     );
     // The Wi-Fi address is IPv4, so only A records are usable.
     builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4Only;
-    let resolver = builder.build().map_err(|error| {
-        log::warn!("[campus-wifi] no resolver: {}", causes(&error));
-        WifiError::Network
-    })?;
+    let resolver = builder
+        .build()
+        .map_err(|error| WifiError::System(format!("no resolver: {}", chain(&error))))?;
     // Bound to the Wi-Fi interface: a system proxy would carry the splash
     // requests off it.
     let builder = crate::net::client_builder();
@@ -114,10 +112,7 @@ pub fn client(
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(|error| {
-            log::warn!("[campus-wifi] no client: {}", causes(&error));
-            WifiError::Network
-        })
+        .map_err(|error| WifiError::System(format!("no client: {}", chain(&error))))
 }
 
 struct WifiResolver(TokioResolver);

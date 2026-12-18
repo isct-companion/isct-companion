@@ -15,8 +15,8 @@ struct CampusWifiRow: View {
                 defer { busy = false }
                 do {
                     let interface = await wifiInterface(within: .zero)
-                    if case let .text(key) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin()).value() {
-                        model.notices.show(t(key))
+                    if case let .campusWifi(outcome) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin()).value() {
+                        model.notices.show(t(campusWifiCopyKey(outcome: outcome)))
                     }
                 } catch {
                     model.notices.show(AppModel.describe(error))
@@ -42,10 +42,10 @@ private final class HotspotJoin: NativeWifiJoin, Sendable {
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain
             && error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
         } catch {
-            throw SdkError.Network(detail: error.localizedDescription)
+            throw SdkError(.wifiJoinFailed, error.localizedDescription)
         }
         guard let interface = await wifiInterface(within: .seconds(15)) else {
-            throw SdkError.Network(detail: "No Wi-Fi interface after joining.")
+            throw SdkError(.wifiJoinFailed, "No Wi-Fi interface after joining.")
         }
         return interface
     }

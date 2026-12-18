@@ -1057,8 +1057,6 @@
   "tools.campusWifi.openingTheSignInPage": "認証ページを開いています…",
   "tools.campusWifi.saveTheTokyoTechPortal": "先に Tokyo Tech Portal アカウントを保存してください",
   "tools.campusWifi.signedInToScienceTokyo": "ScienceTokyo にログインしました",
-  "tools.campusWifi.joinFailed": "ScienceTokyo に接続できませんでした。Wi-Fi がオンで圏内にあることを確認して、もう一度お試しください。",
-  "tools.campusWifi.noInterface": "Wi-Fi アダプターが見つかりません。このパソコンで Wi-Fi が使えるか確認してください。",
   "tools.campusWifi.switch": "切り替える",
   "tools.campusWifi.switchToScienceTokyo": "ScienceTokyo に切り替えますか？",
   "tools.campusWifi.thePortalRefusedTheTokyo": "認証ページが Tokyo Tech アカウントを拒否しました",

@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SystemWifiSave
+import app.isctcompanion.core.campusWifiCopyKey
 import app.isctcompanion.core.signInOnCampusWifi
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
@@ -47,7 +48,7 @@ internal fun CampusWifiRow() {
         busy = true
         scope.launch {
             try {
-                model.notices.show(t(session.signInOnCampusWifi(context, save)))
+                model.notices.show(t(campusWifiCopyKey(session.signInOnCampusWifi(context, save))))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

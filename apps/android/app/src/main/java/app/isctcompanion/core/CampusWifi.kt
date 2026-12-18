@@ -28,7 +28,7 @@ private class CampusWifiHttp(private val wifi: Network?) : NativeWifiHttp {
 
     override suspend fun request(url: String, form: String?): WifiReply = withContext(Dispatchers.IO) {
         val address = URL(url)
-        val network = wifi ?: throw SdkException.Network("network")
+        val network = wifi ?: throw sdkFailure(ErrorCode.NETWORK, "no Wi-Fi network")
         val connection = network.openConnection(address, Proxy.NO_PROXY) as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -52,7 +52,7 @@ private class CampusWifiHttp(private val wifi: Network?) : NativeWifiHttp {
             WifiReply(status.toUShort(), connection.getHeaderField("Location"), body)
         } catch (e: java.io.IOException) {
             // Core logs the detail: which of DNS, TLS or a timeout failed.
-            throw SdkException.Network("${e.javaClass.simpleName}: ${e.message}")
+            throw sdkFailure(ErrorCode.NETWORK, "${e.javaClass.simpleName}: ${e.message}")
         } finally {
             connection.disconnect()
         }
@@ -78,7 +78,7 @@ internal class SystemWifiSave(private val ask: suspend (Intent) -> ActivityResul
         val result = try {
             withContext(Dispatchers.Main) { ask(intent) }
         } catch (e: ActivityNotFoundException) {
-            throw SdkException.Unavailable("no Wi-Fi add dialog: ${e.message}")
+            throw sdkFailure(ErrorCode.UNAVAILABLE, "no Wi-Fi add dialog: ${e.message}")
         }
         if (result.resultCode != Activity.RESULT_OK) return false
         // One answer per network asked for; an existing ScienceTokyo is kept.
@@ -90,8 +90,9 @@ internal class SystemWifiSave(private val ask: suspend (Intent) -> ActivityResul
 
 /** One tap: Core signs in when the phone is on ScienceTokyo, and asks [save]
  * to keep it when the phone is on neither campus network. */
-internal suspend fun Session.signInOnCampusWifi(context: Context, save: NativeWifiSave): String {
-    val manager = context.getSystemService(ConnectivityManager::class.java) ?: throw SdkException.Unavailable("unavailable")
+internal suspend fun Session.signInOnCampusWifi(context: Context, save: NativeWifiSave): CampusWifiOutcome {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+        ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "no ConnectivityManager")
     // A one-shot snapshot on tap also sees Wi-Fi when cellular is the default.
     @Suppress("DEPRECATION")
     val wifi = manager.allNetworks.firstOrNull { network ->
@@ -101,8 +102,8 @@ internal suspend fun Session.signInOnCampusWifi(context: Context, save: NativeWi
     }
     val addresses = wifi?.let { manager.getLinkProperties(it)?.linkAddresses }.orEmpty()
         .mapNotNull { it.address.hostAddress?.substringBefore('%') }
-    val key = (campusWifiSignIn(addresses, CampusWifiHttp(wifi), save).value() as OperationResult.Text).value
+    val outcome = (campusWifiSignIn(addresses, CampusWifiHttp(wifi), save).value() as OperationResult.CampusWifi).outcome
     // Android validates again and moves traffic off cellular without waiting.
     wifi?.let { manager.reportNetworkConnectivity(it, true) }
-    return key
+    return outcome
 }

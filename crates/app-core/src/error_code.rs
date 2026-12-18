@@ -761,6 +761,23 @@ impl Coded for StudyProfileError {
     }
 }
 
+#[cfg(feature = "campus-wifi")]
+coded!(crate::campus_wifi::WifiError, |e| {
+    use crate::campus_wifi::WifiError as E;
+    match e {
+        E::NoInterface => C::WifiMissing,
+        E::Join(_) | E::NoAddress => C::WifiJoinFailed,
+        E::Network(_) => C::Network,
+        E::Page(_) => C::SchoolSiteChanged,
+        E::StillClosed => C::WifiStillClosed,
+        E::Busy => C::Busy,
+        E::Demo => C::Unavailable,
+        E::Credentials(error) => error.code(),
+        E::System(_) => C::Internal,
+        E::Platform(failure) => failure.code,
+    }
+});
+
 #[cfg(test)]
 #[path = "tests/error_code.rs"]
 mod tests;

@@ -1,7 +1,6 @@
 //! Wi-Fi on Windows: the WLAN API and the IP helper. Nothing here reads an
 //! SSID or lists networks, which would need the location permission.
-use crate::{shell, CommandError};
-use app_core::campus_wifi::{PASSPHRASE, SSID};
+use app_core::campus_wifi::{WifiError, PASSPHRASE, SSID};
 use std::{
     ffi::c_void,
     net::Ipv4Addr,
@@ -38,15 +37,19 @@ use windows::{
     },
 };
 
-fn check(status: u32) -> Result<(), CommandError> {
-    WIN32_ERROR(status).ok().map_err(shell)
+fn check(status: u32) -> Result<(), WifiError> {
+    WIN32_ERROR(status).ok().map_err(system)
+}
+
+fn system(error: windows::core::Error) -> WifiError {
+    WifiError::System(error.to_string())
 }
 
 /// A WLAN service session.
 struct Wlan(HANDLE);
 
 impl Wlan {
-    fn open() -> Result<Self, CommandError> {
+    fn open() -> Result<Self, WifiError> {
         let (mut version, mut handle) = (0, HANDLE::default());
         // SAFETY: both out pointers are live locals.
         check(unsafe { WlanOpenHandle(WLAN_API_VERSION_2_0, None, &mut version, &mut handle) })?;
@@ -97,8 +100,9 @@ enum Report {
 
 /// Saves the network for this user when the system has none of that name, then
 /// joins it. The service answers at once and reports the result later.
-pub(super) fn join(interface: &str) -> Result<(), CommandError> {
-    let guid = GUID::try_from(interface.trim_matches(['{', '}'])).map_err(shell)?;
+pub(super) fn join(interface: &str) -> Result<(), WifiError> {
+    let guid = GUID::try_from(interface.trim_matches(['{', '}']))
+        .map_err(|error| WifiError::System(format!("adapter {interface}: {error:?}")))?;
     let (sender, reports) = channel::<Report>();
     // Declared before the session, so it outlives the callbacks using it.
     let sender = Box::new(sender);
@@ -157,8 +161,10 @@ pub(super) fn join(interface: &str) -> Result<(), CommandError> {
             // replaces that attempt, which then ends as cancelled.
             Ok(Report::Scanned | Report::Connection(WLAN_REASON_CODE_USER_CANCELLED)) => {}
             Ok(Report::Connection(WLAN_REASON_CODE_SUCCESS)) => return Ok(()),
-            Ok(Report::Connection(reason)) => return Err(format!("WLAN reason {reason:#x}").into()),
-            Err(_) => return Err("no connection result within 30 s".into()),
+            Ok(Report::Connection(reason)) => {
+                return Err(WifiError::Join(format!("WLAN reason {reason:#x}")))
+            }
+            Err(_) => return Err(WifiError::Join("no connection result within 30 s".into())),
         }
     }
 }
@@ -256,7 +262,7 @@ pub(super) struct AddressChanges {
 unsafe impl Send for AddressChanges {}
 
 impl AddressChanges {
-    pub(super) fn new() -> Result<Self, CommandError> {
+    pub(super) fn new() -> Result<Self, WifiError> {
         let mut changes = Self {
             registration: HANDLE::default(),
             changed: Arc::new(Notify::new()),
@@ -272,11 +278,11 @@ impl AddressChanges {
             )
         }
         .ok()
-        .map_err(shell)?;
+        .map_err(system)?;
         Ok(changes)
     }
 
-    pub(super) async fn next(&mut self) -> Result<(), CommandError> {
+    pub(super) async fn next(&mut self) -> Result<(), WifiError> {
         self.changed.notified().await;
         Ok(())
     }

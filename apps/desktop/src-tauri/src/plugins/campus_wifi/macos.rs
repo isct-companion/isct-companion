@@ -1,6 +1,5 @@
 //! Wi-Fi on macOS: CoreWLAN, `networksetup` and the routing socket.
-use crate::{shell, CommandError};
-use app_core::campus_wifi::{PASSPHRASE, SSID};
+use app_core::campus_wifi::{WifiError, PASSPHRASE, SSID};
 use objc2_core_wlan::CWWiFiClient;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::{io::Read, net::Ipv4Addr, process::Command};
@@ -18,18 +17,20 @@ pub(super) fn interface() -> Option<String> {
     }
 }
 
-pub(super) fn join(interface: &str) -> Result<(), CommandError> {
+pub(super) fn join(interface: &str) -> Result<(), WifiError> {
     let output = Command::new("/usr/sbin/networksetup")
         .args(["-setairportnetwork", interface, SSID, PASSPHRASE])
         .output()
-        .map_err(|error| format!("Could not run networksetup: {error}"))?;
+        .map_err(|error| WifiError::Join(format!("networksetup: {error}")))?;
     // networksetup reports most failures on stdout with exit status 0.
     let message = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    match (output.status.success(), message.is_empty()) {
-        (true, true) => Ok(()),
-        (_, false) => Err(message.into()),
-        (false, true) => Err(format!("networksetup: {}", output.status).into()),
+    if output.status.success() && message.is_empty() {
+        return Ok(());
     }
+    Err(WifiError::Join(format!(
+        "networksetup {}: {message}",
+        output.status
+    )))
 }
 
 /// The DNS server the interface's DHCP lease names.
@@ -45,21 +46,21 @@ pub(super) fn lease_dns(interface: &str) -> Option<Ipv4Addr> {
 pub(super) struct AddressChanges(AsyncFd<Socket>);
 
 impl AddressChanges {
-    pub(super) fn new() -> Result<Self, CommandError> {
+    pub(super) fn new() -> Result<Self, WifiError> {
         let socket = Socket::new(
             Domain::from(libc::AF_ROUTE),
             Type::RAW,
             Some(Protocol::from(libc::AF_INET)),
         )
-        .map_err(shell)?;
-        socket.set_nonblocking(true).map_err(shell)?;
+        .map_err(system)?;
+        socket.set_nonblocking(true).map_err(system)?;
         // SAFETY: the owned socket keeps the same open descriptor until AsyncFd drops it.
         unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }
             .map(Self)
-            .map_err(shell)
+            .map_err(system)
     }
 
-    pub(super) async fn next(&mut self) -> Result<(), CommandError> {
+    pub(super) async fn next(&mut self) -> Result<(), WifiError> {
         // Every Darwin route message starts with length, version and type.
         let mut header = [0; 4];
         loop {
@@ -67,10 +68,14 @@ impl AddressChanges {
                 .0
                 .async_io(Interest::READABLE, |mut socket| socket.read(&mut header))
                 .await
-                .map_err(shell)?;
+                .map_err(system)?;
             if read == header.len() && i32::from(header[3]) == libc::RTM_NEWADDR {
                 return Ok(());
             }
         }
     }
+}
+
+fn system(error: impl std::fmt::Display) -> WifiError {
+    WifiError::System(format!("routing socket: {error}"))
 }
