@@ -71,7 +71,7 @@ internal fun Block(
     rowHeight: Dp,
     columnWidth: Dp,
     current: Boolean,
-    /** Opens a weekly event's form, for a tap on one. */
+    /** Opens a weekly event's form, for a long press on one. */
     openEvent: (String) -> Unit,
 ) {
     val navigator = LocalNavigator.current
@@ -137,20 +137,26 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    // A tap opens an exam's details, the course, or a weekly
-                    // event's form.
+                    // A tap views (an exam's details, the course); a long
+                    // press changes (a class's marks and room, a weekly
+                    // event's form).
                     enabled = details != null || id != null || state != null || block.kind == OccurrenceKind.EVENT,
+                    onLongClickLabel = if (block.kind == OccurrenceKind.EVENT) t("courses.editWeeklyEvent") else null,
                     onClick = {
-                        when {
-                            details != null -> showsExam = true
-                            id != null -> navigator.openCourse(id, block.key)
-                            block.kind == OccurrenceKind.EVENT -> openEvent(block.id)
-                        }
+                        if (details != null) showsExam = true
+                        else id?.let { navigator.openCourse(it, block.key) }
                     },
-                    onLongClick = if (state == null) null else ({
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
-                    }),
+                    onLongClick = when {
+                        state != null -> ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        })
+                        block.kind == OccurrenceKind.EVENT -> ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            openEvent(block.id)
+                        })
+                        else -> null
+                    },
                 )
                 .then(
                     if (details == null) Modifier

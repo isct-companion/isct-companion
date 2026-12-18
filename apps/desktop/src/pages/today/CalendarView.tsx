@@ -89,7 +89,6 @@ export function CalendarView({
     kind: "timetableWeeks",
     monday: from,
     reach: 0,
-    mode: "calendar",
   });
   const week = view.value?.[0];
   const visibleFrom = week?.monday ?? from;

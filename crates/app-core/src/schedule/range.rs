@@ -27,23 +27,11 @@ pub struct TimetablePage {
     pub axis: TimetableAxis,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum TimetableMode {
-    /// The calendar shows classes and personal events for all seven days.
-    Calendar,
-    /// The class timetable shows courses, exams and personal events from
-    /// Monday to Friday, and on weekend days `class_week_length` adds.
-    Classes,
-}
-
 pub(super) fn timetable_weeks(
     workspace: &Value,
     school: &SchoolReads,
     monday: &str,
     reach: u8,
-    mode: TimetableMode,
 ) -> Result<Vec<TimetablePage>, ScheduleError> {
     if reach > 4 || parse_civil_date(monday)?.weekday() != chrono::Weekday::Mon {
         return Err(ScheduleError::InvalidInput(
@@ -58,12 +46,9 @@ pub(super) fn timetable_weeks(
     agendas
         .chunks(7)
         .map(|week| {
-            let days = match mode {
-                TimetableMode::Calendar => week,
-                TimetableMode::Classes => {
-                    &week[..class_week_length(workspace, &week[0].date, &week[5..])?]
-                }
-            };
+            // Classes, exams and personal events, Monday to Friday and the
+            // weekend days the week reaches.
+            let days = &week[..class_week_length(workspace, &week[0].date, &week[5..])?];
             let axis = super::timing::axis_for_occurrences(
                 &periods,
                 days.iter().flat_map(|day| &day.occurrences),

@@ -100,7 +100,6 @@ pub use assignment_board::AssignmentBoard;
 pub(crate) use occurrence::schedule_problems;
 #[cfg(feature = "agent")]
 pub(crate) use occurrence::ScheduleProblem;
-pub use range::TimetableMode;
 pub(crate) use reminders::ReminderChanges;
 pub(crate) use requests::ColorCourse;
 pub(crate) use school::SchoolReads;
@@ -229,11 +228,12 @@ pub enum WorkspaceQuery {
         date: Option<String>,
         now: String,
     },
-    /// Calendar pages and their axes. Reach counts weeks on either side.
+    /// Timetable weeks and their axes: classes, exams and personal events,
+    /// Monday to Friday and the weekend days each week reaches. Reach counts
+    /// weeks on either side.
     TimetableWeeks {
         monday: String,
         reach: u8,
-        mode: TimetableMode,
     },
     /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
@@ -838,13 +838,11 @@ pub fn query(
         WorkspaceQuery::TodayAgenda { date, now } => Ok(WorkspaceQueryResult::TodayAgenda(
             today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::TimetableWeeks {
-            monday,
-            reach,
-            mode,
-        } => Ok(WorkspaceQueryResult::TimetableWeeks(
-            range::timetable_weeks(workspace, school, &monday, reach, mode)?,
-        )),
+        WorkspaceQuery::TimetableWeeks { monday, reach } => {
+            Ok(WorkspaceQueryResult::TimetableWeeks(
+                range::timetable_weeks(workspace, school, &monday, reach)?,
+            ))
+        }
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
             Ok(WorkspaceQueryResult::AssignmentBoard(assignment_board(
@@ -1360,7 +1358,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lecture_list::LectureExamGroups::decl(cfg),
         LectureList::decl(cfg),
         TimetablePage::decl(cfg),
-        TimetableMode::decl(cfg),
         TodayAgenda::decl(cfg),
         today_agenda::AgendaDate::decl(cfg),
         today_agenda::AgendaRow::decl(cfg),

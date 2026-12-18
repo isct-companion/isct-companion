@@ -1717,8 +1717,6 @@ examGroups: LectureExamGroups, allTerms: Array<string>, };
 
 export type TimetablePage = { monday: string, agendas: Array<DatedAgenda>, axis: TimetableAxis, };
 
-export type TimetableMode = "calendar" | "classes";
-
 export type TodayAgenda = { date: string, today: string, week: Array<AgendaDate>, rows: Array<AgendaRow>, importantDates: unknown[], calendarNotice: string | null, dayKind: AgendaDayKind, nextClass: Occurrence | null, exams: Array<ExamView>, tasks: TaskView, nextBoundary: string, };
 
 export type AgendaDate = { date: string, hasItems: boolean, };
@@ -1731,7 +1729,7 @@ export type AgendaDayKind = "teachingDay" | "weekend" | "examPeriod" | "noClasse
 
 export type ScheduleIntensiveDay = { date: string, periods: [number, number], };
 
-export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPeriods" } | { "kind": "workspaceOverview", term: string, } | { "kind": "subscriptionViews" } | { "kind": "planningWeek", term: string, } | { "kind": "academicYears", date: string, selectedYear: number, } | { "kind": "taskView", now: string, } | { "kind": "today", now: string, } | { "kind": "todayAgenda", date: string | null, now: string, } | { "kind": "timetableWeeks", monday: string, reach: number, mode: TimetableMode, } | { "kind": "assignmentBoard", now: string, term: string | null, } | { "kind": "courseDetail", courseId: string, now: string, } | { "kind": "courseContent", courseId: string, now: string, } | { "kind": "classDays", courseId: string, now: string, draft: ClassDayDraft, 
+export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPeriods" } | { "kind": "workspaceOverview", term: string, } | { "kind": "subscriptionViews" } | { "kind": "planningWeek", term: string, } | { "kind": "academicYears", date: string, selectedYear: number, } | { "kind": "taskView", now: string, } | { "kind": "today", now: string, } | { "kind": "todayAgenda", date: string | null, now: string, } | { "kind": "timetableWeeks", monday: string, reach: number, } | { "kind": "assignmentBoard", now: string, term: string | null, } | { "kind": "courseDetail", courseId: string, now: string, } | { "kind": "courseContent", courseId: string, now: string, } | { "kind": "classDays", courseId: string, now: string, draft: ClassDayDraft, 
 /**
  * A change to make to `draft` first; the view carries the result.
  */

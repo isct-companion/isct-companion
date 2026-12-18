@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What a weekly event's form opens on: a new event from 「＋」 (today) or a
 /// long press on an empty cell (that day and its periods), or the stored
-/// event a tap on its block names.
+/// event a long press on its block names.
 struct EventRequest: Identifiable {
     enum Source {
         case new(day: Date, periods: Data?)

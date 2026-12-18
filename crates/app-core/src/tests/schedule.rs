@@ -61,7 +61,6 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-10-05".into(),
             reach: 0,
-            mode: TimetableMode::Classes,
         },
     )
     .unwrap();
@@ -122,7 +121,6 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-11-02".into(),
             reach: 1,
-            mode: TimetableMode::Classes,
         },
     )
     .unwrap() else {
@@ -2011,7 +2009,6 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-11-30".into(),
             reach: 1,
-            mode: TimetableMode::Calendar,
         },
     )
     .unwrap() else {
@@ -3865,7 +3862,7 @@ fn every_query_lists_the_changes_its_result_reads() {
     let queries = [
         json!({"kind":"workspaceOverview","term":"2026-1Q"}),
         json!({"kind":"planningWeek","term":"2026-1Q"}),
-        json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":1,"mode":"calendar"}),
+        json!({"kind":"timetableWeeks","monday":"2026-04-13","reach":1}),
         json!({"kind":"todayAgenda","date":null,"now":now}),
         json!({"kind":"dayAgenda","term":"2026-1Q","date":"2026-04-13"}),
         json!({"kind":"taskView","now":now}),
