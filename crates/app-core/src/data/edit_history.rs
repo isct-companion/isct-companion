@@ -241,6 +241,13 @@ fn history_of(kind: &str, row: &Value) -> History {
                 fields.insert(unit.to_owned(), at.clone());
             }
         }
+        if OBJECTS.contains(&kind) {
+            for (name, value) in row["value"].as_object().into_iter().flatten() {
+                if value.is_null() {
+                    fields.insert(format!("value/{name}"), at.clone());
+                }
+            }
+        }
     }
     History {
         rev: revision(row),

@@ -84,26 +84,26 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
     }
 }
 
-/// `row` as its table's type has it, for the tables whose rows once carried
-/// more: an older build kept a subscription's last fetch time and error on
-/// it, which are this device's and never enter a backup or a new edit.
-pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError> {
-    if table != "subscriptions" {
-        return Ok(row);
-    }
-    let history = row.get(edit_history::HISTORY).cloned();
-    let typed: crate::contracts::Subscription = serde_json::from_value(row)
-        .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
-    let mut row = serde_json::to_value(typed).map_err(DataError::from)?;
-    if row["deletedAt"].is_null() {
-        if let Some(object) = row.as_object_mut() {
-            object.remove("deletedAt");
+/// Fields an older build kept on a subscription: its fetch state, which is
+/// this device's and never enters a backup or a new edit.
+const RETIRED_SUBSCRIPTION_FIELDS: &[&str] = &[
+    "dataUrl",
+    "indexHash",
+    "remoteHash",
+    "sourceTs",
+    "fetchedAt",
+    "lastError",
+];
+
+/// `row` without the fields its table retired; anything else it carries,
+/// another version's fields included, stays.
+pub(super) fn current_shape(table: &str, mut row: Value) -> Value {
+    if let Some(object) = row.as_object_mut().filter(|_| table == "subscriptions") {
+        for field in RETIRED_SUBSCRIPTION_FIELDS {
+            object.remove(*field);
         }
     }
-    if let Some(history) = history {
-        row[edit_history::HISTORY] = history;
-    }
-    Ok(row)
+    row
 }
 
 pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), DataError> {
@@ -141,10 +141,7 @@ fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
 /// version wrote (`approach/cloud-record-merge`). A stored row it cannot read
 /// at all is a later version's reshaping: nothing is carried then.
 pub(super) fn keep_unknown_fields(table: &str, previous: &Value, next: &mut Value) {
-    let Ok(previous) = current_shape(table, previous.clone()) else {
-        return;
-    };
-    let previous = &previous;
+    let previous = &current_shape(table, previous.clone());
     let Ok(known) = contract_shape(table, previous) else {
         return;
     };

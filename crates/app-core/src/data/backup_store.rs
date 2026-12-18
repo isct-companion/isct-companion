@@ -127,10 +127,13 @@ fn restore_rows(
         let local = read_rows(transaction, table)?;
         for incoming in &restored {
             let current = local.iter().find(|row| row["id"] == incoming["id"]);
-            if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
+            let mut stored = incoming.clone();
+            if let Some(current) = current {
+                keep_unknown_fields(table, current, &mut stored);
+            }
+            if current.is_some_and(|current| cloud_merge::same_content(current, &stored)) {
                 continue;
             }
-            let mut stored = incoming.clone();
             stamp(
                 &mut stored,
                 revision(incoming).max(current.map_or(0, revision)),
@@ -222,6 +225,9 @@ fn restore_winners(
             let held = read_rows(transaction, table)?
                 .into_iter()
                 .find(|row| row["id"] == desired["id"]);
+            if let Some(held) = &held {
+                keep_unknown_fields(table, held, &mut desired);
+            }
             edit_history::record(table, held.as_ref(), &mut desired);
             upsert_row(transaction, table, &desired, true)?;
         }
@@ -278,10 +284,10 @@ fn revision(row: &Value) -> u64 {
 
 /// `table`'s rows as synced copies carry them (`course_keys::to_synced`).
 fn synced_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let mut rows = read_rows(connection, table)?
+    let mut rows: Vec<Value> = read_rows(connection, table)?
         .into_iter()
         .map(|row| current_shape(table, row))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
     for row in &mut rows {
         course_keys::to_synced(connection, table, row)?;
     }

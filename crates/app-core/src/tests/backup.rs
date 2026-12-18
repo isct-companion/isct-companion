@@ -232,10 +232,11 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "a{border-radius:17px}\n",
     );
     style("lms", "js", "a();\r\nb();", "");
-    // Another weekday at the same hours is another time.
+    // Another weekday at the same hours is another time. A later version
+    // also gave it a field this one does not know, which a restore keeps.
     put(
         "personal_events",
-        json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00"}),
+        json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00", "reminder": {"minutes": 10}}),
     );
     let head = laptop.backup.snapshot().unwrap();
     let preview = || laptop.backup.preview(&old, &head).unwrap();
@@ -335,6 +336,10 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "it did what it said"
     );
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
+    let kept_row = laptop.store.user_rows("personal_events").unwrap();
+    let kept_row = kept_row.iter().find(|row| row["id"] == kept).unwrap();
+    assert_eq!(kept_row["days"], json!([1]));
+    assert_eq!(kept_row["reminder"], json!({"minutes": 10}));
     assert_eq!(exam_reminders(&laptop), true);
     let restored = laptop.backup.snapshot().unwrap();
     // Restoring the same copy again changes nothing.

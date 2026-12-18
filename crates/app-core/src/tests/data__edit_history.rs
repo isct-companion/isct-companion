@@ -206,6 +206,13 @@ fn the_defaults_a_new_device_starts_with_give_way_to_any_edit() {
     assert_eq!(joined["value"]["name"], "Mine");
     assert_eq!(joined["value"]["admissionYear"], 2025);
     assert_eq!(joined["value"]["teachingPeriods"], json!([1]));
+    // An earlier version writing a key out null clears it.
+    let mut cleared = joined.clone();
+    cleared["value"]["teachingPeriods"] = Value::Null;
+    cleared.as_object_mut().unwrap().remove(HISTORY);
+    cleared["rev"] = json!(revision(&joined) + 1);
+    cleared["updatedAt"] = json!("2026-01-11T00:00:00Z");
+    assert!(merged(kind, &joined, &cleared)["value"]["teachingPeriods"].is_null());
 
     // A default quarter removed here is not brought back by a device that
     // never touched its own.
