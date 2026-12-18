@@ -8,8 +8,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +40,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineItem
+import app.isctcompanion.core.RoomConflict
 import app.isctcompanion.core.TaskDeadlineView
 import app.isctcompanion.core.ExamConflict
 import app.isctcompanion.core.MaterialItem
@@ -137,14 +144,38 @@ fun toneColors(tone: String): Pair<Color, Color> = with(Theme.colors) {
 /** Core's `ExamConflict` on an exam row: the published exam changed after the
  * user corrected it, or left the timetable. Resolving it stays on desktop. */
 @Composable
-fun ExamConflictLabel(conflict: ExamConflict) {
+fun ExamConflictLabel(conflict: ExamConflict) =
+    ConflictLabel(if (conflict.removed) t("exam.noLongerInThePublished") else t("common.timetableChanged"), maxLines = 1)
+
+/** The school changed something after the person set their own. */
+@Composable
+fun ConflictLabel(text: String, maxLines: Int = Int.MAX_VALUE) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.warn, modifier = Modifier.size(14.dp))
         Text(
-            if (conflict.removed) t("exam.noLongerInThePublished") else t("common.timetableChanged"),
-            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.warn,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.warn,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+fun roomChangedText(conflict: RoomConflict): String =
+    t("courses.roomChangedBySchool", "room" to conflict.room, "school" to conflict.schoolRoom)
+
+/** One choice of a few, side by side. A label that wraps (「每周五 第 5–6 节」)
+ * makes the whole row taller, so every segment keeps the row's outline. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Choices(options: List<Pair<String, String>>, selected: String, choose: (String) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { if (value != selected) choose(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                modifier = Modifier.fillMaxHeight(),
+            ) { Text(label, textAlign = TextAlign.Center) }
+        }
     }
 }
 

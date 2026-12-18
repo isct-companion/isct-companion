@@ -77,7 +77,6 @@ pub(crate) struct Inner {
     drive: Option<Arc<DriveAuth>>,
     /// Holds the school-login backup's password (`cloud_credentials`).
     pub(crate) credential_vault: crate::ports::Vault,
-    pub files: PathBuf,
     backup_directory: PathBuf,
     capabilities: Capabilities,
     browser_shutdown_error: Option<Arc<Mutex<Option<SdkError>>>>,
@@ -103,8 +102,9 @@ impl Inner {
             .drive
             .clone()
             .ok_or_else(|| unavailable("Google Drive"))?;
-        app_core::cloud_sync::google_drive::GoogleDrive::new(crate::ports::SharedDrive(drive))
-            .map_err(|e| crate::error::coded(&e))
+        Ok(app_core::cloud_sync::google_drive::GoogleDrive::new(
+            crate::ports::SharedDrive(drive),
+        )?)
     }
 }
 #[derive(uniffi::Object)]
@@ -115,7 +115,7 @@ pub struct Session {
 impl Inner {
     fn native_close_result(&self) -> Result<(), SdkError> {
         if let Some(error) = &self.browser_shutdown_error {
-            if let Some(error) = error.lock().map_err(|_| SdkError::Closed)?.clone() {
+            if let Some(error) = error.lock().map_err(|_| SdkError::closed())?.clone() {
                 return Err(error);
             }
         }
@@ -126,7 +126,7 @@ impl Inner {
         if *done {
             return self.native_close_result();
         }
-        *self.gate.lock().map_err(|_| SdkError::Closed)? = true;
+        *self.gate.lock().map_err(|_| SdkError::closed())? = true;
         self.tasks.close();
         self.closed.cancel();
         #[cfg(not(feature = "demo"))]
@@ -179,10 +179,11 @@ impl Session {
             .spawn(async move {
                 tokio::time::timeout(limit, drain)
                     .await
-                    .map_err(|_| SdkError::Timeout {
-                        detail:
-                            "Shutdown is still draining owned work; retry shutdown to wait again"
-                                .into(),
+                    .map_err(|_| {
+                        SdkError::new(
+                            ErrorCode::Timeout,
+                            "Shutdown is still draining owned work; retry shutdown to wait again",
+                        )
                     })?
                     .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
             })
@@ -210,14 +211,18 @@ impl Session {
         F: FnOnce(Arc<Inner>, u64, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<OperationResult, SdkError>> + Send + 'static,
     {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let id = self.inner.next_operation.fetch_add(1, Ordering::Relaxed);
         let (operation, sender) = Operation::new(id, cancellable);
         let operation = Arc::new(operation);
-        let mut operations = self.inner.operations.lock().map_err(|_| SdkError::Closed)?;
+        let mut operations = self
+            .inner
+            .operations
+            .lock()
+            .map_err(|_| SdkError::closed())?;
         operations.retain(|_, value| value.strong_count() > 0);
         operations.insert(id, Arc::downgrade(&operation));
         drop(operations);
@@ -228,13 +233,14 @@ impl Session {
                 .catch_unwind()
                 .await
                 .unwrap_or_else(|_| {
-                    Err(SdkError::Internal {
-                        detail: "Owned operation unwound; query again before retrying".into(),
-                    })
+                    Err(SdkError::new(
+                        ErrorCode::Internal,
+                        "Owned operation unwound; query again before retrying",
+                    ))
                 });
             sender.send_replace(Some(result));
         }) {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         Ok(operation)
     }
@@ -276,20 +282,24 @@ impl Session {
         let data = PathBuf::from(&config.data_directory);
         let files = PathBuf::from(&config.files_directory);
         if !data.is_absolute() || !files.is_absolute() {
-            return Err(SdkError::InvalidInput {
-                detail: "SDK directories must be absolute".into(),
-            });
+            return Err(SdkError::new(
+                ErrorCode::InvalidInput,
+                "SDK directories must be absolute",
+            ));
         }
         let owner = RuntimeOwner(Some(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
                 .build()
-                .map_err(|e| SdkError::Internal {
-                    detail: e.to_string(),
-                })?,
+                .map_err(|e| SdkError::new(ErrorCode::Internal, e))?,
         ));
-        let handle = owner.0.as_ref().ok_or(SdkError::Closed)?.handle().clone();
+        let handle = owner
+            .0
+            .as_ref()
+            .ok_or_else(SdkError::closed)?
+            .handle()
+            .clone();
         let inner = handle
             .spawn(initialize(
                 config,
@@ -312,25 +322,25 @@ impl Session {
         }))
     }
     pub fn capabilities(&self) -> Result<Capabilities, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            Err(SdkError::Closed)
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            Err(SdkError::closed())
         } else {
             Ok(self.inner.capabilities.clone())
         }
     }
     /// Subscribe first, then query; consume queued hints afterward.
     pub fn subscribe(&self) -> Result<Arc<Subscription>, SdkError> {
-        let gate = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let gate = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *gate {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner.events.subscribe()
     }
     /// Applies one intent and answers what it changed and the commit
     /// sequence; a shell queries again what reads the changes.
-    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
+    pub fn commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
-            let commit = i.core.workspace.mutate_commit(project_input(intent)?)?;
+            let commit = i.core.workspace.commit(project_input(intent)?)?;
             Ok(OperationResult::Committed {
                 commit: project(commit)?,
             })
@@ -339,9 +349,9 @@ impl Session {
     /// Current version of an answer's declared dependencies, including commits
     /// whose notifications are still queued. Reads only in-memory counters.
     pub fn read_version(&self, reads: Vec<WorkspaceChange>) -> Result<u64, SdkError> {
-        let gate = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let gate = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *gate {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let reads: Vec<app_core::workspace_changes::WorkspaceChange> = project_input(reads)?;
         Ok(self.inner.core.store.read_version(&reads))
@@ -380,8 +390,8 @@ impl Session {
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
     pub fn sync_hint(&self, hint: Hint) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            return Err(SdkError::Closed);
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            return Err(SdkError::closed());
         }
         self.inner.core.sync_hint(project_input(hint)?);
         Ok(())
@@ -471,8 +481,8 @@ impl Session {
         surface: String,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            return Err(SdkError::Closed);
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            return Err(SdkError::closed());
         }
         let browser = self.inner.core.school_browser()?;
         // A view passes through other sites' pages, so every site's styles
@@ -482,8 +492,8 @@ impl Session {
     }
 
     pub fn leave_school(&self, surface: String) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            return Err(SdkError::Closed);
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            return Err(SdkError::closed());
         }
         self.inner.core.school_browser()?.leave(&surface)?;
         Ok(())
@@ -515,7 +525,7 @@ impl Session {
     /// The styles switch a school page shows (`SchoolWebPage::styles`):
     /// turns this device's styles for the site of the page in front on or off
     /// and reloads the open pages of that site. Answers the commit like
-    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    /// `commit`; the page's new switch arrives as `school-web-page`.
     pub fn set_school_page_styles(
         &self,
         site: SchoolSite,
@@ -551,15 +561,15 @@ impl Session {
     /// `StreamUpdate::SnapshotRequired`, and keep the higher revision of it
     /// and the `wake-directive` events.
     pub fn wake_directive(&self) -> Result<WakeDirective, SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            return Err(SdkError::Closed);
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            return Err(SdkError::closed());
         }
         project(self.inner.core.wake_directive())
     }
     /// The shell's timer for directive `revision` fired. Never waits.
     pub fn deadline_reached(&self, revision: u64) -> Result<(), SdkError> {
-        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
-            return Err(SdkError::Closed);
+        if *self.inner.gate.lock().map_err(|_| SdkError::closed())? {
+            return Err(SdkError::closed());
         }
         self.inner.core.deadline_reached(revision);
         Ok(())
@@ -600,13 +610,13 @@ impl Session {
     pub fn export_backup(&self) -> Result<Arc<Operation>, SdkError> {
         self.blocking(|i| {
             Ok(OperationResult::Text {
-                value: i.backup.export().map_err(backup_error)?,
+                value: i.backup.export()?,
             })
         })
     }
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
-    pub fn apply_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
+    pub fn import_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             i.sync
                 .restore_document(i.sync_services.clone(), document.0)
@@ -692,20 +702,12 @@ pub(crate) fn decode_wake_directive(payload: JsonValue) -> Result<WakeDirective,
     project_input(payload.0)
 }
 pub(crate) fn unavailable(name: &str) -> SdkError {
-    SdkError::Unavailable {
-        detail: format!("{name} is not installed"),
-    }
-}
-fn backup_error(e: app_core::backup::BackupError) -> SdkError {
-    crate::error::coded(&e)
+    SdkError::new(ErrorCode::Unavailable, format!("{name} is not installed"))
 }
 struct Exporter(BackupService, PathBuf);
 impl app_core::scheduler::ScheduledExporter for Exporter {
-    fn export(&self) -> Result<(), app_core::scheduler::ExportError> {
-        self.0
-            .write_scheduled(&self.1)
-            .map(|_| ())
-            .map_err(|e| app_core::scheduler::ExportError::Failed(e.to_string()))
+    fn export(&self) -> Result<(), app_core::backup::BackupError> {
+        self.0.write_scheduled(&self.1).map(|_| ())
     }
 }
 fn ocr_available() -> bool {
@@ -811,7 +813,7 @@ async fn initialize(
             })
             .collect::<Vec<_>>();
         if let Some(drive) = &store_drive {
-            if drive.authorized().map_err(SdkError::from)? {
+            if drive.authorized()? {
                 authorized.push(CloudProvider::GoogleDrive);
             }
         }
@@ -840,6 +842,7 @@ async fn initialize(
     } else {
         None
     };
+    core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
@@ -877,7 +880,6 @@ async fn initialize(
         sync_services,
         drive,
         credential_vault,
-        files,
         backup_directory,
         capabilities,
         browser_shutdown_error,
@@ -886,18 +888,16 @@ async fn initialize(
             app_ocr_adapter::matrix_vision(),
         )),
     });
-    inner.core.runtime.notes.at(inner.files.clone());
     // Before the runtime starts syncing: the scene is in place by the first
     // read.
     #[cfg(feature = "demo")]
     {
         let core = inner.core.clone();
-        let files = inner.files.clone();
-        tokio::task::spawn_blocking(move || app_core::demo::seed(&core, &files))
+        tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
-            .map_err(|detail| SdkError::Internal {
-                detail: format!("demo scene: {detail}"),
+            .map_err(|detail| {
+                SdkError::new(ErrorCode::Internal, format!("demo scene: {detail}"))
             })?;
     }
     // Core's deadline duties use these ports from now on.

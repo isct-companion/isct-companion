@@ -1,3 +1,4 @@
+use super::class_room::{self, RoomConflict};
 use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
     TaskDeadlineView,
@@ -21,6 +22,8 @@ pub struct CourseDetail {
     pub title: String,
     pub code: Option<String>,
     pub meetings: Vec<CourseMeeting>,
+    /// Each room of the person's the school has changed since.
+    pub room_conflicts: Vec<RoomConflict>,
     /// Its distinct rooms: the meetings', then those of slots without a
     /// weekly time.
     pub rooms: Vec<CourseRoom>,
@@ -244,12 +247,28 @@ pub(crate) fn course_detail(
             .filter_map(|row| text(row, "id").map(str::to_owned))
             .collect()
     };
+    // The same classes as the timetable's.
+    let mut listed = course.clone();
+    listed["meetings"] = super::occurrence::covering_meetings(
+        array(course, "meetings"),
+        &super::teaching_periods(workspace).unwrap_or_default(),
+    )
+    .into();
+    let meetings = array(&listed, "meetings");
+    let mut room_conflicts = Vec::new();
+    for meeting in meetings {
+        if let Some(conflict) = class_room::conflict(course, meeting, &school.rooms) {
+            if !room_conflicts.contains(&conflict) {
+                room_conflicts.push(conflict);
+            }
+        }
+    }
     CourseDetail {
         title: text(course, "title").unwrap_or_default().into(),
         code: text(course, "code")
             .filter(|code| !code.is_empty())
             .map(str::to_owned),
-        meetings: array(course, "meetings")
+        meetings: meetings
             .iter()
             .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
             .map(|meeting: CourseMeeting| CourseMeeting {
@@ -257,7 +276,8 @@ pub(crate) fn course_detail(
                 ..meeting
             })
             .collect(),
-        rooms: rooms(school, course),
+        room_conflicts,
+        rooms: rooms(school, &listed),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),

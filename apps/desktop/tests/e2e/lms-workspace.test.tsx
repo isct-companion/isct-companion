@@ -279,7 +279,7 @@ describe("a course file", () => {
     // request without one prepares it.
     const big = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/big.txt";
     const text = await openPreview(big, (command, args) =>
-      command !== "open_course_material"
+      command !== "open_material"
         ? undefined
         : args.limit != null
           ? { state: "tooLarge", bytes: 45 * 1024 * 1024, page: lmsPage(big) }
@@ -315,7 +315,7 @@ describe("a course file", () => {
     const archive = await openPreview(
       zip,
       (command) =>
-        command === "open_course_material"
+        command === "open_material"
           ? {
               state: "archive",
               file: storedFile(
@@ -359,7 +359,7 @@ describe("a course file", () => {
     pdfjs.load.mockReturnValue(task);
     const exam = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/exam.pdf";
     const pdf = await openPreview(exam, (command) =>
-      command === "open_course_material"
+      command === "open_material"
         ? {
             state: "ready",
             file: storedFile("/course/exam-1a2b3c4d.pdf", "pdf"),
@@ -396,7 +396,7 @@ describe("a course file", () => {
     // A download that failed only this time is asked for again.
     let failures = 1;
     const flaky = await openPreview(source, (command) => {
-      if (command !== "open_course_material") return undefined;
+      if (command !== "open_material") return undefined;
       if (failures-- > 0)
         return { state: "failed", reason: "network", page: lmsPage(source) };
       return {
@@ -424,7 +424,7 @@ describe("a course file", () => {
       const failed = await openPreview(
         source,
         (command) =>
-          command === "open_course_material"
+          command === "open_material"
             ? { state: "failed", reason, page }
             : undefined,
         { openPage: (next) => pages.push(next) },
@@ -442,7 +442,7 @@ describe("a course file", () => {
     await openPreview(
       outside,
       (command) =>
-        command === "open_course_material"
+        command === "open_material"
           ? { state: "external", url: outside }
           : undefined,
       { openWeb: (url) => web.push(url) },

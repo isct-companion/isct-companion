@@ -47,9 +47,9 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
             try await requireAccount()
             guard let record = try await fetch() else { return nil }
             guard let asset = record[location.assetKey] as? CKAsset, let url = asset.fileURL else {
-                throw SdkError.Network(detail: "iCloud backup record has no payload.")
+                throw SdkError(.cloudFormat, "iCloud backup record has no payload.")
             }
-            return CloudObject(bytes: try Data(contentsOf: url), tag: record.recordChangeTag ?? "")
+            return CloudObject(bytes: try onDisk { try Data(contentsOf: url) }, tag: record.recordChangeTag ?? "")
         }
     }
 
@@ -59,12 +59,14 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
             let current = try await fetch()
             // `expected` is nil only when no record existed at the read.
             guard current?.recordChangeTag == expected else {
-                throw SdkError.Conflict(detail: "iCloud backup changed since it was read.")
+                throw SdkError(.conflict, "iCloud backup changed since it was read.")
             }
             let record = current ?? CKRecord(recordType: location.recordType, recordID: recordID)
             let file = FileManager.default.temporaryDirectory
                 .appendingPathComponent("isct-companion-\(UUID().uuidString).json")
-            try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try onDisk {
+                try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
             defer { try? FileManager.default.removeItem(at: file) }
             record[location.assetKey] = CKAsset(fileURL: file)
             // `save` keeps CloudKit's if-unchanged policy: a writer that slipped
@@ -86,27 +88,36 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
         case .available:
             return
         case .noAccount:
-            throw SdkError.Unavailable(detail: "Sign in to iCloud to use iCloud sync.")
+            throw SdkError(.icloudSignedOut, "No iCloud account.")
         case .restricted:
-            throw SdkError.Unavailable(detail: "iCloud access is restricted on this device.")
+            throw SdkError(.icloudRestricted, "iCloud access is restricted on this device.")
         case .temporarilyUnavailable:
-            throw SdkError.Unavailable(detail: "iCloud is temporarily unavailable.")
+            throw SdkError(.unavailable, "iCloud is temporarily unavailable.")
         default:
-            throw SdkError.Unavailable(detail: "iCloud account status could not be determined.")
+            throw SdkError(.unavailable, "iCloud account status could not be determined.")
         }
     }
 
-    /// Core only understands `SdkError`; a lost conditional save is a conflict
-    /// it retries after a re-read, everything else a transport failure.
+    /// CloudKit's errors as codes. A lost conditional save is a conflict Core
+    /// retries after a re-read.
     private func translated<T>(_ body: () async throws -> T) async throws -> T {
         do {
             return try await body()
         } catch let error as SdkError {
             throw error
-        } catch let error as CKError where error.code == .serverRecordChanged {
-            throw SdkError.Conflict(detail: error.localizedDescription)
-        } catch {
-            throw SdkError.Network(detail: error.localizedDescription)
+        } catch let error as CKError {
+            let code: ErrorCode = switch error.code {
+            case .serverRecordChanged: .conflict
+            case .notAuthenticated: .icloudSignedOut
+            case .networkUnavailable, .networkFailure: .network
+            default: .unavailable
+            }
+            throw SdkError(code, error.localizedDescription)
         }
+    }
+
+    /// The asset's file on this device, which CloudKit reads and writes.
+    private func onDisk<T>(_ work: () throws -> T) throws -> T {
+        do { return try work() } catch { throw SdkError(.storage, error.localizedDescription) }
     }
 }

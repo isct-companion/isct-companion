@@ -1,9 +1,9 @@
+use crate::CommandError;
 use crate::{
     cloud::{CloudProvider, DesktopCloudService},
     cloud_sync, data, require_local_main,
     secrets::OsSecretVault,
 };
-use crate::{coded, CommandError};
 use app_core::cloud_credentials::CredentialBackupState;
 use app_core::cloud_sync::{CloudFuture, CloudSignIn, CloudSyncError};
 use app_core::oauth::{BrowserCallback, NativeBrowserAuth, OAuthError};
@@ -36,7 +36,7 @@ impl CloudSignIn for DesktopSignIn {
         self.0
             .state::<DesktopCloudService<OsSecretVault>>()
             .drive_signed_in()
-            .map_err(|error| CloudSyncError::Transport(error.to_string()))
+            .map_err(CloudSyncError::from)
     }
 
     fn sign_in(&self, _: CloudProvider) -> CloudFuture<'_, ()> {
@@ -72,7 +72,7 @@ pub(crate) async fn cloud_lifecycle(
 }
 
 #[tauri::command]
-pub(crate) fn cloud_sync_state(
+pub(crate) fn cloud_state(
     webview: tauri::Webview,
     sync: tauri::State<'_, cloud_sync::CloudSync>,
 ) -> Result<cloud_sync::SyncState, CommandError> {
@@ -81,7 +81,7 @@ pub(crate) fn cloud_sync_state(
 }
 
 #[tauri::command]
-pub(crate) async fn sync_cloud_now(
+pub(crate) async fn sync_cloud(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     direction: cloud_sync::Direction,
@@ -93,7 +93,7 @@ pub(crate) async fn sync_cloud_now(
 }
 
 #[tauri::command]
-pub(crate) async fn set_cloud_sync_automatic(
+pub(crate) async fn set_cloud_automatic(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     automatic: bool,
@@ -118,7 +118,7 @@ pub(crate) async fn preview_cloud_restore(
 }
 
 #[tauri::command]
-pub(crate) async fn restore_cloud_version(
+pub(crate) async fn restore_cloud(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     id: String,
@@ -130,7 +130,7 @@ pub(crate) async fn restore_cloud_version(
 }
 
 #[tauri::command]
-pub(crate) async fn set_cloud_sync_provider(
+pub(crate) async fn set_cloud_enabled(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     provider: CloudProvider,
@@ -145,18 +145,22 @@ pub(crate) async fn set_cloud_sync_provider(
 }
 
 #[tauri::command]
-pub(crate) async fn cloud_credential_sync_state(
+pub(crate) async fn credential_backup_state(
     webview: tauri::Webview,
     service: tauri::State<'_, DesktopCloudService<OsSecretVault>>,
 ) -> Result<CredentialBackupState, CommandError> {
     require_local_main(&webview)?;
-    service.credential_backup().state().await.map_err(coded)
+    service
+        .credential_backup()
+        .state()
+        .await
+        .map_err(CommandError::from)
 }
 
 /// Restores an existing copy with `password`; without one, uploads this
 /// device's logins under `password`, a new one.
 #[tauri::command]
-pub(crate) async fn enable_cloud_credential_sync(
+pub(crate) async fn enable_credential_backup(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     service: tauri::State<'_, DesktopCloudService<OsSecretVault>>,
@@ -169,14 +173,13 @@ pub(crate) async fn enable_cloud_credential_sync(
     service
         .credential_backup()
         .enable(&password, core.sessions())
-        .await
-        .map_err(coded)?;
+        .await?;
     Ok(true)
 }
 
 /// Encrypts the copy again under `password`, once `current` has opened it.
 #[tauri::command]
-pub(crate) async fn change_cloud_credential_sync_password(
+pub(crate) async fn change_credential_backup_password(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     service: tauri::State<'_, DesktopCloudService<OsSecretVault>>,
@@ -188,28 +191,27 @@ pub(crate) async fn change_cloud_credential_sync_password(
     service
         .credential_backup()
         .change_password(&current, &password, core.sessions())
-        .await
-        .map_err(coded)?;
+        .await?;
     Ok(true)
 }
 
 #[tauri::command]
-pub(crate) fn clear_cloud_credential_sync_password(
+pub(crate) fn disable_credential_backup(
     webview: tauri::Webview,
     service: tauri::State<'_, DesktopCloudService<OsSecretVault>>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    service.credential_backup().disable().map_err(coded)?;
+    service.credential_backup().disable()?;
     Ok(true)
 }
 
 /// Deletes the copy, which turns the sync off on every device.
 #[tauri::command]
-pub(crate) async fn delete_cloud_credential_sync(
+pub(crate) async fn delete_credential_backup(
     webview: tauri::Webview,
     service: tauri::State<'_, DesktopCloudService<OsSecretVault>>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    service.credential_backup().delete().await.map_err(coded)?;
+    service.credential_backup().delete().await?;
     Ok(true)
 }

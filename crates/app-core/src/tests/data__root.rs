@@ -4,9 +4,7 @@ use serde_json::json;
 use std::fs;
 
 fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("isct-root-{name}-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&directory).unwrap();
-    directory
+    crate::test_support::made_folder(&format!("isct-root-{name}"))
 }
 
 fn event() -> serde_json::Value {
@@ -31,7 +29,6 @@ fn a_second_core_is_refused_until_the_first_lets_go() {
     assert!(!created, "the active generations are used as they are");
     assert_eq!(store.user_rows("personal_events").unwrap().len(), 1);
     drop(store);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 /// The upgrade before 1.4.0 retired the flat files of the release before
@@ -81,7 +78,6 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
         "a ledger generation is never legacy"
     );
     drop(store);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 /// School tables of an older format of this build are upgraded in place
@@ -113,6 +109,12 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                 migrations::store_version(user, school)
             ))
             .unwrap();
+    };
+    let count = |sql: &str| -> i64 {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
     };
     let (user, school) = (
         migrations::USER_SCHEMA_VERSION,
@@ -166,23 +168,11 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                 migrations::store_version(user, from)
             );
             assert_eq!(
-                database
-                    .query_row(
-                        "SELECT count(*) FROM sqlite_master WHERE name='subjects'",
-                        [],
-                        |r| r.get::<_, i64>(0)
-                    )
-                    .unwrap(),
+                count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"),
                 0
             );
             assert_eq!(
-                database
-                    .query_row(
-                        "SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'",
-                        [],
-                        |r| r.get::<_, i64>(0)
-                    )
-                    .unwrap(),
+                count("SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'"),
                 1
             );
             database.execute_batch("DROP TRIGGER fail_due").unwrap();
@@ -243,11 +233,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         }))
     ));
     assert_eq!(
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT count(*) FROM lms_courses", [], |row| row
-                .get::<_, i64>(0))
-            .unwrap(),
+        count("SELECT count(*) FROM lms_courses"),
         1,
         "a refused store is left as it was"
     );
@@ -255,5 +241,4 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     fs::write(&path, b"not a database").unwrap();
     assert!(DataStore::initialize_dir(directory.clone()).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"not a database");
-    fs::remove_dir_all(directory).unwrap();
 }

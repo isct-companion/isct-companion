@@ -1,10 +1,9 @@
 pub(crate) use super::profile_validation::validate_academic_profile;
-pub(crate) use planning::planning_week;
 pub use planning::PlanningWeek;
+pub(crate) use planning::{planning_week, week_length};
 #[cfg(feature = "ts")]
 pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
-use super::SchoolReads;
 use crate::rooms::{RoomText, Rooms};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use super::agenda_layout::finalize_agenda;
 use super::alternation::{self, Alternation, Resolution};
 use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
+use super::class_room::{self, school_room};
 use super::colors::display_color;
 use super::course_scope::placements;
 use super::{
@@ -39,6 +39,7 @@ pub enum OccurrenceKind {
 /// quiz (小テスト) or cancelled (休講).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum SessionMark {
     Class,
@@ -101,8 +102,9 @@ pub struct Occurrence {
     /// An exam block the user marked as a quiz (小テスト) held in class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiz: Option<bool>,
-    /// The published exam changed after the user corrected it, or left the
-    /// exam timetable; the block keeps the user's values until they choose.
+    /// The school changed an exam or a class's room after the person set
+    /// their own, or the exam left the exam timetable; the block keeps the
+    /// person's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
     /// The course's usual rooms as shown, joined by ` / `, when an exam from the
@@ -114,6 +116,9 @@ pub struct Occurrence {
     /// own times or it shares the time with another block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<GridSlot>,
+    /// The person can set this class's room (`WorkspaceQuery::ClassRoom`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_editable: Option<bool>,
     /// The session's current mark, for the menu that changes it; none on a
     /// block the person cannot mark: an event, or a planned course's session
     /// that has no mark to clear (it has no sessions of its own yet).
@@ -199,25 +204,49 @@ pub(crate) struct ScheduleProblem {
     pub(crate) message: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct AgendaOptions {
     pub include_personal: bool,
     pub(crate) include_cancelled_courses: bool,
-    pub courses: Option<Arc<[Value]>>,
-    pub events: Option<Vec<Value>>,
 }
 
 mod planning;
 
+#[cfg(test)]
 impl Default for AgendaOptions {
     fn default() -> Self {
         Self {
             include_personal: true,
             include_cancelled_courses: false,
-            courses: None,
-            events: None,
         }
     }
+}
+
+/// A course's meetings without those another covers. Imported summaries can
+/// contain both a full meeting and a contained slot (5–8 plus 7–8), and one
+/// course cannot clash with its own duplicate. The school's rooms tell
+/// duplicates, so a room the person sets on one does not bring the other back.
+pub(super) fn covering_meetings(meetings: &[Value], clock: &[TeachingPeriod]) -> Vec<Value> {
+    let covers = |a: &Value, b: &Value| {
+        a["days"] == b["days"]
+            && school_room(a) == school_room(b)
+            && a["termIds"] == b["termIds"]
+            && meeting_clock(a, clock)
+                .ok()
+                .zip(meeting_clock(b, clock).ok())
+                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
+                    start_a <= start_b && end_a >= end_b
+                })
+    };
+    let mut kept = Vec::<Value>::new();
+    for meeting in meetings {
+        if kept.iter().any(|existing| covers(existing, meeting)) {
+            continue;
+        }
+        kept.retain(|existing| !covers(meeting, existing));
+        kept.push(meeting.clone());
+    }
+    kept
 }
 
 /// Courses on the timetable of `term`: those with a live membership or plan
@@ -241,29 +270,7 @@ pub(crate) fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
                         .and_then(Value::as_array)
                         .is_none_or(|terms| terms.iter().any(|t| t.as_str() == Some(term)))
                 });
-                // Imported summaries can contain both a full meeting and a
-                // contained slot (5–8 plus 7–8). One course cannot clash with
-                // its own duplicate; retain the covering slot for each day.
-                let mut normalized = Vec::<Value>::new();
-                for meeting in meetings.iter() {
-                    let covers = |a: &Value, b: &Value| {
-                        a["days"] == b["days"]
-                            && a["room"] == b["room"]
-                            && a["termIds"] == b["termIds"]
-                            && meeting_clock(a, &clock)
-                                .ok()
-                                .zip(meeting_clock(b, &clock).ok())
-                                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
-                                    start_a <= start_b && end_a >= end_b
-                                })
-                    };
-                    if normalized.iter().any(|existing| covers(existing, meeting)) {
-                        continue;
-                    }
-                    normalized.retain(|existing| !covers(meeting, existing));
-                    normalized.push(meeting.clone());
-                }
-                *meetings = normalized;
+                *meetings = covering_meetings(meetings, &clock);
             }
             course
         })
@@ -288,7 +295,6 @@ impl<'a> CourseSessions<'a> {
         workspace: &'a Value,
         rooms: &'a Rooms,
         term: &'a str,
-        courses: Option<Arc<[Value]>>,
     ) -> Result<Self, ScheduleError> {
         let changes: HashMap<_, _> = array(workspace, "scheduleOverrides")
             .iter()
@@ -305,7 +311,7 @@ impl<'a> CourseSessions<'a> {
             workspace,
             rooms,
             term,
-            courses: courses.unwrap_or_else(|| scheduled_courses(workspace, term).into()),
+            courses: scheduled_courses(workspace, term).into(),
             range: quarter_range(workspace, term)?,
             periods: teaching_periods(workspace)?,
             changes,
@@ -324,6 +330,18 @@ impl<'a> CourseSessions<'a> {
             return Ok(None);
         };
         Ok(self.sources(date, Some(key))?.pop())
+    }
+
+    /// The course and the meeting a weekly session's key names.
+    fn weekly_meeting(&self, key: &str) -> Option<(&Value, &Value)> {
+        let key = key.strip_suffix(key_date(key)?)?.strip_suffix('-')?;
+        self.courses.iter().find_map(|course| {
+            let index = key
+                .strip_prefix(text(course, "id")?)?
+                .strip_prefix("-weekly-")?;
+            let meeting = array(course, "meetings").get(index.parse::<usize>().ok()?)?;
+            Some((course, meeting))
+        })
     }
 
     pub(super) fn edited(&self, mut block: Occurrence, change: &Value) -> Option<Occurrence> {
@@ -425,6 +443,9 @@ impl<'a> CourseSessions<'a> {
                     cancelled.then_some(true),
                 );
                 block.alternation = marker;
+                block.source_changed = class_room::conflict(course, meeting, self.rooms)
+                    .is_some()
+                    .then_some(true);
                 blocks.push(block);
             }
             // A class date the person added (slotledger `3eb157`): the course
@@ -607,13 +628,11 @@ impl<'a> CourseSessions<'a> {
     ) -> Result<Vec<Occurrence>, ScheduleError> {
         let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
         if options.include_personal {
-            let events = options.events.unwrap_or_else(|| {
-                array(self.workspace, "events")
-                    .iter()
-                    .filter(|row| text(row, "termId") == Some(self.term))
-                    .cloned()
-                    .collect()
-            });
+            let events: Vec<Value> = array(self.workspace, "events")
+                .iter()
+                .filter(|row| text(row, "termId") == Some(self.term))
+                .cloned()
+                .collect();
             blocks.extend(personal_occurrences(date, &events)?);
         }
         finalize_agenda(blocks, &self.periods)
@@ -629,13 +648,40 @@ pub(crate) fn session_with(
     key: &str,
     change: Option<&Value>,
 ) -> Result<Option<Occurrence>, ScheduleError> {
+    Ok(
+        session_source(workspace, rooms, key)?.and_then(|(sessions, session)| match change {
+            Some(change) => sessions.edited(session, change),
+            None => Some(session),
+        }),
+    )
+}
+
+/// The course and the meeting behind the weekly class session `key` names, the
+/// course as its quarter's timetable has it.
+pub(super) fn weekly_meeting(
+    workspace: &Value,
+    rooms: &Rooms,
+    key: &str,
+) -> Result<Option<(Value, Value)>, ScheduleError> {
+    Ok(
+        session_source(workspace, rooms, key)?.and_then(|(sessions, _)| {
+            let (course, meeting) = sessions.weekly_meeting(key)?;
+            Some((course.clone(), meeting.clone()))
+        }),
+    )
+}
+
+/// The quarter whose timetable has the class session `key` names, and that
+/// session as published.
+fn session_source<'a>(
+    workspace: &'a Value,
+    rooms: &'a Rooms,
+    key: &str,
+) -> Result<Option<(CourseSessions<'a>, Occurrence)>, ScheduleError> {
     for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
-        let sessions = CourseSessions::new(workspace, rooms, term, None)?;
+        let sessions = CourseSessions::new(workspace, rooms, term)?;
         if let Some(session) = sessions.original(key)? {
-            return Ok(match change {
-                Some(change) => sessions.edited(session, change),
-                None => Some(session),
-            });
+            return Ok(Some((sessions, session)));
         }
     }
     Ok(None)
@@ -680,7 +726,7 @@ pub(crate) fn occurrences_on_date(
     options: AgendaOptions,
 ) -> Result<Vec<Occurrence>, ScheduleError> {
     let rooms = Rooms::default();
-    let sessions = CourseSessions::new(workspace, &rooms, term, options.courses.clone())?;
+    let sessions = CourseSessions::new(workspace, &rooms, term)?;
     sessions.agenda_on(date, &[], options)
 }
 
@@ -742,6 +788,7 @@ fn personal_occurrence(
         source_changed: None,
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     })
 }
@@ -853,6 +900,7 @@ fn course_occurrence(
         source_changed: None,
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     }
 }
@@ -907,18 +955,6 @@ pub(crate) fn overlap(a: &Occurrence, b: &Occurrence) -> Result<bool, ScheduleEr
         && format!("{}T{}", b.date, b.start_time) < end_a)
 }
 
-pub(crate) fn resolve_day_agenda(
-    workspace: &Value,
-    school: &SchoolReads,
-    term: &str,
-    date: &str,
-    options: AgendaOptions,
-) -> Result<Vec<Occurrence>, ScheduleError> {
-    let sessions = CourseSessions::new(workspace, &school.rooms, term, options.courses.clone())?;
-    let published = super::exams::published_exam_views(workspace, school, term);
-    sessions.agenda_on(date, &published, options)
-}
-
 fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Occurrence> {
     let cancelled = exam.status != "scheduled";
     if cancelled && !(include_cancelled && exam.mark.as_deref() == Some("cancelled")) {
@@ -962,6 +998,7 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         source_changed: exam.conflict.is_some().then_some(true),
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     })
 }

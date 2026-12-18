@@ -5,6 +5,7 @@ pub(crate) mod alternation;
 mod assignment_board;
 mod calendar;
 mod civil;
+pub(crate) mod class_room;
 mod colors;
 mod course_content;
 mod course_detail;
@@ -42,7 +43,6 @@ pub(crate) use lesson_plan::{
 pub use lesson_plan::{
     ClassDayDraft, ClassDayEdit, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
 };
-mod requests;
 mod school;
 mod search;
 mod tasks;
@@ -65,6 +65,7 @@ use ts_rs::TS;
 
 pub use calendar::TimetableYear;
 pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
+pub use class_room::{ClassRoom, RoomConflict, RoomScope, RoomSlot};
 pub(crate) use colors::is_hex_color;
 pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
@@ -75,12 +76,12 @@ pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
 pub(crate) use event_draft::event_problem;
-pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
+pub use event_draft::{EventCheck, EventDraft, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
     exam_views, linked_exam_override, marked_session_override, recorded_exam,
-    removed_exam_override, ExamCorrection,
+    removed_exam_override, session_room_override, ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
@@ -98,18 +99,19 @@ pub use assignment_board::AssignmentBoard;
 pub(crate) use occurrence::schedule_problems;
 #[cfg(feature = "agent")]
 pub(crate) use occurrence::ScheduleProblem;
-pub use range::TimetableMode;
+#[cfg(test)]
+pub(crate) use reminders::notification_plan;
 pub(crate) use reminders::ReminderChanges;
-pub(crate) use requests::ColorCourse;
 pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;
 pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
-pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
-pub(crate) use tasks::{is_custom_assignment, is_other_deadline};
+pub(crate) use tasks::{assignment_submitted, due_at, is_custom_assignment, is_other_deadline};
+#[cfg(feature = "agent")]
+pub(crate) use tasks::{deadline_passed, missed_lately};
 #[cfg(test)]
 use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
@@ -119,7 +121,7 @@ pub(crate) use today::classes_on;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
-    alternation::class_group_choices, alternation::validate_class_groups,
+    alternation::class_group_choices, alternation::takes_turns, alternation::validate_class_groups,
     alternation::validate_semester, alternation::ClassGroup, alternation::ClassGroupChoice,
 };
 #[cfg(feature = "agent")]
@@ -127,35 +129,30 @@ pub(crate) use {
     alternation::Alternation, alternation::PairedCourse, exams::ExamConflict, exams::ExamSchedule,
 };
 pub(crate) use {
-    calendar::academic_term_for_date, calendar::academic_year_calendar,
-    calendar::AcademicYearCalendar, calendar::QuarterRange,
+    calendar::academic_year_calendar, calendar::AcademicYearCalendar, calendar::QuarterRange,
 };
 pub(crate) use {colors::display_color, colors::event_color};
 pub(crate) use {
     course_detail::assignment_detail, course_detail::course_detail, course_detail::AssignmentDetail,
 };
 pub(crate) use {
-    occurrence::intensive_days, occurrence::planning_week, occurrence::resolve_day_agenda,
-    occurrence::scheduled_courses, occurrence::validate_academic_profile,
-    occurrence::AgendaOptions, occurrence::GridSlot, occurrence::Occurrence,
-    occurrence::OccurrenceKind, occurrence::SessionMark,
+    occurrence::intensive_days, occurrence::planning_week, occurrence::scheduled_courses,
+    occurrence::validate_academic_profile, occurrence::AgendaOptions, occurrence::GridSlot,
+    occurrence::Occurrence, occurrence::OccurrenceKind, occurrence::SessionMark,
 };
 pub use {
-    reminders::glance, reminders::NotificationItem, reminders::NotificationPlan,
-    reminders::NotificationSink, reminders::NotificationSinkError, reminders::ReminderError,
-};
-pub(crate) use {
-    reminders::notification_plan,
-    reminders::GlanceSnapshot,
-    reminders::NotificationLocale,
-    reminders::ReminderService,
-    reminders::DEFAULT_ASSIGNMENT_LEADS,
-    reminders::{DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES},
+    reminders::NotificationItem, reminders::NotificationPlan, reminders::NotificationSink,
+    reminders::NotificationSinkError, reminders::ReminderError,
 };
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub use {
     reminders::ReminderDeliveryPlan, reminders::ReminderPort, reminders::ReminderPortFacts,
     reminders::ReminderReceipt,
+};
+pub(crate) use {
+    reminders::ReminderService,
+    reminders::DEFAULT_ASSIGNMENT_LEADS,
+    reminders::{DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES},
 };
 pub(crate) use {
     tasks::deadline_view, tasks::task_view, tasks::AssignmentState, tasks::HandInAvailability,
@@ -179,61 +176,41 @@ pub enum ScheduleError {
     Compatibility(String),
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AgendaRequestOptions {
-    #[serde(default)]
-    pub include_personal: Option<bool>,
-    #[serde(default)]
-    pub include_cancelled_courses: bool,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub courses: Option<Vec<Value>>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub events: Option<Vec<Value>>,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 pub enum WorkspaceQuery {
+    /// The alerts to show: the project's, and this device's closed ones left out.
     Announcements,
+    /// The clock of each teaching period, the person's own where they set one.
     TeachingPeriods,
-    WorkspaceOverview {
-        term: String,
-    },
+    /// The terms, the term to show and its courses with credits and colours. An
+    /// empty `term` is the one the app opens on.
+    WorkspaceOverview { term: String },
+    /// The published data this device follows and the state of each.
     SubscriptionViews,
-    PlanningWeek {
-        term: String,
-    },
-    AcademicYears {
-        date: String,
-        selected_year: i32,
-    },
-    TaskView {
-        now: String,
-    },
+    /// A term's timetable as a template: its courses and weekly events by weekday,
+    /// with the classes that clash.
+    PlanningWeek { term: String },
+    /// The academic years there is calendar data for, with the current one and
+    /// `selectedYear`.
+    AcademicYears { date: String, selected_year: i32 },
+    /// Every assignment grouped by when it is due, by term and for Today, with each
+    /// one's state and deadline.
+    TaskView { now: String },
     /// Today: phase, hero and sections for this moment.
-    Today {
-        now: String,
-    },
+    Today { now: String },
     /// The selected date's agenda, with the surrounding week for navigation.
-    TodayAgenda {
-        date: Option<String>,
-        now: String,
-    },
-    /// Calendar pages and their axes. Reach counts weeks on either side.
-    TimetableWeeks {
-        monday: String,
-        reach: u8,
-        mode: TimetableMode,
-    },
+    TodayAgenda { date: Option<String>, now: String },
+    /// Timetable weeks and their axes: classes, exams and personal events,
+    /// Monday to Friday and the weekend days each week reaches. Reach counts
+    /// weeks on either side.
+    TimetableWeeks { monday: String, reach: u8 },
     /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
         now: String,
@@ -241,15 +218,9 @@ pub enum WorkspaceQuery {
         term: Option<String>,
     },
     /// A course's page. Exams over at `now` are left out.
-    CourseDetail {
-        course_id: String,
-        now: String,
-    },
+    CourseDetail { course_id: String, now: String },
     /// A course's LMS content lesson by lesson.
-    CourseContent {
-        course_id: String,
-        now: String,
-    },
+    CourseContent { course_id: String, now: String },
     /// A course's class days as `draft` would leave them, numbered: the
     /// class-days editor's preview (slotledger `3eb157`).
     ClassDays {
@@ -263,77 +234,48 @@ pub enum WorkspaceQuery {
         edit: Option<ClassDayEdit>,
     },
     /// What a search inside one course's content finds.
-    CourseSearch {
-        course_id: String,
-        query: String,
-    },
-    DeadlineDisplay {
-        at: String,
-        now: String,
-    },
+    CourseSearch { course_id: String, query: String },
+    /// How long until, or since, the deadline `at`, as the app words it.
+    DeadlineDisplay { at: String, now: String },
     /// One assignment with its LMS text and files, for an in-app page.
-    AssignmentDetail {
-        assignment_id: String,
-    },
+    AssignmentDetail { assignment_id: String },
+    /// The courses an exam can be linked to, and the other exams `courseId` has.
     ExamAssociation {
         exam_key: String,
         course_id: Option<String>,
     },
-    LectureSearch {
-        term: Option<String>,
-        query: String,
-    },
-    LectureList {
-        term: String,
-        now: String,
-    },
-    DayAgenda {
-        term: String,
-        date: String,
-        #[serde(default)]
-        options: AgendaRequestOptions,
-    },
-    CalendarState {
-        date: String,
-    },
-    QuarterRange {
-        term: String,
-    },
-    ScheduledCourses {
-        term: String,
-    },
+    /// The courses, assignments, materials and exams `query` finds, in one term or
+    /// in all.
+    LectureSearch { term: Option<String>, query: String },
+    /// A term's courses with the next class of each, and its exams.
+    LectureList { term: String, now: String },
+    /// The courses on a term's timetable.
+    ScheduledCourses { term: String },
     /// This quarter's enrolled courses, for opening their past exams.
     ExamCourses,
-    AcademicYear {
-        year: i32,
-    },
+    /// An academic year's calendar: its quarters, marked days and important dates.
+    AcademicYear { year: i32 },
     /// Every week of an academic year with its quarter, for the timetable's
     /// time picker.
-    TimetableYear {
-        year: i32,
-    },
+    TimetableYear { year: i32 },
+    /// A quarter's classes, and weekly events when `scope` says so, as an iCalendar
+    /// file.
     QuarterIcs {
         term: String,
         #[serde(default)]
         scope: CalendarExportScope,
         generated_at: String,
     },
-    DeclaredCredits {
-        term: String,
-    },
-    DisplayColor {
-        course: ColorCourse,
-    },
+    /// The dates from `from` to `to` with the clock of `periods`, for an intensive
+    /// course.
     IntensiveDays {
         from: String,
         to: String,
         periods: [u8; 2],
     },
+    /// Whether an academic profile can be saved, as saving judges it.
     ValidateAcademicProfile {
-        profile: crate::contracts::AcademicProfile,
-    },
-    AcademicTermForDate {
-        date: String,
+        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         profile: crate::contracts::AcademicProfile,
     },
     /// A new weekly event added for the civil `date` (today, or a dated
@@ -346,8 +288,14 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         periods: Option<[u8; 2]>,
     },
+    /// The form for the stored weekly event `id`.
+    EventDraft { id: String },
+    /// The form for the room of the class session `key` (`Occurrence::key`)
+    /// names, offered where `Occurrence::room_editable` is set.
+    ClassRoom { key: String },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
+        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         meetings: Vec<crate::contracts::Meeting>,
     },
     /// Whether a weekly event's form can be saved, as saving judges it.
@@ -361,32 +309,17 @@ pub enum WorkspaceQuery {
         #[cfg_attr(feature = "ts", ts(optional))]
         color: Option<String>,
     },
-    Glance {
-        now: String,
-    },
-    NotificationPlan {
-        now: String,
-        horizon: String,
-        #[serde(default)]
-        locale: Option<NotificationLocale>,
-    },
     /// Semesters with 物理学演習・実験 and the red/white group of each.
-    ClassGroups {
-        today: String,
-    },
-    /// Workspace records as stored, only the fields named (e.g. `settings`,
+    ClassGroups { today: String },
+    /// Workspace records as stored, without deleted ones, only the fields named (e.g. `settings`,
     /// `plans`), for a page that edits them; settings, terms and the current
     /// term come with every answer.
-    Records {
-        fields: Vec<String>,
-    },
+    Records { fields: Vec<String> },
     /// The settings a phone shows, typed.
     Preferences,
     /// The CSS and script a school site's pages take, for the desktop's
     /// editor; the phones only switch and reset them.
-    SiteStyleSource {
-        site: SchoolSite,
-    },
+    SiteStyleSource { site: SchoolSite },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
 }
@@ -452,21 +385,17 @@ impl WorkspaceQuery {
             | Self::Preferences
             | Self::SiteStyleSource { .. }
             | Self::StudyProfile => &[Settings],
-            Self::DisplayColor { .. }
-            | Self::EventCheck { .. }
+            Self::EventCheck { .. }
             | Self::CourseCheck { .. }
-            | Self::ValidateAcademicProfile { .. }
-            | Self::AcademicTermForDate { .. } => &[],
+            | Self::ValidateAcademicProfile { .. } => &[],
+            Self::EventDraft { .. } => &[Events],
             Self::TeachingPeriods
             | Self::NewEventDraft { .. }
             | Self::IntensiveDays { .. }
             | Self::AcademicYears { .. }
-            | Self::CalendarState { .. }
-            | Self::QuarterRange { .. }
             | Self::AcademicYear { .. }
             | Self::TimetableYear { .. } => CALENDAR,
             Self::SubscriptionViews => &[Subscriptions, Freshness, Settings],
-            Self::DeclaredCredits { .. } => &[Registrations, Settings],
             Self::ScheduledCourses { .. } | Self::ExamCourses | Self::ClassGroups { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
             }
@@ -492,7 +421,7 @@ impl WorkspaceQuery {
             ],
             Self::TimetableWeeks { .. }
             | Self::PlanningWeek { .. }
-            | Self::DayAgenda { .. }
+            | Self::ClassRoom { .. }
             | Self::QuarterIcs { .. } => AGENDA,
             Self::ExamAssociation { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
@@ -531,8 +460,7 @@ impl WorkspaceQuery {
             | Self::TodayAgenda { .. }
             | Self::CourseContent { .. }
             | Self::ClassDays { .. }
-            | Self::CourseSearch { .. }
-            | Self::Glance { .. } => &[
+            | Self::CourseSearch { .. } => &[
                 Courses,
                 Registrations,
                 Finder,
@@ -544,7 +472,6 @@ impl WorkspaceQuery {
                 Subscriptions,
                 Settings,
             ],
-            Self::NotificationPlan { .. } => REMINDER_FIELDS,
         }
     }
 }
@@ -622,7 +549,9 @@ pub enum CourseTimetableControl {
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
-    pub can_delete_course: bool,
+    /// The person made this course: every field is theirs to edit, and it can
+    /// be deleted. The school sets the rest of any other course.
+    pub owned: bool,
     pub timetable: Option<CourseTimetableControl>,
 }
 
@@ -682,26 +611,20 @@ pub enum WorkspaceQueryResult {
     ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
+    EventDraft(EventDraft),
+    ClassRoom(ClassRoom),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
-    DayAgenda(Vec<Occurrence>),
-    CalendarState(#[cfg_attr(feature = "ts", ts(type = "unknown | null"))] Option<Value>),
-    QuarterRange(Option<QuarterRange>),
     ScheduledCourses(#[cfg_attr(feature = "ts", ts(type = "unknown[]"))] Vec<Value>),
     ExamCourses(ExamCourseList),
     AcademicYear(AcademicYearCalendar),
     TimetableYear(TimetableYear),
     QuarterIcs(String),
-    DeclaredCredits(Option<f64>),
-    DisplayColor(String),
     IntensiveDays(Vec<ScheduleIntensiveDay>),
     AcademicProfile(#[cfg_attr(feature = "ts", ts(type = "unknown"))] Value),
-    AcademicTerm(Option<String>),
-    Glance(GlanceSnapshot),
-    NotificationPlan(NotificationPlan),
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
     Preferences(Preferences),
@@ -822,13 +745,11 @@ pub fn query(
         WorkspaceQuery::TodayAgenda { date, now } => Ok(WorkspaceQueryResult::TodayAgenda(
             today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::TimetableWeeks {
-            monday,
-            reach,
-            mode,
-        } => Ok(WorkspaceQueryResult::TimetableWeeks(
-            range::timetable_weeks(workspace, school, &monday, reach, mode)?,
-        )),
+        WorkspaceQuery::TimetableWeeks { monday, reach } => {
+            Ok(WorkspaceQueryResult::TimetableWeeks(
+                range::timetable_weeks(workspace, school, &monday, reach)?,
+            ))
+        }
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
             Ok(WorkspaceQueryResult::AssignmentBoard(assignment_board(
@@ -873,6 +794,12 @@ pub fn query(
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
         )),
+        WorkspaceQuery::EventDraft { id } => Ok(WorkspaceQueryResult::EventDraft(
+            event_draft::event_draft(workspace, &id)?,
+        )),
+        WorkspaceQuery::ClassRoom { key } => Ok(WorkspaceQueryResult::ClassRoom(
+            class_room::class_room(workspace, &school.rooms, &key)?,
+        )),
         WorkspaceQuery::CourseCheck { meetings } => {
             Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
         }
@@ -902,38 +829,6 @@ pub fn query(
         WorkspaceQuery::LectureList { term, now } => Ok(WorkspaceQueryResult::LectureList(
             lecture_list::lecture_list(workspace, school, &term, parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::DayAgenda {
-            term,
-            date,
-            options,
-        } => {
-            Term::parse(&term)?;
-            parse_civil_date(&date)?;
-            Ok(WorkspaceQueryResult::DayAgenda(resolve_day_agenda(
-                workspace,
-                school,
-                &term,
-                &date,
-                AgendaOptions {
-                    include_personal: options.include_personal.unwrap_or(true),
-                    include_cancelled_courses: options.include_cancelled_courses,
-                    courses: options.courses.map(Into::into),
-                    events: options.events,
-                },
-            )?))
-        }
-        WorkspaceQuery::CalendarState { date } => {
-            parse_civil_date(&date)?;
-            Ok(WorkspaceQueryResult::CalendarState(
-                calendar::calendar_state(workspace, &date),
-            ))
-        }
-        WorkspaceQuery::QuarterRange { term } => {
-            Term::parse(&term)?;
-            Ok(WorkspaceQueryResult::QuarterRange(calendar::quarter_range(
-                workspace, &term,
-            )?))
-        }
         WorkspaceQuery::ScheduledCourses { term } => {
             Term::parse(&term)?;
             Ok(WorkspaceQueryResult::ScheduledCourses(scheduled_courses(
@@ -959,12 +854,6 @@ pub fn query(
                 workspace, school, &term, scope, now,
             )?))
         }
-        WorkspaceQuery::DeclaredCredits { term } => Ok(WorkspaceQueryResult::DeclaredCredits(
-            declared_term_credits(array(workspace, "registrations"), &term)?,
-        )),
-        WorkspaceQuery::DisplayColor { course } => Ok(WorkspaceQueryResult::DisplayColor(
-            display_color(&request_value(course)?),
-        )),
         WorkspaceQuery::IntensiveDays { from, to, periods } => {
             let teaching_periods = teaching_periods(workspace)?;
             Ok(WorkspaceQueryResult::IntensiveDays(intensive_days(
@@ -979,28 +868,6 @@ pub fn query(
                 validate_academic_profile(&request_value(profile)?)?,
             ))
         }
-        WorkspaceQuery::AcademicTermForDate { date, profile } => {
-            Ok(WorkspaceQueryResult::AcademicTerm(academic_term_for_date(
-                &date,
-                &request_value(profile)?,
-            )?))
-        }
-        WorkspaceQuery::Glance { now } => Ok(WorkspaceQueryResult::Glance(glance(
-            workspace,
-            school,
-            parse_timestamp(&now)?,
-        )?)),
-        WorkspaceQuery::NotificationPlan {
-            now,
-            horizon,
-            locale,
-        } => Ok(WorkspaceQueryResult::NotificationPlan(notification_plan(
-            workspace,
-            school,
-            parse_timestamp(&now)?,
-            parse_timestamp(&horizon)?,
-            locale,
-        )?)),
         WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
             preferences::preferences(workspace)?,
         )),
@@ -1013,9 +880,15 @@ pub fn query(
         WorkspaceQuery::Records { fields } => {
             let mut records = serde_json::Map::new();
             for field in fields.iter().map(String::as_str).chain(ALWAYS_RECORDS) {
-                if let Some(value) = workspace.get(field) {
-                    records.insert(field.to_owned(), value.clone());
-                }
+                let Some(value) = workspace.get(field) else {
+                    continue;
+                };
+                // Core computes with deleted rows; no page shows one.
+                let shown = match value {
+                    Value::Array(rows) => rows.iter().filter(|row| visible(row)).cloned().collect(),
+                    value => value.clone(),
+                };
+                records.insert(field.to_owned(), shown);
             }
             records.insert(
                 "reminderLeadOptions".into(),
@@ -1119,7 +992,8 @@ fn workspace_overview(
         courses
             .iter()
             .filter_map(|course| course.get("credits").and_then(Value::as_f64))
-            .sum()
+            // Not `sum`: of no course it is -0.
+            .fold(0.0, |total, credits| total + credits)
     });
     let mut default_finder_keys = vec![if selected == current {
         "curr".into()
@@ -1205,8 +1079,7 @@ pub(crate) fn not_deleted(row: &Value) -> bool {
 }
 
 pub(crate) fn visible(value: &Value) -> bool {
-    value.get("deletedAt").is_none_or(Value::is_null)
-        && value.get("missingSince").is_none_or(Value::is_null)
+    not_deleted(value) && value.get("missingSince").is_none_or(Value::is_null)
 }
 
 /// A membership of a course the person takes: one they did not withdraw from.
@@ -1248,10 +1121,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         SessionMark::decl(cfg),
         GridSlot::decl(cfg),
         Occurrence::decl(cfg),
-        NotificationLocale::decl(cfg),
         reminders::NotificationPriority::decl(cfg),
-        NotificationItem::decl(cfg),
-        NotificationPlan::decl(cfg),
         ReminderLeadOptions::decl(cfg),
         Preferences::decl(cfg),
         NotificationChoices::decl(cfg),
@@ -1260,15 +1130,11 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
-        GlanceSnapshot::decl(cfg),
-        AgendaRequestOptions::decl(cfg),
         DatedAgenda::decl(cfg),
         occurrence::PlanningDay::decl(cfg),
         occurrence::CourseConflict::decl(cfg),
         PlanningWeek::decl(cfg),
         occurrence::EventCarryOver::decl(cfg),
-        ColorCourse::decl(cfg),
-        requests::ColorOverrides::decl(cfg),
         CourseDetail::decl(cfg),
         AssignmentDetail::decl(cfg),
         AssignmentState::decl(cfg),
@@ -1299,6 +1165,11 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LectureSearch::decl(cfg),
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
+        EventDraft::decl(cfg),
+        ClassRoom::decl(cfg),
+        class_room::RoomScope::decl(cfg),
+        class_room::RoomSlot::decl(cfg),
+        RoomConflict::decl(cfg),
         EventCheck::decl(cfg),
         CourseCheck::decl(cfg),
         MeetingProblem::decl(cfg),
@@ -1334,7 +1205,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lecture_list::LectureExamGroups::decl(cfg),
         LectureList::decl(cfg),
         TimetablePage::decl(cfg),
-        TimetableMode::decl(cfg),
         TodayAgenda::decl(cfg),
         today_agenda::AgendaDate::decl(cfg),
         today_agenda::AgendaRow::decl(cfg),

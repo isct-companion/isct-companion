@@ -169,7 +169,7 @@ export function undoubleBackslashes(formula: string): string {
     return formula;
   return formula.replace(
     /(\\+)([A-Za-z]+)?/g,
-    (all: string, run: string, name: string | undefined, offset: number) => {
+    (_all: string, run: string, name: string | undefined, offset: number) => {
       const half = "\\".repeat(Math.ceil(run.length / 2));
       if (run.length !== 2) return half + (name ?? "");
       if (!name) {

@@ -7,10 +7,11 @@
 //!
 //! `cargo test -p app-core --features campus-vpn --lib school_session::vpn -- --ignored --nocapture`
 use super::*;
+use crate::test_support::MemoryVault;
 use crate::{
     net::Http,
     school_auth::{SchoolAuthService, SchoolCredentials},
-    school_session::{tests::MemoryVault, SchoolConnectOutcome},
+    school_session::SchoolConnectOutcome,
 };
 use std::sync::Arc;
 

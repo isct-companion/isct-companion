@@ -84,9 +84,9 @@ impl From<CoreRoute> for WidgetRoute {
 #[uniffi::export]
 impl Session {
     pub fn attach_widgets(&self, port: Arc<dyn NativeWidgets>) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner
             .core
@@ -95,9 +95,9 @@ impl Session {
     }
 
     pub fn refresh_widgets(&self) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner.core.refresh_widgets();
         Ok(())
@@ -108,8 +108,11 @@ impl Session {
             .ok()
             .as_ref()
             .and_then(WidgetDestination::from_url)
-            .ok_or_else(|| SdkError::InvalidInput {
-                detail: "Invalid widget destination".into(),
+            .ok_or_else(|| {
+                SdkError::new(
+                    crate::types::ErrorCode::InvalidInput,
+                    "Invalid widget destination",
+                )
             })?;
         self.blocking(move |inner| {
             Ok(OperationResult::WidgetRoute {

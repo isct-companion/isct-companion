@@ -12,14 +12,14 @@ import {
   overviewFor,
   planItemFor,
   planningWeekFor,
-  readRepoFile,
+  required,
   lectureListFor,
   textOf,
   typeInto,
   until,
-  watchConsoleErrors,
   workspaceFixture,
   type FakeCore,
+  type FakeCoreOptions,
   type MountedApp,
   FINDER_READS,
 } from "@tests/harness";
@@ -31,9 +31,8 @@ import type {
   FinderCourse,
   FinderPage,
   FinderRowView,
-  Quarter,
 } from "@app/generated/persistence";
-import type { Course, TermId, Workspace } from "@app/lib/model";
+import type { Course, TermId } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 
 /**
@@ -45,8 +44,7 @@ import type { WorkspaceIntent } from "@app/lib/workspace-intents";
  * harness answers the real query path with `queries` / `finderHandler`, so a
  * passing test says something about the app rather than about a mock.
  *
- * Local helpers below exist because the harness has no finder-page builder:
- * `finderPage`, `factorFor`, `chooseOption`, `timetableTitles`, `planningWeekByDay`.
+ * Local helpers below exist because the harness has no finder-page builder.
  */
 
 const FALLBACK = "2026-3Q" as TermId;
@@ -99,7 +97,6 @@ function finderPage(
   ];
   const eligibility = options.eligibility ?? {};
   const placedOfferingIds = core.workspace.courses
-    .filter((row) => !row.deletedAt)
     .map((row) => row.offeringId)
     .filter((id): id is string => !!id);
   const row = (course: FinderCourse): FinderRowView => {
@@ -108,8 +105,7 @@ function finderPage(
       course,
       matched: [],
       placed: placedOfferingIds.includes(course.id),
-      clash: false,
-      replaces: [],
+      clashes: [],
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
       ...(verdict && verdict.status !== "allowed"
@@ -127,7 +123,6 @@ function finderPage(
       currentQuarter: 3,
       recommended: options.recommended ?? {},
       departments: [],
-      busy: [],
     },
     factors: nextKeys.map(factorFor),
     duplicates: 0,
@@ -167,10 +162,7 @@ type Handle = (
   core: FakeCore,
 ) => unknown;
 
-/**
- * Answers `finder_query` from `handle`, not `finder`, because only `handle`
- * receives the live fake store — needed so `placed` follows a commit.
- */
+/** A `handle` answering `finder_query` from `options`, and `extra` the rest. */
 const finderHandler =
   (options: FinderOptions, extra?: Handle): Handle =>
   (command, args, core) => {
@@ -189,17 +181,6 @@ const finderHandler =
  */
 const settled = <T,>(check: () => T): Promise<T> =>
   vi.waitFor(check, { timeout: 15_000 });
-
-function required<T extends Element>(
-  find: () => T | null | undefined,
-  what: string,
-): Promise<T> {
-  return settled(() => {
-    const found = find();
-    if (!found) throw new Error(`${what} is not ready`);
-    return found;
-  });
-}
 
 function timetableTitles(host: HTMLElement): string[] {
   return [
@@ -280,12 +261,16 @@ afterEach(async () => {
   app = undefined;
 });
 
-function plannerQueries(allTerms: TermId[] = [FALLBACK]) {
+function plannerQueries(
+  allTerms: TermId[] = [FALLBACK],
+  placements: Record<string, unknown> = {},
+) {
   return {
     workspaceOverview: (query: unknown, core: FakeCore) =>
       overviewFor(core.workspace, {
         term: (query as { term: string }).term || core.workspace.selectedTerm,
         allTerms,
+        placements,
         coursesTerm: core.workspace.selectedTerm,
         selectedTerm: core.workspace.selectedTerm,
         currentTerm: core.workspace.currentTerm,
@@ -296,6 +281,28 @@ function plannerQueries(allTerms: TermId[] = [FALLBACK]) {
       lectureListFor(core.workspace),
   };
 }
+
+/** The planner over an empty quarter whose catalog holds one course. */
+function mountPlanner(
+  options: Partial<FakeCoreOptions> = {},
+): Promise<MountedApp> {
+  return mountApp(
+    {
+      workspace: workspaceFixture(),
+      queries: plannerQueries(),
+      handle: finderHandler({ courses: [eligible] }),
+      ...options,
+    },
+    { route: paths.timetable() },
+  );
+}
+
+/** The keys of the conditions the person committed, as Core was asked. */
+const committed = (core: FakeCore): string[] =>
+  core.commands("finder_query").flatMap((call) => {
+    const { action } = call.args.request as { action?: FinderAction | null };
+    return action?.kind === "commit" ? [action.key] : [];
+  });
 
 /* ------------------------------------------------------------------ *
  * Searching and placing.
@@ -310,14 +317,9 @@ describe("the course planner", () => {
         { kind: "text", key: "room:W9", count: 1 },
       ],
     };
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler(options),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler(options),
+    });
     const input = await enablePlanning(app);
     await typeInto(input, "teacher:");
     await settled(() =>
@@ -335,35 +337,17 @@ describe("the course planner", () => {
       });
     await key("Enter", true);
     expect(
-      app.core.calls.filter(
-        (c) =>
-          c.command === "finder_query" &&
-          (c.args.request as { action?: unknown }).action,
-      ),
-    ).toHaveLength(0);
+      app.core
+        .commands("finder_query")
+        .filter((call) => (call.args.request as { action?: unknown }).action),
+    ).toEqual([]);
     await key("Escape");
     expect(app.host.querySelectorAll('[role="option"]')).toHaveLength(0);
     await key("ArrowDown");
     await key("ArrowDown");
     await key("Tab");
-    await settled(() =>
-      expect(
-        app!.core.calls.some(
-          (c) =>
-            c.command === "finder_query" &&
-            (c.args.request as { action?: FinderAction }).action?.kind ===
-              "commit",
-        ),
-      ).toBe(true),
-    );
-    const commits = app.core.calls.filter(
-      (c) =>
-        c.command === "finder_query" &&
-        (c.args.request as { action?: FinderAction }).action?.kind === "commit",
-    );
-    expect(
-      (commits[0].args.request as { action: FinderAction }).action,
-    ).toEqual({ kind: "commit", key: "room:W9" });
+    const conditions = () => committed(app!.core);
+    await settled(() => expect(conditions()).toEqual(["room:W9"]));
     options.suggestions = [
       { kind: "category", key: "level:", label: "Course level" },
     ];
@@ -375,14 +359,7 @@ describe("the course planner", () => {
     );
     await key("Enter");
     expect(input.value).toBe("level:");
-    expect(
-      app.core.calls.filter(
-        (call) =>
-          call.command === "finder_query" &&
-          (call.args.request as { action?: FinderAction }).action?.kind ===
-            "commit",
-      ),
-    ).toHaveLength(1);
+    expect(conditions()).toHaveLength(1);
     options.suggestions = [
       {
         kind: "condition",
@@ -404,18 +381,7 @@ describe("the course planner", () => {
     );
     await key("Tab");
     await settled(() =>
-      expect(
-        app!.core.calls
-          .filter(
-            (call) =>
-              call.command === "finder_query" &&
-              (call.args.request as { action?: FinderAction }).action?.kind ===
-                "commit",
-          )
-          .at(-1)?.args.request,
-      ).toMatchObject({
-        action: { kind: "commit", key: "kyomu:graduate_level:live-600" },
-      }),
+      expect(conditions().at(-1)).toBe("kyomu:graduate_level:live-600"),
     );
   });
 
@@ -429,18 +395,13 @@ describe("the course planner", () => {
       suggestions: [{ kind: "text", key: "graph", count: -1 }],
     };
     const answer = finderHandler(options);
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: (command, args, core) =>
-          command === "finder_query" &&
-          (args.request as { action?: FinderAction }).action?.kind === "commit"
-            ? gate.then(() => answer(command, args, core))
-            : answer(command, args, core),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: (command, args, core) =>
+        command === "finder_query" &&
+        (args.request as { action?: FinderAction }).action?.kind === "commit"
+          ? gate.then(() => answer(command, args, core))
+          : answer(command, args, core),
+    });
     const { host, core } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -502,19 +463,12 @@ describe("the course planner", () => {
         `Official course ${index}`,
       ),
     );
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses }),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler({ courses }),
+    });
     const searchInput = await enablePlanning(app, false);
     expect(app.host.querySelectorAll(".finderRow")).toHaveLength(0);
-    expect(
-      app.core.calls.filter((call) => call.command === "finder_query"),
-    ).toHaveLength(0);
+    expect(app.core.commands("finder_query")).toHaveLength(0);
     await act(async () => searchInput.focus());
     // The whole stored result is counted at once; rows mount in batches.
     await settled(() =>
@@ -541,9 +495,7 @@ describe("the course planner", () => {
         ["catalog_query", "cancel_pull"].includes(call.command),
       ),
     ).toBe(false);
-    const queriesBeforeNavigation = app.core.calls.filter(
-      (call) => call.command === "finder_query",
-    ).length;
+    const queriesBeforeNavigation = app.core.commands("finder_query").length;
     await click(buttonByText(app.host, "Today")!);
     await click(buttonByText(app.host, "Timetable")!);
     await required(
@@ -551,34 +503,28 @@ describe("the course planner", () => {
       "fresh search panel",
     );
     expect(app.host.querySelectorAll(".finderRow")).toHaveLength(0);
-    expect(
-      app.core.calls.filter((call) => call.command === "finder_query"),
-    ).toHaveLength(queriesBeforeNavigation);
+    expect(app.core.commands("finder_query")).toHaveLength(
+      queriesBeforeNavigation,
+    );
   });
 
   it("says the year's catalog is downloading while nothing is stored and shows each department as Core commits it", async () => {
     let stored: FinderCourse[] = [];
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: (command, args, core) =>
-          command === "finder_query"
-            ? finderPage(
-                { courses: stored },
-                args.request as Record<string, unknown>,
-                core,
-              )
-            : undefined,
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: (command, args, core) =>
+        command === "finder_query"
+          ? finderPage(
+              { courses: stored },
+              args.request as Record<string, unknown>,
+              core,
+            )
+          : undefined,
+    });
     const searchInput = await enablePlanning(app, false);
     await act(async () => searchInput.focus());
     const year = await settled(() => {
-      const request = app!.core.calls.find(
-        (call) => call.command === "finder_query",
-      )?.args.request as { year: number } | undefined;
+      const request = app!.core.commands("finder_query")[0]?.args.request as
+        { year: number } | undefined;
       if (!request) throw new Error("the finder's first query is not ready");
       return request.year;
     });
@@ -625,8 +571,7 @@ describe("the course planner", () => {
     // Core commits the year's courses while the run goes on. Another year's
     // commit is not this finder's; the shown year's is queried at once.
     stored = [eligible];
-    const queries = () =>
-      app!.core.calls.filter((call) => call.command === "finder_query").length;
+    const queries = () => app!.core.commands("finder_query").length;
     const before = queries();
     await act(async () =>
       app!.core.emit("catalog-changed", { year: year + 1, version: 1 }),
@@ -643,27 +588,25 @@ describe("the course planner", () => {
   });
 
   it("shows course search results on the right and places an eligible course when its row Add is clicked", async () => {
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses: [eligible] }),
-        apply: (intent, core) => {
-          if (intent.kind === "addCatalogCourses") {
-            const rows = (intent.offerings as FinderCourse[]).map((row) =>
-              courseFor(row),
-            );
-            core.publish(
-              workspaceFixture({
-                courses: rows,
-                planItems: rows.map((course) => planItemFor(course)),
-              }),
-            );
-          }
-        },
+    app = await mountPlanner({
+      handle: finderHandler({
+        courses: [eligible],
+        recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
+      }),
+      apply: (intent, core) => {
+        if (intent.kind === "addCatalogCourses") {
+          const rows = (intent.offerings as FinderCourse[]).map((row) =>
+            courseFor(row),
+          );
+          core.publish(
+            workspaceFixture({
+              courses: rows,
+              planItems: rows.map((course) => planItemFor(course)),
+            }),
+          );
+        }
       },
-      { route: paths.timetable() },
-    );
+    });
     const { host, core } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -674,6 +617,8 @@ describe("the course planner", () => {
       "the search panel",
     );
     await settled(() => expect(side.textContent).toContain("Graph Algorithms"));
+    // The mark Core found in the study guide: ◎ required, ○ recommended.
+    expect(side.querySelector(".finderBadges")?.textContent).toBe("B ○");
     expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
     // The panel is the whole search: no separate search field or add button.
     expect(side.querySelector('input[type="search"]')).toBeNull();
@@ -706,29 +651,22 @@ describe("the course planner", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler(
-          { courses: [eligible] },
-          (command, _args, core) =>
-            command === "mutate_workspace"
-              ? gate.then(() => {
-                  const rows = [eligibleCourse];
-                  core.publish(
-                    workspaceFixture({
-                      courses: rows,
-                      planItems: rows.map((course) => planItemFor(course)),
-                    }),
-                  );
-                  return core.commit();
-                })
-              : undefined,
-        ),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
+        command === "commit"
+          ? gate.then(() => {
+              const rows = [eligibleCourse];
+              core.publish(
+                workspaceFixture({
+                  courses: rows,
+                  planItems: rows.map((course) => planItemFor(course)),
+                }),
+              );
+              return core.commit();
+            })
+          : undefined,
+      ),
+    });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -761,19 +699,14 @@ describe("the course planner", () => {
       release = resolve;
     });
     const answer = finderHandler({ courses: [eligible] });
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: (command, args, core) =>
-          command === "finder_query" &&
-          (args.request as { action?: FinderAction }).action?.kind ===
-            "toggleTime"
-            ? held.then(() => answer(command, args, core))
-            : answer(command, args, core),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: (command, args, core) =>
+        command === "finder_query" &&
+        (args.request as { action?: FinderAction }).action?.kind ===
+          "toggleTime"
+          ? held.then(() => answer(command, args, core))
+          : answer(command, args, core),
+    });
     const { host } = app;
     await enablePlanning(app);
 
@@ -812,14 +745,7 @@ describe("the course planner", () => {
   }, 60_000);
 
   it("opens a search result's details over the timetable", async () => {
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses: [eligible] }),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner();
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -844,17 +770,18 @@ describe("the course planner", () => {
   }, 60_000);
 
   it("opens a placed course's details over the search panel", async () => {
-    app = await mountApp(
-      {
-        workspace: workspaceFixture({
-          courses: [eligibleCourse],
-          planItems: [planItemFor(eligibleCourse)],
-        }),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses: [eligible] }),
-      },
-      { route: paths.timetable() },
-    );
+    const course = courseFor(eligible, {
+      meetings: eligibleCourse.meetings.map((meeting) => ({
+        ...meeting,
+        room: "W9-323",
+      })),
+    });
+    app = await mountPlanner({
+      workspace: workspaceFixture({
+        courses: [course],
+        planItems: [planItemFor(course)],
+      }),
+    });
     const { host } = app;
     await enablePlanning(app);
 
@@ -862,6 +789,8 @@ describe("the course planner", () => {
       () => host.querySelector<HTMLButtonElement>(".ttBlock.course"),
       "the placed course block",
     );
+    expect(block.title).toContain("W9-323");
+    expect(block.title).toContain("15:25–17:05");
     await click(block);
 
     const panel = await required(
@@ -879,9 +808,7 @@ describe("the course planner", () => {
     if (!toLectures) throw new Error("the Open in Lectures action is missing");
     await click(toLectures);
     await until(() =>
-      expect(window.location.hash).toBe(
-        `#${paths.lectures(eligibleCourse.id)}`,
-      ),
+      expect(window.location.hash).toBe(`#${paths.lectures(course.id)}`),
     );
   }, 60_000);
 });
@@ -892,21 +819,16 @@ describe("the course planner", () => {
 
 describe("course eligibility", () => {
   it("keeps the chosen course selected and withholds Undo when the add fails", async () => {
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses: [eligible] }, (command, args) => {
-          if (command === "mutate_workspace") {
-            const intent = args.intent as { kind: string };
-            if (intent.kind === "addCatalogCourses")
-              throw new Error("write failed");
-          }
-          return undefined;
-        }),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible] }, (command, args) => {
+        if (command === "commit") {
+          const intent = args.intent as { kind: string };
+          if (intent.kind === "addCatalogCourses")
+            throw new Error("write failed");
+        }
+        return undefined;
+      }),
+    });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -949,18 +871,13 @@ describe("course eligibility", () => {
         reason: "undergraduateFirstYearUpperLevel",
       },
     };
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({
-          courses: [eligible],
-          widened: [hidden],
-          eligibility,
-        }),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler({
+        courses: [eligible],
+        widened: [hidden],
+        eligibility,
+      }),
+    });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -1003,14 +920,9 @@ describe("course eligibility", () => {
         reason: "graduateCourseApprovalRequired",
       },
     };
-    app = await mountApp(
-      {
-        workspace: workspaceFixture(),
-        queries: plannerQueries(),
-        handle: finderHandler({ courses: [eligible], eligibility }),
-      },
-      { route: paths.timetable() },
-    );
+    app = await mountPlanner({
+      handle: finderHandler({ courses: [eligible], eligibility }),
+    });
     const { host } = app;
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
@@ -1029,11 +941,11 @@ describe("course eligibility", () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Clashes and replacement.
+ * Clashes.
  * ------------------------------------------------------------------ */
 
-describe("replacing a clashing course", () => {
-  it("explains a placed clash where the course is clicked and offers both ways out", async () => {
+describe("a clashing course", () => {
+  it("explains a placed clash where the course is clicked and offers every way out", async () => {
     const sectioned = { ...clashingCourse, code: "CSC.T999-02" };
     const workspace = workspaceFixture({
       courses: [eligibleCourse, sectioned],
@@ -1051,18 +963,21 @@ describe("replacing a clashing course", () => {
       withCourseId,
       withTitle,
     }));
-    app = await mountApp(
-      {
-        workspace,
-        queries: {
-          ...plannerQueries(),
-          planningWeek: (_query: unknown, core: FakeCore) =>
-            planningWeekFor(core.workspace, { conflictCount: 1, conflicts }),
-        },
-        handle: finderHandler({ courses: [eligible] }),
+    app = await mountPlanner({
+      workspace,
+      queries: {
+        // Only the other course is a draft the person can take off here.
+        ...plannerQueries([FALLBACK], {
+          [sectioned.id]: {
+            canRemovePlan: true,
+            owned: false,
+            timetable: null,
+          },
+        }),
+        planningWeek: (_query: unknown, core: FakeCore) =>
+          planningWeekFor(core.workspace, { conflictCount: 1, conflicts }),
       },
-      { route: paths.timetable() },
-    );
+    });
     const { host, core } = app;
     const panel = () => host.querySelector(".coursesSide .coursePanel");
     const notice = () => panel()?.querySelector(".coursePanelConflict");
@@ -1086,6 +1001,14 @@ describe("replacing a clashing course", () => {
     expect(notice()?.textContent).toContain("Clashing Lecture");
     expect(notice()?.textContent).toContain("10:45–12:25");
 
+    await click(button("Remove")!);
+    expect(recordedIntent(core, "removeCatalogPlans")).toMatchObject({
+      courseIds: [sectioned.id],
+    });
+    expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
+      "Graph Algorithms",
+    );
+
     await click(button("Open")!);
     await settled(() =>
       expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
@@ -1093,6 +1016,7 @@ describe("replacing a clashing course", () => {
       ),
     );
     expect(notice()?.textContent).toContain("Graph Algorithms");
+    expect(button("Remove")).toBeUndefined();
 
     await click(button("Find another class time")!);
     await settled(() => expect(panel()).toBeNull());
@@ -1109,7 +1033,19 @@ describe("replacing a clashing course", () => {
  * The course editor, reached from the timetable's course panel.
  * ------------------------------------------------------------------ */
 
-function meetingCourse(meeting: Course["meetings"][number]): Course {
+const periodField = () =>
+  document.querySelector<HTMLElement>('[role="combobox"][aria-label="Period"]');
+
+/** The period shown, without the select's arrow. */
+const periodText = () => periodField()?.textContent?.replace(/⌄$/, "");
+
+/** A course the person made, with one Monday meeting. */
+function meetingCourse(
+  meeting: Pick<
+    Course["meetings"][number],
+    "periods" | "startTime" | "endTime"
+  >,
+): Course {
   return {
     kind: "course",
     termId: FALLBACK,
@@ -1120,7 +1056,7 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
     creditSplit: { lecture: 2, exercise: 0, lab: 0 },
     instructionLanguage: "en",
     color: "#355ba7",
-    meetings: [meeting],
+    meetings: [{ days: [1], room: "W9-201", ...meeting }],
     source: { provider: "manual" },
     id: "course-1",
     editVersion: "opened-course",
@@ -1131,17 +1067,20 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
 }
 
 async function openEditorFor(course: Course): Promise<MountedApp> {
-  const mounted = await mountApp(
-    {
-      workspace: workspaceFixture({
-        courses: [course],
-        planItems: [planItemFor(course)],
-      }),
-      queries: plannerQueries(),
-      handle: finderHandler({ courses: [eligible] }),
-    },
-    { route: paths.timetable() },
-  );
+  const mounted = await mountPlanner({
+    workspace: workspaceFixture({
+      courses: [course],
+      planItems: [planItemFor(course)],
+    }),
+    // Core's placement actions for a course the person made.
+    queries: plannerQueries([FALLBACK], {
+      [course.id]: {
+        canRemovePlan: true,
+        owned: true,
+        timetable: { kind: "manual", visible: true },
+      },
+    }),
+  });
   await click(
     await required(
       () => mounted.host.querySelector<HTMLButtonElement>(".ttBlock.course"),
@@ -1161,10 +1100,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
   // pointerdown lands on the panel separator and takes focus first.
   panelEdit.focus();
   await act(async () => panelEdit.click());
-  await required(
-    () => document.querySelector('[role="combobox"][aria-label="Period"]'),
-    "the course editor",
-  );
+  await required(periodField, "the course editor");
   return mounted;
 }
 
@@ -1176,10 +1112,7 @@ async function saveEditor(core: FakeCore, selectValue?: string) {
   if (!title) throw new Error("the title field is not ready");
   await typeInto(title, "Renamed course");
   if (selectValue) {
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    await chooseOption(period, selectValue);
+    await chooseOption(periodField()!, selectValue);
   }
   const save = [
     ...document.querySelectorAll<HTMLButtonElement>(".sheetActions button"),
@@ -1199,21 +1132,15 @@ async function saveEditor(core: FakeCore, selectValue?: string) {
 
 describe("the course editor", () => {
   it("keeps a cross-block period range when only the course details change", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [1, 2, 3, 4],
-      startTime: "08:50",
-      endTime: "12:25",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
-
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    expect(period.textContent?.replace(/⌄$/, "")).toContain(
-      "1-4 · 08:50–12:25",
+    app = await openEditorFor(
+      meetingCourse({
+        periods: [1, 2, 3, 4],
+        startTime: "08:50",
+        endTime: "12:25",
+      }),
     );
+
+    expect(periodText()).toContain("1-4 · 08:50–12:25");
 
     const intent = await saveEditor(app.core);
     expect(intent.draft.title).toBe("Renamed course");
@@ -1221,19 +1148,15 @@ describe("the course editor", () => {
   }, 60_000);
 
   it("keeps an explicit custom time as a custom meeting", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [],
-      startTime: "09:10",
-      endTime: "10:20",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
+    app = await openEditorFor(
+      meetingCourse({
+        periods: [],
+        startTime: "09:10",
+        endTime: "10:20",
+      }),
+    );
 
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    expect(period.textContent?.replace(/⌄$/, "")).toBe("Custom time");
+    expect(periodText()).toBe("Custom time");
 
     const intent = await saveEditor(app.core);
     expect(intent.draft.meetings[0]).toMatchObject({
@@ -1244,33 +1167,28 @@ describe("the course editor", () => {
   }, 60_000);
 
   it("keeps a normal paired teaching slot period-backed", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [1, 2],
-      startTime: "08:50",
-      endTime: "10:30",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
+    app = await openEditorFor(
+      meetingCourse({
+        periods: [1, 2],
+        startTime: "08:50",
+        endTime: "10:30",
+      }),
+    );
 
-    const period = document.querySelector<HTMLInputElement>(
-      '[role="combobox"][aria-label="Period"]',
-    )!;
-    expect(period.textContent?.replace(/⌄$/, "")).toContain("1-2");
+    expect(periodText()).toContain("1-2");
 
     const intent = await saveEditor(app.core);
     expect(intent.draft.meetings[0].periods).toEqual([1, 2]);
   }, 60_000);
 
   it("clears the periods only when Custom time is chosen", async () => {
-    const course = meetingCourse({
-      days: [1],
-      periods: [1, 2, 3, 4],
-      startTime: "08:50",
-      endTime: "12:25",
-      room: "W9-201",
-    });
-    app = await openEditorFor(course);
+    app = await openEditorFor(
+      meetingCourse({
+        periods: [1, 2, 3, 4],
+        startTime: "08:50",
+        endTime: "12:25",
+      }),
+    );
 
     const intent = await saveEditor(app.core, "custom");
     expect(intent.draft.meetings[0].periods).toEqual([]);
@@ -1282,11 +1200,9 @@ describe("the course editor", () => {
     // scope records where focus came from, so the drawer records it itself.
     app = await openEditorFor(
       meetingCourse({
-        days: [1],
         periods: [1, 2],
         startTime: "08:50",
         endTime: "10:30",
-        room: "W9-201",
       }),
     );
     const edit = [
@@ -1323,44 +1239,39 @@ describe("the year and quarter picker", () => {
     let rejectSelection: ((error: Error) => void) | undefined;
     const quarterCourse = (term: TermId) => ({
       ...meetingCourse({
-        days: [1],
         periods: [3, 4],
         startTime: "10:45",
         endTime: "12:25",
-        room: "W9",
       }),
       id: term,
       termId: term,
       title: `Cached ${term}`,
     });
-    app = await mountApp(
-      {
-        workspace,
-        queries: {
-          ...plannerQueries(TERMS),
-          planningWeek: (query: unknown) =>
-            planningWeekFor({
-              ...workspace,
-              courses: [quarterCourse((query as { term: TermId }).term)],
-            }),
-        },
-        handle: finderHandler({ courses: [eligible] }, (command) => {
-          if (command === "mutate_workspace" && failNextSelection)
-            return new Promise((_resolve, reject) => {
-              rejectSelection = reject;
-            });
-          return undefined;
-        }),
-        apply: (intent, core) => {
-          if (intent.kind === "selectTerm")
-            core.publish({
-              ...core.workspace,
-              selectedTerm: intent.termId as TermId,
-            });
-        },
+    app = await mountPlanner({
+      workspace,
+      queries: {
+        ...plannerQueries(TERMS),
+        planningWeek: (query: unknown) =>
+          planningWeekFor({
+            ...workspace,
+            courses: [quarterCourse((query as { term: TermId }).term)],
+          }),
       },
-      { route: paths.timetable() },
-    );
+      handle: finderHandler({ courses: [eligible] }, (command) => {
+        if (command === "commit" && failNextSelection)
+          return new Promise((_resolve, reject) => {
+            rejectSelection = reject;
+          });
+        return undefined;
+      }),
+      apply: (intent, core) => {
+        if (intent.kind === "selectTerm")
+          core.publish({
+            ...core.workspace,
+            selectedTerm: intent.termId as TermId,
+          });
+      },
+    });
     const { host, core } = app;
 
     const expanded = await required(
@@ -1466,149 +1377,5 @@ describe("the year and quarter picker", () => {
       ).toBe("true"),
     );
     expect(timetableTitles(host)).toContain("Cached 2025-2Q");
-  }, 60_000);
-});
-
-/* ------------------------------------------------------------------ *
- * The committed school fixtures the planner reads.
- * ------------------------------------------------------------------ */
-
-type PublishedCourse = {
-  id: string;
-  code: string;
-  title: { en: string };
-  instructors: { en: string }[];
-  quarters: number[];
-  schedule: {
-    kind: "weekly";
-    day: number;
-    periods: [number, number];
-    room: string;
-  }[];
-  credits: FinderCourse["credits"];
-  language: string;
-  syllabusUpdated: string;
-};
-
-describe("published school data", () => {
-  it("shows CSC.T354 with its published meetings and guide mark", async () => {
-    const readPublished = (path: string) =>
-      JSON.parse(
-        readRepoFile(
-          `crates/app-core/tests/fixtures/subscriptions/data/2026/${path}.json`,
-        ),
-      );
-    const courses: { academicYear: number; offerings: PublishedCourse[] } =
-      readPublished("courses");
-    const departments: {
-      departments: {
-        id: string;
-        recommended: {
-          code: string;
-          group: string;
-          mark: "required" | "recommended";
-        }[];
-      }[];
-    } = readPublished("departments-v2");
-    const source = courses.offerings.find(
-      (course) => course.code === "CSC.T354",
-    )!;
-    const meetings = source.schedule.map(({ day, periods, room }) => ({
-      days: [day],
-      periods,
-      room,
-      startTime: "10:45",
-      endTime: "12:25",
-    }));
-    const url = `https://syllabus.s.isct.ac.jp/courses/2026/${source.id}`;
-    const updatedAt = `${source.syllabusUpdated}T00:00:00Z`;
-    const recommendation = departments.departments
-      .find((item) => item.id === "cs")!
-      .recommended.find((item) => item.code === "CSC.T354")!;
-
-    const workspace = workspaceFixture();
-    workspace.terms = ["2026-2Q"] as TermId[];
-    workspace.selectedTerm = "2026-2Q";
-    workspace.currentTerm = "2026-2Q";
-    workspace.academicProfile.admissionYear = 2026;
-    workspace.settings.departmentId = "cs";
-    const course = {
-      id: `kyomu:${source.id}`,
-      rev: 1,
-      updatedAt,
-      updatedBy: "catalog-fixture",
-      kind: "course",
-      termId: "2026-2Q",
-      code: source.code,
-      title: source.title.en,
-      instructor: source.instructors[0].en,
-      credits:
-        source.credits.lecture + source.credits.exercise + source.credits.lab,
-      creditSplit: source.credits,
-      instructionLanguage: source.language,
-      color: "#52657a",
-      meetings,
-      url,
-      source: {
-        provider: "kyomu",
-        externalId: source.id,
-        fetchedAt: updatedAt,
-      },
-    } as Course;
-    workspace.courses = [course];
-    workspace.planItems = [planItemFor(course)];
-
-    const real: FinderCourse = {
-      id: source.id,
-      code: source.code,
-      year: courses.academicYear,
-      quarters: source.quarters.map(
-        (quarter): Quarter => `${quarter}Q` as Quarter,
-      ),
-      title: source.title.en,
-      instructors: source.instructors.map(({ en }) => en),
-      credits: source.credits,
-      instructionLanguage: source.language,
-      format: { kinds: ["lecture", "exercise"] },
-      schedule: source.schedule,
-      syllabusUrl: url,
-    };
-
-    app = await mountApp(
-      {
-        workspace,
-        queries: {
-          ...plannerQueries(["2026-2Q"]),
-          planningWeek: (_query: unknown, core: FakeCore) =>
-            planningWeekFor(core.workspace),
-        },
-        handle: finderHandler({
-          courses: [real],
-          recommended: {
-            [recommendation.code]: {
-              group: recommendation.group,
-              mark: recommendation.mark,
-            },
-          },
-        }),
-      },
-      { route: paths.timetable() },
-    );
-    const { host } = app;
-    const input = await enablePlanning(app);
-    await typeInto(input, "parallel");
-
-    await settled(() =>
-      expect(timetableTitles(host)).toContain("Parallel Programming"),
-    );
-    const blocks = [...host.querySelectorAll<HTMLElement>(".ttBlock.course")];
-    const titles = blocks.map((block) => block.getAttribute("title") ?? "");
-    expect(titles.some((title) => title.includes("W9-323"))).toBe(true);
-    expect(
-      titles.filter((title) => title.includes("10:45–12:25")),
-    ).toHaveLength(2);
-    await settled(() =>
-      expect(host.querySelector(".finderRow")?.textContent).toContain("B ○"),
-    );
   }, 60_000);
 });

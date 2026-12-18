@@ -95,6 +95,10 @@ extension View {
         listRowBackground(Theme.surface)
     }
 
+    /// A sheet as tall as the short Form it shows, with its bars, instead of
+    /// a fixed detent that leaves most of the sheet empty.
+    func fittedSheet() -> some View { modifier(FittedSheet()) }
+
     /// The hero card: course tint, continuous corners and a hairline in the tint.
     func heroCard(tint: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous)
@@ -230,5 +234,19 @@ extension View {
         } else {
             background(.thinMaterial, in: shape)
         }
+    }
+}
+
+private struct FittedSheet: ViewModifier {
+    @State private var height: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+            } action: { _, fitted in
+                height = fitted
+            }
+            .presentationDetents(height.map { [.height($0)] } ?? [.medium])
     }
 }

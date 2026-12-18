@@ -28,6 +28,7 @@ use crate::{
     events::CoreEvent,
     lifecycle::SchoolSite,
     ports::EventSink,
+    read_failure::ReadFailure,
     runtime_tasks::{RuntimeTaskError, RuntimeTasks},
     school_auth::{SchoolAuthProfile, SchoolAuthService},
     school_session::SchoolSessionSnapshot,
@@ -85,9 +86,9 @@ fn rank(candidate: &Candidate) -> Rank {
 }
 /// One failed key of a run.
 pub(super) struct FailedKey {
-    pub(super) kind: String,
+    pub(super) kind: ReadFailure,
     pub(super) retry: Option<DateTime<Utc>>,
-    pub(super) reason: Option<String>,
+    pub(super) reason: String,
 }
 
 /// One run in the snapshot: the keys of one group that became due
@@ -154,7 +155,7 @@ pub(crate) enum ReadRefused {
     Deadline,
     /// The read ran and failed (a refreshed key's error kind).
     #[error("The read failed ({0})")]
-    Failed(String),
+    Failed(ReadFailure),
     #[error("Core has stopped")]
     Stopped,
 }
@@ -1435,7 +1436,7 @@ impl PlanEngine {
             let end = bounded(&lease, read).await;
             let keep = match &end {
                 KeyEnd::Done { .. } | KeyEnd::NotEnrolled { .. } => true,
-                KeyEnd::Failed { kind, .. } => kind != "timeout",
+                KeyEnd::Failed { kind, .. } => *kind != ReadFailure::Timeout,
                 _ => false,
             };
             if !keep {
@@ -1466,7 +1467,7 @@ impl PlanEngine {
                 crate::reference_refresh::read_reference(lease, &self.0.probes).await
             }
             Dataset::Announcements => crate::announcements::read(lease).await,
-            _ => KeyEnd::failed("unsupported", ""),
+            _ => KeyEnd::failed(ReadFailure::Unsupported, "", "no reader takes this dataset"),
         }
     }
 
@@ -1561,7 +1562,7 @@ async fn bounded(lease: &Lease, work: impl Future<Output = KeyEnd>) -> KeyEnd {
         biased;
         _ = lease.cancel.cancelled() => KeyEnd::Cancelled { source: String::new() },
         ended = work => ended,
-        () = lease.control.expired() => KeyEnd::failed("timeout", ""),
+        () = lease.control.expired() => KeyEnd::failed(ReadFailure::Timeout, "", "the lease ran out"),
     }
 }
 
@@ -1822,9 +1823,7 @@ fn settle(
                 batch.done.insert(key.clone());
             }
             KeyEnd::Failed { kind, reason, .. } => {
-                if let Some(reason) = reason {
-                    log::warn!(target: "app_core::sync", "{key} failed: {reason}");
-                }
+                log::warn!(target: "app_core::sync", "{key} failed ({kind}): {reason}");
                 batch.failed.insert(
                     key.clone(),
                     FailedKey {

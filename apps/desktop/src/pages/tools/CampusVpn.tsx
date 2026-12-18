@@ -166,7 +166,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       setVpn(outcome);
       if (outcome.error) notify(vpnErrorText(outcome));
     } catch (error) {
-      notify(errorText(error) ?? t("common.signInFailed"));
+      notify(errorText(error));
     } finally {
       setVpnBusy(false);
     }
@@ -180,7 +180,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       const next = await readyHelper();
       if (next) setVpn(next);
     } catch (error) {
-      notify(errorText(error) ?? t("common.signInFailed"));
+      notify(errorText(error));
     } finally {
       setVpnBusy(false);
     }
@@ -192,7 +192,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
     try {
       setVpn(await desktopBridge.vpnDisconnect());
     } catch (error) {
-      notify(errorText(error) ?? t("common.signInFailed"));
+      notify(errorText(error));
     } finally {
       setVpnBusy(false);
     }
@@ -207,7 +207,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       setVpn(await desktopBridge.vpnOnDemand(enabled));
       await saveVpnOnDemand(enabled);
     } catch (error) {
-      notify(errorText(error) ?? t("common.signInFailed"));
+      notify(errorText(error));
     } finally {
       setVpnBusy(false);
     }

@@ -1,26 +1,5 @@
 use super::*;
-use crate::ports::SecretError;
-use std::collections::HashMap;
-use std::sync::Mutex;
-
-#[derive(Default)]
-struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
+use crate::test_support::MemoryVault;
 
 fn desktop() -> Pkce<MemoryVault> {
     Pkce::new(
@@ -72,7 +51,7 @@ async fn providers_route_each_provider_to_its_own_store() {
     struct Named(&'static str);
     impl WorkspaceTransport for Named {
         fn read<'a>(&'a self, _: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
-            Box::pin(async move { Err(DocumentError::Transport(self.0.into())) })
+            Box::pin(async move { Err(DocumentError::failed(ErrorCode::Network, self.0)) })
         }
         fn write<'a>(
             &'a self,
@@ -95,7 +74,7 @@ async fn providers_route_each_provider_to_its_own_store() {
     ] {
         assert_eq!(
             routed.read(provider).await.unwrap_err(),
-            DocumentError::Transport(name.into())
+            DocumentError::failed(ErrorCode::Network, name)
         );
     }
     // A provider with no transport routed refuses rather than doing nothing.

@@ -32,7 +32,18 @@ pub(super) fn edit_terms(
         terms.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
         write.save_setting("selectedTerm", &Value::String(term_id))?;
     } else if current.get("selectedTerm").and_then(Value::as_str) == Some(&term_id) {
-        return Err("the selected term cannot be removed".into());
+        // Removing is offered on the quarter on screen, so the view moves: to
+        // today's quarter, else to the nearest one listed.
+        let listed = || terms.iter().filter_map(Value::as_str);
+        let next = current
+            .get("currentTerm")
+            .and_then(Value::as_str)
+            .filter(|today| *today != term_id)
+            .or_else(|| listed().rfind(|term| *term < term_id.as_str()))
+            .or_else(|| listed().next());
+        if let Some(next) = next {
+            write.save_setting("selectedTerm", &next.into())?;
+        }
     }
     write.save_setting("terms", &Value::Array(terms))
 }
@@ -55,6 +66,12 @@ pub(super) fn save_course(
     if let Some(existing) = existing
         .filter(|row| row.pointer("/source/provider").and_then(Value::as_str) != Some("manual"))
     {
+        // The school sets the rest. A form that sends it is refused rather
+        // than reported saved without it.
+        let school = ["code", "credits", "instructionLanguage", "meetings", "url"];
+        if school.iter().any(|key| draft.contains_key(*key)) {
+            return Err("the school sets this course's code, credits, language and times".into());
+        }
         put_course_override(
             write,
             existing,
@@ -186,80 +203,6 @@ pub(super) fn is_live(row: &Value) -> bool {
     row.get("deletedAt").is_none_or(Value::is_null)
 }
 
-pub(super) fn edit_course_batch(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    course_ids: Vec<String>,
-    changes: CourseBatchChanges,
-) -> Result<(), DataError> {
-    if changes
-        .credits
-        .is_some_and(|credits| !credits.is_finite() || !(0.0..=20.0).contains(&credits))
-    {
-        return Err("credits must be between 0 and 20".into());
-    }
-    let language = changes
-        .language
-        .as_deref()
-        .map(str::trim)
-        .filter(|language| !language.is_empty());
-    if language.is_some_and(|language| !matches!(language, "ja" | "en" | "ja-en" | "other")) {
-        return Err("instruction language is invalid".into());
-    }
-    let instructor = changes
-        .instructor
-        .as_deref()
-        .map(str::trim)
-        .filter(|instructor| !instructor.is_empty());
-    let ids: HashSet<_> = course_ids.into_iter().collect();
-    let saved = write.rows("manual_courses")?;
-    for course in rows(current, "courses")?.filter(|row| {
-        row.get("id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| ids.contains(id) && row.get("deletedAt").is_none_or(Value::is_null))
-    }) {
-        let id = string(course, "id")?;
-        let manual = course.pointer("/source/provider").and_then(Value::as_str) == Some("manual");
-        // Catalog and LMS courses keep their source instructor; the person's
-        // name for it is an overlay like the course editor writes.
-        if let Some(instructor) = instructor.filter(|_| !manual) {
-            put_course_override(write, course, [("instructor", Value::from(instructor))])?;
-        }
-        if language.is_none() && changes.credits.is_none() && (instructor.is_none() || !manual) {
-            continue;
-        }
-        let original = saved.iter().find(|row| {
-            is_live(row) && row["id"] == id && !crate::data::catalog_drafts::is_description(row)
-        });
-        let editing_draft =
-            rows(current, "planItems")?.any(|plan| is_live(plan) && plan["courseId"] == id);
-        let original = original.or_else(|| {
-            let offering = course["offeringId"].as_str()?;
-            (editing_draft && course["source"]["provider"] == "kyomu")
-                .then(|| crate::data::catalog_drafts::description(&saved, offering))
-                .flatten()
-        });
-        let original = original.ok_or_else(|| {
-            DataError::InvalidInput(
-                "credits and language of a school timetable course cannot be edited".into(),
-            )
-        })?;
-        let mut updated = original.clone();
-        let object = object_mut(&mut updated, "course")?;
-        if let Some(language) = language {
-            object.insert("instructionLanguage".into(), Value::from(language));
-        }
-        if let Some(instructor) = instructor.filter(|_| manual) {
-            object.insert("instructor".into(), Value::from(instructor));
-        }
-        if let Some(credits) = changes.credits {
-            object.insert("credits".into(), Value::from(credits));
-        }
-        write.put("manual_courses", updated, revision(original))?;
-    }
-    Ok(())
-}
-
 /// One overlay row holds every personal change to a non-manual course. Each
 /// edit replaces only its own fields after the caller checks the form baseline.
 pub(super) fn put_course_override<const N: usize>(
@@ -291,6 +234,34 @@ pub(super) fn put_course_override<const N: usize>(
     write
         .put("course_overrides", Value::Object(overlay), None)
         .map(|_| ())
+}
+
+/// Stores a room for every week of the class session `key` names.
+pub(super) fn save_weekly_room(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    school: &crate::schedule::SchoolReads,
+    key: &str,
+    room: &str,
+    scope: crate::schedule::RoomScope,
+) -> Result<(), DataError> {
+    use crate::schedule::class_room::{weekly_room, WeeklyRoom};
+    let course = |id: &str| {
+        visible_row(current, "courses", id).ok_or_else(|| "course was not found".to_string())
+    };
+    match weekly_room(current, &school.rooms, key, room, scope)? {
+        WeeklyRoom::Own {
+            course_id,
+            meetings,
+        } => {
+            let mut row = course(&course_id)?.clone();
+            row["meetings"] = meetings;
+            write.put("manual_courses", row, None).map(|_| ())
+        }
+        WeeklyRoom::Overlay { course_id, rooms } => {
+            put_course_override(write, course(&course_id)?, [("rooms", rooms)])
+        }
+    }
 }
 
 pub(super) fn set_course_on_timetable(

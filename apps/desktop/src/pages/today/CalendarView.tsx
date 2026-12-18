@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
 import { ErrorBanner, Paper, Input, Skeleton } from "../../components/ui";
@@ -21,6 +21,7 @@ import {
   tokyoDate,
 } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
+import { ClassRoomEditor } from "./ClassRoomEditor";
 import { t } from "../../i18n";
 
 /** Date navigation is independent of the quarter used for course planning. */
@@ -38,6 +39,7 @@ export function CalendarView({
   /** Marks one session; absent when the workspace is read-only. */
   mark?: (block: Block, as: "exam" | "quiz" | "cancelled" | "class") => void;
 }) {
+  const [roomOf, setRoomOf] = useState<Block>();
   // Personal items open their own editor, exactly as a click does; a session
   // Core gives a mark takes one. The marks are exclusive: choosing the checked
   // one again makes the session a plain class, and Core keeps no mark when
@@ -48,7 +50,7 @@ export function CalendarView({
       return [{ label: t("common.edit"), run: () => open(block) }];
     const state = block.mark;
     if (!state) return [];
-    return (
+    const marks: BlockAction[] = (
       [
         ["exam", t("common.markAsExam")],
         ["quiz", t("common.markAsQuiz")],
@@ -57,8 +59,19 @@ export function CalendarView({
     ).map(([as, label]) => ({
       label,
       current: state === as,
+      section: t("timetable.thisLesson"),
       run: () => mark(block, state === as ? "class" : as),
     }));
+    return block.roomEditable
+      ? [
+          ...marks,
+          {
+            label: t("timetable.changeRoom"),
+            icon: MapPin,
+            run: () => setRoomOf(block),
+          },
+        ]
+      : marks;
   };
   // The today column and the now line come from one clock instant.
   const now = useClock();
@@ -76,7 +89,6 @@ export function CalendarView({
     kind: "timetableWeeks",
     monday: from,
     reach: 0,
-    mode: "calendar",
   });
   const week = view.value?.[0];
   const visibleFrom = week?.monday ?? from;
@@ -98,8 +110,7 @@ export function CalendarView({
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </UiButton>
           <span className="calendarRange toolPillLabel">
-            {formatDay(visibleFrom, data.settings.locale)}{" "}
-            –{" "}
+            {formatDay(visibleFrom, data.settings.locale)} –{" "}
             {formatDay(visibleTo, data.settings.locale)}
           </span>
           <UiButton
@@ -152,6 +163,13 @@ export function CalendarView({
           </div>
         )}
       </Paper>
+      {roomOf && (
+        <ClassRoomEditor
+          key={roomOf.key}
+          block={roomOf}
+          close={() => setRoomOf(undefined)}
+        />
+      )}
     </section>
   );
 }

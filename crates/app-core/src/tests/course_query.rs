@@ -1,11 +1,26 @@
 use super::*;
 use crate::study_profile::CourseEligibilityStatus;
 use crate::subscriptions::tests::{isct_data, offering, science};
+
+fn finder(workspace: &Value, offerings: &[Value], request: FinderRequest) -> FinderPage {
+    finder_page(
+        workspace,
+        offerings.to_vec(),
+        SubjectIndex::default(),
+        request,
+    )
+    .unwrap()
+}
+
+fn ids(rows: &[FinderRowView]) -> Vec<&str> {
+    rows.iter().map(|row| text(&row.course, "id")).collect()
+}
+
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visible() {
     let liberal = isct_data("courses/2026/undergraduate-7.json");
-    let offerings = vec![
+    let offerings = [
         science("202623928"),
         science("202602427"),
         offering(&liberal, "202600900"),
@@ -35,30 +50,19 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         limit: 100,
     };
 
-    let default = finder_page(
+    let default = finder(
         &workspace,
-        offerings.clone(),
-        SubjectIndex::default(),
+        &offerings,
         request("2026-3Q", vec!["3Q"], false, None),
-    )
-    .unwrap();
-    assert_eq!((default.stored, default.ineligible), (5, 4));
-    assert_eq!(
-        default
-            .rows
-            .iter()
-            .map(|row| text(&row.course, "id"))
-            .collect::<Vec<_>>(),
-        vec!["202623928"]
     );
+    assert_eq!((default.stored, default.ineligible), (5, 4));
+    assert_eq!(ids(&default.rows), vec!["202623928"]);
     assert!(default.rows[0].eligibility.is_none());
-    let all = finder_page(
+    let all = finder(
         &workspace,
-        offerings.clone(),
-        SubjectIndex::default(),
+        &offerings,
         request("2026-3Q", vec!["3Q"], true, None),
-    )
-    .unwrap();
+    );
     assert_eq!(all.total, 5, "explicit all-course search stays visible");
     let humanities = all
         .rows
@@ -71,31 +75,21 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         crate::study_profile::CourseEligibilityReason::UndergraduateFirstYearUpperLevel
     );
     // Rows come a page at a time; the count is of every match.
-    let second = finder_page(
+    let second = finder(
         &workspace,
-        offerings.clone(),
-        SubjectIndex::default(),
+        &offerings,
         FinderRequest {
             offset: 3,
             limit: 1,
             ..request("2026-3Q", vec!["3Q"], true, None)
         },
-    )
-    .unwrap();
-    assert_eq!((second.total, second.offset), (5, 3));
-    assert_eq!(
-        second
-            .rows
-            .iter()
-            .map(|row| text(&row.course, "id"))
-            .collect::<Vec<_>>(),
-        [text(&all.rows[3].course, "id")]
     );
+    assert_eq!((second.total, second.offset), (5, 3));
+    assert_eq!(ids(&second.rows), [text(&all.rows[3].course, "id")]);
 
-    let pasted = finder_page(
+    let pasted = finder(
         &workspace,
-        offerings.clone(),
-        SubjectIndex::default(),
+        &offerings,
         request(
             "2026-3Q",
             vec![],
@@ -104,39 +98,27 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
                 text: "XCO.B102 CSC.T262 LAH.T202 LAW.W221 CSC.T364".into(),
             }),
         ),
-    )
-    .unwrap();
-    assert_eq!(
-        pasted
-            .pasted
-            .iter()
-            .map(|row| text(&row.course, "id"))
-            .collect::<Vec<_>>(),
-        vec!["202623928"]
     );
+    assert_eq!(ids(&pasted.pasted), vec!["202623928"]);
     assert_eq!(
         pasted.ineligible_codes,
         vec!["CSC.T262", "LAH.T202", "LAW.W221", "CSC.T364"]
     );
 
-    let second_year = finder_page(
+    let second_year = finder(
         &workspace,
-        offerings.clone(),
-        SubjectIndex::default(),
+        &offerings,
         request("2027-3Q", vec![], false, None),
-    )
-    .unwrap();
+    );
     assert_eq!(second_year.ineligible, 0);
 
     let mut unknown = workspace;
     unknown["academicProfile"] = json!({});
-    let unknown = finder_page(
+    let unknown = finder(
         &unknown,
-        offerings,
-        SubjectIndex::default(),
+        &offerings,
         request("2026-3Q", vec![], false, None),
-    )
-    .unwrap();
+    );
     assert_eq!(unknown.ineligible, 0);
     assert!(unknown.rows.iter().all(|row| row
         .eligibility
@@ -144,14 +126,126 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         .is_some_and(|result| result.status == CourseEligibilityStatus::Unknown)));
 }
 
+/// A workspace whose timetable holds these published courses as drafts.
+fn drafts(term: &str, plans: &[(&str, &str)]) -> Value {
+    let plan = |(id, term): &(&str, &str)| json!({"id":format!("{term}:{id}"),"termId":term,"courseId":id,"offeringId":id});
+    json!({
+        "currentTerm":term, "settings":{}, "memberships":[],
+        "courses":plans.iter().map(|(id, term)| planned(id, term)).collect::<Vec<_>>(),
+        "planItems":plans.iter().map(plan).collect::<Vec<_>>(),
+    })
+}
+
+/// What each found row says it would clash with, by course id.
+fn clashes(
+    workspace: &Value,
+    offerings: Vec<Value>,
+    keys: &[&str],
+) -> BTreeMap<String, Vec<String>> {
+    let term = &workspace["currentTerm"];
+    finder_page(
+        workspace,
+        offerings,
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":term,"keys":keys})).unwrap(),
+    )
+    .unwrap()
+    .rows
+    .iter()
+    .map(|row| {
+        let named = |clash: &FinderClash| {
+            let what = clash.course_id.as_ref().unwrap_or(&clash.title);
+            [clash.term_id.as_deref(), Some(what)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let id = text(&row.course, "id").to_owned();
+        (id, row.clashes.iter().map(named).collect())
+    })
+    .collect()
+}
+
 #[test]
-fn replacement_ignores_same_course_and_nonweekly_results() {
-    let placed =
-        ["202602427", "202602425", "202602444", "202602451"].map(|id| planned(id, "2026-3Q"));
-    let clashes = clashing_courses(&science("202602427"), &placed);
-    assert_eq!(clashes.len(), 1);
-    assert_eq!(clashes[0]["code"], "CSC.T364");
-    assert!(clashing_courses(&science("202602451"), &placed).is_empty());
+fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
+    // The course itself, one in other periods and an intensive one are none.
+    let same_quarter = drafts(
+        "2026-3Q",
+        &["202602427", "202602425", "202602444", "202602451"].map(|id| (id, "2026-3Q")),
+    );
+    let rows = clashes(
+        &same_quarter,
+        vec![science("202602427"), science("202602451")],
+        &[],
+    );
+    assert_eq!(rows["202602427"], ["202602444"]);
+    assert!(rows["202602451"].is_empty());
+
+    // 202602404 runs in 3Q and 4Q, so it counts in both; a 3Q course does
+    // not meet what 4Q holds.
+    let both = drafts(
+        "2026-3Q",
+        &[("202602421", "2026-3Q"), ("202602433", "2026-4Q")],
+    );
+    let rows = clashes(&both, vec![science("202602404"), science("202602427")], &[]);
+    assert_eq!(rows["202602404"], ["202602421", "2026-4Q 202602433"]);
+    assert!(rows["202602427"].is_empty());
+
+    // Added in 3Q, it holds its slot in 4Q too, and a search for free slots
+    // leaves out both it and what clashes with it.
+    let placed = drafts(
+        "2026-4Q",
+        &[("202602404", "2026-3Q"), ("202602404", "2026-4Q")],
+    );
+    let offerings = || vec![science("202602404"), science("202602433")];
+    assert_eq!(
+        clashes(&placed, offerings(), &[])["202602433"],
+        ["202602404"]
+    );
+    assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
+}
+
+#[test]
+fn clashes_follow_the_clock_the_timetable_draws() {
+    let mut workspace = drafts("2026-3Q", &[("202602427", "2026-3Q")]);
+    let found = |workspace: &Value, offering: Value| {
+        clashes(workspace, vec![offering], &[])
+            .into_values()
+            .next()
+            .unwrap()
+    };
+    // 202602427 meets on Tuesday 3–4限, 10:45–12:25. A course saved with its
+    // own times counts by them.
+    let own = |start: &str, end: &str| json!([{"days":[2],"periods":[],"startTime":start,"endTime":end,"room":""}]);
+    let mut manual = planned("202602396", "2026-3Q");
+    manual["meetings"] = own("10:00", "11:00");
+    workspace["courses"] = json!([manual]);
+    workspace["planItems"][0]["courseId"] = "202602396".into();
+    assert_eq!(found(&workspace, science("202602427")), ["202602396"]);
+    workspace["courses"][0]["meetings"] = own("09:00", "10:45");
+    assert!(found(&workspace, science("202602427")).is_empty());
+
+    // The person's weekly event is named too, and leaves the slot free.
+    workspace["events"] = json!([{"id":"work","termId":"2026-3Q","title":"Work","days":[2],
+        "startTime":"12:00","endTime":"13:00"}]);
+    assert_eq!(found(&workspace, science("202602427")), ["Work"]);
+    assert_eq!(
+        clashes(&workspace, vec![science("202602427")], &["空き"]).len(),
+        1
+    );
+
+    // 演習 and 実験 of one class meet in turns, so they never clash.
+    let half = |code: &str| {
+        let mut row = science("202602396");
+        row["code"] = code.into();
+        row["id"] = code.into();
+        row
+    };
+    let mut turns = drafts("2026-3Q", &[("202602396", "2026-3Q")]);
+    turns["courses"][0]["code"] = "LAS.P105-01".into();
+    assert!(found(&turns, half("LAS.P107-01")).is_empty());
+    assert_eq!(found(&turns, half("LAS.P106-01")), ["202602396"]);
 }
 
 fn planned(id: &str, term: &str) -> Value {
@@ -163,34 +257,6 @@ fn planned(id: &str, term: &str) -> Value {
         &crate::schedule::default_teaching_periods(),
     )
     .unwrap()
-}
-#[test]
-fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {
-    let workspace = json!({
-        "currentTerm":"2026-4Q", "settings":{},
-        "courses":[planned("202602404","2026-3Q")],
-        "memberships":[],
-        "planItems":[
-            {"id":"plan-3q","termId":"2026-3Q","courseId":"202602404"},
-            {"id":"plan-4q","termId":"2026-4Q","courseId":"202602404"}
-        ]
-    });
-    let view = finder_page(
-        &workspace,
-        vec![],
-        SubjectIndex::default(),
-        serde_json::from_value(json!({"year":2026,"term":"2026-4Q"})).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(view.context.busy.len(), 1);
-    assert_eq!(
-        (
-            view.context.busy[0].day,
-            view.context.busy[0].from,
-            view.context.busy[0].to
-        ),
-        (2, 7, 8)
-    );
 }
 #[test]
 fn finder_query_grammar() {
@@ -269,45 +335,24 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
         }))
         .unwrap()
     };
-    let courses = vec![graduate.clone()];
-    let view = finder_page(
-        &workspace,
-        courses.clone(),
-        SubjectIndex::default(),
-        request(json!(["400番台"]), "level:4"),
-    )
-    .unwrap();
+    let courses = [graduate.clone()];
+    let view = finder(&workspace, &courses, request(json!(["400番台"]), "level:4"));
     assert!(view.context.recommended.is_empty());
     assert_eq!(view.rows.len(), 1);
-    let levels = finder_page(
-        &workspace,
-        courses,
-        SubjectIndex::default(),
-        request(json!([]), "level:4"),
-    )
-    .unwrap();
+    let levels = finder(&workspace, &courses, request(json!([]), "level:4"));
     assert!(levels.live.is_empty());
     assert!(matches!(&levels.suggestions[..],
         [Suggestion::Condition{condition, ..}] if condition.label == "400番台"));
     // A word that also names a department narrows the rows by text while it
     // is typed, and the department is still offered as a condition.
     let physics = offering(&isct_data("courses/2026/undergraduate-1.json"), "202601693");
-    let typed = finder_page(
+    let typed = finder(
         &workspace,
-        vec![graduate.clone(), physics.clone()],
-        SubjectIndex::default(),
+        &[graduate, physics.clone()],
         request(json!([]), "物理"),
-    )
-    .unwrap();
-    assert_eq!(typed.live, "物理");
-    assert_eq!(
-        typed
-            .rows
-            .iter()
-            .map(|row| text(&row.course, "id"))
-            .collect::<Vec<_>>(),
-        ["202601693"]
     );
+    assert_eq!(typed.live, "物理");
+    assert_eq!(ids(&typed.rows), ["202601693"]);
     assert!(typed.suggestions.iter().any(|s| matches!(
         s,
         Suggestion::Condition { condition, .. }
@@ -317,24 +362,16 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
     )));
     // A key saved under the department's Japanese name still finds it, now
     // under its English id.
-    let saved = finder_page(
-        &workspace,
-        vec![graduate.clone()],
-        SubjectIndex::default(),
-        request(json!(["物理学系"]), ""),
-    )
-    .unwrap();
+    let saved = finder(&workspace, &courses, request(json!(["物理学系"]), ""));
     assert_eq!(saved.factors[0].alts[0].key, "physics");
     // A course named by the typed word is still suggested when it misses a
     // chosen condition (the physics course is 3Q), marked as outside it.
     let outside = |quarter: &str| {
-        let page = finder_page(
+        let page = finder(
             &workspace,
-            vec![physics.clone()],
-            SubjectIndex::default(),
+            std::slice::from_ref(&physics),
             request(json!([quarter]), "物理"),
-        )
-        .unwrap();
+        );
         page.suggestions.iter().find_map(|s| match s {
             Suggestion::Course { outside, .. } => Some(*outside),
             _ => None,
@@ -342,13 +379,7 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
     };
     assert_eq!(outside("3Q"), Some(false));
     assert_eq!(outside("1Q"), Some(true));
-    let excluded = finder_page(
-        &workspace,
-        vec![graduate.clone()],
-        SubjectIndex::default(),
-        request(json!(["!400番台"]), ""),
-    )
-    .unwrap();
+    let excluded = finder(&workspace, &courses, request(json!(["!400番台"]), ""));
     assert!(excluded.rows.is_empty());
 }
 
@@ -451,9 +482,9 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_the_listed_departments_are_the_study_guides() {
-    let guide = serde_json::from_str::<crate::subscriptions::Departments>(
-        &crate::subscriptions::tests::isct_data("departments-v2/2026.json"),
-    )
+    let guide = serde_json::from_str::<crate::subscriptions::Departments>(&isct_data(
+        "departments-v2/2026.json",
+    ))
     .unwrap();
     let listed = SyllabusDepartment::all();
     let mut ids: Vec<_> = listed

@@ -4,7 +4,7 @@ Jetpack Compose shell over the Rust core (`crates/app-core` through the Kotlin
 SDK in `bindings/kotlin`). It is a screen-for-screen translation of the SwiftUI
 shell, so both phones look and behave alike: the shell renders Core read models,
 forwards intents and implements the platform ports; it keeps no business state
-of its own. Design: the `approach/mobile-*` decisions in [STATUS.md](../../STATUS.md).
+of its own. Design: the `approach/mobile-*` decisions in slotledger (`npx slotledger status`).
 
 ## Build and run
 

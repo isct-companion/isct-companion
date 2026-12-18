@@ -13,11 +13,11 @@
     "approach/matrix-canonical-grid",
     "approach/matrix-blur-rejection",
     "approach/matrix-locator-tuning",
-    "approach/matrix-model-manual-download",
     "approach/matrix-inference-backends",
     "approach/desktop-camera-system-default",
     "approach/matrix-ocr-dataset-pipeline",
-    "constraint/matrix-model-promotion-gate"
+    "constraint/matrix-model-promotion-gate",
+    "approach/matrix-model-manual-download"
    ],
    "names": []
   },
@@ -47,9 +47,9 @@
     "approach/desktop-close-window",
     "d/bt8c1x",
     "d/0n9dsj",
-    "approach/settings-layering",
     "approach/desktop-about-page",
-    "approach/feedback-google-form"
+    "approach/feedback-google-form",
+    "approach/settings-layering"
    ],
    "names": [
     {
@@ -98,9 +98,11 @@
     "constraint/public-data-semantics",
     "goal/isct-data-reproducible-pipelines",
     "d/yej0dc",
-    "d/ty6xqz",
     "d/j2y41t",
-    "d/354rvy"
+    "d/354rvy",
+    "d/ty6xqz",
+    "d/0e27mh",
+    "d/hrmv0s"
    ],
    "names": [
     {
@@ -115,13 +117,13 @@
    "members": [
     "approach/now-card-tint",
     "approach/course-colour-tokens",
-    "approach/radius-roles-per-platform",
     "approach/type-roles",
     "approach/containers-elevation",
     "approach/neutral-themes",
     "approach/chip-variants",
     "constraint/visual-rules-in-slotledger",
-    "d/g2wgaq"
+    "d/g2wgaq",
+    "approach/radius-roles-per-platform"
    ],
    "names": [],
    "title": "视觉 tokens 与组件",
@@ -153,9 +155,9 @@
    "members": [
     "goal/release-1-2-0",
     "approach/app-store-school-review",
+    "d/7e98hy",
     "goal/release-assets-clean",
-    "approach/mobile-updates-and-sideload",
-    "d/7e98hy"
+    "approach/mobile-updates-and-sideload"
    ],
    "names": [
     {
@@ -178,11 +180,12 @@
    "members": [
     "approach/snapshot-without-offerings",
     "approach/core-operation-ownership",
-    "approach/single-commit-path-events",
-    "approach/core-deadline-plan",
     "goal/core-decides-shells-render",
     "approach/native-sdk-uniffi",
-    "approach/desktop-only-features-compiled-out"
+    "approach/desktop-only-features-compiled-out",
+    "approach/single-commit-path-events",
+    "approach/core-deadline-plan",
+    "approach/agent-tool-registry"
    ],
    "names": []
   },
@@ -209,26 +212,13 @@
     "approach/school-credentials-bundle",
     "approach/otp-qr-import",
     "d/q4f1f6",
-    "d/gfac7y",
-    "approach/school-second-factor-user-managed"
+    "approach/school-second-factor-user-managed",
+    "d/gfac7y"
    ],
    "names": [],
    "title": "凭据与敏感数据",
    "kind": "behavior",
    "desc": "学校凭据等敏感数据的保管、加密备份与不同步范围"
-  },
-  {
-   "id": "t26",
-   "members": [
-    "approach/mcp-local-server",
-    "approach/agent-tool-registry",
-    "approach/mcp-reads-project-core-read-models",
-    "approach/mcp-dev-school-fetch"
-   ],
-   "names": [],
-   "title": "本地 MCP 服务",
-   "kind": "behavior",
-   "desc": "桌面本地 MCP 服务的开关、认证、工具分级与暴露范围"
   },
   {
    "id": "t27",
@@ -277,16 +267,17 @@
    "desc": "学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式",
    "members": [
     "approach/school-browser-core-engine",
-    "constraint/school-write-boundary",
     "approach/school-web-resident",
-    "approach/school-web-windows-host-later",
     "approach/school-web-host-contract",
     "constraint/school-network-two-stacks",
-    "approach/school-web-front-page",
     "approach/school-web-input-layer",
     "d/mesqfz",
     "d/2brbna",
-    "d/3andy2"
+    "d/3andy2",
+    "constraint/school-write-boundary",
+    "approach/school-web-windows-host-later",
+    "approach/school-web-front-page",
+    "d/1cg7qm"
    ],
    "names": []
   },
@@ -310,11 +301,57 @@
    "desc": "课程资料的下载、缓存与打开方式，作业工作区和目录布局",
    "members": [
     "approach/course-files-root-split",
-    "approach/course-material-cache",
     "approach/lms-file-scheme",
-    "d/hvrgtz"
+    "d/hvrgtz",
+    "approach/course-material-cache"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "课程资料",
+     "def": "从 LMS 下载到课程文件目录的文件"
+    },
+    {
+     "kind": "object",
+     "name": "笔记",
+     "def": "用户在课程文件目录里写的笔记"
+    },
+    {
+     "kind": "object",
+     "name": "不完整的课程资料",
+     "def": "下载失败或没有下载完的课程资料"
+    },
+    {
+     "kind": "object",
+     "name": "上一份有效的课程资料",
+     "def": "刷新前已完整下载的那一份"
+    },
+    {
+     "kind": "object",
+     "name": "课程文件目录",
+     "def": "存放课程资料和笔记的根文件夹"
+    },
+    {
+     "kind": "object",
+     "name": "旧目录中的文件",
+     "def": "换位置之前已存放的课程文件"
+    },
+    {
+     "kind": "cond",
+     "name": "未打开天数",
+     "def": "课程资料距离上次打开的天数，相对清理期限"
+    },
+    {
+     "kind": "cond",
+     "name": "刷新结果",
+     "def": "重新下载一份课程资料的结果"
+    },
+    {
+     "kind": "cond",
+     "name": "平台",
+     "def": "桌面或手机"
+    }
+   ]
   },
   {
    "id": "t34",
@@ -322,9 +359,81 @@
     "goal/product-promise",
     "approach/course-editing-desktop-only",
     "goal/school-owner-only",
-    "goal/product-targets"
+    "goal/product-targets",
+    "d/jbjmwg"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "桌面专用编辑",
+     "def": "加课与选课规划、笔记、自定义 CSS/JS、高级目录搜索、校历编辑和开发者设置"
+    },
+    {
+     "kind": "object",
+     "name": "移动端时间表",
+     "def": "iPhone、iPad 与 Android 上的课表页"
+    },
+    {
+     "kind": "object",
+     "name": "课程内容",
+     "def": "LMS 课程的资料与文字"
+    },
+    {
+     "kind": "object",
+     "name": "课程块教室",
+     "def": "从课表上的课程块修改的教室"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的教室",
+     "def": "学校登记的课程显示的教室"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "操作所在的平台，取值为桌面或移动"
+    },
+    {
+     "kind": "cond",
+     "name": "位置",
+     "def": "操作所在的页面"
+    },
+    {
+     "kind": "object",
+     "name": "每周日程",
+     "def": "用户自己建的每周重复日程"
+    },
+    {
+     "kind": "cond",
+     "name": "手势",
+     "def": "手机上对课表块的操作，取值为点按或长按"
+    },
+    {
+     "kind": "object",
+     "name": "课表块",
+     "def": "课表上的课程块和日程块"
+    },
+    {
+     "kind": "object",
+     "name": "日程编辑表单",
+     "def": "每周日程的编辑与删除表单"
+    },
+    {
+     "kind": "object",
+     "name": "医歯学系课程与系统",
+     "def": "医歯学系的课程、シラバス、Dream Campus 与 Web Class"
+    },
+    {
+     "kind": "object",
+     "name": "医歯科目 ID",
+     "def": "给医歯学系科目分配的 ID"
+    },
+    {
+     "kind": "object",
+     "name": "医歯网站",
+     "def": "医歯学系的网站"
+    }
+   ],
    "title": "产品范围",
    "kind": "scope",
    "desc": "产品承诺、不做的功能与各端功能范围"
@@ -337,13 +446,50 @@
    "members": [
     "goal/ios-share-to-submit",
     "approach/reminders-local",
-    "approach/course-finder-rules",
     "approach/assignment-timeline-core",
     "d/tv98tk",
     "approach/lms-submission-contract",
-    "approach/submission-capabilities"
+    "approach/submission-capabilities",
+    "approach/course-finder-rules",
+    "d/1vn8nc"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "已修得的课",
+     "def": "成绩已取得的课程"
+    },
+    {
+     "kind": "object",
+     "name": "加课",
+     "def": "在选课列表里把课程加入计划"
+    },
+    {
+     "kind": "object",
+     "name": "别的课",
+     "def": "加课时课表上已有的其他课程"
+    },
+    {
+     "kind": "object",
+     "name": "冲突的课",
+     "def": "与另一门课同时段的课程"
+    },
+    {
+     "kind": "object",
+     "name": "粘贴的课程代码",
+     "def": "用户粘贴的文字里识别出的课程代码"
+    },
+    {
+     "kind": "cond",
+     "name": "撞上",
+     "def": "与所加课程同时段的内容，取值为课程或个人日程"
+    },
+    {
+     "kind": "cond",
+     "name": "课的状态",
+     "def": "课程是草稿、已登记还是已修得"
+    }
+   ]
   },
   {
    "id": "t38",
@@ -355,10 +501,10 @@
     "approach/windows-artifact-signing",
     "env/updater-signing",
     "env/android-release-signing",
-    "env/ios-signing-secrets",
     "env/android-dev-windows",
     "env/icloud-cloudkit-setup",
-    "env/google-oauth-registration"
+    "env/google-oauth-registration",
+    "env/ios-signing-secrets"
    ],
    "names": []
   },
@@ -374,9 +520,71 @@
     "approach/timetable-block-true-time",
     "approach/timetable-exam-emphasis",
     "approach/motion-tokens",
-    "approach/motion-course-zoom"
+    "approach/motion-course-zoom",
+    "d/e6w43h"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "周末列",
+     "def": "时间表一周里周六、周日的列"
+    },
+    {
+     "kind": "object",
+     "name": "周内滚动",
+     "def": "一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"
+    },
+    {
+     "kind": "object",
+     "name": "翻周",
+     "def": "时间表换到上一周或下一周"
+    },
+    {
+     "kind": "cond",
+     "name": "学期周末安排",
+     "def": "该学期是否有课或每周日程落在周六或周日"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "显示时间表的平台，取值为手机、iPad 或桌面"
+    },
+    {
+     "kind": "cond",
+     "name": "时机",
+     "def": "时间表显示的时刻，取值为翻周后或打开时"
+    },
+    {
+     "kind": "cond",
+     "name": "今天",
+     "def": "今天是工作日还是周末"
+    },
+    {
+     "kind": "cond",
+     "name": "周末列",
+     "def": "该周是否含周末列"
+    },
+    {
+     "kind": "cond",
+     "name": "宽度",
+     "def": "屏幕宽度是否放得下 7 列"
+    },
+    {
+     "kind": "cond",
+     "name": "天数模式",
+     "def": "桌面课程页的 5 天或 7 天开关状态"
+    },
+    {
+     "kind": "cond",
+     "name": "本周单次安排",
+     "def": "该周是否有单次的课、考试或日程落在周末某天"
+    },
+    {
+     "kind": "object",
+     "name": "时间表内容",
+     "def": "手机课表和桌面日历显示的课程、考试和个人日程"
+    }
+   ]
   },
   {
    "id": "t45",
@@ -404,16 +612,16 @@
   {
    "id": "t47",
    "members": [
-    "approach/campus-vpn-layout",
     "goal/campus-printer-desktop",
     "approach/printer-student-id-from-verified-portal",
     "approach/printer-windows-direct-lpd",
     "approach/printer-availability-probe",
     "approach/printer-macos-cups-queue",
     "approach/printer-delivery-recovery",
-    "d/axcgvd",
     "d/402cn8",
-    "d/a6r1vm"
+    "d/a6r1vm",
+    "approach/campus-vpn-layout",
+    "d/axcgvd"
    ],
    "names": [],
    "title": "校园工具",
@@ -428,9 +636,9 @@
    "members": [
     "dep/campus-map-data",
     "approach/campus-map-imdf-subset",
-    "approach/campus-map-canonical-ids",
     "approach/campus-map-generated-geometry-untracked",
-    "d/mx4e0k"
+    "d/mx4e0k",
+    "approach/campus-map-canonical-ids"
    ],
    "names": []
   },
@@ -440,15 +648,15 @@
    "kind": "behavior",
    "desc": "校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式",
    "members": [
-    "goal/campus-map-ios",
     "goal/campus-map-desktop",
     "approach/campus-map-geojson-in-core",
     "approach/campus-map-entrances",
-    "approach/campus-map-room-matching",
     "approach/campus-map-icons",
     "approach/campus-map-selection",
     "approach/campus-map-search",
-    "approach/campus-map-card"
+    "approach/campus-map-card",
+    "goal/campus-map-ios",
+    "approach/campus-map-room-matching"
    ],
    "names": [
     {
@@ -481,15 +689,57 @@
     "approach/subscription-polling",
     "d/0mzmh8",
     "d/wdhsvf",
-    "d/33a15k",
-    "d/8j3ytx",
     "d/aa17ta",
     "d/h8nbng",
     "d/jdedyx",
     "d/p26m6s",
-    "d/wdhvm1"
+    "d/wdhvm1",
+    "d/33a15k",
+    "d/8j3ytx",
+    "d/a81nx4"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "选课与申告",
+     "def": "在教務网页上完成的选课和申告"
+    },
+    {
+     "kind": "object",
+     "name": "用户修改",
+     "def": "用户对学校课程数据的个人修改"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的教室",
+     "def": "学校登记的课程在某个时段的教室"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的固定字段",
+     "def": "学校课程的每周上课时间、代码、学分和语言"
+    },
+    {
+     "kind": "object",
+     "name": "申告数据",
+     "def": "教務的 registrations 和 declared 两份数据"
+    },
+    {
+     "kind": "cond",
+     "name": "教室冲突",
+     "def": "用户改过教室之后学校的教室也变了"
+    },
+    {
+     "kind": "cond",
+     "name": "教務网页",
+     "def": "App 内教務网页的打开状态"
+    },
+    {
+     "kind": "cond",
+     "name": "课程每周时段数",
+     "def": "学校课程在一个学季里的每周上课时段个数"
+    }
+   ]
   },
   {
    "id": "t60",
@@ -503,9 +753,34 @@
     "d/8ngye5",
     "d/kbhgzn",
     "d/tf1qmx",
-    "d/21m7nk"
+    "d/21m7nk",
+    "d/y11by3",
+    "d/qkw9k6",
+    "d/avxn2z",
+    "d/fkrw38"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "数据错误报告",
+     "def": "公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"
+    },
+    {
+     "kind": "object",
+     "name": "errata 短链接",
+     "def": "forms.isctcomp.app/errata，数据错误专用的表单短链接"
+    },
+    {
+     "kind": "object",
+     "name": "旧数据报告入口",
+     "def": "旧版 App 打开的 forms.isctcomp.app/feedback?type=data"
+    },
+    {
+     "kind": "object",
+     "name": "Isct-Data Issues 链接",
+     "def": "面向公众、指向 Isct-Data GitHub Issues 的报告链接"
+    }
+   ]
   },
   {
    "id": "t62",
@@ -517,7 +792,8 @@
     "d/p4jdj5",
     "d/hhdakh",
     "d/0x5zh1",
-    "d/8y63kb"
+    "d/8y63kb",
+    "d/s7t8fz"
    ],
    "names": [],
    "title": "学校网页登录",
@@ -537,6 +813,68 @@
     "d/azfvr2"
    ],
    "names": []
+  },
+  {
+   "id": "t65",
+   "title": "命令行与本地 MCP",
+   "kind": "behavior",
+   "desc": "App 之外的两个入口：命令行程序 isctcomp 的范围、分级、数据与账号，以及桌面本地 MCP 服务的开关、认证与暴露范围",
+   "members": [
+    "d/j3cqr0",
+    "d/rbczyk",
+    "d/9shayn",
+    "d/vdzzx6",
+    "approach/mcp-reads-project-core-read-models",
+    "approach/mcp-dev-school-fetch",
+    "approach/mcp-local-server"
+   ],
+   "names": [
+    {
+     "kind": "object",
+     "name": "命令行程序",
+     "def": "由 Core 包单独构建的可执行文件 isctcomp"
+    },
+    {
+     "kind": "object",
+     "name": "CLI 代码及专用依赖",
+     "def": "命令行入口、参数解析及其专用依赖"
+    },
+    {
+     "kind": "cond",
+     "name": "构建目标",
+     "def": "显式构建的命令行版本或常规桌面和移动端版本"
+    },
+    {
+     "kind": "object",
+     "name": "高影响操作",
+     "def": "LMS 提交和撤回、过去问上传、云端恢复、重置、删除凭据"
+    },
+    {
+     "kind": "object",
+     "name": "跳过确认的参数",
+     "def": "让高影响操作不经确认直接执行的命令行参数"
+    },
+    {
+     "kind": "object",
+     "name": "机密内容",
+     "def": "密码、Cookie、令牌和 OTP 密钥"
+    },
+    {
+     "kind": "object",
+     "name": "数据目录",
+     "def": "命令行程序打开的 App 数据文件夹"
+    },
+    {
+     "kind": "cond",
+     "name": "数据目录状态",
+     "def": "数据目录不存在，或正被 App 占用"
+    },
+    {
+     "kind": "object",
+     "name": "运行中的 App",
+     "def": "正在前台或后台运行的桌面 App"
+    }
+   ]
   }
  ],
  "recompile": {

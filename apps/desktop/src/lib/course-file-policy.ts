@@ -20,6 +20,3 @@ export const downloadLimit = (
   ) *
   1024 *
   1024;
-/** Days a downloaded file may remain unopened before launch cleanup removes it. */
-export const retentionDays = (settings: Pick<Settings, "autoCleanDays">) =>
-  boundedInteger(settings.autoCleanDays, COURSE_FILE_POLICY.retentionDays);

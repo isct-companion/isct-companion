@@ -5,7 +5,8 @@ use crate::locale::{pick, ContentLanguage};
 pub(crate) struct CatalogAddReceipt {
     term_id: String,
     offering_ids: Vec<String>,
-    changes: Vec<PlanChange>,
+    /// The plan rows it added or brought back.
+    added: Vec<Value>,
     #[cfg(feature = "agent")]
     pub(crate) placements: Vec<CatalogPlacement>,
 }
@@ -18,29 +19,21 @@ pub(crate) struct CatalogPlacement {
     pub(crate) term_id: String,
 }
 
-#[derive(Clone)]
-struct PlanChange {
-    after: Value,
-    was_live: bool,
-}
-
-/// Adds catalog offerings to the timetable of `term_id`, the quarter on
-/// screen.  An offering running over several quarters (3Q–4Q) that is added
-/// in one of them is planned into each of them; added outside its quarters
-/// it stays in `term_id`.  A local draft (plan item) in `term_id` whose
-/// periods clash leaves the timetable; school-registered courses stay.
-fn catalog_plan_terms(offering: &Value, term_id: &str) -> Result<Vec<String>, DataError> {
-    validate_term(term_id)?;
-    let (plan_year, quarter) = (&term_id[..4], &term_id[5..]);
-    let quarters = crate::schedule::array(offering, "quarters");
-    if !quarters.iter().any(|q| q == quarter) {
-        return Ok(vec![term_id.to_owned()]);
+/// The quarters an offering is planned into when it is added in `term_id`:
+/// one running over several (3Q–4Q) goes into each of them when `term_id` is
+/// among them, otherwise it stays in `term_id`.
+pub(crate) fn catalog_plan_terms(offering: &Value, term_id: &str) -> Vec<String> {
+    let quarters = || {
+        crate::schedule::array(offering, "quarters")
+            .iter()
+            .filter_map(Value::as_str)
+    };
+    match term_id.split_once('-') {
+        Some((year, quarter)) if quarters().any(|taught| taught == quarter) => quarters()
+            .map(|taught| format!("{year}-{taught}"))
+            .collect(),
+        _ => vec![term_id.to_owned()],
     }
-    Ok(quarters
-        .iter()
-        .filter_map(Value::as_str)
-        .map(|quarter| format!("{plan_year}-{quarter}"))
-        .collect())
 }
 
 pub(super) fn add_catalog_courses(
@@ -58,20 +51,21 @@ pub(super) fn add_catalog_courses(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    plan_catalog_courses(write, current, term_id, offerings, true)
+    plan_catalog_courses(write, current, term_id, offerings)
 }
 
+/// Plans the offerings beside whatever is on the timetable: an add takes
+/// nothing else off it.
 pub(crate) fn plan_catalog_courses(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     term_id: &str,
     offerings: Vec<Value>,
-    replace_conflicts: bool,
 ) -> Result<CatalogAddReceipt, DataError> {
     validate_term(term_id)?;
     let teaching_periods = crate::schedule::teaching_periods(current)?;
     for offering in &offerings {
-        for plan_term in catalog_plan_terms(offering, term_id)? {
+        for plan_term in catalog_plan_terms(offering, term_id) {
             let eligibility =
                 crate::study_profile::catalog_course_eligibility(current, &plan_term, offering);
             if let Some(message) =
@@ -91,18 +85,9 @@ pub(crate) fn plan_catalog_courses(
     offering_ids.dedup();
     // Work with persisted plan rows so receipt checks keep the record's own
     // identity and revision even when its course is projected to another id.
-    let mut placed_courses = if replace_conflicts {
-        crate::schedule::scheduled_courses(current, term_id)
-    } else {
-        Vec::new()
-    };
     let mut descriptions = write.rows("manual_courses")?;
     let mut plans = write.rows("plan_items")?;
-    let previously_planned: HashSet<_> = plans
-        .iter()
-        .filter(|row| is_live(row))
-        .filter_map(|row| row["id"].as_str().map(str::to_owned))
-        .collect();
+    let mut added = Vec::new();
     #[cfg(feature = "agent")]
     let mut placements = Vec::new();
     for offering in offerings {
@@ -116,24 +101,6 @@ pub(crate) fn plan_catalog_courses(
             i32::try_from(year).map_err(|_| "academic year is invalid")?,
             offering_id,
         )?;
-        if replace_conflicts {
-            let replaceable = crate::course_query::replaceable_drafts(
-                &placed_courses,
-                &plans,
-                crate::schedule::array(current, "memberships"),
-                term_id,
-            );
-            let victims = crate::course_query::clashing_courses(&offering, &replaceable);
-            for plan in plans.iter_mut().filter(|row| {
-                is_live(row)
-                    && row["termId"] == term_id
-                    && victims
-                        .iter()
-                        .any(|victim| row["offeringId"] == victim["offeringId"])
-            }) {
-                *plan = tombstone_plan(write, plan)?;
-            }
-        }
         let descriptor = crate::data::catalog_drafts::description(&descriptions, offering_id);
         let draft = match descriptor {
             Some(previous) => {
@@ -153,18 +120,8 @@ pub(crate) fn plan_catalog_courses(
             }
         };
         descriptions.retain(|row| row["id"] != draft["id"]);
-        descriptions.push(draft.clone());
-        // A later entry in the batch can replace this one using its current catalog slots.
-        if replace_conflicts
-            && !placed_courses
-                .iter()
-                .any(|course| course["id"] == course_id)
-        {
-            let mut placed = draft;
-            placed["id"] = course_id.clone().into();
-            placed_courses.push(placed);
-        }
-        for plan_term in catalog_plan_terms(&offering, term_id)? {
+        descriptions.push(draft);
+        for plan_term in catalog_plan_terms(&offering, term_id) {
             let existing = plans.iter().find(|row| {
                 is_live(row) && row["termId"] == plan_term && row["offeringId"] == offering_id
             });
@@ -173,19 +130,22 @@ pub(crate) fn plan_catalog_courses(
                 None => format!("catalog-plan:{plan_term}:{offering_id}"),
             };
             if existing.is_none() {
-                match plans.iter().position(|row| row["id"] == plan_id) {
-                    Some(index) => {
-                        let mut revived = plans[index].clone();
+                let row = match plans.iter().find(|row| row["id"] == plan_id) {
+                    Some(removed) => {
+                        let mut revived = removed.clone();
                         revived["courseId"] = json!(course_id);
-                        plans[index] = write.put("plan_items", revived, revision(&plans[index]))?;
+                        write.put("plan_items", revived, revision(removed))?
                     }
-                    None => plans.push(write.put(
+                    None => write.put(
                         "plan_items",
                         json!({"id":plan_id,"kind":"plan-item","termId":plan_term,
                             "courseId":course_id,"offeringId":offering_id,"state":"planned"}),
                         Some(0),
-                    )?),
-                }
+                    )?,
+                };
+                plans.retain(|row| row["id"] != plan_id);
+                plans.push(row.clone());
+                added.push(row);
             }
             #[cfg(feature = "agent")]
             placements.push(CatalogPlacement {
@@ -195,19 +155,10 @@ pub(crate) fn plan_catalog_courses(
             });
         }
     }
-    // Within a batch, one offering can replace another just added by
-    // that batch. Undo only the difference from before the whole batch.
-    let changes = plans
-        .into_iter()
-        .filter_map(|after| {
-            let was_live = previously_planned.contains(after["id"].as_str()?);
-            (was_live != is_live(&after)).then_some(PlanChange { after, was_live })
-        })
-        .collect();
     Ok(CatalogAddReceipt {
         term_id: term_id.into(),
         offering_ids,
-        changes,
+        added,
         #[cfg(feature = "agent")]
         placements,
     })
@@ -304,18 +255,10 @@ pub(super) fn undo_catalog_courses(
         .filter(|receipt| receipt.term_id == term_id && receipt.offering_ids == offering_ids)
         .ok_or_else(|| "this add can no longer be undone".to_string())?;
     let plans = write.rows("plan_items")?;
-    for change in receipt.changes {
-        if !plans.contains(&change.after) {
-            return Err("this add can no longer be undone".into());
-        }
-        let expected = revision(&change.after);
-        if change.was_live {
-            write.put("plan_items", change.after, expected)?;
-        } else {
-            write.delete("plan_items", string(&change.after, "id")?, expected)?;
-        }
+    if !receipt.added.iter().all(|row| plans.contains(row)) {
+        return Err("this add can no longer be undone".into());
     }
-    Ok(())
+    remove_catalog_plans(write, &receipt.added).map(|_| ())
 }
 
 /// Localized instructor names shared by the catalog description and school course projection.

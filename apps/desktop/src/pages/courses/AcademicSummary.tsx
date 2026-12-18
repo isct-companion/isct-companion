@@ -37,7 +37,7 @@ export function AcademicSummary({
   refresh?: () => void;
   openOfficial: () => void;
 }) {
-  const all = summaries.find((item) => item.scope === "all" && !item.deletedAt);
+  const all = summaries.find((item) => item.scope === "all");
   const unavailable = availability?.state === "unavailable";
   const availabilityChecked = availability
     ? formatTimestamp(availability.checkedAt, intlLocale(i18n.language))
@@ -119,7 +119,7 @@ export function AcademicSummary({
                     <tbody>
                       {SCOPES.map(({ scope, label }) => {
                         const row = summaries.find(
-                          (item) => item.scope === scope && !item.deletedAt,
+                          (item) => item.scope === scope,
                         );
                         return (
                           <tr key={scope}>

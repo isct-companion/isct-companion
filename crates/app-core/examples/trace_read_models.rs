@@ -1,7 +1,7 @@
 //! Local profiling against a disposable copy of the data folder; never prints workspace contents.
 use app_core::{
     data::DataStore,
-    schedule::{TimetableMode, WorkspaceQuery},
+    schedule::WorkspaceQuery,
     workspace::{WorkspaceIntent, WorkspaceService},
 };
 use std::time::Instant;
@@ -12,7 +12,6 @@ fn schedule_view() -> WorkspaceQuery {
     WorkspaceQuery::TimetableWeeks {
         monday: "2026-06-15".into(),
         reach: 4,
-        mode: TimetableMode::Classes,
     }
 }
 
@@ -87,15 +86,6 @@ fn page_queries(course: &str) -> Vec<(&'static str, WorkspaceQuery)> {
         (
             "timetableYear",
             WorkspaceQuery::TimetableYear { year: 2026 },
-        ),
-        ("glance", WorkspaceQuery::Glance { now: now.into() }),
-        (
-            "notificationPlan",
-            WorkspaceQuery::NotificationPlan {
-                now: now.into(),
-                horizon: "2026-06-08T10:00:00+09:00".into(),
-                locale: None,
-            },
         ),
     ]
 }
@@ -182,7 +172,7 @@ fn desktop_reads(
         (
             "calendar",
             vec![query(
-                json!({ "kind": "timetableWeeks", "monday": monday, "reach": 4, "mode": "classes" }),
+                json!({ "kind": "timetableWeeks", "monday": monday, "reach": 4 }),
             )?],
         ),
     ])
@@ -264,7 +254,7 @@ fn desktop_mutations(
     let intent = |value: serde_json::Value| serde_json::from_value::<WorkspaceIntent>(value);
     let run = |name: &str, intent: WorkspaceIntent| -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
-        let commit = service.mutate_commit(intent)?;
+        let commit = service.commit(intent)?;
         let mutation_ms = start.elapsed().as_millis();
         println!(
             "desktop {name}: mutation_ms={mutation_ms} changes={:?} {}",
@@ -431,7 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for term in ["2026-1Q", "2026-2Q", "2026-3Q", "2026-4Q"] {
         let start = Instant::now();
-        service.mutate_commit(WorkspaceIntent::SelectTerm {
+        service.commit(WorkspaceIntent::SelectTerm {
             term_id: term.into(),
         })?;
         let mutation_ms = start.elapsed().as_millis();
@@ -447,7 +437,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mark in ["cancelled", "class", "exam", "class"] {
         let start = Instant::now();
         // What the desktop command answers: the changes and seq.
-        let commit = service.mutate_commit(WorkspaceIntent::MarkSession {
+        let commit = service.commit(WorkspaceIntent::MarkSession {
             key: key.clone(),
             mark: mark.into(),
         })?;
@@ -479,7 +469,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mark in ["cancelled", "class", "exam", "class"] {
         touch()?;
         let start = Instant::now();
-        service.mutate_commit(WorkspaceIntent::MarkSession {
+        service.commit(WorkspaceIntent::MarkSession {
             key: key.clone(),
             mark: mark.into(),
         })?;

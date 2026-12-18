@@ -14,7 +14,8 @@ pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
+    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
+    planned_catalog_course,
 };
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
@@ -22,7 +23,7 @@ use courses::*;
 use custom_deadlines::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind};
+use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind, RoomScope};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,7 @@ pub struct WorkspaceCommit {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -70,10 +72,6 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(type = "Partial<Settings>"))]
         edited: Value,
     },
-    SetAdmissionYear {
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-        admission_year: Option<i32>,
-    },
     /// Saves the guide cohort and the complete, ordered degree-stage history.
     /// `admissionYear` remains a reference-data cohort and never implies a
     /// degree stage.
@@ -90,15 +88,20 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(type = "AcademicProfile"))]
         edited: Value,
     },
+    /// The term the timetable opens on.
     SelectTerm {
         term_id: String,
     },
+    /// Adds a term to the person's list and opens the timetable on it.
     AddTerm {
         term_id: String,
     },
+    /// Takes a term off the person's list; what is planned in it stays.
     RemoveTerm {
         term_id: String,
     },
+    /// Saves the course editor: a new course of the person's own, or their changes to
+    /// the one `editing` names.
     SaveCourse {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
@@ -107,30 +110,33 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
     },
+    /// Deletes courses the person made.
     DeleteCourseBatch {
         courses: Vec<EditedRow>,
     },
+    /// Takes planned courses out of a term.
     RemoveCatalogPlans {
         course_ids: Vec<String>,
         term_id: String,
     },
-    EditCourseBatch {
-        course_ids: Vec<String>,
-        changes: CourseBatchChanges,
-    },
+    /// Shows a course on the timetable, or leaves it off.
     SetCourseOnTimetable {
         course_id: String,
         on_timetable: bool,
     },
+    /// Plans catalog courses in a term, and in their other quarters.
     AddCatalogCourses {
         term_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
         offerings: Vec<Value>,
     },
+    /// Takes back the courses the last `AddCatalogCourses` planned.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoCatalogCourses {
         term_id: String,
         offering_ids: Vec<String>,
     },
+    /// Saves a weekly event: a new one, or the changes to the one `editing` names.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
@@ -139,6 +145,7 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
     },
+    /// Deletes a weekly event.
     DeleteEvent {
         event: EditedRow,
     },
@@ -147,6 +154,7 @@ pub enum WorkspaceIntent {
         from_term_id: String,
         term_id: String,
     },
+    /// Saves a date the person set apart: no class, or another weekday's classes.
     SaveCalendarException {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
@@ -158,6 +166,7 @@ pub enum WorkspaceIntent {
     DeleteCalendarException {
         exception: EditedRow,
     },
+    /// Follows published data or stops, or reads it from another address.
     SetSubscription {
         subscription_kind: String,
         #[serde(default)]
@@ -166,16 +175,6 @@ pub enum WorkspaceIntent {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
         url: Option<String>,
-    },
-    DeleteSubscription {
-        subscription_id: String,
-    },
-    SaveScheduleOverride {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        draft: Value,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        editing: Option<EditedRow>,
     },
     /// Replaces an exam's personal date, time and room. A field that is
     /// empty or equals the published value follows the source.
@@ -212,9 +211,18 @@ pub enum WorkspaceIntent {
         )]
         mark: String,
     },
+    /// Sets the room of the class session `key` names (`Occurrence.key`), for
+    /// the classes `scope` names (`ClassRoom::scopes`). Empty follows what the
+    /// room would be otherwise: the school's, or the weekly one.
+    SetClassRoom {
+        key: String,
+        room: String,
+        scope: RoomScope,
+    },
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoMarkSession {
         key: String,
     },
@@ -232,19 +240,12 @@ pub enum WorkspaceIntent {
     RemoveExam {
         exam_key: String,
     },
-    DeleteScheduleOverride {
-        override_id: String,
-    },
+    /// Turns a scheduled task on or off.
     SetScheduledTaskEnabled {
         task_id: String,
         enabled: bool,
     },
-    RecordScheduledTaskRun {
-        task_id: String,
-        occurrence_at: String,
-        run_at: String,
-        result: String,
-    },
+    /// Saves the dates an intensive course meets on.
     SaveIntensiveSchedule {
         course_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
@@ -253,6 +254,7 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
     },
+    /// Hides or pins an assignment on the person's own lists.
     SetAssignmentMark {
         assignment_id: String,
         #[serde(default)]
@@ -331,9 +333,11 @@ pub enum WorkspaceIntent {
     /// Puts the course's class days back exactly as the last `EditClassDays`
     /// on it found them. Like the shells' Undo toast it lasts for this
     /// session only.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoClassDays {
         course_id: String,
     },
+    /// Records that the person checked the imported timetable.
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
     /// changes again.
@@ -361,6 +365,7 @@ pub enum WorkspaceIntent {
 /// (`approach/single-commit-path-events`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EditedRow {
     pub id: String,
@@ -377,28 +382,12 @@ impl EditedRow {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct CourseBatchChanges {
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub language: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub instructor: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub credits: Option<f64>,
-}
-
 #[cfg(feature = "ts")]
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
         WorkspaceCommit::decl(cfg),
         WorkspaceIntent::decl(cfg),
         EditedRow::decl(cfg),
-        CourseBatchChanges::decl(cfg),
         WorkspaceChange::decl(cfg),
     ]
 }
@@ -425,7 +414,6 @@ impl WorkspaceIntent {
         match self {
             Self::UpdateSettings { .. }
             | Self::SetPreferences { .. }
-            | Self::SetAdmissionYear { .. }
             | Self::SetStudyProfile { .. }
             | Self::SelectTerm { .. }
             | Self::AddTerm { .. }
@@ -435,27 +423,23 @@ impl WorkspaceIntent {
             | Self::DismissAnnouncement { .. }
             | Self::SetClassGroup { .. } => &[],
             Self::EditAcademicProfile { .. } => &[],
-            Self::SaveCalendarException { .. }
-            | Self::DeleteCalendarException { .. }
-            | Self::SaveScheduleOverride { .. }
-            | Self::DeleteScheduleOverride { .. } => &[Calendar],
+            Self::SaveCalendarException { .. } | Self::DeleteCalendarException { .. } => {
+                &[Calendar]
+            }
             Self::SetCourseOnTimetable { .. }
             | Self::RecordLesson { .. }
             | Self::RemoveLessonMark { .. }
             | Self::SetLessonMarks { .. } => &[Courses],
             Self::SaveCourse { .. }
             | Self::DeleteCourseBatch { .. }
-            | Self::RemoveCatalogPlans { .. }
-            | Self::EditCourseBatch { .. } => &[Courses, Plans],
+            | Self::RemoveCatalogPlans { .. } => &[Courses, Plans],
             Self::SaveIntensiveSchedule { .. } => &[Courses, Calendar],
             Self::AddCatalogCourses { .. } => reads::CATALOG_PLANS,
             Self::SaveEvent { .. } | Self::DeleteEvent { .. } | Self::CopyEvents { .. } => {
                 reads::EVENTS
             }
-            Self::SetSubscription { .. } | Self::DeleteSubscription { .. } => &[Subscriptions],
-            Self::SetScheduledTaskEnabled { .. } | Self::RecordScheduledTaskRun { .. } => {
-                &[ScheduledTasks]
-            }
+            Self::SetSubscription { .. } => &[Subscriptions],
+            Self::SetScheduledTaskEnabled { .. } => &[ScheduledTasks],
             Self::SetAssignmentMark { .. } => reads::ASSIGNMENT_MARKS,
             // A deadline the person adds names one of their courses, which
             // also decides whether it is その他.
@@ -468,6 +452,7 @@ impl WorkspaceIntent {
             // A session or exam is found on the dated agenda.
             Self::EditExam { .. }
             | Self::MarkSession { .. }
+            | Self::SetClassRoom { .. }
             | Self::UndoMarkSession { .. }
             | Self::EditClassDays { .. }
             | Self::UndoClassDays { .. }
@@ -532,7 +517,7 @@ impl WorkspaceService {
 
     /// Applies `intent` and returns what it changed, for a shell that
     /// queries again what reads those changes.
-    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, DataError> {
+    pub fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, DataError> {
         // The receipt and database change are one operation. A second caller
         // can see the new database state before this call returns; keep it
         // from copying the preceding receipt or overwriting the new one.
@@ -670,16 +655,11 @@ fn apply_intent(
             }
             write.save_settings(&settings)
         }
-        WorkspaceIntent::SetAdmissionYear { admission_year } => {
-            let profile = academic_profile_with_admission_year(current, admission_year)?;
-            write.save_setting("academicProfile", &Value::Object(profile))
-        }
         WorkspaceIntent::SetStudyProfile {
             admission_year,
             mut study_enrollments,
         } => {
-            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)
-                .map_err(|error| DataError::InvalidInput(error.to_string()))?;
+            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)?;
             let mut profile = academic_profile_with_admission_year(current, admission_year)?;
             profile.insert(
                 "studyEnrollments".into(),
@@ -713,10 +693,6 @@ fn apply_intent(
             course_ids,
             term_id,
         } => remove_course_plans_from_term(write, current, &course_ids, &term_id),
-        WorkspaceIntent::EditCourseBatch {
-            course_ids,
-            changes,
-        } => edit_course_batch(write, current, course_ids, changes),
         WorkspaceIntent::SetCourseOnTimetable {
             course_id,
             on_timetable,
@@ -759,30 +735,6 @@ fn apply_intent(
             enabled,
             url,
         } => set_subscription(write, current, subscription_kind, enabled, url),
-        WorkspaceIntent::DeleteSubscription { subscription_id } => delete_visible(
-            write,
-            current,
-            "subscriptions",
-            "subscriptions",
-            &subscription_id,
-        ),
-        WorkspaceIntent::SaveScheduleOverride { draft, editing } => {
-            if draft["targetKind"] == "exam" {
-                return Err(DataError::InvalidInput(
-                    "Use editExam or linkExam to change an exam.".into(),
-                ));
-            }
-            save_simple_record(
-                write,
-                current,
-                "scheduleOverrides",
-                "schedule_overrides",
-                draft,
-                editing,
-                |_| Ok(()),
-            )
-            .map(|_| ())
-        }
         WorkspaceIntent::EditExam {
             exam_key,
             date,
@@ -818,6 +770,16 @@ fn apply_intent(
             undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
         }
+        WorkspaceIntent::SetClassRoom { key, room, scope } => {
+            let mut once = room.trim();
+            if scope != RoomScope::Once {
+                save_weekly_room(write, current, school, &key, once, scope)?;
+                // The weekly room then shows on this class too.
+                once = "";
+            }
+            let row = crate::schedule::session_room_override(current, school, &key, once)?;
+            save_exam_override(write, current, school, &key, row)
+        }
         WorkspaceIntent::UndoMarkSession { key } => {
             let receipt = undo
                 .session
@@ -843,22 +805,9 @@ fn apply_intent(
             let row = crate::schedule::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
-        WorkspaceIntent::DeleteScheduleOverride { override_id } => delete_visible(
-            write,
-            current,
-            "scheduleOverrides",
-            "schedule_overrides",
-            &override_id,
-        ),
         WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
             set_scheduled_task_enabled(write, current, &task_id, enabled)
         }
-        WorkspaceIntent::RecordScheduledTaskRun {
-            task_id,
-            occurrence_at,
-            run_at,
-            result,
-        } => record_scheduled_task_run(write, current, &task_id, occurrence_at, run_at, result),
         WorkspaceIntent::SaveIntensiveSchedule {
             course_id,
             draft,

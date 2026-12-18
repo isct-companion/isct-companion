@@ -72,11 +72,22 @@ fn corrupt_stored_rows_are_storage_failures() {
         assert!(error.to_string().ends_with("contains invalid JSON"));
     }
 }
-use std::fs;
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-companion-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-companion-{name}"))
+}
+
+/// A weekly event of the person's own.
+fn event(title: &str) -> Value {
+    json!({"title":title,"kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"})
+}
+
+/// Inserts a row as a school read stores it.
+fn school_row(table: &str, id: &str, value: &str) -> String {
+    format!(
+        "INSERT INTO {table}(id,value,hash,updated_at,updated_by,rev)
+           VALUES('{id}','{value}','hash','2026-10-01T00:00:00Z','kyomu',1);"
+    )
 }
 
 #[test]
@@ -127,17 +138,8 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
         .unwrap();
     b.put_workspace_setting("devicePreferences", json!({"density":"comfortable"}))
         .unwrap();
-    let row_a = a
-        .put_user_record(
-            "personal_events",
-            json!({"title":"A","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
-        )
-        .unwrap();
-    b.put_user_record(
-        "personal_events",
-        json!({"title":"B","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
-    )
-    .unwrap();
+    let row_a = a.put_user_record("personal_events", event("A")).unwrap();
+    b.put_user_record("personal_events", event("B")).unwrap();
     let exported_a: Value = a.export_document().unwrap();
     let exported_b: Value = b.export_document().unwrap();
     a.delete_user_record("personal_events", row_a["id"].as_str().unwrap())
@@ -177,8 +179,6 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
             .len(),
         2
     ); // includes tombstone
-    let _ = fs::remove_dir_all(a.directory());
-    let _ = fs::remove_dir_all(b.directory());
 }
 
 #[test]
@@ -290,23 +290,16 @@ fn retires_the_built_in_refresh_tasks_and_keeps_the_persons_own() {
         .unwrap();
     assert!(retired["deletedAt"].is_string());
     assert!(retired["rev"].as_u64().unwrap() > 1);
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
 fn checked_record_mutations_reject_stale_writers() {
     let store = store("record-conflict");
     let row = store
-        .put_user_record(
-            "personal_events",
-            json!({"title":"One","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
-        )
+        .put_user_record("personal_events", event("One"))
         .unwrap();
     let untouched = store
-        .put_user_record(
-            "personal_events",
-            json!({"title":"Two","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
-        )
+        .put_user_record("personal_events", event("Two"))
         .unwrap();
     let mut first = row.clone();
     first["title"] = json!("First writer");
@@ -336,17 +329,13 @@ fn checked_record_mutations_reject_stale_writers() {
         .iter()
         .any(|row| row["id"] == untouched["id"] && row["title"] == "Two"));
     assert!(rows.iter().any(|row| row["title"] == "First writer"));
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
 fn unchanged_checked_put_returns_the_stored_revision() {
     let store = store("record-unchanged");
     let row = store
-        .put_user_record(
-            "personal_events",
-            json!({"title":"One","kind":"event","termId":"2026-3Q","room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
-        )
+        .put_user_record("personal_events", event("One"))
         .unwrap();
     let mut edited = row.clone();
     edited["title"] = json!("Edited");
@@ -368,7 +357,6 @@ fn unchanged_checked_put_returns_the_stored_revision() {
         )
         .unwrap();
     let stored = store.user_rows("personal_events").unwrap()[0].clone();
-    assert_eq!(same["rev"], stored["rev"]);
     assert_eq!(same, stored);
     assert_eq!(same["rev"], 2);
     let mut next = same;
@@ -386,20 +374,23 @@ fn unchanged_checked_put_returns_the_stored_revision() {
         store.user_rows("personal_events").unwrap()[0]["title"],
         "Edited again"
     );
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 fn insert_school_assignment(store: &DataStore) {
+    insert_assignment(store, "assignment-1", 42, "2026-10-06T00:00:00Z");
+}
+
+fn insert_assignment(store: &DataStore, id: &str, lms_id: u32, updated_at: &str) {
     let mut connection = store.test_connection();
     let transaction = connection.transaction().unwrap();
     upsert_row(
         &transaction,
         "assignments",
         &json!({
-            "id":"assignment-1", "kind":"assignment", "courseId":"course-1",
+            "id":id, "kind":"assignment", "courseId":"course-1",
             "title":"Work", "details":"", "dueAt":null,
-            "sourceKey":"lms:default:assignment:42", "source":{"provider":"lms"},
-            "rev":1, "updatedAt":"2026-10-06T00:00:00Z", "updatedBy":"lms"
+            "sourceKey":format!("lms:default:assignment:{lms_id}"), "source":{"provider":"lms"},
+            "rev":1, "updatedAt":updated_at, "updatedBy":"lms"
         }),
         true,
     )
@@ -412,21 +403,7 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
     let store = store("recent-seen");
     insert_school_assignment(&store);
     let fresh = crate::clock::now().to_rfc3339();
-    let mut connection = store.test_connection();
-    let transaction = connection.transaction().unwrap();
-    upsert_row(
-        &transaction,
-        "assignments",
-        &json!({
-            "id":"assignment-2", "kind":"assignment", "courseId":"course-1",
-            "title":"Graded", "details":"", "dueAt":null,
-            "sourceKey":"lms:default:assignment:43", "source":{"provider":"lms"},
-            "rev":1, "updatedAt":fresh, "updatedBy":"lms"
-        }),
-        true,
-    )
-    .unwrap();
-    transaction.commit().unwrap();
+    insert_assignment(&store, "assignment-2", 43, &fresh);
     let service = crate::workspace::WorkspaceService::new(store.clone());
     let mark = |id: &str| {
         service.apply(crate::workspace::WorkspaceIntent::MarkRecentSeen {
@@ -627,7 +604,6 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
         )
         .unwrap();
     assert_eq!(marked["id"], "mark");
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// Synced copies name courses by external key, never by the internal ids
@@ -731,8 +707,6 @@ fn synced_copies_name_courses_by_external_key() {
         }
         assert_eq!(rows(&returned), expected, "{table}");
     }
-    let _ = fs::remove_dir_all(a.directory());
-    let _ = fs::remove_dir_all(b.directory());
 }
 
 /// Courses are merged when a source is written, never when read
@@ -801,7 +775,6 @@ fn courses_merge_when_any_of_their_sources_is_written() {
         "{:?}",
         heard.0.lock().unwrap()
     );
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
@@ -869,7 +842,6 @@ fn overlay_survives_school_disappearance_and_reappearance() {
         store.load_workspace().unwrap()["assignments"][0]["hidden"],
         true
     );
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
@@ -877,13 +849,7 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     let store = store("backup-boundary");
     insert_school_assignment(&store);
     store
-        .put_user_record(
-            "personal_events",
-            json!({
-                "title":"Study", "kind":"event", "termId":"2026-3Q", "room":"",
-                "days":[1], "startTime":"10:00", "endTime":"11:00"
-            }),
-        )
+        .put_user_record("personal_events", event("Study"))
         .unwrap();
     store
         .put_user_record(
@@ -932,20 +898,13 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
             .len(),
         1
     );
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
 fn invalid_study_history_rolls_back_restore_and_cloud_replacement() {
     let store = store("cloud-study-history");
     store
-        .put_user_record(
-            "personal_events",
-            json!({
-                "title":"Keep me", "kind":"event", "termId":"2026-3Q", "room":"",
-                "days":[1], "startTime":"10:00", "endTime":"11:00"
-            }),
-        )
+        .put_user_record("personal_events", event("Keep me"))
         .unwrap();
     let before = store.load_workspace().unwrap();
     let backup = store.export_document().unwrap();
@@ -975,17 +934,16 @@ fn invalid_study_history_rolls_back_restore_and_cloud_replacement() {
         profile["value"]["studyEnrollments"] = invalid;
         assert!(matches!(
             store.merge_cloud_data(&remote, crate::data::WorkspaceChangeSource::CloudSync),
-            Err(DataError::InvalidInput(_))
+            Err(DataError::InvalidInput(_) | DataError::StudyProfile(_))
         ));
         assert!(matches!(
             store.restore_records(&remote, crate::data::WorkspaceChangeSource::CloudRestore),
-            Err(DataError::InvalidInput(_))
+            Err(DataError::InvalidInput(_) | DataError::StudyProfile(_))
         ));
         let after = store.load_workspace().unwrap();
         assert_eq!(after["academicProfile"], before["academicProfile"]);
         assert_eq!(after["events"], before["events"]);
     }
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
@@ -1007,8 +965,6 @@ fn legacy_backup_without_study_history_still_restores() {
     assert!(restored["academicProfile"]
         .get("studyEnrollments")
         .is_none());
-    let _ = fs::remove_dir_all(source.directory());
-    let _ = fs::remove_dir_all(target.directory());
 }
 
 #[test]
@@ -1031,7 +987,6 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     }
     document["schemaVersion"] = json!(10);
     assert!(parse_import(&document.to_string()).is_err());
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[derive(Default)]
@@ -1082,7 +1037,6 @@ fn commits_report_the_tables_they_changed() {
             names(&["course_keys"]),
         ]
     );
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// Freshness lives in sync.db, so a sync commit that only records it reaches
@@ -1123,37 +1077,22 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
         "available"
     );
 
-    store
-        .write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-            transaction
-                .execute_batch(
-                    "INSERT INTO grades(id,value,hash,updated_at,updated_by,rev)
-                       VALUES('grade:1','{\"id\":\"grade:1\"}','hash','2026-10-01T00:00:00Z','kyomu',1);",
-                )
-                .map_err(DataError::from)
-        })
-        .unwrap();
-    let (rebuilt, _, _) = store.view(&records).unwrap();
-    assert!(!Arc::ptr_eq(&refreshed, &rebuilt));
-    assert_eq!(rebuilt["grades"].as_array().map(Vec::len), Some(1));
-
-    let row = |table: &str, id: &str, value: &str| {
-        format!(
-            "INSERT INTO {table}(id,value,hash,updated_at,updated_by,rev)
-               VALUES('{id}','{value}','hash','2026-10-01T00:00:00Z','kyomu',1);"
-        )
-    };
     let commit = |sql: String| {
         store
             .write::<_, DataError>(None, |transaction| Ok(transaction.execute_batch(&sql)?))
             .unwrap();
     };
-    commit(row("gpa_by_term", "gpa:1", "{\"id\":\"gpa:1\"}"));
+    commit(school_row("grades", "grade:1", r#"{"id":"grade:1"}"#));
+    let (rebuilt, _, _) = store.view(&records).unwrap();
+    assert!(!Arc::ptr_eq(&refreshed, &rebuilt));
+    assert_eq!(rebuilt["grades"].as_array().map(Vec::len), Some(1));
+
+    commit(school_row("gpa_by_term", "gpa:1", r#"{"id":"gpa:1"}"#));
     let (kept, _, _) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&rebuilt, &kept));
     let with_exams: BTreeSet<&'static str> = ["grades", "exams"].into_iter().collect();
     let (_, school, _) = store.view(&with_exams).unwrap();
-    commit(row(
+    commit(school_row(
         "exams",
         "exam:1",
         r#"{"id":"exam:1","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1],"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"kyomu"}"#,
@@ -1165,7 +1104,7 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
 
     // With no calendar boundary, the cached current term follows the selection.
     crate::workspace::WorkspaceService::new(store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::SelectTerm {
+        .commit(crate::workspace::WorkspaceIntent::SelectTerm {
             term_id: "2099-3Q".into(),
         })
         .unwrap();
@@ -1175,7 +1114,6 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     store.rebuild_cache().unwrap();
     let (reset, _, _) = store.view(&records).unwrap();
     assert_eq!(reset["grades"].as_array().map(Vec::len), Some(0));
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// Versions move just after a commit lands. A view read in that gap holds the
@@ -1188,16 +1126,15 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let grades: BTreeSet<&'static str> = ["grades"].into_iter().collect();
     let wider: BTreeSet<&'static str> = ["grades", "lmsCourses"].into_iter().collect();
     let (before, _, _) = store.view(&grades).unwrap();
-    let (_, tables) = connection::commit_on::<_, DataError>(
-        &mut store.connections.writer(),
-        |transaction| {
-            Ok(transaction.execute_batch(
-                "INSERT INTO grades(id,value,hash,updated_at,updated_by,rev)
-                   VALUES('grade:1','{\"id\":\"grade:1\"}','hash','2026-10-01T00:00:00Z','kyomu',1);",
-            )?)
-        },
-    )
-    .unwrap();
+    let (_, tables) =
+        connection::commit_on::<_, DataError>(&mut store.connections.writer(), |transaction| {
+            Ok(transaction.execute_batch(&school_row(
+                "grades",
+                "grade:1",
+                r#"{"id":"grade:1"}"#,
+            ))?)
+        })
+        .unwrap();
 
     let (in_gap, _, _) = store.view(&wider).unwrap();
     assert_eq!(in_gap["grades"].as_array().map(Vec::len), Some(1));
@@ -1208,7 +1145,6 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let (after, _, _) = store.view(&grades).unwrap();
     assert!(!Arc::ptr_eq(&before, &after));
     assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// Publishes Isct-Data's subject registry and the 2026 catalog (`ISCT_DATA_DIR`) into `store`.
@@ -1374,7 +1310,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
-    let directory = std::env::temp_dir().join(format!("isct-companion-fold-{}", Uuid::new_v4()));
+    let directory = crate::test_support::folder("isct-companion-fold");
     let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
     publish_registry_and_catalog(&store);
     let edited = "2026-202601691";
@@ -1541,7 +1477,6 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
     assert_eq!(lookup("lms:11"), Some(minted.clone()));
     assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
     drop(store);
-    let _ = fs::remove_dir_all(directory);
 }
 
 /// A colour belongs to the subject (`d/86vp5q`): another year's offering of

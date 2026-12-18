@@ -42,9 +42,7 @@ export function lectureOpenView(
 ): SyncView | null {
   const openedCourse =
     active && lectureEntry && sourceData
-      ? sourceData.courses.find(
-          (item) => item.id === lectureEntry.courseId && !item.deletedAt,
-        )
+      ? sourceData.courses.find((item) => item.id === lectureEntry.courseId)
       : undefined;
   const openedRecord = openedCourse && lmsRecordFor(sourceData, openedCourse);
   return !active
@@ -114,9 +112,7 @@ export function LectureWorkspacePage({
       selectExam={openExam}
       entry={
         retainedLecture &&
-        data.courses.some(
-          (c) => c.id === retainedLecture.courseId && !c.deletedAt,
-        )
+        data.courses.some((c) => c.id === retainedLecture.courseId)
           ? retainedLecture
           : null
       }
@@ -148,9 +144,7 @@ export function LectureWorkspacePage({
         openLecture(courseId, { assignmentId, term })
       }
       renderWorkspace={(entry, active, sidebarToggle) => {
-        const course = data.courses.find(
-          (c) => c.id === entry.courseId && !c.deletedAt,
-        );
+        const course = data.courses.find((c) => c.id === entry.courseId);
         if (!course) return null;
         const record = lmsRecordFor(schoolRecords, course);
         const timetable = placements[course.id]?.timetable;

@@ -19,19 +19,14 @@ pub(crate) fn student() -> StudentId {
     StudentId::parse("00B12345").unwrap()
 }
 
-#[test]
-fn control_file_sets_user_and_prints_data_file_as_is() {
-    let user = student();
-    let job = Job {
+/// Job 42 from `myhost`.
+fn report(user: &StudentId) -> Job<'_> {
+    Job {
         number: 42,
         host: "myhost",
-        user: &user,
+        user,
         title: "report.pdf",
-    };
-    assert_eq!(
-        job.control_file(),
-        "Hmyhost\nP00B12345\nJreport.pdf\nldfA042myhost\nUdfA042myhost\nNreport.pdf\n"
-    );
+    }
 }
 
 #[test]
@@ -75,6 +70,13 @@ fn read_line(reader: &mut BufReader<TcpStream>) -> String {
     String::from_utf8(line).unwrap()
 }
 
+/// The next subcommand line, acknowledged.
+fn take_line(reader: &mut BufReader<TcpStream>, conn: &mut TcpStream) -> String {
+    let line = read_line(reader);
+    conn.write_all(&[0]).unwrap();
+    line
+}
+
 /// Reads the file announced by a `\x02<len> cf...` or `\x03<len> df...`
 /// subcommand, including its trailing NUL.
 fn read_file(reader: &mut BufReader<TcpStream>, header: &str) -> Vec<u8> {
@@ -92,17 +94,21 @@ pub(crate) fn serve_one_job(listener: &TcpListener) -> (Vec<String>, String, Vec
     let mut reader = BufReader::new(conn.try_clone().unwrap());
     let mut lines = Vec::new();
 
-    lines.push(read_line(&mut reader));
-    conn.write_all(&[0]).unwrap();
-    lines.push(read_line(&mut reader));
-    conn.write_all(&[0]).unwrap();
+    lines.push(take_line(&mut reader, &mut conn));
+    lines.push(take_line(&mut reader, &mut conn));
     let control = String::from_utf8(read_file(&mut reader, &lines[1])).unwrap();
     conn.write_all(&[0]).unwrap();
-    lines.push(read_line(&mut reader));
-    conn.write_all(&[0]).unwrap();
+    lines.push(take_line(&mut reader, &mut conn));
     let data = read_file(&mut reader, &lines[2]);
     conn.write_all(&[0]).unwrap();
     (lines, control, data)
+}
+
+/// Plays the LPD server that refuses one job.
+pub(crate) fn refuse_one_job(listener: &TcpListener) {
+    let (mut conn, _) = listener.accept().unwrap();
+    read_line(&mut BufReader::new(conn.try_clone().unwrap()));
+    conn.write_all(&[1]).unwrap();
 }
 
 #[test]
@@ -112,12 +118,7 @@ fn send_transfers_control_file_then_data_file() {
     let handle = thread::spawn(move || serve_one_job(&listener));
 
     let user = student();
-    let job = Job {
-        number: 42,
-        host: "myhost",
-        user: &user,
-        title: "report.pdf",
-    };
+    let job = report(&user);
     let data = b"%PDF-1.7 test data";
     send(server, "kyocera", &job, &mut &data[..], data.len() as u64).unwrap();
 
@@ -130,7 +131,10 @@ fn send_transfers_control_file_then_data_file() {
             format!("\x03{} dfA042myhost\n", data.len()),
         ]
     );
-    assert_eq!(control, job.control_file());
+    assert_eq!(
+        control,
+        "Hmyhost\nP00B12345\nJreport.pdf\nldfA042myhost\nUdfA042myhost\nNreport.pdf\n"
+    );
     assert_eq!(received, data);
 }
 
@@ -138,21 +142,9 @@ fn send_transfers_control_file_then_data_file() {
 fn send_reports_a_rejected_queue_and_a_closed_port() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let server = listener.local_addr().unwrap();
-    let handle = thread::spawn(move || {
-        let (mut conn, _) = listener.accept().unwrap();
-        let mut line = Vec::new();
-        BufReader::new(conn.try_clone().unwrap())
-            .read_until(b'\n', &mut line)
-            .unwrap();
-        conn.write_all(&[1]).unwrap();
-    });
+    let handle = thread::spawn(move || refuse_one_job(&listener));
     let user = student();
-    let job = Job {
-        number: 1,
-        host: "h",
-        user: &user,
-        title: "t",
-    };
+    let job = report(&user);
     let err = send(server, "nosuchqueue", &job, &mut &b"x"[..], 1).unwrap_err();
     handle.join().unwrap();
     assert!(!err.may_have_printed(), "a refused job is not printed");
@@ -180,25 +172,17 @@ fn send_rejects_data_shorter_than_announced() {
     let handle = thread::spawn(move || {
         let (mut conn, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(conn.try_clone().unwrap());
-        read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
-        let header = read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
+        take_line(&mut reader, &mut conn);
+        let header = take_line(&mut reader, &mut conn);
         read_file(&mut reader, &header);
         conn.write_all(&[0]).unwrap();
-        read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
+        take_line(&mut reader, &mut conn);
         // The client gives up after the short data and closes.
         let mut rest = Vec::new();
         let _ = reader.read_to_end(&mut rest);
     });
     let user = student();
-    let job = Job {
-        number: 1,
-        host: "h",
-        user: &user,
-        title: "t",
-    };
+    let job = report(&user);
     let err = send(server, "kyocera", &job, &mut &b"short"[..], 100).unwrap_err();
     handle.join().unwrap();
     assert!(!err.may_have_printed());
@@ -224,24 +208,16 @@ fn a_job_without_the_final_answer_may_have_printed() {
     let handle = thread::spawn(move || {
         let (mut conn, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(conn.try_clone().unwrap());
-        read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
-        let header = read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
+        take_line(&mut reader, &mut conn);
+        let header = take_line(&mut reader, &mut conn);
         read_file(&mut reader, &header);
         conn.write_all(&[0]).unwrap();
-        let header = read_line(&mut reader);
-        conn.write_all(&[0]).unwrap();
+        let header = take_line(&mut reader, &mut conn);
         read_file(&mut reader, &header);
         // No answer to the data file: the connection just closes.
     });
     let user = student();
-    let job = Job {
-        number: 1,
-        host: "h",
-        user: &user,
-        title: "t",
-    };
+    let job = report(&user);
     let err = send(server, "kyocera", &job, &mut &b"data"[..], 4).unwrap_err();
     handle.join().unwrap();
     assert!(err.may_have_printed(), "{err}");

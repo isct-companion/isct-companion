@@ -448,12 +448,16 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ResetScope {
+    /// The data read from the school, to read it again. Can also end the school
+    /// pages' sign-in and remove downloaded course files.
     SchoolCaches {
         sign_out_web: bool,
         delete_downloads: bool,
     },
+    /// Everything on this device, back to the first launch.
     Everything,
 }
 

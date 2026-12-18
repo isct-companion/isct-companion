@@ -5,9 +5,11 @@ import type {
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
 import type { Localized } from "../lib/model";
-import { Channel, Resource, invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Channel, Resource } from "@tauri-apps/api/core";
+import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
+  CoreFailure,
   DeadlineCourseSearch,
   FinderPage,
   SchoolPageAvailability,
@@ -206,12 +208,13 @@ export type NativeCapabilitySnapshot = {
 export type AgentConnection =
   | { state: "off" }
   | { state: "listening"; url: string; token: string }
-  | { state: "failed"; error: string };
+  | { state: "failed"; failure: CoreFailure };
 
 export interface AppUpdateStatus {
   phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
   version?: string | null;
-  message?: string | null;
+  /** Why `phase` is `error`. */
+  failure?: CoreFailure | null;
   releaseUrl: string;
   signedUpdates: boolean;
   progress?: { downloaded: number; total?: number | null } | null;
@@ -225,7 +228,7 @@ export interface AppUpdateStatus {
 export type AppLastInstall =
   | { outcome: "installed"; version: string }
   | { outcome: "incomplete"; version: string }
-  | { outcome: "failed"; version: string; message: string };
+  | { outcome: "failed"; version: string };
 export type ApplicationLog = {
   id: number;
   at: string;
@@ -372,7 +375,7 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("application_error", { message }),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
-    mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
+    mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     deadlineCourses: (input) => result("deadline_courses", { input }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
@@ -483,7 +486,7 @@ export function getDesktopBridge(): DesktopBridge | undefined {
   if (bridge) return bridge;
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
     return (bridge = createTauriDesktopBridge(
-      (command, payload) => tauriInvoke<unknown>(command, payload),
+      (command, payload) => invoke<unknown>(command, payload),
       async <T>(event: string, callback: (payload: T) => void) => {
         const off = await tauriListen<T>(event, ({ payload }) =>
           callback(payload),

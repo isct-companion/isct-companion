@@ -5,7 +5,7 @@ use super::*;
 use crate::locale::pick;
 use crate::rooms::Rooms;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What sort of thing an item is; its words are `key`'s.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -688,6 +688,18 @@ fn fields(table: &str, row: &Value) -> Fields {
             "state" => (None, Some(label("restorePreview.candidate"))),
             "title" | "instructor" | "room" | "label" => {
                 (Some(field(key)), value.as_str().map(text))
+            }
+            // The person's rooms for a school course's classes, each named
+            // once however many classes it holds.
+            "rooms" => {
+                let rooms: BTreeSet<_> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|slot| slot["room"].as_str())
+                    .collect();
+                let rooms = rooms.into_iter().collect::<Vec<_>>().join(", ");
+                (Some(field("room")), Some(text(&rooms)))
             }
             _ => {
                 other.insert(key.clone(), value.clone());

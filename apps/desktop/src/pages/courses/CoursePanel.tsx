@@ -5,13 +5,14 @@ import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
-import type { ClassGroupChoice, Course, Workspace } from "../../lib/model";
+import type { ClassGroupChoice, Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
-import { DAYS, type FinderCourse } from "../../lib/course-query";
+import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
 import type {
   CourseConflict,
   CourseTimetableControl,
+  FinderClash,
 } from "../../generated/persistence";
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
@@ -19,7 +20,6 @@ import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
-import { withRecords } from "../../platform/records";
 
 /**
  * The Timetable's planning panel. A timetable course and a search result open
@@ -112,9 +112,8 @@ function OfficialLink({
  * A timetable course. Removing lives only here, at the bottom, so it always
  * takes two clicks.
  */
-function CoursePanelBody({
+export function CoursePanel({
   course,
-  data,
   readOnly,
   close,
   timetable,
@@ -126,11 +125,11 @@ function CoursePanelBody({
   openLecture,
   openPastExams,
   conflicts = [],
+  conflictRemoval,
   openCourse,
   findOtherTimes,
 }: {
   course: Course;
-  data: Workspace;
   readOnly: boolean;
   close: () => void;
   timetable?: CourseTimetableControl | null;
@@ -145,6 +144,9 @@ function CoursePanelBody({
   openPastExams?: () => void;
   /** This course's clashes on the quarter template, from Core. */
   conflicts?: CourseConflict[];
+  /** Takes a clashing course off the timetable; none for one only the school
+   * removes. */
+  conflictRemoval?: (courseId: string) => (() => void) | undefined;
   /** Shows another timetable course in this panel. */
   openCourse?: (courseId: string) => void;
   /** Searches the syllabus for this course's other class times. */
@@ -170,27 +172,35 @@ function CoursePanelBody({
     >
       <b>{t("courses.timeConflict")}</b>
       <ul>
-        {conflicts.map((conflict) => (
-          <li
-            key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
-          >
-            <span className="num">
-              {DAYS[conflict.day - 1]} {conflict.startTime}–{conflict.endTime}
-            </span>
-            <span>{conflict.withTitle}</span>
-            {conflict.withCourseId && openCourse && (
-              <button
-                type="button"
-                className="textButton"
-                onClick={() => openCourse(conflict.withCourseId!)}
-              >
-                {t("courses.open")}
-              </button>
-            )}
-          </li>
-        ))}
+        {conflicts.map((conflict) => {
+          const remove =
+            conflict.withCourseId && conflictRemoval?.(conflict.withCourseId);
+          return (
+            <li
+              key={`${conflict.day}-${conflict.startTime}-${conflict.withCourseId ?? conflict.withTitle}`}
+            >
+              <span className="num">
+                {DAYS[conflict.day - 1]} {conflict.startTime}–{conflict.endTime}
+              </span>
+              <span>{conflict.withTitle}</span>
+              {conflict.withCourseId && openCourse && (
+                <button
+                  type="button"
+                  className="textButton"
+                  onClick={() => openCourse(conflict.withCourseId!)}
+                >
+                  {t("courses.open")}
+                </button>
+              )}
+              {remove && (
+                <button type="button" className="textButton" onClick={remove}>
+                  {t("common.remove")}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
-      <p>{t("courses.keepOneOpenTheOther")}</p>
       {!readOnly && findOtherTimes && (
         <Button size="xs" variant="light" onClick={findOtherTimes}>
           {t("courses.findAnotherClassTime")}
@@ -264,6 +274,17 @@ function CoursePanelBody({
           {detail?.rooms.map(
             (room) => room.line && <small key={room.label}>{room.line}</small>,
           )}
+          {detail?.roomConflicts.map((conflict) => (
+            <small
+              className="roomConflict"
+              key={`${conflict.room}:${conflict.schoolRoom}`}
+            >
+              {t("courses.roomChangedBySchool", {
+                room: conflict.room,
+                school: conflict.schoolRoom,
+              })}
+            </small>
+          ))}
         </dd>
         {groupChoices.length > 0 && (
           <>
@@ -328,15 +349,15 @@ function CoursePanelBody({
 export function OfferingPanel({
   course,
   placed,
-  replaces = [],
+  clashes,
   readOnly,
   close,
   add,
 }: {
   course: FinderCourse;
   placed: boolean;
-  /** Timetable courses that Add would replace (same periods). */
-  replaces?: string[];
+  /** What Add would put it beside. */
+  clashes: FinderClash[];
   readOnly: boolean;
   close: () => void;
   add: () => void;
@@ -358,21 +379,11 @@ export function OfferingPanel({
       foot={
         !readOnly && (
           <>
-            {!placed && replaces.length > 0 && (
-              <span className="coursePanelNote">
-                {t("courses.replaces")} {replaces.join(", ")}
-              </span>
+            {!placed && clashes.length > 0 && (
+              <span className="coursePanelNote">{clashText(clashes)}</span>
             )}
-            <Button
-              disabled={placed}
-              color={replaces.length ? "orange" : undefined}
-              onClick={add}
-            >
-              {placed
-                ? t("courses.onTimetable")
-                : replaces.length
-                  ? t("courses.replace")
-                  : t("common.add")}
+            <Button disabled={placed} onClick={add}>
+              {placed ? t("courses.onTimetable") : t("common.add")}
             </Button>
           </>
         )
@@ -392,16 +403,3 @@ export function OfferingPanel({
     </PlanningPanel>
   );
 }
-
-/** CoursePanel with the records it shows (`platform/records`). */
-export const CoursePanel = withRecords(
-  [
-    "assignments",
-    "courses",
-    "materials",
-    "events",
-    "intensiveSchedules",
-    "academicProfile",
-  ],
-  CoursePanelBody,
-);

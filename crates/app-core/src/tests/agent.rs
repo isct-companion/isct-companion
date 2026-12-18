@@ -6,10 +6,19 @@ use std::sync::{Arc, Barrier};
 /// Why the fixture's submission service is missing.
 const UNOPENED: &str = "The submission ledger has format 4, which this version cannot read (it reads 3); LMS writes are off";
 
+fn agent_access(store: &DataStore, enabled: bool) {
+    store
+        .put_workspace_setting(
+            "devicePreferences",
+            json!({"agentAccess":{"enabled":enabled}}),
+        )
+        .unwrap();
+}
+
 struct Fixture {
     root: PathBuf,
     store: DataStore,
-    notes: crate::notes::NoteStore,
+    files: crate::course_files::CourseFiles,
     /// Core's real sessions, with no network and no saved account.
     #[cfg(debug_assertions)]
     sessions: crate::school_session::SchoolSessions,
@@ -17,25 +26,21 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("isct-agent-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("isct-agent");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
-        store
-            .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":true}}))
-            .unwrap();
-        let notes = crate::notes::NoteStore::default();
-        notes.at(root.join("files"));
+        agent_access(&store, true);
+        let files = crate::test_support::course_files(&store);
         #[cfg(debug_assertions)]
         let sessions = crate::school_session::SchoolSessions::new(
             None,
             Arc::new(crate::school_auth::SchoolAuthService::new(
-                crate::school_session::tests::NoVault,
+                crate::test_support::NoVault,
             )),
         );
         Self {
             root,
             store,
-            notes,
+            files,
             #[cfg(debug_assertions)]
             sessions,
         }
@@ -52,11 +57,7 @@ impl Fixture {
     }
 
     fn workspaces(&self) -> AssignmentWorkspaces {
-        AssignmentWorkspaces::new(
-            self.store.clone(),
-            self.notes.clone(),
-            crate::downloads::Downloader::default(),
-        )
+        AssignmentWorkspaces::new(self.files.clone())
     }
 
     fn seed_offering(&self) {
@@ -77,22 +78,33 @@ impl Fixture {
             .unwrap();
     }
 
+    /// A row of `table` as LMS ingest stores it.
+    fn seed_lms(&self, table: &str, value: &serde_json::Value) {
+        self.store
+            .write(None, |transaction| {
+                transaction
+                    .execute(
+                        &format!(
+                            "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
+                             VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)"
+                        ),
+                        rusqlite::params![value["id"].as_str().unwrap(), value.to_string()],
+                    )
+                    .map_err(DataError::from)
+            })
+            .unwrap();
+    }
+
     /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
-        service.mutate_commit(intent).unwrap();
+        service.commit(intent).unwrap();
     }
 }
 
 /// 2026-10-19, a Monday of 3Q, 09:30 in Japan.
 fn monday_morning() -> chrono::DateTime<chrono::Utc> {
     "2026-10-19T00:30:00Z".parse().unwrap()
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
 }
 
 #[test]
@@ -207,13 +219,7 @@ fn closed_access_and_unknown_calls_fail_before_mutation() {
         .unwrap()
         .is_empty());
 
-    fixture
-        .store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({"agentAccess":{"enabled":false}}),
-        )
-        .unwrap();
+    agent_access(&fixture.store, false);
     assert!(matches!(
         service.call("grades", json!({})),
         Err(AgentError::Disabled)
@@ -394,13 +400,7 @@ fn school_tools_keep_credentials_and_sign_in_out_of_reach() {
 #[test]
 fn transaction_rechecks_revoked_access_before_running_the_write() {
     let fixture = Fixture::new();
-    fixture
-        .store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({"agentAccess":{"enabled":false}}),
-        )
-        .unwrap();
+    agent_access(&fixture.store, false);
     let ran = std::cell::Cell::new(false);
     let result = fixture.store.agent_write(&[], |_, _| {
         ran.set(true);
@@ -559,18 +559,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         "folderFiles":null, "resourceUrl":null,
         "visible":true, "source":{"provider":"lms"}
     });
-    fixture
-        .store
-        .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev)
-                     VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)",
-                    rusqlite::params!["lms-item:1", item.to_string()],
-                )
-                .map_err(DataError::from)
-        })
-        .unwrap();
+    fixture.seed_lms("lms_items", &item);
     let detail = service.call("course", json!({"id": course})).unwrap();
     assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
@@ -625,18 +614,28 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
-    fixture
-        .store
-        .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO assignments (id,value,hash,updated_at,updated_by,rev)
-                     VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)",
-                    rusqlite::params!["lms-assign:1", assignment.to_string()],
-                )
-                .map_err(DataError::from)
-        })
+    fixture.seed_lms("assignments", &assignment);
+    // From its own instant a deadline is over, to agents as on the app's pages.
+    fn at_the_deadline() -> chrono::DateTime<chrono::Utc> {
+        "2026-10-20T14:59:00Z".parse().unwrap()
+    }
+    let today = fixture
+        .service()
+        .with_clock(at_the_deadline)
+        .call("today", json!({}))
         .unwrap();
+    assert_eq!(today["assignments"], json!([]));
+    assert_eq!(today["overdue"][0]["id"], "lms-assign:1");
+    // Missed work stays a week, as on the app's Today.
+    fn past_the_week() -> chrono::DateTime<chrono::Utc> {
+        "2026-10-27T15:00:00Z".parse().unwrap()
+    }
+    let later = fixture
+        .service()
+        .with_clock(past_the_week)
+        .call("today", json!({}))
+        .unwrap();
+    assert_eq!(later["overdue"], json!([]));
     // Downloads are async; the desktop runs tools on a blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -680,10 +679,9 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "21af8e71c8703196df7fe1ff901869a88fe64c07bbaa83d838efb45a52b4f303"
     );
 
-    fixture
-        .notes
-        .select_root(fixture.root.join("elsewhere"), || Ok::<(), String>(()))
-        .unwrap();
+    let elsewhere = fixture.root.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    fixture.files.choose(Some(&elsewhere)).unwrap();
     assert_eq!(call("workspace_status")["exists"], false);
 }
 
@@ -692,7 +690,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
 /// class moved into 4Q, a corrected published exam, a published exam no
 /// course matches, and an override with periods Core cannot apply.
 fn seed_personal_schedule(fixture: &Fixture) {
-    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession, SaveScheduleOverride};
+    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession};
     fixture.seed_offering();
     fixture.seed_calendar();
     let planned = fixture
@@ -711,10 +709,6 @@ fn seed_personal_schedule(fixture: &Fixture) {
     fixture.intent(MarkSession {
         key: key("2026-10-26"),
         mark: "cancelled".into(),
-    });
-    fixture.intent(SaveScheduleOverride {
-        draft: json!({"targetKey":key("2026-11-16"),"targetKind":"course","date":"2026-12-10","hidden":false}),
-        editing: None,
     });
     let feed = crate::subscriptions::tests::exams(include_str!(
         "../../tests/fixtures/schedule/published-exams.json"
@@ -737,19 +731,37 @@ fn seed_personal_schedule(fixture: &Fixture) {
         room: Some("W2".into()),
         if_changed: false,
     });
-    // Sync can bring a row the editor would refuse.
-    let broken = json!({"id":"broken","targetKey":key("2026-11-09"),"targetKind":"course","periods":[5,3],
-        "hidden":false,"title":"Broken","rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"sync"});
+    // Rows sync brings: a class moved to another date, and one the editor
+    // would refuse.
+    let row = |id: &str, date: &str, change: serde_json::Value| {
+        let mut row = json!({"id":id,"targetKey":key(date),"targetKind":"course","hidden":false,
+            "rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"sync"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        (id.to_owned(), key(date), row.to_string())
+    };
+    let rows = [
+        row("moved", "2026-11-16", json!({"date":"2026-12-10"})),
+        row(
+            "broken",
+            "2026-11-09",
+            json!({"periods":[5,3],"title":"Broken"}),
+        ),
+    ];
     fixture
         .store
         .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
-                     VALUES ('broken',?1,?2,'seed','2026-10-01T00:00:00Z','sync',1)",
-                    rusqlite::params![key("2026-11-09"), broken.to_string()],
-                )
-                .map_err(DataError::from)
+            for row in &rows {
+                transaction
+                    .execute(
+                        "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
+                         VALUES (?1,?2,?3,'seed','2026-10-01T00:00:00Z','sync',1)",
+                        rusqlite::params![row.0, row.1, row.2],
+                    )
+                    .map_err(DataError::from)?;
+            }
+            Ok::<_, DataError>(())
         })
         .unwrap();
 }

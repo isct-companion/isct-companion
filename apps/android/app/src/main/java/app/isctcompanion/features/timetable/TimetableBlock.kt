@@ -71,6 +71,8 @@ internal fun Block(
     rowHeight: Dp,
     columnWidth: Dp,
     current: Boolean,
+    /** Opens a weekly event's form, for a long press on one. */
+    openEvent: (String) -> Unit,
 ) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
@@ -78,6 +80,7 @@ internal fun Block(
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     var showsExam by remember(block.key) { mutableStateOf(false) }
+    var changesRoom by remember(block.key) { mutableStateOf(false) }
     // Core's grid: a block timed inside periods fills the periods it
     // touches, and overlapping blocks sit side by side.
     val grid = block.grid
@@ -134,15 +137,26 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    enabled = details != null || id != null || !planned,
+                    // A tap views (an exam's details, the course); a long
+                    // press changes (a class's marks and room, a weekly
+                    // event's form).
+                    enabled = details != null || id != null || state != null || block.kind == OccurrenceKind.EVENT,
+                    onLongClickLabel = if (block.kind == OccurrenceKind.EVENT) t("courses.editWeeklyEvent") else null,
                     onClick = {
                         if (details != null) showsExam = true
                         else id?.let { navigator.openCourse(it, block.key) }
                     },
-                    onLongClick = if (state == null) null else ({
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
-                    }),
+                    onLongClick = when {
+                        state != null -> ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        })
+                        block.kind == OccurrenceKind.EVENT -> ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            openEvent(block.id)
+                        })
+                        else -> null
+                    },
                 )
                 .then(
                     if (details == null) Modifier
@@ -185,7 +199,7 @@ internal fun Block(
                     planned -> t("timetable.planned")
                     cancelled -> t("common.noClass")
                     snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
-                    usual != null -> null
+                    usual != null || block.sourceChanged == true -> null
                     else -> block.roomLabel
                 }
                 if (line != null) {
@@ -193,7 +207,7 @@ internal fun Block(
                         line, style = style, fontWeight = FontWeight.SemiBold, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                } else if (usual != null) {
+                } else {
                     Tag(
                         block.roomLabel, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
                         overflow = TextOverflow.Ellipsis,
@@ -227,8 +241,20 @@ internal fun Block(
                     },
                 )
             }
+            if (block.roomEditable == true) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(t("timetable.changeRoom")) },
+                    leadingIcon = { Icon(Icons.Rounded.LocationOn, null) },
+                    onClick = {
+                        menu = false
+                        changesRoom = true
+                    },
+                )
+            }
         }
     }
+    if (changesRoom) ClassRoomDialog(block) { changesRoom = false }
     if (showsExam && details != null) {
         TimetableExamDialog(
             details,

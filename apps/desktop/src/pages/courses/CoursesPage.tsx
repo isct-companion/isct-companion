@@ -138,7 +138,7 @@ function CoursesBody({
     (planningQuery.pending ? undefined : planningQuery.value?.[0]);
   // Courses of this quarter, a 3Q–4Q course in each of its quarters.
   const courseCount = overview?.termCourseIds.length ?? 0;
-  const events = data.events.filter((e) => e.termId === term && !e.deletedAt);
+  const events = data.events.filter((e) => e.termId === term);
   const scheduled = planning?.courses ?? [];
   // Intensive or unpublished times have no grid cell; they get their own lane.
   const unscheduled = scheduled.filter((course) => !course.meetings.length);
@@ -153,23 +153,18 @@ function CoursesBody({
     planning,
     term === currentTerm ? tokyoDate(new Date(now)) : undefined,
   );
+  // Five days still show a weekend day the quarter meets on (Core's
+  // `weekLength`).
   const columns =
     weekLength === "7"
       ? allColumns
-      : allColumns.slice(
-          0,
-          allColumns[6]?.blocks.length
-            ? 7
-            : allColumns[5]?.blocks.length
-              ? 6
-              : 5,
-        );
+      : allColumns.slice(0, planning?.weekLength ?? 5);
   const removable =
     !courseCount && !events.length && (data.terms ?? []).includes(term);
   const select = (block: Block) => {
     if (block.kind === "course") open(block.id);
     else {
-      const event = data.events.find((e) => !e.deletedAt && e.id === block.id);
+      const event = data.events.find((e) => e.id === block.id);
       if (event) openEvent(event, event.termId);
     }
   };

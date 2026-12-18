@@ -50,7 +50,8 @@ struct IndexedSource {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubscriptionIndex {
-    #[serde(default)]
+    /// Every index has it: a document without it is not an index, which must
+    /// not read as a year not published yet.
     academic_years: BTreeMap<String, AcademicYearEntry>,
     #[serde(default)]
     admission_years: BTreeMap<String, AdmissionYearEntry>,
@@ -63,6 +64,14 @@ struct SubscriptionIndex {
     #[cfg(feature = "campus-map")]
     #[serde(default)]
     campus_map: BTreeMap<String, IndexedSource>,
+}
+
+impl SubscriptionIndex {
+    fn academic_year(&self, year: i32) -> Result<&AcademicYearEntry, SubscriptionError> {
+        self.academic_years
+            .get(&year.to_string())
+            .ok_or(SubscriptionError::NotPublished("the academic year"))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -259,11 +268,7 @@ impl SubscriptionClient {
         known_hash: Option<&str>,
     ) -> Result<ReferenceFetch<AcademicCalendar>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = &index
-            .academic_years
-            .get(&year.to_string())
-            .ok_or("calendar year is not published in this index")?
-            .academic_calendar;
+        let source = &index.academic_year(year)?.academic_calendar;
         self.fetch_indexed(&base, source, known_hash).await
     }
     pub(crate) async fn fetch_departments(
@@ -278,7 +283,7 @@ impl SubscriptionClient {
             .admission_years
             .get(&year.to_string())
             .and_then(|entry| entry.departments_v2.as_ref())
-            .ok_or("the study guide of this admission year is not published in this index")?;
+            .ok_or(SubscriptionError::NotPublished("the study guide"))?;
         self.fetch_indexed(&base, source, known_hash).await
     }
     pub(crate) async fn fetch_important_dates(
@@ -290,10 +295,10 @@ impl SubscriptionClient {
     ) -> Result<ReferenceFetch<ImportantDates>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
         let source = index
-            .academic_years
-            .get(&year.to_string())
-            .and_then(|entry| entry.important_dates.as_ref())
-            .ok_or("important dates are not published for this year")?;
+            .academic_year(year)?
+            .important_dates
+            .as_ref()
+            .ok_or(SubscriptionError::NotPublished("the important dates file"))?;
         self.fetch_indexed(&base, source, known_hash).await
     }
 
@@ -307,13 +312,7 @@ impl SubscriptionClient {
         known_hash: Option<&str>,
     ) -> Result<ReferenceFetch<ClassSchedules>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let Some(source) = index
-            .academic_years
-            .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?
-            .class_schedules
-            .as_ref()
-        else {
+        let Some(source) = index.academic_year(year)?.class_schedules.as_ref() else {
             let remote_hash = content_hash(&json!({"classSchedules": null, "year": year}))?;
             return Ok(ReferenceFetch {
                 value: (known_hash != Some(remote_hash.as_str())).then(|| ClassSchedules {
@@ -407,13 +406,9 @@ impl SubscriptionClient {
         known_files: &KnownCourseFiles,
     ) -> Result<ReferenceFetch<CourseManifest>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let sources = &index
-            .academic_years
-            .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?
-            .courses;
+        let sources = &index.academic_year(year)?.courses;
         if sources.is_empty() {
-            return Err("the course catalog is not published for this year".into());
+            return Err(SubscriptionError::NotPublished("the course catalog"));
         }
         let remote_hash = manifest_hash(sources)?;
         let fetch = |value| ReferenceFetch {
@@ -457,10 +452,7 @@ impl SubscriptionClient {
         known_hash: Option<&str>,
     ) -> Result<ReferenceFetch<Vec<PublishedExamFeed>>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let entry = index
-            .academic_years
-            .get(&year.to_string())
-            .ok_or("academic year is not published in this index")?;
+        let entry = index.academic_year(year)?;
         // Class rows share the exam subscription; with none published the
         // combined hash equals the exams-only hash older apps stored.
         let selected: Vec<_> = entry

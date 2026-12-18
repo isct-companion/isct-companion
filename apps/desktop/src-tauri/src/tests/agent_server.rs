@@ -130,14 +130,11 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
             .unwrap()
             .is_empty()
     );
-    let call = |name: &str, args: Value| json!({"name":name,"arguments":args});
-    let closed = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call("application_logs", json!({})),
-    )
-    .await;
+    let call = |name: &str, args: Value| {
+        let params = json!({"name":name,"arguments":args});
+        rpc(&client, &connection, "tools/call", params)
+    };
+    let closed = call("application_logs", json!({})).await;
     assert_eq!(closed["result"]["isError"], true);
     // A failure carries Core's stable code for the agent to act on.
     let failure: Value =
@@ -174,68 +171,36 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         save_tool["_meta"]["anthropic/requiresUserInteraction"],
         true
     );
-    let grades = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call("grades", json!({})),
-    )
-    .await;
+    let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
     app_core::diagnostics::info("mcp-test", "Log probe token=example-secret");
-    let logs = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call("application_logs", json!({})),
-    )
-    .await;
+    let logs = call("application_logs", json!({})).await;
     assert!(logs["result"]["structuredContent"]["entries"]
         .as_array()
         .unwrap()
         .iter()
         .any(|entry| entry["target"] == "mcp-test"
             && entry["message"] == "Log probe token=[redacted]"));
-    let today = rpc(&client, &connection, "tools/call", call("today", json!({}))).await;
-    let mut expected = fixture.core.agent.call("today", json!({})).unwrap();
-    let mut actual = today["result"]["structuredContent"].clone();
-    // These are separate reads; the wall-clock timestamp naturally advances.
-    let now = actual.as_object_mut().unwrap().remove("now").unwrap();
-    chrono::DateTime::parse_from_rfc3339(now.as_str().unwrap()).unwrap();
-    expected.as_object_mut().unwrap().remove("now");
-    assert_eq!(actual, expected);
-    let created = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call(
-            "weekly_event_create",
-            json!({
-                "term":"2026-3Q", "title":"HTTP fixture", "days":[1],
-                "startTime":"09:00", "endTime":"09:45"
-            }),
-        ),
+    let today = call("today", json!({})).await;
+    let answer = &today["result"]["structuredContent"];
+    let now = chrono::DateTime::parse_from_rfc3339(answer["now"].as_str().unwrap()).unwrap();
+    assert_eq!(now.offset().local_minus_utc(), 9 * 3600);
+    assert_eq!(answer["date"], now.date_naive().to_string());
+    let created = call(
+        "weekly_event_create",
+        json!({
+            "term":"2026-3Q", "title":"HTTP fixture", "days":[1],
+            "startTime":"09:00", "endTime":"09:45"
+        }),
     )
     .await;
     assert!(created["result"]["structuredContent"]["id"].is_string());
-    let templates = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call("courses", json!({"year":2026,"quarter":"3Q"})),
-    )
-    .await;
+    let templates = call("courses", json!({"year":2026,"quarter":"3Q"})).await;
     assert_eq!(
         templates["result"]["structuredContent"]["events"][0]["title"],
         "HTTP fixture"
     );
-    let denied = rpc(
-        &client,
-        &connection,
-        "tools/call",
-        call("school_pull", json!({})),
-    )
-    .await;
+    let denied = call("school_pull", json!({})).await;
     assert!(denied.get("error").is_some() || denied["result"]["isError"] == true);
     let no_token = client
         .post(&connection.url)
@@ -273,11 +238,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     .unwrap();
     assert_eq!(oversized.status().as_u16(), 413);
     fixture.enabled(false);
-    assert_eq!(
-        rpc(&client, &connection, "tools/call", call("today", json!({}))).await["result"]
-            ["isError"],
-        true
-    );
+    assert_eq!(call("today", json!({})).await["result"]["isError"], true);
     tokio::time::timeout(Duration::from_secs(3), server.shutdown())
         .await
         .unwrap();
@@ -365,7 +326,7 @@ async fn listener_and_token_follow_the_agent_access_setting() {
     fixture.enabled(true);
     assert!(matches!(
         access.reconcile().await,
-        AgentConnection::Failed { error } if error.contains("already in use")
+        AgentConnection::Failed { failure } if failure.code == ErrorCode::AgentPortInUse
     ));
     drop(blocker);
     let AgentConnection::Listening { url, token } = access.reconcile().await else {

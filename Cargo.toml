@@ -38,6 +38,11 @@ opt-level = 3
 [profile.dev.package.zune-jpeg]
 opt-level = 3
 
+# The backup password's key derivation is slow by design; unoptimized it was
+# most of the time Core's tests take.
+[profile.dev.package.ring]
+opt-level = 3
+
 [profile.test]
 debug = "line-tables-only"
 incremental = false

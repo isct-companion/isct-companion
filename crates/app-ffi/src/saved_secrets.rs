@@ -53,16 +53,16 @@ pub fn copied_secret_seconds() -> u32 {
 #[uniffi::export]
 impl Session {
     pub fn attach_owner_check(&self, port: Arc<dyn NativeOwnerCheck>) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner.core.attach_owner_check(Arc::new(Port(port)));
         Ok(())
     }
 
     /// The saved secret in plain text (`Text`), once `NativeOwnerCheck`
-    /// confirmed the person. A closed prompt fails with `Cancelled`.
+    /// confirmed the person. A closed prompt fails with the code `cancelled`.
     pub fn read_saved_secret(&self, secret: SavedSecret) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             Ok(OperationResult::Text {

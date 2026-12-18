@@ -9,6 +9,11 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { CourseContent } from "../../platform/core-query";
 import type { Section } from "./useOutlineReading";
 
+/** The LMS file a resource is. A `url` item's `resourceUrl` is a link,
+ * whatever its name ends in. */
+export const resourceFile = (m?: Material) =>
+  m?.module === "resource" ? m.resourceUrl : undefined;
+
 export function useLmsReader({
   data,
   query,

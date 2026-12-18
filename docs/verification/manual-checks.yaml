@@ -823,6 +823,7 @@ checks:
       - crates/app-core/src/study_profile.rs
       - crates/app-core/src/course_query/mod.rs
       - crates/app-core/src/course_query/catalog.rs
+      - crates/app-core/src/course_query/clash.rs
       - crates/app-core/src/course_query/conditions.rs
       - crates/app-core/src/course_query/matching.rs
       - crates/app-core/src/course_query/personal.rs
@@ -3724,6 +3725,7 @@ checks:
       - apps/desktop/src-tauri/src/commands/read_models.rs
       - crates/app-core/src/course_query/mod.rs
       - crates/app-core/src/course_query/catalog.rs
+      - crates/app-core/src/course_query/clash.rs
       - crates/app-core/src/course_query/conditions.rs
       - crates/app-core/src/course_query/matching.rs
       - crates/app-core/src/course_query/personal.rs

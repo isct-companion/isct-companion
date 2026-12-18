@@ -1,10 +1,9 @@
 use super::preparation::hex_digest;
 use super::*;
 use crate::submissions::preparation::Reversibility;
+use crate::test_support::NoVault;
 use crate::{
     data::{DataError, DataStore},
-    downloads::Downloader,
-    notes::NoteStore,
     plan::{Network, PlanEngine},
     school_auth::SchoolAuthService,
 };
@@ -18,20 +17,6 @@ use std::{
 };
 
 const ASSIGNMENT: &str = "lms-assignment:77";
-
-struct EmptyVault;
-
-impl crate::ports::SecretVault for EmptyVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-}
 
 fn sha256(bytes: &[u8]) -> String {
     hex_digest(bytes)
@@ -223,7 +208,6 @@ fn lms_writes(store: &DataStore, allowed: bool) {
 }
 
 struct Fixture {
-    root: PathBuf,
     store: DataStore,
     workspaces: AssignmentWorkspaces,
     lms: FakeLms,
@@ -238,8 +222,7 @@ impl Fixture {
     /// One assignment of a course on the timetable, its LMS submission
     /// empty and open: an individual file assignment with drafts off.
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("isct-submissions-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("isct-submissions");
         let store = DataStore::initialize_dir(root.join("data")).unwrap().0;
         let course = json!({
             "id":"2026-c1", "kind":"course", "termId":"2026-3Q", "code":"CSC.T251",
@@ -271,9 +254,7 @@ impl Fixture {
             })
             .unwrap();
         lms_writes(&store, true);
-        let notes = NoteStore::default();
-        notes.at(root.join("files"));
-        let workspaces = AssignmentWorkspaces::new(store.clone(), notes, Downloader::default());
+        let workspaces = AssignmentWorkspaces::new(crate::test_support::course_files(&store));
         let lms = FakeLms(Arc::new(Lms {
             state: Mutex::new(LmsState {
                 identity: LmsIdentity {
@@ -319,11 +300,10 @@ impl Fixture {
         }));
         let plan = PlanEngine::new(
             store.clone(),
-            Arc::new(SchoolAuthService::new(EmptyVault)),
+            Arc::new(SchoolAuthService::new(NoVault)),
             Network::Wifi,
         );
         Self {
-            root,
             store,
             workspaces,
             lms,
@@ -410,10 +390,11 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
+async fn prepare_save(service: &SubmissionService) -> Preparation {
+    service
+        .prepare(ASSIGNMENT, SubmissionAction::Save)
+        .await
+        .unwrap()
 }
 
 // The snapshot is what the person confirmed. Once `submit/` changes, the
@@ -426,10 +407,7 @@ async fn files_changed_after_prepare_are_never_sent() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 first").await;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     assert_eq!(prepared.effect.added, ["report.pdf"]);
     assert_eq!(prepared.files[0].bytes, 12);
     assert_eq!(
@@ -454,10 +432,7 @@ async fn files_changed_after_prepare_are_never_sent() {
         Err(SubmissionError::ConfirmationMismatch("files"))
     ));
 
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     std::fs::write(fixture.object(&prepared.files[0].sha256), b"tampered").unwrap();
     assert!(matches!(
         service.execute(fixture.confirm(&prepared)).await,
@@ -467,10 +442,7 @@ async fn files_changed_after_prepare_are_never_sent() {
 
     // Preparing again replaces the damaged object, whole, under the same
     // preparation.
-    let again = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let again = prepare_save(&service).await;
     assert_eq!(again.id, prepared.id);
     let done = service.execute(fixture.confirm(&again)).await.unwrap();
     assert_eq!(done.state, OperationState::Succeeded);
@@ -494,10 +466,7 @@ async fn maintenance_collects_only_what_nothing_names() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 report").await;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     let object = fixture.object(&prepared.files[0].sha256);
     let orphan = fixture.generation().join("staging/earlier-run/capture");
     std::fs::create_dir_all(&orphan).unwrap();
@@ -544,10 +513,7 @@ async fn a_lost_answer_after_the_lms_applied_settles_by_reading() {
     fixture.put("report.pdf", b"%PDF-1 report").await;
     fixture.lms().save = SaveOutcome::LostAfterApplying;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
     assert_eq!(operation.state, OperationState::Succeeded);
     assert!(operation.sent);
@@ -558,10 +524,7 @@ async fn a_lost_answer_after_the_lms_applied_settles_by_reading() {
 
     let repeated = service.execute(fixture.confirm(&prepared)).await.unwrap();
     assert_eq!(repeated.id, operation.id);
-    let fresh = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let fresh = prepare_save(&service).await;
     assert!(fresh.effect.unchanged);
     assert_eq!(
         service.execute(fixture.confirm(&fresh)).await.unwrap().id,
@@ -583,10 +546,7 @@ async fn content_decides_whether_a_write_applied() {
         lms.content_readable = false;
     }
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
     assert_eq!(operation.state, OperationState::OutcomeUnknown);
     // Someone else's file of the same name and size lands meanwhile.
@@ -622,10 +582,7 @@ async fn a_lost_save_stays_unknown_until_a_read_shows_what_happened() {
     fixture.put("report.pdf", b"%PDF-1 report").await;
     fixture.lms().save = SaveOutcome::LostBeforeApplying;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
     assert_eq!(operation.state, OperationState::OutcomeUnknown);
     assert_eq!(
@@ -687,14 +644,8 @@ async fn the_same_content_prepared_and_executed_twice_is_written_once() {
     fixture.put("report.pdf", b"%PDF-1 report").await;
     fixture.put("data.csv", b"a,b\n1,2\n").await;
     let service = fixture.service();
-    let first = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
-    let second = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let first = prepare_save(&service).await;
+    let second = prepare_save(&service).await;
     assert_eq!(first, second);
     assert_eq!(first.effect.added, ["data.csv", "report.pdf"]);
     assert_eq!(first.reversibility, Reversibility::WhileOpen);
@@ -750,10 +701,7 @@ async fn a_remote_change_after_prepare_is_a_conflict() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 report").await;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     fixture.lms().generation = 2;
     assert!(matches!(
         service.execute(fixture.confirm(&prepared)).await,
@@ -794,10 +742,7 @@ async fn a_remote_change_after_prepare_is_a_conflict() {
         Err(SubmissionError::RemoteConflict)
     ));
     assert_eq!(fixture.calls(), (0, 0, 0));
-    let reprepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let reprepared = prepare_save(&service).await;
     assert_eq!(reprepared.baseline.attempt, 1);
 
     fixture.advance(PREPARATION_TTL);
@@ -817,15 +762,9 @@ async fn one_write_per_assignment_at_a_time() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 second").await;
     let service = fixture.service();
-    let second = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let second = prepare_save(&service).await;
     fixture.put("report.pdf", b"%PDF-1 first").await;
-    let first = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let first = prepare_save(&service).await;
     assert_ne!(first.id, second.id);
 
     fixture.lms().hold_saves = true;
@@ -865,10 +804,7 @@ async fn restart_settles_interrupted_writes_by_reading_only() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 report").await;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     // Stored as an earlier run leaves it: claimed, then moved to `to` with
     // the save sent when `sent`.
     let interrupted = |to: OperationState, sent: bool| {
@@ -978,10 +914,7 @@ async fn lms_writes_need_the_persons_switch() {
     let fixture = Fixture::new();
     fixture.put("report.pdf", b"%PDF-1 report").await;
     let service = fixture.service();
-    let prepared = service
-        .prepare(ASSIGNMENT, SubmissionAction::Save)
-        .await
-        .unwrap();
+    let prepared = prepare_save(&service).await;
     lms_writes(&fixture.store, false);
     assert!(matches!(
         service.execute(fixture.confirm(&prepared)).await,

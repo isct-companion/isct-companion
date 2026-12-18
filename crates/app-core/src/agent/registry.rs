@@ -5,6 +5,7 @@
 #[cfg(debug_assertions)]
 use super::school;
 use super::{assignments, logs, reads, submissions, writes, AgentError, Context};
+use crate::operation_schema::{input_schema, schema};
 use crate::workspace_changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Serialize};
@@ -152,7 +153,7 @@ fn entry<T: Tool>() -> ToolSpec {
         } else {
             Map::new()
         },
-        input_schema: schema::<T::Args>(SchemaSettings::draft2020_12().for_deserialize()),
+        input_schema: input_schema::<T::Args>(),
         output_schema: schema::<T::Output>(SchemaSettings::draft2020_12().for_serialize()),
         reads: T::READS,
         run: run::<T>,
@@ -164,19 +165,4 @@ fn run<T: Tool>(cx: &Context<'_>, args: Value) -> Result<Value, AgentError> {
         .map_err(|error| AgentError::InvalidInput(error.to_string()))?;
     serde_json::to_value(T::run(cx, args)?)
         .map_err(|error| AgentError::Compatibility(error.to_string()))
-}
-
-/// A self-contained schema: subschemas inlined, since not every MCP client
-/// resolves `$ref`.
-fn schema<T: JsonSchema>(settings: SchemaSettings) -> Map<String, Value> {
-    let generator = settings
-        .with(|settings| {
-            settings.inline_subschemas = true;
-            settings.meta_schema = None;
-        })
-        .into_generator();
-    match Value::from(generator.into_root_schema_for::<T>()) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
 }

@@ -178,14 +178,23 @@ pub(crate) fn is_other_deadline(workspace: &Value, row: &Value) -> bool {
     is_custom_assignment(row) && !course_deadline(row, &known_courses(workspace))
 }
 
+/// An assignment's deadline; none without one, or with one that is no
+/// timestamp.
+pub(crate) fn due_at(row: &Value) -> Option<DateTime<FixedOffset>> {
+    parse_timestamp(text(row, "dueAt")?).ok()
+}
+
+/// Whether a deadline is over: from its own instant on, which is also when
+/// Core wakes to move the work (`assignment_boundaries`).
+pub(crate) fn deadline_passed(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> bool {
+    due <= now
+}
+
 pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> AssignmentState {
     if let Some(state) = assignment_completion(row) {
         return state;
     }
-    if text(row, "dueAt")
-        .and_then(|at| parse_timestamp(at).ok())
-        .is_some_and(|due| due <= now)
-    {
+    if due_at(row).is_some_and(|due| deadline_passed(due, now)) {
         // The person's own deadline stays to do until they complete it.
         if is_custom_assignment(row)
             || row.get("acceptsSubmission").and_then(Value::as_bool) == Some(true)
@@ -297,6 +306,11 @@ fn other_deadline_expired(row: &Value, now: DateTime<FixedOffset>) -> bool {
         .is_some_and(|due| due + Duration::days(OTHER_KEPT_DAYS) <= now)
 }
 
+/// Whether work missed at `due` is recent enough to show today.
+pub(crate) fn missed_lately(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> bool {
+    due >= now - Duration::days(TODAY_MISSED_DAYS)
+}
+
 /// Instants at which Today can move or remove an open assignment.
 pub(super) fn assignment_boundaries(
     workspace: &Value,
@@ -306,7 +320,7 @@ pub(super) fn assignment_boundaries(
         .iter()
         .filter(|row| visible(row))
         .filter_map(move |row| {
-            let due = parse_timestamp(text(row, "dueAt")?).ok()?;
+            let due = due_at(row)?;
             let zone = jst().ok()?;
             let day = due_day(due, zone);
             let monday = monday_of(day);
@@ -354,7 +368,7 @@ pub(crate) fn shows_when_pinned(
     due: Option<DateTime<FixedOffset>>,
     now: DateTime<FixedOffset>,
 ) -> bool {
-    !submitted || due.is_none_or(|due| due > now)
+    !submitted || due.is_none_or(|due| !deadline_passed(due, now))
 }
 
 pub(crate) fn task_view(
@@ -373,7 +387,7 @@ pub(crate) fn task_view(
         let state = assignment_state(row, now);
         states.insert(id.to_owned(), state);
         availability.insert(id.to_owned(), hand_in_availability(row, state));
-        if let Some(due) = text(row, "dueAt").and_then(|raw| parse_timestamp(raw).ok()) {
+        if let Some(due) = due_at(row) {
             parsed.insert(id.to_owned(), due);
             deadlines.insert(id.to_owned(), deadline_view(due, now));
         }
@@ -390,7 +404,7 @@ pub(crate) fn task_view(
         ) else {
             continue;
         };
-        if *due <= now || states.get(id).is_some_and(|state| state.is_submitted()) {
+        if deadline_passed(*due, now) || states.get(id).is_some_and(|state| state.is_submitted()) {
             continue;
         }
         if nearest_by_course
@@ -402,7 +416,6 @@ pub(crate) fn task_view(
     }
     let zone = jst()?;
     let today_date = now.with_timezone(&zone).date_naive();
-    let missed_since = now - Duration::days(TODAY_MISSED_DAYS);
     let recent_since = now - Duration::days(RECORD_RECENT_DAYS);
     let mut today = AssignmentGroups::default();
     let mut record = AssignmentGroups::default();
@@ -431,7 +444,7 @@ pub(crate) fn task_view(
             today_pinned.push((due, id));
         }
         match due {
-            Some(due) if due <= now => past.push((due, id, submitted, pinned)),
+            Some(due) if deadline_passed(due, now) => past.push((due, id, submitted, pinned)),
             Some(due) => upcoming.push((due, id, submitted, pinned)),
             None => undated.push((id, pinned)),
         }
@@ -466,7 +479,7 @@ pub(crate) fn task_view(
     today.pinned_ids = today_pinned.into_iter().map(|(_, id)| id.into()).collect();
     past.sort_by_key(|(due, id, ..)| std::cmp::Reverse((*due, *id)));
     for (due, id, submitted, pinned) in past {
-        if !submitted && !pinned && due >= missed_since {
+        if !submitted && !pinned && missed_lately(due, now) {
             today.past_recent_ids.push(id.into());
         }
         if due >= recent_since {
@@ -565,7 +578,7 @@ pub(crate) fn deadline_view(
         (CountdownUnit::Minutes, 60),
         (CountdownUnit::Seconds, 1),
     ];
-    let elapsed = now >= due;
+    let elapsed = deadline_passed(due, now);
     let seconds = if elapsed { now - due } else { due - now }.num_seconds();
     let largest = UNITS
         .iter()

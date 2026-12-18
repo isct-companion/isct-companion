@@ -41,7 +41,7 @@ else
         apps/android/*.gradle*|apps/android/gradle.properties|apps/android/gradle/*|apps/android/gradlew*|.github/actions/android-build-tools/*)
           select_jobs android android-config ;;
         Cargo.lock|Cargo.toml|*/Cargo.toml|rust-toolchain.toml|.cargo/*)
-          select_jobs apple windows rust core-contracts android ;;
+          select_jobs apple windows rust core-contracts ios android ;;
         .github/workflows/platform-checks.yml|.github/workflows/native-sdk.yml|.github/workflows/warm-caches.yml|.github/actions/rust-caches/*|scripts/checks/route-platform-checks.sh)
           select_jobs "${areas[@]}" ;;
       esac
@@ -49,8 +49,8 @@ else
     fi
     case "$path" in
       docs/verification/*) select_jobs frontend ;;
-      docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|STATUS.md|.mcp.json|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
-      apps/desktop/src/generated/persistence.ts)
+      docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
+      apps/desktop/src/generated/persistence.ts|apps/desktop/tests/harness/timetable-axis.json)
         select_jobs frontend rust core-contracts ;;
       apps/desktop/src/*|apps/desktop/tests/*|apps/desktop/public/*|apps/desktop/index.html)
         select_jobs frontend ;;
@@ -99,8 +99,6 @@ quick() {
 native_ios=false
 native_android=$(has android)
 android_config=false
-ios_syntax=false
-if [[ $warm == false ]]; then ios_syntax=$(quick ios); fi
 if [[ $full == true ]]; then native_ios=$(has ios); fi
 # Kotlin compilation evaluates Gradle itself. During prewarming, populate the
 # separate lightweight configuration cache when its inputs have changed too.
@@ -117,7 +115,7 @@ printf '%s=%s\n' \
   app-store-tools "$(has app-store-tools)" \
   rust "$(quick rust)" \
   core-contracts "$(quick core-contracts)" \
-  ios-syntax "$ios_syntax" \
+  ios-types "$(quick ios)" \
   android-config "$android_config" \
   native-sdk "$native_sdk" \
   native-ios "$native_ios" \

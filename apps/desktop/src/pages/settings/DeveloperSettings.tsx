@@ -41,7 +41,6 @@ export function useDeveloperMode() {
 
 export function DeveloperSettings({
   data,
-  update,
   saveAcademicProfile,
   developer,
   setDeveloper,
@@ -49,7 +48,6 @@ export function DeveloperSettings({
   desktop,
 }: {
   data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
   saveAcademicProfile: (
     shown: AcademicProfile,
     edited: AcademicProfile,
@@ -151,7 +149,7 @@ function ProfileEditor({
       setError("");
       setDirty(false);
     } catch (e) {
-      setError(errorText(e, { nativeMessage: false }) ?? String(e));
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -349,7 +347,7 @@ function ProfileEditor({
               setDraft(await validated());
               setRaw(null);
             } catch (e) {
-              setError(errorText(e, { nativeMessage: false }) ?? String(e));
+              setError(errorText(e));
             }
           }}
         >

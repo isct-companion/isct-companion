@@ -4,16 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import i18n, { intlLocale, lookup, relativeTimeAgo, t } from "@app/i18n";
-import { EMPTY_WORKSPACE } from "@app/generated/persistence";
-import { seedWorkspace } from "@app/lib/model";
-import { decodeEntities } from "@app/lib/text";
+import i18n, { lookup, relativeTimeAgo, t } from "@app/i18n";
 import { readRepoFile, repositoryRoot } from "@tests/harness";
 
 /**
- * School text arrives escaped (Core picks its language), and the workspace
- * starts from Core's defaults plus launch-local identity. The Chinese catalogue is checked against
- * the Japanese one because it is a translation of it, not a second source.
+ * The three message catalogues against each other and against the keys every
+ * shell's sources use, and the lookups the desktop reads them with.
  */
 
 /** `<area>.<subject>.<what>`: camelCase segments, so a key never reads as a sentence. */
@@ -202,87 +198,6 @@ const en = loadLocale("en");
 const ja = loadLocale("ja");
 const zh = loadLocale("zh");
 
-describe("HTML entities in school text", () => {
-  it("decodes every named entity the school pages emit, including nbsp and quot", () => {
-    expect(decodeEntities("Archaeology &amp; Biological Anthropology C")).toBe(
-      "Archaeology & Biological Anthropology C",
-    );
-    expect(decodeEntities("&lt;b&gt; &quot;x&quot; &apos;y&apos;")).toBe(
-      `<b> "x" 'y'`,
-    );
-    expect(decodeEntities("A&nbsp;B")).toBe("A B");
-    expect(decodeEntities("R&amp;D")).toBe("R&D");
-  });
-
-  it("decodes decimal and hexadecimal character references", () => {
-    expect(decodeEntities("&#39;x&#39; &#x41;")).toBe("'x' A");
-    expect(decodeEntities("&#12354;&#x3044;")).toBe("あい");
-  });
-
-  it("leaves text with no complete entity untouched", () => {
-    expect(decodeEntities("R&D & more")).toBe("R&D & more");
-    expect(decodeEntities("&unknown; &#; &; &amp")).toBe(
-      "&unknown; &#; &; &amp",
-    );
-  });
-
-  it("undoes exactly one level of escaping", () => {
-    expect(decodeEntities("R&D & more &amp;amp; &unknown;")).toBe(
-      "R&D & more &amp; &unknown;",
-    );
-  });
-
-  it("leaves numeric references outside the Unicode range untouched", () => {
-    expect(decodeEntities("&#0; &#x110000;")).toBe("&#0; &#x110000;");
-  });
-});
-
-describe("workspace seeding", () => {
-  const EMPTY_COLLECTIONS = [
-    "courses",
-    "memberships",
-    "assignments",
-    "materials",
-    "events",
-    "planItems",
-    "exceptions",
-    "intensiveSchedules",
-    "academicCalendar",
-    "gpaSummary",
-    "departments",
-    "recommendedCourses",
-    "importantDates",
-    "scheduleOverrides",
-    "subscriptions",
-  ] as const;
-
-  it("keeps the Core seed schema, term and empty rows", () => {
-    const workspace = seedWorkspace();
-    expect(workspace.schemaVersion).toBe(3);
-    for (const key of EMPTY_COLLECTIONS) {
-      expect(workspace[key], key).toEqual([]);
-    }
-    expect(workspace.selectedTerm).toBe(EMPTY_WORKSPACE.selectedTerm);
-    expect(workspace.selectedTerm).toMatch(/^\d{4}-[1-4]Q$/);
-    expect(workspace.currentTerm).toBe(workspace.selectedTerm);
-    expect(workspace.terms).toEqual([workspace.selectedTerm]);
-    // The planner reads school and official data; no built-in task does.
-    expect(workspace.scheduledTasks).toEqual([]);
-  });
-
-  it("gives each seed its own launch-local identity and its own copy of the defaults", () => {
-    const first = seedWorkspace();
-    const second = seedWorkspace();
-    expect(first.deviceId).toBeTruthy();
-    expect(first.deviceId).not.toBe(EMPTY_WORKSPACE.deviceId);
-    expect(second.deviceId).not.toBe(first.deviceId);
-
-    first.courses.push({ id: "mutated" } as (typeof first.courses)[number]);
-    expect(second.courses).toEqual([]);
-    expect(seedWorkspace().courses).toEqual([]);
-  });
-});
-
 describe("Chinese translation catalogue", () => {
   const keys = Object.keys(en);
 
@@ -342,13 +257,6 @@ describe("Chinese translation catalogue", () => {
         .map((key) => `${file}: ${key}`),
     );
     expect(undefinedKeys).toEqual([]);
-  });
-
-  it("maps each UI locale to the locale used for dates", () => {
-    expect(intlLocale("en")).toBe("en-GB");
-    expect(intlLocale("ja")).toBe("ja-JP");
-    expect(intlLocale("zh")).toBe("zh-CN");
-    expect(intlLocale("fr")).toBe("en-GB");
   });
 
   it("states a data age in the largest whole unit and leaves the first minute to the caller", () => {

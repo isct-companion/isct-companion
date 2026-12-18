@@ -80,7 +80,8 @@ import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadPhase
 import app.isctcompanion.core.ExamUploadReadiness
 import app.isctcompanion.core.ExamUploadStatus
-import app.isctcompanion.core.SdkException
+import app.isctcompanion.core.ErrorCode
+import app.isctcompanion.core.sdkCode
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
@@ -299,12 +300,11 @@ internal fun UploadSheet(
                     withContext(Dispatchers.IO) { staging.deleteRecursively() }
                     if (!disposed) uploaded(answer.v1)
                 }
-            } catch (_: SdkException.Cancelled) {
-                // A deliberate transfer cancellation leaves the form available.
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (!disposed) error = AppModel.describe(failure)
+                // A deliberate transfer cancellation leaves the form available.
+                if (!disposed && failure.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(failure)
             } finally {
                 sending = false
                 if (disposed) withContext(Dispatchers.IO) { staging.deleteRecursively() }

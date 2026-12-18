@@ -31,9 +31,7 @@ fn rejects_unbounded_or_malformed_items() {
     let mut bad = item("CSC.T273");
     bad.offering_id = "javascript".into();
     assert!(validate(vec![bad]).is_err());
-    let mut bad = item("CSC.T273\n");
-    bad.day = Some(1);
-    assert!(validate(vec![bad]).is_err());
+    assert!(validate(vec![item("CSC.T273\n")]).is_err());
     assert!(validate((0..41).map(|_| item("X")).collect()).is_err());
     assert!(script(&[]).is_none());
 }

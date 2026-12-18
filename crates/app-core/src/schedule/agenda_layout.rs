@@ -50,6 +50,12 @@ pub(super) fn finalize_agenda(
     place_on_grid(&mut blocks, periods);
     for block in &mut blocks {
         block.mark = session_mark(block);
+        // A block for both 演習 and 実験 stands for two rooms.
+        let both = block
+            .alternation
+            .as_ref()
+            .is_some_and(|row| row.pair.is_some());
+        block.room_editable = (block.mark == Some(SessionMark::Class) && !both).then_some(true);
     }
     Ok(blocks)
 }
@@ -70,7 +76,7 @@ fn session_mark(block: &Occurrence) -> Option<SessionMark> {
 /// fills 1–2限), and blocks that then overlap sit side by side, the earlier
 /// one on the left. `grid` stays empty for a block drawn at its own times
 /// on its own.
-fn place_on_grid(blocks: &mut [Occurrence], periods: &[TeachingPeriod]) {
+pub(super) fn place_on_grid(blocks: &mut [Occurrence], periods: &[TeachingPeriod]) {
     let clock = |raw: &str| {
         NaiveTime::parse_from_str(raw, "%H:%M")
             .ok()

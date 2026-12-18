@@ -1,12 +1,10 @@
 use super::*;
 use crate::data::DataStore;
-use uuid::Uuid;
 
 const INDEX:&str="https://raw.githubusercontent.com/isct-companion/Isct-Data/3b1d91234f7e86a91675fbc1acaa8b1e378e1842/index.json";
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-reference-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-reference-{name}"))
 }
 
 fn state(store: &DataStore, kind: &str, year: i32) -> Option<KeyState> {
@@ -79,6 +77,24 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
 
 #[tokio::test]
 #[ignore = "reads a published Isct-Data release over HTTPS"]
+async fn isct_data_a_year_without_a_published_catalog_is_read_without_failing() {
+    // This release publishes a 2025 calendar but no 2025 courses; viewing a
+    // 2025 quarter must not leave the refresh failing and retrying.
+    let store = store("not-published");
+    let probes = IndexProbes::default();
+    for _ in 0..2 {
+        assert!(matches!(
+            read(&store, &probes, COURSES_KIND, 2025, INDEX).await,
+            KeyEnd::Done { changed: 0 }
+        ));
+        let state = state(&store, COURSES_KIND, 2025).unwrap();
+        assert_eq!((state.failures, state.last_error), (0, None));
+        assert!(state.next_eligible.is_none() && state.fetched_at.is_some());
+    }
+}
+
+#[tokio::test]
+#[ignore = "reads a published Isct-Data release over HTTPS"]
 async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year() {
     let store = store("study-guide");
     store
@@ -142,26 +158,6 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .iter()
         .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
     assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
-}
-
-#[test]
-fn data_errors_keep_their_reference_category() {
-    assert!(matches!(
-        ReferenceError::from(DataError::Conflict("stale".into())),
-        ReferenceError::Conflict(message) if message == "stale"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Compatibility("old".into())),
-        ReferenceError::Compatibility(message) if message == "old"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::InvalidInput("bad".into())),
-        ReferenceError::InvalidInput(message) if message == "bad"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Storage("disk".into())),
-        ReferenceError::Storage(message) if message == "disk"
-    ));
 }
 
 // A failed look at the index is shared by one round of reads only: the

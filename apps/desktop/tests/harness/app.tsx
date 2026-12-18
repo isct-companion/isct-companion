@@ -1,4 +1,4 @@
-import { createElement, StrictMode, type ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 import { createHashRouter } from "react-router";
 import { installFakeCore, type FakeCore, type FakeCoreOptions } from "./core";
 import { mount, type Mounted } from "./render";
@@ -21,7 +21,6 @@ type AppProps = { router?: AppRouter };
 
 export type AppOptions = {
   route?: string;
-  strict?: boolean;
   /** Keep first-run guidance (welcome sheet, tips); suites skip it by default. */
   guide?: boolean;
 };
@@ -89,10 +88,7 @@ export async function mountApp(
 
   const router = buildRouter(workspaceRoutes(WorkspaceApp));
   const Shell = App as ComponentType<AppProps>;
-  const element = createElement(Shell, { router });
-  const mounted = await mount(
-    app.strict ? createElement(StrictMode, null, element) : element,
-  );
+  const mounted = await mount(createElement(Shell, { router }));
 
   return {
     ...mounted,

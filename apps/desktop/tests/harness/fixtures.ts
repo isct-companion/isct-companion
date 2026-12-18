@@ -1,16 +1,17 @@
+import timetableAxis from "./timetable-axis.json";
+import { tokyoDate } from "@app/lib/civil-date";
 import { seedWorkspace } from "@app/lib/model";
 import type { Course, PlanItem, Workspace } from "@app/lib/model";
 import type {
   AssignmentGroups,
   TaskView,
   FinderCourse,
-  LectureSearch,
   TimetableAxis,
   WorkspaceChange,
   SchoolSessionSnapshot,
   SchoolSessionState,
 } from "@app/generated/persistence";
-import type { SchoolRecords } from "@app/platform/desktop-bridge";
+import type { QueryTable } from "./core";
 
 /**
  * Data builders shared by the suites.
@@ -79,19 +80,6 @@ export function schoolProfiles(
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };
-}
-
-export function emptySchoolRecords(): SchoolRecords {
-  return {
-    freshness: {},
-    pageAvailability: {},
-    lmsCourses: [],
-    registrations: [],
-    registrationStates: [],
-    grades: [],
-    gpaByTerm: [],
-    requirements: [],
-  };
 }
 
 /** A syllabus offering as the finder and catalog return it. */
@@ -195,7 +183,7 @@ export function overviewFor(
   workspace: Workspace,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const active = workspace.courses.filter((row) => !row.deletedAt);
+  const active = workspace.courses;
   const colors: Record<string, string> = {};
   for (const row of active) colors[row.id] = row.color;
   return {
@@ -222,7 +210,7 @@ export function planningWeekFor(
   workspace: Workspace,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const active = workspace.courses.filter((row) => !row.deletedAt);
+  const active = workspace.courses;
   // Blocks land on the day each meeting names, so a fixture course with a
   // Tuesday and a Friday meeting produces blocks on both.
   const blocks = active.flatMap((row) =>
@@ -254,6 +242,8 @@ export function planningWeekFor(
         .filter((block) => block.day === index + 1)
         .map(({ day: _day, ...block }) => block),
     })),
+    // Core's `week_length`: Friday, or the last weekend day a meeting falls on.
+    weekLength: Math.max(5, ...blocks.map((block) => block.day)),
     conflictCount: 0,
     conflicts: [],
     ...overrides,
@@ -271,113 +261,39 @@ export function lectureListFor(workspace: Workspace) {
   };
 }
 
-/**
- * Answers `lectureSearch` from the workspace's course titles and codes, scoped
- * to the request's quarter when it names one. Core owns the real lookup policy
- * (code aliases, typos, exams); this covers the plain substring filters the
- * shell suites type.
- */
-export function lectureSearchFor(
-  workspace: Workspace,
-  request: unknown,
-): LectureSearch {
-  const { term, query } = request as { term: string | null; query: string };
-  const parts = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (...fields: string[]) =>
-    parts.every((part) =>
-      fields.some((field) => field.toLowerCase().includes(part)),
-    );
-  const courses = workspace.courses.filter(
-    (row) => !row.deletedAt && (!term || row.termId === term),
-  );
+/** The read models the shell's own pages ask for, from the live store. */
+export const shellQueries: QueryTable = {
+  workspaceOverview: (_query, core) => overviewFor(core.workspace),
+  planningWeek: (_query, core) => planningWeekFor(core.workspace),
+  lectureList: (_query, core) => lectureListFor(core.workspace),
+};
+
+/** Core's `todayAgenda` for a teaching day with nothing on it. */
+export function todayAgendaFor(
+  query: unknown,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const { now } = query as { now: string };
+  const today = tokyoDate(new Date());
   return {
-    courseIds: courses
-      .filter((row) => matches(row.title, row.code))
-      .map((row) => row.id),
-    assignmentIds: workspace.assignments
-      .filter((row) => {
-        const course = courses.find((item) => item.id === row.courseId);
-        return (
-          !row.deletedAt &&
-          course &&
-          matches(course.title, course.code, row.title)
-        );
-      })
-      .map((row) => row.id),
-    examKeys: [],
+    date: today,
+    today,
+    week: [],
+    rows: [],
+    importantDates: [],
+    calendarNotice: null,
+    dayKind: "teachingDay",
+    nextClass: null,
+    exams: [],
+    tasks: emptyTaskView(),
+    nextBoundary: new Date(Date.parse(now) + 86_400_000).toISOString(),
+    ...overrides,
   };
 }
 
-/** Core's `timetable_axis` for the default teaching periods, as Core
- * serializes it; regenerate it if the axis rules change. */
-export const DEFAULT_TIMETABLE_AXIS: TimetableAxis = {
-  length: 12.5,
-  stops: [
-    { minutes: 530, offset: 0.0 },
-    { minutes: 630, offset: 2.0 },
-    { minutes: 645, offset: 2.0 },
-    { minutes: 745, offset: 4.0 },
-    { minutes: 810, offset: 4.5 },
-    { minutes: 910, offset: 6.5 },
-    { minutes: 925, offset: 6.5 },
-    { minutes: 1025, offset: 8.5 },
-    { minutes: 1035, offset: 8.5 },
-    { minutes: 1135, offset: 10.5 },
-    { minutes: 1145, offset: 10.5 },
-    { minutes: 1245, offset: 12.5 },
-  ],
-  rows: [
-    {
-      periods: [1, 2],
-      startTime: "08:50",
-      endTime: "10:30",
-      top: 0.0,
-      bottom: 2.0,
-    },
-    {
-      periods: [3, 4],
-      startTime: "10:45",
-      endTime: "12:25",
-      top: 2.0,
-      bottom: 4.0,
-    },
-    {
-      periods: null,
-      startTime: "12:25",
-      endTime: "13:30",
-      top: 4.0,
-      bottom: 4.5,
-    },
-    {
-      periods: [5, 6],
-      startTime: "13:30",
-      endTime: "15:10",
-      top: 4.5,
-      bottom: 6.5,
-    },
-    {
-      periods: [7, 8],
-      startTime: "15:25",
-      endTime: "17:05",
-      top: 6.5,
-      bottom: 8.5,
-    },
-    {
-      periods: [9, 10],
-      startTime: "17:15",
-      endTime: "18:55",
-      top: 8.5,
-      bottom: 10.5,
-    },
-    {
-      periods: [11, 12],
-      startTime: "19:05",
-      endTime: "20:45",
-      top: 10.5,
-      bottom: 12.5,
-    },
-  ],
-};
+/** Core's axis for the default teaching periods. A Core test fails when the
+ * file falls behind (`tests/schedule.rs`). */
+export const DEFAULT_TIMETABLE_AXIS = timetableAxis as TimetableAxis;
 
 /** What a scripted host says every schedule answer read: each change but
  * sync freshness. Core names fewer per query (`WorkspaceQuery::reads`); a

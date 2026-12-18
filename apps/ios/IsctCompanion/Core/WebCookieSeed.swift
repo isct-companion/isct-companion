@@ -14,9 +14,9 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
         // WebKit's own Set-Cookie parser for the URL each was received at:
         // a cookie built from properties loses the leading dot of `Domain`.
         let parsed = try cookies.flatMap { cookie in
-            guard let url = URL(string: cookie.url) else { throw SdkError.InvalidInput(detail: "url") }
+            guard let url = URL(string: cookie.url) else { throw SdkError(.invalidInput, "url") }
             let read = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie.setCookie], for: url)
-            guard !read.isEmpty else { throw SdkError.InvalidInput(detail: "set-cookie") }
+            guard !read.isEmpty else { throw SdkError(.invalidInput, "set-cookie") }
             return read
         }
         await onMain {

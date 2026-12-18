@@ -23,7 +23,7 @@ pub enum AppUpdateError {
 }
 
 /// Where each platform's newest installable version is listed. Each listing
-/// has one writer and is complete when it appears (decision `k24p46`).
+/// has one writer and is complete when it appears (decision `approach/mobile-updates-and-sideload`).
 #[cfg(any(test, all(not(feature = "demo"), target_os = "android")))]
 const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releases/download/";
 
@@ -513,7 +513,6 @@ pub fn automatic_updates(workspace: &Value) -> bool {
 pub struct InstallRecord {
     pub phase: InstallPhase,
     pub version: String,
-    pub message: Option<String>,
     pub at: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -538,7 +537,6 @@ pub enum LastInstall {
     },
     Failed {
         version: String,
-        message: String,
     },
 }
 
@@ -547,11 +545,8 @@ pub fn last_install(record: &InstallRecord, running: &str) -> Result<LastInstall
     if !newer_release(running, &record.version)? {
         return Ok(LastInstall::Installed { version });
     }
-    Ok(match (record.phase, &record.message) {
-        (InstallPhase::Error, Some(message)) => LastInstall::Failed {
-            version,
-            message: message.clone(),
-        },
+    Ok(match record.phase {
+        InstallPhase::Error => LastInstall::Failed { version },
         _ => LastInstall::Incomplete { version },
     })
 }

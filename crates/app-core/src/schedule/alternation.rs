@@ -48,6 +48,7 @@ fn alternating(course: &Value) -> bool {
 /// The two halves of a 物理学演習・実験 class, which meet in turns.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ClassGroup {
     Red,
@@ -287,24 +288,28 @@ pub(crate) fn template(workspace: &Value, course: &Value, term: &str) -> Option<
     })
 }
 
+/// The half a class block is, unless it already stands for both.
+fn turn(block: &Occurrence) -> Option<(Half, u8)> {
+    let alone = block.alternation.as_ref()?.pair.is_none();
+    (alone && block.kind == OccurrenceKind::Course && block.cancelled != Some(true))
+        .then(|| half(block.subtitle.as_deref()?))
+        .flatten()
+}
+
 /// Whether `a` and `b` are 演習 and 実験 of one class, and if so whether `a`
 /// is the exercise.
 fn exercise_first(a: &Occurrence, b: &Occurrence) -> Option<bool> {
-    let class = |block: &Occurrence| {
-        (block.kind == OccurrenceKind::Course
-            && block.cancelled != Some(true)
-            && block
-                .alternation
-                .as_ref()
-                .is_some_and(|row| row.pair.is_none()))
-        .then(|| block.subtitle.as_deref().and_then(half))
-        .flatten()
-    };
-    match (class(a)?, class(b)?) {
+    match (turn(a)?, turn(b)?) {
         ((Half::Exercise, x), (Half::Lab, y)) if x == y => Some(true),
         ((Half::Lab, x), (Half::Exercise, y)) if x == y => Some(false),
         _ => None,
     }
+}
+
+/// Whether the course `code` is the other half of this block's class, so it
+/// would meet in turns with it.
+pub(crate) fn takes_turns(block: &Occurrence, code: &str) -> bool {
+    matches!((turn(block), half(code)), (Some((a, x)), Some((b, y))) if a != b && x == y)
 }
 
 /// 演習 and 実験 of one class that meet in turns: they never clash.

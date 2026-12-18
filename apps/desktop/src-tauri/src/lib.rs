@@ -19,6 +19,7 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+use app_core::error_code::ErrorCode;
 use cloud::DesktopCloudService;
 use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
@@ -31,7 +32,7 @@ mod command_error;
 mod downloads;
 mod exam_files;
 mod exam_share;
-pub(crate) use command_error::{coded, shell, CommandError};
+pub(crate) use command_error::{failed, CommandError};
 mod commands;
 mod desktop_updates;
 mod file_share;
@@ -132,7 +133,10 @@ fn window_material() -> Option<&'static str> {
 
 fn require_local_main(webview: &tauri::Webview) -> Result<(), CommandError> {
     if webview.label() != "main" {
-        return Err("native commands are restricted to the local main webview".into());
+        return Err(CommandError::new(
+            ErrorCode::WriteDenied,
+            "native commands are restricted to the local main webview",
+        ));
     }
     require_bundled_origin(webview)
 }
@@ -140,9 +144,7 @@ fn require_local_main(webview: &tauri::Webview) -> Result<(), CommandError> {
 /// The caller shows the bundled application, not a school page or any
 /// other origin.
 fn require_bundled_origin(webview: &tauri::Webview) -> Result<(), CommandError> {
-    let url = webview
-        .url()
-        .map_err(|_| "native caller URL is unavailable")?;
+    let url = webview.url().map_err(failed(ErrorCode::WriteDenied))?;
     let packaged = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
         || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"));
     #[cfg(debug_assertions)]
@@ -153,7 +155,10 @@ fn require_bundled_origin(webview: &tauri::Webview) -> Result<(), CommandError> 
     #[cfg(not(debug_assertions))]
     let trusted = packaged;
     if !trusted {
-        return Err("native command caller is not the bundled application origin".into());
+        return Err(CommandError::new(
+            ErrorCode::WriteDenied,
+            "native command caller is not the bundled application origin",
+        ));
     }
     Ok(())
 }
@@ -223,7 +228,7 @@ where
         result
     })
     .await
-    .map_err(|_| CommandError::from("The native data command stopped unexpectedly."))?
+    .map_err(CommandError::join)?
 }
 
 #[cfg(target_os = "macos")]
@@ -378,11 +383,10 @@ pub fn run() {
             lms_files::read_course_note,
             lms_files::move_course_note,
             lms_files::list_course_notes,
-            lms_files::open_course_material,
+            lms_files::open_material,
             lms_files::open_course_file,
             file_share::copy_course_file,
             file_share::share_course_file,
-            lms_files::clean_course_materials,
             workspaces::assignment_workspace,
             workspaces::create_assignment_workspace,
             workspaces::open_workspace,
@@ -420,7 +424,7 @@ pub fn run() {
             commands::school_auth::school_credential_status,
             commands::school_auth::connect_school,
             commands::school_auth::retry_school,
-            commands::school_auth::delete_school_credentials,
+            commands::school_auth::delete_credentials,
             commands::school_auth::school_otp_code,
             commands::saved_secrets::read_saved_secret,
             commands::saved_secrets::copy_saved_secret,
@@ -440,28 +444,28 @@ pub fn run() {
             exam_files::exam_retain_file,
             exam_files::exam_save_copy,
             commands::cloud::cloud_lifecycle,
-            commands::cloud::cloud_sync_state,
-            commands::cloud::set_cloud_sync_provider,
-            commands::cloud::sync_cloud_now,
-            commands::cloud::set_cloud_sync_automatic,
+            commands::cloud::cloud_state,
+            commands::cloud::set_cloud_enabled,
+            commands::cloud::sync_cloud,
+            commands::cloud::set_cloud_automatic,
             commands::cloud::preview_cloud_restore,
-            commands::cloud::restore_cloud_version,
-            commands::cloud::cloud_credential_sync_state,
-            commands::cloud::enable_cloud_credential_sync,
-            commands::cloud::change_cloud_credential_sync_password,
-            commands::cloud::clear_cloud_credential_sync_password,
-            commands::cloud::delete_cloud_credential_sync,
+            commands::cloud::restore_cloud,
+            commands::cloud::credential_backup_state,
+            commands::cloud::enable_credential_backup,
+            commands::cloud::change_credential_backup_password,
+            commands::cloud::disable_credential_backup,
+            commands::cloud::delete_credential_backup,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::deadline_courses,
             commands::read_models::prepare_finder,
-            commands::workspace::mutate_workspace,
+            commands::workspace::commit,
             commands::workspace::run_scheduled_task,
-            commands::reset::reset_caches,
-            commands::reset::reset_caches_preview,
-            commands::backup::export_data,
+            commands::reset::reset,
+            commands::reset::reset_preview,
+            commands::backup::export_backup,
             commands::backup::save_file,
-            commands::backup::import_data,
+            commands::backup::import_backup,
             commands::agent::agent_connection,
         ])
         .setup(|app| {
@@ -522,15 +526,13 @@ pub fn run() {
                 ))
             })?;
             app.manage(school_controller);
-            let runtime = core_ports::runtime(app.handle());
-            runtime.notes.at(lms_files::root(app.handle())?.0);
+            core_ports::core(app.handle())
+                .course_files
+                .start(lms_files::default_root(app.handle())?)?;
             // Before the runtime starts syncing: the scene is in place by the
             // first read.
             #[cfg(feature = "demo")]
-            if let Err(error) = app_core::demo::seed(
-                &core_ports::core(app.handle()),
-                &lms_files::root(app.handle())?.0,
-            ) {
+            if let Err(error) = app_core::demo::seed(&core_ports::core(app.handle())) {
                 log::error!("[demo] {error}");
                 native_dialog::fatal(&format!("The demo scene could not be written: {error}"));
                 std::process::exit(1);

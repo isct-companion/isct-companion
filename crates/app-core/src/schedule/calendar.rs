@@ -495,31 +495,6 @@ pub(crate) fn academic_year_calendar(
     })
 }
 
-pub(crate) fn academic_term_for_date(
-    date: &str,
-    profile: &Value,
-) -> Result<Option<String>, ScheduleError> {
-    parse_civil_date(date)?;
-    let mut starts = profile
-        .get("years")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .flat_map(|year| {
-            let academic_year = year.get("academicYear").and_then(Value::as_i64);
-            QUARTERS.into_iter().filter_map(move |quarter| {
-                let start = year
-                    .get("quarterStarts")
-                    .and_then(|value| text(value, quarter))?;
-                Some((start.to_owned(), format!("{}-{quarter}", academic_year?)))
-            })
-        })
-        .filter(|(start, _)| start.as_str() <= date)
-        .collect::<Vec<_>>();
-    starts.sort_by(|left, right| right.0.cmp(&left.0));
-    Ok(starts.first().map(|(_, term)| term.clone()))
-}
-
 fn in_year(date: &str, year: i32) -> bool {
     date >= format!("{year}-04-01").as_str() && date <= format!("{}-03-31", year + 1).as_str()
 }

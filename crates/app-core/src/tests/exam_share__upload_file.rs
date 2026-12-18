@@ -16,8 +16,7 @@ fn photo(folder: &Path, name: &str, width: u32, height: u32) -> ExamUploadFile {
 /// keys it; a tall photo is cut into pages no taller than 2048.
 #[test]
 fn one_photo_goes_up_as_a_pdf_keyed_by_the_photo() {
-    let folder = std::env::temp_dir().join(format!("exam-upload-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = crate::test_support::made_folder("exam-upload");
     let file = photo(&folder, "past exam.png", 800, 5000);
     let original = std::fs::read(&file.path).unwrap();
     let prepared = prepare(
@@ -50,5 +49,4 @@ fn one_photo_goes_up_as_a_pdf_keyed_by_the_photo() {
         prepare(&[file], u64::MAX, &cancelled),
         Err(ExamError::Cancelled)
     ));
-    std::fs::remove_dir_all(folder).unwrap();
 }

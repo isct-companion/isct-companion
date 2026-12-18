@@ -1,4 +1,4 @@
-use crate::{types::*, JsonValue, SdkError};
+use crate::{types::*, SdkError};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -64,12 +64,6 @@ pub enum OperationResult {
     RestorePreview {
         preview: RestorePreview,
     },
-    File {
-        file: LocalFile,
-    },
-    Files {
-        files: Vec<LocalFile>,
-    },
     DraftUpload {
         id: String,
         url: String,
@@ -99,9 +93,6 @@ pub enum OperationResult {
     #[cfg(feature = "campus-map")]
     CampusMapSearch {
         search: CampusMapSearch,
-    },
-    Document {
-        value: JsonValue,
     },
     Text {
         value: String,
@@ -186,8 +177,8 @@ impl Operation {
             }
             tokio::select! {
                 biased;
-                result=rx.changed()=>{result.map_err(|_|SdkError::Internal{detail:"Operation owner stopped without a result".into()})?;}
-                _=self.detached.cancelled()=>return Err(SdkError::Cancelled),
+                result=rx.changed()=>{result.map_err(|_|SdkError::new(crate::types::ErrorCode::Internal, "Operation owner stopped without a result"))?;}
+                _=self.detached.cancelled()=>return Err(SdkError::new(crate::types::ErrorCode::Cancelled, "The operation was cancelled.")),
             }
         }
     }

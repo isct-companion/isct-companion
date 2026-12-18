@@ -68,7 +68,7 @@ struct WeekPicker: View {
                     Button(t("common.done")) { dismiss() }
                 }
                 ToolbarItem(placement: .bottomBar) {
-                    Button(t("timetable.backToToday")) { pick(TimetableScreen.monday(of: AppClock.now)) }
+                    Button(t("timetable.backToToday")) { pick(model.timetableMonday) }
                 }
             }
         }

@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import { errorText } from "../lib/error-text";
-import { t } from "../i18n";
 
 type Submission = () => Promise<unknown> | void;
 
@@ -20,7 +19,7 @@ export function useSubmissionGuard() {
       return true;
     } catch (cause) {
       // Same wording as the toast the rest of the app shows for a failed save.
-      setError(errorText(cause) ?? t("common.unknownError"));
+      setError(errorText(cause));
       return false;
     } finally {
       locked.current = false;

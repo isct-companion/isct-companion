@@ -3,7 +3,7 @@
 SwiftUI shell over the Rust core (`crates/app-core` through the Swift SDK in
 `bindings/swift`). The shell renders Core read models, forwards intents and
 implements the platform ports; it keeps no business state of its own. Design:
-the `approach/mobile-*` decisions in [STATUS.md](../../STATUS.md).
+the `approach/mobile-*` decisions in slotledger (`npx slotledger status`).
 
 ## Build and run
 

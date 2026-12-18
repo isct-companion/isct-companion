@@ -1,15 +1,13 @@
 use super::*;
 use crate::storage::{component, stored_file};
 use serde_json::json;
-use uuid::Uuid;
 
 pub(crate) fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("course-materials-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("course-materials-{name}"))
 }
 
 fn root(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("course-materials-{name}-{}", Uuid::new_v4()))
+    crate::test_support::folder(&format!("course-materials-{name}"))
 }
 
 #[cfg(unix)]
@@ -387,9 +385,6 @@ fn stored_file_accepts_only_a_file_under_the_course_folder() {
             "{refused} must be refused"
         );
     }
-
-    fs::remove_dir_all(root).unwrap();
-    fs::remove_dir_all(outside).unwrap();
 }
 
 #[cfg(unix)]
@@ -415,8 +410,6 @@ fn stored_file_accepts_an_alias_for_the_same_root_without_following_children() {
     assert!(stored_file(&alias, &alias.join("linked/secret.txt").to_string_lossy()).is_err());
 
     fs::remove_file(alias).unwrap();
-    fs::remove_dir_all(actual).unwrap();
-    fs::remove_dir_all(outside).unwrap();
 }
 
 #[test]
@@ -445,8 +438,18 @@ fn binary_preview_is_optional_and_text_preview_is_bounded() {
     );
 }
 
-#[tokio::test]
-async fn cleanup_removes_only_stale_complete_material_cache_files() {
+fn written_at(path: &Path, modified: SystemTime) {
+    fs::write(path, "cache").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+}
+
+#[test]
+fn cleanup_removes_only_stale_complete_material_cache_files() {
     let root = root("cleanup");
     let course = root.join("material/2026-3Q/CSC.T251");
     let current = course.join("materials");
@@ -470,13 +473,7 @@ async fn cleanup_removes_only_stale_complete_material_cache_files() {
         legacy.join("two-abcdef12"),
     ];
     for path in &stale {
-        fs::write(path, "cache").unwrap();
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_times(fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH))
-            .unwrap();
+        written_at(path, SystemTime::UNIX_EPOCH);
     }
     let part = current.join("active-1234abcd.pdf.part");
     let note = notes.join("note.md");
@@ -490,49 +487,32 @@ async fn cleanup_removes_only_stale_complete_material_cache_files() {
         &nested_note,
         &nested_workspace,
     ] {
-        fs::write(path, "keep").unwrap();
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_times(fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH))
-            .unwrap();
+        written_at(path, SystemTime::UNIX_EPOCH);
     }
-    let service = CourseMaterials::new(store("cleanup"), root.clone(), Downloader::default());
-    assert_eq!(service.clean(1).await.unwrap(), 2);
+    assert_eq!(clean_materials(&root, 1).unwrap(), 2);
     assert!(stale.iter().all(|path| !path.exists()));
     for kept in [part, note, workspace_file, nested_note, nested_workspace] {
         assert!(kept.exists(), "{}", kept.display());
     }
 }
 
-#[tokio::test]
-async fn cleanup_reclaims_stale_partials_of_other_processes_only() {
+#[test]
+fn cleanup_reclaims_stale_partials_of_other_processes_only() {
     let root = root("partials");
     let materials = root.join("material/2026-3Q/CSC.T251/materials");
     fs::create_dir_all(&materials).unwrap();
     let other = std::process::id().wrapping_add(1);
-    let age = |path: &Path, modified: SystemTime| {
-        fs::write(path, "partial").unwrap();
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_times(fs::FileTimes::new().set_modified(modified))
-            .unwrap();
-    };
     let orphaned = materials.join(format!("lecture-1234abcd.mp4.part-{other}-3"));
     let recent = materials.join(format!("slides-1234abcd.pdf.part-{other}-4"));
     let own = materials.join(format!("notes-1234abcd.pdf.part-{}-5", std::process::id()));
-    age(
+    written_at(
         &orphaned,
         SystemTime::now() - STALE_PARTIAL_AGE - Duration::from_secs(60),
     );
-    age(&recent, SystemTime::now());
-    age(&own, SystemTime::UNIX_EPOCH);
-    let service = CourseMaterials::new(store("partials"), root.clone(), Downloader::default());
+    written_at(&recent, SystemTime::now());
+    written_at(&own, SystemTime::UNIX_EPOCH);
     // A long retention for cached files does not keep orphaned partials.
-    assert_eq!(service.clean(MAX_RETENTION_DAYS).await.unwrap(), 1);
+    assert_eq!(clean_materials(&root, MAX_RETENTION_DAYS).unwrap(), 1);
     assert!(!orphaned.exists());
     assert!(recent.exists());
     assert!(own.exists());

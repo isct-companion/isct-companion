@@ -99,8 +99,7 @@ fn the_catalog_lists_every_kind_once_with_the_viewer_kind_of_reads() {
 
 #[test]
 fn a_file_on_disk_is_sniffed_and_an_unreadable_one_opens_elsewhere() {
-    let dir = std::env::temp_dir().join(format!("core-preview-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_support::made_folder("core-preview");
     let file = dir.join("0f7a3c2e-cached");
     std::fs::write(&file, "# Heading\n").unwrap();
     // A cached past exam has a generated name; the upload's name decides.
@@ -113,5 +112,4 @@ fn a_file_on_disk_is_sniffed_and_an_unreadable_one_opens_elsewhere() {
         viewer_of_file(&dir.join("gone.md"), "gone.md", None),
         Viewer::External
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }

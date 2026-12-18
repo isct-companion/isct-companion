@@ -1,22 +1,20 @@
 //! The course finder's product grammar, shared by all shells.
 //! Its pills and syllabus fan-out rules are application-specific; regex and
 //! Unicode normalization handle the parsing primitives.
+mod clash;
 mod contracts;
 mod matching;
 
 pub(crate) use catalog::{follow_merges, SubjectIndex, SyllabusDepartment};
+pub use clash::FinderClash;
 pub(crate) use conditions::{condition, factors_of, live_text, Condition, Factor};
 pub use contracts::*;
 pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
-pub(crate) use personal::replaceable_drafts;
 pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
-pub(crate) use {
-    personal::clashes, personal::clashing_courses, personal::total_credits, personal::BusySlot,
-    personal::FinderPersonal,
-};
+pub(crate) use {personal::total_credits, personal::FinderPersonal};
 
 use conditions::normalized;
 
@@ -43,8 +41,10 @@ pub struct FinderContext {
     pub recommended: BTreeMap<String, Recommendation>,
     #[serde(default)]
     pub departments: Vec<FinderDepartment>,
-    #[serde(default)]
-    pub busy: Vec<BusySlot>,
+    /// `FinderPersonal::taken`.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    taken: Arc<HashSet<String>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -61,6 +61,7 @@ mod conditions;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FinderRequest {
     pub year: u16,
@@ -86,6 +87,7 @@ fn default_page_size() -> u32 {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -432,7 +434,7 @@ fn page(
         current_quarter: personal.current_quarter,
         recommended: personal.recommended.clone(),
         departments,
-        busy: personal.busy.clone(),
+        taken: personal.taken.clone(),
     };
     let mut keys = request.keys;
     match &request.action {
@@ -595,7 +597,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
         FinderDepartment::decl(cfg),
-        BusySlot::decl(cfg),
+        FinderClash::decl(cfg),
         Condition::decl(cfg),
         Factor::decl(cfg),
         conditions::Factors::decl(cfg),

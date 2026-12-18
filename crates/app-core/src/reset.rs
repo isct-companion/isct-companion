@@ -11,10 +11,10 @@
 //! following `docs/data-ownership.md`. Only this device is affected: no
 //! tombstone is written, so cloud copies and other devices keep their data.
 //!
-//! Cloud sync is stopped by the shell before a full reset, through
-//! `CloudSync::prepare_reset`, because only the shell holds the cloud
-//! transport. A school-cache reset leaves cloud sync running: school caches
-//! never enter it, and it only writes user rows this reset keeps.
+//! A full reset stops cloud sync first and turns every cloud off, so nothing
+//! pulls the cleared data back; one that cannot be stopped ends the reset
+//! before anything is cleared. A school-cache reset leaves cloud sync running:
+//! school caches never enter it, and it only writes user rows this reset keeps.
 //!
 //! The school caches are the cache and sync tables, emptied whole
 //! (`DataStore::rebuild_cache`); a full reset also empties the user tables.
@@ -25,6 +25,8 @@
 //! refused as a conflict.
 
 use crate::{
+    cloud_sync::{CloudServices, CloudSync, CloudSyncError},
+    course_files::CourseFiles,
     course_materials::purge_downloads,
     data::{DataError, DataStore, WorkspaceChangeSource},
     plan::{PlanEngine, ResetReport, ResetScope},
@@ -43,20 +45,14 @@ use std::{
 /// commit gate, so waiting longer would only delay the reset.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
 
-/// What a shell lends a reset: the course folder lives on the platform
-/// side. The web view's school cookies are cleared through Core's web
-/// cookie port (`school_session::WebCookieSeed`).
-pub trait ResetDevice: Send + Sync {
-    /// The course folder. Downloaded files live in its `materials` folders,
-    /// next to the notes folders a reset never touches.
-    fn course_files_root(&self) -> Option<PathBuf>;
-}
-
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum ResetError {
     /// Another kind of reset is running; this one did not start.
     #[error("Another reset is already running.")]
     Busy,
+    /// Cloud sync could not be stopped; nothing was cleared.
+    #[error(transparent)]
+    Cloud(#[from] CloudSyncError),
     #[error("{0} cannot be reset on this device.")]
     Unsupported(&'static str),
     #[error("Local data could not be cleared: {0}")]
@@ -83,22 +79,14 @@ type Flight = Shared<futures_util::future::BoxFuture<'static, Result<ResetReport
 pub(crate) struct ResetLease(Mutex<Option<(ResetScope, Flight)>>);
 
 impl Core {
-    /// Resets without shell ports. A scope that needs the course folder
-    /// fails with [`ResetError::Unsupported`] before anything is cleared.
-    pub async fn reset(&self, scope: ResetScope) -> Result<ResetReport, ResetError> {
-        self.reset_with(scope, None).await
-    }
-
     /// One reset at a time: a repeat with the same scope joins the running
     /// reset; a different scope is refused with [`ResetError::Busy`]. The
     /// reset runs as its own task, so a caller that stops waiting does not
-    /// abort it halfway.
-    pub async fn reset_with(
-        &self,
-        scope: ResetScope,
-        device: Option<Arc<dyn ResetDevice>>,
-    ) -> Result<ResetReport, ResetError> {
-        let flight = self.reset_flight(scope, device)?;
+    /// abort it halfway. A scope that needs the course folder is refused with
+    /// [`ResetError::Unsupported`], before anything is cleared, while no
+    /// shell named one.
+    pub async fn reset(&self, scope: ResetScope) -> Result<ResetReport, ResetError> {
+        let flight = self.reset_flight(scope)?;
         if matches!(scope, ResetScope::Everything) {
             self.owner_gate.close();
         }
@@ -117,25 +105,10 @@ impl Core {
     /// What a reset of `scope` would remove now, for the confirmation panel.
     /// `freed_bytes` counts database pages and downloaded files; it is an
     /// estimate, and a reset clears what exists when it runs.
-    pub async fn reset_preview(
-        &self,
-        scope: ResetScope,
-        device: Option<Arc<dyn ResetDevice>>,
-    ) -> Result<ResetReport, ResetError> {
+    pub async fn reset_preview(&self, scope: ResetScope) -> Result<ResetReport, ResetError> {
         let store = self.store.clone();
         let everything = matches!(scope, ResetScope::Everything);
-        let root = match scope {
-            ResetScope::SchoolCaches {
-                delete_downloads: true,
-                ..
-            } => Some(
-                device
-                    .as_ref()
-                    .and_then(|device| device.course_files_root())
-                    .ok_or(ResetError::Unsupported("Downloaded course files"))?,
-            ),
-            _ => None,
-        };
+        let root = downloads_folder(scope, &self.course_files)?;
         blocking(move || {
             let cleared = store.reset_estimate(everything)?;
             let files = match root {
@@ -154,11 +127,7 @@ impl Core {
         .await
     }
 
-    fn reset_flight(
-        &self,
-        scope: ResetScope,
-        device: Option<Arc<dyn ResetDevice>>,
-    ) -> Result<Flight, ResetError> {
+    fn reset_flight(&self, scope: ResetScope) -> Result<Flight, ResetError> {
         let mut slot = self.reset_lease.0.lock().map_err(|_| ResetError::Stopped)?;
         // Poll once: if every caller left, the owned task can be finished
         // while the shared future has never observed its result.
@@ -178,9 +147,12 @@ impl Core {
             engine: self.reset_engine(),
             widgets: self.widgets.clone(),
             sessions: self.sessions().clone(),
-            device,
+            downloads: downloads_folder(scope, &self.course_files)?,
+            cloud: matches!(scope, ResetScope::Everything)
+                .then(|| self.runtime.cloud())
+                .flatten()
+                .and_then(|cloud| Some((cloud.clone(), cloud.services()?))),
         };
-        run.check()?;
         let task = tokio::spawn(run.execute());
         let flight = async move { task.await.unwrap_or(Err(ResetError::Stopped)) }
             .boxed()
@@ -195,36 +167,38 @@ impl Core {
     }
 }
 
+/// The course folder, when `scope` removes the files downloaded into it.
+fn downloads_folder(scope: ResetScope, files: &CourseFiles) -> Result<Option<PathBuf>, ResetError> {
+    let ResetScope::SchoolCaches {
+        delete_downloads: true,
+        ..
+    } = scope
+    else {
+        return Ok(None);
+    };
+    files
+        .root()
+        .map(Some)
+        .map_err(|_| ResetError::Unsupported("Downloaded course files"))
+}
+
 struct ResetRun {
     scope: ResetScope,
     store: DataStore,
     engine: Arc<PlanEngine>,
     widgets: Arc<crate::widgets::Publisher>,
     sessions: SchoolSessions,
-    device: Option<Arc<dyn ResetDevice>>,
+    /// The course folder whose downloaded files go.
+    downloads: Option<PathBuf>,
+    /// The cloud sync to stop first, when a shell attached one.
+    cloud: Option<(CloudSync, CloudServices)>,
 }
 
 impl ResetRun {
-    /// Refuses a scope this shell cannot carry out before anything closes.
-    fn check(&self) -> Result<(), ResetError> {
-        if let ResetScope::SchoolCaches {
-            delete_downloads, ..
-        } = self.scope
-        {
-            if delete_downloads
-                && self
-                    .device
-                    .as_ref()
-                    .and_then(|device| device.course_files_root())
-                    .is_none()
-            {
-                return Err(ResetError::Unsupported("Downloaded course files"));
-            }
-        }
-        Ok(())
-    }
-
     async fn execute(self) -> Result<ResetReport, ResetError> {
+        if let Some((cloud, services)) = &self.cloud {
+            cloud.prepare_reset(services.clone()).await?;
+        }
         let admission = self.engine.close_admission().await;
         if !self.engine.wait_idle(IDLE_LIMIT).await {
             log::warn!(
@@ -271,16 +245,7 @@ impl ResetRun {
             removed_rows: cleared.rows,
             freed_bytes: cleared.bytes,
         };
-        if let ResetScope::SchoolCaches {
-            delete_downloads: true,
-            ..
-        } = self.scope
-        {
-            let root = self
-                .device
-                .as_ref()
-                .and_then(|device| device.course_files_root())
-                .ok_or(ResetError::Unsupported("Downloaded course files"))?;
+        if let Some(root) = self.downloads.clone() {
             let removed = blocking(move || {
                 purge_downloads(&root, true).map_err(|error| ResetError::Files(error.to_string()))
             })

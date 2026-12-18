@@ -230,7 +230,7 @@ fn stored(
             message: None,
             failures: u32::from(retry_at.is_some()),
             next_eligible: retry_at,
-            last_error: retry_at.map(|_| "timeout".into()),
+            last_error: retry_at.map(|_| crate::read_failure::ReadFailure::Timeout),
             last_used: None,
             changed_at: changed,
             due_marks: Vec::new(),
@@ -319,15 +319,9 @@ fn the_snapshot_decides_each_dataset_and_source() {
         .collect();
     let failed = DataState::Failed {
         failure: SyncFailure {
-            kind: "timeout".into(),
-            reason: Label {
-                key: "syncStatus.failure.timedOut".into(),
-                args: serde_json::json!({}),
-            },
-            keys_failed: 1,
             retry_at: Some(retry_at),
             explanation: Some("schoolSession.problem.unanswered".into()),
-            detail: None,
+            ..timeout()
         },
     };
     assert_eq!(

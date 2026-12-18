@@ -46,18 +46,18 @@ impl core::ReminderPort for Port {
 #[uniffi::export]
 impl Session {
     pub fn attach_reminder_port(&self, port: Arc<dyn NativeReminderPort>) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner.core.attach_reminder_port(Arc::new(Port(port)))?;
         Ok(())
     }
 
     pub fn refresh_reminder_port(&self) -> Result<(), SdkError> {
-        let closed = self.inner.gate.lock().map_err(|_| SdkError::Closed)?;
+        let closed = self.inner.gate.lock().map_err(|_| SdkError::closed())?;
         if *closed {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         self.inner.core.refresh_reminder_port();
         Ok(())

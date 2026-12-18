@@ -6,7 +6,7 @@
 //! module serves a fixed loopback URL, installs the queue behind UAC and
 //! tells the person about a job that did not print.
 use super::{CampusPrinterSetup, Setup};
-use crate::{core_ports, native_text, CommandError};
+use crate::{core_ports, failed, native_text, CommandError};
 use ::windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
@@ -24,6 +24,7 @@ use app_core::campus_printer::{
     ipp::{CampusPrintQueue, Failure},
     CampusPrintMessage, PrinterAccount, CAPABILITIES,
 };
+use app_core::error_code::ErrorCode;
 use axum::{
     body::to_bytes,
     extract::{Request, State},
@@ -60,7 +61,8 @@ const PRINTER_UUID: &str = if cfg!(isolated_dev) {
 };
 
 struct PrintServer {
-    task: Result<JoinHandle<()>, String>,
+    /// `None` when the port could not be bound; the log has why.
+    task: Option<JoinHandle<()>>,
     stop: CancellationToken,
 }
 
@@ -190,7 +192,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
                 .route(&format!("{IPP_PATH}/jobs/{{id}}"), post(receive))
                 .with_state(state);
             let stopped = stop.clone();
-            Ok(async_runtime::spawn(async move {
+            Some(async_runtime::spawn(async move {
                 if let Err(error) = axum::serve(listener, router)
                     .with_graceful_shutdown(stopped.cancelled_owned())
                     .await
@@ -200,10 +202,8 @@ pub(crate) fn start(app: &tauri::AppHandle) {
             }))
         }
         Err(error) => {
-            let message =
-                format!("Could not start the campus print receiver on port {PORT}: {error}");
-            log::error!("[campus-printer] {message}");
-            Err(message)
+            log::error!("[campus-printer] no IPP receiver on port {PORT}: {error}");
+            None
         }
     };
     app.manage(PrintServer { task, stop });
@@ -223,28 +223,31 @@ pub(super) async fn install(
     state: tauri::State<'_, Setup>,
 ) -> Result<CampusPrinterSetup, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "The printer is already being added.")?;
-    match &app.state::<PrintServer>().task {
-        Ok(task) if !task.inner().is_finished() => {}
-        Ok(_) => {
-            return Err(format!("The campus print receiver on port {PORT} has stopped.").into())
-        }
-        Err(message) => return Err(message.clone().into()),
+    let _busy = state.0.try_lock().map_err(failed(ErrorCode::Busy))?;
+    let receiving = matches!(
+        &app.state::<PrintServer>().task,
+        Some(task) if !task.inner().is_finished()
+    );
+    if !receiving {
+        return Err(CommandError::new(
+            ErrorCode::PrinterReceiverFailed,
+            format!("no campus print receiver on port {PORT}"),
+        ));
     }
     let account = core_ports::core(&app).campus_printer_account().await;
     if !matches!(account, PrinterAccount::Ready { .. }) {
         return Ok(CampusPrinterSetup::Account { account });
     }
-    let added = async_runtime::spawn_blocking(install_queue)
+    let outcome = match async_runtime::spawn_blocking(install_queue)
         .await
-        .map_err(crate::shell)??;
-    let outcome = if added {
-        CampusPrinterSetup::Added
-    } else {
-        CampusPrinterSetup::Cancelled
+        .map_err(CommandError::join)?
+    {
+        Ok(true) => CampusPrinterSetup::Added,
+        Ok(false) => CampusPrinterSetup::Cancelled,
+        Err(error) => {
+            log::warn!("[campus-printer] the installer failed: {error}");
+            CampusPrinterSetup::Failed
+        }
     };
     log::info!("[campus-printer] system printer {outcome:?}");
     Ok(outcome)

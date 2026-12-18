@@ -132,7 +132,11 @@ async fn resolve(
     destination: WidgetDestination,
 ) -> Result<WidgetRoute, crate::CommandError> {
     let core = crate::core_ports::core(app);
-    crate::run_read_command(move || core.widget_route(destination).map_err(crate::coded)).await
+    crate::run_read_command(move || {
+        core.widget_route(destination)
+            .map_err(crate::CommandError::from)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { EmptyState, Tooltip } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -67,7 +68,7 @@ export function OfficialLmsView({
       ready = true;
       if (!disposed) setStatus("");
     })().catch((error) => {
-      if (!disposed) setStatus(String(error));
+      if (!disposed) setStatus(errorText(error));
     });
     const stop = followBounds(
       () => host.current,
@@ -81,7 +82,7 @@ export function OfficialLmsView({
     };
   }, [url, active, available, surface]);
   const shown = new URL(location);
-  const failed = (error: unknown) => setStatus(String(error));
+  const failed = (error: unknown) => setStatus(errorText(error));
   return (
     <>
       {/* The page's address and the browser's own controls, in the reader's

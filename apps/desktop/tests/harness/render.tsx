@@ -57,6 +57,19 @@ export function until<T>(
   return vi.waitFor(check, { timeout: options?.timeout ?? 10_000 });
 }
 
+/** Waits for something a page must show before the test can go on; `what`
+ * names it when it never comes. */
+export function required<T>(
+  find: () => T | null | undefined,
+  what: string,
+): Promise<T> {
+  return until(() => {
+    const found = find();
+    if (!found) throw new Error(`${what} is not ready`);
+    return found;
+  });
+}
+
 export function textOf(host: ParentNode, selector: string): string[] {
   return [...host.querySelectorAll(selector)].map(
     (node) => node.textContent?.trim() ?? "",

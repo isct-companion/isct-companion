@@ -307,8 +307,7 @@ fn files_come_only_from_the_storage_host() {
 
 #[test]
 fn upload_readiness_checks_the_staged_bytes() {
-    let folder = std::env::temp_dir().join(format!("exam-readiness-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&folder).unwrap();
+    let folder = crate::test_support::made_folder("exam-readiness");
     let image = folder.join("photo.png");
     image::RgbImage::new(2, 2).save(&image).unwrap();
     let pdf = folder.join("document.jpg");
@@ -330,5 +329,4 @@ fn upload_readiness_checks_the_staged_bytes() {
     );
     ready(&[photo.clone(), photo.clone()], None, None);
     ready(&[photo], Some(8), Some("error.exam-share-upload-size"));
-    std::fs::remove_dir_all(folder).unwrap();
 }

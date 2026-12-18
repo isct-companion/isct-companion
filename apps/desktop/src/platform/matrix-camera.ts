@@ -9,17 +9,18 @@ import { t } from "../i18n";
 
 function cameraError(error: unknown): Error {
   if (error instanceof DOMException) {
-    if (error.name === "NotAllowedError")
-      return new Error(t("settings.matrixCamera.cameraAccessWasDeniedAllow"));
-    if (error.name === "NotFoundError")
-      return new Error(t("matrixCamera.noCameraFoundConnectA"));
-    if (error.name === "NotReadableError")
-      return new Error(t("settings.matrixCamera.theCameraIsUnavailableClose"));
+    switch (error.name) {
+      case "NotAllowedError":
+        return new Error(t("settings.matrixCamera.cameraAccessWasDeniedAllow"));
+      case "NotFoundError":
+        return new Error(t("matrixCamera.noCameraFoundConnectA"));
+      default:
+        return new Error(
+          t("settings.matrixCamera.theCameraIsUnavailableClose"),
+        );
+    }
   }
-  return nativeError(
-    error,
-    t("settings.matrixCamera.theCameraIsUnavailableClose"),
-  );
+  return nativeError(error);
 }
 
 /** Frames kept in the capture timeline of one session (about 20 s at 30 fps). */

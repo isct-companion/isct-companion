@@ -30,13 +30,11 @@ import {
   SchoolWebPanel,
   useSchoolWebPage,
 } from "../../features/school-web";
-import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
 import { siteName } from "../../lib/school-sites";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
-import { withRecords } from "../../platform/records";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { TitleRow } from "../../components/TitleRow";
 
@@ -70,9 +68,8 @@ const normalizeAddress = (raw: string) => {
   return url.toString();
 };
 
-function WebBody({
+export function Web({
   platform,
-  data,
   notify,
   schoolWebAvailable,
   requestedUrl,
@@ -85,7 +82,6 @@ function WebBody({
   /** False while another page is shown; the page stays mounted (keep alive). */
   active?: boolean;
   platform: Platform;
-  data: Workspace;
   notify: (s: string) => void;
   schoolWebAvailable: boolean;
   requestedUrl?: string;
@@ -131,7 +127,7 @@ function WebBody({
   const page = useSchoolWebPage(embedded ? site : undefined);
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
-    setFailure({ text: errorText(error) ?? t("web.unavailable"), retry: true });
+    setFailure({ text: errorText(error), retry: true });
 
   useEffect(() => {
     if (!desktopBridge || !schoolWebAvailable) return;
@@ -265,7 +261,7 @@ function WebBody({
     } catch (error) {
       setStatus("");
       setFailure({
-        text: errorText(error) ?? t("web.invalidAddress"),
+        text: errorText(error),
         retry: false,
       });
     }
@@ -553,6 +549,3 @@ function WebBody({
     </div>
   );
 }
-
-/** Web with the records it shows (`platform/records`). */
-export const Web = withRecords([], WebBody);

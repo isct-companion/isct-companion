@@ -449,7 +449,7 @@ final class AppModel {
         guard case var .schedule(result) = try await session.scheduleQuery(queries: [
                 .preferences, .today(now: now),
                 .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
-              ]).value() else { throw SdkError.Unavailable(detail: "dashboard") }
+              ]).value() else { throw SdkError(.unavailable, "dashboard") }
 
         // A new install may have no term for an overview yet.
         var newOverview: WorkspaceOverview?
@@ -545,6 +545,14 @@ final class AppModel {
         syncSnapshot = snapshot
     }
 
+    /// The Monday the timetable opens on (Core's `TodayView.timetableMonday`):
+    /// this week's, or the coming week's on a weekend day this week does not
+    /// show; this week's until Core has answered.
+    var timetableMonday: Date {
+        today.flatMap { Self.date($0.timetableMonday + "T00:00:00+09:00") }
+            ?? TimetableScreen.monday(of: AppClock.now)
+    }
+
     func week(starting monday: Date) async -> TimetablePage? {
         guard let session else { return nil }
         return await timetableWeeks.week(starting: monday, session: session)
@@ -552,11 +560,11 @@ final class AppModel {
 
     /// A quarter as an iCalendar file, written by Core as the desktop's export.
     func quarterIcs(term: String, scope: CalendarExportScope) async throws -> String {
-        guard let session else { throw SdkError.Unavailable(detail: "quarter calendar") }
+        guard let session else { throw SdkError(.unavailable, "quarter calendar") }
         let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(AppClock.now))
         guard case let .schedule(result) = try await session.scheduleQuery(queries: [query]).value(),
             case let .quarterIcs(text)? = result.values.first
-        else { throw SdkError.Unavailable(detail: "quarter calendar") }
+        else { throw SdkError(.unavailable, "quarter calendar") }
         return text
     }
 
@@ -571,7 +579,7 @@ final class AppModel {
     func examShare(_ action: ExamAction) async throws -> ExamAnswer {
         guard let session,
             case let .examShare(answer) = try await session.examShare(action: action).value()
-        else { throw SdkError.Unavailable(detail: "unavailable") }
+        else { throw SdkError(.unavailable, "unavailable") }
         if case let .account(account) = answer { examAccount = account }
         return answer
     }
@@ -744,21 +752,21 @@ final class AppModel {
 
     /// Route a committed intent through the same pending read as its event.
     private func commit(_ intent: WorkspaceIntent) async throws {
-        guard let session else { throw SdkError.Closed }
+        guard let session else { throw SdkError.closed }
         do {
-            guard case .committed = try await session.mutateCommit(intent: intent).value()
-            else { throw SdkError.Unavailable(detail: "workspace commit") }
+            guard case .committed = try await session.commit(intent: intent).value()
+            else { throw SdkError(.unavailable, "workspace commit") }
             await scheduleRefresh()?.value
-        } catch SdkError.Conflict(let detail) {
+        } catch let error as SdkError where error.code == .conflict {
             await refresh()
-            throw SdkError.Conflict(detail: detail)
+            throw error
         }
     }
 
     @discardableResult
     private func editWorkspace(_ intent: WorkspaceIntent) async -> Bool {
         do { try await commit(intent); return true }
-        catch SdkError.Conflict { return false }
+        catch let error as SdkError where error.code == .conflict { return false }
         catch { problem = Self.describe(error); return false }
     }
 
@@ -847,35 +855,14 @@ final class AppModel {
 
     // MARK: Formatting helpers
 
+    /// The copy to show for an error: an SDK failure's is its code's.
     nonisolated static func describe(_ error: Error) -> String {
-        // A failure Core raised carries its stable code as `detail`; its copy
-        // is the shared catalog's `error.<code>`. Other details are never shown.
-        if let code = coreCode(error) {
-            if let copy = lookup("error.\(code)") { return copy }
-        }
-        switch error {
-        case SdkError.Network: return t("failure.youreOfflineShowingSavedData")
-        case SdkError.Authentication: return t("failure.signInToYourSchool")
-        case SdkError.Maintenance: return t("failure.theSchoolSiteIsUnder")
-        case SdkError.Timeout: return t("failure.theSchoolSiteIsNot")
-        case SdkError.Busy: return t("failure.thePreviousTaskHasNot")
-        case SdkError.Unavailable: return t("failure.thisIsNotAvailableRight")
-        case is SdkError: return t("error.internal")
-        default: return error.localizedDescription
-        }
+        guard let error = error as? SdkError else { return error.localizedDescription }
+        return describe(error.failure)
     }
 
-    nonisolated private static func coreCode(_ error: Error) -> String? {
-        switch error {
-        case let SdkError.InvalidInput(detail), let SdkError.Conflict(detail),
-            let SdkError.Storage(detail), let SdkError.Compatibility(detail),
-            let SdkError.Authentication(detail), let SdkError.Maintenance(detail),
-            let SdkError.Network(detail), let SdkError.Timeout(detail),
-            let SdkError.Unavailable(detail), let SdkError.Busy(detail),
-            let SdkError.Callback(detail), let SdkError.Internal(detail):
-            return detail
-        default: return nil
-        }
+    nonisolated static func describe(_ failure: CoreFailure) -> String {
+        t(errorCopyKey(code: failure.code), failure.params)
     }
 
     nonisolated static func timestamp(_ date: Date, fractional: Bool = false) -> String {
@@ -950,6 +937,25 @@ extension AppModel {
         await refreshAccounts()
         await refreshSyncSnapshot()
         await backup.refresh()
+    }
+}
+
+// MARK: - Timetable: a class's room
+
+extension AppModel {
+    /// The form for a class's room (Core's `ClassRoom`), where
+    /// `Occurrence.roomEditable` offers it.
+    func classRoom(_ key: String) async -> ClassRoom? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.classRoom(key: key)]).value(),
+            case let .classRoom(form)? = result.values.first
+        else { return nil }
+        return form
+    }
+
+    /// Sets it for the classes `scope` names. `false` when Core did not take it.
+    func setClassRoom(_ key: String, room: String, scope: RoomScope) async -> Bool {
+        await editWorkspace(.setClassRoom(key: key, room: room, scope: scope))
     }
 }
 
@@ -1050,17 +1056,37 @@ extension AppModel {
         return check
     }
 
-    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
-    /// desktop's event editor does; Core gives it a colour. `false` when Core
-    /// did not take it.
-    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
-        let draft: [String: Any] = [
+    /// A stored weekly event as its form opens on it (Core's `EventDraft`);
+    /// none once it is gone.
+    func eventDraft(id: String) async -> EventDraft? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.eventDraft(id: id)]).value(),
+            case let .eventDraft(draft)? = result.values.first
+        else { return nil }
+        return draft
+    }
+
+    /// Saves a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
+    /// desktop's event editor does: a new one, to which Core gives a colour,
+    /// or with `editing` the stored one its form opened on, keeping `color`.
+    /// `false` when Core did not take it.
+    func saveEvent(
+        termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String,
+        color: String?, editing: EditedRow?
+    ) async -> Bool {
+        var draft: [String: Any] = [
             "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
         ]
+        if let color { draft["color"] = color }
         guard let data = try? JSONSerialization.data(withJSONObject: draft),
             let json = String(data: data, encoding: .utf8)
         else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
+        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: editing))
+    }
+
+    /// Deletes the stored weekly event its form opened on.
+    func deleteEvent(_ editing: EditedRow) async -> Bool {
+        await editWorkspace(.deleteEvent(event: editing))
     }
 }
 

@@ -3,7 +3,8 @@
 //! Share opens the system share UI at the button. Each platform's half lives
 //! in its own file. Both commands accept only a file under the course-files
 //! root (`lms_files::stored_file`).
-use crate::{lms_files, CommandError};
+use crate::{failed, lms_files, CommandError};
+use app_core::error_code::ErrorCode;
 use serde::Deserialize;
 use tauri::webview::PlatformWebview;
 use tauri::{AppHandle, Webview};
@@ -32,10 +33,9 @@ pub(crate) async fn copy_course_file(
 ) -> Result<(), CommandError> {
     crate::require_local_main(&webview)?;
     let path = lms_files::stored_file(&app, &path)?;
-    platform::copy(&webview, path).await.map_err(|detail| {
-        log::warn!("[file-share] copy failed: {detail}");
-        "share.copyFailed".into()
-    })
+    platform::copy(&webview, path)
+        .await
+        .map_err(failed(ErrorCode::CopyFailed))
 }
 
 #[tauri::command]
@@ -49,10 +49,7 @@ pub(crate) async fn share_course_file(
     let path = lms_files::stored_file(&app, &path)?;
     platform::share(&webview, path, anchor)
         .await
-        .map_err(|detail| {
-            log::warn!("[file-share] share failed: {detail}");
-            "share.openFailed".into()
-        })
+        .map_err(failed(ErrorCode::ShareFailed))
 }
 
 /// Runs `work` on the main thread, where AppKit and the Windows clipboard

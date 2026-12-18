@@ -99,30 +99,6 @@ pub(super) fn set_scheduled_task_enabled(
         .map(|_| ())
 }
 
-pub(super) fn record_scheduled_task_run(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    task_id: &str,
-    occurrence_at: String,
-    run_at: String,
-    result: String,
-) -> Result<(), DataError> {
-    chrono::DateTime::parse_from_rfc3339(&occurrence_at)
-        .map_err(|_| DataError::from("task occurrence must be RFC 3339"))?;
-    chrono::DateTime::parse_from_rfc3339(&run_at)
-        .map_err(|_| DataError::from("task run time must be RFC 3339"))?;
-    let task = visible_row(current, "scheduledTasks", task_id)
-        .ok_or_else(|| "scheduled task no longer exists".to_string())?;
-    let mut updated = task.clone();
-    let object = object_mut(&mut updated, "scheduled task")?;
-    object.insert("lastOccurrenceAt".into(), Value::String(occurrence_at));
-    object.insert("lastRunAt".into(), Value::String(run_at));
-    object.insert("lastResult".into(), Value::String(result));
-    write
-        .put("scheduled_tasks", updated, revision(task))
-        .map(|_| ())
-}
-
 pub(super) fn set_subscription(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

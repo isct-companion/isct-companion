@@ -10,8 +10,7 @@ fn tables(names: &[&str]) -> BTreeSet<String> {
 /// new table fails until it says which views it feeds.
 #[test]
 fn every_table_in_every_database_file_says_what_it_feeds() {
-    let directory = std::env::temp_dir().join(format!("app-core-changes-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_support::made_folder("app-core-changes");
     let (store, _) = DataStore::initialize_dir(directory.clone()).unwrap();
     let names = store
         .write(None, |transaction| {
@@ -34,7 +33,6 @@ fn every_table_in_every_database_file_says_what_it_feeds() {
     // Every name a shell can receive is produced by some table.
     let produced = changes_for(&names.into_iter().collect());
     assert_eq!(produced, WorkspaceChange::ALL.into_iter().collect());
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]

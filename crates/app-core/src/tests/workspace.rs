@@ -32,13 +32,13 @@ impl WorkspaceService {
 
     /// Commits `intent`, then reads back what it left.
     pub(crate) fn apply(&self, intent: WorkspaceIntent) -> Result<ReadBack, DataError> {
-        self.mutate_commit(intent)?;
+        self.commit(intent)?;
         self.read_back()
     }
 }
 
 fn service(name: &str) -> WorkspaceService {
-    let path = std::env::temp_dir().join(format!("isct-workspace-{name}-{}", Uuid::new_v4()));
+    let path = crate::test_support::folder(&format!("isct-workspace-{name}"));
     WorkspaceService::new(DataStore::initialize_dir(path).unwrap().0)
 }
 
@@ -47,6 +47,37 @@ fn settings_patch(fields: Value) -> WorkspaceIntent {
     WorkspaceIntent::UpdateSettings {
         shown: None,
         edited: fields,
+    }
+}
+
+fn add_courses(term: &str, offerings: Vec<Value>) -> WorkspaceIntent {
+    WorkspaceIntent::AddCatalogCourses {
+        term_id: term.into(),
+        offerings,
+    }
+}
+
+fn undo_courses(term: &str, offerings: &[&str]) -> WorkspaceIntent {
+    WorkspaceIntent::UndoCatalogCourses {
+        term_id: term.into(),
+        offering_ids: offerings.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+fn remove_plan(term: &str, course: &str) -> WorkspaceIntent {
+    WorkspaceIntent::RemoveCatalogPlans {
+        course_ids: vec![course.into()],
+        term_id: term.into(),
+    }
+}
+
+/// Regular entry into the first grade of `stage`.
+fn enrolled(stage: crate::study_profile::StudyStage, term: &str) -> StudyEnrollment {
+    StudyEnrollment {
+        stage,
+        entry_kind: crate::study_profile::StudyEntryKind::Regular,
+        entry_grade: Some(1),
+        admitted_term: term.into(),
     }
 }
 
@@ -198,6 +229,19 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
         })
         .unwrap();
     let deleted = service.read_back().unwrap();
+    // Core keeps the row to merge with other devices; a page never gets it.
+    assert!(deleted.workspace["events"][0]["deletedAt"].is_string());
+    let crate::schedule::WorkspaceQueryResult::Records(records) = crate::schedule::query(
+        &deleted.workspace,
+        &Default::default(),
+        crate::schedule::WorkspaceQuery::Records {
+            fields: vec!["events".into()],
+        },
+    )
+    .unwrap() else {
+        panic!("records expected")
+    };
+    assert_eq!(records["events"], json!([]));
     let revived = save(Some(opened(&saved)), "Brought back").unwrap_err();
     assert!(matches!(revived, DataError::Conflict(_)));
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);
@@ -364,8 +408,9 @@ fn core_validates_every_settings_value() {
         assert!(matches!(error, DataError::InvalidInput(_)), "{patch}");
     }
     for intent in [
-        WorkspaceIntent::SetAdmissionYear {
+        WorkspaceIntent::SetStudyProfile {
             admission_year: Some(1999),
+            study_enrollments: Vec::new(),
         },
         WorkspaceIntent::EditAcademicProfile {
             shown: json!({}),
@@ -396,8 +441,9 @@ fn core_validates_every_settings_value() {
     assert_eq!(service.read_back().unwrap().seq, before.seq);
     let year = mutate(
         &service,
-        WorkspaceIntent::SetAdmissionYear {
+        WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2024),
+            study_enrollments: Vec::new(),
         },
     );
     assert_eq!(year.workspace["academicProfile"]["admissionYear"], 2024);
@@ -421,6 +467,7 @@ fn core_validates_every_settings_value() {
 
 #[test]
 fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
+    use crate::study_profile::StudyStage::{Master, Undergraduate};
     let service = service("study-profile");
     let profile = json!({
         "name":"My program",
@@ -447,18 +494,8 @@ fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
         WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2024),
             study_enrollments: vec![
-                StudyEnrollment {
-                    stage: crate::study_profile::StudyStage::Undergraduate,
-                    entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2024-1Q".into(),
-                },
-                StudyEnrollment {
-                    stage: crate::study_profile::StudyStage::Master,
-                    entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2028-1Q".into(),
-                },
+                enrolled(Undergraduate, "2024-1Q"),
+                enrolled(Master, "2028-1Q"),
             ],
         },
     )
@@ -512,28 +549,14 @@ fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
 
 #[test]
 fn invalid_study_history_is_rejected_atomically() {
+    use crate::study_profile::StudyStage::{Master, Undergraduate};
     let service = service("invalid-study-profile");
     let before = service.read_back().unwrap();
     for study_enrollments in [
-        vec![StudyEnrollment {
-            stage: crate::study_profile::StudyStage::Undergraduate,
-            entry_kind: crate::study_profile::StudyEntryKind::Regular,
-            entry_grade: Some(1),
-            admitted_term: "2026-spring".into(),
-        }],
+        vec![enrolled(Undergraduate, "2026-spring")],
         vec![
-            StudyEnrollment {
-                stage: crate::study_profile::StudyStage::Undergraduate,
-                entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                entry_grade: Some(1),
-                admitted_term: "2026-1Q".into(),
-            },
-            StudyEnrollment {
-                stage: crate::study_profile::StudyStage::Master,
-                entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                entry_grade: Some(1),
-                admitted_term: "2026-1Q".into(),
-            },
+            enrolled(Undergraduate, "2026-1Q"),
+            enrolled(Master, "2026-1Q"),
         ],
     ] {
         let error = service
@@ -542,31 +565,9 @@ fn invalid_study_history_is_rejected_atomically() {
                 study_enrollments,
             })
             .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-        let after = service.read_back().unwrap();
-        assert_eq!(after.seq, before.seq);
-        assert_eq!(
-            after.workspace["academicProfile"],
-            before.workspace["academicProfile"]
-        );
+        assert!(matches!(error, DataError::StudyProfile(_)));
+        assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
-}
-
-#[test]
-fn invalid_record_rolls_back_the_whole_intent() {
-    let service = service("rollback");
-    let original = service.read_back().unwrap();
-    let error = service
-        .apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":"Missing required event fields"}),
-            term_id: "2026-3Q".into(),
-            editing: None,
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
-    let after = service.read_back().unwrap();
-    assert_eq!(after.seq, original.seq);
-    assert!(after.workspace["events"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -598,6 +599,7 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     );
 
     for draft in [
+        json!({"title":"Missing required event fields"}),
         json!({"title":"No days", "days":[], "startTime":"13:30", "endTime":"15:10"}),
         json!({"title":"Day eight", "days":[8], "startTime":"13:30", "endTime":"15:10"}),
         json!({"title":"Backwards", "days":[1], "startTime":"15:10", "endTime":"13:30"}),
@@ -944,43 +946,14 @@ fn a_custom_deadline_is_course_work_or_kept_apart_until_done() {
 }
 
 #[test]
-fn schedule_override_periods_must_name_a_class_slot() {
-    let service = service("override-periods");
-    let original = service.read_back().unwrap();
-    for draft in [
-        json!({"targetKey":"course-weekly-0-2026-10-14","targetKind":"course","periods":[5,3],"hidden":false}),
-        // Exams have their own intents so a link cannot freeze published facts.
-        json!({"targetKey":"exam:any","targetKind":"exam","courseId":"course","hidden":false}),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::SaveScheduleOverride {
-                draft,
-                editing: None,
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().seq, original.seq);
-    }
-}
-
-#[test]
 fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() {
     use crate::subscriptions::{
         apply_exam_feed,
         tests::{exams, science},
     };
     let service = service("exam-association");
-    let added = mutate(
-        &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![science("202602425")],
-        },
-    );
-    let course_id = added.workspace["courses"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let added = mutate(&service, add_courses("2026-3Q", vec![science("202602425")]));
+    let course_id = id_where(&added, "offeringId", "202602425");
     let publish = |raw| {
         let published = exams(raw);
         service
@@ -1008,13 +981,24 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             .cloned()
             .collect::<Vec<_>>()
     };
-    let before = mutate(
-        &service,
-        WorkspaceIntent::LinkExam {
-            exam_key: first.into(),
-            course_id: Some(course_id.clone()),
-        },
-    );
+    let link = |key: &str, course: Option<&str>| WorkspaceIntent::LinkExam {
+        exam_key: key.into(),
+        course_id: course.map(Into::into),
+    };
+    // Only the room, or with none a reset of every field.
+    let edit_room = |room: Option<&str>| WorkspaceIntent::EditExam {
+        exam_key: second.into(),
+        date: None,
+        start_time: None,
+        end_time: None,
+        room: room.map(Into::into),
+        if_changed: false,
+    };
+    let mark = |mark: &str| WorkspaceIntent::MarkSession {
+        key: second.into(),
+        mark: mark.into(),
+    };
+    let before = mutate(&service, link(first, Some(&course_id)));
     // Linking reports the course's other exam but no longer blocks.
     let preview = crate::schedule::exam_association(
         &before.workspace,
@@ -1024,13 +1008,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     )
     .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
-    let linked = mutate(
-        &service,
-        WorkspaceIntent::LinkExam {
-            exam_key: second.into(),
-            course_id: Some(course_id.clone()),
-        },
-    );
+    let linked = mutate(&service, link(second, Some(&course_id)));
     let rows = stored(&linked);
     assert_eq!(rows.len(), 1);
     for field in ["date", "startTime", "endTime", "periods", "room"] {
@@ -1119,17 +1097,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     }
 
     // Reset keeps the link; choosing the matched course stores nothing.
-    let reset = mutate(
-        &service,
-        WorkspaceIntent::EditExam {
-            exam_key: second.into(),
-            date: None,
-            start_time: None,
-            end_time: None,
-            room: None,
-            if_changed: false,
-        },
-    );
+    let reset = mutate(&service, edit_room(None));
     let exam = view(&reset, second);
     assert_eq!(exam.course_id.as_deref(), Some(course_id.as_str()));
     assert!(!exam.edited);
@@ -1141,52 +1109,25 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         },
     );
     assert_eq!(view(&unlinked, first).course_id, None);
-    let cleared = mutate(
-        &service,
-        WorkspaceIntent::LinkExam {
-            exam_key: second.into(),
-            course_id: None,
-        },
-    );
+    let cleared = mutate(&service, link(second, None));
     // Unlinking an exam nothing matches is its automatic state: the row goes.
     assert!(stored(&cleared).is_empty());
     assert_eq!(view(&cleared, second).course_id, None);
 
     // A right-click mark is one more field of the same override, so a later
     // schedule edit keeps it and marking the source kind removes it again.
-    let commit = service
-        .mutate_commit(WorkspaceIntent::MarkSession {
-            key: second.into(),
-            mark: "cancelled".into(),
-        })
-        .unwrap();
+    let commit = service.commit(mark("cancelled")).unwrap();
     let marked = service.read_back().unwrap();
     assert_eq!(view(&marked, second).status, "cancelled");
     // The desktop window hears only what the mark changed, at the commit
     // it reads back.
     assert_eq!(commit.changes, [WorkspaceChange::Calendar]);
     assert_eq!(commit.seq, marked.seq);
-    let edited = mutate(
-        &service,
-        WorkspaceIntent::EditExam {
-            exam_key: second.into(),
-            date: None,
-            start_time: None,
-            end_time: None,
-            room: Some("Mark room".into()),
-            if_changed: false,
-        },
-    );
+    let edited = mutate(&service, edit_room(Some("Mark room")));
     assert_eq!(view(&edited, second).mark.as_deref(), Some("cancelled"));
     // Undo puts the record back as the last mark found it: the source kind
     // drops the mark, and undoing that brings back the mark and the room.
-    mutate(
-        &service,
-        WorkspaceIntent::MarkSession {
-            key: second.into(),
-            mark: "exam".into(),
-        },
-    );
+    mutate(&service, mark("exam"));
     let undone = mutate(
         &service,
         WorkspaceIntent::UndoMarkSession { key: second.into() },
@@ -1198,46 +1139,18 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     );
     // Only the last mark can be undone, and only once.
     assert!(service
-        .mutate_commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
+        .commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
         .is_err());
-    mutate(
-        &service,
-        WorkspaceIntent::EditExam {
-            exam_key: second.into(),
-            date: None,
-            start_time: None,
-            end_time: None,
-            room: None,
-            if_changed: false,
-        },
-    );
-    let restored = mutate(
-        &service,
-        WorkspaceIntent::MarkSession {
-            key: second.into(),
-            mark: "exam".into(),
-        },
-    );
+    mutate(&service, edit_room(None));
+    let restored = mutate(&service, mark("exam"));
     assert!(stored(&restored).is_empty());
     assert_eq!(view(&restored, second).status, "scheduled");
 
     // Both personal links follow the course's plan.
     for key in [first, second] {
-        mutate(
-            &service,
-            WorkspaceIntent::LinkExam {
-                exam_key: key.into(),
-                course_id: Some(course_id.clone()),
-            },
-        );
+        mutate(&service, link(key, Some(&course_id)));
     }
-    let removed = mutate(
-        &service,
-        WorkspaceIntent::RemoveCatalogPlans {
-            course_ids: vec![course_id.clone()],
-            term_id: "2026-3Q".into(),
-        },
-    );
+    let removed = mutate(&service, remove_plan("2026-3Q", &course_id));
     assert_eq!(view(&removed, first).course_id, None);
     assert_eq!(view(&removed, second).course_id, None);
     let choices =
@@ -1245,45 +1158,16 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             .unwrap();
     assert!(choices.courses.iter().all(|course| course.id != course_id));
     assert!(matches!(
-        run(
-            &service,
-            WorkspaceIntent::LinkExam {
-                exam_key: second.into(),
-                course_id: Some(course_id.clone()),
-            },
-        ),
+        service.apply(link(second, Some(&course_id))),
         Err(DataError::InvalidInput(_))
     ));
-    let replanned = mutate(
-        &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![science("202602425")],
-        },
-    );
+    let replanned = mutate(&service, add_courses("2026-3Q", vec![science("202602425")]));
     for key in [first, second] {
         assert_eq!(
             view(&replanned, key).course_id.as_deref(),
             Some(course_id.as_str())
         );
     }
-}
-
-#[test]
-fn course_batch_validation_happens_before_any_row_is_changed() {
-    let service = service("course-batch");
-    let original = service.read_back().unwrap();
-    let error = service
-        .apply(WorkspaceIntent::EditCourseBatch {
-            course_ids: vec!["missing".into()],
-            changes: CourseBatchChanges {
-                credits: Some(21.0),
-                ..CourseBatchChanges::default()
-            },
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
-    assert_eq!(service.read_back().unwrap().seq, original.seq);
 }
 
 /// The course form asks Core what saving would refuse (`CourseCheck`): the
@@ -1346,14 +1230,16 @@ fn course<'a>(snapshot: &'a ReadBack, id: &str) -> &'a Value {
         .unwrap()
 }
 
-/// A phone and a Mac each made an override row for one course, and sync
-/// brought the phone's into the Mac without its key columns. Marks made on
-/// the Mac then went to the Mac's own row while the course read the phone's
-/// (the first by id): the toast said the lesson was recorded and the rail
-/// never moved.
-#[test]
-fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
-    let offering = json!({
+/// The id of the course whose `field` is `value`.
+fn id_where(snapshot: &ReadBack, field: &str, value: &str) -> String {
+    let courses = snapshot.workspace["courses"].as_array().unwrap();
+    let course = courses.iter().find(|course| course[field] == value);
+    course.unwrap()["id"].as_str().unwrap().to_owned()
+}
+
+/// CSC.T364 as the catalog publishes it.
+fn systems() -> Value {
+    json!({
         "id":"202600002", "year":2026, "quarters":["3Q"],
         "code":"CSC.T364", "title":{"en":"Systems"},
         "instructors":[{"en":"Teacher One"}],
@@ -1362,24 +1248,19 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
         "instructionLanguage":"ja", "format":{"kinds":["lecture"]}, "media":{},
         "academicUnit":{}, "intensive":false, "fetchedAt":{},
         "schedule":[{"kind":"weekly","day":1,"periods":[1,2]}]
-    });
+    })
+}
+
+/// A phone and a Mac each made an override row for one course, and sync
+/// brought the phone's into the Mac without its key columns. Marks made on
+/// the Mac then went to the Mac's own row while the course read the phone's
+/// (the first by id): the toast said the lesson was recorded and the rail
+/// never moved.
+#[test]
+fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     let add = |service: &WorkspaceService| {
-        let added = mutate(
-            service,
-            WorkspaceIntent::AddCatalogCourses {
-                term_id: "2026-3Q".into(),
-                offerings: vec![offering.clone()],
-            },
-        );
-        added.workspace["courses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|course| course["offeringId"] == "202600002")
-            .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        let added = mutate(service, add_courses("2026-3Q", vec![systems()]));
+        id_where(&added, "offeringId", "202600002")
     };
     let mark = |service: &WorkspaceService, course_id: &str, occurrence: &str, section_id| {
         mutate(
@@ -1489,41 +1370,13 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     assert!(rows
         .iter()
         .any(|row| row["id"] == "other-physical-overlay" && row["title"] == "Renamed"));
-    for service in [phone, mac, tablet] {
-        let directory = service.store.directory().to_path_buf();
-        drop(service);
-        let _ = std::fs::remove_dir_all(directory);
-    }
 }
 
 #[test]
 fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     let service = service("course-overlay");
-    let added = mutate(
-        &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![json!({
-                "id":"202600002", "year":2026, "quarters":["3Q"],
-                "code":"CSC.T364", "title":{"en":"Systems"},
-                "instructors":[{"en":"Teacher One"}],
-                "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600002",
-                "credits":{"lecture":2,"exercise":0,"lab":0},
-                "instructionLanguage":"ja", "format":{"kinds":["lecture"]}, "media":{},
-                "academicUnit":{}, "intensive":false, "fetchedAt":{},
-                "schedule":[{"kind":"weekly","day":1,"periods":[1,2]}]
-            })],
-        },
-    );
-    let catalog_id = added.workspace["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["offeringId"] == "202600002")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let added = mutate(&service, add_courses("2026-3Q", vec![systems()]));
+    let catalog_id = id_where(&added, "offeringId", "202600002");
     let manual = mutate(
         &service,
         WorkspaceIntent::SaveCourse {
@@ -1532,15 +1385,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
             editing: None,
         },
     );
-    let manual_id = manual.workspace["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["title"] == "Own")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let manual_id = id_where(&manual, "title", "Own");
 
     // The editor opened on the catalog course writes its overlay row.
     let rename = |title: &str| WorkspaceIntent::SaveCourse {
@@ -1616,43 +1461,6 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert!(service.apply(set_all(vec![bad])).is_err());
     assert_eq!(marks_of(&mutate(&service, set_all(original))).len(), 1);
 
-    let edited = mutate(
-        &service,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![catalog_id.clone(), manual_id.clone()],
-            changes: CourseBatchChanges {
-                credits: Some(4.0),
-                ..CourseBatchChanges::default()
-            },
-        },
-    );
-    let catalog = course(&edited, &catalog_id);
-    assert_eq!(catalog["credits"], 4.0);
-    assert_eq!(catalog["overrides"]["title"], "Renamed");
-    assert_eq!(catalog["overrides"]["instructor"], "Teacher A");
-    assert_eq!(catalog["overrides"]["lessonLog"][0]["sectionId"], 3);
-    assert_eq!(course(&edited, &manual_id)["credits"], 4.0);
-    assert_eq!(course(&edited, &manual_id)["instructor"], "Me");
-
-    let renamed = mutate(
-        &service,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![catalog_id.clone(), manual_id.clone()],
-            changes: CourseBatchChanges {
-                instructor: Some(" Teacher B ".into()),
-                language: Some("en".into()),
-                ..CourseBatchChanges::default()
-            },
-        },
-    );
-    let catalog = course(&renamed, &catalog_id);
-    assert_eq!(catalog["overrides"]["instructor"], "Teacher B");
-    assert_eq!(catalog["overrides"]["color"], "#123456");
-    assert_eq!(catalog["instructionLanguage"], "en");
-    assert_eq!(catalog["credits"], 4.0);
-    assert_eq!(course(&renamed, &manual_id)["instructor"], "Teacher B");
-    assert_eq!(course(&renamed, &manual_id)["instructionLanguage"], "en");
-
     // Removing a personal plan for the same identity preserves the manually
     // created course and its own timetable placement.
     service
@@ -1664,20 +1472,14 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
             }),
         )
         .unwrap();
-    let removed = mutate(
-        &service,
-        WorkspaceIntent::RemoveCatalogPlans {
-            course_ids: vec![manual_id.clone()],
-            term_id: "2026-3Q".into(),
-        },
-    );
+    let removed = mutate(&service, remove_plan("2026-3Q", &manual_id));
     assert!(!rows(&removed.workspace, "planItems")
         .unwrap()
         .any(|row| row["courseId"] == manual_id && is_live(row)));
     assert!(
         crate::schedule::scheduled_courses(&removed.workspace, "2026-3Q")
             .iter()
-            .any(|row| row["id"] == manual_id && row["instructor"] == "Teacher B")
+            .any(|row| row["id"] == manual_id && row["instructor"] == "Me")
     );
     let deleted = mutate(
         &service,
@@ -1697,20 +1499,10 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     let service = service("catalog-course");
     for (term, id) in [("2026-3Q", "202602375"), ("2026-4Q", "202602377")] {
         let course = crate::subscriptions::tests::science(id);
-        service
-            .store
-            .catalog_upsert_offerings(std::slice::from_ref(&course))
-            .unwrap();
-        mutate(
-            &service,
-            WorkspaceIntent::AddCatalogCourses {
-                term_id: term.into(),
-                offerings: vec![course],
-            },
-        );
+        mutate(&service, add_courses(term, vec![course]));
     }
     let switched = service
-        .mutate_commit(settings_patch(json!({"contentLanguage": "ja"})))
+        .commit(settings_patch(json!({"contentLanguage": "ja"})))
         .unwrap();
     assert_eq!(switched.changes, [WorkspaceChange::Settings]);
     let japanese = service.read_back().unwrap();
@@ -1773,72 +1565,6 @@ fn add_export_task(service: &WorkspaceService) {
                 "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
         )
         .unwrap();
-}
-
-#[test]
-fn scheduled_task_run_is_committed_with_the_workspace_revision() {
-    let service = service("scheduled-task-run");
-    add_export_task(&service);
-    let original = service.read_back().unwrap();
-    let task_id = original.workspace["scheduledTasks"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let next = service
-        .apply(WorkspaceIntent::RecordScheduledTaskRun {
-            task_id: task_id.clone(),
-            occurrence_at: "2026-09-29T12:00:00.000Z".into(),
-            run_at: "2026-09-29T12:00:01.000Z".into(),
-            result: "Export completed".into(),
-        })
-        .unwrap();
-    // Run bookkeeping commits.
-    assert!(next.seq > original.seq);
-    let task = next.workspace["scheduledTasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|task| task["id"] == task_id)
-        .unwrap();
-    assert_eq!(task["lastOccurrenceAt"], "2026-09-29T12:00:00.000Z");
-    assert_eq!(task["lastRunAt"], "2026-09-29T12:00:01.000Z");
-    assert_eq!(task["lastResult"], "Export completed");
-    assert_eq!(service.read_back().unwrap().workspace, next.workspace);
-
-    // A run claim with a malformed clock, or for a task that is gone, is
-    // rejected before any row changes.
-    let before = service.read_back().unwrap();
-    let tasks_before = before.workspace["scheduledTasks"].clone();
-    for (task, occurrence_at, run_at) in [
-        (
-            task_id.clone(),
-            "not-a-time".to_string(),
-            "2026-09-30T12:00:01.000Z".to_string(),
-        ),
-        (
-            task_id.clone(),
-            "2026-09-30T12:00:00.000Z".to_string(),
-            "not-a-time".to_string(),
-        ),
-        (
-            "missing-task".to_string(),
-            "2026-09-30T12:00:00.000Z".to_string(),
-            "2026-09-30T12:00:01.000Z".to_string(),
-        ),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::RecordScheduledTaskRun {
-                task_id: task.clone(),
-                occurrence_at,
-                run_at,
-                result: "Rejected".into(),
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)), "{task}");
-        let after = service.read_back().unwrap();
-        assert_eq!(after.seq, before.seq);
-        assert_eq!(after.workspace["scheduledTasks"], tasks_before);
-    }
 }
 
 #[test]
@@ -1932,6 +1658,31 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 }
 
 #[test]
+fn the_empty_quarter_on_screen_can_be_removed() {
+    let service = service("remove-shown-term");
+    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert_eq!(added.workspace["selectedTerm"], "2030-1Q");
+    // The bar offers removal only on the quarter on screen.
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert!(!removed.workspace["terms"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2030-1Q")));
+    assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
@@ -1952,24 +1703,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
             editing: None,
         },
     );
-    let course_id = saved.workspace["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["title"] == "Seminar")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let course = |snapshot: &ReadBack, id: &str| {
-        snapshot.workspace["courses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|course| course["id"] == id)
-            .unwrap()
-            .clone()
-    };
+    let course_id = id_where(&saved, "title", "Seminar");
     // Class days (slotledger `3eb157`), edited as a draft and saved at once.
     use crate::schedule::ClassStatus;
     let classes = |snapshot: &ReadBack| {
@@ -2068,33 +1802,20 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
 
 #[test]
 fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_whole_batch() {
+    use crate::study_profile::StudyStage::{Master, Undergraduate};
     let service = service("catalog-first-year");
     // Added before any study profile: an unknown identity does not block.
-    run(
+    mutate(
         &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![offering("202630300", "CSC.T301", &["3Q"])],
-        },
-    )
-    .unwrap();
+        add_courses("2026-3Q", vec![offering("202630300", "CSC.T301", &["3Q"])]),
+    );
     run(
         &service,
         WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2026),
             study_enrollments: vec![
-                StudyEnrollment {
-                    stage: crate::study_profile::StudyStage::Undergraduate,
-                    entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2026-1Q".into(),
-                },
-                StudyEnrollment {
-                    stage: crate::study_profile::StudyStage::Master,
-                    entry_kind: crate::study_profile::StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2026-4Q".into(),
-                },
+                enrolled(Undergraduate, "2026-1Q"),
+                enrolled(Master, "2026-4Q"),
             ],
         },
     )
@@ -2114,10 +1835,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     let mut submitted = canonical;
     submitted["code"] = json!("CSC.T101");
     let error = service
-        .apply(WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-4Q".into(),
-            offerings: vec![allowed.clone(), submitted],
-        })
+        .apply(add_courses("2026-4Q", vec![allowed.clone(), submitted]))
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
     let rejected = service.read_back().unwrap();
@@ -2129,14 +1847,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
 
-    let accepted = run(
-        &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-4Q".into(),
-            offerings: vec![allowed],
-        },
-    )
-    .unwrap();
+    let accepted = run(&service, add_courses("2026-4Q", vec![allowed])).unwrap();
     assert!(rows(&accepted, "courses")
         .unwrap()
         .any(|course| is_live(course) && course["code"] == "CSC.T101"));
@@ -2173,16 +1884,8 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
 #[test]
 fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let service = service("catalog-quarters");
-    let add = |term: &str, offering: Value| {
-        run(
-            &service,
-            WorkspaceIntent::AddCatalogCourses {
-                term_id: term.into(),
-                offerings: vec![offering],
-            },
-        )
-        .unwrap()
-    };
+    let add =
+        |term: &str, offering: Value| run(&service, add_courses(term, vec![offering])).unwrap();
     // A draft's course identity survives removal and can be used on re-add.
     let id = |offering: &str| -> String {
         rows(&service.read_back().unwrap().workspace, "planItems")
@@ -2200,14 +1903,14 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
     add("2026-4Q", offering("202630020", "BBB.B200", &["4Q"]));
     let before = live_plans(&service.read_back().unwrap().workspace);
-    // Added in 3Q, the 3Q–4Q offering goes into both quarters; the clashing
-    // draft in 3Q leaves the timetable.
+    // Added in 3Q, the 3Q–4Q offering goes into both quarters, beside the draft
+    // it clashes with in 3Q.
     let added = add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     assert_eq!(
         placed_terms(&added, &id("202630020")),
         vec!["2026-3Q", "2026-4Q"]
     );
-    assert!(placed_terms(&added, &id("202630010")).is_empty());
+    assert_eq!(placed_terms(&added, &id("202630010")), ["2026-3Q"]);
     let course = rows(&added, "courses")
         .unwrap()
         .find(|row| row["id"] == id("202630020"))
@@ -2222,25 +1925,13 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"));
     assert_eq!(detail.format.unwrap().kinds, ["lecture"]);
 
-    // Undo removes the 3Q plan item the add placed, keeps the earlier 4Q
-    // one, and brings back the replaced draft itself.
-    let undone = run(
-        &service,
-        WorkspaceIntent::UndoCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offering_ids: vec!["202630020".into()],
-        },
-    )
-    .unwrap();
+    // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
+    // one.
+    let undo = || undo_courses("2026-3Q", &["202630020"]);
+    let undone = run(&service, undo()).unwrap();
     assert_eq!(live_plans(&undone), before);
     assert!(matches!(
-        run(
-            &service,
-            WorkspaceIntent::UndoCatalogCourses {
-                term_id: "2026-3Q".into(),
-                offering_ids: vec!["202630020".into()],
-            },
-        ),
+        service.apply(undo()),
         Err(DataError::InvalidInput(_))
     ));
 
@@ -2266,13 +1957,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     assert!(overview("2026-3Q"));
     assert!(!overview("2026-2Q"));
     assert!(matches!(
-        run(
-            &service,
-            WorkspaceIntent::RemoveCatalogPlans {
-                course_ids: vec![course_id.clone()],
-                term_id: "2026-2Q".into(),
-            }
-        ),
+        service.apply(remove_plan("2026-2Q", &course_id)),
         Err(DataError::Conflict(_))
     ));
     assert_eq!(
@@ -2289,13 +1974,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     )
     .unwrap();
     assert_eq!(placed_terms(&unchanged, &course_id), ["2026-3Q", "2026-4Q"]);
-    let removed = mutate(
-        &service,
-        WorkspaceIntent::RemoveCatalogPlans {
-            course_ids: vec![course_id.clone()],
-            term_id: "2026-3Q".into(),
-        },
-    );
+    let removed = mutate(&service, remove_plan("2026-3Q", &course_id));
     assert!(placed_terms(&removed.workspace, &course_id).is_empty());
     assert!(rows(&removed.workspace, "courses")
         .unwrap()
@@ -2331,25 +2010,23 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     };
     assert!(!search.course_ids.contains(&course_id));
 
+    let removed = mutate(&service, remove_plan("2026-3Q", &id("202630010")));
     let before_batch = live_plans(&removed.workspace);
     let batch = mutate(
         &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![
+        add_courses(
+            "2026-3Q",
+            vec![
                 offering("202630010", "AAA.A100", &["3Q"]),
                 offering("202630020", "BBB.B200", &["3Q", "4Q"]),
             ],
-        },
+        ),
     );
-    assert!(placed_terms(&batch.workspace, &id("202630010")).is_empty());
+    assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
     let undone = mutate(
         &service,
-        WorkspaceIntent::UndoCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offering_ids: vec!["202630010".into(), "202630020".into()],
-        },
+        undo_courses("2026-3Q", &["202630010", "202630020"]),
     );
     assert_eq!(live_plans(&undone.workspace), before_batch);
 
@@ -2365,13 +2042,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         )
         .unwrap();
     assert!(matches!(
-        run(
-            &service,
-            WorkspaceIntent::UndoCatalogCourses {
-                term_id: "2026-3Q".into(),
-                offering_ids: vec!["202630020".into()],
-            },
-        ),
+        service.apply(undo()),
         Err(DataError::InvalidInput(_))
     ));
     assert_eq!(
@@ -2382,74 +2053,38 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let other_device = self::service("catalog-plan-merged");
     mutate(
         &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![offering("202630010", "AAA.A100", &["3Q"])],
-        },
+        add_courses("2026-3Q", vec![offering("202630010", "AAA.A100", &["3Q"])]),
     );
     crate::backup::BackupService::new(other_device.store.clone())
         .apply(&with_plan, crate::data::WorkspaceChangeSource::CloudSync)
         .unwrap();
-    let replaced = mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![offering("202630020", "BBB.B200", &["3Q", "4Q"])],
-        },
-    );
-    let courses = crate::schedule::scheduled_courses(&replaced.workspace, "2026-3Q");
-    assert!(courses
-        .iter()
-        .all(|course| course["offeringId"] != "202630010"));
-    assert!(courses
-        .iter()
-        .any(|course| course["offeringId"] == "202630020"));
     let backup = crate::backup::BackupService::new(other_device.store.clone());
     backup
         .restore(&with_plan, crate::data::WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    let aaa_id = rows(&other_device.read_back().unwrap().workspace, "courses")
+    let held = other_device.read_back().unwrap();
+    let opened = rows(&held.workspace, "courses")
         .unwrap()
         .find(|course| course["offeringId"] == "202630010")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+        .map(|course| EditedRow::current(course).unwrap())
+        .unwrap();
     mutate(
         &other_device,
-        WorkspaceIntent::EditCourseBatch {
-            course_ids: vec![aaa_id],
-            changes: CourseBatchChanges {
-                credits: Some(3.0),
-                language: None,
-                instructor: None,
-            },
-        },
-    );
-    let mut bbb = offering("202630020", "BBB.B200", &["3Q", "4Q"]);
-    bbb["schedule"][0]["day"] = 2.into();
-    mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Own title"}),
             term_id: "2026-3Q".into(),
-            offerings: vec![bbb],
+            editing: Some(opened),
         },
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);
     revised["schedule"][0]["day"] = 2.into();
-    let refreshed = mutate(
-        &other_device,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![revised],
-        },
-    );
+    let refreshed = mutate(&other_device, add_courses("2026-3Q", vec![revised]));
     let check_tuesday = |workspace: &Value| {
         let courses = crate::schedule::scheduled_courses(workspace, "2026-3Q");
         assert_eq!(courses.len(), 1);
         assert_eq!(courses[0]["offeringId"], "202630010");
         assert_eq!(courses[0]["meetings"][0]["days"], json!([2]));
-        assert_eq!(courses[0]["credits"], 3.0);
+        assert_eq!(courses[0]["title"], "Own title");
     };
     check_tuesday(&refreshed.workspace);
     let offline = self::service("catalog-updated-clock-offline");
@@ -2469,14 +2104,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         .unwrap();
     let old = offline.read_back().unwrap();
     assert!(crate::schedule::scheduled_courses(&old.workspace, "2026-3Q").is_empty());
-    drop(offline_backup);
-    let offline_dir = offline.store.directory().to_path_buf();
-    drop(offline);
-    std::fs::remove_dir_all(offline_dir).unwrap();
-    drop(backup);
-    let directory = other_device.store.directory().to_path_buf();
-    drop(other_device);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -2490,10 +2117,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     let origin = service("old-catalog-draft");
     mutate(
         &origin,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: term.into(),
-            offerings: vec![offering("202630010", "AAA.A100", &["3Q"])],
-        },
+        add_courses(term, vec![offering("202630010", "AAA.A100", &["3Q"])]),
     );
     let mut old = origin.store.export_document().unwrap();
     let old_id = Uuid::now_v7().to_string();
@@ -2501,9 +2125,6 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     old["tables"]["plan_items"][0]["id"] = json!(old_id);
     let mut offline = old.clone();
     offline["tables"]["plan_items"][0]["id"] = json!(offline_id);
-    let origin_dir = origin.store.directory().to_path_buf();
-    drop(origin);
-    std::fs::remove_dir_all(origin_dir).unwrap();
 
     let device = service("offline-catalog-draft");
     BackupService::new(device.store.clone())
@@ -2555,7 +2176,6 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     assert_eq!(live_ids(), HashSet::from([old_id]));
     drop(backup);
     drop(device);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -2563,7 +2183,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     use crate::data::{CommitObserver, WorkspaceChangeSource};
     use std::{collections::BTreeSet, sync::mpsc, time::Duration};
 
-    // Pause the first commit at the real event boundary, before mutate_commit
+    // Pause the first commit at the real event boundary, before commit
     // publishes its in-memory undo receipt. A second client may already read
     // that commit from SQLite and request its undo.
     struct PauseCommit(Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>);
@@ -2578,7 +2198,6 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     }
 
     let service = service("concurrent-catalog-undo");
-    let directory = service.store.directory().to_path_buf();
     let course = offering("202630010", "AAA.A100", &["3Q"]);
     service
         .store
@@ -2590,23 +2209,12 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
         entered_tx, release_rx,
     ))))));
     std::thread::scope(|scope| {
-        let add = scope.spawn(|| {
-            run(
-                &service,
-                WorkspaceIntent::AddCatalogCourses {
-                    term_id: "2026-3Q".into(),
-                    offerings: vec![course],
-                },
-            )
-        });
+        let add = scope.spawn(|| run(&service, add_courses("2026-3Q", vec![course])));
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let (finished_tx, finished_rx) = mpsc::channel();
         let current = &service;
         let undo = scope.spawn(move || {
-            let result = current.mutate_commit(WorkspaceIntent::UndoCatalogCourses {
-                term_id: "2026-3Q".into(),
-                offering_ids: vec!["202630010".into()],
-            });
+            let result = current.commit(undo_courses("2026-3Q", &["202630010"]));
             finished_tx.send(()).unwrap();
             result
         });
@@ -2619,7 +2227,6 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     });
     assert!(live_plans(&service.read_back().unwrap().workspace).is_empty());
     drop(service);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -2705,4 +2312,240 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
             ["assignmentLeadMinutes"],
         json!([180, 17])
     );
+}
+
+use crate::schedule::RoomScope;
+
+/// A device that plans these published courses in `term`, with the published
+/// calendar, and each course's id there.
+fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
+    let service = service(name);
+    let calendar = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+    ))
+    .unwrap();
+    service
+        .store
+        .write(None, |tx| {
+            crate::subscriptions::apply_reference(tx, Some(&calendar), None)
+        })
+        .unwrap();
+    let added = mutate(&service, add_courses(term, offerings.to_vec()));
+    let ids = offerings
+        .iter()
+        .map(|offering| id_where(&added, "offeringId", offering["id"].as_str().unwrap()))
+        .collect();
+    (service, ids)
+}
+
+fn set_room(
+    service: &WorkspaceService,
+    key: &str,
+    room: &str,
+    scope: RoomScope,
+) -> Result<ReadBack, DataError> {
+    service.apply(WorkspaceIntent::SetClassRoom {
+        key: key.into(),
+        room: room.into(),
+        scope,
+    })
+}
+
+/// The form for a class's room, and the room its dated block shows.
+fn class_room(snapshot: &ReadBack, key: &str) -> crate::schedule::ClassRoom {
+    let query = crate::schedule::WorkspaceQuery::ClassRoom { key: key.into() };
+    match crate::schedule::query(&snapshot.workspace, &snapshot.school, query) {
+        Ok(crate::schedule::WorkspaceQueryResult::ClassRoom(form)) => form,
+        other => panic!("class room expected, got {other:?}"),
+    }
+}
+
+/// Each class of the course on its page, with the room it shows.
+fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
+    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .meetings
+        .into_iter()
+        .map(|meeting| meeting.room)
+        .collect()
+}
+
+/// 202602375 meets on Monday 5–6限 and Thursday 3–4限 in W8E-307.
+#[test]
+fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
+    let offering = crate::subscriptions::tests::science("202602375");
+    let (mac, ids) = planning("rooms-mac", "2026-3Q", std::slice::from_ref(&offering));
+    let id = ids[0].as_str();
+    let monday = |date: &str| format!("{id}-weekly-0-{date}");
+    let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
+
+    let weekly = set_room(&mac, &first, " M-178 ", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&weekly, id), ["M-178", "W8E-307"]);
+    let form = class_room(&weekly, &second);
+    assert_eq!((form.room.as_str(), form.scope), ("M-178", RoomScope::Slot));
+    // It meets twice a week, so every class is a choice of its own.
+    let all = [RoomScope::Course, RoomScope::Slot, RoomScope::Once];
+    assert_eq!(form.scopes, all);
+    let slot = form.slot.unwrap();
+    assert_eq!((slot.day, slot.periods), (1, Some([5, 6])));
+    assert_eq!(form.school_room.as_deref(), Some("W8E-307"));
+    assert_eq!(form.conflict, None);
+
+    // One class alone has its own, also beside a mark, until it is set to the
+    // weekly one again.
+    let once = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
+    assert_eq!(class_room(&once, &first).room, "M-178");
+    let form = class_room(&once, &second);
+    assert_eq!(
+        (form.room.as_str(), form.scope),
+        ("W9-324", RoomScope::Once)
+    );
+    let same = set_room(&mac, &second, "M-178", RoomScope::Once).unwrap();
+    assert_eq!(class_room(&same, &second).scope, RoomScope::Slot);
+    assert!(!rows(&same.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+
+    // Setting every week from a class with its own room shows there too.
+    set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
+    let slot = set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
+    for key in [&first, &second] {
+        assert_eq!(class_room(&slot, key).room, "W9-321");
+    }
+    // Every class of the course takes it, and empty gives them back.
+    let thursday = format!("{id}-weekly-1-2026-10-22");
+    let every = set_room(&mac, &first, "W9-322", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&every, id), ["W9-322", "W9-322"]);
+    let back = set_room(&mac, &thursday, "", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&back, id), ["W8E-307", "W8E-307"]);
+    set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
+
+    // Two devices that each set another class keep both.
+    let (pc, there) = planning("rooms-pc", "2026-3Q", &[offering]);
+    let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
+    set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
+    mac.store
+        .merge_cloud_data(
+            &pc.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    assert_eq!(
+        rooms_of(&mac.read_back().unwrap(), id),
+        ["W9-321", "W9-324"]
+    );
+
+    let cleared = set_room(&mac, &first, "", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&cleared, id), ["W8E-307", "W9-324"]);
+    assert!(set_room(&mac, &monday("2026-10-20"), "M-178", RoomScope::Slot).is_err());
+
+    // The form of a school course takes what is the person's; the rest is
+    // refused instead of reported saved.
+    let save = |draft: Value| {
+        let shown = mac.read_back().unwrap();
+        mac.apply(WorkspaceIntent::SaveCourse {
+            draft,
+            term_id: "2026-3Q".into(),
+            editing: Some(EditedRow::current(course(&shown, id)).unwrap()),
+        })
+    };
+    let renamed = save(json!({"title":"Sys"})).unwrap();
+    assert_eq!(rooms_of(&renamed, id), ["W8E-307", "W9-324"]);
+    assert!(save(json!({"title":"Sys","credits":4})).is_err());
+}
+
+/// A course of the person's own has no school room: its meeting takes the room.
+#[test]
+fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
+    let (service, _) = planning("rooms-own", "2026-3Q", &[]);
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"OWN.O100","title":"Own","meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"},
+                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    let id = saved.workspace["courses"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = format!("{id}-weekly-1-2026-10-14");
+    let form = class_room(&saved, &key);
+    assert_eq!(form.scopes[0], RoomScope::Course);
+    assert_eq!(form.school_room, None);
+    assert_eq!(form.slot.unwrap().periods, None);
+    let changed = set_room(&service, &key, "C", RoomScope::Slot).unwrap();
+    assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
+}
+
+/// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
+/// before that stays and is flagged until the person decides; one the school
+/// itself moved to is no conflict.
+#[test]
+fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
+    let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
+    let before = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/before.json"
+    ));
+    let after = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/after.json"
+    ));
+    // The person's room, what they then choose, and the room that leaves:
+    // an empty one follows the school.
+    for (own, choice, left) in [
+        ("M-178", "M-178", "M-178"),
+        ("M-178", "", "M-103"),
+        ("M-103", "M-103", "M-103"),
+    ] {
+        let (service, ids) = planning("rooms-changed", "2026-4Q", std::slice::from_ref(&before));
+        let id = ids[0].as_str();
+        let key = format!("{id}-weekly-0-2026-12-11");
+        let flagged = |snapshot: &ReadBack| {
+            let detail = crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id);
+            let form = class_room(snapshot, &key).conflict;
+            assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
+            form.map(|conflict| (conflict.room, conflict.school_room))
+        };
+        assert_eq!(
+            flagged(&set_room(&service, &key, own, RoomScope::Slot).unwrap()),
+            None
+        );
+        service
+            .store
+            .catalog_upsert_offerings(std::slice::from_ref(&after))
+            .unwrap();
+        let moved = service.read_back().unwrap();
+        assert_eq!(rooms_of(&moved, id), [own]);
+        let expected = (own != "M-103").then(|| (own.to_owned(), "M-103".to_owned()));
+        assert_eq!(flagged(&moved), expected);
+
+        let decided = set_room(&service, &key, choice, RoomScope::Slot).unwrap();
+        assert_eq!(rooms_of(&decided, id), [left]);
+        assert_eq!(flagged(&decided), None);
+    }
+}
+
+/// 202630177 publishes one Monday class as 5–8 and 7–8. The timetable and the
+/// course page show it once, also after the person gives it another room, so
+/// the sessions after it keep the index their own edits are stored under.
+#[test]
+fn a_room_set_on_a_class_published_twice_keeps_it_one() {
+    let offering = crate::subscriptions::tests::science("202630177");
+    let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]["meetings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = classes(&service.read_back().unwrap());
+    let key = format!("{}-weekly-0-2026-04-20", ids[0]);
+    let after = set_room(&service, &key, "M-178", RoomScope::Slot).unwrap();
+    assert_eq!(classes(&after), before);
+    assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");
 }

@@ -31,6 +31,7 @@ pub mod file_preview;
 pub use facade::Core;
 pub mod cloud_sync;
 pub mod contracts;
+pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
 pub mod data;
@@ -64,8 +65,13 @@ pub mod net;
 pub mod notes;
 pub mod notification;
 pub mod oauth;
+#[cfg(any(feature = "cli", feature = "agent"))]
+mod operation_schema;
+#[cfg(feature = "cli")]
+pub mod operations;
 pub mod plan;
 pub mod ports;
+pub(crate) mod read_failure;
 pub mod reference_refresh;
 pub mod reset;
 pub(crate) mod rooms;
@@ -87,6 +93,9 @@ pub(crate) mod submissions;
 pub(crate) mod subscriptions;
 pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
+#[cfg(test)]
+#[path = "tests/support.rs"]
+pub(crate) mod test_support;
 #[cfg(feature = "ts")]
 pub mod ts_export;
 pub mod widgets;

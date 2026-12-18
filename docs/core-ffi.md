@@ -7,12 +7,13 @@ each generated language rather than introducing a mobile HTTP server.
 
 ## Build and integration
 
-| Command               | Output                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `yarn sdk:generate`   | Swift/Kotlin sources under ignored `target/native-sdk/generated/`                           |
-| `yarn sdk:test`       | Real Core calls from Swift 6 and Kotlin/JVM                                                 |
-| `yarn sdk:test --ocr` | Same clients with optional scanner preparation/inference                                    |
-| `yarn sdk:ios`        | Device + Apple Silicon simulator XCFramework and a local Swift package in `bindings/swift/` |
+| Command               | Output                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `yarn sdk:generate`   | Swift/Kotlin sources under ignored `target/native-sdk/generated/`                                                   |
+| `yarn sdk:test`       | Real Core calls from Swift 6 and Kotlin/JVM                                                                         |
+| `yarn sdk:test --ocr` | Same clients with optional scanner preparation/inference                                                            |
+| `yarn sdk:ios`        | Device + Apple Silicon simulator XCFramework and a local Swift package in `bindings/swift/`                         |
+| `yarn sdk:check-ios`  | Nothing to ship: type-checks the iOS app and its extensions against this checkout's Core                            |
 | `yarn sdk:android`    | Android arm64 AAR (`--with-emulator` adds x86_64), dependency POM and generated Kotlin source in `bindings/kotlin/` |
 
 Builders default to release; `ISCT_SDK_PROFILE=dev` selects a faster debug SDK
@@ -64,14 +65,14 @@ Keychain/Keystore identity. Credentials never appear in query results.
 
 All service methods return an `Operation` immediately. Its identity is assigned
 before work is admitted. `awaitResult()` returns a typed `OperationResult`;
-`status()` recovers the current pending/terminal result. `mutateCommit` takes
+`status()` recovers the current pending/terminal result. `commit` takes
 one intent and answers the changes it made and the commit `seq`; a save of a
 row the shell showed carries that row's `rev`, which Core checks;
 `scheduleQuery` results carry the `seq` they were read at.
 
 - A Swift/Kotlin task stopping its wait does not abort admitted work.
 - The supplied `value()` helpers detach when their native task is cancelled.
-  Swift reports this as `CancellationError`; `SdkError.Cancelled` remains a Core
+  Swift reports this as `CancellationError`; an `SdkError` coded `cancelled` remains a Core
   cooperative-cancellation result when the Swift task itself is still active.
 - `detach()` stops this handle's waiters; the underlying operation continues.
 - `cancel()` cooperates with cancellable capabilities such as OCR and returns
@@ -86,18 +87,18 @@ row the shell showed carries that row's `rev`, which Core checks;
 
 ## Services
 
-| Surface               | Main methods                                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
-| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                     |
-| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload            |
-| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
-| Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
-| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                    |
-| Backup/cloud          | `exportBackup`, `applyBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud` |
+| Surface               | Main methods                                                                                                                                        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace/read models | `commit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                                                                |
+| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                                                        |
+| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload                                               |
+| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                                                       |
+| Files/notes           | `openMaterial`                                                                                                                                      |
+| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                                                     |
+| Backup/cloud          | `exportBackup`, `importBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud`                                   |
 | Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate` |
-| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                   |
-| Campus printer        | `campusPrint`, `campusPrinterCapabilities` (Android's print service; unavailable on iOS)                         |
+| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                                                      |
+| Campus printer        | `campusPrint`, `campusPrinterCapabilities` (Android's print service; unavailable on iOS)                                                            |
 
 Core decides due work and when it is next due. The shell supplies
 network/foreground/browser facts and keeps one timer from Core's
@@ -126,18 +127,23 @@ custom serde defaults are not automatically foreign constructor defaults.
 `school-web-page` event carries; read it after subscribing and keep the
 higher `revision`. Dynamic document fields do not erase result discriminants.
 
-`SdkError` distinguishes InvalidInput, Conflict, Storage, Compatibility,
-Authentication, Network, Timeout, Busy, Unavailable, Callback, Cancelled, Closed and
-Internal. Match variants, not diagnostic text. Unexpected native vault callback
-exceptions retain Callback; denied vault access remains Unavailable. Browser and
-cloud service errors retain their existing Core platform/transport categories.
-After an Internal failure, query again before deciding whether to retry;
-the SDK never automatically replays a mutation. Invalid foreign input maps to
-InvalidInput; an impossible Core-to-SDK projection maps to Internal. OCR Busy
-means retry after the active scan, while Unavailable means the capability cannot
-currently run. Cookie access failures retain network/timeout/cancellation rather
-than being mislabeled as missing login. Reminder errors retain storage, input,
-compatibility, task and native-delivery categories.
+Every failure is one shape, `CoreFailure`: a stable `code`, the `params` its copy
+interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
+`SdkException`) carries it in both directions. React to `code`, show the copy
+`error.<code>` (`errorCopyKey`) with the params, and never show or parse `detail`.
+The codes and the mapping from each Core error are one table,
+`crates/app-core/src/error_code.rs`; the foreign `ErrorCode` enum is generated from
+it, so a new code needs its copy in the three catalogs and nothing here.
+
+Core logs a failure once, as it crosses the boundary; a shell does not log it
+again. A cancelled call or a closing session is not logged. A failure a shell
+raises into Core keeps its code: the cloud stores' and Drive's reach the sync
+state as they are (`ProviderState.failure`), `conflict` makes the sync merge and
+write again, and `cancelled` means the person closed the prompt.
+
+After `internal`, query again before deciding whether to retry; the SDK never
+automatically replays a mutation. Invalid foreign input is `invalid-input`; an
+impossible Core-to-SDK projection is `internal`.
 
 ## Subscriptions and native callbacks
 
@@ -150,7 +156,7 @@ shell; background changes are coalesced to at most one event per source per
 250 ms. Query answers name the `reads` they depend on; re-run the queries whose
 `reads` meet the event's `changes`. The mobile shells skip an event whose
 `changes` are only `freshness`. Delivery failure does not turn that committed mutation into an operation
-failure. `applyBackup` imports through the cloud journal like the desktop
+failure. `importBackup` imports through the cloud journal like the desktop
 (written as this device's newest edits, then uploaded), so it and a cloud
 version restore both emit `cloud-restore`. Pull and OCR progress use the same typed `CoreEvent` envelope.
 Query results are authoritative. The `school-session` event carries a complete revisioned snapshot.

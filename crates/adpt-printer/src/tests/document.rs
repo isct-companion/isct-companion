@@ -1,5 +1,5 @@
 use super::*;
-use crate::lpd::tests::{refusing, serve_one_job, student};
+use crate::lpd::tests::{refuse_one_job, refusing, serve_one_job, student};
 use std::net::TcpListener;
 use std::thread;
 
@@ -27,14 +27,17 @@ fn print_uploads_each_copy_with_the_pjl_header() {
     );
     let jobs = handle.join().unwrap();
 
-    let mut expected = pjl::header(pjl::Language::Pdf, &options.settings);
-    expected.extend_from_slice(b"%PDF-1.7 body");
-    expected.extend_from_slice(pjl::JOB_END);
+    let expected = b"\x1b%-12345X@PJL JOB\n\
+        @PJL SET DUPLEX=ON\n\
+        @PJL SET BINDING=LONGEDGE\n\
+        @PJL SET RENDERMODE=GRAYSCALE\n\
+        @PJL ENTER LANGUAGE=PDF\n\
+        %PDF-1.7 body\x1b%-12345X@PJL EOJ\n\x1b%-12345X";
     for (lines, control, data) in &jobs {
-        assert_eq!(lines[0], format!("\x02{QUEUE}\n"));
+        assert_eq!(lines[0], "\x02kyocera\n");
         assert!(control.contains("\nP00B12345\n"), "{control}");
         assert!(control.contains("\nNreport.pdf\n"), "{control}");
-        assert_eq!(data, &expected);
+        assert_eq!(data.as_slice(), expected);
     }
     assert_ne!(
         jobs[0].0[1], jobs[1].0[1],
@@ -74,15 +77,7 @@ fn a_refused_copy_reports_the_copies_already_accepted() {
     let server = listener.local_addr().unwrap();
     let handle = thread::spawn(move || {
         serve_one_job(&listener);
-        let (mut conn, _) = listener.accept().unwrap();
-        let mut line = Vec::new();
-        std::io::BufRead::read_until(
-            &mut std::io::BufReader::new(conn.try_clone().unwrap()),
-            b'\n',
-            &mut line,
-        )
-        .unwrap();
-        std::io::Write::write_all(&mut conn, &[1]).unwrap();
+        refuse_one_job(&listener);
     });
     let result = print_bytes(server, &student(), b"%PDF-1.7 body", "three", &options(3));
     handle.join().unwrap();

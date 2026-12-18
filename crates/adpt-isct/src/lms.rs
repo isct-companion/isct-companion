@@ -343,7 +343,8 @@ pub fn decode_entities(text: &str) -> String {
                     .or_else(|| entity.strip_prefix("#X"))
                     .and_then(|hex| u32::from_str_radix(hex, 16).ok())
                     .or_else(|| entity.strip_prefix('#').and_then(|dec| dec.parse().ok()))
-                    .and_then(char::from_u32),
+                    .and_then(char::from_u32)
+                    .filter(|character| *character != '\0'),
             }?;
             Some((character, end))
         });

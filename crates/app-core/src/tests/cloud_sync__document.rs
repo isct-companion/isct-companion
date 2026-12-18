@@ -10,6 +10,10 @@ fn document(events: Value) -> Value {
     cloud_merge::merge(&partial, &partial)
 }
 
+fn event(id: &str) -> Value {
+    json!({"id": id, "rev": 1, "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "device"})
+}
+
 fn event_ids(document: &Value) -> Vec<&str> {
     document["tables"]["personal_events"]
         .as_array()
@@ -106,21 +110,6 @@ fn an_envelope_that_would_not_fit_drops_its_oldest_history_first() {
     assert_eq!(kept, [2], "the copy just replaced stays, older ones go");
 }
 
-#[test]
-fn parses_workspace_wrapper_and_compares_only_restorable_content() {
-    let file = make_workspace_file(document(json!([])), "device-a", None, None).unwrap();
-    assert_eq!(
-        parse_cloud_workspace(&serde_json::to_vec(&file).unwrap())
-            .unwrap()
-            .document["schemaVersion"],
-        BACKUP_SCHEMA_VERSION
-    );
-    let parsed = parse_cloud_workspace(&serde_json::to_vec(&file).unwrap()).unwrap();
-    let mut later = parsed.document.clone();
-    later["exportedAt"] = Value::String("2026-02-01T00:00:00Z".into());
-    assert!(workspace_contents_equal(&parsed.document, &later));
-}
-
 struct ConflictOnce {
     state: Mutex<ConflictState>,
 }
@@ -134,13 +123,7 @@ struct ConflictState {
 
 impl WorkspaceTransport for ConflictOnce {
     fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
-        Box::pin(async move {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| DocumentError::Transport("test lock failed".into()))?;
-            Ok(Some(state.remote.clone()))
-        })
+        Box::pin(async move { Ok(Some(self.state.lock().unwrap().remote.clone())) })
     }
 
     fn write<'a>(
@@ -150,10 +133,7 @@ impl WorkspaceTransport for ConflictOnce {
         _expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| DocumentError::Transport("test lock failed".into()))?;
+            let mut state = self.state.lock().unwrap();
             state.writes += 1;
             if state.writes == 1 {
                 state.remote = state.replacement.clone();
@@ -171,23 +151,15 @@ impl WorkspaceTransport for ConflictOnce {
 
 #[tokio::test]
 async fn conflict_retry_merges_the_new_remote_before_writing() {
-    let note = |id: &str, revision: u64| {
-        json!({
-            "id": id,
-            "rev": revision,
-            "updatedAt": "2026-01-01T00:00:00Z",
-            "updatedBy": "device"
-        })
-    };
     let first = make_workspace_file(
-        document(json!([note("first-remote", 1)])),
+        document(json!([event("first-remote")])),
         "remote",
         None,
         None,
     )
     .unwrap();
     let mut replacement = make_workspace_file(
-        document(json!([note("outdated", 1)])),
+        document(json!([event("outdated")])),
         "remote",
         None,
         Some(&first),
@@ -198,8 +170,8 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
     replacement.format_version = 2;
     replacement.document["schemaVersion"] = 8.into();
     replacement.siblings.push(document(json!([
-        note("first-remote", 1),
-        note("late-remote", 1)
+        event("first-remote"),
+        event("late-remote")
     ])));
     let transport = ConflictOnce {
         state: Mutex::new(ConflictState {
@@ -212,7 +184,7 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
     let merged = merge_and_push(
         &transport,
         CloudProvider::GoogleDrive,
-        &document(json!([note("local", 1)])),
+        &document(json!([event("local")])),
         "local-device",
         Some("Laptop"),
     )
@@ -261,12 +233,7 @@ async fn exhausted_remote_revision_returns_before_writing() {
     let error = merge_and_push(
         &transport,
         CloudProvider::GoogleDrive,
-        &document(json!([{
-            "id": "local",
-            "rev": 1,
-            "updatedAt": "2026-01-01T00:00:00Z",
-            "updatedBy": "device"
-        }])),
+        &document(json!([event("local")])),
         "local-device",
         Some("Laptop"),
     )
@@ -315,7 +282,6 @@ impl ObjectStore for Objects {
 
 #[tokio::test]
 async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
-    let note = |id: &str| json!({"id": id, "rev": 1, "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "device"});
     let cloud = DocumentCloud::new(
         TaggedWorkspace::new(Objects::default()),
         Some("iPhone".into()),
@@ -325,12 +291,12 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
     // First copy: created only if nothing exists, then a second device's
     // edit is conditional on the tag of the copy it read.
     cloud
-        .merge_and_push(provider, &document(json!([note("mac")])), "mac")
+        .merge_and_push(provider, &document(json!([event("mac")])), "mac")
         .await
         .unwrap();
     let stale = cloud.transport().read(provider).await.unwrap().unwrap();
     let merged = cloud
-        .merge_and_push(provider, &document(json!([note("phone")])), "phone")
+        .merge_and_push(provider, &document(json!([event("phone")])), "phone")
         .await
         .unwrap();
     assert_eq!(event_ids(&merged), ["mac", "phone"]);
@@ -361,7 +327,6 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
 /// written over it.
 #[tokio::test]
 async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites_it() {
-    let note = |id: &str| json!({"id": id, "rev": 1, "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "device"});
     let provider = CloudProvider::GoogleDrive;
     let stored = |file: &CloudWorkspaceFile| {
         Some(StoredObject {
@@ -370,12 +335,12 @@ async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites
         })
     };
     let mut older =
-        make_workspace_file(document(json!([note("old")])), "old-app", None, None).unwrap();
+        make_workspace_file(document(json!([event("old")])), "old-app", None, None).unwrap();
     older.format_version = 2;
     let cloud = DocumentCloud::new(TaggedWorkspace::new(Objects::default()), None);
     *cloud.transport().store().stored.lock().unwrap() = stored(&older);
     cloud
-        .merge_and_push(provider, &document(json!([note("new")])), "new-app")
+        .merge_and_push(provider, &document(json!([event("new")])), "new-app")
         .await
         .unwrap();
     let written = cloud.transport().read(provider).await.unwrap().unwrap();
@@ -394,7 +359,7 @@ async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites
     let error = merge_and_push(
         cloud.transport(),
         provider,
-        &document(json!([note("stale")])),
+        &document(json!([event("stale")])),
         "old-app",
         None,
     )

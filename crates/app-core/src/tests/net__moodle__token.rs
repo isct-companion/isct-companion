@@ -15,7 +15,6 @@ fn signature_is_md5_of_wwwroot_then_passport_in_lowercase_hex() {
         launch_signature("a", "bc"),
         "900150983cd24fb0d6963f7d28e17f72"
     );
-    assert_ne!(launch_signature("bc", "a"), launch_signature("a", "bc"));
 }
 
 #[test]

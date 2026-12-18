@@ -1,12 +1,8 @@
 //! Settings → reset for the native apps. Core decides what each scope
-//! removes; the shell lends the files directory. The web view's school
-//! cookies are cleared through the shell's `NativeWebCookies`.
+//! removes. The web view's school cookies are cleared through the shell's
+//! `NativeWebCookies`.
 use crate::{SdkError, Session};
-use app_core::{
-    plan::{ResetReport, ResetScope},
-    reset::ResetDevice,
-};
-use std::{path::PathBuf, sync::Arc};
+use app_core::plan::{ResetReport, ResetScope};
 
 /// `app_core::plan::ResetScope` across the ABI. (The FFI build does
 /// not project `plan`, whose snapshot types carry timestamps.)
@@ -27,16 +23,6 @@ pub enum ResetRequest {
 pub struct ResetSummary {
     pub removed_rows: u64,
     pub freed_bytes: u64,
-}
-
-struct MobileReset {
-    files: PathBuf,
-}
-
-impl ResetDevice for MobileReset {
-    fn course_files_root(&self) -> Option<PathBuf> {
-        Some(self.files.clone())
-    }
 }
 
 impl From<ResetRequest> for ResetScope {
@@ -71,25 +57,15 @@ impl Session {
     pub async fn reset(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
         let inner = self.inner.clone();
         if inner.tasks.is_closed() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let scope = ResetScope::from(request);
         inner
             .handle
             .clone()
-            .spawn(async move {
-                if scope == ResetScope::Everything {
-                    if let Ok((sync, services)) = inner.cloud() {
-                        sync.prepare_reset(services.clone()).await?;
-                    }
-                }
-                let device: Arc<dyn ResetDevice> = Arc::new(MobileReset {
-                    files: inner.files.clone(),
-                });
-                Ok::<ResetSummary, SdkError>(
-                    inner.core.reset_with(scope, Some(device)).await?.into(),
-                )
-            })
+            .spawn(
+                async move { Ok::<ResetSummary, SdkError>(inner.core.reset(scope).await?.into()) },
+            )
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
     }
@@ -98,19 +74,14 @@ impl Session {
     pub async fn reset_preview(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
         let inner = self.inner.clone();
         if inner.tasks.is_closed() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let scope = ResetScope::from(request);
         inner
             .handle
             .clone()
             .spawn(async move {
-                let device: Arc<dyn ResetDevice> = Arc::new(MobileReset {
-                    files: inner.files.clone(),
-                });
-                Ok::<ResetSummary, SdkError>(
-                    inner.core.reset_preview(scope, Some(device)).await?.into(),
-                )
+                Ok::<ResetSummary, SdkError>(inner.core.reset_preview(scope).await?.into())
             })
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?

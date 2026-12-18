@@ -204,12 +204,24 @@ struct ExamConflictLabel: View {
     let conflict: ExamConflict
 
     var body: some View {
-        Label(conflict.removed ? t("exam.noLongerInThePublished") : t("common.timetableChanged"),
-            systemImage: "exclamationmark.circle.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.warn)
+        ConflictLabel(text: conflict.removed ? t("exam.noLongerInThePublished") : t("common.timetableChanged"))
             .lineLimit(1)
     }
+}
+
+/// The school changed something after the person set their own.
+struct ConflictLabel: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.circle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.warn)
+    }
+}
+
+func roomChangedText(_ conflict: RoomConflict) -> String {
+    t("courses.roomChangedBySchool", ["room": conflict.room, "school": conflict.schoolRoom])
 }
 
 /// Assignment row: course square, title, course · due, one chip.

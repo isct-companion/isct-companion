@@ -134,6 +134,7 @@ pub enum RecentItem {
 /// Which list a `RecentItem` comes from, naming it to `MarkRecentSeen`.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecentKind {
     Grade,
@@ -170,6 +171,9 @@ pub(crate) fn recent_version<'a>(
 pub struct TodayView {
     pub date: String,
     pub term: String,
+    /// The Monday the class timetable opens on: this week's, or the coming
+    /// week's on a weekend day this week does not show.
+    pub timetable_monday: String,
     /// Enough course or assignment data to leave the first-load state.
     pub has_academic_records: bool,
     /// Week of the quarter, counted from its first day.
@@ -265,7 +269,7 @@ pub(super) fn deadline_item_with_course(
     let id = text(row, "id")?;
     // A deadline the person added without a course stores "".
     let course_id = text(row, "courseId").filter(|id| !id.is_empty());
-    let due = text(row, "dueAt").and_then(|raw| super::parse_timestamp(raw).ok());
+    let due = super::due_at(row);
     let deadline = due.map(|due| deadline_view(due, now));
     let state = assignment_state(row, now);
     let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
@@ -492,6 +496,7 @@ pub(crate) fn today_view(
         .into_iter()
         .map(|row| row.item);
     let mut view = TodayView {
+        timetable_monday: super::range::class_week_monday(workspace, school, &date)?,
         date: date.clone(),
         term,
         has_academic_records: super::course_scope::has_courses(workspace)
@@ -562,19 +567,8 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
     }
-    // A shown deadline leaves its list once it passes, so it is a boundary
-    // too when it comes before the phase's own.
-    let shown_due = view
-        .class_assignments
-        .iter()
-        .chain(view.deadline_hero.as_ref())
-        .filter_map(|item| item.due_at.as_deref())
-        .filter_map(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .filter(|due| *due > now)
-        .min();
     view.next_boundary = next_boundary
         .into_iter()
-        .chain(shown_due)
         .chain(exam_boundary)
         .chain(next_assignment_boundary(workspace, now))
         .min()

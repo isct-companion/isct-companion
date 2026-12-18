@@ -4,7 +4,7 @@ import {
   DropdownMenu,
   Popover as PopoverPrimitive,
 } from "radix-ui";
-import { Check } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -13,6 +13,7 @@ import {
   type HTMLAttributes,
   type ComponentProps,
   type ReactNode,
+  Fragment,
 } from "react";
 import { usePageLayer, useTopPageLayer } from "./page-layer";
 import { useAppModalLayer } from "./modal-state";
@@ -35,7 +36,6 @@ type ModalProps = {
   closeOnEscape?: boolean;
   withCloseButton?: boolean;
   keepMounted?: boolean;
-  keepMountedMode?: "display-none";
   classNames?: { body?: string };
   styles?: { body?: CSSProperties };
   overlayProps?: { backgroundOpacity?: number; blur?: number };
@@ -51,7 +51,6 @@ function DialogSurface({
   closeOnEscape = true,
   withCloseButton = true,
   keepMounted,
-  keepMountedMode,
   classNames,
   styles,
   overlayProps,
@@ -344,7 +343,10 @@ export const Menu = Object.assign(MenuRoot, {
     <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
   ),
   Dropdown: MenuContent,
-  Label: ({ className, ...props }: ComponentProps<typeof DropdownMenu.Label>) => (
+  Label: ({
+    className,
+    ...props
+  }: ComponentProps<typeof DropdownMenu.Label>) => (
     <DropdownMenu.Label {...props} className={cx("uiMenuLabel", className)} />
   ),
   Item: ({
@@ -372,6 +374,11 @@ export type ContextAction = {
   label: string;
   current?: boolean;
   danger?: boolean;
+  /** Shown in the check mark's place. */
+  icon?: LucideIcon;
+  /** Actions of one section sit together under its name; a line parts
+   * sections, named or not. */
+  section?: string;
   run: () => void;
 };
 /**
@@ -394,23 +401,37 @@ export function ContextMenu({
       </ContextMenuPrimitive.Trigger>
       <ContextMenuPrimitive.Portal container={layer}>
         <ContextMenuPrimitive.Content className="uiMenu">
-          {actions.map((action) => (
-            <ContextMenuPrimitive.Item
-              key={action.label}
-              className="uiMenuItem"
-              data-color={action.danger ? "red" : undefined}
-              onSelect={action.run}
-            >
-              <span>
-                {action.current ? (
-                  <Check size={14} strokeWidth={1.75} aria-hidden />
-                ) : (
-                  <span className="uiMenuGap" />
+          {actions.map((action, index) => {
+            const opens =
+              index === 0 || actions[index - 1].section !== action.section;
+            const Icon = action.current ? Check : action.icon;
+            return (
+              <Fragment key={action.label}>
+                {opens && index > 0 && (
+                  <ContextMenuPrimitive.Separator className="uiMenuSeparator" />
                 )}
-              </span>
-              {action.label}
-            </ContextMenuPrimitive.Item>
-          ))}
+                {opens && action.section && (
+                  <ContextMenuPrimitive.Label className="uiMenuLabel">
+                    {action.section}
+                  </ContextMenuPrimitive.Label>
+                )}
+                <ContextMenuPrimitive.Item
+                  className="uiMenuItem"
+                  data-color={action.danger ? "red" : undefined}
+                  onSelect={action.run}
+                >
+                  <span>
+                    {Icon ? (
+                      <Icon size={14} strokeWidth={1.75} aria-hidden />
+                    ) : (
+                      <span className="uiMenuGap" />
+                    )}
+                  </span>
+                  {action.label}
+                </ContextMenuPrimitive.Item>
+              </Fragment>
+            );
+          })}
         </ContextMenuPrimitive.Content>
       </ContextMenuPrimitive.Portal>
     </ContextMenuPrimitive.Root>

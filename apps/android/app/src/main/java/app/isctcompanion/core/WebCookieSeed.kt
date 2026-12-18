@@ -30,7 +30,7 @@ class WebCookieSeed : NativeWebCookies {
                 val stored = suspendCancellableCoroutine<Boolean> { done ->
                     store.setCookie(cookie.url, cookie.setCookie) { done.resume(it == true) }
                 }
-                if (!stored) throw SdkException.Callback("WebView refused a school cookie")
+                if (!stored) throw sdkFailure(ErrorCode.CALLBACK, "WebView refused a school cookie")
             }
             // Session cookies would otherwise reach disk only on the next
             // periodic sync, after a process kill could already lose them.

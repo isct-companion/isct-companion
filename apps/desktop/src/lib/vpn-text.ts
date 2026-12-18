@@ -22,9 +22,7 @@ const VPN_ERROR_TEXT: Record<string, MessageKey> = {
 };
 
 export const vpnErrorText = (status: VpnStatus) =>
-  status.error && VPN_ERROR_TEXT[status.error]
-    ? t(VPN_ERROR_TEXT[status.error])
-    : (status.detail ?? t("common.signInFailed"));
+  t(VPN_ERROR_TEXT[status.error ?? ""] ?? "common.signInFailed");
 
 /** Title and body of the system notification for a reminder. */
 export const vpnNoticeText = (notice: VpnNotice): [string, string] => {

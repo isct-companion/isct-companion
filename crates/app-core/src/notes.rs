@@ -39,7 +39,7 @@ pub enum NoteError {
 
 /// One process-wide note store shared across storage-root selections.
 #[derive(Clone, Default)]
-pub struct NoteStore(Arc<NoteStoreInner>);
+pub(crate) struct NoteStore(Arc<NoteStoreInner>);
 
 #[derive(Default)]
 struct NoteStoreInner {
@@ -50,7 +50,7 @@ struct NoteStoreInner {
 }
 
 impl NoteStore {
-    pub fn at(&self, root: PathBuf) -> Notes {
+    pub(crate) fn at(&self, root: PathBuf) -> Notes {
         if let Ok(mut selected) = self.0.selected.lock() {
             if selected.is_none() {
                 *selected = Some(root.clone());
@@ -62,9 +62,8 @@ impl NoteStore {
         }
     }
 
-    #[cfg(feature = "desktop-workspaces")]
-    /// The storage root shells selected last, which every course-file
-    /// service uses; `None` before any shell reported one.
+    /// The folder selected last, which every course-file service uses; `None`
+    /// before a shell named one (`CourseFiles::start`).
     pub(crate) fn selected_root(&self) -> Option<PathBuf> {
         self.0
             .selected
@@ -75,7 +74,7 @@ impl NoteStore {
 
     /// Persist a new storage selection while note operations are stopped, then
     /// publish it to future handles. The callback must not call back into notes.
-    pub fn select_root<E>(
+    pub(crate) fn select_root<E>(
         &self,
         root: PathBuf,
         persist: impl FnOnce() -> Result<(), E>,

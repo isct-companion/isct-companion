@@ -121,7 +121,7 @@ export function ResetSettings({
             sign_out_web: false,
             delete_downloads: deleteDownloads,
           };
-    invoke<ResetReport>("reset_caches_preview", { scope })
+    invoke<ResetReport>("reset_preview", { scope })
       .then((report) => current && setPreview(report))
       .catch(() => current && setPreview(null));
     return () => {
@@ -149,7 +149,7 @@ export function ResetSettings({
     const kind = open;
     setResetting(true);
     try {
-      await invoke<ResetReport>("reset_caches", { scope: scopeOf(kind) });
+      await invoke<ResetReport>("reset", { scope: scopeOf(kind) });
       await workspaceActions.refreshSchool();
       setOpen(undefined);
       if (kind === "everything" && cloudOn && after === "restore") {
@@ -168,7 +168,7 @@ export function ResetSettings({
         ),
       );
     } catch (error) {
-      notify(errorText(error) ?? t("settings.reset.failed"));
+      notify(errorText(error));
     } finally {
       setResetting(false);
     }
