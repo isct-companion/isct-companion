@@ -81,6 +81,27 @@ private struct BlockMenu: ViewModifier {
     }
 }
 
+/// A long press that feels like the class blocks' menu: the block sinks
+/// while the finger holds, then springs back with a tap of haptics as the
+/// action fires.
+private struct LongPressLift: ViewModifier {
+    let action: () -> Void
+    @State private var pressing = false
+    @State private var fired = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressing && !reduceMotion ? 0.94 : 1)
+            .animation(pressing ? .easeOut(duration: 0.5) : .spring(response: 0.3, dampingFraction: 0.5), value: pressing)
+            .onLongPressGesture(minimumDuration: 0.5) {
+                fired += 1
+                action()
+            } onPressingChanged: { pressing = $0 }
+            .sensoryFeedback(.impact(weight: .medium), trigger: fired)
+    }
+}
+
 extension TimetableScreen {
     /// One block (slotledger `approach/timetable-*`): a solid course fill,
     /// deeper for an exam; a ring only for the class in progress; an exam or
@@ -171,7 +192,7 @@ extension TimetableScreen {
             } else if block.kind == .event {
                 // A long press edits, as on a class; a tap has nothing to open.
                 content
-                    .onLongPressGesture { actions.editEvent(block) }
+                    .modifier(LongPressLift { actions.editEvent(block) })
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(named: t("common.edit")) { actions.editEvent(block) }
             } else {
