@@ -71,3 +71,25 @@ fn captured_module_pages_resolve_to_lms_files_and_links() {
         );
     }
 }
+
+// Course and assignment names reach every shell through this.
+#[test]
+fn school_text_loses_one_level_of_escaping_and_nothing_else() {
+    for (school, shown) in [
+        (
+            "Archaeology &amp; Anthropology C",
+            "Archaeology & Anthropology C",
+        ),
+        (
+            "&lt;b&gt; &quot;x&quot; &apos;y&apos;&nbsp;z",
+            "<b> \"x\" 'y' z",
+        ),
+        ("&#39;x&#39; &#x41; &#12354;&#x3044;", "'x' A あい"),
+        ("R&D & more &amp;amp;", "R&D & more &amp;"),
+        // Not an entity, or no character: left as the school wrote it.
+        ("&unknown; &#; &; &amp", "&unknown; &#; &; &amp"),
+        ("&#0; &#x110000;", "&#0; &#x110000;"),
+    ] {
+        assert_eq!(decode_entities(school), shown);
+    }
+}

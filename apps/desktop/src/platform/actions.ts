@@ -1,34 +1,20 @@
 import { t } from "../i18n";
 import type { Platform } from "./capabilities";
 export type AppAction =
-  | "view"
   | "change-local-preference"
-  | "export-data"
   | "edit-academic-data"
   | "edit-calendar-advanced"
-  | "customize-school-site"
-  | "configure-unattended-schedule"
-  | "resolve-cloud-manually"
-  | "import-school"
-  | "push-cloud";
+  | "customize-school-site";
 export type ActionDecision = { allowed: boolean; reason: string };
 export function can(action: AppAction, platform: Platform): ActionDecision {
-  if (
-    platform === "browser-preview" &&
-    (action === "edit-academic-data" ||
-      action === "import-school" ||
-      action === "push-cloud")
-  )
+  if (platform === "browser-preview" && action === "edit-academic-data")
     return {
       allowed: false,
       reason: t("platformAction.theBrowserPreviewIsRead"),
     };
   if (
     platform !== "native-desktop" &&
-    (action === "edit-calendar-advanced" ||
-      action === "customize-school-site" ||
-      action === "configure-unattended-schedule" ||
-      action === "resolve-cloud-manually")
+    (action === "edit-calendar-advanced" || action === "customize-school-site")
   )
     return {
       allowed: false,
