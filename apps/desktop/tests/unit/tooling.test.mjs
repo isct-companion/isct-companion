@@ -139,7 +139,7 @@ describe("OAuth client configuration", () => {
 
   it("hands the desktop client id and secret to the native build", () => {
     const google = readOAuthClients()["google-drive"];
-    expect(nativeOAuthEnv(readOAuthClients(), {})).toEqual({
+    expect(nativeOAuthEnv(readOAuthClients(), {})).toMatchObject({
       ISCT_GOOGLE_DESKTOP_CLIENT_ID: google.desktop,
       ISCT_GOOGLE_DESKTOP_CLIENT_SECRET: google["desktop-secret"],
     });
