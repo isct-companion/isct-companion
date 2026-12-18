@@ -494,9 +494,7 @@ pub fn glance(
         .iter()
         .filter(|row| {
             open_assignment(row)
-                && text(row, "dueAt")
-                    .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-                    .is_some_and(|due| due >= now)
+                && super::due_at(row).is_some_and(|due| !super::deadline_passed(due, now))
         })
         .cloned()
         .collect();
@@ -761,9 +759,7 @@ fn notification_plan_with_tracked(
             .iter()
             .filter(|row| open_assignment(row))
         {
-            let Some(due) =
-                text(assignment, "dueAt").and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-            else {
+            let Some(due) = super::due_at(assignment) else {
                 continue;
             };
             let course_title = text(assignment, "courseId")

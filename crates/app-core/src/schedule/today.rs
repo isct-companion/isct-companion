@@ -259,7 +259,7 @@ pub(super) fn deadline_item_with_course(
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
     let course_id = text(row, "courseId");
-    let due = text(row, "dueAt").and_then(|raw| super::parse_timestamp(raw).ok());
+    let due = super::due_at(row);
     let deadline = due.map(|due| deadline_view(due, now));
     let state = assignment_state(row, now);
     let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);

@@ -637,6 +637,17 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
                 .map_err(DataError::from)
         })
         .unwrap();
+    // From its own instant a deadline is over, to agents as on the app's pages.
+    fn at_the_deadline() -> chrono::DateTime<chrono::Utc> {
+        "2026-10-20T14:59:00Z".parse().unwrap()
+    }
+    let today = fixture
+        .service()
+        .with_clock(at_the_deadline)
+        .call("today", json!({}))
+        .unwrap();
+    assert_eq!(today["assignments"], json!([]));
+    assert_eq!(today["overdue"][0]["id"], "lms-assign:1");
     // Downloads are async; the desktop runs tools on a blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)

@@ -108,8 +108,8 @@ pub(crate) use search::subject_codes;
 pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
-pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
+pub(crate) use tasks::{assignment_submitted, deadline_passed, due_at};
 #[cfg(test)]
 use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};

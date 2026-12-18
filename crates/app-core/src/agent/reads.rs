@@ -2,6 +2,7 @@
 use super::dto::{self, pick, pick_all};
 use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
+use crate::schedule::{deadline_passed, due_at};
 use crate::workspace_changes::WorkspaceChange as W;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,9 +93,6 @@ impl Tool for Today {
         let term = text(&workspace, "currentTerm")
             .map(str::to_string)
             .unwrap_or_else(|| fallback_term(date));
-        let due = |row: &Value| {
-            text(row, "dueAt").and_then(|due| chrono::DateTime::parse_from_rfc3339(due).ok())
-        };
         let mut open = visible_rows(&workspace, "assignments")
             .into_iter()
             .filter(|row| {
@@ -102,14 +100,14 @@ impl Tool for Today {
                     && !crate::schedule::assignment_submitted(row)
             })
             .collect::<Vec<_>>();
-        open.sort_by_key(|row| due(row));
+        open.sort_by_key(due_at);
         let (upcoming, overdue): (Vec<_>, Vec<_>) = open
             .into_iter()
-            .partition(|row| due(row).is_none_or(|due| due >= now));
+            .partition(|row| due_at(row).is_none_or(|due| !deadline_passed(due, now)));
         let recent = now - chrono::Duration::days(14);
         let overdue = overdue
             .into_iter()
-            .filter(|row| due(row).is_some_and(|due| due >= recent))
+            .filter(|row| due_at(row).is_some_and(|due| due >= recent))
             .collect::<Vec<_>>();
         let agenda = crate::schedule::calendar_between(&workspace, &school, &iso, &iso)?
             .into_iter()
