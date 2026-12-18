@@ -143,7 +143,7 @@ fn action(operation: &Operation) -> Command {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .replace('\n', " ");
-            let required = operation.required.contains(name) && name != "now";
+            let required = operation.required.contains(name);
             Arg::new(name.clone())
                 .long(kebab(name))
                 .value_name(if takes_text(schema) { "TEXT" } else { "JSON" })

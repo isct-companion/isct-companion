@@ -13,6 +13,13 @@ use std::{
     time::Duration,
 };
 
+#[cfg(feature = "desktop-workspaces")]
+pub(crate) fn course_files(store: &DataStore) -> crate::course_files::CourseFiles {
+    let files = crate::course_files::CourseFiles::new(store.clone(), Default::default());
+    files.start(store.paths().root().join("files")).unwrap();
+    files
+}
+
 /// A path for `name` that no other test has. Nothing is there yet.
 ///
 /// A run's folders are together and the next run an hour later removes them:

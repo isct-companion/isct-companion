@@ -18,7 +18,7 @@ fn agent_access(store: &DataStore, enabled: bool) {
 struct Fixture {
     root: PathBuf,
     store: DataStore,
-    notes: crate::notes::NoteStore,
+    files: crate::course_files::CourseFiles,
     /// Core's real sessions, with no network and no saved account.
     #[cfg(debug_assertions)]
     sessions: crate::school_session::SchoolSessions,
@@ -29,8 +29,7 @@ impl Fixture {
         let root = crate::test_support::made_folder("isct-agent");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         agent_access(&store, true);
-        let notes = crate::notes::NoteStore::default();
-        notes.at(root.join("files"));
+        let files = crate::test_support::course_files(&store);
         #[cfg(debug_assertions)]
         let sessions = crate::school_session::SchoolSessions::new(
             None,
@@ -41,7 +40,7 @@ impl Fixture {
         Self {
             root,
             store,
-            notes,
+            files,
             #[cfg(debug_assertions)]
             sessions,
         }
@@ -58,11 +57,7 @@ impl Fixture {
     }
 
     fn workspaces(&self) -> AssignmentWorkspaces {
-        AssignmentWorkspaces::new(
-            self.store.clone(),
-            self.notes.clone(),
-            crate::downloads::Downloader::default(),
-        )
+        AssignmentWorkspaces::new(self.files.clone())
     }
 
     fn seed_offering(&self) {
@@ -684,10 +679,9 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "21af8e71c8703196df7fe1ff901869a88fe64c07bbaa83d838efb45a52b4f303"
     );
 
-    fixture
-        .notes
-        .select_root(fixture.root.join("elsewhere"), || Ok::<(), String>(()))
-        .unwrap();
+    let elsewhere = fixture.root.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    fixture.files.choose(Some(&elsewhere)).unwrap();
     assert_eq!(call("workspace_status")["exists"], false);
 }
 

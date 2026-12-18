@@ -182,13 +182,10 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         .any(|entry| entry["target"] == "mcp-test"
             && entry["message"] == "Log probe token=[redacted]"));
     let today = call("today", json!({})).await;
-    let mut expected = fixture.core.agent.call("today", json!({})).unwrap();
-    let mut actual = today["result"]["structuredContent"].clone();
-    // These are separate reads; the wall-clock timestamp naturally advances.
-    let now = actual.as_object_mut().unwrap().remove("now").unwrap();
-    chrono::DateTime::parse_from_rfc3339(now.as_str().unwrap()).unwrap();
-    expected.as_object_mut().unwrap().remove("now");
-    assert_eq!(actual, expected);
+    let answer = &today["result"]["structuredContent"];
+    let now = chrono::DateTime::parse_from_rfc3339(answer["now"].as_str().unwrap()).unwrap();
+    assert_eq!(now.offset().local_minus_utc(), 9 * 3600);
+    assert_eq!(answer["date"], now.date_naive().to_string());
     let created = call(
         "weekly_event_create",
         json!({

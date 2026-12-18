@@ -13,6 +13,7 @@ pub(crate) use app_core::notes::CourseFolder;
 use app_core::notes::Notes;
 use app_core::storage;
 pub(crate) use app_core::storage::LocalFile;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StorageInfo {
@@ -20,13 +21,7 @@ pub(crate) struct StorageInfo {
     custom: bool,
     can_choose: bool,
 }
-/// The folder course files are kept in now (Core's `CourseFiles`).
-pub(crate) fn root(app: &AppHandle) -> Result<PathBuf, CommandError> {
-    crate::core_ports::core(app)
-        .course_files
-        .root()
-        .map_err(CommandError::from)
-}
+
 /// The demo scene's course files stay inside its own data folder, out of
 /// Documents, and go when that folder does.
 #[cfg(feature = "demo")]
@@ -55,7 +50,7 @@ pub(crate) fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
 
 /// Keep canonical/extended paths internally, but never expose Windows' `\\?\`
 /// prefix or locale-dependent backslashes in user-facing text.
-pub(crate) fn display_root(path: &Path) -> String {
+fn display_root(path: &Path) -> String {
     let value = path.to_string_lossy();
     #[cfg(windows)]
     {
@@ -69,13 +64,15 @@ pub(crate) fn display_root(path: &Path) -> String {
     #[cfg(not(windows))]
     value.into_owned()
 }
+
 pub(crate) fn materials(app: &AppHandle) -> Result<CourseMaterials, CommandError> {
     crate::core_ports::core(app)
         .course_files
         .materials()
         .map_err(CommandError::from)
 }
-pub(crate) fn notes(app: &AppHandle) -> Result<Notes, CommandError> {
+
+fn notes(app: &AppHandle) -> Result<Notes, CommandError> {
     crate::core_ports::core(app)
         .course_files
         .notes()
@@ -88,13 +85,19 @@ pub(crate) async fn course_storage_info(
     app: AppHandle,
 ) -> Result<StorageInfo, CommandError> {
     crate::require_local_main(&webview)?;
-    let info = crate::core_ports::core(&app).course_files.info()?;
-    Ok(StorageInfo {
-        root: display_root(&info.root),
-        custom: info.custom,
-        can_choose: true,
-    })
+    Ok(crate::core_ports::core(&app).course_files.info()?.into())
 }
+
+impl From<app_core::course_files::CourseFolderInfo> for StorageInfo {
+    fn from(info: app_core::course_files::CourseFolderInfo) -> Self {
+        Self {
+            root: display_root(&info.root),
+            custom: info.custom,
+            can_choose: true,
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn choose_course_storage(
     webview: tauri::Webview,
@@ -114,11 +117,12 @@ pub(crate) async fn choose_course_storage(
         Some(chosen)
     };
     let files = crate::core_ports::core(&app).course_files.clone();
-    tauri::async_runtime::spawn_blocking(move || files.choose(chosen.as_deref()))
+    let info = tauri::async_runtime::spawn_blocking(move || files.choose(chosen.as_deref()))
         .await
         .map_err(CommandError::join)??;
-    course_storage_info(webview, app).await
+    Ok(info.into())
 }
+
 async fn run_note_mutation<T: Send + 'static>(
     app: &AppHandle,
     mutate: impl FnOnce(Notes, DataStore) -> Result<T, app_core::notes::NoteError> + Send + 'static,
@@ -230,7 +234,8 @@ pub(crate) async fn open_material(
 
 /// A path the app saved under the storage root; anything else is refused.
 pub(crate) fn stored_file(app: &AppHandle, path: &str) -> Result<PathBuf, CommandError> {
-    storage::stored_file(&root(app)?, path).map_err(CommandError::from)
+    let root = crate::core_ports::core(app).course_files.root()?;
+    storage::stored_file(&root, path).map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) async fn open_course_file(

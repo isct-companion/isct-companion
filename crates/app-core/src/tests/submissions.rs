@@ -4,8 +4,6 @@ use crate::submissions::preparation::Reversibility;
 use crate::test_support::NoVault;
 use crate::{
     data::{DataError, DataStore},
-    downloads::Downloader,
-    notes::NoteStore,
     plan::{Network, PlanEngine},
     school_auth::SchoolAuthService,
 };
@@ -256,9 +254,7 @@ impl Fixture {
             })
             .unwrap();
         lms_writes(&store, true);
-        let notes = NoteStore::default();
-        notes.at(root.join("files"));
-        let workspaces = AssignmentWorkspaces::new(store.clone(), notes, Downloader::default());
+        let workspaces = AssignmentWorkspaces::new(crate::test_support::course_files(&store));
         let lms = FakeLms(Arc::new(Lms {
             state: Mutex::new(LmsState {
                 identity: LmsIdentity {

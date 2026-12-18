@@ -322,12 +322,11 @@ impl Core {
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
+        let course_files =
+            crate::course_files::CourseFiles::new(store.clone(), runtime.downloads.clone());
         #[cfg(feature = "desktop-workspaces")]
-        let assignment_workspaces = crate::workspaces::AssignmentWorkspaces::new(
-            store.clone(),
-            runtime.notes.clone(),
-            runtime.downloads.clone(),
-        );
+        let assignment_workspaces =
+            crate::workspaces::AssignmentWorkspaces::new(course_files.clone());
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
@@ -359,11 +358,6 @@ impl Core {
         sync.register(Arc::new(crate::deadlines::Cloud(runtime.clone())));
         #[cfg(not(feature = "demo"))]
         let exam_share = crate::deadlines::ExamShareSlot::default();
-        let course_files = crate::course_files::CourseFiles::new(
-            store.clone(),
-            runtime.notes.clone(),
-            runtime.downloads.clone(),
-        );
         sync.register(Arc::new(crate::deadlines::Maintenance::new(
             store.clone(),
             course_files.clone(),

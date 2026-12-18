@@ -39,7 +39,7 @@ pub enum NoteError {
 
 /// One process-wide note store shared across storage-root selections.
 #[derive(Clone, Default)]
-pub struct NoteStore(Arc<NoteStoreInner>);
+pub(crate) struct NoteStore(Arc<NoteStoreInner>);
 
 #[derive(Default)]
 struct NoteStoreInner {
@@ -50,7 +50,7 @@ struct NoteStoreInner {
 }
 
 impl NoteStore {
-    pub fn at(&self, root: PathBuf) -> Notes {
+    pub(crate) fn at(&self, root: PathBuf) -> Notes {
         if let Ok(mut selected) = self.0.selected.lock() {
             if selected.is_none() {
                 *selected = Some(root.clone());

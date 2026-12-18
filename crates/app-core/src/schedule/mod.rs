@@ -1079,8 +1079,7 @@ pub(crate) fn not_deleted(row: &Value) -> bool {
 }
 
 pub(crate) fn visible(value: &Value) -> bool {
-    value.get("deletedAt").is_none_or(Value::is_null)
-        && value.get("missingSince").is_none_or(Value::is_null)
+    not_deleted(value) && value.get("missingSince").is_none_or(Value::is_null)
 }
 
 /// A membership of a course the person takes: one they did not withdraw from.

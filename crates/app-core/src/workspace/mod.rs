@@ -119,6 +119,7 @@ pub enum WorkspaceIntent {
         offerings: Vec<Value>,
     },
     /// Takes back the courses the last `AddCatalogCourses` planned.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoCatalogCourses {
         term_id: String,
         offering_ids: Vec<String>,
@@ -205,6 +206,7 @@ pub enum WorkspaceIntent {
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoMarkSession { key: String },
     /// Links an exam to a course of its quarter, or to none. Choosing the
     /// course matching would pick returns the exam to automatic matching.
@@ -274,6 +276,7 @@ pub enum WorkspaceIntent {
     /// Puts the course's class days back exactly as the last `EditClassDays`
     /// on it found them. Like the shells' Undo toast it lasts for this
     /// session only.
+    #[cfg_attr(feature = "cli", schemars(skip))]
     UndoClassDays { course_id: String },
     /// Records that the person checked the imported timetable.
     MarkTimetableReviewed,

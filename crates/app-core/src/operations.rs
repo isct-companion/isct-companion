@@ -12,13 +12,14 @@ use crate::{
     course_query::FinderRequest,
     error_code::{Coded, CoreFailure, ErrorCode},
     notes::CourseFolder,
+    operation_schema::input_schema,
     plan::ResetScope,
     schedule::WorkspaceQuery,
     workspace::WorkspaceIntent,
     Core,
 };
 use futures_util::future::{BoxFuture, FutureExt};
-use schemars::{generate::SchemaSettings, JsonSchema};
+use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -97,14 +98,6 @@ pub fn operations() -> Vec<Operation> {
             async move { answer(&core.workspace.commit(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
-    // These put back what the same process changed before, as the app's Undo
-    // toast does; a single run has nothing to undo.
-    list.retain(|operation| {
-        !matches!(
-            operation.kind.as_deref(),
-            Some("undoMarkSession" | "undoClassDays")
-        )
-    });
     list.push(single::<FinderRequest>(
         "courses",
         "search",
@@ -284,7 +277,7 @@ struct NoteMove {
 
 /// One operation per variant of a type tagged by `kind`.
 fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<Operation> {
-    let Some(Value::Array(variants)) = schema::<T>().remove("oneOf") else {
+    let Some(Value::Array(variants)) = input_schema::<T>().remove("oneOf") else {
         return Vec::new();
     };
     variants
@@ -311,7 +304,7 @@ fn single<T: JsonSchema>(
     Operation {
         action: action.into(),
         about: about.into(),
-        ..described(domain, level, &Value::Object(schema::<T>()), run)
+        ..described(domain, level, &Value::Object(input_schema::<T>()), run)
     }
 }
 
@@ -339,25 +332,11 @@ fn described(domain: &'static str, level: Level, schema: &Value, run: Run) -> Op
             .unwrap_or_default(),
         required: names("required")
             .filter_map(Value::as_str)
+            .filter(|name| *name != "now")
             .map(str::to_owned)
             .collect(),
         kind: None,
         run,
-    }
-}
-
-/// A type's schema with every type it holds written in place.
-fn schema<T: JsonSchema>() -> Map<String, Value> {
-    let generator = SchemaSettings::draft2020_12()
-        .for_deserialize()
-        .with(|settings| {
-            settings.inline_subschemas = true;
-            settings.meta_schema = None;
-        })
-        .into_generator();
-    match Value::from(generator.into_root_schema_for::<T>()) {
-        Value::Object(schema) => schema,
-        _ => Map::new(),
     }
 }
 

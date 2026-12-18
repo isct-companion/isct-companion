@@ -1,5 +1,4 @@
 use super::*;
-use crate::course_materials::CourseMaterials;
 use std::time::{Duration, SystemTime};
 
 struct Folder(PathBuf);
@@ -13,7 +12,6 @@ impl Folder {
     fn files(&self) -> CourseFiles {
         CourseFiles::new(
             DataStore::initialize_dir(self.0.join("data")).unwrap().0,
-            NoteStore::default(),
             Downloader::default(),
         )
     }
@@ -76,5 +74,4 @@ fn cleanup_follows_the_persons_setting() {
         .unwrap();
     assert_eq!(files.clean().unwrap(), 1);
     assert!(!recent.exists());
-    let _: CourseMaterials = files.materials().unwrap();
 }

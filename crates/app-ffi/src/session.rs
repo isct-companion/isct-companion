@@ -833,9 +833,6 @@ async fn initialize(
     } else {
         None
     };
-    #[cfg(feature = "demo")]
-    core.course_files.start(files.clone())?;
-    #[cfg(not(feature = "demo"))]
     core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
@@ -887,7 +884,7 @@ async fn initialize(
     #[cfg(feature = "demo")]
     {
         let core = inner.core.clone();
-        tokio::task::spawn_blocking(move || app_core::demo::seed(&core, &files))
+        tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
             .map_err(|detail| {

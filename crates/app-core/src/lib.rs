@@ -65,6 +65,8 @@ pub mod net;
 pub mod notes;
 pub mod notification;
 pub mod oauth;
+#[cfg(any(feature = "cli", feature = "agent"))]
+mod operation_schema;
 #[cfg(feature = "cli")]
 pub mod operations;
 pub mod plan;

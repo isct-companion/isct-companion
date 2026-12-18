@@ -195,12 +195,9 @@ fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
 }
 
 fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
-    workspace
-        .get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|row| row.get("deletedAt").is_none() && row.get("missingSince").is_none())
+    crate::schedule::array(workspace, key)
+        .iter()
+        .filter(|row| crate::schedule::visible(row))
         .cloned()
         .collect()
 }

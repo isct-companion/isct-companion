@@ -176,7 +176,7 @@ pub struct CourseMaterials {
 }
 
 impl CourseMaterials {
-    pub fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
+    pub(crate) fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
         Self {
             store,
             root,

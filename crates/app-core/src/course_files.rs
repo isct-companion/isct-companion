@@ -18,7 +18,6 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-/// The person's choice, in the data folder.
 const CHOICE: &str = "course-files-root.json";
 
 /// The desktop's own folder in the person's documents, and the development
@@ -28,7 +27,7 @@ pub const DEV_FOLDER: &str = "IsctCompanion Dev";
 
 #[derive(Clone)]
 pub struct CourseFiles {
-    store: DataStore,
+    pub(crate) store: DataStore,
     notes: NoteStore,
     downloads: Downloader,
     /// The platform's own folder, as the shell named it.
@@ -39,15 +38,14 @@ pub struct CourseFiles {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct CourseFolderInfo {
     pub root: PathBuf,
-    /// The person picked it.
     pub custom: bool,
 }
 
 impl CourseFiles {
-    pub(crate) fn new(store: DataStore, notes: NoteStore, downloads: Downloader) -> Self {
+    pub(crate) fn new(store: DataStore, downloads: Downloader) -> Self {
         Self {
             store,
-            notes,
+            notes: NoteStore::default(),
             downloads,
             own: Arc::default(),
         }
@@ -80,7 +78,6 @@ impl CourseFiles {
         }
     }
 
-    /// The folder in use.
     pub fn root(&self) -> Result<PathBuf, StorageError> {
         self.notes
             .selected_root()
@@ -97,7 +94,7 @@ impl CourseFiles {
     /// Keeps course files in `folder` from now on, or in the platform's own
     /// again. Files already saved stay where they are.
     pub fn choose(&self, folder: Option<&Path>) -> Result<CourseFolderInfo, StorageError> {
-        let failed = |error: String| StorageError::Storage(error);
+        let failed = StorageError::Storage;
         let choice = self.choice();
         let root = match folder {
             Some(folder) => folder
@@ -115,7 +112,7 @@ impl CourseFiles {
             .transpose()
             .map_err(|error| failed(error.to_string()))?;
         self.notes
-            .select_root(root, || match &record {
+            .select_root(root.clone(), || match &record {
                 Some(record) => durable_replace(&choice, record),
                 None => match fs::remove_file(&choice) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => {
@@ -125,7 +122,10 @@ impl CourseFiles {
                 },
             })
             .map_err(|error| failed(error.to_string()))?;
-        self.info()
+        Ok(CourseFolderInfo {
+            root,
+            custom: folder.is_some(),
+        })
     }
 
     pub fn notes(&self) -> Result<Notes, StorageError> {
@@ -133,11 +133,11 @@ impl CourseFiles {
     }
 
     pub fn materials(&self) -> Result<CourseMaterials, StorageError> {
-        Ok(CourseMaterials::new(
-            self.store.clone(),
-            self.root()?,
-            self.downloads.clone(),
-        ))
+        Ok(self.materials_at(self.root()?))
+    }
+
+    pub(crate) fn materials_at(&self, root: PathBuf) -> CourseMaterials {
+        CourseMaterials::new(self.store.clone(), root, self.downloads.clone())
     }
 
     /// Removes the downloaded files nobody opened for as long as the person's

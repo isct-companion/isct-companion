@@ -238,10 +238,10 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
     use serde_json::json;
 
     let fixture = Fixture::new("draft-eligibility");
-    let store = DataStore::initialize_dir(fixture.0.join("data")).unwrap().0;
-    let notes = NoteStore::default();
-    notes.at(fixture.0.join("files"));
-    let service = AssignmentWorkspaces::new(store.clone(), notes, Downloader::default());
+    let store = crate::data::DataStore::initialize_dir(fixture.0.join("data"))
+        .unwrap()
+        .0;
+    let service = AssignmentWorkspaces::new(crate::test_support::course_files(&store));
     let folder = created(&service.at().unwrap(), "a");
     fs::write(PathBuf::from(&folder.path).join("submit/answer.txt"), "x").unwrap();
 

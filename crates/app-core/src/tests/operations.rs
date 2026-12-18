@@ -161,7 +161,13 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
     assert_eq!(placed(|entry| entry.2), phones());
 
     let operations = operations();
+    // Undo receipts live only in the process that made the change.
     for operation in &operations {
+        assert!(
+            !operation.name().starts_with("commit.undo-"),
+            "{}",
+            operation.name()
+        );
         assert!(
             !operation.about.is_empty(),
             "{} says nothing",

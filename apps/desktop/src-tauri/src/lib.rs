@@ -531,10 +531,7 @@ pub fn run() {
             // Before the runtime starts syncing: the scene is in place by the
             // first read.
             #[cfg(feature = "demo")]
-            if let Err(error) = app_core::demo::seed(
-                &core_ports::core(app.handle()),
-                &lms_files::root(app.handle())?,
-            ) {
+            if let Err(error) = app_core::demo::seed(&core_ports::core(app.handle())) {
                 log::error!("[demo] {error}");
                 native_dialog::fatal(&format!("The demo scene could not be written: {error}"));
                 std::process::exit(1);

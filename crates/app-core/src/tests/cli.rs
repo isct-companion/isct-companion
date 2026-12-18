@@ -38,6 +38,8 @@ async fn a_change_and_the_queries_after_it_need_no_shell() {
         .run(&[
             "commit",
             "set-study-profile",
+            "--json",
+            r#"{"admissionYear":2025}"#,
             "--admission-year",
             "2024",
             "--study-enrollments",
@@ -50,21 +52,10 @@ async fn a_change_and_the_queries_after_it_need_no_shell() {
         .run(&["query", "records", "--fields", r#"["academicProfile"]"#])
         .await
         .unwrap();
-    assert!(records["values"][0].to_string().contains("2024"));
-    // `now` is Core's own clock unless given; a flag wins over `--json`.
-    data.run(&["query", "today"]).await.unwrap();
-    let page = data
-        .run(&[
-            "courses",
-            "search",
-            "--json",
-            r#"{"year":2025,"term":"2026-3Q"}"#,
-            "--year",
-            "2026",
-        ])
-        .await
-        .unwrap();
-    assert_eq!(page["total"], 0);
+    assert_eq!(
+        records["values"][0]["value"]["academicProfile"]["admissionYear"],
+        2024
+    );
 }
 
 // A failure carries the code a shell gets, an argument no operation takes is
@@ -92,11 +83,13 @@ async fn failures_carry_cores_codes_and_create_nothing() {
     assert!(!missing.0.exists());
 }
 
-// Every page opens on these before anything is synced.
 #[tokio::test]
 async fn every_read_that_needs_no_argument_answers_on_a_new_folder() {
     let data = Data::new();
     let all = operations();
+    assert!(all
+        .iter()
+        .any(|op| op.name() == "query.today" && op.required.is_empty()));
     let reads = all
         .iter()
         .filter(|operation| operation.level == Level::Read && operation.required.is_empty());

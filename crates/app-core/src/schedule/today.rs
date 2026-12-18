@@ -548,19 +548,8 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
     }
-    // A shown deadline leaves its list once it passes, so it is a boundary
-    // too when it comes before the phase's own.
-    let shown_due = view
-        .class_assignments
-        .iter()
-        .chain(view.deadline_hero.as_ref())
-        .filter_map(|item| item.due_at.as_deref())
-        .filter_map(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .filter(|due| *due > now)
-        .min();
     view.next_boundary = next_boundary
         .into_iter()
-        .chain(shown_due)
         .chain(exam_boundary)
         .chain(next_assignment_boundary(workspace, now))
         .min()
