@@ -1129,7 +1129,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
         );
 
         crate::workspace::WorkspaceService::new(device.store.clone())
-            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
                 shown: None,
                 edited: json!({"theme": "warm"}),
             })

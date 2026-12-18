@@ -552,7 +552,7 @@ describe("School accounts", () => {
         handle: (command) => {
           if (command === "school_credential_status") return status;
           if (command === "school_session_snapshot") return noSession;
-          if (command === "delete_school_credentials") {
+          if (command === "delete_credentials") {
             status.science = notConfigured();
             return true;
           }
@@ -563,18 +563,18 @@ describe("School accounts", () => {
       await clickButton(account(mounted, "science"), "Remove");
       const confirm = await wait(() => openDialog());
       // Asking is not doing.
-      expect(mounted.core.commands("delete_school_credentials")).toHaveLength(
+      expect(mounted.core.commands("delete_credentials")).toHaveLength(
         0,
       );
 
       await clickButton(confirm, "Remove");
       await wait(() =>
-        expect(mounted.core.commands("delete_school_credentials")).toHaveLength(
+        expect(mounted.core.commands("delete_credentials")).toHaveLength(
           1,
         ),
       );
       expect(
-        mounted.core.commands("delete_school_credentials")[0].args,
+        mounted.core.commands("delete_credentials")[0].args,
       ).toEqual({
         profile: "science",
       });
@@ -965,8 +965,8 @@ describe("Backup", () => {
       let credentials: CredentialBackupState = "off";
       const mounted = await mountBackup({
         handle: (command, args) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "set_cloud_sync_provider") {
+          if (command === "cloud_state") return cloudState();
+          if (command === "set_cloud_enabled") {
             const enabled = args.enabled === true;
             return cloudState({
               providers: [
@@ -979,13 +979,13 @@ describe("Backup", () => {
               ],
             });
           }
-          if (command === "cloud_credential_sync_state") return credentials;
-          if (command === "enable_cloud_credential_sync") {
+          if (command === "credential_backup_state") return credentials;
+          if (command === "enable_credential_backup") {
             credentials = "on";
             return true;
           }
-          if (command === "change_cloud_credential_sync_password") return true;
-          if (command === "delete_cloud_credential_sync") {
+          if (command === "change_credential_backup_password") return true;
+          if (command === "delete_credential_backup") {
             credentials = "off";
             return true;
           }
@@ -1000,12 +1000,12 @@ describe("Backup", () => {
 
       await click(driveToggle(pane));
       await wait(() =>
-        expect(mounted.core.commands("set_cloud_sync_provider")).toHaveLength(
+        expect(mounted.core.commands("set_cloud_enabled")).toHaveLength(
           1,
         ),
       );
       expect(
-        mounted.core.commands("set_cloud_sync_provider")[0].args,
+        mounted.core.commands("set_cloud_enabled")[0].args,
       ).toMatchObject({
         provider: "google-drive",
         enabled: true,
@@ -1034,7 +1034,7 @@ describe("Backup", () => {
       await wait(() =>
         expect(
           mounted.core
-            .commands("change_cloud_credential_sync_password")
+            .commands("change_credential_backup_password")
             .map((call) => call.args),
         ).toEqual([{ current: first, password: next }]),
       );
@@ -1047,7 +1047,7 @@ describe("Backup", () => {
       await click(remove);
       const confirm = await wait(() => openDialog());
       expect(
-        mounted.core.commands("delete_cloud_credential_sync"),
+        mounted.core.commands("delete_credential_backup"),
       ).toHaveLength(0);
       await clickButton(confirm, "Delete");
       await wait(() => buttonIn(credentialSync()!, "Set up"));
@@ -1060,8 +1060,8 @@ describe("Backup", () => {
     async () => {
       const mounted = await mountBackup({
         handle: (command) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "sync_cloud_now") return cloudState();
+          if (command === "cloud_state") return cloudState();
+          if (command === "sync_cloud") return cloudState();
           if (command === "preview_cloud_restore")
             return {
               changes: {
@@ -1110,7 +1110,7 @@ describe("Backup", () => {
               },
               unsaved: false,
             };
-          if (command === "restore_cloud_version") return cloudState();
+          if (command === "restore_cloud") return cloudState();
           return undefined;
         },
       });
@@ -1118,18 +1118,18 @@ describe("Backup", () => {
 
       await clickButton(pane, "Upload");
       await wait(() =>
-        expect(mounted.core.commands("sync_cloud_now")).toHaveLength(1),
+        expect(mounted.core.commands("sync_cloud")).toHaveLength(1),
       );
-      expect(mounted.core.commands("sync_cloud_now")[0].args).toMatchObject({
+      expect(mounted.core.commands("sync_cloud")[0].args).toMatchObject({
         direction: "upload",
       });
 
       await wait(() => expect(buttonIn(pane, "Download").disabled).toBe(false));
       await clickButton(pane, "Download");
       await wait(() =>
-        expect(mounted.core.commands("sync_cloud_now")).toHaveLength(2),
+        expect(mounted.core.commands("sync_cloud")).toHaveLength(2),
       );
-      expect(mounted.core.commands("sync_cloud_now")[1].args).toMatchObject({
+      expect(mounted.core.commands("sync_cloud")[1].args).toMatchObject({
         direction: "pull",
       });
 
@@ -1139,13 +1139,13 @@ describe("Backup", () => {
       expect(confirm.textContent).toContain("Gym");
       expect(confirm.querySelector("del")?.textContent).toBe("Mist");
       expect(confirm.querySelector("ins")?.textContent).toBe("Warm");
-      expect(mounted.core.commands("restore_cloud_version")).toHaveLength(0);
+      expect(mounted.core.commands("restore_cloud")).toHaveLength(0);
 
       await clickButton(confirm, "Restore");
       await wait(() =>
-        expect(mounted.core.commands("restore_cloud_version")).toHaveLength(1),
+        expect(mounted.core.commands("restore_cloud")).toHaveLength(1),
       );
-      expect(mounted.core.commands("restore_cloud_version")[0].args).toEqual({
+      expect(mounted.core.commands("restore_cloud")[0].args).toEqual({
         id: "v1",
       });
     },
@@ -1157,8 +1157,8 @@ describe("Backup", () => {
     async () => {
       const mounted = await mountBackup({
         handle: (command, args) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "set_cloud_sync_automatic")
+          if (command === "cloud_state") return cloudState();
+          if (command === "set_cloud_automatic")
             return cloudState({ automatic: args.automatic === true });
           return undefined;
         },
@@ -1167,11 +1167,11 @@ describe("Backup", () => {
 
       await click(autoToggle(pane));
       await wait(() =>
-        expect(mounted.core.commands("set_cloud_sync_automatic")).toHaveLength(
+        expect(mounted.core.commands("set_cloud_automatic")).toHaveLength(
           1,
         ),
       );
-      expect(mounted.core.commands("set_cloud_sync_automatic")[0].args).toEqual(
+      expect(mounted.core.commands("set_cloud_automatic")[0].args).toEqual(
         {
           automatic: true,
         },
@@ -1314,7 +1314,7 @@ function studyIntents(mounted: MountedApp) {
 /** Every study-profile write the page sent to Core, accepted or not. */
 const writes = (mounted: MountedApp) =>
   mounted.core
-    .commands("mutate_workspace")
+    .commands("commit")
     .filter(
       ({ args }) =>
         (args.intent as { kind: string }).kind === "setStudyProfile",
@@ -1432,7 +1432,7 @@ describe("Study profile", () => {
         // is the only way to observe a real mutation in flight, and then
         // refuses it. Later saves commit.
         handle: (command) => {
-          if (command !== "mutate_workspace" || !held) return undefined;
+          if (command !== "commit" || !held) return undefined;
           held = false;
           return new Promise((_, reject) => {
             refuse = () => reject(new Error("duplicate term"));
@@ -1620,7 +1620,7 @@ describe("Academic calendar profile", () => {
             (query as { profile: Workspace["academicProfile"] }).profile,
         },
         handle: (command) => {
-          if (command === "mutate_workspace" && rejectSave)
+          if (command === "commit" && rejectSave)
             throw new Error("Cannot save profile");
           return undefined;
         },
@@ -1695,7 +1695,7 @@ describe("Page redesign", () => {
           }),
         },
         handle: (command) => {
-          if (command === "mutate_workspace" && rejectSave)
+          if (command === "commit" && rejectSave)
             throw new Error("Cannot save styles");
           return undefined;
         },

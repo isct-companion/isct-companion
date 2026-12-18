@@ -295,7 +295,7 @@ describe("The weekly event editor", () => {
         workspace,
         queries: eventQueries(),
         handle: (command) => {
-          if (command === "mutate_workspace" && rejectFirst) {
+          if (command === "commit" && rejectFirst) {
             rejectFirst = false;
             throw new Error("Core rejected the save");
           }

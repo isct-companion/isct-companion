@@ -25,7 +25,7 @@ fn device(app: &AppHandle) -> Option<Arc<dyn ResetDevice>> {
 /// Clears what `scope` names and returns what went. A full reset first
 /// stops cloud sync; no cloud copy changes.
 #[tauri::command]
-pub(crate) async fn reset_caches(
+pub(crate) async fn reset(
     webview: tauri::Webview,
     app: AppHandle,
     scope: ResetScope,
@@ -42,9 +42,9 @@ pub(crate) async fn reset_caches(
         .map_err(CommandError::from)
 }
 
-/// What `reset_caches(scope)` would remove now, for the confirmation panel.
+/// What `reset(scope)` would remove now, for the confirmation panel.
 #[tauri::command]
-pub(crate) async fn reset_caches_preview(
+pub(crate) async fn reset_preview(
     webview: tauri::Webview,
     app: AppHandle,
     scope: ResetScope,

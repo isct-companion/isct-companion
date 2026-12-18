@@ -249,7 +249,7 @@ pub(crate) async fn list_course_notes(
 /// course file from disk, downloaded first when asked; files over `limit`
 /// bytes are reported instead of downloaded.
 #[tauri::command]
-pub(crate) async fn open_course_material(
+pub(crate) async fn open_material(
     webview: tauri::Webview,
     app: AppHandle,
     course_id: String,
@@ -292,7 +292,7 @@ pub(crate) async fn open_course_file(
 }
 /// Remove downloaded course files not opened for `days` days. Notes are kept.
 #[tauri::command]
-pub(crate) async fn clean_course_materials(
+pub(crate) async fn clean_materials(
     webview: tauri::Webview,
     app: AppHandle,
     days: u64,

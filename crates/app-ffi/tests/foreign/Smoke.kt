@@ -32,11 +32,11 @@ fun main(args:Array<String>) = runBlocking {
     check(offline is SchoolConnectOutcome.Unreachable) { "An offline connect must not sign in" }
     check(!(session.credentialStatus().value() as OperationResult.Credentials).status.tokyoTech.saved)
     val stream=session.subscribe()
-    val op=session.mutateCommit(WorkspaceIntent.SetStudyProfile(2026,emptyList()))
+    val op=session.commit(WorkspaceIntent.SetStudyProfile(2026,emptyList()))
     check(!op.cancel())
     val committed=(op.value() as OperationResult.Committed).commit
     check(committed.changes.isNotEmpty())
-    try {session.mutateCommit(WorkspaceIntent.SetStudyProfile(1999,emptyList())).value();error("Missing rejection")}
+    try {session.commit(WorkspaceIntent.SetStudyProfile(1999,emptyList())).value();error("Missing rejection")}
     catch(e:SdkException) { check(e.sdkCode==ErrorCode.INVALID_INPUT) { "Unexpected failure $e" } }
     check(stream.next() is StreamUpdate.Event)
     val queries=listOf(WorkspaceQuery.Today("2026-10-15T09:00:00+09:00"),WorkspaceQuery.TaskView("2026-10-15T09:00:00+09:00"))
@@ -58,7 +58,7 @@ fun main(args:Array<String>) = runBlocking {
     stream.unsubscribe()
     try {stream.next();error("Expected closed stream")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.shutdown();session.shutdown()
-    try {session.mutateCommit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
+    try {session.commit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.close();stream.close();directory.deleteRecursively()
     println("KOTLIN_CORE_SDK_SMOKE_PASSED")
 }

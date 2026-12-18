@@ -80,7 +80,7 @@ impl Fixture {
     /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
-        service.mutate_commit(intent).unwrap();
+        service.commit(intent).unwrap();
     }
 }
 

@@ -5,7 +5,7 @@ use app_core::workspace::{WorkspaceCommit, WorkspaceIntent};
 /// Applies one intent and answers what it changed; the window queries again
 /// what reads those changes.
 #[tauri::command]
-pub(crate) async fn mutate_workspace(
+pub(crate) async fn commit(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     intent: WorkspaceIntent,
@@ -13,12 +13,8 @@ pub(crate) async fn mutate_workspace(
     require_local_main(&webview)?;
     let started = std::time::Instant::now();
     let core = core_ports::core(&app);
-    let commit = run_data_command(move || {
-        core.workspace
-            .mutate_commit(intent)
-            .map_err(CommandError::from)
-    })
-    .await?;
+    let commit =
+        run_data_command(move || core.workspace.commit(intent).map_err(CommandError::from)).await?;
     if std::env::var_os("ISCT_TRACE_READS").is_some() {
         log::info!(
             "[native-mutation] persist_ms={}",

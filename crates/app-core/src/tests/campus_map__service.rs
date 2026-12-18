@@ -379,7 +379,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .is_none());
 
         crate::workspace::WorkspaceService::new(service.store.clone())
-            .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
+            .commit(crate::workspace::WorkspaceIntent::SetPreferences {
                 changes: vec![crate::schedule::Preference::CampusMapRoomView {
                     value: "overview".into(),
                 }],

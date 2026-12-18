@@ -22,11 +22,11 @@ export class LocalRepository implements WorkspaceRepository {
 /** Desktop adapter. Rust owns validation, migration, persistence and backups. */
 export class SqliteRepository implements WorkspaceRepository {
   async export() {
-    return invoke<string>("export_data");
+    return invoke<string>("export_backup");
   }
 
   async import(document: string) {
-    await invoke<void>("import_data", { document });
+    await invoke<void>("import_backup", { document });
   }
 }
 

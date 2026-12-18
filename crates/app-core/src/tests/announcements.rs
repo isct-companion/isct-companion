@@ -71,7 +71,7 @@ fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stay
         assert_eq!(ids(&view_at(&data, now)), ["newer", "older", "fixed"]);
         for id in ["newer", "fixed"] {
             workspace
-                .mutate_commit(WorkspaceIntent::DismissAnnouncement { id: id.into() })
+                .commit(WorkspaceIntent::DismissAnnouncement { id: id.into() })
                 .unwrap();
         }
     }

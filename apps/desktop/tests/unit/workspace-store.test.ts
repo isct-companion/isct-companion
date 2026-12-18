@@ -402,8 +402,8 @@ describe("SQLite repository", () => {
     installHost({
       workspace: workspaceFixture(),
       handle: (command) => {
-        if (command === "export_data") return exported;
-        if (command === "import_data") throw new Error("core migration failed");
+        if (command === "export_backup") return exported;
+        if (command === "import_backup") throw new Error("core migration failed");
         return undefined;
       },
     });
@@ -926,7 +926,7 @@ describe("Tauri bridge contract", () => {
   it("rejects a native answer that is not the promised shape", async () => {
     const { invoke } = invokeSeam((command) => {
       switch (command) {
-        case "delete_school_credentials":
+        case "delete_credentials":
           return "yes";
         case "request_notification_permission":
         case "notification_permission":

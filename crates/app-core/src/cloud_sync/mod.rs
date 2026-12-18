@@ -616,7 +616,7 @@ impl CloudSync {
         });
     }
 
-    // Events are hints; the UI re-reads `cloud_sync_state`, and the sink
+    // Events are hints; the UI re-reads `cloud_state`, and the sink
     // reports its own delivery failures.
     fn publish(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let state = self.state()?;

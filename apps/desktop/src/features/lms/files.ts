@@ -122,7 +122,7 @@ export async function openMaterial(
     limit,
   }: { download?: boolean; readText?: boolean; limit?: number } = {},
 ): Promise<Material> {
-  return invoke("open_course_material", {
+  return invoke("open_material", {
     courseId,
     url,
     download,

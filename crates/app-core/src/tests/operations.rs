@@ -23,33 +23,33 @@ type Names = &'static [&'static str];
 #[rustfmt::skip]
 const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("query"), &["schedule_query"], &["schedule_query"]),
-    (Is("commit"), &["mutate_workspace"], &["mutate_commit"]),
+    (Is("commit"), &["commit"], &["commit"]),
     (Is("courses.search"), &["finder_query"], &["finder_query"]),
-    (Is("backup.export"), &["export_data"], &["export_backup"]),
+    (Is("backup.export"), &["export_backup"], &["export_backup"]),
     (Is("sync.status"), &["sync_snapshot"], &["sync_snapshot"]),
-    (Is("reset-preview"), &["reset_caches_preview"], &["reset_preview"]),
+    (Is("reset-preview"), &["reset_preview"], &["reset_preview"]),
 
-    (Planned("backup.import"), &["import_data"], &["apply_backup"]),
+    (Planned("backup.import"), &["import_backup"], &["import_backup"]),
     (Planned("backup.run-scheduled"), &["run_scheduled_task"], &[]),
-    (Planned("reset"), &["reset_caches"], &["reset"]),
+    (Planned("reset"), &["reset"], &["reset"]),
     (Planned("sync.refresh"), &["sync_hint"], &["sync_hint"]),
     (Planned("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),
     (Planned("accounts.connect"), &["connect_school", "import_school_otp", "parse_school_matrix"], &["connect_school", "import_otp", "parse_matrix_text"]),
     (Planned("accounts.retry"), &["retry_school"], &["retry_school"]),
-    (Planned("accounts.delete"), &["delete_school_credentials"], &["delete_credentials"]),
-    (Planned("cloud.status"), &["cloud_sync_state"], &["cloud_state"]),
-    (Planned("cloud.set-enabled"), &["set_cloud_sync_provider"], &["set_cloud_enabled"]),
-    (Planned("cloud.set-automatic"), &["set_cloud_sync_automatic"], &["set_cloud_automatic"]),
-    (Planned("cloud.sync"), &["sync_cloud_now"], &["sync_cloud"]),
+    (Planned("accounts.delete"), &["delete_credentials"], &["delete_credentials"]),
+    (Planned("cloud.status"), &["cloud_state"], &["cloud_state"]),
+    (Planned("cloud.set-enabled"), &["set_cloud_enabled"], &["set_cloud_enabled"]),
+    (Planned("cloud.set-automatic"), &["set_cloud_automatic"], &["set_cloud_automatic"]),
+    (Planned("cloud.sync"), &["sync_cloud"], &["sync_cloud"]),
     (Planned("cloud.preview-restore"), &["preview_cloud_restore"], &["preview_cloud_restore"]),
-    (Planned("cloud.restore"), &["restore_cloud_version"], &["restore_cloud"]),
-    (Planned("credential-backup.status"), &["cloud_credential_sync_state"], &["credential_backup_state"]),
-    (Planned("credential-backup.enable"), &["enable_cloud_credential_sync"], &["enable_credential_backup"]),
-    (Planned("credential-backup.change-password"), &["change_cloud_credential_sync_password"], &["change_credential_backup_password"]),
-    (Planned("credential-backup.disable"), &["clear_cloud_credential_sync_password"], &["disable_credential_backup"]),
-    (Planned("credential-backup.delete"), &["delete_cloud_credential_sync"], &["delete_credential_backup"]),
-    (Planned("materials.open"), &["open_course_material"], &["open_material"]),
-    (Planned("materials.clean"), &["clean_course_materials"], &["clean_materials"]),
+    (Planned("cloud.restore"), &["restore_cloud"], &["restore_cloud"]),
+    (Planned("credential-backup.status"), &["credential_backup_state"], &["credential_backup_state"]),
+    (Planned("credential-backup.enable"), &["enable_credential_backup"], &["enable_credential_backup"]),
+    (Planned("credential-backup.change-password"), &["change_credential_backup_password"], &["change_credential_backup_password"]),
+    (Planned("credential-backup.disable"), &["disable_credential_backup"], &["disable_credential_backup"]),
+    (Planned("credential-backup.delete"), &["delete_credential_backup"], &["delete_credential_backup"]),
+    (Planned("materials.open"), &["open_material"], &["open_material"]),
+    (Planned("materials.clean"), &["clean_materials"], &["clean_materials"]),
     (Planned("materials.folder"), &["course_storage_info", "choose_course_storage"], &[]),
     (Planned("notes.save"), &["save_course_note"], &[]),
     (Planned("notes.read"), &["read_course_note"], &[]),
@@ -58,7 +58,9 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("workspaces.show"), &["assignment_workspace"], &[]),
     (Planned("workspaces.create"), &["create_assignment_workspace"], &[]),
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),
-    (Planned("workspaces.prepare"), &["prepare_workspace_submission"], &["prepare_hand_in"]),
+    // From the assignment's folder on the desktop, from shared files on a phone.
+    (Planned("workspaces.prepare"), &["prepare_workspace_submission"], &[]),
+    (Planned("hand-in.prepare"), &[], &["prepare_hand_in"]),
     (Planned("workspaces.delete"), &["delete_workspace"], &[]),
     (Planned("workspaces.clean"), &["clean_workspaces"], &[]),
     (Planned("past-exams"), &["exam_share", "exam_retain_file"], &["exam_share"]),
@@ -159,7 +161,10 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
     assert_eq!(placed(|entry| entry.2), phones());
 
     let operations = operations();
-    for (place, ..) in ENTRIES {
+    for (place, desktop, phones) in ENTRIES {
+        if let (Is(name) | Planned(name), [desktop], [phone]) = (place, *desktop, *phones) {
+            assert_eq!(desktop, phone, "{name} has two names");
+        }
         let matches = |name: &str| {
             operations
                 .iter()

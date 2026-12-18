@@ -898,7 +898,7 @@ describe("store failures", () => {
       shellOptions({
         workspace: workspaceFixture(),
         handle: (command, args, core) => {
-          if (command === "mutate_workspace") throw new Error("Disk is full");
+          if (command === "commit") throw new Error("Disk is full");
           return baseHandle(command, args, core);
         },
       }),
@@ -917,7 +917,7 @@ describe("store failures", () => {
     );
     await until(() =>
       expect(
-        core.calls.some((call) => call.command === "mutate_workspace"),
+        core.calls.some((call) => call.command === "commit"),
       ).toBe(true),
     );
     await advance(50);

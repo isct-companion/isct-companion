@@ -253,10 +253,7 @@ fn school_pull(
 }
 
 fn mutate(core: &Core, intent: WorkspaceIntent) -> Result<(), String> {
-    core.workspace
-        .mutate_commit(intent)
-        .map(|_| ())
-        .map_err(text)
+    core.workspace.commit(intent).map(|_| ()).map_err(text)
 }
 
 /// The internal id of the course the LMS lists as `lms_course`.

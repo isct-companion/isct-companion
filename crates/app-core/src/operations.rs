@@ -93,15 +93,7 @@ pub fn operations() -> Vec<Operation> {
         "commit",
         Level::Local,
         |core, arguments| {
-            async move {
-                answer(
-                    &core
-                        .workspace
-                        .mutate_commit(parse(arguments)?)
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
+            async move { answer(&core.workspace.commit(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
     list.push(single::<FinderRequest>(

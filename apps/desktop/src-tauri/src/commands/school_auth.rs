@@ -46,7 +46,7 @@ pub(crate) async fn connect_school(
 }
 
 #[tauri::command]
-pub(crate) async fn delete_school_credentials(
+pub(crate) async fn delete_credentials(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     profile: SchoolAuthProfile,

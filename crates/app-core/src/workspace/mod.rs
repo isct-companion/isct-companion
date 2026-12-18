@@ -455,7 +455,7 @@ impl WorkspaceService {
 
     /// Applies `intent` and returns what it changed, for a shell that
     /// queries again what reads those changes.
-    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, DataError> {
+    pub fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, DataError> {
         // The receipt and database change are one operation. A second caller
         // can see the new database state before this call returns; keep it
         // from copying the preceding receipt or overwriting the new one.

@@ -254,7 +254,7 @@ fn desktop_mutations(
     let intent = |value: serde_json::Value| serde_json::from_value::<WorkspaceIntent>(value);
     let run = |name: &str, intent: WorkspaceIntent| -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
-        let commit = service.mutate_commit(intent)?;
+        let commit = service.commit(intent)?;
         let mutation_ms = start.elapsed().as_millis();
         println!(
             "desktop {name}: mutation_ms={mutation_ms} changes={:?} {}",
@@ -421,7 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for term in ["2026-1Q", "2026-2Q", "2026-3Q", "2026-4Q"] {
         let start = Instant::now();
-        service.mutate_commit(WorkspaceIntent::SelectTerm {
+        service.commit(WorkspaceIntent::SelectTerm {
             term_id: term.into(),
         })?;
         let mutation_ms = start.elapsed().as_millis();
@@ -437,7 +437,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mark in ["cancelled", "class", "exam", "class"] {
         let start = Instant::now();
         // What the desktop command answers: the changes and seq.
-        let commit = service.mutate_commit(WorkspaceIntent::MarkSession {
+        let commit = service.commit(WorkspaceIntent::MarkSession {
             key: key.clone(),
             mark: mark.into(),
         })?;
@@ -469,7 +469,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for mark in ["cancelled", "class", "exam", "class"] {
         touch()?;
         let start = Instant::now();
-        service.mutate_commit(WorkspaceIntent::MarkSession {
+        service.commit(WorkspaceIntent::MarkSession {
             key: key.clone(),
             mark: mark.into(),
         })?;

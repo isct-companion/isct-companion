@@ -12,7 +12,7 @@ export const localFileUrl = (path: string) => convertFileSrc(path);
 
 /** Remove downloaded files not opened for `days` days. */
 export const cleanMaterials = (days: number): Promise<number> =>
-  invoke("clean_course_materials", { days });
+  invoke("clean_materials", { days });
 
 /** Remove workspaces unchanged for a month; returns how many. */
 export const cleanWorkspaces = () => invoke<number>("clean_workspaces");

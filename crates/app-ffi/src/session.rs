@@ -339,9 +339,9 @@ impl Session {
     }
     /// Applies one intent and answers what it changed and the commit
     /// sequence; a shell queries again what reads the changes.
-    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
+    pub fn commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
-            let commit = i.core.workspace.mutate_commit(project_input(intent)?)?;
+            let commit = i.core.workspace.commit(project_input(intent)?)?;
             Ok(OperationResult::Committed {
                 commit: project(commit)?,
             })
@@ -517,7 +517,7 @@ impl Session {
     /// The styles switch a school page shows (`SchoolWebPage::styles`):
     /// turns this device's styles for the site of the page in front on or off
     /// and reloads the open pages of that site. Answers the commit like
-    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    /// `commit`; the page's new switch arrives as `school-web-page`.
     pub fn set_school_page_styles(
         &self,
         site: SchoolSite,
@@ -608,7 +608,7 @@ impl Session {
     }
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
-    pub fn apply_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
+    pub fn import_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             i.sync
                 .restore_document(i.sync_services.clone(), document.0)

@@ -88,7 +88,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         )
         .unwrap();
     crate::workspace::WorkspaceService::new(original.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+        .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
             shown: None,
             edited: json!({"theme": "warm"}),
         })
@@ -138,7 +138,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         .apply(&synced, WorkspaceChangeSource::CloudSync)
         .unwrap();
     crate::workspace::WorkspaceService::new(store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+        .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
             shown: None,
             edited: json!({"theme": "mist"}),
         })
@@ -180,7 +180,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     // the same lines.
     let style = |site: &str, part: &str, text: &str, base: &str| {
         crate::workspace::WorkspaceService::new(laptop.store.clone())
-            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
                 shown: None,
                 edited: json!({"customization": {"sites": {site: {part: {"text": text, "base": base}}}}}),
             })
@@ -207,7 +207,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     laptop.add_event("added after");
     // A preference never changed has no record in the old copy.
     crate::workspace::WorkspaceService::new(laptop.store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+        .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
             shown: None,
             edited: json!({"notifications": {"exams": false}}),
         })

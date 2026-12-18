@@ -715,7 +715,7 @@ describe("the course planner", () => {
         handle: finderHandler(
           { courses: [eligible] },
           (command, _args, core) =>
-            command === "mutate_workspace"
+            command === "commit"
               ? gate.then(() => {
                   const rows = [eligibleCourse];
                   core.publish(
@@ -899,7 +899,7 @@ describe("course eligibility", () => {
         workspace: workspaceFixture(),
         queries: plannerQueries(),
         handle: finderHandler({ courses: [eligible] }, (command, args) => {
-          if (command === "mutate_workspace") {
+          if (command === "commit") {
             const intent = args.intent as { kind: string };
             if (intent.kind === "addCatalogCourses")
               throw new Error("write failed");
@@ -1370,7 +1370,7 @@ describe("the year and quarter picker", () => {
             }),
         },
         handle: finderHandler({ courses: [eligible] }, (command) => {
-          if (command === "mutate_workspace" && failNextSelection)
+          if (command === "commit" && failNextSelection)
             return new Promise((_resolve, reject) => {
               rejectSelection = reject;
             });

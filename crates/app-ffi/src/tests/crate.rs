@@ -94,7 +94,7 @@ impl Fixture {
         }
     }
     async fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, SdkError> {
-        match self.session.mutate_commit(intent)?.await_result().await? {
+        match self.session.commit(intent)?.await_result().await? {
             OperationResult::Committed { commit } => Ok(commit),
             _ => panic!("wrong result"),
         }
@@ -180,7 +180,7 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     // A shell hears a commit as its changes and sequence.
     let OperationResult::Committed { commit } = f
         .session
-        .mutate_commit(WorkspaceIntent::SetStudyProfile {
+        .commit(WorkspaceIntent::SetStudyProfile {
             admission_year: Some(2027),
             study_enrollments: Vec::new(),
         })
@@ -307,21 +307,21 @@ async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
     let f = Fixture::new().await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let release = gate.clone();
-    let op = f
-        .session
-        .start(false, move |i, _| async move {
-            release.notified().await;
-            let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetStudyProfile {
-                    admission_year: Some(2025),
-                    study_enrollments: Vec::new(),
-                },
-            )?;
-            Ok(OperationResult::Committed {
-                commit: crate::json::project(commit)?,
+    let op =
+        f.session
+            .start(false, move |i, _| async move {
+                release.notified().await;
+                let commit = i.core.workspace.commit(
+                    app_core::workspace::WorkspaceIntent::SetStudyProfile {
+                        admission_year: Some(2025),
+                        study_enrollments: Vec::new(),
+                    },
+                )?;
+                Ok(OperationResult::Committed {
+                    commit: crate::json::project(commit)?,
+                })
             })
-        })
-        .unwrap();
+            .unwrap();
     assert!(!op.cancel().unwrap());
     op.detach().unwrap();
     assert!(refused(&op.await_result().await, ErrorCode::Cancelled));
@@ -365,21 +365,21 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     let f = Fixture::new().await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let release = gate.clone();
-    let write = f
-        .session
-        .start(false, move |i, _| async move {
-            release.notified().await;
-            let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetStudyProfile {
-                    admission_year: Some(2024),
-                    study_enrollments: Vec::new(),
-                },
-            )?;
-            Ok(OperationResult::Committed {
-                commit: crate::json::project(commit)?,
+    let write =
+        f.session
+            .start(false, move |i, _| async move {
+                release.notified().await;
+                let commit = i.core.workspace.commit(
+                    app_core::workspace::WorkspaceIntent::SetStudyProfile {
+                        admission_year: Some(2024),
+                        study_enrollments: Vec::new(),
+                    },
+                )?;
+                Ok(OperationResult::Committed {
+                    commit: crate::json::project(commit)?,
+                })
             })
-        })
-        .unwrap();
+            .unwrap();
     let cancellable = f
         .session
         .start(true, |_, cancel| async move {
@@ -408,8 +408,7 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
     assert!(refused(
-        &f.session
-            .mutate_commit(WorkspaceIntent::MarkTimetableReviewed),
+        &f.session.commit(WorkspaceIntent::MarkTimetableReviewed),
         ErrorCode::Stopped
     ));
     assert!(refused(&f.session.subscribe(), ErrorCode::Stopped));
@@ -718,7 +717,7 @@ async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
         }));
     let events = f.session.subscribe().unwrap();
     f.session
-        .apply_backup(JsonValue(document))
+        .import_backup(JsonValue(document))
         .unwrap()
         .await_result()
         .await
@@ -1022,7 +1021,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
             "endTime": "11:00"
         }));
     mac.session
-        .apply_backup(JsonValue(document))
+        .import_backup(JsonValue(document))
         .unwrap()
         .await_result()
         .await
@@ -1081,7 +1080,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
         }));
     phone
         .session
-        .apply_backup(JsonValue(document))
+        .import_backup(JsonValue(document))
         .unwrap()
         .await_result()
         .await

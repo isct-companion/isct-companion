@@ -246,7 +246,7 @@ async fn update_checks_offer_a_version_once_per_run() {
     let workspace = crate::workspace::WorkspaceService::new(store.clone());
     let enable = |on| {
         workspace
-            .mutate_commit(WorkspaceIntent::SetPreferences {
+            .commit(WorkspaceIntent::SetPreferences {
                 changes: vec![crate::schedule::Preference::AppUpdateChecks { on }],
             })
             .unwrap();
@@ -1345,7 +1345,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     });
     let error = core
         .workspace
-        .mutate_commit(edit(&second, None, None, None))
+        .commit(edit(&second, None, None, None))
         .unwrap_err();
     // A disappeared mark is a specific domain failure.
     assert_eq!(

@@ -1165,7 +1165,7 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
 
     // With no calendar boundary, the cached current term follows the selection.
     crate::workspace::WorkspaceService::new(store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::SelectTerm {
+        .commit(crate::workspace::WorkspaceIntent::SelectTerm {
             term_id: "2099-3Q".into(),
         })
         .unwrap();

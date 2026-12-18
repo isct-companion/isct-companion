@@ -156,12 +156,12 @@ func require(_ condition: Bool, _ detail: String) throws {
         }
         try require(!status.tokyoTech.saved, "An offline connect must save nothing")
         let stream = try session.subscribe()
-        let write = try session.mutateCommit(intent: .setStudyProfile(admissionYear: 2026, studyEnrollments: []))
+        let write = try session.commit(intent: .setStudyProfile(admissionYear: 2026, studyEnrollments: []))
         try require(try !write.cancel(), "Transactions must not be aborted")
         guard case let .committed(committed) = try await write.value() else { throw NSError(domain:"mutation",code:1) }
         try require(!committed.changes.isEmpty, "Mutation did not commit")
         do {
-            _ = try await session.mutateCommit(intent: .setStudyProfile(admissionYear: 1999, studyEnrollments: [])).value()
+            _ = try await session.commit(intent: .setStudyProfile(admissionYear: 1999, studyEnrollments: [])).value()
             throw NSError(domain:"missing-rejection",code:1)
         } catch let error as SdkError where error.code == .invalidInput { }
         guard case .event = try await stream.next() else { throw NSError(domain:"missing-event",code:1) }
@@ -186,7 +186,7 @@ func require(_ condition: Bool, _ detail: String) throws {
         do { _ = try await stream.next(); throw NSError(domain:"expected-closed-stream",code:1) } catch let error as SdkError where error.code == .stopped { }
         try await session.shutdown()
         try await session.shutdown()
-        do { _ = try session.mutateCommit(intent: .markTimetableReviewed); throw NSError(domain:"expected-closed",code:1) } catch let error as SdkError where error.code == .stopped { }
+        do { _ = try session.commit(intent: .markTimetableReviewed); throw NSError(domain:"expected-closed",code:1) } catch let error as SdkError where error.code == .stopped { }
         try FileManager.default.removeItem(at:directory)
         print("SWIFT_CORE_SDK_SMOKE_PASSED")
     }

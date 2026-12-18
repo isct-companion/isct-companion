@@ -32,7 +32,7 @@ impl WorkspaceService {
 
     /// Commits `intent`, then reads back what it left.
     pub(crate) fn apply(&self, intent: WorkspaceIntent) -> Result<ReadBack, DataError> {
-        self.mutate_commit(intent)?;
+        self.commit(intent)?;
         self.read_back()
     }
 }
@@ -838,7 +838,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     // A right-click mark is one more field of the same override, so a later
     // schedule edit keeps it and marking the source kind removes it again.
     let commit = service
-        .mutate_commit(WorkspaceIntent::MarkSession {
+        .commit(WorkspaceIntent::MarkSession {
             key: second.into(),
             mark: "cancelled".into(),
         })
@@ -881,7 +881,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     );
     // Only the last mark can be undone, and only once.
     assert!(service
-        .mutate_commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
+        .commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
         .is_err());
     mutate(
         &service,
@@ -1339,7 +1339,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
         );
     }
     let switched = service
-        .mutate_commit(settings_patch(json!({"contentLanguage": "ja"})))
+        .commit(settings_patch(json!({"contentLanguage": "ja"})))
         .unwrap();
     assert_eq!(switched.changes, [WorkspaceChange::Settings]);
     let japanese = service.read_back().unwrap();
@@ -2131,7 +2131,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     use crate::data::{CommitObserver, WorkspaceChangeSource};
     use std::{collections::BTreeSet, sync::mpsc, time::Duration};
 
-    // Pause the first commit at the real event boundary, before mutate_commit
+    // Pause the first commit at the real event boundary, before commit
     // publishes its in-memory undo receipt. A second client may already read
     // that commit from SQLite and request its undo.
     struct PauseCommit(Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>);
@@ -2171,7 +2171,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
         let (finished_tx, finished_rx) = mpsc::channel();
         let current = &service;
         let undo = scope.spawn(move || {
-            let result = current.mutate_commit(WorkspaceIntent::UndoCatalogCourses {
+            let result = current.commit(WorkspaceIntent::UndoCatalogCourses {
                 term_id: "2026-3Q".into(),
                 offering_ids: vec!["202630010".into()],
             });

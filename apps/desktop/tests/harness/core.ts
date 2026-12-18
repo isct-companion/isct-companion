@@ -72,7 +72,7 @@ export type FakeCoreOptions = {
 export type FakeCore = {
   /** Every command the application sent, in order. */
   calls: CommandCall[];
-  /** The `intent` of every accepted `mutate_workspace`, in order. */
+  /** The `intent` of every accepted `commit`, in order. */
   intents: WorkspaceIntent[];
   /** Core's commit sequence; each `commit` advances it. */
   seq: number;
@@ -80,7 +80,7 @@ export type FakeCore = {
   schoolRecords: SchoolRecords;
   /** Replaces the stored workspace, as another client would. */
   publish(workspace: Workspace): void;
-  /** What `mutate_workspace` answers for the live store, for a `handle`
+  /** What `commit` answers for the live store, for a `handle`
    * that commits by itself. */
   commit(): CoreWorkspaceCommit;
   /** Delivers a native event to every registered listener. A background
@@ -239,7 +239,7 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
       case "plugin:event|emit_to":
         core.emit(String(args.event), args.payload);
         return null;
-      case "mutate_workspace": {
+      case "commit": {
         const intent = args.intent as WorkspaceIntent;
         intents.push(intent);
         options.apply?.(intent, core);

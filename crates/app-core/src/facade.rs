@@ -781,11 +781,11 @@ impl Core {
         let site = self
             .school_browser()
             .map_or(site, |browser| browser.styled_site(site));
-        let commit =
-            self.workspace
-                .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
-                    changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
-                })?;
+        let commit = self
+            .workspace
+            .commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
+            })?;
         self.apply_school_page_styles();
         Ok(commit)
     }
