@@ -62,9 +62,8 @@ impl NoteStore {
         }
     }
 
-    #[cfg(feature = "desktop-workspaces")]
-    /// The storage root shells selected last, which every course-file
-    /// service uses; `None` before any shell reported one.
+    /// The folder selected last, which every course-file service uses; `None`
+    /// before a shell named one (`CourseFiles::start`).
     pub(crate) fn selected_root(&self) -> Option<PathBuf> {
         self.0
             .selected
@@ -75,7 +74,7 @@ impl NoteStore {
 
     /// Persist a new storage selection while note operations are stopped, then
     /// publish it to future handles. The callback must not call back into notes.
-    pub fn select_root<E>(
+    pub(crate) fn select_root<E>(
         &self,
         root: PathBuf,
         persist: impl FnOnce() -> Result<(), E>,

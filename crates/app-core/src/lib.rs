@@ -31,6 +31,7 @@ pub mod file_preview;
 pub use facade::Core;
 pub mod cloud_sync;
 pub mod contracts;
+pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
 pub mod data;

@@ -387,7 +387,6 @@ pub fn run() {
             lms_files::open_course_file,
             file_share::copy_course_file,
             file_share::share_course_file,
-            lms_files::clean_materials,
             workspaces::assignment_workspace,
             workspaces::create_assignment_workspace,
             workspaces::open_workspace,
@@ -526,14 +525,15 @@ pub fn run() {
                 ))
             })?;
             app.manage(school_controller);
-            let runtime = core_ports::runtime(app.handle());
-            runtime.notes.at(lms_files::root(app.handle())?.0);
+            core_ports::core(app.handle())
+                .course_files
+                .start(lms_files::default_root(app.handle())?)?;
             // Before the runtime starts syncing: the scene is in place by the
             // first read.
             #[cfg(feature = "demo")]
             if let Err(error) = app_core::demo::seed(
                 &core_ports::core(app.handle()),
-                &lms_files::root(app.handle())?.0,
+                &lms_files::root(app.handle())?,
             ) {
                 log::error!("[demo] {error}");
                 native_dialog::fatal(&format!("The demo scene could not be written: {error}"));

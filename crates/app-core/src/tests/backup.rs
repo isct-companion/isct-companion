@@ -487,6 +487,11 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
         .unwrap();
     crate::deadlines::Maintenance::new(
         fixture.store.clone(),
+        crate::course_files::CourseFiles::new(
+            fixture.store.clone(),
+            Default::default(),
+            Default::default(),
+        ),
         #[cfg(not(feature = "demo"))]
         Default::default(),
         #[cfg(feature = "agent")]

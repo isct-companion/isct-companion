@@ -12,6 +12,7 @@
 )]
 
 use app_core::{
+    course_files,
     data::DataStore,
     error_code::{CoreFailure, ErrorCode},
     operations::{kebab, operations, Operation},
@@ -65,10 +66,18 @@ fn open(folder: Option<&PathBuf>) -> Result<Core, CoreFailure> {
         return Err(invalid(format!("{} is not a folder", folder.display())));
     }
     let (store, _) = DataStore::initialize_dir(folder).map_err(|error| CoreFailure::of(&error))?;
-    Ok(Core::new(
-        store,
-        Arc::new(SchoolAuthService::new(NoAccounts)),
-    ))
+    let core = Core::new(store, Arc::new(SchoolAuthService::new(NoAccounts)));
+    let documents = dirs::document_dir()
+        .ok_or_else(|| invalid("this system names no documents folder"))?
+        .join(if cfg!(debug_assertions) {
+            course_files::DEV_FOLDER
+        } else {
+            course_files::FOLDER
+        });
+    core.course_files
+        .start(documents)
+        .map_err(|error| CoreFailure::of(&error))?;
+    Ok(core)
 }
 
 fn invalid(detail: impl Into<String>) -> CoreFailure {

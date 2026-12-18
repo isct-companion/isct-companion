@@ -30,6 +30,8 @@ pub struct Core {
     #[cfg(feature = "desktop-workspaces")]
     pub assignment_workspaces: crate::workspaces::AssignmentWorkspaces,
     pub workspace: WorkspaceService,
+    /// The folder of the person's course files, and what works in it.
+    pub course_files: crate::course_files::CourseFiles,
     pub(crate) reminders: crate::schedule::ReminderService,
     /// The campus map's reads over the stored Isct-Data file.
     #[cfg(feature = "campus-map")]
@@ -357,8 +359,14 @@ impl Core {
         sync.register(Arc::new(crate::deadlines::Cloud(runtime.clone())));
         #[cfg(not(feature = "demo"))]
         let exam_share = crate::deadlines::ExamShareSlot::default();
+        let course_files = crate::course_files::CourseFiles::new(
+            store.clone(),
+            runtime.notes.clone(),
+            runtime.downloads.clone(),
+        );
         sync.register(Arc::new(crate::deadlines::Maintenance::new(
             store.clone(),
+            course_files.clone(),
             #[cfg(not(feature = "demo"))]
             exam_share.clone(),
             #[cfg(feature = "agent")]
@@ -387,6 +395,7 @@ impl Core {
             #[cfg(feature = "desktop-workspaces")]
             assignment_workspaces,
             workspace: WorkspaceService::new(store.clone()),
+            course_files,
             reminders,
             #[cfg(feature = "campus-map")]
             campus_map: crate::campus_map::CampusMapService::new(store.clone()),

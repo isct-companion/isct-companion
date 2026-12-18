@@ -3,7 +3,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   COURSE_FILE_POLICY,
   downloadLimit,
-  retentionDays,
 } from "@app/lib/course-file-policy";
 import {
   installFakeCore,
@@ -202,8 +201,7 @@ describe("LMS file addresses", () => {
 
 describe("course file policy bounds", () => {
   const MB = 1024 * 1024;
-  const { autoDownloadLimitMb: download, retentionDays: retention } =
-    COURSE_FILE_POLICY;
+  const { autoDownloadLimitMb: download } = COURSE_FILE_POLICY;
 
   it("keeps every limit a usable control with the default inside its range", () => {
     for (const [name, policy] of Object.entries(COURSE_FILE_POLICY)) {
@@ -229,19 +227,6 @@ describe("course file policy bounds", () => {
     );
     expect(downloadLimit({ autoDownloadLimitMb: download.min + 1.6 })).toBe(
       (download.min + 2) * MB,
-    );
-    expect(retentionDays({})).toBe(retention.default);
-    expect(retentionDays({ autoCleanDays: Number.NaN })).toBe(
-      retention.default,
-    );
-    expect(retentionDays({ autoCleanDays: retention.min - 1 })).toBe(
-      retention.min,
-    );
-    expect(retentionDays({ autoCleanDays: retention.max + 1 })).toBe(
-      retention.max,
-    );
-    expect(retentionDays({ autoCleanDays: retention.min + 0.6 })).toBe(
-      retention.min + 1,
     );
   });
 });

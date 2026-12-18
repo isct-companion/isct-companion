@@ -25,17 +25,6 @@ impl SecretVault for MemoryVault {
     }
 }
 
-/// The shell's course folder.
-struct Device {
-    root: PathBuf,
-}
-
-impl ResetDevice for Device {
-    fn course_files_root(&self) -> Option<PathBuf> {
-        Some(self.root.clone())
-    }
-}
-
 struct Fixture {
     core: Core,
     auth: Arc<SchoolAuthService>,
@@ -240,7 +229,7 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
         sign_out_web: false,
         delete_downloads: false,
     };
-    let preview = core.reset_preview(scope, None).await.unwrap();
+    let preview = core.reset_preview(scope).await.unwrap();
     let generation = core.sync.generation();
 
     let report = core.reset(scope).await.unwrap();
@@ -300,8 +289,8 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
 
 /// The two options remove what the panel promises and nothing else:
 /// downloaded files go and their bytes are counted, the notes folder is
-/// untouched. A shell that lends no device is refused before anything
-/// closes.
+/// untouched. Before a shell named the course folder it is refused,
+/// and nothing closes.
 #[tokio::test]
 async fn school_cache_options_remove_downloads_and_web_session_but_never_notes() {
     let fixture = fixture("options");
@@ -327,16 +316,10 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
     fs::write(&material, vec![0u8; 4096]).unwrap();
     let note = course.join("notes").join("week-1-0123abcd.md");
     fs::write(&note, "my notes").unwrap();
-    let device = Arc::new(Device { root: root.clone() });
+    core.course_files.start(root.clone()).unwrap();
 
-    let preview = core
-        .reset_preview(scope, Some(device.clone() as Arc<dyn ResetDevice>))
-        .await
-        .unwrap();
-    let report = core
-        .reset_with(scope, Some(device.clone() as Arc<dyn ResetDevice>))
-        .await
-        .unwrap();
+    let preview = core.reset_preview(scope).await.unwrap();
+    let report = core.reset(scope).await.unwrap();
 
     assert!(!material.exists());
     assert_eq!(fs::read_to_string(&note).unwrap(), "my notes");
@@ -378,7 +361,7 @@ async fn concurrent_resets_join_the_running_one() {
 
     // A caller may leave before polling the shared result. The owned task
     // still finishes, and a different reset must then be admitted.
-    drop(core.reset_flight(scope, None).unwrap());
+    drop(core.reset_flight(scope).unwrap());
     tokio::time::timeout(Duration::from_secs(5), async {
         while core.sync.generation() == generation + 2 || core.sync.snapshot().resetting {
             tokio::task::yield_now().await;

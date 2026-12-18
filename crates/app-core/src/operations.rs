@@ -11,6 +11,7 @@ use crate::{
     backup::BackupService,
     course_query::FinderRequest,
     error_code::{Coded, CoreFailure, ErrorCode},
+    notes::CourseFolder,
     plan::ResetScope,
     schedule::WorkspaceQuery,
     workspace::WorkspaceIntent,
@@ -18,7 +19,7 @@ use crate::{
 };
 use futures_util::future::{BoxFuture, FutureExt};
 use schemars::{generate::SchemaSettings, JsonSchema};
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// How far an operation reaches (slotledger `j3cqr0`).
@@ -128,19 +129,98 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _| async move { answer(&core.sync_snapshot().await) }.boxed(),
     ));
-    list.extend(variants::<ResetScope>(
-        "reset-preview",
+    list.push(single::<NoArguments>(
+        "materials",
+        "folder",
+        "The folder course files and notes are kept in",
+        Level::Read,
+        |core, _| async move { answer(&core.course_files.info().map_err(coded)?) }.boxed(),
+    ));
+    list.push(single::<NoteList>(
+        "notes",
+        "list",
+        "A course's notes in the given sections",
         Level::Read,
         |core, arguments| {
             async move {
+                let NoteList {
+                    course_id,
+                    sections,
+                } = parse(arguments)?;
+                let notes = core.course_files.notes().map_err(coded)?;
                 answer(
-                    &core
-                        .reset_preview(parse(arguments)?, None)
-                        .await
+                    &notes
+                        .list(&core.store, &course_id, sections)
                         .map_err(coded)?,
                 )
             }
             .boxed()
+        },
+    ));
+    list.push(single::<NoteKey>(
+        "notes",
+        "read",
+        "One note with its text",
+        Level::Read,
+        |core, arguments| {
+            async move {
+                let (folder, id) = parse::<NoteKey>(arguments)?.place();
+                let notes = core.course_files.notes().map_err(coded)?;
+                answer(&notes.read(&core.store, folder, id).map_err(coded)?)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<NoteText>(
+        "notes",
+        "save",
+        "Writes a note, a new one when no id is given",
+        Level::Local,
+        |core, arguments| {
+            async move {
+                let NoteText {
+                    course_id,
+                    section,
+                    id,
+                    text,
+                } = parse(arguments)?;
+                let folder = CourseFolder { course_id, section };
+                let notes = core.course_files.notes().map_err(coded)?;
+                answer(&notes.save(&core.store, folder, id, text).map_err(coded)?)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<NoteMove>(
+        "notes",
+        "move",
+        "Moves a note to the deleted notes, or back with `restore`",
+        Level::Local,
+        |core, arguments| {
+            async move {
+                let NoteMove {
+                    course_id,
+                    section,
+                    id,
+                    restore,
+                } = parse(arguments)?;
+                let folder = CourseFolder { course_id, section };
+                let notes = core.course_files.notes().map_err(coded)?;
+                answer(
+                    &notes
+                        .move_note(&core.store, folder, id, restore)
+                        .map_err(coded)?,
+                )
+            }
+            .boxed()
+        },
+    ));
+    list.extend(variants::<ResetScope>(
+        "reset-preview",
+        Level::Read,
+        |core, arguments| {
+            async move { answer(&core.reset_preview(parse(arguments)?).await.map_err(coded)?) }
+                .boxed()
         },
     ));
     list
@@ -148,6 +228,51 @@ pub fn operations() -> Vec<Operation> {
 
 #[derive(JsonSchema)]
 struct NoArguments {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteList {
+    course_id: String,
+    sections: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteKey {
+    course_id: String,
+    section: String,
+    id: String,
+}
+
+impl NoteKey {
+    fn place(self) -> (CourseFolder, String) {
+        let folder = CourseFolder {
+            course_id: self.course_id,
+            section: self.section,
+        };
+        (folder, self.id)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteText {
+    course_id: String,
+    section: String,
+    #[serde(default)]
+    id: String,
+    text: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct NoteMove {
+    course_id: String,
+    section: String,
+    id: String,
+    #[serde(default)]
+    restore: bool,
+}
 
 /// One operation per variant of a type tagged by `kind`.
 fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<Operation> {

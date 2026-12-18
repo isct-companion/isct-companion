@@ -20,11 +20,7 @@ impl Session {
         limit: Option<u64>,
     ) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
-            let service = app_core::course_materials::CourseMaterials::new(
-                i.core.store.clone(),
-                i.files.clone(),
-                i.core.runtime.downloads.clone(),
-            );
+            let service = i.core.course_files.materials()?;
             Ok(OperationResult::Material {
                 material: project(
                     service
@@ -78,19 +74,6 @@ impl Session {
                         SchoolFile::External { url }
                     }
                 },
-            })
-        })
-    }
-    pub fn clean_materials(&self, days: u64) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let service = app_core::course_materials::CourseMaterials::new(
-                i.core.store.clone(),
-                i.files.clone(),
-                i.core.runtime.downloads.clone(),
-            );
-            let count = service.clean(days).await?;
-            Ok(OperationResult::Text {
-                value: count.to_string(),
             })
         })
     }

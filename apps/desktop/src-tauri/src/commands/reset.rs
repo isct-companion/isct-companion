@@ -3,27 +3,9 @@
 //! its web cookie port (`school_cookies`).
 use crate::CommandError;
 use crate::{cloud_sync, core_ports, require_local_main};
-use app_core::{
-    plan::{ResetReport, ResetScope},
-    reset::ResetDevice,
-};
-use std::{path::PathBuf, sync::Arc};
+use app_core::plan::{ResetReport, ResetScope};
 use tauri::{AppHandle, Manager};
 
-struct DesktopReset(AppHandle);
-
-impl ResetDevice for DesktopReset {
-    fn course_files_root(&self) -> Option<PathBuf> {
-        crate::lms_files::root(&self.0).ok().map(|(root, _)| root)
-    }
-}
-
-fn device(app: &AppHandle) -> Option<Arc<dyn ResetDevice>> {
-    Some(Arc::new(DesktopReset(app.clone())))
-}
-
-/// Clears what `scope` names and returns what went. A full reset first
-/// stops cloud sync; no cloud copy changes.
 #[tauri::command]
 pub(crate) async fn reset(
     webview: tauri::Webview,
@@ -37,7 +19,7 @@ pub(crate) async fn reset(
             .await?;
     }
     core_ports::core(&app)
-        .reset_with(scope, device(&app))
+        .reset(scope)
         .await
         .map_err(CommandError::from)
 }
@@ -51,7 +33,7 @@ pub(crate) async fn reset_preview(
 ) -> Result<ResetReport, CommandError> {
     require_local_main(&webview)?;
     core_ports::core(&app)
-        .reset_preview(scope, device(&app))
+        .reset_preview(scope)
         .await
         .map_err(CommandError::from)
 }

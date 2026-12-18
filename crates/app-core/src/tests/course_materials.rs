@@ -445,8 +445,8 @@ fn binary_preview_is_optional_and_text_preview_is_bounded() {
     );
 }
 
-#[tokio::test]
-async fn cleanup_removes_only_stale_complete_material_cache_files() {
+#[test]
+fn cleanup_removes_only_stale_complete_material_cache_files() {
     let root = root("cleanup");
     let course = root.join("material/2026-3Q/CSC.T251");
     let current = course.join("materials");
@@ -498,16 +498,15 @@ async fn cleanup_removes_only_stale_complete_material_cache_files() {
             .set_times(fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH))
             .unwrap();
     }
-    let service = CourseMaterials::new(store("cleanup"), root.clone(), Downloader::default());
-    assert_eq!(service.clean(1).await.unwrap(), 2);
+    assert_eq!(clean_materials(&root, 1).unwrap(), 2);
     assert!(stale.iter().all(|path| !path.exists()));
     for kept in [part, note, workspace_file, nested_note, nested_workspace] {
         assert!(kept.exists(), "{}", kept.display());
     }
 }
 
-#[tokio::test]
-async fn cleanup_reclaims_stale_partials_of_other_processes_only() {
+#[test]
+fn cleanup_reclaims_stale_partials_of_other_processes_only() {
     let root = root("partials");
     let materials = root.join("material/2026-3Q/CSC.T251/materials");
     fs::create_dir_all(&materials).unwrap();
@@ -530,9 +529,8 @@ async fn cleanup_reclaims_stale_partials_of_other_processes_only() {
     );
     age(&recent, SystemTime::now());
     age(&own, SystemTime::UNIX_EPOCH);
-    let service = CourseMaterials::new(store("partials"), root.clone(), Downloader::default());
     // A long retention for cached files does not keep orphaned partials.
-    assert_eq!(service.clean(MAX_RETENTION_DAYS).await.unwrap(), 1);
+    assert_eq!(clean_materials(&root, MAX_RETENTION_DAYS).unwrap(), 1);
     assert!(!orphaned.exists());
     assert!(recent.exists());
     assert!(own.exists());

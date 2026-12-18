@@ -77,7 +77,6 @@ pub(crate) struct Inner {
     drive: Option<Arc<DriveAuth>>,
     /// Holds the school-login backup's password (`cloud_credentials`).
     pub(crate) credential_vault: crate::ports::Vault,
-    pub files: PathBuf,
     backup_directory: PathBuf,
     capabilities: Capabilities,
     browser_shutdown_error: Option<Arc<Mutex<Option<SdkError>>>>,
@@ -834,6 +833,10 @@ async fn initialize(
     } else {
         None
     };
+    #[cfg(feature = "demo")]
+    core.course_files.start(files.clone())?;
+    #[cfg(not(feature = "demo"))]
+    core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
@@ -871,7 +874,6 @@ async fn initialize(
         sync_services,
         drive,
         credential_vault,
-        files,
         backup_directory,
         capabilities,
         browser_shutdown_error,
@@ -880,13 +882,11 @@ async fn initialize(
             app_ocr_adapter::matrix_vision(),
         )),
     });
-    inner.core.runtime.notes.at(inner.files.clone());
     // Before the runtime starts syncing: the scene is in place by the first
     // read.
     #[cfg(feature = "demo")]
     {
         let core = inner.core.clone();
-        let files = inner.files.clone();
         tokio::task::spawn_blocking(move || app_core::demo::seed(&core, &files))
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?

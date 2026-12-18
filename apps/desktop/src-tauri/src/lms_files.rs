@@ -3,10 +3,7 @@
 use crate::data::DataStore;
 use crate::{failed, CommandError};
 use serde::Serialize;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 use app_core::course_materials::CourseMaterials;
@@ -23,35 +20,17 @@ pub(crate) struct StorageInfo {
     custom: bool,
     can_choose: bool,
 }
-fn config(app: &AppHandle) -> Result<PathBuf, CommandError> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(failed(ErrorCode::Storage))?
-        .join("course-files-root.json"))
-}
-/// The chosen storage root. Only a missing configuration means "use the
-/// default"; any other read failure is surfaced, because NoteStore pins the
-/// first root it sees for the process lifetime.
-pub(crate) fn root(app: &AppHandle) -> Result<(PathBuf, bool), CommandError> {
-    match fs::read_to_string(config(app)?) {
-        Ok(value) => {
-            let path: PathBuf = serde_json::from_str(&value).map_err(failed(ErrorCode::Storage))?;
-            Ok((path, true))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Ok((default_root(app)?, false))
-        }
-        Err(error) => Err(CommandError::new(
-            ErrorCode::Storage,
-            format!("course storage settings are unreadable: {error}"),
-        )),
-    }
+/// The folder course files are kept in now (Core's `CourseFiles`).
+pub(crate) fn root(app: &AppHandle) -> Result<PathBuf, CommandError> {
+    crate::core_ports::core(app)
+        .course_files
+        .root()
+        .map_err(CommandError::from)
 }
 /// The demo scene's course files stay inside its own data folder, out of
 /// Documents, and go when that folder does.
 #[cfg(feature = "demo")]
-fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
+pub(crate) fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
     Ok(app
         .path()
         .app_data_dir()
@@ -60,7 +39,7 @@ fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 #[cfg(not(feature = "demo"))]
-fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
+pub(crate) fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
     let base = app
         .path()
         .document_dir()
@@ -68,9 +47,9 @@ fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
         .map_err(failed(ErrorCode::Storage))?;
     // A development build (`isolated_dev`) keeps its own course folder.
     Ok(base.join(if cfg!(isolated_dev) {
-        "IsctCompanion Dev"
+        app_core::course_files::DEV_FOLDER
     } else {
-        "IsctCompanion"
+        app_core::course_files::FOLDER
     }))
 }
 
@@ -91,14 +70,16 @@ pub(crate) fn display_root(path: &Path) -> String {
     value.into_owned()
 }
 pub(crate) fn materials(app: &AppHandle) -> Result<CourseMaterials, CommandError> {
-    Ok(CourseMaterials::new(
-        app.state::<DataStore>().inner().clone(),
-        root(app)?.0,
-        crate::core_ports::runtime(app).downloads.clone(),
-    ))
+    crate::core_ports::core(app)
+        .course_files
+        .materials()
+        .map_err(CommandError::from)
 }
 pub(crate) fn notes(app: &AppHandle) -> Result<Notes, CommandError> {
-    Ok(crate::core_ports::runtime(app).notes.at(root(app)?.0))
+    crate::core_ports::core(app)
+        .course_files
+        .notes()
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -107,10 +88,10 @@ pub(crate) async fn course_storage_info(
     app: AppHandle,
 ) -> Result<StorageInfo, CommandError> {
     crate::require_local_main(&webview)?;
-    let (root, custom) = root(&app)?;
+    let info = crate::core_ports::core(&app).course_files.info()?;
     Ok(StorageInfo {
-        root: display_root(&root),
-        custom,
+        root: display_root(&info.root),
+        custom: info.custom,
         can_choose: true,
     })
 }
@@ -132,38 +113,10 @@ pub(crate) async fn choose_course_storage(
         };
         Some(chosen)
     };
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), CommandError> {
-        let selection = match chosen {
-            None => default_root(&handle)?,
-            Some(chosen) => chosen.canonicalize().map_err(failed(ErrorCode::Storage))?,
-        };
-        let config = config(&handle)?;
-        let bytes = serde_json::to_vec(&selection).map_err(failed(ErrorCode::Storage))?;
-        crate::core_ports::runtime(&handle)
-            .notes
-            .select_root(selection, || {
-                if reset {
-                    match fs::remove_file(&config) {
-                        Ok(()) => Ok(()),
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                        Err(error) => Err(CommandError::new(ErrorCode::Storage, error)),
-                    }
-                } else {
-                    let parent = config.parent().ok_or_else(|| {
-                        CommandError::new(
-                            ErrorCode::Storage,
-                            "storage configuration has no directory",
-                        )
-                    })?;
-                    fs::create_dir_all(parent).map_err(failed(ErrorCode::Storage))?;
-                    storage::durable_replace(&config, &bytes).map_err(CommandError::from)
-                }
-            })?;
-        Ok(())
-    })
-    .await
-    .map_err(CommandError::join)??;
+    let files = crate::core_ports::core(&app).course_files.clone();
+    tauri::async_runtime::spawn_blocking(move || files.choose(chosen.as_deref()))
+        .await
+        .map_err(CommandError::join)??;
     course_storage_info(webview, app).await
 }
 async fn run_note_mutation<T: Send + 'static>(
@@ -277,7 +230,7 @@ pub(crate) async fn open_material(
 
 /// A path the app saved under the storage root; anything else is refused.
 pub(crate) fn stored_file(app: &AppHandle, path: &str) -> Result<PathBuf, CommandError> {
-    storage::stored_file(&root(app)?.0, path).map_err(CommandError::from)
+    storage::stored_file(&root(app)?, path).map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) async fn open_course_file(
@@ -290,21 +243,6 @@ pub(crate) async fn open_course_file(
     let path = stored_file(&app, &path)?;
     crate::downloads::show_file(&app, &path, reveal)
 }
-/// Remove downloaded course files not opened for `days` days. Notes are kept.
-#[tauri::command]
-pub(crate) async fn clean_materials(
-    webview: tauri::Webview,
-    app: AppHandle,
-    days: u64,
-) -> Result<usize, CommandError> {
-    crate::require_local_main(&webview)?;
-    let materials = materials(&app)?;
-    crate::core_ports::runtime(&app)
-        .run(async move { materials.clean(days).await })
-        .await?
-        .map_err(CommandError::from)
-}
-
 #[cfg(all(test, windows))]
 #[path = "tests/lms_files.rs"]
 mod tests;
