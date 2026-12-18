@@ -14,9 +14,8 @@ import { readRepoFile, schoolProfiles } from "@tests/harness";
 
 /**
  * Every school-web contract reachable from the webview: child-webview geometry,
- * the script Core runs in LMS assignment pages, the session projection the
- * shell renders, reference-polling network policy and the reminder-log
- * migration.
+ * the script Core runs in LMS assignment pages and the session projection the
+ * shell renders.
  *
  * The script is shipped by Rust; this suite runs the shipped file rather than
  * a transcription of it. Which pages a view may load, open or save from is
@@ -273,13 +272,12 @@ describe("school session projection", () => {
 
 /* Assignment draft upload: the external Moodle uploader owns the network work. */
 describe("assignment upload injection", () => {
+  const DRAFT_PAGE =
+    "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission";
   const pages: { window: { close(): void } }[] = [];
   afterEach(() => pages.splice(0).forEach((page) => page.window.close()));
 
-  function uploadPage(
-    url = "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission",
-    loaded = true,
-  ) {
+  function uploadPage(url = DRAFT_PAGE, loaded = true) {
     const page = new JSDOM(
       `<form><div class="fitem"><input name="files_filemanager"><div class="filemanager ${loaded ? "fm-loaded" : "fm-loading"}"><div class="filemanager-container"></div></div></div><button type="submit" id="final-submit">Submit</button></form>`,
       { url, runScripts: "outside-only" },
@@ -319,7 +317,7 @@ describe("assignment upload injection", () => {
       evaluate({
         request,
         scoped,
-        url: "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission",
+        url: DRAFT_PAGE,
         files: [
           {
             name: "report.txt",
@@ -337,6 +335,14 @@ describe("assignment upload injection", () => {
       drops,
       submitted,
       start,
+      /** Moodle finishes loading its file manager. */
+      ready: async () => {
+        w.document.querySelector(".filemanager")!.className =
+          "filemanager fm-loaded";
+        await Promise.resolve();
+      },
+      status: (): string | undefined =>
+        w.document.querySelector('[role="status"]')?.textContent,
       cancel: (request: string) => evaluate({ cancelRequest: request }),
     };
   }
@@ -348,9 +354,7 @@ describe("assignment upload injection", () => {
     expect(page.drops).toHaveLength(1);
     expect(page.drops[0][0].name).toBe("report.txt");
     expect(page.drops[0][0].size).toBe(9);
-    expect(page.w.document.querySelector('[role="status"]')?.textContent).toBe(
-      "Review and submit yourself.",
-    );
+    expect(page.status()).toBe("Review and submit yourself.");
     expect(page.submitted).not.toHaveBeenCalled();
     page.w.document.querySelector("#final-submit")!.click();
     expect(page.submitted).toHaveBeenCalledTimes(1);
@@ -372,44 +376,31 @@ describe("assignment upload injection", () => {
     const page = uploadPage(undefined, false);
     page.start();
     expect(page.drops).toHaveLength(0);
-    page.w.document.querySelector(".filemanager")!.className =
-      "filemanager fm-loaded";
-    await Promise.resolve();
+    await page.ready();
     expect(page.drops).toHaveLength(1);
     const leaving = uploadPage(undefined, false);
     leaving.start();
     leaving.w.dispatchEvent(new leaving.w.Event("pagehide"));
-    leaving.w.document.querySelector(".filemanager")!.className =
-      "filemanager fm-loaded";
-    await Promise.resolve();
+    await leaving.ready();
     expect(leaving.drops).toHaveLength(0);
     const changed = uploadPage(undefined, false);
     changed.start();
     changed.w.history.replaceState(null, "", "?id=200&action=editsubmission");
-    changed.w.document.querySelector(".filemanager")!.className =
-      "filemanager fm-loaded";
-    await Promise.resolve();
+    await changed.ready();
     expect(changed.drops).toHaveLength(0);
     // A mobile screen can leave the resident view without navigating its document.
-    const url =
-      "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission&isctDraftRequest=B";
-    const resident = uploadPage(url, false);
+    const resident = uploadPage(`${DRAFT_PAGE}&isctDraftRequest=B`, false);
     resident.start("A", true);
-    expect(resident.w.document.querySelector('[role="status"]')).toBeNull();
+    expect(resident.status()).toBeUndefined();
     resident.start("B", true);
-    expect(
-      resident.w.document.querySelector('[role="status"]')?.textContent,
-    ).toBe("waiting");
+    expect(resident.status()).toBe("waiting");
     resident.cancel("A");
-    expect(
-      resident.w.document.querySelector('[role="status"]')?.textContent,
-    ).toBe("waiting");
+    expect(resident.status()).toBe("waiting");
     resident.cancel("B");
-    resident.w.document.querySelector(".filemanager")!.className =
-      "filemanager fm-loaded";
+    const loaded = resident.ready();
     resident.start("B", true);
-    await Promise.resolve();
+    await loaded;
     expect(resident.drops).toHaveLength(0);
-    expect(resident.w.document.querySelector('[role="status"]')).toBeNull();
+    expect(resident.status()).toBeUndefined();
   });
 });

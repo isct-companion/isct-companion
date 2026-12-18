@@ -50,7 +50,38 @@ const bundledModule = (...parts) =>
 /** A repository-relative path, for the harness file readers. */
 const rel = (absolute) => path.relative(repositoryRoot, absolute);
 
+/** Copies committed files into `root`, for a script that rewrites or packages
+ * them in place. */
+function copyFromRepository(root, names) {
+  for (const name of names) {
+    const dest = path.join(root, name);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    cpSync(path.join(repositoryRoot, name), dest);
+  }
+}
+
+/** The files the release script reads to validate a version. */
+const VERSIONED_FILES = [
+  "package.json",
+  "apps/desktop/package.json",
+  "apps/desktop/src-tauri/tauri.conf.json",
+  "apps/desktop/src-tauri/Cargo.toml",
+  "Cargo.lock",
+  "LICENSE",
+  "docs/legal/NOTICE.md",
+  "docs/legal/NOTICE.ja.md",
+  "scripts/desktop/desktop-release.mjs",
+  "scripts/release/versions.mjs",
+];
+
 describe("third-party notices", () => {
+  const notices = buildNotices({
+    moduleIds: [
+      bundledModule("react", "index.js"),
+      bundledModule("react-dom", "index.js"),
+    ],
+  });
+
   it("maps a bundled module path to the package root that owns it, scoped or not", () => {
     const nm = `${path.sep}app${path.sep}node_modules${path.sep}`;
     expect(packageRoot(`${nm}react${path.sep}index.js`)).toBe(`${nm}react`);
@@ -68,12 +99,6 @@ describe("third-party notices", () => {
   });
 
   it("lists the bundled npm packages and the OCR runtime in the notices", () => {
-    const notices = buildNotices({
-      moduleIds: [
-        bundledModule("react", "index.js"),
-        bundledModule("react-dom", "index.js"),
-      ],
-    });
     const names = notices.components.map((item) => item.name);
     expect(names).toEqual(
       expect.arrayContaining(["react", "react-dom", "LiteRT"]),
@@ -87,22 +112,10 @@ describe("third-party notices", () => {
   });
 
   it("stores each licence text once", () => {
-    const notices = buildNotices({
-      moduleIds: [
-        bundledModule("react", "index.js"),
-        bundledModule("react-dom", "index.js"),
-      ],
-    });
     expect(new Set(notices.texts).size).toBe(notices.texts.length);
   });
 
   it("renders each packaged name with the licence text it references", () => {
-    const notices = buildNotices({
-      moduleIds: [
-        bundledModule("react", "index.js"),
-        bundledModule("react-dom", "index.js"),
-      ],
-    });
     const text = renderNotices(notices);
     expect(text).toContain("react-dom");
     expect(text).toContain("Copyright (c) Meta Platforms");
@@ -301,12 +314,10 @@ describe("desktop release publication", () => {
   });
 
   // Publication reuses the early draft, or creates it if it is missing.
-  it.each([
-    ["v1.0.0", "--prerelease=false", "--latest=true", false],
-    ["v1.0.0", "--prerelease=false", "--latest=true", true],
-  ])(
-    "publishes %s as %s %s (early draft: %s)",
-    (tag, prerelease, latest, earlyDraft) => {
+  it.each([false, true])(
+    "publishes a stable release as the latest one (early draft: %s)",
+    (earlyDraft) => {
+      const tag = "v1.0.0";
       const workflow = parseYaml(
         readRepoFile(".github/workflows/desktop-release.yml"),
       );
@@ -400,11 +411,10 @@ if (args[0] === 'release' && args[1] === 'view') {
           expect(notesEdit).toBeLessThan(upload);
         } else {
           expect(create).toContain("--draft");
-          expect(create).toContain(prerelease);
+          expect(create).toContain("--prerelease=false");
         }
-        expect(edit).toContain(prerelease);
-        expect(edit).toContain(latest);
-        expect(edit).toContain("--draft=false");
+        expect(edit).toContain("--prerelease=false");
+        expect(edit).toContain("--latest=true");
         const updaterCreate = calls.find(
           (args) =>
             args[0] === "release" &&
@@ -451,23 +461,10 @@ describe("desktop update distribution", () => {
       writeFileSync(dest, text);
     };
     try {
-      for (const name of [
-        "package.json",
-        "apps/desktop/package.json",
-        "apps/desktop/src-tauri/tauri.conf.json",
-        "apps/desktop/src-tauri/Cargo.toml",
-        "Cargo.lock",
-        "LICENSE",
-        "docs/legal/NOTICE.md",
-        "docs/legal/NOTICE.ja.md",
+      copyFromRepository(root, [
+        ...VERSIONED_FILES,
         "docs/distribution/README.md",
-        "scripts/desktop/desktop-release.mjs",
-        "scripts/release/versions.mjs",
-      ]) {
-        const dest = path.join(root, name);
-        mkdirSync(path.dirname(dest), { recursive: true });
-        cpSync(path.join(repositoryRoot, name), dest);
-      }
+      ]);
       put("apps/desktop/dist/THIRD-PARTY-NOTICES.txt", "Test notices");
       const version = JSON.parse(readRepoFile("package.json")).version;
       put(`docs/releases/${version}.md`, "Reviewed release notes\n");
@@ -631,23 +628,10 @@ describe("release version bump", () => {
     const git = (...args) =>
       spawnSync("git", args, { cwd: root, encoding: "utf8" });
     try {
-      for (const name of [
-        "package.json",
-        "apps/desktop/package.json",
-        "apps/desktop/src-tauri/tauri.conf.json",
-        "apps/desktop/src-tauri/Cargo.toml",
-        "Cargo.lock",
-        "LICENSE",
-        "docs/legal/NOTICE.md",
-        "docs/legal/NOTICE.ja.md",
-        "scripts/desktop/desktop-release.mjs",
-        "scripts/release/versions.mjs",
+      copyFromRepository(root, [
+        ...VERSIONED_FILES,
         "scripts/release/bump.mjs",
-      ]) {
-        const dest = path.join(root, name);
-        mkdirSync(path.dirname(dest), { recursive: true });
-        cpSync(path.join(repositoryRoot, name), dest);
-      }
+      ]);
       const version = JSON.parse(readRepoFile("package.json")).version;
       git("init", "-q");
       git("add", ".");

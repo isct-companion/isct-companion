@@ -1,10 +1,6 @@
 use super::*;
+use crate::school_auth::SchoolAuthService;
 use crate::test_support::NoVault;
-use crate::{
-    data::DataStore,
-    ports::{SecretError, SecretVault},
-    school_auth::SchoolAuthService,
-};
 
 const KEYWORD: u8 = 0x44;
 const MIME: u8 = 0x49;

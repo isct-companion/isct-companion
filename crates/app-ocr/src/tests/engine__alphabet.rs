@@ -1,5 +1,36 @@
 use super::*;
-use image::Rgb;
+use image::{Rgb, RgbImage};
+
+fn jpeg(picture: &RgbImage) -> Vec<u8> {
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut encoded, image::ImageFormat::Jpeg)
+        .unwrap();
+    encoded.into_inner()
+}
+
+/// The fixture card prints A to Z over and over.
+fn alphabet(cell: usize) -> char {
+    (b'A' + (cell % 26) as u8) as char
+}
+
+/// Every cell is read, with confidence, as the letter printed there.
+fn assert_reads(
+    model: &MatrixAlphabetService,
+    glyphs: &[MatrixCaptureGlyph],
+    printed: impl Fn(usize) -> char,
+    card: &str,
+) {
+    for (batch_index, batch) in glyphs.chunks(10).enumerate() {
+        let images: Vec<_> = batch.iter().map(|g| g.gray.clone()).collect();
+        for (offset, actual) in model.recognize(&images).unwrap().iter().enumerate() {
+            let cell = batch_index * 10 + offset;
+            let expected = printed(cell).to_string();
+            assert_eq!(actual.text, expected, "{card} cell {cell}: {actual:?}");
+            assert!(actual.confidence >= 0.8, "{card} cell {cell}: {actual:?}");
+        }
+    }
+}
 
 /// Over a private camera frame, compiled only when `MATRIX_PHOTO` names one
 /// (`matrix_photo`, `build.rs`); `MATRIX_OVERLAY` optionally names a PNG to
@@ -75,12 +106,8 @@ fn supplied_camera_frame_geometry() {
         image::imageops::rotate180(&source),
         image::imageops::rotate270(&source),
     ] {
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        rotated
-            .write_to(&mut encoded, image::ImageFormat::Jpeg)
-            .unwrap();
         assert_eq!(
-            capture_matrix_frame(encoded.get_ref()).unwrap().quads.len(),
+            capture_matrix_frame(&jpeg(&rotated)).unwrap().quads.len(),
             70
         );
     }
@@ -155,18 +182,12 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
         .flat_map(|g| &g.gray)
         .any(|&v| v > 0 && v < 255));
     let model = MatrixAlphabetService::default();
+    assert_reads(&model, &captured.glyphs, alphabet, "upright");
     let images = captured
         .glyphs
         .into_iter()
         .map(|g| g.gray)
         .collect::<Vec<_>>();
-    for (start, batch) in images.chunks(10).enumerate() {
-        for (offset, actual) in model.recognize(batch).unwrap().iter().enumerate() {
-            let expected = ((b'A' + ((start * 10 + offset) % 26) as u8) as char).to_string();
-            assert_eq!(actual.text, expected, "cell {}", start * 10 + offset);
-            assert!(actual.confidence >= 0.8, "{actual:?}");
-        }
-    }
     let source = image::load_from_memory(fixture).unwrap().to_rgb8();
     for (turn, rotated) in [
         image::imageops::rotate90(&source),
@@ -176,33 +197,9 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
     .into_iter()
     .enumerate()
     {
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        rotated
-            .write_to(&mut encoded, image::ImageFormat::Jpeg)
-            .unwrap();
-        let rotated = capture_matrix_frame(encoded.get_ref()).unwrap();
-        for (start, batch) in rotated
-            .glyphs
-            .chunks(10)
-            .map(|glyphs| glyphs.iter().map(|g| g.gray.clone()).collect::<Vec<_>>())
-            .enumerate()
-        {
-            for (offset, actual) in model.recognize(&batch).unwrap().iter().enumerate() {
-                let cell = start * 10 + offset;
-                let expected = ((b'A' + (cell % 26) as u8) as char).to_string();
-                assert_eq!(
-                    actual.text,
-                    expected,
-                    "quarter turn {} cell {cell}",
-                    turn + 1
-                );
-                assert!(
-                    actual.confidence >= 0.8,
-                    "quarter turn {} cell {cell}: {actual:?}",
-                    turn + 1
-                );
-            }
-        }
+        let rotated = capture_matrix_frame(&jpeg(&rotated)).unwrap();
+        let card = format!("quarter turn {}", turn + 1);
+        assert_reads(&model, &rotated.glyphs, alphabet, &card);
     }
     assert!(matches!(
         model.recognize(&images[..11]),
@@ -257,15 +254,8 @@ fn complete_letters_near_cell_edges_do_not_become_confident_substitutions() {
     let captured =
         capture_matrix_frame(include_bytes!("fixtures/matrix-letter-boundaries.jpg")).unwrap();
     let model = MatrixAlphabetService::default();
-    for (batch_index, batch) in captured.glyphs.chunks(10).enumerate() {
-        let images: Vec<_> = batch.iter().map(|g| g.gray.clone()).collect();
-        for (offset, actual) in model.recognize(&images).unwrap().iter().enumerate() {
-            let cell = batch_index * 10 + offset;
-            let expected = ["L", "Z", "I"][cell % 3];
-            assert_eq!(actual.text, expected, "cell {cell}: {actual:?}");
-            assert!(actual.confidence >= 0.8, "cell {cell}: {actual:?}");
-        }
-    }
+    let printed = |cell: usize| ['L', 'Z', 'I'][cell % 3];
+    assert_reads(&model, &captured.glyphs, printed, "boundary");
     // Public Times New Roman Q, drawn on a 140x100 physical cell with only
     // two pixels below the descender, then sampled into the 96x96 transport.
     // An inward crop can erase its tail and produce a confidently wrong O.
@@ -336,10 +326,7 @@ fn capture_fits_body_rows_independently_of_header_height() {
         }
         let header = image::imageops::resize(&header, 1101, height, FilterType::Triangle);
         image::imageops::replace(&mut card, &header, 250, (300 - height) as i64);
-        let mut encoded = std::io::Cursor::new(Vec::new());
-        card.write_to(&mut encoded, image::ImageFormat::Jpeg)
-            .unwrap();
-        let captured = capture_matrix_frame(encoded.get_ref()).unwrap();
+        let captured = capture_matrix_frame(&jpeg(&card)).unwrap();
         // Alternating labels may locate the body, but must not shift individual
         // row seams after the single projective transform is established.
         let body = [
@@ -379,10 +366,7 @@ fn illumination_recovers_dim_admission_and_distinguishes_glare_from_white_paper(
             *value = (*value as f64 * 0.15).round() as u8;
         }
     }
-    let mut encoded = std::io::Cursor::new(Vec::new());
-    dark.write_to(&mut encoded, image::ImageFormat::Jpeg)
-        .unwrap();
-    let captured = capture_matrix_frame(encoded.get_ref()).unwrap();
+    let captured = capture_matrix_frame(&jpeg(&dark)).unwrap();
     assert!(
         captured
             .glyphs
@@ -395,19 +379,7 @@ fn illumination_recovers_dim_admission_and_distinguishes_glare_from_white_paper(
             >= 35
     );
     let model = MatrixAlphabetService::default();
-    for (batch_index, glyphs) in captured.glyphs.chunks(10).enumerate() {
-        let inputs = glyphs.iter().map(|g| g.gray.clone()).collect::<Vec<_>>();
-        for (offset, reading) in model.recognize(&inputs).unwrap().iter().enumerate() {
-            let cell = batch_index * 10 + offset;
-            let expected = ((b'A' + (cell % 26) as u8) as char).to_string();
-            assert_eq!(reading.text, expected, "dim cell {cell}");
-            assert!(
-                reading.confidence >= 0.8,
-                "dim cell {cell}: {reading:?}, quad {:?}",
-                captured.quads[cell]
-            );
-        }
-    }
+    assert_reads(&model, &captured.glyphs, alphabet, "dim");
 
     let white = GrayImage::from_fn(96, 96, |x, y| {
         image::Luma([if (43..53).contains(&x) && (20..76).contains(&y) {
@@ -442,11 +414,7 @@ fn illumination_recovers_dim_admission_and_distinguishes_glare_from_white_paper(
             *value = (*value as f64 + highlight).min(255.) as u8;
         }
     }
-    let mut encoded = std::io::Cursor::new(Vec::new());
-    striped
-        .write_to(&mut encoded, image::ImageFormat::Jpeg)
-        .unwrap();
-    let captured = capture_matrix_frame(encoded.get_ref()).unwrap();
+    let captured = capture_matrix_frame(&jpeg(&striped)).unwrap();
     for cell in [45, 46, 47] {
         assert!(captured.glyphs[cell].glare > 0.12, "reflection cell {cell}");
     }

@@ -5,16 +5,17 @@ import {
   buttonByText,
   click,
   mountApp,
-  overviewFor,
-  emptyTaskView,
   planningWeekFor,
-  lectureListFor,
+  shellQueries,
+  todayAgendaFor,
   until,
   workspaceFixture,
   type FakeCore,
   type MountedApp,
+  type QueryTable,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
+import { tokyoDate } from "@app/lib/civil-date";
 import type { PersonalEvent, ScheduledTask, Workspace } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 
@@ -73,6 +74,17 @@ function planningWeekWithEvent(workspace: Workspace): Record<string, unknown> {
   });
   return week;
 }
+
+function eventWorkspace(): Workspace {
+  const workspace = workspaceFixture();
+  workspace.events = [event];
+  return workspace;
+}
+
+const eventQueries: QueryTable = {
+  ...shellQueries,
+  planningWeek: (_query, core) => planningWeekWithEvent(core.workspace),
+};
 
 function withTask(workspace: Workspace, task: ScheduledTask): Workspace {
   const next = structuredClone(workspace);
@@ -156,17 +168,6 @@ afterEach(async () => {
   app = undefined;
 });
 
-function eventQueries() {
-  return {
-    workspaceOverview: (_query: unknown, core: FakeCore) =>
-      overviewFor(core.workspace),
-    planningWeek: (_query: unknown, core: FakeCore) =>
-      planningWeekWithEvent(core.workspace),
-    lectureList: (_query: unknown, core: FakeCore) =>
-      lectureListFor(core.workspace),
-  };
-}
-
 /* ------------------------------------------------------------------ *
  * The weekly event editor.
  * ------------------------------------------------------------------ */
@@ -175,26 +176,14 @@ describe("The weekly event editor", () => {
   // The editors live with the shell, not the planner: a person who opens an
   // event from Today before ever visiting Courses still gets the editor.
   it("opens from Today before the planner has been shown", async () => {
-    const workspace = workspaceFixture();
-    workspace.events = [event];
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Tokyo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-
+    const today = tokyoDate(new Date());
     app = await mountApp(
       {
-        workspace,
+        workspace: eventWorkspace(),
         queries: {
-          ...eventQueries(),
-          todayAgenda: (query) => {
-            const { now } = query as { now: string };
-            return {
-              date: today,
-              today,
-              week: [],
+          ...eventQueries,
+          todayAgenda: (query) =>
+            todayAgendaFor(query, {
               rows: [
                 {
                   status: "now",
@@ -215,17 +204,7 @@ describe("The weekly event editor", () => {
                   },
                 },
               ],
-              importantDates: [],
-              calendarNotice: null,
-              dayKind: "teachingDay",
-              nextClass: null,
-              exams: [],
-              tasks: emptyTaskView(),
-              nextBoundary: new Date(
-                Date.parse(now) + 86_400_000,
-              ).toISOString(),
-            };
-          },
+            }),
         },
       },
       { route: paths.home() },
@@ -252,11 +231,8 @@ describe("The weekly event editor", () => {
   }, 40_000);
 
   it("saves once when Save is pressed twice before the first save settles", async () => {
-    const workspace = workspaceFixture();
-    workspace.events = [event];
-
     app = await mountApp(
-      { workspace, queries: eventQueries() },
+      { workspace: eventWorkspace(), queries: eventQueries },
       { route: paths.timetable() },
     );
     const { core } = app;
@@ -286,14 +262,12 @@ describe("The weekly event editor", () => {
   }, 40_000);
 
   it("reports a save Core rejects and accepts a later retry", async () => {
-    const workspace = workspaceFixture();
-    workspace.events = [event];
     let rejectFirst = true;
 
     app = await mountApp(
       {
-        workspace,
-        queries: eventQueries(),
+        workspace: eventWorkspace(),
+        queries: eventQueries,
         handle: (command) => {
           if (command === "commit" && rejectFirst) {
             rejectFirst = false;
@@ -342,9 +316,7 @@ describe("Scheduled tasks", () => {
     app = await mountApp(
       {
         workspace,
-        queries: {
-          workspaceOverview: (_query, core) => overviewFor(core.workspace),
-        },
+        queries: shellQueries,
         handle: (command, args, core) => {
           if (command === "run_scheduled_task" && args.id === durable.id) {
             core.publish(withTask(core.workspace, durable));

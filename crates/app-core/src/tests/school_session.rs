@@ -179,18 +179,11 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
     let queue = WebQueue::default();
     assert!(queue.attach(store.clone()));
     let tasks = RuntimeTasks::default();
-    let cookie = || {
-        vec![WebCookie {
-            url: EXTIC_SESSION.into(),
-            set_cookie: "_idp=t1; path=/".into(),
-        }]
+    let write = |profile, current: bool| {
+        let cookies = extic("t1").cookies;
+        queue.write(&tasks, profile, cookies, Box::new(move || current))
     };
-    let mut first = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| true),
-    );
+    let mut first = write(SchoolAuthProfile::Science, true);
     assert!(
         tokio::time::timeout(WEB_STORE_LIMIT / 2, &mut first)
             .await
@@ -201,12 +194,7 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
     let mut clear = queue.clear(&tasks);
     tokio::time::sleep(WEB_STORE_LIMIT).await;
     assert!(!queue.usable(), "past its limit the store takes no write");
-    let refused = queue.write(
-        &tasks,
-        SchoolAuthProfile::TokyoTech,
-        cookie(),
-        Box::new(|| true),
-    );
+    let refused = write(SchoolAuthProfile::TokyoTech, true);
     assert_eq!(refused.await.unwrap(), Err(WebError::Unavailable));
     assert!(
         tokio::time::timeout(Duration::from_secs(60), &mut clear)
@@ -224,20 +212,10 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
 
     // Queued under the old admission, or no longer the identity to write:
     // answered without reaching the platform.
-    let stale = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| true),
-    );
+    let stale = write(SchoolAuthProfile::Science, true);
     queue.close_admission(&[SchoolAuthProfile::Science]);
     assert_eq!(stale.await.unwrap(), Err(WebError::Stale));
-    let replaced = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| false),
-    );
+    let replaced = write(SchoolAuthProfile::Science, false);
     assert_eq!(replaced.await.unwrap(), Err(WebError::Stale));
     assert_eq!(store.writes.lock().unwrap().len(), 1);
 }
@@ -593,7 +571,7 @@ struct HeldVault(Arc<HeldVaultState>);
 
 #[derive(Default)]
 struct HeldVaultState {
-    items: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    items: MemoryVault,
     held: std::sync::Mutex<bool>,
     released: std::sync::Condvar,
     reading: std::sync::atomic::AtomicBool,
@@ -609,12 +587,7 @@ impl HeldVault {
 
 impl crate::ports::SecretVault for HeldVault {
     fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
-        self.0
-            .items
-            .lock()
-            .unwrap()
-            .insert(account.into(), secret.into());
-        Ok(())
+        self.0.items.store(account, secret)
     }
     fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
         if account == "school-accounts" {
@@ -627,11 +600,10 @@ impl crate::ports::SecretVault for HeldVault {
                 return Err(crate::ports::SecretError::Access("denied".into()));
             }
         }
-        Ok(self.0.items.lock().unwrap().get(account).cloned())
+        self.0.items.load(account)
     }
     fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.items.lock().unwrap().remove(account);
-        Ok(())
+        self.0.items.delete(account)
     }
 }
 

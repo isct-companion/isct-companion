@@ -95,12 +95,42 @@ fn store(name: &str) -> DataStore {
     crate::test_support::data(&format!("app-core-{name}"))
 }
 
+/// No account is saved.
+fn auth() -> Arc<SchoolAuthService> {
+    Arc::new(SchoolAuthService::new(MemoryVault::default()))
+}
+
+/// Offline: the started planner holds every key instead of reading.
+fn start_offline(core: &Core) {
+    core.sync_hint(Hint::Network {
+        network: Network::Offline,
+    });
+    core.start(&tokio::runtime::Handle::current()).unwrap();
+}
+
+/// A cloud sync over `store`, and the services a test attaches to it.
+fn cloud(name: &str, store: DataStore) -> (CloudSync, crate::cloud_sync::CloudServices) {
+    let root = crate::test_support::made_folder(&format!("app-core-{name}"));
+    let cloud = CloudSync::new(
+        root.join("cloud.sqlite"),
+        &[CloudProvider::GoogleDrive],
+        &[],
+    )
+    .unwrap();
+    let services = crate::cloud_sync::CloudServices {
+        backup: crate::backup::BackupService::new(store),
+        transport: Arc::new(NoopCloud),
+        events: Arc::new(NoopEvents),
+    };
+    (cloud, services)
+}
+
 // Forgetting an account needs no school browser or web port: the saved
 // credentials and Core's session go together.
 #[tokio::test]
 async fn forgetting_an_account_works_without_a_school_browser() {
     let store = store("auth");
-    let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
+    let auth = auth();
     let core = Core::new(store, auth.clone());
     let profile = SchoolAuthProfile::TokyoTech;
     auth.promote(
@@ -121,15 +151,8 @@ async fn forgetting_an_account_works_without_a_school_browser() {
 
 #[tokio::test]
 async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
-    let core = Core::new(
-        store("directive"),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
-    // Offline: the started planner holds every key instead of reading.
-    core.sync_hint(Hint::Network {
-        network: Network::Offline,
-    });
-    core.start(&tokio::runtime::Handle::current()).unwrap();
+    let core = Core::new(store("directive"), auth());
+    start_offline(&core);
     let mut directives = core.wake_directives();
     core.attach_ports(crate::facade::PlatformPorts {
         exporter: Some(Arc::new(NoopExporter)),
@@ -159,14 +182,10 @@ async fn shutdown_releases_the_native_event_port() {
     let dropped = Arc::new(AtomicBool::new(false));
     let core = Core::with_events(
         store("event-release"),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+        auth(),
         Arc::new(DropEvents(dropped.clone())),
     );
-    // Offline: the started planner holds every key instead of reading.
-    core.sync_hint(Hint::Network {
-        network: Network::Offline,
-    });
-    core.start(&tokio::runtime::Handle::current()).unwrap();
+    start_offline(&core);
     assert!(!dropped.load(Ordering::Acquire));
     core.shutdown().await;
     assert!(dropped.load(Ordering::Acquire));
@@ -370,7 +389,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         })
         .unwrap();
     let recorded = Arc::new(RecordedEvents::default());
-    let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
+    let auth = auth();
     auth.promote(
         SchoolAuthProfile::Science,
         &SchoolCredentials {
@@ -382,10 +401,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     )
     .unwrap();
     let core = Core::with_events(store, auth, recorded.clone());
-    core.sync_hint(Hint::Network {
-        network: Network::Offline,
-    });
-    core.start(&tokio::runtime::Handle::current()).unwrap();
+    start_offline(&core);
     let relay = core.events.clone().unwrap();
     let session = |state, maintenance| SchoolProfileSession {
         sign_out_pending: false,
@@ -476,11 +492,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
         .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":true}}))
         .unwrap();
     let events = Arc::new(WorkspaceEvents::default());
-    let core = Core::with_events(
-        store,
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-        events.clone(),
-    );
+    let core = Core::with_events(store, auth(), events.clone());
     let changes = || events.published();
     let query_seq = || {
         core.schedule_query(vec![crate::schedule::WorkspaceQuery::TeachingPeriods])
@@ -544,11 +556,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
 fn finder_queries_follow_catalog_and_workspace_commits() {
     let store = store("finder-cache");
     let events = Arc::new(RecordedEvents::default());
-    let core = Core::with_events(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-        events.clone(),
-    );
+    let core = Core::with_events(store.clone(), auth(), events.clone());
     let offering = |id: &str, year: u16, code: &str| {
         json!({"id":id,"year":year,"quarters":["3Q"],"code":code,
             "title":{"ja":code},"instructors":[],"instructionLanguage":"ja",
@@ -674,11 +682,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     let store = store("background-writes");
     let events = Arc::new(WorkspaceEvents::default());
     // Held so the store's commits reach `events`.
-    let _core = Core::with_events(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-        events.clone(),
-    );
+    let _core = Core::with_events(store.clone(), auth(), events.clone());
     // Every workspace field with the sync records, as one view reads them.
     let whole = || {
         let mut whole = serde_json::Value::clone(&store.load_reads().unwrap().0);
@@ -773,25 +777,12 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
 /// captured, nothing is due until the next change.
 #[tokio::test]
 async fn local_changes_bring_the_next_cloud_capture_forward() {
-    let root = crate::test_support::made_folder("app-core-capture");
     let store = store("capture");
-    let core = Core::new(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
-    let cloud = CloudSync::new(
-        root.join("cloud.sqlite"),
-        &[CloudProvider::GoogleDrive],
-        &[],
-    )
-    .unwrap();
+    let core = Core::new(store.clone(), auth());
+    let (cloud, services) = cloud("capture", store);
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     assert_eq!(cloud.next_due(), None, "no ports, nothing due");
-    cloud.attach(crate::cloud_sync::CloudServices {
-        backup: crate::backup::BackupService::new(store),
-        transport: Arc::new(NoopCloud),
-        events: Arc::new(NoopEvents),
-    });
+    cloud.attach(services);
     assert!(cloud.next_due().is_some_and(|at| at <= crate::clock::now()));
     cloud.run_due().await.unwrap();
     assert_eq!(cloud.next_due(), None, "captured; idle until a change");
@@ -816,31 +807,14 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
             Box::pin(async { Ok(()) })
         }
     }
-    let root = crate::test_support::made_folder("app-core-turn-on");
     let store = store("turn-on");
-    let core = Core::new(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
-    let cloud = CloudSync::new(
-        root.join("cloud.sqlite"),
-        &[CloudProvider::GoogleDrive],
-        &[],
-    )
-    .unwrap();
-    let services = crate::cloud_sync::CloudServices {
-        backup: crate::backup::BackupService::new(store),
-        transport: Arc::new(NoopCloud),
-        events: Arc::new(NoopEvents),
-    };
+    let core = Core::new(store.clone(), auth());
+    let (cloud, services) = cloud("turn-on", store);
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     cloud.attach(services.clone());
     // Offline: no school or reference read wakes the engine. The cloud duty
     // tries regardless.
-    core.sync_hint(Hint::Network {
-        network: Network::Offline,
-    });
-    core.start(&tokio::runtime::Handle::current()).unwrap();
+    start_offline(&core);
     // The launch capture ran and the engine went idle.
     let mut directives = core.wake_directives();
     while tokio::time::timeout(Duration::from_millis(500), directives.changed())
@@ -862,6 +836,17 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
     .expect("the first upload ran");
 
     core.shutdown().await;
+}
+
+/// The id of LMS course 42 in a `seeded_store`.
+fn lms_course(store: &DataStore) -> serde_json::Value {
+    store.load_workspace().unwrap()["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|course| course["lmsCourseId"] == 42)
+        .unwrap()["id"]
+        .clone()
 }
 
 /// A store filled the way the app fills one: an LMS read with its outline
@@ -931,13 +916,7 @@ fn seeded_store(name: &str) -> DataStore {
             "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202602440"
         })])
         .unwrap();
-    let course = store.load_workspace().unwrap()["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["lmsCourseId"] == 42)
-        .unwrap()["id"]
-        .clone();
+    let course = lms_course(&store);
     for (table, value) in [
         (
             "personal_events",
@@ -984,13 +963,7 @@ fn seeded_store(name: &str) -> DataStore {
 #[test]
 fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
     let store = seeded_store("views");
-    let course = store.load_workspace().unwrap()["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["lmsCourseId"] == 42)
-        .unwrap()["id"]
-        .clone();
+    let course = lms_course(&store);
     // A second quarter exists only through the person's plan. Standalone
     // queries must see its coursework just as a full workspace does.
     store
@@ -999,10 +972,7 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
             json!({"kind":"plan-item","termId":"2026-4Q","courseId":course,"state":"planned"}),
         )
         .unwrap();
-    let core = Core::new(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
+    let core = Core::new(store.clone(), auth());
     let snapshot = core.workspace.read_back().unwrap();
     assert!(snapshot.workspace["materials"]
         .as_array()
@@ -1074,10 +1044,7 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
 #[test]
 fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
     let store = seeded_store("prepare-finder");
-    let core = Core::new(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
+    let core = Core::new(store.clone(), auth());
     assert!(core.finder.built().is_none());
     core.prepare_finder().unwrap();
     let prepared = core.finder.built().expect("prepared catalog");
@@ -1123,10 +1090,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         }
     }
     let store = store("marked-exams");
-    let core = Core::new(
-        store.clone(),
-        Arc::new(SchoolAuthService::new(MemoryVault::default())),
-    );
+    let core = Core::new(store.clone(), auth());
     let mutate = |intent| crate::workspace::tests::mutate(&core.workspace, intent);
     let mut profile = core.workspace.read_back().unwrap().workspace["academicProfile"].clone();
     profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
@@ -1193,6 +1157,10 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     };
     // Before every session the test moves, so none is over.
     let detail = || detail_at("2026-04-01T00:00:00+09:00");
+    let first_exam = || {
+        let mut exams = detail().exams.into_iter();
+        exams.find(|exam| exam.key == first).unwrap()
+    };
     // A quiz mark survives schedule edits; clearing a correction follows the
     // source again without turning the quiz back into a normal class.
     let mark = "quiz";
@@ -1206,11 +1174,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         Some(("10:45", "12:25")),
         Some("New room"),
     ));
-    let exam = detail()
-        .exams
-        .into_iter()
-        .find(|exam| exam.key == first)
-        .unwrap();
+    let exam = first_exam();
     assert_eq!(
         (
             exam.kind.as_str(),
@@ -1223,11 +1187,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     );
     assert!(exam.edited);
     mutate(edit(&first, None, None, None));
-    let exam = detail()
-        .exams
-        .into_iter()
-        .find(|exam| exam.key == first)
-        .unwrap();
+    let exam = first_exam();
     assert_eq!(
         (
             exam.kind.as_str(),

@@ -4,8 +4,7 @@ use serde_json::json;
 use std::fs;
 
 fn scratch(name: &str) -> PathBuf {
-    let directory = crate::test_support::made_folder(&format!("isct-root-{name}"));
-    directory
+    crate::test_support::made_folder(&format!("isct-root-{name}"))
 }
 
 fn event() -> serde_json::Value {
@@ -111,6 +110,12 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             ))
             .unwrap();
     };
+    let count = |sql: &str| -> i64 {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    };
     let (user, school) = (
         migrations::USER_SCHEMA_VERSION,
         migrations::SCHOOL_SCHEMA_VERSION,
@@ -163,23 +168,11 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
                 migrations::store_version(user, from)
             );
             assert_eq!(
-                database
-                    .query_row(
-                        "SELECT count(*) FROM sqlite_master WHERE name='subjects'",
-                        [],
-                        |r| r.get::<_, i64>(0)
-                    )
-                    .unwrap(),
+                count("SELECT count(*) FROM sqlite_master WHERE name='subjects'"),
                 0
             );
             assert_eq!(
-                database
-                    .query_row(
-                        "SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'",
-                        [],
-                        |r| r.get::<_, i64>(0)
-                    )
-                    .unwrap(),
+                count("SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'"),
                 1
             );
             database.execute_batch("DROP TRIGGER fail_due").unwrap();
@@ -240,11 +233,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         }))
     ));
     assert_eq!(
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT count(*) FROM lms_courses", [], |row| row
-                .get::<_, i64>(0))
-            .unwrap(),
+        count("SELECT count(*) FROM lms_courses"),
         1,
         "a refused store is left as it was"
     );

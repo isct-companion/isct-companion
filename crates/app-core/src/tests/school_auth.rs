@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::MemoryVault;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering::SeqCst;
 
 #[test]
 fn validates_matrix_shape_and_normalizes_case() {
@@ -21,10 +22,8 @@ fn reports_invalid_input_and_incompatible_storage_separately() {
         .resolve(
             SchoolAuthProfile::TokyoTech,
             SchoolCredentials {
-                username: "user".into(),
-                password: "password".into(),
-                otp_secret: String::new(),
                 matrix: "A".repeat(69),
+                ..tokyo_credentials()
             },
         )
         .unwrap_err();
@@ -64,6 +63,15 @@ fn upcoming_codes_cover_consecutive_windows() {
             window.code,
             current_otp_at("JBSWY3DPEHPK3PXP", window.from).unwrap().otp
         );
+    }
+}
+
+fn tokyo_credentials() -> SchoolCredentials {
+    SchoolCredentials {
+        username: "tokyo".into(),
+        password: "password".into(),
+        otp_secret: String::new(),
+        matrix: "A".repeat(70),
     }
 }
 
@@ -154,12 +162,7 @@ fn a_refusal_stays_local_and_holds_only_the_credentials_it_is_about() {
             &science_credentials("science", "password"),
         )
         .unwrap();
-    let tokyo = SchoolCredentials {
-        username: "tokyo".into(),
-        password: "password".into(),
-        otp_secret: String::new(),
-        matrix: "A".repeat(70),
-    };
+    let tokyo = tokyo_credentials();
     service
         .promote(SchoolAuthProfile::TokyoTech, &tokyo)
         .unwrap();
@@ -256,34 +259,41 @@ fn a_refusal_stays_local_and_holds_only_the_credentials_it_is_about() {
     );
 }
 
+/// A vault that can refuse to keep the school's refusals, and from which an
+/// acceptance marker of the Science account never goes.
+#[derive(Clone, Default)]
+struct RefusalVault {
+    items: MemoryVault,
+    refuse_writes: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl SecretVault for RefusalVault {
+    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        if account == SCHOOL_REFUSAL_ACCOUNT && self.refuse_writes.load(SeqCst) {
+            return Err(SecretError::Access("denied".into()));
+        }
+        self.items.store(account, secret)
+    }
+    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
+        self.items.load(account)
+    }
+    fn delete(&self, account: &str) -> Result<(), SecretError> {
+        if account == SchoolAuthProfile::Science.acceptance_key() {
+            return Err(SecretError::Access("denied".into()));
+        }
+        self.items.delete(account)
+    }
+}
+
 // A refusal the vault fails to keep still holds the refused credentials
 // back for as long as this process runs, and the caller hears that it was not
 // kept: background sign-ins must never send a refused password again because
 // a keychain write failed.
 #[test]
 fn a_refusal_the_vault_does_not_keep_still_holds_the_credentials_back() {
-    #[derive(Clone, Default)]
-    struct NoRefusals(MemoryVault, Arc<std::sync::atomic::AtomicBool>);
-    impl SecretVault for NoRefusals {
-        fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-            if account == SCHOOL_REFUSAL_ACCOUNT
-                && !self.1.load(std::sync::atomic::Ordering::SeqCst)
-            {
-                return Err(SecretError::Access("denied".into()));
-            }
-            self.0.store(account, secret)
-        }
-        fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-            self.0.load(account)
-        }
-        fn delete(&self, account: &str) -> Result<(), SecretError> {
-            self.0.delete(account)
-        }
-    }
-    let vault = NoRefusals::default();
-    let inspect = vault.0.clone();
-    let allow = vault.1.clone();
-    let service = SchoolAuthService::new(vault);
+    let vault = RefusalVault::default();
+    vault.refuse_writes.store(true, SeqCst);
+    let service = SchoolAuthService::new(vault.clone());
     let saved = science_credentials("student", "password");
     service.promote(SchoolAuthProfile::Science, &saved).unwrap();
     let failure = SchoolSignInProblem {
@@ -294,7 +304,7 @@ fn a_refusal_the_vault_does_not_keep_still_holds_the_credentials_back() {
     assert!(service
         .record_refusal(SchoolAuthProfile::Science, &saved, &failure)
         .is_err());
-    assert!(inspect.load(SCHOOL_REFUSAL_ACCOUNT).unwrap().is_none());
+    assert!(vault.items.load(SCHOOL_REFUSAL_ACCOUNT).unwrap().is_none());
     assert!(service.refusal_unsaved(SchoolAuthProfile::Science));
     assert_eq!(
         service.refusal(SchoolAuthProfile::Science),
@@ -310,12 +320,12 @@ fn a_refusal_the_vault_does_not_keep_still_holds_the_credentials_back() {
             .refusal,
         Some(failure.clone())
     );
-    allow.store(true, std::sync::atomic::Ordering::SeqCst);
+    vault.refuse_writes.store(false, SeqCst);
     assert!(service
         .record_refusal(SchoolAuthProfile::Science, &saved, &failure)
         .unwrap());
     assert!(!service.refusal_unsaved(SchoolAuthProfile::Science));
-    assert!(inspect.load(SCHOOL_REFUSAL_ACCOUNT).unwrap().is_some());
+    assert!(vault.items.load(SCHOOL_REFUSAL_ACCOUNT).unwrap().is_some());
 }
 
 // An acceptance marker left by an earlier acceptance that cannot be removed
@@ -325,42 +335,14 @@ fn a_refusal_the_vault_does_not_keep_still_holds_the_credentials_back() {
 // "not saved" line goes only then. A real acceptance still ends the refusal.
 #[test]
 fn a_refusal_outlives_an_old_acceptance_marker_it_could_not_remove() {
-    use std::sync::atomic::Ordering::SeqCst;
-    #[derive(Clone, Default)]
-    struct Stuck {
-        items: MemoryVault,
-        refuse_writes: Arc<std::sync::atomic::AtomicBool>,
-    }
-    impl SecretVault for Stuck {
-        fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-            if account == SCHOOL_REFUSAL_ACCOUNT && self.refuse_writes.load(SeqCst) {
-                return Err(SecretError::Access("denied".into()));
-            }
-            self.items.store(account, secret)
-        }
-        fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-            self.items.load(account)
-        }
-        fn delete(&self, account: &str) -> Result<(), SecretError> {
-            if account == SchoolAuthProfile::Science.acceptance_key() {
-                return Err(SecretError::Access("denied".into()));
-            }
-            self.items.delete(account)
-        }
-    }
     let problem = |message: &str| SchoolSignInProblem {
         kind: crate::school_session::SchoolSignInProblemKind::InvalidCredentials,
         message: message.into(),
     };
-    let vault = Stuck::default();
+    let vault = RefusalVault::default();
     let service = SchoolAuthService::new(vault.clone());
     let science = science_credentials("student", "password");
-    let tokyo = SchoolCredentials {
-        username: "user".into(),
-        password: "password".into(),
-        otp_secret: String::new(),
-        matrix: (0..70u8).map(|i| (b'A' + i % 26) as char).collect(),
-    };
+    let tokyo = tokyo_credentials();
     service
         .promote(SchoolAuthProfile::Science, &science)
         .unwrap();
@@ -480,12 +462,7 @@ fn blank_secret_fields_keep_the_saved_encrypted_values() {
     service
         .promote(
             SchoolAuthProfile::Science,
-            &SchoolCredentials {
-                username: "first-user".into(),
-                password: "password".into(),
-                otp_secret: "JBSWY3DPEHPK3PXP".into(),
-                matrix: String::new(),
-            },
+            &science_credentials("first-user", "password"),
         )
         .unwrap();
     let credentials = service
@@ -509,13 +486,7 @@ fn persisted_account_status_does_not_unlock_keychain_or_persist_secrets() {
     let dir = crate::test_support::folder("school-status-test");
     let path = dir.join("status.json");
     let vault = CountingVault::default();
-    vault
-        .inner
-        .store(
-            SCHOOL_CREDENTIAL_ACCOUNT,
-            &verified_bundle(&test_credentials()),
-        )
-        .unwrap();
+    saved_item(&vault.inner);
     let service = SchoolAuthService::with_status_cache(vault, path.clone());
     assert!(service.status().unwrap().science.saved);
     let metadata = std::fs::read_to_string(&path).unwrap();
@@ -551,12 +522,7 @@ fn missing_vault_entry_keeps_saved_metadata_for_the_next_process() {
     let dir = crate::test_support::folder("school-missing-test");
     let path = dir.join("status.json");
     let vault = MemoryVault::default();
-    vault
-        .store(
-            SCHOOL_CREDENTIAL_ACCOUNT,
-            &verified_bundle(&test_credentials()),
-        )
-        .unwrap();
+    saved_item(&vault);
     let original = SchoolAuthService::with_status_cache(vault.clone(), path.clone());
     assert!(original.status().unwrap().science.saved);
 
@@ -592,7 +558,6 @@ struct CountingVault {
     fail_read: Arc<std::sync::atomic::AtomicBool>,
     fail_write: Arc<std::sync::atomic::AtomicBool>,
 }
-use std::sync::atomic::Ordering::SeqCst;
 impl SecretVault for CountingVault {
     fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
         self.reads.fetch_add(1, SeqCst);
@@ -612,31 +577,23 @@ impl SecretVault for CountingVault {
         self.inner.delete(account)
     }
 }
-fn verified_bundle(credentials: &SchoolCredentials) -> String {
-    serde_json::json!({
-        "version": 1,
-        "accounts": { "science": credentials },
-    })
-    .to_string()
-}
 fn test_credentials() -> SchoolCredentials {
-    SchoolCredentials {
-        username: "test-user".into(),
-        password: "test-password".into(),
-        otp_secret: "JBSWY3DPEHPK3PXP".into(),
-        matrix: String::new(),
-    }
+    science_credentials("test-user", "test-password")
+}
+/// A vault item as an earlier process saved it.
+fn saved_item(vault: &MemoryVault) {
+    let bundle = serde_json::json!({
+        "version": 1,
+        "accounts": { "science": test_credentials() },
+    });
+    vault
+        .store(SCHOOL_CREDENTIAL_ACCOUNT, &bundle.to_string())
+        .unwrap();
 }
 #[test]
 fn repeated_login_does_not_rewrite_unchanged_values() {
     let vault = CountingVault::default();
-    vault
-        .inner
-        .store(
-            SCHOOL_CREDENTIAL_ACCOUNT,
-            &verified_bundle(&test_credentials()),
-        )
-        .unwrap();
+    saved_item(&vault.inner);
     let inspect = vault.clone();
     let service = SchoolAuthService::new(vault);
     for _ in 0..3 {
@@ -687,13 +644,7 @@ fn changed_credentials_update_cache_only_after_a_successful_write() {
 #[test]
 fn denied_unlock_can_be_retried_and_forget_clears_the_session_copy() {
     let vault = CountingVault::default();
-    vault
-        .inner
-        .store(
-            SCHOOL_CREDENTIAL_ACCOUNT,
-            &verified_bundle(&test_credentials()),
-        )
-        .unwrap();
+    saved_item(&vault.inner);
     let inspect = vault.clone();
     let service = SchoolAuthService::new(vault);
     inspect.fail_read.store(true, SeqCst);

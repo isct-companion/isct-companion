@@ -199,9 +199,6 @@ jobs:
         if: "!inputs.warm"
         env:
           TAURI_ENV_TARGET_TRIPLE: aarch64-apple-darwin
-      - name: Prepare Isct-Data fixtures
-        if: "!inputs.warm"
-        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - run: yarn test
         if: "!inputs.warm"
       - run: yarn test:types

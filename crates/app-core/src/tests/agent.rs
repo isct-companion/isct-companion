@@ -6,6 +6,15 @@ use std::sync::{Arc, Barrier};
 /// Why the fixture's submission service is missing.
 const UNOPENED: &str = "The submission ledger has format 4, which this version cannot read (it reads 3); LMS writes are off";
 
+fn agent_access(store: &DataStore, enabled: bool) {
+    store
+        .put_workspace_setting(
+            "devicePreferences",
+            json!({"agentAccess":{"enabled":enabled}}),
+        )
+        .unwrap();
+}
+
 struct Fixture {
     root: PathBuf,
     store: DataStore,
@@ -19,9 +28,7 @@ impl Fixture {
     fn new() -> Self {
         let root = crate::test_support::made_folder("isct-agent");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
-        store
-            .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":true}}))
-            .unwrap();
+        agent_access(&store, true);
         let notes = crate::notes::NoteStore::default();
         notes.at(root.join("files"));
         #[cfg(debug_assertions)]
@@ -72,6 +79,23 @@ impl Fixture {
         self.store
             .write(None, |tx| {
                 crate::subscriptions::apply_reference(tx, Some(&calendar), None)
+            })
+            .unwrap();
+    }
+
+    /// A row of `table` as LMS ingest stores it.
+    fn seed_lms(&self, table: &str, value: &serde_json::Value) {
+        self.store
+            .write(None, |transaction| {
+                transaction
+                    .execute(
+                        &format!(
+                            "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
+                             VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)"
+                        ),
+                        rusqlite::params![value["id"].as_str().unwrap(), value.to_string()],
+                    )
+                    .map_err(DataError::from)
             })
             .unwrap();
     }
@@ -200,13 +224,7 @@ fn closed_access_and_unknown_calls_fail_before_mutation() {
         .unwrap()
         .is_empty());
 
-    fixture
-        .store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({"agentAccess":{"enabled":false}}),
-        )
-        .unwrap();
+    agent_access(&fixture.store, false);
     assert!(matches!(
         service.call("grades", json!({})),
         Err(AgentError::Disabled)
@@ -387,13 +405,7 @@ fn school_tools_keep_credentials_and_sign_in_out_of_reach() {
 #[test]
 fn transaction_rechecks_revoked_access_before_running_the_write() {
     let fixture = Fixture::new();
-    fixture
-        .store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({"agentAccess":{"enabled":false}}),
-        )
-        .unwrap();
+    agent_access(&fixture.store, false);
     let ran = std::cell::Cell::new(false);
     let result = fixture.store.agent_write(&[], |_, _| {
         ran.set(true);
@@ -552,18 +564,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         "folderFiles":null, "resourceUrl":null,
         "visible":true, "source":{"provider":"lms"}
     });
-    fixture
-        .store
-        .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev)
-                     VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)",
-                    rusqlite::params!["lms-item:1", item.to_string()],
-                )
-                .map_err(DataError::from)
-        })
-        .unwrap();
+    fixture.seed_lms("lms_items", &item);
     let detail = service.call("course", json!({"id": course})).unwrap();
     assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
@@ -618,18 +619,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
-    fixture
-        .store
-        .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO assignments (id,value,hash,updated_at,updated_by,rev)
-                     VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)",
-                    rusqlite::params!["lms-assign:1", assignment.to_string()],
-                )
-                .map_err(DataError::from)
-        })
-        .unwrap();
+    fixture.seed_lms("assignments", &assignment);
     // From its own instant a deadline is over, to agents as on the app's pages.
     fn at_the_deadline() -> chrono::DateTime<chrono::Utc> {
         "2026-10-20T14:59:00Z".parse().unwrap()

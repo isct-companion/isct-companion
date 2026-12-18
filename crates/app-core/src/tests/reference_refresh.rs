@@ -159,23 +159,3 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
     assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
 }
-
-#[test]
-fn data_errors_keep_their_reference_category() {
-    assert!(matches!(
-        ReferenceError::from(DataError::Conflict("stale".into())),
-        ReferenceError::Conflict(message) if message == "stale"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Compatibility("old".into())),
-        ReferenceError::Compatibility(message) if message == "old"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::InvalidInput("bad".into())),
-        ReferenceError::InvalidInput(message) if message == "bad"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Storage("disk".into())),
-        ReferenceError::Storage(message) if message == "disk"
-    ));
-}

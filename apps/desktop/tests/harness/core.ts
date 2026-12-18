@@ -1,4 +1,3 @@
-import { expect } from "vitest";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
@@ -9,8 +8,8 @@ import {
   type WorkspaceChange,
 } from "@app/generated/persistence";
 import type { Workspace } from "@app/lib/model";
-import type { DesktopTool, SchoolRecords } from "@app/platform/desktop-bridge";
-import { SCHEDULE_READS, emptySchoolRecords } from "./fixtures";
+import type { DesktopTool } from "@app/platform/desktop-bridge";
+import { SCHEDULE_READS } from "./fixtures";
 
 /**
  * A scripted stand-in for the Tauri host.
@@ -49,12 +48,7 @@ export type FakeCoreOptions = {
   /** The tools the scripted binary reports it was built with, as the native
    * bootstrap injects them. Default: the printer, which every desktop has. */
   tools?: readonly DesktopTool[];
-  schoolRecords?: SchoolRecords;
   capabilities?: Record<string, unknown>;
-  credentialStatus?: unknown;
-  /** What `sync_snapshot` answers; a test pushes changes with
-   * `core.emit("sync-snapshot", snapshot)`. Hints are in `core.calls`. */
-  sync?: SyncSnapshot;
   /** Answer `schedule_query` by query kind. Unlisted kinds resolve to null. */
   queries?: QueryTable;
   /** Answer `finder_query`; the second argument is the live fake store. */
@@ -77,7 +71,6 @@ export type FakeCore = {
   /** Core's commit sequence; each `commit` advances it. */
   seq: number;
   workspace: Workspace;
-  schoolRecords: SchoolRecords;
   /** Replaces the stored workspace, as another client would. */
   publish(workspace: Workspace): void;
   /** What `commit` answers for the live store, for a `handle`
@@ -131,9 +124,6 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
     intents,
     seq: 0,
     workspace: structuredClone(options.workspace),
-    schoolRecords: structuredClone(
-      options.schoolRecords ?? emptySchoolRecords(),
-    ),
     publish(workspace) {
       core.workspace = structuredClone(workspace);
     },
@@ -173,9 +163,9 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
   const records = (fields: string[]) => {
     const live = {
       ...structuredClone(core.workspace),
-      lmsCourses: structuredClone(core.schoolRecords.lmsCourses),
-      freshness: structuredClone(core.schoolRecords.freshness),
-      pageAvailability: structuredClone(core.schoolRecords.pageAvailability),
+      lmsCourses: [],
+      freshness: {},
+      pageAvailability: {},
       reminderLeadOptions: DEFAULT_REMINDER_LEAD_OPTIONS,
     } as Record<string, unknown>;
     const named = [
@@ -293,9 +283,9 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
       case "notification_permission":
         return core.workspace.settings.notifications.localPermission;
       case "school_credential_status":
-        return options.credentialStatus ?? emptyCredentialStatus();
+        return emptyCredentialStatus();
       case "sync_snapshot":
-        return options.sync ?? idleSync();
+        return idleSync();
       case "sync_hint":
         return null;
       default:
@@ -334,7 +324,6 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
   return core;
 }
 
-/** Core's planner with nothing running and no source read yet. */
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -343,7 +332,7 @@ const isFields = (value: unknown): value is Fields =>
  * one (`apply_form_edit`): only the fields `edited` changed from `shown`,
  * nested objects merged into what is stored, a dropped or null field
  * cleared. */
-export function settingsAfter(
+function settingsAfter(
   settings: Workspace["settings"],
   intent: Extract<WorkspaceIntent, { kind: "updateSettings" }>,
 ): Workspace["settings"] {
@@ -376,7 +365,17 @@ export function settingsAfter(
   return next as unknown as Workspace["settings"];
 }
 
-export function idleSync(): SyncSnapshot {
+/** An `apply` that commits a settings edit and leaves other intents alone. */
+export function applySettings(intent: WorkspaceIntent, core: FakeCore): void {
+  if (intent.kind === "updateSettings")
+    core.publish({
+      ...core.workspace,
+      settings: settingsAfter(core.workspace.settings, intent),
+    });
+}
+
+/** Core's planner with nothing running and no source read yet. */
+function idleSync(): SyncSnapshot {
   return {
     generation: 1,
     resetting: false,
@@ -401,7 +400,7 @@ export function idleSync(): SyncSnapshot {
   };
 }
 
-export function emptyCredentialStatus() {
+function emptyCredentialStatus() {
   const profile = {
     saved: false,
     username: "",

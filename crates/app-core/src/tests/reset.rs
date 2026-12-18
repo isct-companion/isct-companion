@@ -32,6 +32,12 @@ fn fixture(name: &str) -> Fixture {
     Fixture { core, auth, vault }
 }
 
+/// The school's caches alone, with neither option.
+const CACHES: ResetScope = ResetScope::SchoolCaches {
+    sign_out_web: false,
+    delete_downloads: false,
+};
+
 const KEYS: [(Dataset, &str); 4] = [
     (Dataset::LmsCourse, "7"),
     (Dataset::KyomuPage, "grades"),
@@ -217,14 +223,10 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
         .unwrap();
     let preferences = setting(store, "preference.theme");
     assert!(preferences.is_some());
-    let scope = ResetScope::SchoolCaches {
-        sign_out_web: false,
-        delete_downloads: false,
-    };
-    let preview = core.reset_preview(scope).await.unwrap();
+    let preview = core.reset_preview(CACHES).await.unwrap();
     let generation = core.sync.generation();
 
-    let report = core.reset(scope).await.unwrap();
+    let report = core.reset(CACHES).await.unwrap();
 
     assert_eq!(report.removed_rows, preview.removed_rows);
     // 6 record rows, FTS, 4 keys, 1 run, 2 settings.
@@ -327,15 +329,11 @@ async fn concurrent_resets_join_the_running_one() {
     let fixture = fixture("join");
     seed(&fixture);
     let core = &fixture.core;
-    let scope = ResetScope::SchoolCaches {
-        sign_out_web: false,
-        delete_downloads: false,
-    };
     let generation = core.sync.generation();
 
     let (first, second, other) = tokio::join!(
-        core.reset(scope),
-        core.reset(scope),
+        core.reset(CACHES),
+        core.reset(CACHES),
         core.reset(ResetScope::Everything)
     );
 
@@ -345,12 +343,12 @@ async fn concurrent_resets_join_the_running_one() {
     assert_eq!(core.sync.generation(), generation + 1);
     assert_eq!(store_events(core), 1);
     // The lease is released: the next reset runs on its own.
-    assert_eq!(core.reset(scope).await.unwrap().removed_rows, 0);
+    assert_eq!(core.reset(CACHES).await.unwrap().removed_rows, 0);
     assert_eq!(core.sync.generation(), generation + 2);
 
     // A caller may leave before polling the shared result. The owned task
     // still finishes, and a different reset must then be admitted.
-    drop(core.reset_flight(scope).unwrap());
+    drop(core.reset_flight(CACHES).unwrap());
     tokio::time::timeout(Duration::from_secs(5), async {
         while core.sync.generation() == generation + 2 || core.sync.snapshot().resetting {
             tokio::task::yield_now().await;
@@ -419,12 +417,7 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     });
     let on = || cloud.state().unwrap().providers[0].enabled;
     assert!(on());
-    core.reset(ResetScope::SchoolCaches {
-        sign_out_web: false,
-        delete_downloads: false,
-    })
-    .await
-    .unwrap();
+    core.reset(CACHES).await.unwrap();
     assert!(on());
     core.reset(ResetScope::Everything).await.unwrap();
     assert!(!on());

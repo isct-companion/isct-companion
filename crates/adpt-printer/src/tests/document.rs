@@ -1,5 +1,5 @@
 use super::*;
-use crate::lpd::tests::{refusing, serve_one_job, student};
+use crate::lpd::tests::{refuse_one_job, refusing, serve_one_job, student};
 use std::net::TcpListener;
 use std::thread;
 
@@ -74,15 +74,7 @@ fn a_refused_copy_reports_the_copies_already_accepted() {
     let server = listener.local_addr().unwrap();
     let handle = thread::spawn(move || {
         serve_one_job(&listener);
-        let (mut conn, _) = listener.accept().unwrap();
-        let mut line = Vec::new();
-        std::io::BufRead::read_until(
-            &mut std::io::BufReader::new(conn.try_clone().unwrap()),
-            b'\n',
-            &mut line,
-        )
-        .unwrap();
-        std::io::Write::write_all(&mut conn, &[1]).unwrap();
+        refuse_one_job(&listener);
     });
     let result = print_bytes(server, &student(), b"%PDF-1.7 body", "three", &options(3));
     handle.join().unwrap();

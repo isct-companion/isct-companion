@@ -30,7 +30,6 @@ with `// @vitest-environment jsdom`; everything else runs in plain node.
 | The thing you are protecting                                     | Suite                                              |
 | ---------------------------------------------------------------- | -------------------------------------------------- |
 | Dates, quarters, timetable geometry, locales, text, message keys | `unit/schedule-and-dates`, `unit/text-and-locales` |
-| Course eligibility, finder ranking, editors, department ids      | `unit/courses-and-eligibility`                     |
 | LMS files, previews, lessons, assignments, OCR input             | `unit/lms-content`                                 |
 | School hosts, sessions, injected web scripts                     | `unit/school-sites`                                |
 | Bridge contracts, capability policy, query caches, store, routes | `unit/workspace-store`                             |
@@ -83,20 +82,22 @@ import {
   flush,
   advance,
   until,
+  required, // waits for an element a page must show, or says what never came
   click,
+  chooseOption,
   typeInto,
   textOf,
   buttonByText,
   watchConsoleErrors,
-  seedWorkspace, // via workspaceFixture()
+  applySettings, // an `apply` that commits a settings edit
+  shellQueries, // the read models every shell page asks for
   offering,
   courseFor,
   planItemFor,
   workspaceFixture,
   overviewFor,
   planningWeekFor,
-  emptySchoolRecords,
-  emptyCredentialStatus,
+  todayAgendaFor,
   repositoryRoot,
   readRepoFile,
 } from "@tests/harness";

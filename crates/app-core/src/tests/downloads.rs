@@ -217,6 +217,17 @@ fn target(name: &str) -> PathBuf {
     directory.join("file.pdf")
 }
 
+/// A caller of its own waiting for `target`.
+fn fetching(
+    downloader: &Downloader,
+    target: &Path,
+    limit: Option<u64>,
+    foreground: bool,
+) -> tokio::task::JoinHandle<Result<Fetched, FetchError>> {
+    let (downloader, target) = (downloader.clone(), target.to_path_buf());
+    tokio::spawn(async move { downloader.fetch(&url(), target, limit, foreground).await })
+}
+
 fn part_files(target: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(target.parent().unwrap())
         .unwrap()
@@ -240,18 +251,10 @@ async fn duplicate_waiter_survives_the_original_callers_drop() {
     let started = transport.wait_started.notified();
     tokio::pin!(started);
     started.as_mut().enable();
-    let first = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, None, false).await }
-    });
+    let first = fetching(&downloader, &path, None, false);
     started.await;
     first.abort();
-    let second = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, None, true).await }
-    });
+    let second = fetching(&downloader, &path, None, true);
     tokio::task::yield_now().await;
     transport.wait_release.add_permits(1);
     assert_eq!(second.await.unwrap(), Ok(Fetched::Saved));
@@ -500,17 +503,9 @@ async fn transport_panic_releases_every_waiter_and_allows_retry() {
     let started = transport.wait_started.notified();
     tokio::pin!(started);
     started.as_mut().enable();
-    let first = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, None, false).await }
-    });
+    let first = fetching(&downloader, &path, None, false);
     started.await;
-    let second = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, None, false).await }
-    });
+    let second = fetching(&downloader, &path, None, false);
     loop {
         let joined = downloader
             .0
@@ -549,17 +544,9 @@ async fn a_small_limit_never_poisoned_a_larger_concurrent_request() {
     let probe_started = transport.probe_started.notified();
     tokio::pin!(probe_started);
     probe_started.as_mut().enable();
-    let small = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, Some(50), false).await }
-    });
+    let small = fetching(&downloader, &path, Some(50), false);
     probe_started.await;
-    let large = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, Some(200), true).await }
-    });
+    let large = fetching(&downloader, &path, Some(200), true);
     transport.probe_release.add_permits(1);
     assert_eq!(small.await.unwrap(), Ok(Fetched::TooLarge(100)));
     assert_eq!(large.await.unwrap(), Ok(Fetched::Saved));
@@ -572,11 +559,7 @@ async fn shutdown_cancels_waiters_and_cleans_partial_files() {
     let transport = Arc::new(FakeTransport::new(0, [DownloadStep::Cancel]));
     let downloader = downloader(transport.clone());
     let path = target("shutdown");
-    let request = tokio::spawn({
-        let downloader = downloader.clone();
-        let path = path.clone();
-        async move { downloader.fetch(&url(), path, None, false).await }
-    });
+    let request = fetching(&downloader, &path, None, false);
     while transport.downloads.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
@@ -661,15 +644,9 @@ async fn unknown_sizes_use_one_serial_lane() {
     let started = transport.wait_started.notified();
     tokio::pin!(started);
     started.as_mut().enable();
-    let first = tokio::spawn({
-        let downloader = downloader.clone();
-        async move { downloader.fetch(&url(), first_path, None, false).await }
-    });
+    let first = fetching(&downloader, &first_path, None, false);
     started.await;
-    let second = tokio::spawn({
-        let downloader = downloader.clone();
-        async move { downloader.fetch(&url(), second_path, None, false).await }
-    });
+    let second = fetching(&downloader, &second_path, None, false);
     tokio::task::yield_now().await;
     assert_eq!(transport.max_active.load(Ordering::SeqCst), 1);
     transport.wait_release.add_permits(1);

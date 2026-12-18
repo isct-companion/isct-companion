@@ -40,7 +40,8 @@ pub(crate) struct SyllabusDepartment {
 impl SyllabusDepartment {
     /// Every department in `departments.json`, parsed once. The file ships
     /// inside the binary, so a table that does not parse is a build defect
-    /// the courses-and-eligibility suite catches; it reads as empty here.
+    /// `isct_data_the_listed_departments_are_the_study_guides` catches; it
+    /// reads as empty here.
     pub(crate) fn all() -> &'static [Self] {
         static DEPARTMENTS: std::sync::OnceLock<Vec<SyllabusDepartment>> =
             std::sync::OnceLock::new();

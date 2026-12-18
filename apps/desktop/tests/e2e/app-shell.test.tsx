@@ -24,11 +24,12 @@ import {
   type FakeCoreOptions,
   type Mounted,
   type MountedApp,
-  type QueryTable,
   schoolProfiles,
   FINDER_READS,
   SCHEDULE_READS,
-  settingsAfter,
+  applySettings,
+  required,
+  shellQueries,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
 import { notify } from "@app/components/notifications/notify";
@@ -45,10 +46,8 @@ import type { FinderAction, FinderPage } from "@app/generated/persistence";
  * docs/verification/manual-checks.yaml, not an assertion here.
  *
  * Local helpers exist where the harness has no builder: `shellOptions` (a
- * navigable workspace with the school-web commands answered), `mountShell`
- * (adopts this test's workspace before mounting, because the harness reuses one
- * module-level store), `emptyFinder`, and the `ScheduleProbe` / `FinderProbe`
- * probe components.
+ * navigable workspace with the school-web commands answered), `emptyFinder`,
+ * and the `ScheduleProbe` / `FinderProbe` probe components.
  */
 
 const placed = offering("202602421", "CSC.T252", "Placed");
@@ -166,18 +165,6 @@ const baseHandle: Handle = (command, args) => {
   }
 };
 
-function shellQueries(): QueryTable {
-  return {
-    workspaceOverview: (_query: unknown, core: FakeCore) =>
-      overviewFor(core.workspace),
-    lectureList: (_query: unknown, core: FakeCore) =>
-      lectureListFor(core.workspace),
-    planningWeek: (_query: unknown, core: FakeCore) =>
-      planningWeekFor(core.workspace),
-    taskView: emptyTaskView(),
-  };
-}
-
 /** The finder page Core returns when nothing is stored, placed or searched. */
 const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   context: {
@@ -213,39 +200,10 @@ function shellOptions(
 ): FakeCoreOptions {
   return {
     capabilities: CAPABILITIES,
-    queries: shellQueries(),
+    queries: { ...shellQueries, taskView: emptyTaskView() },
     handle: baseHandle,
     ...options,
   };
-}
-
-/**
- * `mountApp` reuses one module-level workspace store across a suite, so a later
- * mount would briefly validate routes against the previous test's snapshot and
- * replace a deep link before the new data arrived. Adopt this test's workspace
- * first, then hand off to the harness's mount helper.
- */
-async function mountShell(
-  options: FakeCoreOptions,
-  appOptions?: { route?: string; strict?: boolean; guide?: boolean },
-): Promise<MountedApp> {
-  installFakeCore(options);
-  await act(async () => {
-    await storeModule.workspaceStore.reload();
-  });
-  return mountApp(options, appOptions);
-}
-
-/** An element a component must render before the test can proceed. */
-function required<T extends Element>(
-  find: () => T | null | undefined,
-  what: string,
-): Promise<T> {
-  return until(() => {
-    const found = find();
-    if (!found) throw new Error(`${what} is not ready`);
-    return found;
-  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -260,7 +218,7 @@ describe("shell navigation", () => {
       planItems: [planItemFor(placedCourse)],
     });
     const options = shellOptions({ workspace });
-    app = await mountShell(options, { route: paths.timetable() });
+    app = await mountApp(options, { route: paths.timetable() });
     const { core, router } = app;
     await until(() =>
       expect(app!.host.querySelector(".timetableMain")).not.toBeNull(),
@@ -305,7 +263,7 @@ describe("shell navigation", () => {
     (
       window as unknown as Record<string, unknown>
     ).__ISCT_COMPANION_NATIVE_TARGET__ = "browser-preview";
-    app = await mountShell(shellOptions({ workspace: workspaceFixture() }), {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
       route: paths.settings("files"),
     });
     await until(() =>
@@ -316,7 +274,7 @@ describe("shell navigation", () => {
 
   it("returns each page to where it was left when switching pages", async () => {
     const workspace = workspaceFixture({ courses: [placedCourse] });
-    app = await mountShell(shellOptions({ workspace }), {
+    app = await mountApp(shellOptions({ workspace }), {
       route: paths.lectures(placedCourse.id),
     });
     const { host } = app;
@@ -345,7 +303,7 @@ describe("shell navigation", () => {
   }, 20_000);
 
   it("retains settings disclosure, scroll and controls while the page is hidden", async () => {
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
       }),
@@ -378,11 +336,11 @@ describe("shell navigation", () => {
 
   it("retains lecture filter, scroll and chosen quarter while the page is hidden", async () => {
     const workspace = workspaceFixture({ courses: [placedCourse] });
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace,
         queries: {
-          ...shellQueries(),
+          ...shellQueries,
           lectureList: (_query: unknown, core: FakeCore) => ({
             ...lectureListFor(core.workspace),
             allTerms: ["2026-3Q", "2026-2Q"],
@@ -427,7 +385,7 @@ describe("shell navigation", () => {
     // Overlays used to portal to body, where Activity cannot hide them: an
     // open menu stayed over the next page and, with its effects disconnected,
     // could not close until its page returned.
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({
           courses: [placedCourse],
@@ -493,7 +451,7 @@ describe("shell navigation", () => {
     const held = new Promise<boolean>((resolve) => {
       releaseHide = () => resolve(true);
     });
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
         handle: (command, args, core) => {
@@ -565,7 +523,7 @@ describe("shell navigation", () => {
 
 describe("keyboard shortcuts", () => {
   it("routes ⌘1–6 to the rail pages and ⌘, to the section left in Settings", async () => {
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
       }),
@@ -618,7 +576,7 @@ describe("native listener ordering", () => {
     const registered = new Promise<void>((resolve) => {
       register = resolve;
     });
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
         handle: (command, args, core) => {
@@ -666,12 +624,12 @@ describe("native listener ordering", () => {
         answered.push(core.workspace.courses.map((course) => course.id));
         return build(core.workspace);
       };
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
         finder: emptyFinder,
         queries: {
-          ...shellQueries(),
+          ...shellQueries,
           workspaceOverview: recorded((workspace) => overviewFor(workspace)),
           planningWeek: recorded((workspace) => planningWeekFor(workspace)),
         },
@@ -705,14 +663,14 @@ describe("web-page residency", () => {
       offering("202602421", "CSC.T252", "Placed", { id: "lms-12" }),
       { source: { provider: "lms", externalId: "12" }, url },
     );
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture({
           courses: [course],
           planItems: [planItemFor(course)],
         }),
         queries: {
-          ...shellQueries(),
+          ...shellQueries,
           courseDetail: {
             meetings: [],
             rooms: [],
@@ -821,7 +779,7 @@ it("forwards a caught render error with its page and both stacks to native diagn
 
 describe("store failures", () => {
   it("opens the site Settings asked for once, then follows the tabs", async () => {
-    app = await mountShell(shellOptions({ workspace: workspaceFixture() }), {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
       route: paths.home(),
     });
     const { core, host } = app;
@@ -855,7 +813,7 @@ describe("store failures", () => {
       otp: { id: 7, stage, owner: "student" },
       styles: null,
     });
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
         handle: (command, args, core) => {
@@ -890,7 +848,7 @@ describe("store failures", () => {
   });
 
   it("keeps the page after a failed write and ties Retry and Undo to their own operations", async () => {
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
         handle: (command, args, core) => {
@@ -968,11 +926,11 @@ describe("store failures", () => {
         alert("b", "Fixed alert", false),
       ],
     };
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace: workspaceFixture(),
         queries: {
-          ...shellQueries(),
+          ...shellQueries,
           announcements: () => feed,
         },
       }),
@@ -1022,16 +980,10 @@ describe("Chinese UI", () => {
     workspace.settings.locale = "zh";
     workspace.settings.contentLanguage = "en";
     workspace.settings.theme = "paper";
-    app = await mountShell(
+    app = await mountApp(
       shellOptions({
         workspace,
-        apply: (intent, core) => {
-          if (intent.kind === "updateSettings")
-            core.publish({
-              ...core.workspace,
-              settings: settingsAfter(core.workspace.settings, intent),
-            });
-        },
+        apply: applySettings,
       }),
       { route: paths.settings("appearance") },
     );
@@ -1367,7 +1319,7 @@ describe("the finder owner", () => {
 
 describe("First school connection", () => {
   it("offers account setup on an empty Home and opens the account page", async () => {
-    app = await mountShell(shellOptions({ workspace: workspaceFixture() }), {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }), {
       route: paths.home(),
     });
     const setup = await required(
@@ -1385,15 +1337,9 @@ describe("First school connection", () => {
     delete workspace.settings.dataNoticeAcknowledgedAt;
     const options = shellOptions({
       workspace,
-      apply: (intent, core) => {
-        if (intent.kind === "updateSettings")
-          core.publish({
-            ...core.workspace,
-            settings: settingsAfter(core.workspace.settings, intent),
-          });
-      },
+      apply: applySettings,
     });
-    app = await mountShell(options, { route: paths.home(), guide: true });
+    app = await mountApp(options, { route: paths.home(), guide: true });
     const button = (root: ParentNode, label: string) =>
       [...root.querySelectorAll("button")].find(
         (candidate) => candidate.textContent === label,
@@ -1568,7 +1514,7 @@ describe("workspace column sizing", () => {
           dispatchEvent: () => false,
         }));
       try {
-        app = await mountShell(
+        app = await mountApp(
           shellOptions({
             workspace: workspaceFixture({ courses: [placedCourse] }),
           }),
@@ -1646,7 +1592,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
   };
   let menus: MenuCall[] = [];
   let rid = 0;
-  app = await mountShell(
+  app = await mountApp(
     shellOptions({
       workspace: workspaceFixture(),
       handle: (command, args, core) => {

@@ -1,7 +1,7 @@
 use super::*;
 use crate::plan::Duty;
 use crate::{backup::BackupError, data::DataStore, plan::PlanHints, scheduler::ScheduledExporter};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
@@ -20,23 +20,6 @@ impl ScheduledExporter for CountingExporter {
 
 fn test_store(name: &str) -> DataStore {
     crate::test_support::data(&format!("isct-runtime-{name}"))
-}
-
-fn disable_background_work(store: &DataStore) {
-    for table in ["scheduled_tasks", "subscriptions"] {
-        for mut row in store.user_rows(table).unwrap() {
-            let revision = row["rev"].as_u64().unwrap();
-            row["enabled"] = Value::Bool(false);
-            store
-                .put_user_record_checked(
-                    table,
-                    row,
-                    crate::data::WorkspaceChangeSource::UserIntent,
-                    Some(revision),
-                )
-                .unwrap();
-        }
-    }
 }
 
 /// A runtime with no engine behind its hints, so nothing reads the
@@ -71,7 +54,6 @@ fn add_launch_task(store: &DataStore, id: &str) {
 async fn scheduled_tasks_are_due_at_their_occurrence_and_after_a_change() {
     let store = test_store("scheduled");
     let runtime = runtime();
-    disable_background_work(&store);
     add_launch_task(&store, "first");
     let duty = Arc::new(crate::deadlines::Scheduled {
         runtime: runtime.clone(),
@@ -139,7 +121,6 @@ async fn cancelling_the_caller_does_not_detach_runtime_work() {
 async fn shutdown_is_final_and_idempotent() {
     let store = test_store("final-shutdown");
     let runtime = runtime();
-    disable_background_work(&store);
     add_launch_task(&store, "first");
     runtime.attach_exporter(Arc::new(CountingExporter::default()));
 

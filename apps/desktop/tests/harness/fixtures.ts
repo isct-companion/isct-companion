@@ -1,17 +1,17 @@
 import timetableAxis from "./timetable-axis.json";
+import { tokyoDate } from "@app/lib/civil-date";
 import { seedWorkspace } from "@app/lib/model";
 import type { Course, PlanItem, Workspace } from "@app/lib/model";
 import type {
   AssignmentGroups,
   TaskView,
   FinderCourse,
-  LectureSearch,
   TimetableAxis,
   WorkspaceChange,
   SchoolSessionSnapshot,
   SchoolSessionState,
 } from "@app/generated/persistence";
-import type { SchoolRecords } from "@app/platform/desktop-bridge";
+import type { QueryTable } from "./core";
 
 /**
  * Data builders shared by the suites.
@@ -79,19 +79,6 @@ export function schoolProfiles(
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };
-}
-
-export function emptySchoolRecords(): SchoolRecords {
-  return {
-    freshness: {},
-    pageAvailability: {},
-    lmsCourses: [],
-    registrations: [],
-    registrationStates: [],
-    grades: [],
-    gpaByTerm: [],
-    requirements: [],
-  };
 }
 
 /** A syllabus offering as the finder and catalog return it. */
@@ -273,36 +260,33 @@ export function lectureListFor(workspace: Workspace) {
   };
 }
 
-/**
- * Answers `lectureSearch` from the workspace's course titles and codes, scoped
- * to the request's quarter when it names one. Core owns the real lookup policy
- * (code aliases, typos, exams); this covers the plain substring filters the
- * shell suites type.
- */
-export function lectureSearchFor(
-  workspace: Workspace,
-  request: unknown,
-): LectureSearch {
-  const { term, query } = request as { term: string | null; query: string };
-  const parts = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (...fields: string[]) =>
-    parts.every((part) =>
-      fields.some((field) => field.toLowerCase().includes(part)),
-    );
-  const courses = workspace.courses.filter(
-    (row) => !term || row.termId === term,
-  );
+/** The read models the shell's own pages ask for, from the live store. */
+export const shellQueries: QueryTable = {
+  workspaceOverview: (_query, core) => overviewFor(core.workspace),
+  planningWeek: (_query, core) => planningWeekFor(core.workspace),
+  lectureList: (_query, core) => lectureListFor(core.workspace),
+};
+
+/** Core's `todayAgenda` for a teaching day with nothing on it. */
+export function todayAgendaFor(
+  query: unknown,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const { now } = query as { now: string };
+  const today = tokyoDate(new Date());
   return {
-    courseIds: courses
-      .filter((row) => matches(row.title, row.code))
-      .map((row) => row.id),
-    assignmentIds: workspace.assignments
-      .filter((row) => {
-        const course = courses.find((item) => item.id === row.courseId);
-        return course && matches(course.title, course.code, row.title);
-      })
-      .map((row) => row.id),
-    examKeys: [],
+    date: today,
+    today,
+    week: [],
+    rows: [],
+    importantDates: [],
+    calendarNotice: null,
+    dayKind: "teachingDay",
+    nextClass: null,
+    exams: [],
+    tasks: emptyTaskView(),
+    nextBoundary: new Date(Date.parse(now) + 86_400_000).toISOString(),
+    ...overrides,
   };
 }
 
