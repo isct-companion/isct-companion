@@ -135,7 +135,9 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    enabled = details != null || id != null || !planned,
+                    // A block that opens nothing and takes no mark (an event of
+                    // the person's own) does not answer a touch.
+                    enabled = details != null || id != null || state != null,
                     onClick = {
                         if (details != null) showsExam = true
                         else id?.let { navigator.openCourse(it, block.key) }
