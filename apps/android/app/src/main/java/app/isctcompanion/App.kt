@@ -82,6 +82,7 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.isctcompanion.core.AppModel
+import app.isctcompanion.core.forgetCampusWifiSuggestions
 import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.core.NotificationScheduler
 import app.isctcompanion.core.SchoolAuthProfile
@@ -133,6 +134,7 @@ class IsctApplication : Application() {
         super.onCreate()
         Localizer.attach(this)
         Guide.attach(this)
+        forgetCampusWifiSuggestions(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.foreground(true)
             override fun onStop(owner: LifecycleOwner) = model.foreground(false)

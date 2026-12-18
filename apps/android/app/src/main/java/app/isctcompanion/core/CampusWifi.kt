@@ -1,11 +1,16 @@
 package app.isctcompanion.core
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
+import android.provider.Settings
+import androidx.activity.result.ActivityResult
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.HttpURLConnection
@@ -46,22 +51,47 @@ private class CampusWifiHttp(private val wifi: Network?) : NativeWifiHttp {
             val body = if (status in 200..299) connection.inputStream.bufferedReader().use { it.readText() } else ""
             WifiReply(status.toUShort(), connection.getHeaderField("Location"), body)
         } catch (e: java.io.IOException) {
-            throw SdkException.Network("network")
+            // Core logs the detail: which of DNS, TLS or a timeout failed.
+            throw SdkException.Network("${e.javaClass.simpleName}: ${e.message}")
         } finally {
             connection.disconnect()
         }
     }
 }
 
-/** One tap: ScienceTokyo goes to the system as a network suggestion, which
- * it joins in range from then on (it asks the person once), and Core signs in
- * when the phone is already on it. */
-internal suspend fun Session.signInOnCampusWifi(context: Context): String {
+/** Earlier builds suggested ScienceTokyo to the system, which kept it as a
+ * second network of that name with its own MAC address: a sign-in on one did
+ * not count on the other. Lingering keeps a connection over it until the
+ * system moves to the person's own ScienceTokyo. */
+internal fun forgetCampusWifiSuggestions(context: Context) {
+    context.getSystemService(WifiManager::class.java)
+        ?.removeNetworkSuggestions(emptyList(), WifiManager.ACTION_REMOVE_SUGGESTION_LINGER)
+}
+
+/** Saves ScienceTokyo among the person's own networks through the system's
+ * dialog; `ask` shows it and answers with its result. */
+internal class SystemWifiSave(private val ask: suspend (Intent) -> ActivityResult) : NativeWifiSave {
+    override suspend fun save(ssid: String, passphrase: String): Boolean {
+        val network = WifiNetworkSuggestion.Builder().setSsid(ssid).setWpa2Passphrase(passphrase).build()
+        val intent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS)
+            .putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(network))
+        val result = try {
+            withContext(Dispatchers.Main) { ask(intent) }
+        } catch (e: ActivityNotFoundException) {
+            throw SdkException.Unavailable("no Wi-Fi add dialog: ${e.message}")
+        }
+        if (result.resultCode != Activity.RESULT_OK) return false
+        // One answer per network asked for; an existing ScienceTokyo is kept.
+        return result.data?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST).orEmpty().any {
+            it == Settings.ADD_WIFI_RESULT_SUCCESS || it == Settings.ADD_WIFI_RESULT_ALREADY_EXISTS
+        }
+    }
+}
+
+/** One tap: Core signs in when the phone is on ScienceTokyo, and asks [save]
+ * to keep it when the phone is on neither campus network. */
+internal suspend fun Session.signInOnCampusWifi(context: Context, save: NativeWifiSave): String {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: throw SdkException.Unavailable("unavailable")
-    val campus = campusWifiNetwork()
-    context.getSystemService(WifiManager::class.java)?.addNetworkSuggestions(listOf(
-        WifiNetworkSuggestion.Builder().setSsid(campus.ssid).setWpa2Passphrase(campus.passphrase).build(),
-    ))
     // A one-shot snapshot on tap also sees Wi-Fi when cellular is the default.
     @Suppress("DEPRECATION")
     val wifi = manager.allNetworks.firstOrNull { network ->
@@ -71,7 +101,7 @@ internal suspend fun Session.signInOnCampusWifi(context: Context): String {
     }
     val addresses = wifi?.let { manager.getLinkProperties(it)?.linkAddresses }.orEmpty()
         .mapNotNull { it.address.hostAddress?.substringBefore('%') }
-    val key = (campusWifiSignIn(addresses, CampusWifiHttp(wifi)).value() as OperationResult.Text).value
+    val key = (campusWifiSignIn(addresses, CampusWifiHttp(wifi), save).value() as OperationResult.Text).value
     // Android validates again and moves traffic off cellular without waiting.
     wifi?.let { manager.reportNetworkConnectivity(it, true) }
     return key

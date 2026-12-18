@@ -104,6 +104,24 @@ pub trait WifiHttp: Sync {
     ) -> impl Future<Output = Result<WifiReply, WifiError>> + Send;
 }
 
+/// Where a request went, for the log: host and path only. The splash's query
+/// names the device, and a form body carries the account.
+pub fn place(url: &Url) -> String {
+    format!("{}{}", url.host_str().unwrap_or_default(), url.path())
+}
+
+/// An error with the causes under it, as the log shows a failed request.
+pub(crate) fn causes(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 async fn fetch(
     http: &(impl WifiHttp + ?Sized),
     mut url: Url,
@@ -111,7 +129,15 @@ async fn fetch(
 ) -> Result<(Url, WifiReply), WifiError> {
     for _ in 0..=10 {
         let was_post = form.is_some();
-        let reply = http.request(&url, form.take()).await?;
+        let method = if was_post { "POST" } else { "GET" };
+        let reply = match http.request(&url, form.take()).await {
+            Ok(reply) => reply,
+            Err(error) => {
+                log::warn!("[campus-wifi] {method} {} failed: {error}", place(&url));
+                return Err(error);
+            }
+        };
+        log::info!("[campus-wifi] {method} {} -> {}", place(&url), reply.status);
         match reply.status {
             301 | 302 | 303 | 307 | 308 => {
                 // A body-preserving redirect must never replay the account.
@@ -142,6 +168,11 @@ fn is_splash(url: &Url) -> bool {
 async fn probe(http: &(impl WifiHttp + ?Sized)) -> Result<Option<(Url, String)>, WifiError> {
     let (url, reply) = fetch(http, Url::parse(PROBE).map_err(|_| WifiError::Page)?, None).await?;
     if !(200..300).contains(&reply.status) {
+        log::warn!(
+            "[campus-wifi] the probe ended at {} with {}",
+            place(&url),
+            reply.status
+        );
         return Err(WifiError::Network);
     }
     let body = reply.body;
@@ -150,6 +181,10 @@ async fn probe(http: &(impl WifiHttp + ?Sized)) -> Result<Option<(Url, String)>,
     } else if url.as_str() == PROBE && body.contains("<TITLE>Success</TITLE>") {
         Ok(None)
     } else {
+        log::warn!(
+            "[campus-wifi] the probe ended at {}, neither the sign-in page nor the open internet",
+            place(&url)
+        );
         Err(WifiError::Page)
     }
 }
@@ -163,9 +198,16 @@ fn login_form(
     html: &str,
     credentials: &SchoolCredentials,
 ) -> Result<(Url, String), WifiError> {
-    let mut form = campus_wifi_form(html, page, SSID).ok_or(WifiError::Page)?;
+    let Some(mut form) = campus_wifi_form(html, page, SSID) else {
+        log::warn!("[campus-wifi] no sign-in form on {}", place(page));
+        return Err(WifiError::Page);
+    };
     let action = Url::parse(&form.action).map_err(|_| WifiError::Page)?;
     if !is_splash(&action) || action.origin() != page.origin() {
+        log::warn!(
+            "[campus-wifi] the form sends to {}, off the sign-in page",
+            place(&action)
+        );
         return Err(WifiError::Page);
     }
     form.set("email", &credentials.username);
@@ -194,6 +236,7 @@ pub async fn sign_in(
 ) -> Result<Outcome, WifiError> {
     step(Step::OpeningPortal);
     let Some((page, html)) = probe(http).await? else {
+        log::info!("[campus-wifi] already online");
         return Ok(Outcome::AlreadyOnline);
     };
     step(Step::SigningIn);
@@ -203,15 +246,18 @@ pub async fn sign_in(
         if is_splash(&url)
             && (matches!(reply.status, 401 | 403) || campus_wifi_rejected(&reply.body))
         {
+            log::warn!("[campus-wifi] the sign-in page refused the account");
             return Ok(Outcome::Rejected);
         }
     }
     step(Step::Verifying);
     for _ in 0..6 {
         if matches!(online(http).await, Ok(true)) {
+            log::info!("[campus-wifi] signed in");
             return Ok(Outcome::SignedIn);
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
+    log::warn!("[campus-wifi] still closed 6 s after signing in");
     Err(WifiError::StillClosed)
 }

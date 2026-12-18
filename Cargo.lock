@@ -167,6 +167,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "jni 0.22.4",
+ "log",
  "quote",
  "rustls-platform-verifier",
  "serde",
