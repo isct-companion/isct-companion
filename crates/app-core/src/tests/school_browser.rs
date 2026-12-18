@@ -1,10 +1,11 @@
 use super::*;
+use crate::test_support::NoVault;
 use crate::{
     data::DataStore,
     events::CoreEvent,
     lifecycle::SchoolSite,
     net::BoxFuture,
-    ports::{EventError, EventSink, SecretError, SecretVault},
+    ports::{EventError, EventSink},
     school_auth::SchoolAuthProfile,
     school_auth::SchoolAuthService,
     school_session::{SchoolSessions, WebCookie, WebCookieSeed},
@@ -17,22 +18,6 @@ use std::{
     },
 };
 use url::Url;
-use uuid::Uuid;
-
-#[derive(Default)]
-struct EmptyVault;
-
-impl SecretVault for EmptyVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-    fn load(&self, _account: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _account: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
 
 #[derive(Default)]
 struct Events(Mutex<Vec<CoreEvent>>);
@@ -185,7 +170,7 @@ fn engine() -> (
     Arc<Events>,
     DataStore,
 ) {
-    engine_with_auth(Arc::new(SchoolAuthService::new(EmptyVault)))
+    engine_with_auth(Arc::new(SchoolAuthService::new(NoVault)))
 }
 
 #[tokio::test]
@@ -372,7 +357,7 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
             })
             .unwrap();
     };
-    let source = std::env::temp_dir().join(format!("isct-hand-in-{}", Uuid::new_v4()));
+    let source = crate::test_support::folder("isct-hand-in");
     let selection = || vec![(source.clone(), "report.txt".into())];
     let prepare = || engine.prepare_assignment_submission(&store, "a", selection(), messages());
     update_availability(false);
@@ -474,8 +459,7 @@ fn engine_on(
     Arc<Events>,
     DataStore,
 ) {
-    let path = std::env::temp_dir().join(format!("isct-browser-{}", Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
+    let store = crate::test_support::data("isct-browser");
     let browser = Arc::new(browser);
     let events = Arc::new(Events::default());
     // No web cookie port: these protocol cases never seed an identity.
@@ -909,7 +893,7 @@ impl WebCookieSeed for GatedWebStore {
 }
 
 fn verified_sessions(store: Arc<GatedWebStore>) -> SchoolSessions {
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
     assert!(sessions.attach_web(store));
     sessions.assume_verified(
         SchoolAuthProfile::Science,
@@ -1029,7 +1013,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
     const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
     const SIGN_IN: &str = "https://isct.ex-tic.com/auth/session";
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
     assert!(sessions.attach_web(Arc::new(AnyWebStore)));
     let configured = || sessions.assume_configured(SchoolAuthProfile::Science);
     configured();
@@ -1209,7 +1193,7 @@ impl ByHand {
     const PORTAL: &'static str = "https://isct.ex-tic.com/idm/user/portal/";
 
     fn new() -> Self {
-        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
         let store = GatedWebStore::new();
         assert!(sessions.attach_web(store.clone()));
         let browser = Arc::new(FakeBrowser::default());
@@ -1651,7 +1635,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     const SIGNED_OUT: &str = "https://portal.t4.gsic.titech.ac.jp/ptl/;jsessionid=3D4C172B";
     const GET_ACCESS: &str = "https://portal.nap.gsic.titech.ac.jp/portal.pl";
     let entry = SITE.start_url();
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
     assert!(sessions.attach_web(Arc::new(AnyWebStore)));
     sessions.assume_verified(
         SchoolAuthProfile::TokyoTech,
@@ -1783,7 +1767,7 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     const MENU: &str =
         "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?ReturnUrl=%2fTitech%2fStudent%2f";
     const SIGN_IN: &str = "https://portal.nap.gsic.titech.ac.jp/portal.pl";
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
     assert!(sessions.attach_web(Arc::new(AnyWebStore)));
     sessions.assume_verified(
         SchoolAuthProfile::TokyoTech,
@@ -2670,7 +2654,7 @@ async fn a_page_back_in_sight_after_time_away_is_opened_again() {
     let clock = HandClock::new();
     let browser = Arc::new(FakeBrowser::default());
     let engine = clock.engine(
-        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault))),
+        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault))),
         browser.clone(),
     );
     let second = std::time::Duration::from_secs(1);
@@ -2760,7 +2744,7 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
     };
     let browser = Arc::new(FakeBrowser::default());
     let engine = clock.engine(
-        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault))),
+        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault))),
         browser.clone(),
     );
     let listener = browser.listener();

@@ -1,6 +1,7 @@
 use super::preparation::hex_digest;
 use super::*;
 use crate::submissions::preparation::Reversibility;
+use crate::test_support::NoVault;
 use crate::{
     data::{DataError, DataStore},
     downloads::Downloader,
@@ -18,20 +19,6 @@ use std::{
 };
 
 const ASSIGNMENT: &str = "lms-assignment:77";
-
-struct EmptyVault;
-
-impl crate::ports::SecretVault for EmptyVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-}
 
 fn sha256(bytes: &[u8]) -> String {
     hex_digest(bytes)
@@ -223,7 +210,6 @@ fn lms_writes(store: &DataStore, allowed: bool) {
 }
 
 struct Fixture {
-    root: PathBuf,
     store: DataStore,
     workspaces: AssignmentWorkspaces,
     lms: FakeLms,
@@ -238,8 +224,7 @@ impl Fixture {
     /// One assignment of a course on the timetable, its LMS submission
     /// empty and open: an individual file assignment with drafts off.
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("isct-submissions-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("isct-submissions");
         let store = DataStore::initialize_dir(root.join("data")).unwrap().0;
         let course = json!({
             "id":"2026-c1", "kind":"course", "termId":"2026-3Q", "code":"CSC.T251",
@@ -319,11 +304,10 @@ impl Fixture {
         }));
         let plan = PlanEngine::new(
             store.clone(),
-            Arc::new(SchoolAuthService::new(EmptyVault)),
+            Arc::new(SchoolAuthService::new(NoVault)),
             Network::Wifi,
         );
         Self {
-            root,
             store,
             workspaces,
             lms,
@@ -407,12 +391,6 @@ impl Fixture {
             preparation_id: preparation.id.clone(),
             summary: preparation.summary(),
         }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

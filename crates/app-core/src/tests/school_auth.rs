@@ -1,28 +1,6 @@
 use super::*;
+use crate::test_support::MemoryVault;
 use std::collections::HashMap;
-use std::sync::Mutex;
-
-#[derive(Clone, Default)]
-pub(super) struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0
-            .lock()
-            .unwrap()
-            .insert(account.to_string(), secret.to_string());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
 
 #[test]
 fn validates_matrix_shape_and_normalizes_case() {
@@ -528,7 +506,7 @@ fn blank_secret_fields_keep_the_saved_encrypted_values() {
 
 #[test]
 fn persisted_account_status_does_not_unlock_keychain_or_persist_secrets() {
-    let dir = std::env::temp_dir().join(format!("school-status-test-{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::folder("school-status-test");
     let path = dir.join("status.json");
     let vault = CountingVault::default();
     vault
@@ -563,7 +541,6 @@ fn persisted_account_status_does_not_unlock_keychain_or_persist_secrets() {
         status.science.availability,
         CredentialAvailability::AccessDenied
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -571,7 +548,7 @@ fn missing_vault_entry_keeps_saved_metadata_for_the_next_process() {
     // An iCloud Keychain read that once came back empty (the item was there
     // before and after) erased the saved metadata, and nothing read the vault
     // again: the person had to type both accounts in once more.
-    let dir = std::env::temp_dir().join(format!("school-missing-test-{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::folder("school-missing-test");
     let path = dir.join("status.json");
     let vault = MemoryVault::default();
     vault
@@ -605,7 +582,6 @@ fn missing_vault_entry_keeps_saved_metadata_for_the_next_process() {
     );
     assert!(next.configured(SchoolAuthProfile::Science));
     assert!(next.load(SchoolAuthProfile::Science).unwrap().is_some());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[derive(Clone, Default)]

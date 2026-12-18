@@ -4,6 +4,7 @@ use super::planner::{
 use super::runner::{ReadRefused, ReadRequest};
 use super::*;
 use crate::read_failure::ReadFailure;
+use crate::test_support::{MemoryVault, NoVault};
 use crate::{
     data::DataStore,
     lifecycle::SchoolSite,
@@ -12,7 +13,6 @@ use crate::{
         moodle::{MoodleClient, MoodleFunction, TokenFact, Via},
         Host, Http,
     },
-    ports::{SecretError, SecretVault},
     school_auth::SchoolAuthService,
     school_session::{AccountFacts, SchoolSessions, SignInAdmission, Site},
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome},
@@ -22,38 +22,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-#[derive(Default)]
-struct EmptyVault;
-
-impl SecretVault for EmptyVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-    fn load(&self, _account: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _account: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct MemoryVault(std::sync::Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
 
 /// 12:00 in Japan on a weekday of the third quarter.
 fn now() -> DateTime<Utc> {
@@ -916,12 +884,11 @@ fn a_function_the_token_cannot_serve_moves_only_its_keys_to_the_cookie() {
 }
 
 fn engine(name: &str) -> (PlanEngine, DataStore) {
-    engine_with(name, Arc::new(SchoolAuthService::new(EmptyVault)))
+    engine_with(name, Arc::new(SchoolAuthService::new(NoVault)))
 }
 
 fn engine_with(name: &str, auth: Arc<SchoolAuthService>) -> (PlanEngine, DataStore) {
-    let path = std::env::temp_dir().join(format!("isct-sync-{name}-{}", uuid::Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
+    let store = crate::test_support::data(&format!("isct-sync-{name}"));
     store
         .put_workspace_setting("selectedTerm", serde_json::json!("2026-3Q"))
         .unwrap();
@@ -1771,7 +1738,7 @@ async fn a_late_session_event_does_not_take_a_source_back() {
     use crate::school_session::{SchoolSessionSnapshot, SchoolSessionState, SchoolSessions};
     let (engine, _store) = engine("late-session-event");
     let session = |revision: u64, state: SchoolSessionState| {
-        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
         let mut snapshot: SchoolSessionSnapshot = sessions.snapshot();
         snapshot.revision = revision;
         snapshot.profiles.science.state = state;

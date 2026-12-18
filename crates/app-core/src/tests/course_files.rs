@@ -6,8 +6,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("isct-files-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&path).unwrap();
+        let path = crate::test_support::made_folder("isct-files");
         Self(path.canonicalize().unwrap())
     }
 
@@ -17,12 +16,6 @@ impl Folder {
             NoteStore::default(),
             Downloader::default(),
         )
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

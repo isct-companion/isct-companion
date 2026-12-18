@@ -5,6 +5,7 @@
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;
+use crate::test_support::{MemoryVault, NoVault};
 use std::time::Duration;
 
 pub(super) const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
@@ -293,43 +294,6 @@ fn a_clear_covers_every_school_website_and_no_other() {
     }
     for domain in ["notisct.ac.jp", "example.com", "ac.jp"] {
         assert!(!is_school_domain(domain), "{domain}");
-    }
-}
-
-/// A vault that keeps what it is given.
-#[derive(Clone, Default)]
-pub(crate) struct MemoryVault(Arc<Mutex<std::collections::HashMap<String, String>>>);
-
-impl crate::ports::SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
-
-/// A vault that holds nothing: an account never set up.
-pub(crate) struct NoVault;
-
-impl crate::ports::SecretVault for NoVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-
-    fn load(&self, _account: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(None)
-    }
-
-    fn delete(&self, _account: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
     }
 }
 
@@ -906,7 +870,7 @@ impl crate::ports::SecretVault for RefusingVault {
 #[tokio::test]
 async fn a_reset_finishes_each_account_whose_credentials_went() {
     let (science, tokyo) = (SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech);
-    let dir = std::env::temp_dir().join(format!("school-sign-out-{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::folder("school-sign-out");
     let status = dir.join("school-credential-status.json");
     let vault = RefusingVault::default();
     let auth = || {
@@ -954,7 +918,6 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
     assert!(PROFILES
         .iter()
         .all(|profile| !relaunched.sign_out_pending(*profile)));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // A revision always carries the view it was numbered with: shells keep the

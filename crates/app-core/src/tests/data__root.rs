@@ -4,8 +4,7 @@ use serde_json::json;
 use std::fs;
 
 fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("isct-root-{name}-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_support::made_folder(&format!("isct-root-{name}"));
     directory
 }
 
@@ -31,7 +30,6 @@ fn a_second_core_is_refused_until_the_first_lets_go() {
     assert!(!created, "the active generations are used as they are");
     assert_eq!(store.user_rows("personal_events").unwrap().len(), 1);
     drop(store);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 /// The upgrade before 1.4.0 retired the flat files of the release before
@@ -81,7 +79,6 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
         "a ledger generation is never legacy"
     );
     drop(store);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 /// School tables of an older format of this build are upgraded in place
@@ -255,5 +252,4 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     fs::write(&path, b"not a database").unwrap();
     assert!(DataStore::initialize_dir(directory.clone()).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"not a database");
-    fs::remove_dir_all(directory).unwrap();
 }

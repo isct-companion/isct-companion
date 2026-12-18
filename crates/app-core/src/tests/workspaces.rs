@@ -3,18 +3,10 @@ use super::*;
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("core-workspace-{name}-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&path).unwrap();
+        let path = crate::test_support::made_folder(&format!("core-workspace-{name}"));
         Self(path)
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 fn archive(path: &Path, files: &[(&str, &str)]) {
     use std::io::Write;
     let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());

@@ -1,15 +1,13 @@
 use super::*;
 use crate::storage::{component, stored_file};
 use serde_json::json;
-use uuid::Uuid;
 
 pub(crate) fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("course-materials-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("course-materials-{name}"))
 }
 
 fn root(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("course-materials-{name}-{}", Uuid::new_v4()))
+    crate::test_support::folder(&format!("course-materials-{name}"))
 }
 
 #[cfg(unix)]
@@ -387,9 +385,6 @@ fn stored_file_accepts_only_a_file_under_the_course_folder() {
             "{refused} must be refused"
         );
     }
-
-    fs::remove_dir_all(root).unwrap();
-    fs::remove_dir_all(outside).unwrap();
 }
 
 #[cfg(unix)]
@@ -415,8 +410,6 @@ fn stored_file_accepts_an_alias_for_the_same_root_without_following_children() {
     assert!(stored_file(&alias, &alias.join("linked/secret.txt").to_string_lossy()).is_err());
 
     fs::remove_file(alias).unwrap();
-    fs::remove_dir_all(actual).unwrap();
-    fs::remove_dir_all(outside).unwrap();
 }
 
 #[test]

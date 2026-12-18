@@ -1,12 +1,5 @@
 use super::*;
 
-struct TestCache(PathBuf);
-impl Drop for TestCache {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 async fn put_copy(
     owner: &Path,
     id: &str,
@@ -39,8 +32,8 @@ async fn put_copy(
 
 #[tokio::test]
 async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_downloads() {
-    let root = TestCache(std::env::temp_dir().join(format!("exam-cache-{}", uuid::Uuid::new_v4())));
-    let owner = root.0.join("account");
+    let root = crate::test_support::folder("exam-cache");
+    let owner = root.join("account");
     let now = SystemTime::now();
     let stale = put_copy(
         &owner,
@@ -80,7 +73,7 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
     file.set_modified(now - Duration::from_secs(25 * 3_600))
         .unwrap();
     drop(file);
-    let upload = root.0.join("account.pending-upload.json");
+    let upload = root.join("account.pending-upload.json");
     fs::write(&upload, b"pending publication").unwrap();
 
     assert!(cache_file(stale.parent().unwrap()).await.unwrap().is_none());
@@ -119,7 +112,7 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
         .await
         .unwrap();
     assert_eq!(opened_copy.export_name, "current.MD");
-    clean_root(&root.0, now + Duration::from_secs(2 * 86_400)).unwrap();
+    clean_root(&root, now + Duration::from_secs(2 * 86_400)).unwrap();
 
     assert!(
         current.is_file(),

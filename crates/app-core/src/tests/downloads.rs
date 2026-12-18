@@ -1,25 +1,10 @@
 use super::*;
+use crate::test_support::NoVault;
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicUsize, Ordering},
 };
 use tokio::sync::Semaphore as AsyncSemaphore;
-use uuid::Uuid;
-
-/// Keeps the keychain out: no account is configured.
-struct NoVault;
-
-impl crate::ports::SecretVault for NoVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-}
 
 /// A downloader over `transport` whose site sessions are already ready.
 fn downloader(transport: Arc<FakeTransport>) -> Downloader {
@@ -228,8 +213,7 @@ fn url() -> Url {
 }
 
 fn target(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("isct-download-{name}-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_support::made_folder(&format!("isct-download-{name}"));
     directory.join("file.pdf")
 }
 

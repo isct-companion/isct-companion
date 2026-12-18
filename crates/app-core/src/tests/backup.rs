@@ -9,8 +9,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("core-backup-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("core-backup");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         let backup = BackupService::new(store.clone());
         Self {
@@ -37,12 +36,6 @@ impl Fixture {
         titles
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 #[test]
 fn backup_roundtrip_preserves_records_identity_and_later_edits() {
     let source = Fixture::new();
@@ -68,8 +61,7 @@ fn backup_roundtrip_preserves_records_identity_and_later_edits() {
 
 #[test]
 fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
-    let root =
-        std::env::temp_dir().join(format!("core-legacy-preferences-{}", uuid::Uuid::new_v4()));
+    let root = crate::test_support::folder("core-legacy-preferences");
     let (original, _) = DataStore::initialize_dir(root.clone()).unwrap();
     let legacy = json!({
         "theme": "moss", "notifications": {"classes": false, "classLeadMinutes": 25},
@@ -154,7 +146,6 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         .unwrap()
         .clone();
     assert_eq!(row["value"], json!({"text": "", "base": ""}));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A restore is the newest edit: it wins over the deletion and the addition

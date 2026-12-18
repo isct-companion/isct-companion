@@ -259,7 +259,6 @@ fn failed_sqlite_commit_does_not_change_memory() {
         Err(CloudSyncError::Storage(_))
     ));
     assert!(!store.read(|journal| journal.state.automatic).unwrap());
-    std::fs::remove_dir_all(sqlite.parent().unwrap()).unwrap();
 }
 
 struct FakeTransport {
@@ -603,14 +602,8 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn temporary(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("isct-cloud-sync-{name}-{}", uuid::Uuid::new_v4()))
+    crate::test_support::folder(&format!("isct-cloud-sync-{name}"))
 }
 
 #[tokio::test]

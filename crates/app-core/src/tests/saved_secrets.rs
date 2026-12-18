@@ -57,7 +57,7 @@ const ALL: [SavedSecret; 7] = [
 // device check passed; a shell that installed no check gets nothing.
 #[tokio::test]
 async fn every_saved_secret_waits_for_the_device_check() {
-    let root = std::env::temp_dir().join(format!("app-core-secrets-{}", uuid::Uuid::new_v4()));
+    let root = crate::test_support::folder("app-core-secrets");
     let (store, _) = DataStore::initialize_dir(root).unwrap();
     let vault = CountingVault::default();
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));

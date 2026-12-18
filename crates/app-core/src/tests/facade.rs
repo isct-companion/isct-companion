@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::MemoryVault;
 use crate::workspace::{tests::ReadBack, WorkspaceIntent};
 use crate::{
     backup::BackupError,
@@ -6,45 +7,13 @@ use crate::{
         CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
     },
     events::CoreEvent,
-    ports::{EventError, SecretError, SecretVault},
+    ports::EventError,
     schedule::{NotificationItem, NotificationSink, NotificationSinkError},
     scheduler::ScheduledExporter,
 };
 use serde_json::json;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use uuid::Uuid;
-
-#[derive(Default)]
-struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0
-            .lock()
-            .map_err(|_| SecretError::Access("vault unavailable".into()))?
-            .insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self
-            .0
-            .lock()
-            .map_err(|_| SecretError::Access("vault unavailable".into()))?
-            .get(account)
-            .cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0
-            .lock()
-            .map_err(|_| SecretError::Access("vault unavailable".into()))?
-            .remove(account);
-        Ok(())
-    }
-}
 
 struct NoopEvents;
 impl EventSink for NoopEvents {
@@ -123,8 +92,7 @@ impl Drop for DropEvents {
 }
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("app-core-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("app-core-{name}"))
 }
 
 // Forgetting an account needs no school browser or web port: the saved
@@ -805,8 +773,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
 /// captured, nothing is due until the next change.
 #[tokio::test]
 async fn local_changes_bring_the_next_cloud_capture_forward() {
-    let root = std::env::temp_dir().join(format!("app-core-capture-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::made_folder("app-core-capture");
     let store = store("capture");
     let core = Core::new(
         store.clone(),
@@ -834,7 +801,6 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
     assert!(due > crate::clock::now() && due <= crate::clock::now() + chrono::Duration::seconds(5));
 
     core.shutdown().await;
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// Turning a cloud on uploads at once. Nothing else wakes an idle engine, so
@@ -850,8 +816,7 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
             Box::pin(async { Ok(()) })
         }
     }
-    let root = std::env::temp_dir().join(format!("app-core-turn-on-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::made_folder("app-core-turn-on");
     let store = store("turn-on");
     let core = Core::new(
         store.clone(),
@@ -897,7 +862,6 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
     .expect("the first upload ran");
 
     core.shutdown().await;
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// A store filled the way the app fills one: an LMS read with its outline
@@ -1102,7 +1066,6 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         serde_json::to_value(crate::schedule::widgets::project(&workspace, &school, at).unwrap())
             .unwrap(),
     );
-    let _ = std::fs::remove_dir_all(store.directory());
 }
 
 /// The desktop builds the finder before the first search: the catalog of the
@@ -1137,7 +1100,6 @@ fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
         .unwrap();
     assert!(page.stored > 0);
     assert!(Arc::ptr_eq(&prepared, &core.finder.built().unwrap()));
-    let _ = std::fs::remove_dir_all(store.directory());
 }
 
 /// Personal courses need no school feed. Editing their marked sessions must
@@ -1353,5 +1315,4 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         crate::error_code::ErrorCode::ExamUnavailable,
     );
     drop(core);
-    let _ = std::fs::remove_dir_all(store.directory());
 }

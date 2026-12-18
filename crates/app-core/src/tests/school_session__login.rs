@@ -13,16 +13,13 @@
 //! The one case that runs by default is the OTP window rule, which needs no
 //! school.
 use super::*;
+use crate::test_support::MemoryVault;
 use crate::{
     net::Http,
-    ports::{SecretError, SecretVault},
     school_auth::{SchoolAuthProfile, SchoolAuthService},
     school_session::{Operation, SchoolSessions, Site},
 };
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 // A code is never one of a window with less than OTP_MARGIN left, nor of a
 // window whose code went out already (the school refuses a code it has seen).
@@ -70,23 +67,6 @@ fn tokyo_credentials() -> SchoolCredentials {
         password: required("ISCT_TOKYO_PASSWORD"),
         otp_secret: String::new(),
         matrix,
-    }
-}
-
-#[derive(Default)]
-struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
     }
 }
 

@@ -17,8 +17,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("isct-agent-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("isct-agent");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         store
             .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":true}}))
@@ -29,7 +28,7 @@ impl Fixture {
         let sessions = crate::school_session::SchoolSessions::new(
             None,
             Arc::new(crate::school_auth::SchoolAuthService::new(
-                crate::school_session::tests::NoVault,
+                crate::test_support::NoVault,
             )),
         );
         Self {
@@ -87,12 +86,6 @@ impl Fixture {
 /// 2026-10-19, a Monday of 3Q, 09:30 in Japan.
 fn monday_morning() -> chrono::DateTime<chrono::Utc> {
     "2026-10-19T00:30:00Z".parse().unwrap()
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
 }
 
 #[test]

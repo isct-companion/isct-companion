@@ -1,31 +1,14 @@
 use super::*;
+use crate::test_support::MemoryVault;
 use crate::{
     cloud_sync::{CloudFuture, CloudProvider, CloudVersion},
     events::CoreEvent,
-    ports::{SecretError, SecretVault},
     school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
     sync_state::{self, Commit, Dataset, Due, Key, Outcome},
 };
 use rusqlite::params;
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs};
-
-#[derive(Clone, Default)]
-struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
+use std::fs;
 
 struct Quiet;
 
@@ -42,8 +25,7 @@ struct Fixture {
 }
 
 fn fixture(name: &str) -> Fixture {
-    let path = std::env::temp_dir().join(format!("isct-reset-{name}-{}", uuid::Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
+    let store = crate::test_support::data(&format!("isct-reset-{name}"));
     let vault = MemoryVault::default();
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     let core = Core::new(store, auth.clone());
@@ -294,7 +276,6 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
     assert!(!commit_leased_at(core, generation, &key));
     assert_eq!(count(store, "dataset_state"), 0);
     assert!(commit_leased_at(core, core.sync.generation(), &key));
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// The two options remove what the panel promises and nothing else:
@@ -318,7 +299,7 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
     assert_eq!(core.sync.generation(), generation);
     assert_eq!(count(&core.store, "lms_courses"), 1);
 
-    let root = std::env::temp_dir().join(format!("isct-reset-files-{}", uuid::Uuid::new_v4()));
+    let root = crate::test_support::folder("isct-reset-files");
     let course = root.join("material").join("2026-3Q").join("MTH.A201");
     fs::create_dir_all(course.join("materials")).unwrap();
     fs::create_dir_all(course.join("notes")).unwrap();
@@ -336,8 +317,6 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
     assert!(report.freed_bytes >= 4096);
     assert!(preview.freed_bytes >= 4096);
     assert_eq!(count(&core.store, "lms_courses"), 0);
-    let _ = fs::remove_dir_all(root);
-    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 /// A second request for the same reset joins the running one: one clear,
@@ -382,7 +361,6 @@ async fn concurrent_resets_join_the_running_one() {
     core.reset(ResetScope::Everything).await.unwrap();
     assert_eq!(core.sync.generation(), generation + 4);
     assert_eq!(store_events(core), 0);
-    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 fn store_events(core: &Core) -> usize {
@@ -450,7 +428,6 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     assert!(on());
     core.reset(ResetScope::Everything).await.unwrap();
     assert!(!on());
-    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 /// A full reset is the first-launch state: user data, settings, device
@@ -488,5 +465,4 @@ async fn full_reset_returns_to_first_launch() {
         .lock()
         .unwrap()
         .contains_key("lms-token-science"));
-    let _ = fs::remove_dir_all(core.store.directory());
 }

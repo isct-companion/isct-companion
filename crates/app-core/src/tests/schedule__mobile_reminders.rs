@@ -8,19 +8,16 @@ const GRACE: &str = "2026-04-13T10:03:00+09:00";
 const LATE: &str = "2026-04-13T10:06:00+09:00";
 
 struct History {
-    root: PathBuf,
     registered: PathBuf,
     fired: PathBuf,
 }
 
 impl History {
     fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("isct-mobile-reminders-{}", uuid::Uuid::new_v4()));
+        let root = crate::test_support::folder("isct-mobile-reminders");
         Self {
             registered: root.join(REGISTRATION_LOG),
             fired: root.join(REMINDER_LOG),
-            root,
         }
     }
 
@@ -55,12 +52,6 @@ impl History {
             receipt,
         )
         .unwrap()
-    }
-}
-
-impl Drop for History {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

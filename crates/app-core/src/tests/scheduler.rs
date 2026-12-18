@@ -4,7 +4,6 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Barrier,
 };
-use uuid::Uuid;
 
 #[derive(Default)]
 struct CountingExporter(AtomicUsize);
@@ -60,8 +59,7 @@ fn action(name: &str) -> Option<ScheduledAction> {
 }
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-scheduler-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-scheduler-{name}"))
 }
 
 fn services(store: &DataStore, exporter: Arc<dyn ScheduledExporter>) -> SchedulerServices {

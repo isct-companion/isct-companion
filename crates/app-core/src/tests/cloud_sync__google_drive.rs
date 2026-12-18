@@ -1,26 +1,5 @@
 use super::*;
-use crate::ports::SecretError;
-use std::collections::HashMap;
-use std::sync::Mutex;
-
-#[derive(Default)]
-struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
+use crate::test_support::MemoryVault;
 
 fn desktop() -> Pkce<MemoryVault> {
     Pkce::new(

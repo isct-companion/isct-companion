@@ -38,7 +38,7 @@ impl WorkspaceService {
 }
 
 fn service(name: &str) -> WorkspaceService {
-    let path = std::env::temp_dir().join(format!("isct-workspace-{name}-{}", Uuid::new_v4()));
+    let path = crate::test_support::folder(&format!("isct-workspace-{name}"));
     WorkspaceService::new(DataStore::initialize_dir(path).unwrap().0)
 }
 
@@ -1168,11 +1168,6 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     assert!(rows
         .iter()
         .any(|row| row["id"] == "other-physical-overlay" && row["title"] == "Renamed"));
-    for service in [phone, mac, tablet] {
-        let directory = service.store.directory().to_path_buf();
-        drop(service);
-        let _ = std::fs::remove_dir_all(directory);
-    }
 }
 
 #[test]
@@ -2050,14 +2045,6 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         .unwrap();
     let old = offline.read_back().unwrap();
     assert!(crate::schedule::scheduled_courses(&old.workspace, "2026-3Q").is_empty());
-    drop(offline_backup);
-    let offline_dir = offline.store.directory().to_path_buf();
-    drop(offline);
-    std::fs::remove_dir_all(offline_dir).unwrap();
-    drop(backup);
-    let directory = other_device.store.directory().to_path_buf();
-    drop(other_device);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -2082,9 +2069,6 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     old["tables"]["plan_items"][0]["id"] = json!(old_id);
     let mut offline = old.clone();
     offline["tables"]["plan_items"][0]["id"] = json!(offline_id);
-    let origin_dir = origin.store.directory().to_path_buf();
-    drop(origin);
-    std::fs::remove_dir_all(origin_dir).unwrap();
 
     let device = service("offline-catalog-draft");
     BackupService::new(device.store.clone())
@@ -2136,7 +2120,6 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     assert_eq!(live_ids(), HashSet::from([old_id]));
     drop(backup);
     drop(device);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -2159,7 +2142,6 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     }
 
     let service = service("concurrent-catalog-undo");
-    let directory = service.store.directory().to_path_buf();
     let course = offering("202630010", "AAA.A100", &["3Q"]);
     service
         .store
@@ -2200,7 +2182,6 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     });
     assert!(live_plans(&service.read_back().unwrap().workspace).is_empty());
     drop(service);
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

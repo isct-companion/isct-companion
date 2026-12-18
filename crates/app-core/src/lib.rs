@@ -91,6 +91,9 @@ pub(crate) mod submissions;
 pub(crate) mod subscriptions;
 pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
+#[cfg(test)]
+#[path = "tests/support.rs"]
+pub(crate) mod test_support;
 #[cfg(feature = "ts")]
 pub mod ts_export;
 pub mod widgets;

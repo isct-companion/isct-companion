@@ -36,8 +36,7 @@ fn ids(view: &AnnouncementsView) -> Vec<&str> {
 
 #[test]
 fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stays() {
-    let directory =
-        std::env::temp_dir().join(format!("isct-announcements-{}", uuid::Uuid::new_v4()));
+    let directory = crate::test_support::folder("isct-announcements");
     let now = crate::clock::now();
     let until = now + Duration::minutes(5);
     // Exercise the domain with records in storage. Publication schema checks
@@ -90,7 +89,6 @@ fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stay
         .unwrap();
     assert!(view_at(&data, now).items.is_empty());
     drop(data);
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[test]

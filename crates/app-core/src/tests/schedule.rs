@@ -1668,8 +1668,7 @@ impl NotificationSink for FailingSink {
 
 #[test]
 fn fired_log_is_durable_and_prunes_old_entries() {
-    let root = std::env::temp_dir().join(format!("isct-reminders-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::made_folder("isct-reminders");
     let path = root.join("fired.json");
     let now = DateTime::parse_from_rfc3339("2026-04-13T08:40:00+09:00").unwrap();
     std::fs::write(&path, br#"{"old":0}"#).unwrap();
@@ -1678,13 +1677,11 @@ fn fired_log_is_durable_and_prunes_old_entries() {
     let stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert!(stored.get("old").is_none());
     assert!(stored.get("class:one").is_some());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
 async fn failed_delivery_rolls_back_claim_and_can_retry_after_next_wake() {
-    let root = std::env::temp_dir().join(format!("isct-reminders-retry-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::made_folder("isct-reminders-retry");
     let path = root.join("fired.json");
     let now = DateTime::parse_from_rfc3339("2026-04-13T08:40:00+09:00").unwrap();
     let item = NotificationItem {
@@ -1719,13 +1716,11 @@ async fn failed_delivery_rolls_back_claim_and_can_retry_after_next_wake() {
     assert!(super::reminders::read_fired(&path)
         .unwrap()
         .contains_key(&item.key));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn reminder_service_opens_current_history_on_its_first_pass_and_stops_after_shutdown() {
-    let root = std::env::temp_dir().join(format!("isct-reminder-service-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_support::made_folder("isct-reminder-service");
     let store = crate::data::DataStore::initialize_dir(root.clone())
         .unwrap()
         .0;
@@ -1743,7 +1738,6 @@ async fn reminder_service_opens_current_history_on_its_first_pass_and_stops_afte
         ))
     ));
     drop(service);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

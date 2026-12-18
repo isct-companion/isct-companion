@@ -7,7 +7,6 @@ use std::sync::{
     Arc,
 };
 use tokio::sync::Notify;
-use uuid::Uuid;
 
 #[derive(Default)]
 struct CountingExporter(AtomicUsize);
@@ -20,8 +19,7 @@ impl ScheduledExporter for CountingExporter {
 }
 
 fn test_store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-runtime-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-runtime-{name}"))
 }
 
 fn disable_background_work(store: &DataStore) {

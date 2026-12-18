@@ -98,30 +98,12 @@ fn rejects_wrong_password_tampering_and_oversized_payloads() {
 mod backup {
     use super::*;
     use crate::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
+    use crate::test_support::MemoryVault;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
     const NEW: &str = "correct horse battery staple";
-
-    #[derive(Clone, Default)]
-    struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
-
-    impl SecretVault for MemoryVault {
-        fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-            self.0.lock().unwrap().insert(account.into(), secret.into());
-            Ok(())
-        }
-
-        fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-            Ok(self.0.lock().unwrap().get(account).cloned())
-        }
-
-        fn delete(&self, account: &str) -> Result<(), SecretError> {
-            self.0.lock().unwrap().remove(account);
-            Ok(())
-        }
-    }
 
     /// Drive has no headless mode, so the file store is a map that can be
     /// taken offline; the vault, encryption and school logins are real.

@@ -14,14 +14,13 @@ fn publish(store: &DataStore, gz: Vec<u8>) {
 }
 
 fn with_export(run: impl FnOnce(&CampusMapService)) {
-    let path = std::env::temp_dir().join(format!("campus-map-{}", uuid::Uuid::new_v4()));
+    let path = crate::test_support::folder("campus-map");
     let (store, _) = DataStore::initialize_dir(path.clone()).unwrap();
     publish(
         &store,
         std::fs::read(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap(),
     );
     run(&CampusMapService::new(store));
-    std::fs::remove_dir_all(path).unwrap();
 }
 
 fn publish_rooms(store: &DataStore) {
