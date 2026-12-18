@@ -108,10 +108,10 @@ pub(crate) use search::subject_codes;
 pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
-#[cfg(feature = "agent")]
-pub(crate) use tasks::deadline_passed;
 pub use tasks::TaskView;
 pub(crate) use tasks::{assignment_submitted, due_at};
+#[cfg(feature = "agent")]
+pub(crate) use tasks::{deadline_passed, missed_lately};
 #[cfg(test)]
 use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};

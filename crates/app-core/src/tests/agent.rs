@@ -648,6 +648,16 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         .unwrap();
     assert_eq!(today["assignments"], json!([]));
     assert_eq!(today["overdue"][0]["id"], "lms-assign:1");
+    // Missed work stays a week, as on the app's Today.
+    fn past_the_week() -> chrono::DateTime<chrono::Utc> {
+        "2026-10-27T15:00:00Z".parse().unwrap()
+    }
+    let later = fixture
+        .service()
+        .with_clock(past_the_week)
+        .call("today", json!({}))
+        .unwrap();
+    assert_eq!(later["overdue"], json!([]));
     // Downloads are async; the desktop runs tools on a blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)

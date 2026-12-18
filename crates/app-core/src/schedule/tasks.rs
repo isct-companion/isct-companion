@@ -241,6 +241,11 @@ const TODAY_MISSED_DAYS: i64 = 7;
 /// The current quarter's record shows the last two weeks of past work.
 const RECORD_RECENT_DAYS: i64 = 14;
 
+/// Whether work missed at `due` is recent enough to show today.
+pub(crate) fn missed_lately(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> bool {
+    due >= now - Duration::days(TODAY_MISSED_DAYS)
+}
+
 /// Instants at which Today can move or remove an open assignment.
 pub(super) fn assignment_boundaries(
     workspace: &Value,
@@ -342,7 +347,6 @@ pub(crate) fn task_view(
     }
     let zone = jst()?;
     let today_date = now.with_timezone(&zone).date_naive();
-    let missed_since = now - Duration::days(TODAY_MISSED_DAYS);
     let recent_since = now - Duration::days(RECORD_RECENT_DAYS);
     let mut today = AssignmentGroups::default();
     let mut record = AssignmentGroups::default();
@@ -405,7 +409,7 @@ pub(crate) fn task_view(
     today.pinned_ids = today_pinned.into_iter().map(|(_, id)| id.into()).collect();
     past.sort_by_key(|(due, id, ..)| std::cmp::Reverse((*due, *id)));
     for (due, id, submitted, pinned) in past {
-        if !submitted && !pinned && due >= missed_since {
+        if !submitted && !pinned && missed_lately(due, now) {
             today.past_recent_ids.push(id.into());
         }
         if due >= recent_since {
