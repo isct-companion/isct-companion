@@ -1,7 +1,7 @@
 # Documentation
 
 Decisions, plans and handoffs are not kept here: they live in the project's
-slotledger (`STATUS.md` at the root is generated from it). What remains in
+slotledger (`npx slotledger status` prints them). What remains in
 `docs/` is what a script, a workflow, the app or a reader outside the project
 needs as a file.
 
