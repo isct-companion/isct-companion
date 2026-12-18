@@ -185,38 +185,32 @@ pub enum ScheduleError {
     rename_all_fields = "camelCase"
 )]
 pub enum WorkspaceQuery {
+    /// The alerts to show: the project's, and this device's closed ones left out.
     Announcements,
+    /// The clock of each teaching period, the person's own where they set one.
     TeachingPeriods,
-    WorkspaceOverview {
-        term: String,
-    },
+    /// The terms, the term to show and its courses with credits and colours. An
+    /// empty `term` is the one the app opens on.
+    WorkspaceOverview { term: String },
+    /// The published data this device follows and the state of each.
     SubscriptionViews,
-    PlanningWeek {
-        term: String,
-    },
-    AcademicYears {
-        date: String,
-        selected_year: i32,
-    },
-    TaskView {
-        now: String,
-    },
+    /// A term's timetable as a template: its courses and weekly events by weekday,
+    /// with the classes that clash.
+    PlanningWeek { term: String },
+    /// The academic years there is calendar data for, with the current one and
+    /// `selectedYear`.
+    AcademicYears { date: String, selected_year: i32 },
+    /// Every assignment grouped by when it is due, by term and for Today, with each
+    /// one's state and deadline.
+    TaskView { now: String },
     /// Today: phase, hero and sections for this moment.
-    Today {
-        now: String,
-    },
+    Today { now: String },
     /// The selected date's agenda, with the surrounding week for navigation.
-    TodayAgenda {
-        date: Option<String>,
-        now: String,
-    },
+    TodayAgenda { date: Option<String>, now: String },
     /// Timetable weeks and their axes: classes, exams and personal events,
     /// Monday to Friday and the weekend days each week reaches. Reach counts
     /// weeks on either side.
-    TimetableWeeks {
-        monday: String,
-        reach: u8,
-    },
+    TimetableWeeks { monday: String, reach: u8 },
     /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
         now: String,
@@ -224,15 +218,9 @@ pub enum WorkspaceQuery {
         term: Option<String>,
     },
     /// A course's page. Exams over at `now` are left out.
-    CourseDetail {
-        course_id: String,
-        now: String,
-    },
+    CourseDetail { course_id: String, now: String },
     /// A course's LMS content lesson by lesson.
-    CourseContent {
-        course_id: String,
-        now: String,
-    },
+    CourseContent { course_id: String, now: String },
     /// A course's class days as `draft` would leave them, numbered: the
     /// class-days editor's preview (slotledger `3eb157`).
     ClassDays {
@@ -246,54 +234,46 @@ pub enum WorkspaceQuery {
         edit: Option<ClassDayEdit>,
     },
     /// What a search inside one course's content finds.
-    CourseSearch {
-        course_id: String,
-        query: String,
-    },
-    DeadlineDisplay {
-        at: String,
-        now: String,
-    },
+    CourseSearch { course_id: String, query: String },
+    /// How long until, or since, the deadline `at`, as the app words it.
+    DeadlineDisplay { at: String, now: String },
     /// One assignment with its LMS text and files, for an in-app page.
-    AssignmentDetail {
-        assignment_id: String,
-    },
+    AssignmentDetail { assignment_id: String },
+    /// The courses an exam can be linked to, and the other exams `courseId` has.
     ExamAssociation {
         exam_key: String,
         course_id: Option<String>,
     },
-    LectureSearch {
-        term: Option<String>,
-        query: String,
-    },
-    LectureList {
-        term: String,
-        now: String,
-    },
-    ScheduledCourses {
-        term: String,
-    },
+    /// The courses, assignments, materials and exams `query` finds, in one term or
+    /// in all.
+    LectureSearch { term: Option<String>, query: String },
+    /// A term's courses with the next class of each, and its exams.
+    LectureList { term: String, now: String },
+    /// The courses on a term's timetable.
+    ScheduledCourses { term: String },
     /// This quarter's enrolled courses, for opening their past exams.
     ExamCourses,
-    AcademicYear {
-        year: i32,
-    },
+    /// An academic year's calendar: its quarters, marked days and important dates.
+    AcademicYear { year: i32 },
     /// Every week of an academic year with its quarter, for the timetable's
     /// time picker.
-    TimetableYear {
-        year: i32,
-    },
+    TimetableYear { year: i32 },
+    /// A quarter's classes, and weekly events when `scope` says so, as an iCalendar
+    /// file.
     QuarterIcs {
         term: String,
         #[serde(default)]
         scope: CalendarExportScope,
         generated_at: String,
     },
+    /// The dates from `from` to `to` with the clock of `periods`, for an intensive
+    /// course.
     IntensiveDays {
         from: String,
         to: String,
         periods: [u8; 2],
     },
+    /// Whether an academic profile can be saved, as saving judges it.
     ValidateAcademicProfile {
         #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         profile: crate::contracts::AcademicProfile,
@@ -309,14 +289,10 @@ pub enum WorkspaceQuery {
         periods: Option<[u8; 2]>,
     },
     /// The form for the stored weekly event `id`.
-    EventDraft {
-        id: String,
-    },
+    EventDraft { id: String },
     /// The form for the room of the class session `key` (`Occurrence::key`)
     /// names, offered where `Occurrence::room_editable` is set.
-    ClassRoom {
-        key: String,
-    },
+    ClassRoom { key: String },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
         #[cfg_attr(feature = "cli", schemars(with = "Value"))]
@@ -334,22 +310,16 @@ pub enum WorkspaceQuery {
         color: Option<String>,
     },
     /// Semesters with 物理学演習・実験 and the red/white group of each.
-    ClassGroups {
-        today: String,
-    },
+    ClassGroups { today: String },
     /// Workspace records as stored, without deleted ones, only the fields named (e.g. `settings`,
     /// `plans`), for a page that edits them; settings, terms and the current
     /// term come with every answer.
-    Records {
-        fields: Vec<String>,
-    },
+    Records { fields: Vec<String> },
     /// The settings a phone shows, typed.
     Preferences,
     /// The CSS and script a school site's pages take, for the desktop's
     /// editor; the phones only switch and reset them.
-    SiteStyleSource {
-        site: SchoolSite,
-    },
+    SiteStyleSource { site: SchoolSite },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
 }

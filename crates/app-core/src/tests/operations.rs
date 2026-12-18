@@ -161,6 +161,13 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
     assert_eq!(placed(|entry| entry.2), phones());
 
     let operations = operations();
+    for operation in &operations {
+        assert!(
+            !operation.about.is_empty(),
+            "{} says nothing",
+            operation.name()
+        );
+    }
     for (place, desktop, phones) in ENTRIES {
         if let (Is(name) | Planned(name), [desktop], [phone]) = (place, *desktop, *phones) {
             assert_eq!(desktop, phone, "{name} has two names");

@@ -97,6 +97,14 @@ pub fn operations() -> Vec<Operation> {
             async move { answer(&core.workspace.commit(parse(arguments)?).map_err(coded)?) }.boxed()
         },
     ));
+    // These put back what the same process changed before, as the app's Undo
+    // toast does; a single run has nothing to undo.
+    list.retain(|operation| {
+        !matches!(
+            operation.kind.as_deref(),
+            Some("undoMarkSession" | "undoClassDays")
+        )
+    });
     list.push(single::<FinderRequest>(
         "courses",
         "search",
