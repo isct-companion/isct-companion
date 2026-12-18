@@ -1160,8 +1160,23 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     ));
     let (after, _, _) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&kept, &after));
-    let (_, after_exam, _) = store.view(&with_exams).unwrap();
+    let (exam_workspace, after_exam, _) = store.view(&with_exams).unwrap();
     assert!(!Arc::ptr_eq(&school.exams, &after_exam.exams));
+    // A view's exam views are kept for its own workspace only: a draft built
+    // on it with the same school records (a class-days preview) gets its own.
+    let dates = |workspace: &Value| {
+        crate::schedule::exam_views(workspace, &after_exam, "2026-1Q")
+            .into_iter()
+            .map(|view| view.date)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(dates(&exam_workspace), ["2026-04-13"]);
+    let mut draft = Value::clone(&exam_workspace);
+    draft["scheduleOverrides"] = json!([
+        {"id":"override:1","targetKey":"exam:1","targetKind":"exam","date":"2026-04-20"}
+    ]);
+    assert_eq!(dates(&draft), ["2026-04-20"]);
+    assert_eq!(dates(&exam_workspace), ["2026-04-13"]);
 
     // With no calendar boundary, the cached current term follows the selection.
     crate::workspace::WorkspaceService::new(store.clone())

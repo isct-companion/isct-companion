@@ -198,6 +198,18 @@ fun TimetableScreen() {
         if (weeks != 0) PageRelease.tick(haptics)
         go(mondayOf(pager.targetPage + weeks))
     }
+    // One instance each for every page, so a settle that only moves which
+    // week is shown recomposes no unchanged week (strong skipping compares
+    // them by identity).
+    val actions = remember {
+        BlockActions(
+            addEvent = { day, periods -> event = EventRequest.New(day, periods) },
+            editEvent = { event = EventRequest.Edit(it.id) },
+            changeRoom = { room = it },
+        )
+    }
+    val latestTurn by rememberUpdatedState(::turn)
+    val step = remember { { weeks: Long -> latestTurn(weeks.toInt()) } }
     val density = LocalDensity.current
     // With less motion the grid stays put under the finger and the release
     // fades to the week it chose.
@@ -262,12 +274,8 @@ fun TimetableScreen() {
                 val rowHeight = maxOf(minimumRow, floor(((gridHeight - dayHeaderHeight).value / length)).dp)
                 Grid(
                     start, data, pageAxis, rowHeight,
-                    step = if (start == monday) ({ weeks -> turn(weeks.toInt()) }) else null,
-                    actions = BlockActions(
-                        addEvent = { day, periods -> event = EventRequest.New(day, periods) },
-                        editEvent = { event = EventRequest.Edit(it.id) },
-                        changeRoom = { room = it },
-                    ),
+                    step = step.takeIf { start == monday },
+                    actions = actions,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }

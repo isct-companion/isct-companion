@@ -525,11 +525,15 @@ pub(super) fn today_exams(
 /// Every exam of the quarter: the exam timetable with the user's corrections,
 /// and the class sessions the user marked as an exam or a quiz.
 pub(crate) fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
-    let mut result = published_exam_views(workspace, school, term);
-    let sessions = session_exam_views(workspace, &school.rooms, term, &result);
-    result.extend(sessions);
-    sort_views(&mut result);
-    result
+    school
+        .exam_views
+        .get(workspace, super::school::ExamSet::All, term, || {
+            let mut result = published_exam_views(workspace, school, term);
+            let sessions = session_exam_views(workspace, &school.rooms, term, &result);
+            result.extend(sessions);
+            sort_views(&mut result);
+            result
+        })
 }
 
 /// The exam timetable's rows of `term` with the user's corrections, and the
@@ -540,6 +544,14 @@ pub(super) fn published_exam_views(
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
+    school
+        .exam_views
+        .get(workspace, super::school::ExamSet::Published, term, || {
+            read_published_exam_views(workspace, school, term)
+        })
+}
+
+fn read_published_exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
     let teaching = teaching_periods(workspace).unwrap_or_default();
     let courses = term_courses(workspace, term);
     let codes = course_code_keys(&courses);

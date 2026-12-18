@@ -102,18 +102,16 @@ private struct LongPressLift: ViewModifier {
     }
 }
 
-extension TimetableScreen {
+extension WeekGrid {
     /// One block (slotledger `approach/timetable-*`): a solid course fill,
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
-    func blockView(
-        _ block: Occurrence, height: CGFloat, narrow: Bool, actions: BlockActions
-    ) -> some View {
+    func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
         let quiz = exam && block.quiz == true
-        let current = isCurrent(block)
+        let current = block.key == self.current
         let tint = Color(hex: block.color)
         let shape = RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
         let snapped = block.grid.map { $0.startTime != block.startTime || $0.endTime != block.endTime } ?? false
@@ -215,11 +213,6 @@ extension TimetableScreen {
         } else {
             Text(block.roomLabel)
         }
-    }
-
-    /// "09:30" as 9:30, as the period column writes times.
-    private static func clock(_ time: String) -> String {
-        time.replacingOccurrences(of: "^0", with: "", options: .regularExpression)
     }
 }
 

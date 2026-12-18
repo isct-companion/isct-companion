@@ -251,6 +251,8 @@ impl DataStore {
                     .unwrap_or_else(|| defaults[key.as_str()].clone());
             }
             let workspace = Arc::new(workspace);
+            // The keys copied are read by no exam view.
+            view.school.exam_views.bind(&workspace, true);
             let found = (
                 workspace.clone(),
                 view.school.clone(),
@@ -290,6 +292,7 @@ impl DataStore {
             reader.exams = Some(shared);
         }
         let workspace = Arc::new(workspace);
+        school.exam_views.bind(&workspace, false);
         let school = Arc::new(school);
         let revision = revision(&tables);
         reader.views.retain(|view| view.fields != *fields);
@@ -343,6 +346,7 @@ impl DataStore {
                 } else {
                     Vec::new()
                 },
+                exam_views: Default::default(),
             },
         ))
     }
