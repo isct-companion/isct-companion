@@ -25,6 +25,7 @@ const SECTIONS: SectionDefinition[] = [
   { id: "appearance", label: "settings.appearance.appearance", tier: "basic" },
   { id: "files", label: "settings.files.courseFiles", tier: "basic" },
   { id: "backup", label: "settings.main.backup", tier: "basic" },
+  { id: "identity", label: "identity.title", tier: "basic" },
   { id: "sources", label: "settings.main.dataUpdates", tier: "advanced" },
   { id: "agent", label: "settings.agent.aiAgentAccess", tier: "advanced" },
   {
@@ -55,6 +56,7 @@ const NESTED: Partial<Record<Section, { label: MessageKey; parent: Section }>> =
       label: "settings.backup.cloudBackups",
       parent: "backup",
     },
+    "my-reviews": { label: "courseReviews.mine", parent: "identity" },
     // Scheduled tasks share the Data updates page: both keep data fresh.
     automation: { label: "settings.main.dataUpdates", parent: "sources" },
   };
@@ -322,6 +324,19 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     title: "settings.reset.full.title",
     terms:
       "reset erase delete wipe first launch 初期化 リセット 消去 重置 清除",
+  },
+  {
+    section: "identity",
+    id: "identity-restore",
+    title: "identity.restore",
+    terms:
+      "anonymous identity reviews recovery words qr 匿名 レビュー 授業評価 復元 匿名身份 评价 恢复",
+  },
+  {
+    section: "identity",
+    id: "my-reviews",
+    title: "courseReviews.mine",
+    terms: "reviews comments レビュー 授業評価 评价",
   },
   {
     section: "sources",

@@ -634,6 +634,7 @@ export function SegmentedControl({
   disabled,
   size,
   className,
+  allowDeselect,
   "aria-label": label,
 }: {
   data: (string | Option)[];
@@ -642,6 +643,8 @@ export function SegmentedControl({
   disabled?: boolean;
   size?: ControlSize;
   className?: string;
+  /** Pressing the chosen segment again clears the choice: `onChange("")`. */
+  allowDeselect?: boolean;
   "aria-label"?: string;
 }) {
   return (
@@ -649,7 +652,9 @@ export function SegmentedControl({
       type="single"
       aria-label={label}
       value={value}
-      onValueChange={(next) => next && onChange(next)}
+      onValueChange={(next) => {
+        if (next || allowDeselect) onChange(next);
+      }}
       disabled={disabled}
       className={cx("uiSegments", className)}
       data-size={size}

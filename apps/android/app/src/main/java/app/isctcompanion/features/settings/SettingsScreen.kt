@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
@@ -101,6 +102,8 @@ internal sealed interface SettingsPage {
     data object Backup : SettingsPage
     data object CloudBackups : SettingsPage
     data object SiteStyles : SettingsPage
+    /** The anonymous identity course reviews use. */
+    data object Identity : SettingsPage
     /** One school site of [SiteStyles]. */
     data class SiteStyle(val site: SchoolSite) : SettingsPage
     /** このアプリについて, or one of its pages ([AboutSubPage]). */
@@ -117,6 +120,7 @@ internal sealed interface SettingsPage {
             Backup -> "backup"
             CloudBackups -> "cloud-backups"
             SiteStyles -> "site-styles"
+            Identity -> "identity"
             is SiteStyle -> "site-style:${site.name}"
             is About -> page?.let { "about:${it.name}" } ?: "about"
             is Reset -> "reset:${kind.name}"
@@ -134,6 +138,7 @@ internal sealed interface SettingsPage {
                 "backup" -> Backup
                 "cloud-backups" -> CloudBackups
                 "site-styles" -> SiteStyles
+                "identity" -> Identity
                 "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
                 "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
                 "reset" -> runCatching { Reset(ResetKind.valueOf(parts[1])) }.getOrNull()
@@ -183,6 +188,7 @@ internal fun SettingsPageScreen(key: String) {
             SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
         }
         is SettingsPage.SiteStyle -> SettingsFrame(WebRouter.name(page.site), back) { SiteStylePage(page.site) }
+        SettingsPage.Identity -> SettingsFrame(t("identity.title"), back) { IdentityPage() }
         is SettingsPage.About -> when (val sub = page.page) {
             null -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.openSettingsPage(it) } }
             else -> SettingsFrame(t(sub.titleKey), back) { AboutSubPageContent(sub) }
@@ -252,6 +258,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
             }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t("settings.main.backup"), backupSummary(model.backup.state), Icons.Rounded.Cloud) { open(SettingsPage.Backup) }
+            RowDivider(inset = ICON_ROW_INSET)
+            NavRow(t("identity.title"), null, Icons.Rounded.Fingerprint, Theme.colors.muted) { open(SettingsPage.Identity) }
         }
         ThemeCard()
         LanguageCard()

@@ -11,6 +11,7 @@ enum SettingsRoute: Hashable {
     case notifications
     case assignmentLeads
     case studyProfile
+    case identity
     case dataUpdates
     case backup
     case cloudBackups
@@ -34,6 +35,8 @@ struct SettingsDestination: View {
             AssignmentLeadsScreen()
         case .studyProfile:
             StudyProfileScreen()
+        case .identity:
+            IdentityScreen()
         case .dataUpdates:
             DataUpdatesScreen()
         case .backup:
@@ -85,6 +88,9 @@ struct SettingsScreen: View {
                     }
                     NavigationLink(value: SettingsRoute.studyProfile) {
                         row(t("settings.main.studyProfile"), nil, icon: "graduationcap.fill", tint: Theme.accent)
+                    }
+                    NavigationLink(value: SettingsRoute.identity) {
+                        row(t("identity.title"), nil, icon: "person.badge.key.fill", tint: Theme.accent)
                     }
                     NavigationLink(value: SettingsRoute.dataUpdates) {
                         row(t("settings.main.dataUpdates"), dataSummary, icon: "arrow.triangle.2.circlepath", tint: Theme.ok)

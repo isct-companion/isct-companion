@@ -21,7 +21,9 @@ const tags = new Set(
 const rows = new Map();
 for (const [index, line] of readFileSync(input, "utf8").split("\n").entries()) {
   if (!line.trim()) continue;
-  const { subject, year, teachers, teacher, tag, count } = JSON.parse(line);
+  const { subject, year, teachers, teacher, count, ...rest } = JSON.parse(line);
+  // That format spells a tag id with "_" where the tag table has "-".
+  const tag = rest.tag.replaceAll("_", "-");
   if (!/^[0-9a-f]{8}$/.test(subject) || !Number.isInteger(year) || !tags.has(tag)
     || !Array.isArray(teachers) || !Number.isInteger(count) || count < 1) {
     throw new Error(`line ${index + 1} is not a tag count`);

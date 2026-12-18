@@ -95,6 +95,10 @@ impl ReviewError {
     }
 }
 
+/// Subjects whose texts one identity reads a day, until today's pass says
+/// otherwise: the service's default, which a moderator may lower.
+const DAILY_READS: u32 = 30;
+
 /// Today in Japan, the day the service counts reads and files by.
 fn today() -> String {
     crate::schedule::japan_today(crate::clock::now()).to_string()
@@ -195,7 +199,10 @@ impl CourseReviews {
             ReviewAction::Texts { subject } => self.texts(&subject).await.map(|texts| ReviewAnswer::Texts { texts }),
             ReviewAction::Taken => {
                 let reviewed = self.reviewed_subjects().await;
-                Ok(ReviewAnswer::Taken { courses: courses::taken_courses(store, &reviewed)? })
+                Ok(ReviewAnswer::Taken {
+                    courses: courses::taken_courses(store, &reviewed)?,
+                    quick: tags::overall(),
+                })
             }
             ReviewAction::Form { subject, course_id } => {
                 self.form(store, subject, course_id).await.map(|form| ReviewAnswer::Form { form })
@@ -302,6 +309,11 @@ impl CourseReviews {
             .unwrap_or_default();
         let state = self.state.lock().await;
         let texts_read = state.texts_day.as_deref() == Some(today().as_str()) && state.texts.contains_key(&subject);
+        let read_limit = state
+            .pass
+            .as_ref()
+            .filter(|(day, _, _)| *day == today())
+            .map_or(DAILY_READS, |(_, _, limit)| *limit);
         Ok(SubjectReviews {
             title: course
                 .as_ref()
@@ -315,6 +327,7 @@ impl CourseReviews {
             grades,
             texts,
             texts_read,
+            read_limit,
             file_day: file.as_ref().map(|file| file.day.clone()),
             subject,
         })
@@ -575,6 +588,7 @@ impl CourseReviews {
             .flatten()
             .find(|review| review.draft.subject == subject)
             .map(|review| review.draft.clone());
+        let existing = earlier.is_some() || outbox.drafts.iter().any(|draft| draft.subject == subject);
         let draft = outbox
             .drafts
             .iter()
@@ -610,6 +624,8 @@ impl CourseReviews {
             teacher_choices,
             text_limit: tags::TEXT_LIMIT as u32,
             terms_accepted: outbox.terms_accepted,
+            existing,
+            hides_exam: tags::NO_EXAM.to_owned(),
             subject,
         })
     }

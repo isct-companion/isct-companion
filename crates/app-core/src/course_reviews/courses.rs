@@ -1,6 +1,9 @@
 //! The person's own courses as subjects: which subject a course is, its
 //! teachers and year, and the courses to review.
-use super::{model::TakenCourse, ReviewError};
+use super::{
+    model::{ReviewDraft, TakenCourse},
+    ReviewError,
+};
 use crate::{
     data::DataStore,
     schedule::{array, enrolled, text, visible, visible_by_id},
@@ -98,6 +101,12 @@ pub(super) fn taken_courses(
         .into_iter()
         .map(|(term, course, course_id)| TakenCourse {
             reviewed: course.subject.as_ref().is_some_and(|subject| reviewed.contains(subject)),
+            draft: ReviewDraft {
+                subject: course.subject.clone().unwrap_or_default(),
+                year: course.year,
+                teachers: Some(course.teachers.clone()).filter(|names| !names.is_empty()),
+                ..ReviewDraft::default()
+            },
             term,
             course_id,
             subject: course.subject,

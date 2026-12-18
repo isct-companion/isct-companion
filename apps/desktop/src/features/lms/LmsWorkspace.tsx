@@ -50,7 +50,7 @@ import {
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 import { Button, ContextMenu, Tooltip } from "../../components/ui";
-import { CalendarDays, Files, Globe } from "lucide-react";
+import { CalendarDays, Files, Globe, MessageSquareText } from "lucide-react";
 import {
   ClassDatePicker,
   LessonDatesDialog,
@@ -90,6 +90,7 @@ export function LmsWorkspaceBody({
   editLessons,
   headerStart,
   openPastExams,
+  openCourseReviews,
   restoreTimetable,
   openWeb,
   openAccounts,
@@ -101,6 +102,8 @@ export function LmsWorkspaceBody({
   schoolWebAvailable: boolean;
   headerStart?: ReactNode;
   openPastExams?: () => void;
+  /** Opens Course Info's reviews of this course. */
+  openCourseReviews?: () => void;
   restoreTimetable?: () => void;
   /** Opens a school page on the Web page. */
   openWeb?: (url: string) => void;
@@ -733,6 +736,20 @@ export function LmsWorkspaceBody({
                     {/* The sidebar's past-exams icon and name. */}
                     <Files size={14} strokeWidth={1.75} aria-hidden />{" "}
                     {t("examShare.title")}
+                  </button>
+                )}
+                {openCourseReviews && (
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    onClick={openCourseReviews}
+                  >
+                    <MessageSquareText
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden
+                    />{" "}
+                    {t("courseInfo.reviews")}
                   </button>
                 )}
                 {restoreTimetable && (

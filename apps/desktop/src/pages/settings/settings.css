@@ -560,3 +560,19 @@ button.calendarDay.open {
 .restoreDiff .danger {
   color: var(--danger);
 }
+
+/* The recovery words, as one selectable line with a copy button. */
+.identityWords {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.identityWords > code {
+  flex: 1;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

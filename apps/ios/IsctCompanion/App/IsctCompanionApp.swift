@@ -47,7 +47,7 @@ struct IsctCompanionApp: App {
 
 /// The desktop's pages (`routes.ts`), as tabs, rail rows or both.
 enum AppTab: Hashable, CaseIterable {
-    case today, timetable, lectures, web, pastExams, settings
+    case today, timetable, lectures, web, courseInfo, settings
 
     var title: String {
         switch self {
@@ -55,7 +55,7 @@ enum AppTab: Hashable, CaseIterable {
         case .timetable: t("common.timetable")
         case .lectures: t("common.courses")
         case .web: t("common.web")
-        case .pastExams: t("examShare.title")
+        case .courseInfo: t("courseInfo.title")
         case .settings: t("common.settings")
         }
     }
@@ -66,7 +66,7 @@ enum AppTab: Hashable, CaseIterable {
         case .timetable: "square.grid.3x3"
         case .lectures: "books.vertical"
         case .web: "globe"
-        case .pastExams: "doc.on.doc"
+        case .courseInfo: "doc.on.doc"
         case .settings: "gearshape"
         }
     }
@@ -92,12 +92,12 @@ enum Layout {
     /// where a sixth item would fold into "More": there it is the iPhone's.
     static func tabs(width: CGFloat) -> [AppTab] {
         isPad && width > 600
-            ? [.today, .timetable, .lectures, .web, .pastExams, .settings]
-            : [.today, .timetable, .web, .pastExams, .settings]
+            ? [.today, .timetable, .lectures, .web, .courseInfo, .settings]
+            : [.today, .timetable, .web, .courseInfo, .settings]
     }
 
     /// The workstation's rail, as desktop's; 設定 sits apart at its foot.
-    static let rail: [AppTab] = [.today, .timetable, .lectures, .web, .pastExams]
+    static let rail: [AppTab] = [.today, .timetable, .lectures, .web, .courseInfo]
 }
 
 /// 授業's two lists, as desktop's LectureDesk switches them.
@@ -426,7 +426,7 @@ struct RootView: View {
         case .timetable: stack(.timetable) { TimetableScreen() }
         case .lectures: stack(.lectures) { LecturesScreen() }
         case .web: stack(.web) { WebTabScreen() }
-        case .pastExams: stack(.pastExams) { PastExamsScreen() }
+        case .courseInfo: stack(.courseInfo) { CourseInfoScreen() }
         case .settings: stack(.settings) { SettingsScreen() }
         }
     }
@@ -474,6 +474,10 @@ extension View {
         .navigationDestination(for: ExamSubjectRoute.self) { ExamSubjectScreen(route: $0) }
         .navigationDestination(for: ExamDocumentRoute.self) { ExamDocumentScreen(route: $0) }
         .navigationDestination(for: ExamRequestRoute.self) { ExamRequestScreen(route: $0) }
+        .navigationDestination(for: ReviewSubjectRoute.self) { ReviewSubjectScreen(route: $0) }
+        .navigationDestination(for: ReviewFormRoute.self) { ReviewFormScreen(route: $0) }
+        .navigationDestination(for: ReviewTakenRoute.self) { _ in ReviewTakenScreen() }
+        .navigationDestination(for: MyReviewsRoute.self) { _ in MyReviewsScreen() }
         .navigationDestination(for: SettingsRoute.self) { SettingsDestination(route: $0) }
     }
 }

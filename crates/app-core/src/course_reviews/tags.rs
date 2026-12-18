@@ -75,7 +75,16 @@ pub(super) fn form_rows() -> Vec<FormRow> {
         .collect()
 }
 
-pub(super) const NO_EXAM: &str = "grade.no_exam";
+pub(super) const NO_EXAM: &str = "grade.no-exam";
+
+/// The overall question's answers, which "review my courses" offers inline.
+pub(super) fn overall() -> Vec<String> {
+    form_rows()
+        .into_iter()
+        .find(|row| row.row == "recommend")
+        .map(|row| row.tags)
+        .unwrap_or_default()
+}
 pub(super) const TEXT_LIMIT: usize = 500;
 
 /// The draft as it may be sent: with no exam, exam questions are dropped;

@@ -75,7 +75,10 @@ import { saveVpnOnDemand } from "../store/vpn-settings";
 import { vpnNoticeText } from "../lib/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
-import { PastExams } from "../pages/past-exams/PastExamsPage";
+import {
+  CourseInfo,
+  type CourseInfoView,
+} from "../pages/course-reviews/CourseInfoPage";
 import { availableTools } from "../platform/available-tools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { workspaceActions, workspaceStore } from "../store/workspace";
@@ -288,7 +291,11 @@ export function WorkspaceApp() {
     section,
     lectureEntry: null as CourseEntry | null,
     examEntry: null as { key: string; term: TermId; request: number } | null,
-    pastExamCourse: null as { courseId: string; key: string } | null,
+    pastExamCourse: null as {
+      courseId: string;
+      view: CourseInfoView;
+      key: string;
+    } | null,
   });
   // Timing context and repeated entrances stay in history state, outside the URL.
   // Returning through the page's remembered URL carries no state; it resumes
@@ -327,13 +334,18 @@ export function WorkspaceApp() {
     renderedRoutes.current.examEntry = examEntry;
   }
   if (page === "pastExams") {
-    const courseId = params.examCourseId;
+    const courseId = params.examCourseId ?? params.reviewCourseId;
+    const view: CourseInfoView = params.reviewCourseId
+      ? "reviews"
+      : "pastExams";
     const retained = renderedRoutes.current.pastExamCourse;
     renderedRoutes.current.pastExamCourse = courseId
       ? {
           courseId,
+          view,
           key:
             retained?.courseId === courseId &&
+            retained.view === view &&
             !location.state?.pastExamsShortcut
               ? retained.key
               : location.key,
@@ -458,7 +470,7 @@ export function WorkspaceApp() {
     lectures: t("common.lectures"),
     web: t("common.web"),
     tools: t("common.tools"),
-    pastExams: t("examShare.title"),
+    pastExams: t("courseInfo.title"),
     settings: t("common.settings"),
     about: t("settings.main.about"),
   };
@@ -490,6 +502,12 @@ export function WorkspaceApp() {
   const openPastExams = desktopBridge?.examShare
     ? (courseId: string) =>
         void navigate(paths.pastExams(courseId), {
+          state: { pastExamsShortcut: true },
+        })
+    : undefined;
+  const openCourseReviews = desktopBridge?.courseReviews
+    ? (courseId: string) =>
+        void navigate(paths.courseReviews(courseId), {
           state: { pastExamsShortcut: true },
         })
     : undefined;
@@ -526,6 +544,7 @@ export function WorkspaceApp() {
       canSync={canSync}
       openWeb={openWeb}
       openPastExams={openPastExams}
+      openCourseReviews={openCourseReviews}
       openLecture={openLecture}
       academicIntentOrThrow={academicIntentOrThrow}
     />
@@ -547,6 +566,7 @@ export function WorkspaceApp() {
       openLecture={openLecture}
       openAccounts={openAccounts}
       openPastExams={openPastExams}
+      openCourseReviews={openCourseReviews}
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
@@ -861,9 +881,9 @@ export function WorkspaceApp() {
         {keep("tools", toolsPage)}
         {keep(
           "pastExams",
-          <PastExams
+          <CourseInfo
             key={pastExamCourse?.key}
-            courseId={pastExamCourse?.courseId}
+            entry={pastExamCourse ?? undefined}
             active={page === "pastExams"}
           />,
         )}

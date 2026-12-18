@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { Globe, LoaderCircle } from "lucide-react";
@@ -96,10 +97,13 @@ const documentTitle = (document: ExamDocument) =>
 export function PastExams({
   active,
   courseId,
+  heading,
 }: {
   active: boolean;
   /** A course to open its subject for, once, when the page is shown. */
   courseId?: string;
+  /** The page's name and its switch to reviews, at the head of the list. */
+  heading: ReactNode;
 }) {
   const { call, inFlight } = useExamShare();
   const [account, setAccount] = useState<ExamAccount>();
@@ -344,7 +348,7 @@ export function PastExams({
     head: (
       <>
         <TitleRow nav className="examTitleRow">
-          <h1>{t("examShare.title")}</h1>
+          {heading}
           <span className="titleRowSpacer" />
           {siteLink}
         </TitleRow>
@@ -419,7 +423,7 @@ export function PastExams({
     <section className="page pastExams" data-active={active || undefined}>
       {!connected && (
         <TitleRow nav className="pastExamsTitle">
-          <h1>{t("examShare.title")}</h1>
+          {heading}
           <span className="titleRowSpacer" />
           {partner}
           {siteLink}

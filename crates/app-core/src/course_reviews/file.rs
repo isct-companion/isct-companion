@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Years up to this one are shown apart (`ReviewSource::PastEarly`).
 const EARLY_UNTIL: u16 = 2021;
+/// The bands the service counts scores in (its `publication.ts`).
+const GRADE_BANDS: [&str; 7] = ["0–59", "60–69", "70–79", "80–84", "85–89", "90–94", "95–100"];
 /// A view shows once this many people of one block mention it.
 const VIEW_PEOPLE: u32 = 2;
 
@@ -155,7 +157,12 @@ impl ReviewFile {
         }
         let grades = self.scores.get(subject).map(|counts| {
             let total = counts.iter().sum();
-            GradeBands { counts: counts.clone(), total, few: total < 5 }
+            GradeBands {
+                counts: counts.clone(),
+                labels: GRADE_BANDS.iter().map(|band| (*band).to_owned()).collect(),
+                total,
+                few: total < 5,
+            }
         });
         let texts = self
             .reviews

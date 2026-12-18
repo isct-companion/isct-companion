@@ -125,6 +125,7 @@ function CoursePanelBody({
   openWeb,
   openLecture,
   openPastExams,
+  openCourseReviews,
   conflicts = [],
   openCourse,
   findOtherTimes,
@@ -143,6 +144,8 @@ function CoursePanelBody({
   /** Opens the course in Lectures, where its materials and work live. */
   openLecture: () => void;
   openPastExams?: () => void;
+  /** Opens Course Info's reviews of this course. */
+  openCourseReviews?: () => void;
   /** This course's clashes on the quarter template, from Core. */
   conflicts?: CourseConflict[];
   /** Shows another timetable course in this panel. */
@@ -313,6 +316,11 @@ function CoursePanelBody({
         {openPastExams && (
           <Button size="xs" variant="light" onClick={openPastExams}>
             {t("examShare.openCourse")}
+          </Button>
+        )}
+        {openCourseReviews && (
+          <Button size="xs" variant="light" onClick={openCourseReviews}>
+            {t("courseInfo.reviews")}
           </Button>
         )}
         {detail?.lmsUrl && (

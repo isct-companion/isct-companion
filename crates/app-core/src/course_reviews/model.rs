@@ -90,6 +90,8 @@ pub struct TeacherBlock {
 #[serde(rename_all = "camelCase")]
 pub struct GradeBands {
     pub counts: Vec<u32>,
+    /// Each band's range as it is printed under its bar.
+    pub labels: Vec<String>,
     pub total: u32,
     /// Fewer than five answered: say it may not be accurate.
     pub few: bool,
@@ -112,6 +114,8 @@ pub struct SubjectReviews {
     pub texts: u32,
     /// The texts were read today and are kept on this device.
     pub texts_read: bool,
+    /// Subjects whose texts can be read in one day.
+    pub read_limit: u32,
     /// The review file is this day's; older when offline.
     pub file_day: Option<String>,
 }
@@ -258,6 +262,11 @@ pub struct ReviewForm {
     pub text_limit: u32,
     /// The terms must be accepted before a first text is sent.
     pub terms_accepted: bool,
+    /// The author already reviewed this subject, sent or not: the form edits
+    /// it and can delete it.
+    pub existing: bool,
+    /// The tag that, when chosen, hides the rows marked `exam`.
+    pub hides_exam: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -316,6 +325,9 @@ pub struct TakenCourse {
     pub teachers: Vec<String>,
     pub year: Option<u16>,
     pub reviewed: bool,
+    /// What a quick answer on this row starts from: the subject, year and
+    /// teachers, as the full form would fill them.
+    pub draft: ReviewDraft,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -373,7 +385,8 @@ pub enum ReviewAnswer {
     Subject { page: SubjectReviews },
     Browse { page: BrowsePage },
     Texts { texts: ReviewTexts },
-    Taken { courses: Vec<TakenCourse> },
+    /// `quick`: the tags each row offers inline, the overall question's.
+    Taken { courses: Vec<TakenCourse>, quick: Vec<String> },
     Form { form: ReviewForm },
     Mine { mine: MyReviews },
     Done,

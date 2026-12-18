@@ -22,11 +22,11 @@ struct Subject {
 /// The answer each tag filter needs on its question.
 fn wanted(tag: BrowseTag) -> (&'static str, &'static str) {
     match tag {
-        BrowseTag::NoExam => ("exam", "grade.no_exam"),
-        BrowseTag::NoAttendance => ("attendance", "class.att_none"),
+        BrowseTag::NoExam => ("exam", "grade.no-exam"),
+        BrowseTag::NoAttendance => ("attendance", "class.att-none"),
         BrowseTag::LightWork => ("workload", "work.light"),
         BrowseTag::OpenBook => ("materials", "exam.open"),
-        BrowseTag::LikePastPapers => ("pastPapers", "exam.past_like"),
+        BrowseTag::LikePastPapers => ("pastPapers", "exam.past-like"),
     }
 }
 

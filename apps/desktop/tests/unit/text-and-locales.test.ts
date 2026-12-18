@@ -24,8 +24,8 @@ const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
  * a campus map amenity is named after the key Core gives it; past-exam labels
  * are named after the API word Core passes on (role, occasion, report reason,
  * request status, and an upload's provenance and answer source); course
- * review labels after the tag id (underscores as hyphens), question and
- * report reason Core passes on. */
+ * review labels after the tag id, question, sort and report reason Core
+ * passes on. */
 const KEYS_BUILT_AT_RUNTIME = [
   "error.",
   "sync.run.",
@@ -43,6 +43,7 @@ const KEYS_BUILT_AT_RUNTIME = [
   "courseReviews.source.",
   "courseReviews.state.",
   "courseReviews.filter.",
+  "courseReviews.sort.",
 ];
 
 /** Dotted strings in the sources that look like keys but are not: Core's

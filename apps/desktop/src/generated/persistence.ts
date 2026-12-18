@@ -741,7 +741,11 @@ export type TeacherGroup = "thisClass" | "otherTeachers" | "all" | "noTeacher";
 
 export type TeacherBlock = { group: TeacherGroup, teachers: Array<string>, sources: Array<SourceBlock>, };
 
-export type GradeBands = { counts: Array<number>, total: number, 
+export type GradeBands = { counts: Array<number>, 
+/**
+ * Each band's range as it is printed under its bar.
+ */
+labels: Array<string>, total: number, 
 /**
  * Fewer than five answered: say it may not be accurate.
  */
@@ -764,6 +768,10 @@ texts: number,
  * The texts were read today and are kept on this device.
  */
 textsRead: boolean, 
+/**
+ * Subjects whose texts can be read in one day.
+ */
+readLimit: number, 
 /**
  * The review file is this day's; older when offline.
  */
@@ -852,7 +860,16 @@ teachersNarrow: boolean, textLimit: number,
 /**
  * The terms must be accepted before a first text is sent.
  */
-termsAccepted: boolean, };
+termsAccepted: boolean, 
+/**
+ * The author already reviewed this subject, sent or not: the form edits
+ * it and can delete it.
+ */
+existing: boolean, 
+/**
+ * The tag that, when chosen, hides the rows marked `exam`.
+ */
+hidesExam: string, };
 
 export type TextState = "none" | "pending" | "waiting" | "public" | "returned";
 
@@ -888,13 +905,18 @@ warning: string | null,
  */
 offline: boolean, };
 
-export type TakenCourse = { term: string, courseId: string, subject: string | null, title: string, teachers: Array<string>, year: number | null, reviewed: boolean, };
+export type TakenCourse = { term: string, courseId: string, subject: string | null, title: string, teachers: Array<string>, year: number | null, reviewed: boolean, 
+/**
+ * What a quick answer on this row starts from: the subject, year and
+ * teachers, as the full form would fill them.
+ */
+draft: ReviewDraft, };
 
 export type ReportReason = "attack" | "vulgar" | "discrimination" | "privacy" | "off-topic" | "exam-answers" | "advertising";
 
 export type ReviewAction = { "kind": "subject", subject: string | null, courseId: string | null, teacher: string | null, } | { "kind": "browse", filter: BrowseFilter, sort: BrowseSort, offset: number, limit: number, } | { "kind": "texts", subject: string, } | { "kind": "taken" } | { "kind": "form", subject: string | null, courseId: string | null, } | { "kind": "submit", drafts: Array<ReviewDraft>, acceptTerms: boolean, } | { "kind": "delete", subject: string, } | { "kind": "mine" } | { "kind": "report", id: string, reason: ReportReason, } | { "kind": "hide", id: string, };
 
-export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", courses: Array<TakenCourse>, } | { "kind": "form", form: ReviewForm, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
+export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", courses: Array<TakenCourse>, quick: Array<string>, } | { "kind": "form", form: ReviewForm, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
 
 export type TeachingPeriod = { periods: [number, number], startTime: string, endTime: string, };
 
