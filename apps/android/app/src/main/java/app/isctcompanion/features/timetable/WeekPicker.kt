@@ -62,7 +62,7 @@ fun weekLabel(week: TimetableWeek, year: TimetableYear): String? {
  * quarter. Core decides every label (`TimetableYear`); this only lays them out. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WeekPicker(year: TimetableYear?, monday: LocalDate, home: LocalDate, dismiss: () -> Unit, pick: (LocalDate) -> Unit) {
+fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pick: (LocalDate) -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     var stepped by remember { mutableStateOf<TimetableYear?>(null) }
@@ -81,7 +81,7 @@ fun WeekPicker(year: TimetableYear?, monday: LocalDate, home: LocalDate, dismiss
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { pick(home) }) { Text(t("timetable.backToToday")) }
+            TextButton(onClick = { pick(thisWeek()) }) { Text(t("timetable.backToToday")) }
         }
         val quarterOfShown = shown?.weeks?.firstOrNull { it.monday == selected }?.term
         LazyRow(contentPadding = PaddingValues(horizontal = Theme.space8), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {

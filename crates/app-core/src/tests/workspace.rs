@@ -613,31 +613,6 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
 
-    // An edit writes the field it carries and leaves the rest, the colour too.
-    let moved = service
-        .apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"endTime":"16:00"}),
-            term_id: "2026-3Q".into(),
-            event_id: event["id"].as_str().map(str::to_owned),
-        })
-        .unwrap();
-    let event = &moved.workspace["events"][0];
-    assert_eq!(
-        (
-            &event["title"],
-            &event["days"],
-            &event["startTime"],
-            &event["endTime"]
-        ),
-        (
-            &json!("Lab meeting"),
-            &json!([1, 3]),
-            &json!("13:30"),
-            &json!("16:00")
-        )
-    );
-    assert_eq!(event["color"], color);
-
     let copied = service
         .apply(WorkspaceIntent::CopyEvents {
             from_term_id: "2026-3Q".into(),

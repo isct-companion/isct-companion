@@ -232,10 +232,6 @@ pub enum WorkspaceQuery {
         monday: String,
         reach: u8,
     },
-    /// The Monday of the week a dated timetable opens on and goes back to.
-    TimetableHome {
-        date: String,
-    },
     /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
         now: String,
@@ -498,7 +494,6 @@ impl WorkspaceQuery {
                 Settings,
             ],
             Self::TimetableWeeks { .. }
-            | Self::TimetableHome { .. }
             | Self::PlanningWeek { .. }
             | Self::DayAgenda { .. }
             | Self::QuarterIcs { .. } => AGENDA,
@@ -687,7 +682,6 @@ pub enum WorkspaceQueryResult {
     Announcements(AnnouncementsView),
     TodayAgenda(TodayAgenda),
     TimetableWeeks(Vec<TimetablePage>),
-    TimetableHome(String),
     AssignmentBoard(AssignmentBoard),
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
@@ -841,9 +835,6 @@ pub fn query(
                 range::timetable_weeks(workspace, school, &monday, reach)?,
             ))
         }
-        WorkspaceQuery::TimetableHome { date } => Ok(WorkspaceQueryResult::TimetableHome(
-            range::timetable_home(workspace, school, &date)?,
-        )),
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
             Ok(WorkspaceQueryResult::AssignmentBoard(assignment_board(

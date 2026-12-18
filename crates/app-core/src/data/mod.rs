@@ -253,44 +253,12 @@ pub(crate) fn validate_sync_document(document: &Value) -> Result<(), DataError> 
     Ok(())
 }
 
-/// A stored row, deleted ones included, with its revision.
-struct StoredRow {
-    value: Value,
-    rev: u64,
-}
-
-impl StoredRow {
-    fn read(
-        transaction: &rusqlite::Transaction<'_>,
-        table: &str,
-        id: &str,
-    ) -> Result<Option<Self>, DataError> {
-        let stored: Option<(String, u64)> = transaction
-            .query_row(
-                &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        let Some((raw, rev)) = stored else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
-            value: serde_json::from_str(&raw)?,
-            rev,
-        }))
-    }
-}
-
-/// `read` is the row `value` was made from, when the caller read it already
-/// in this transaction.
 fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
     mut value: Value,
     actor: &str,
     expected_rev: Option<u64>,
-    read: Option<StoredRow>,
 ) -> Result<Value, DataError> {
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
@@ -338,12 +306,17 @@ fn put_user_record_in_transaction(
         // Known everywhere by its own id (`course_keys`).
         course_keys::resolve_or(transaction, &[course_keys::manual_key(&id)], Some(&id))?;
     }
-    // A manual course may be kept under another id than the one it came with.
-    let stored = match read.filter(|row| row.value["id"] == id.as_str()) {
-        Some(row) => Some(row),
-        None => StoredRow::read(transaction, table, &id)?,
+    let stored: Option<(String, u64)> = transaction
+        .query_row(
+            &format!("SELECT value, rev FROM {table} WHERE id=?1"),
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (previous, actual) = match stored {
+        Some((raw, rev)) => (Some(serde_json::from_str::<Value>(&raw)?), rev),
+        None => (None, 0),
     };
-    let (previous, actual) = stored.map_or((None, 0), |row| (Some(row.value), row.rev));
     if let Some(expected) = expected_rev.filter(|rev| *rev != actual) {
         return Err(DataError::conflict(format!(
             "revision conflict: {table}/{id} expected {expected}, actual {actual}"
@@ -477,14 +450,7 @@ impl WorkspaceWrite<'_, '_> {
         value: Value,
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
-        put_user_record_in_transaction(
-            self.transaction,
-            table,
-            value,
-            self.actor,
-            expected_rev,
-            None,
-        )
+        put_user_record_in_transaction(self.transaction, table, value, self.actor, expected_rev)
     }
 
     /// Writes only `changes` to the stored row `id`, whose other fields stay
@@ -499,15 +465,22 @@ impl WorkspaceWrite<'_, '_> {
         if !DataStore::user_table(table) {
             return Err("table is not user-owned".into());
         }
-        let stored = StoredRow::read(self.transaction, table, id)?;
-        let mut row = stored
-            .as_ref()
-            .filter(|stored| stored.value["deletedAt"].is_null())
-            .map_or_else(|| json!({ "id": id }), |stored| stored.value.clone());
+        let stored: Option<String> = self
+            .transaction
+            .query_row(
+                &format!("SELECT value FROM {table} WHERE id=?1 AND deleted_at IS NULL"),
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut row = match stored {
+            Some(raw) => serde_json::from_str(&raw)?,
+            None => json!({ "id": id }),
+        };
         for (key, value) in changes {
             row[key.into()] = value;
         }
-        put_user_record_in_transaction(self.transaction, table, row, self.actor, None, stored)
+        self.put(table, row, None)
     }
 
     pub(crate) fn delete(
@@ -1006,14 +979,7 @@ impl DataStore {
         expected_rev: Option<u64>,
     ) -> Result<Value, DataError> {
         self.write(Some(source), |transaction| {
-            put_user_record_in_transaction(
-                transaction,
-                table,
-                value,
-                source.actor(),
-                expected_rev,
-                None,
-            )
+            put_user_record_in_transaction(transaction, table, value, source.actor(), expected_rev)
         })
     }
 

@@ -29,11 +29,6 @@ internal suspend fun AppModel.newEventDraft(day: LocalDate, periods: ByteArray):
 internal suspend fun AppModel.eventForm(id: String): WorkspaceQueryResult.EventForm? =
     query(WorkspaceQuery.EventForm(id)) as? WorkspaceQueryResult.EventForm
 
-/** The Monday the timetable opens on and goes back to (Core's
- * `TimetableHome`). */
-internal suspend fun AppModel.timetableHome(day: LocalDate): LocalDate? =
-    (query(WorkspaceQuery.TimetableHome(Format.civil(day))) as? WorkspaceQueryResult.TimetableHome)?.let { LocalDate.parse(it.v1) }
-
 /** Whether a weekly event's form can be saved, as saving judges it (Core's
  * `EventCheck`). */
 internal suspend fun AppModel.eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? {

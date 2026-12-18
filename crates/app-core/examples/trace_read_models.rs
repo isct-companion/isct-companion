@@ -181,7 +181,7 @@ fn desktop_reads(
         (
             "calendar",
             vec![query(
-                json!({ "kind": "timetableWeeks", "monday": monday, "reach": 4, "mode": "classes" }),
+                json!({ "kind": "timetableWeeks", "monday": monday, "reach": 4 }),
             )?],
         ),
     ])
@@ -207,8 +207,8 @@ fn replay_desktop(
     ))
 }
 
-/// The id and edit version of the row of `field` titled `title`.
-fn edited_row(
+/// The id of the row of `field` titled `title`.
+fn row_id(
     store: &DataStore,
     field: &'static str,
     title: &str,
@@ -220,7 +220,7 @@ fn edited_row(
         .flatten()
         .find(|row| row["title"] == title && row["deletedAt"].is_null())
         .ok_or("The probe's row was not saved")?;
-    Ok(serde_json::json!({ "id": row["id"], "version": row["editVersion"] }))
+    Ok(row["id"].clone())
 }
 
 /// The desktop's add/remove course and event and its language switch: the
@@ -280,10 +280,10 @@ fn desktop_mutations(
             "draft": { "title": "probe event", "room": "", "days": [2], "startTime": "18:00", "endTime": "19:00" }
         }))?,
     )?;
-    let event = edited_row(store, "events", "probe event")?;
+    let event = row_id(store, "events", "probe event")?;
     run(
         "remove event",
-        intent(json!({ "kind": "deleteEvent", "event": event }))?,
+        intent(json!({ "kind": "deleteEvent", "eventId": event }))?,
     )?;
     run(
         "add course",
@@ -296,10 +296,10 @@ fn desktop_mutations(
             }
         }))?,
     )?;
-    let course = edited_row(store, "courses", "probe course")?;
+    let course = row_id(store, "courses", "probe course")?;
     run(
         "remove course",
-        intent(json!({ "kind": "deleteCourseBatch", "courses": [course] }))?,
+        intent(json!({ "kind": "deleteCourseBatch", "courseIds": [course] }))?,
     )?;
     for locale in ["en", "ja"] {
         run(

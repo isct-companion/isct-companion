@@ -8,8 +8,6 @@ import SwiftUI
 struct WeekPicker: View {
     let year: TimetableYear?
     let monday: Date
-    /// The week 今日 goes to.
-    let home: Date
     let pick: (Date) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -70,7 +68,7 @@ struct WeekPicker: View {
                     Button(t("common.done")) { dismiss() }
                 }
                 ToolbarItem(placement: .bottomBar) {
-                    Button(t("timetable.backToToday")) { pick(home) }
+                    Button(t("timetable.backToToday")) { pick(TimetableScreen.week(of: AppClock.now)) }
                 }
             }
         }

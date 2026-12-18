@@ -30,14 +30,6 @@ extension AppModel {
         return .some(form)
     }
 
-    /// The Monday the timetable opens on and goes back to (Core's
-    /// `TimetableHome`).
-    func timetableHome(on day: Date) async -> Date? {
-        guard case let .timetableHome(monday)? = await timetableAnswer(.timetableHome(date: Self.civil(day)))
-        else { return nil }
-        return Format.civilDate(monday)
-    }
-
     /// Whether a weekly event's form can be saved, as saving judges it
     /// (Core's `EventCheck`).
     func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
