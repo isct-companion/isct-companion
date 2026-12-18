@@ -1,4 +1,5 @@
 use super::*;
+use app_core::operations::Level;
 
 struct Data(PathBuf);
 
@@ -89,6 +90,20 @@ async fn failures_carry_cores_codes_and_create_nothing() {
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidInput);
     assert!(!missing.0.exists());
+}
+
+// Every page opens on these before anything is synced.
+#[tokio::test]
+async fn every_read_that_needs_no_argument_answers_on_a_new_folder() {
+    let data = Data::new();
+    let all = operations();
+    let reads = all
+        .iter()
+        .filter(|operation| operation.level == Level::Read && operation.required.is_empty());
+    for operation in reads {
+        let answer = data.run(&[operation.domain, &operation.action]).await;
+        assert!(answer.is_ok(), "{}: {:?}", operation.name(), answer);
+    }
 }
 
 #[test]

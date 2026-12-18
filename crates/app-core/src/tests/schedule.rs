@@ -3943,3 +3943,19 @@ fn calendar_uids_keep_unreserved_marks_and_escape_every_other_byte() {
         "plan%3A2026-4Q%2Fa_b.c!~*'(x)%20y%E2%80%93%C3%A9"
     );
 }
+
+/// The desktop suites lay their pages out on this file instead of a copy of
+/// the axis rules.
+#[test]
+fn the_desktop_suites_axis_is_cores() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/desktop/tests/harness/timetable-axis.json"
+    );
+    let axis = timing::timetable_axis(&default_teaching_periods(), None, None).unwrap();
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert!(
+        kept == serde_json::to_value(axis).unwrap(),
+        "{file} is stale: take `axis` from `isctcomp query planning-week --term 2026-3Q` on an empty --data folder"
+    );
+}

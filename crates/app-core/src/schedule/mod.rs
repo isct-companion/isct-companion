@@ -992,7 +992,8 @@ fn workspace_overview(
         courses
             .iter()
             .filter_map(|course| course.get("credits").and_then(Value::as_f64))
-            .sum()
+            // Not `sum`: of no course it is -0.
+            .fold(0.0, |total, credits| total + credits)
     });
     let mut default_finder_keys = vec![if selected == current {
         "curr".into()
