@@ -85,13 +85,12 @@ pub struct CampusMapLevel {
     pub plan: Option<CampusMapFloorPlan>,
 }
 
-/// The interior layers and amenity icons of the flat map, registered to this floor.
+/// The interior layers of the flat map, registered to this floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMapFloorPlan {
     pub bounds: CampusMapBounds,
     pub layers: Vec<CampusMapLayer>,
-    pub labels: Vec<CampusMapMark>,
 }
 
 /// Where the camera settled after the person moved it: the part of the map
@@ -141,14 +140,8 @@ pub enum CampusMapPlace {
     rename_all_fields = "camelCase"
 )]
 pub enum CampusMapStackHit {
-    /// An informational badge consumes the tap and preserves the selection.
-    Amenity,
-    Floor {
-        point: CampusMapPoint,
-    },
-    Ground {
-        point: CampusMapPoint,
-    },
+    Floor { point: CampusMapPoint },
+    Ground { point: CampusMapPoint },
     Covered,
 }
 

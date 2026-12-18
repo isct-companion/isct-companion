@@ -132,17 +132,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             assert_eq!(raised.polygons, flat.polygons);
             assert_eq!(raised.lines, flat.lines);
         }
-        let flat_icons: Vec<_> = found
-            .marks
-            .iter()
-            .filter(|mark| matches!(mark.kind, CampusMapMarkKind::Amenity { .. }))
-            .collect();
-        assert!(!flat_icons.is_empty(), "W9-324's floor has facilities");
-        // The raised floor draws the same icons and names no room.
-        assert_eq!(plan.labels.len(), flat_icons.len());
-        assert!(flat_icons
-            .into_iter()
-            .all(|icon| plan.labels.contains(icon)));
+        // The stack draws no names or icons, only the floor and the highlight.
         assert!(overview.marks.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview
@@ -171,10 +161,6 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             })
             .unwrap();
         for intent in [
-            CampusMapIntent::StackTap {
-                level_id: level_id.clone(),
-                hit: CampusMapStackHit::Amenity,
-            },
             CampusMapIntent::Level {
                 id: level_id.clone(),
             },
