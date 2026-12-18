@@ -8,8 +8,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -152,17 +155,19 @@ fun ConflictLabel(text: String, maxLines: Int = Int.MAX_VALUE) {
 fun roomChangedText(conflict: RoomConflict): String =
     t("courses.roomChangedBySchool", "room" to conflict.room, "school" to conflict.schoolRoom)
 
-/** One choice of a few, side by side. */
+/** One choice of a few, side by side. A label that wraps (「每周五 第 5–6 节」)
+ * makes the whole row taller, so every segment keeps the row's outline. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Choices(options: List<Pair<String, String>>, selected: String, choose: (String) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, (value, label) ->
             SegmentedButton(
                 selected = value == selected,
                 onClick = { if (value != selected) choose(value) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { Text(label) }
+                modifier = Modifier.fillMaxHeight(),
+            ) { Text(label, textAlign = TextAlign.Center) }
         }
     }
 }
