@@ -1151,7 +1151,7 @@
   "tools.campusPrinter.printerRulesWindows": "添加后，任何应用都能在打印对话框里选择它（首次需要管理员批准一次）。打印时请保持 IsctCompanion 运行。\n在系统的打印机设置里删除它。",
   "tools.campusPrinter.printerRulesMac": "添加后，任何应用都能在打印对话框里选择它（首次需要输入一次管理员密码）。\n在系统的打印机设置里删除它。",
   "tools.campusPrinter.printerRulesLabel": "校内打印机的规则",
-  "tools.campusPrinter.printerHint": "打印到校内打印机（京瓷）。",
+  "tools.campusPrinter.printerHint": "打印到校内打印机（南4号館3階　プリンタ室）。",
   "campusPrint.window.printToCampusPrinter": "用校内打印机打印",
   "campusPrint.window.copies": "份数",
   "campusPrint.window.sides": "单双面",

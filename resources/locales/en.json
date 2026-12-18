@@ -1151,7 +1151,7 @@
   "tools.campusPrinter.printerRulesWindows": "Once added, every app can pick it in its print dialog (needs administrator approval once). Keep IsctCompanion running while printing.\nRemove it in the system's printer settings.",
   "tools.campusPrinter.printerRulesMac": "Once added, every app can pick it in its print dialog (asks for an administrator password once).\nRemove it in the system's printer settings.",
   "tools.campusPrinter.printerRulesLabel": "How the campus printer works",
-  "tools.campusPrinter.printerHint": "Prints to the Kyocera printers on campus.",
+  "tools.campusPrinter.printerHint": "Prints to the campus printer (South Bldg. 4, 3F, Printer Room).",
   "campusPrint.window.printToCampusPrinter": "Print to campus printer",
   "campusPrint.window.copies": "Copies",
   "campusPrint.window.sides": "Sides",

@@ -1151,7 +1151,7 @@
   "tools.campusPrinter.printerRulesWindows": "追加すると、どのアプリでも印刷ダイアログで選べます（最初に一度だけ管理者の承認が必要です）。印刷中は IsctCompanion を起動したままにしてください。\n削除はシステムのプリンタ設定から行います。",
   "tools.campusPrinter.printerRulesMac": "追加すると、どのアプリでも印刷ダイアログで選べます（最初に一度だけ管理者パスワードを求められます）。\n削除はシステムのプリンタ設定から行います。",
   "tools.campusPrinter.printerRulesLabel": "学内プリンタのしくみ",
-  "tools.campusPrinter.printerHint": "学内の京セラのプリンタで印刷します。",
+  "tools.campusPrinter.printerHint": "学内プリンタ（南4号館3階　プリンタ室）で印刷します。",
   "campusPrint.window.printToCampusPrinter": "学内プリンタで印刷",
   "campusPrint.window.copies": "部数",
   "campusPrint.window.sides": "両面",
