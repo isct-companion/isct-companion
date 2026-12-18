@@ -79,3 +79,4 @@ bindings/kotlin/artifacts/
 apps/desktop/src-tauri/resources/vpn/
 .project/tasks/
 STATUS.md
+.mcp.json
