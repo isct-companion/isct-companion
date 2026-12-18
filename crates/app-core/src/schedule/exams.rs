@@ -8,7 +8,7 @@ use super::occurrence::{key_date, names_session, CourseSessions};
 use super::SchoolReads;
 use super::{
     array, clock_for_periods, display_color, teaching_periods, term_courses, text, visible,
-    OccurrenceKind, ScheduleError, TeachingPeriod,
+    OccurrenceKind, ScheduleError, TeachingPeriod, Term,
 };
 use crate::locale::pick;
 use crate::rooms::Rooms;
@@ -159,11 +159,15 @@ pub(crate) fn exam_association(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<ExamAssociation, ScheduleError> {
-    let (_, courses) = published_source(workspace, school, key)?;
+    let (source, courses) = published_source(workspace, school, key)?;
     let conflicts = match course_id {
         Some(course_id) => {
             require_link_course(&courses, course_id)?;
-            exam_terms(workspace, school)
+            // The course is one of the exam's year; other years are not walked.
+            let year = Term::parse(&source.term)?.year;
+            let mut terms = exam_terms(workspace, school);
+            terms.retain(|term| Term::parse(term).is_ok_and(|term| term.year == year));
+            terms
                 .iter()
                 .flat_map(|term| exam_views(workspace, school, term))
                 .filter(|other| {
@@ -276,10 +280,14 @@ pub(crate) fn correction_changes_exam(
     key: &str,
     correction: &ExamCorrection,
 ) -> bool {
-    let Some(shown) = exam_terms(workspace, school)
-        .iter()
-        .flat_map(|term| exam_views(workspace, school, term))
-        .find(|view| view.key == key)
+    // The exam as shown, from its own quarter only.
+    let Some(shown) = published_source(workspace, school, key)
+        .ok()
+        .and_then(|(source, _)| {
+            exam_views(workspace, school, &source.term)
+                .into_iter()
+                .find(|view| view.key == key)
+        })
     else {
         return true;
     };
@@ -473,6 +481,58 @@ pub(super) fn exam_terms(
         .collect()
 }
 
+/// The academic years a read of `from..=to` draws from: those the dates fall
+/// in, and those of the classes and exams the person moved into the window
+/// from another year. Older years stay stored and are never walked.
+pub(super) fn years_reaching(
+    workspace: &Value,
+    from: &str,
+    to: &str,
+) -> Result<std::collections::BTreeSet<i32>, ScheduleError> {
+    let mut years: std::collections::BTreeSet<i32> = (super::calendar::academic_year_of(from)?
+        ..=super::calendar::academic_year_of(to)?)
+        .collect();
+    for row in array(workspace, "scheduleOverrides")
+        .iter()
+        .filter(|row| visible(row))
+    {
+        let session = names_session(row);
+        let date = if session {
+            super::occurrence::session_date(row)
+        } else {
+            text(row, "date")
+        };
+        if !date.is_some_and(|date| date >= from && date <= to) {
+            continue;
+        }
+        let origin = if session {
+            text(row, "targetKey")
+                .and_then(key_date)
+                .and_then(|date| super::calendar::academic_year_of(date).ok())
+        } else {
+            row.pointer("/base/term")
+                .and_then(Value::as_str)
+                .and_then(|term| Term::parse(term).ok())
+                .map(|term| term.year)
+        };
+        years.extend(origin);
+    }
+    Ok(years)
+}
+
+/// `exam_terms` a read of `from..=to` draws from (`years_reaching`).
+pub(super) fn exam_terms_reaching(
+    workspace: &Value,
+    school: &SchoolReads,
+    from: &str,
+    to: &str,
+) -> Result<std::collections::BTreeSet<String>, ScheduleError> {
+    let years = years_reaching(workspace, from, to)?;
+    let mut terms = exam_terms(workspace, school);
+    terms.retain(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)));
+    Ok(terms)
+}
+
 /// Whether quizzes count as exams for Today and reminders.
 pub(super) fn quizzes_count(workspace: &Value) -> bool {
     super::reminders::notification_preferences(
@@ -488,10 +548,10 @@ pub(super) fn upcoming_exams(
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     from: &str,
-    to: Option<&str>,
-) -> Vec<(ExamView, DateTime<FixedOffset>)> {
+    to: &str,
+) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, ScheduleError> {
     let quizzes = quizzes_count(workspace);
-    let mut exams: Vec<_> = exam_terms(workspace, school)
+    let mut exams: Vec<_> = exam_terms_reaching(workspace, school, from, to)?
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
         .filter(|exam| {
@@ -499,7 +559,7 @@ pub(super) fn upcoming_exams(
                 && exam.course_id.is_some()
                 && exam.status == "scheduled"
                 && exam.date.as_str() >= from
-                && to.is_none_or(|last| exam.date.as_str() <= last)
+                && exam.date.as_str() <= to
         })
         .collect();
     sort_views(&mut exams);
@@ -509,7 +569,7 @@ pub(super) fn upcoming_exams(
             upcoming.push((exam, end));
         }
     }
-    upcoming
+    Ok(upcoming)
 }
 
 pub(super) fn today_exams(
@@ -519,21 +579,17 @@ pub(super) fn today_exams(
     from: &str,
 ) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, ScheduleError> {
     let last = super::add_days(from, 14)?;
-    Ok(upcoming_exams(workspace, school, now, from, Some(&last)))
+    upcoming_exams(workspace, school, now, from, &last)
 }
 
 /// Every exam of the quarter: the exam timetable with the user's corrections,
 /// and the class sessions the user marked as an exam or a quiz.
 pub(crate) fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
-    school
-        .exam_views
-        .get(workspace, super::school::ExamSet::All, term, || {
-            let mut result = published_exam_views(workspace, school, term);
-            let sessions = session_exam_views(workspace, &school.rooms, term, &result);
-            result.extend(sessions);
-            sort_views(&mut result);
-            result
-        })
+    let mut result = published_exam_views(workspace, school, term);
+    let sessions = session_exam_views(workspace, &school.rooms, term, &result);
+    result.extend(sessions);
+    sort_views(&mut result);
+    result
 }
 
 /// The exam timetable's rows of `term` with the user's corrections, and the
@@ -544,14 +600,6 @@ pub(super) fn published_exam_views(
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
-    school
-        .exam_views
-        .get(workspace, super::school::ExamSet::Published, term, || {
-            read_published_exam_views(workspace, school, term)
-        })
-}
-
-fn read_published_exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
     let teaching = teaching_periods(workspace).unwrap_or_default();
     let courses = term_courses(workspace, term);
     let codes = course_code_keys(&courses);

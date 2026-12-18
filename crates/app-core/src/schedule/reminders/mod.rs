@@ -657,7 +657,12 @@ fn notification_plan_with_tracked(
         let term = reminder_term(workspace);
         let mut terms = std::collections::BTreeSet::from([term.clone()]);
         if exams {
-            terms.extend(super::exams::exam_terms(workspace, school));
+            // The years the reminder dates reach; older years are never walked.
+            if let (Some(first), Some(last)) = (dates.first(), dates.last()) {
+                terms.extend(super::exams::exam_terms_reaching(
+                    workspace, school, first, last,
+                )?);
+            }
         }
         for source_term in terms {
             let sessions = super::occurrence::CourseSessions::new(

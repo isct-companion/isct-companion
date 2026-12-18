@@ -487,6 +487,26 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(moved[0].room, "Moved");
     assert_eq!(moved[0].start_time, "13:30");
     assert_eq!(moved[0].overridden, Some(true));
+
+    // A range reads only the years it reaches, yet a class moved into it
+    // from an earlier year still shows there.
+    data["scheduleOverrides"][0]["date"] = json!("2027-04-13");
+    let next_year = calendar_between(
+        &data,
+        &SchoolReads::fixture(&data),
+        "2027-04-12",
+        "2027-04-18",
+    )
+    .unwrap();
+    let shown: Vec<_> = next_year
+        .iter()
+        .flat_map(|day| {
+            day.occurrences
+                .iter()
+                .map(|block| (day.date.as_str(), block.room.as_str()))
+        })
+        .collect();
+    assert_eq!(shown, [("2027-04-13", "Moved")]);
 }
 
 #[test]
@@ -2485,8 +2505,9 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             &SchoolReads::fixture(&data),
             parse_timestamp("2026-04-01T00:00:00+09:00").unwrap(),
             "2026-04-01",
-            None,
+            "2027-03-31",
         )
+        .unwrap()
         .into_iter()
         .map(|(view, _)| view.id)
         .collect::<Vec<_>>(),
@@ -2499,8 +2520,9 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             &SchoolReads::fixture(&data),
             parse_timestamp(now).unwrap(),
             "2026-04-13",
-            None,
+            "2027-03-31",
         )
+        .unwrap()
         .into_iter()
         .map(|(view, _)| view.id)
         .collect::<Vec<_>>()
@@ -2757,8 +2779,9 @@ fn a_user_mark_decides_what_a_session_is() {
             &SchoolReads::fixture(data),
             parse_timestamp("2026-04-01T00:00:00+09:00").unwrap(),
             "2026-04-01",
-            None,
+            "2027-03-31",
         )
+        .unwrap()
         .into_iter()
         .map(|(view, _)| view.key)
         .collect::<Vec<_>>()

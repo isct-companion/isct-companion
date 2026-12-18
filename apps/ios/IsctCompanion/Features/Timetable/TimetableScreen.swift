@@ -72,6 +72,8 @@ struct TimetableScreen: View {
                     openPicker: { showsPicker = true },
                     toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
                 )
+                // Equal by what it shows, so a drag frame does not rebuild it.
+                .equatable()
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -235,10 +237,10 @@ struct TimetableScreen: View {
                 let axis = week?.axis ?? self.axis
                 WeekGrid(
                     start: start, week: week, axis: axis, rowHeight: rowHeight(axis),
-                    shown: slot == 0, today: today, current: current, actions: actions,
+                    today: today, current: current, actions: actions,
                     addEvent: { day, periods in event = .new(day: day, periods: periods) },
                     turn: { turn($0) },
-                    weekdayRow: { weekdayRowHeight = $0 }
+                    weekdayRow: { if weekdayRowHeight != $0 { weekdayRowHeight = $0 } }
                 )
                 .equatable()
                 .offset(x: CGFloat(slot) * page + dragOffset)

@@ -10,8 +10,6 @@ struct WeekGrid: View, Equatable {
     let week: TimetablePage?
     let axis: TimetableAxis?
     let rowHeight: CGFloat
-    /// The week the pager rests on, which reports its weekday row height.
-    let shown: Bool
     /// The day the grid marks as today.
     let today: Date
     /// The block of the class in progress.
@@ -23,7 +21,7 @@ struct WeekGrid: View, Equatable {
 
     static func == (a: WeekGrid, b: WeekGrid) -> Bool {
         a.start == b.start && a.week == b.week && a.axis == b.axis && a.rowHeight == b.rowHeight
-            && a.shown == b.shown && a.today == b.today && a.current == b.current
+            && a.today == b.today && a.current == b.current
     }
 
     static let columnSpacing: CGFloat = 3
@@ -48,9 +46,9 @@ struct WeekGrid: View, Equatable {
                 Color.clear.frame(width: Self.periodWidth, height: 1)
                 ForEach(days, id: \.self) { day in dayHeader(day).frame(maxWidth: .infinity) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if shown { weekdayRow(height) }
-            }
+            // Every week's weekday row is as tall; the screen keeps one, so
+            // which week is shown is not part of a week and a turn redraws none.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { weekdayRow($0) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(weekDateRange(from: start, days: days.count))
             .accessibilityAdjustableAction { direction in

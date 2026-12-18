@@ -10,7 +10,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::agenda_layout::finalize_agenda;
-use super::calendar::{academic_year_of, calendar_state, shown_label};
+use super::calendar::{calendar_state, shown_label};
 use super::occurrence::{personal_occurrences, CourseSessions};
 use super::{
     array, parse_civil_date, teaching_periods, text, visible, DatedAgenda, Occurrence,
@@ -87,22 +87,24 @@ pub(super) fn calendar_between_with_options(
         ));
     }
     let periods = teaching_periods(workspace)?;
-    let mut terms = super::exams::exam_terms(workspace, school);
+    // Only the years the range reaches, those of the classes and exams moved
+    // into it included: a quarter's class can be moved across a quarter or
+    // year boundary, but older years are never walked.
+    let years = super::exams::years_reaching(workspace, from, to)?;
+    let mut terms = super::exams::exam_terms_reaching(workspace, school, from, to)?;
     for event in array(workspace, "events").iter().filter(|row| visible(row)) {
         if let Some(term) = text(event, "termId") {
             terms.insert(term.into());
         }
     }
-    for year in academic_year_of(from)?..=academic_year_of(to)? {
+    for year in &years {
         for quarter in 1..=4 {
             terms.insert(format!("{year}-{quarter}Q"));
         }
     }
-    // Keep source terms even when their ranges do not overlap the request:
-    // an explicit override can move a class across a quarter or year boundary.
     let sources = terms
         .iter()
-        .filter(|term| Term::parse(term).is_ok())
+        .filter(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)))
         .map(|term| {
             Ok((
                 CourseSessions::new(workspace, &school.rooms, term, None)?,
