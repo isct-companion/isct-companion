@@ -197,7 +197,8 @@ struct TimetableScreen: View {
     /// settles as `PageRelease` decides (slotledger `approach/motion-course-zoom`).
     /// With Reduce Motion the grid stays put and the week cross-fades. A week
     /// with more days than one screen shows scrolls through them first; only
-    /// a pull past its first or last day moves the weeks.
+    /// a drag that starts at its first or last day moves the weeks, so one
+    /// that scrolls to that day stops there, giving a little.
     private func follow(_ dx: CGFloat) {
         // A drag that starts before a turn rests takes over from the new week.
         if passing != nil { land() }
@@ -205,14 +206,18 @@ struct TimetableScreen: View {
         dragStart = start
         let past = overflow(start - dx)
         dayShift = start - dx + past
-        ticks.follow(past, page: gridWidth + Self.weekGap)
-        if !reduceMotion { dragOffset = past }
+        let pulls = pullsWeeks(past, from: start)
+        ticks.follow(pulls ? past : 0, page: gridWidth + Self.weekGap)
+        if !reduceMotion { dragOffset = pulls ? past : past * Self.edgeGive }
     }
 
     private func release(_ dx: CGFloat, velocity: CGFloat) {
-        let past = overflow((dragStart ?? dayShift) - dx)
+        let start = dragStart ?? dayShift
+        let past = overflow(start - dx)
         dragStart = nil
-        if let step = PageRelease.step(travel: past, velocity: velocity, page: gridWidth + Self.weekGap) {
+        if pullsWeeks(past, from: start),
+            let step = PageRelease.step(travel: past, velocity: velocity, page: gridWidth + Self.weekGap)
+        {
             turn(step == .next ? 1 : -1, velocity: velocity)
             return
         }
@@ -234,8 +239,18 @@ struct TimetableScreen: View {
         min(max(shift, 0), maxShift(week)) - shift
     }
 
+    /// Whether a pull `past` the first or last day reaches the weeks: only
+    /// from a drag that started at that day.
+    private func pullsWeeks(_ past: CGFloat, from start: CGFloat) -> Bool {
+        if past > 0 { return start <= 0.5 }
+        if past < 0 { return start >= maxShift(week) - 0.5 }
+        return false
+    }
+
     /// Seconds of a throw's speed the days carry on for when they settle.
     private static let dayThrow: CGFloat = 0.15
+    /// How far the days follow a pull past the day a drag scrolled to.
+    private static let edgeGive: CGFloat = 0.2
 
     private func turn(_ step: Int, velocity: CGFloat = 0) {
         if passing != nil { land() }

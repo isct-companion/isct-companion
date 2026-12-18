@@ -10,6 +10,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
@@ -389,6 +392,30 @@ private fun Grid(
     // Only a week with days out of view scrolls; any other drag is the
     // pager's alone.
     val scrolls = length > shown
+    // Only a drag that starts at the first or last day goes on to turn the
+    // week; one that scrolls to that day stops there.
+    var fromStart by remember { mutableStateOf(true) }
+    var fromEnd by remember { mutableStateOf(true) }
+    val edges = remember(scroll) {
+        object : NestedScrollConnection {
+            private fun held(x: Float) = (x > 0f && !fromStart) || (x < 0f && !fromEnd)
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                if (held(available.x)) Offset(available.x, 0f) else Offset.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                if (held(available.x)) Velocity(available.x, 0f) else Velocity.Zero
+        }
+    }
+    val edgeHold = Modifier
+        .nestedScroll(edges)
+        .pointerInput(scroll) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                fromStart = scroll.value <= 0
+                fromEnd = scroll.value >= scroll.maxValue
+            }
+        }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Theme.space3)) {
         // On the shown week the days read as its range and carry, for a
         // screen reader, the neighbouring weeks a swipe turns to.
@@ -417,6 +444,7 @@ private fun Grid(
                     .width(dayArea)
                     .fadeEdges(scroll)
                     .clipToBounds()
+                    .then(edgeHold)
                     .scrollable(scroll, Orientation.Horizontal, enabled = scrolls, reverseDirection = true, flingBehavior = snap),
             ) {
                 Row(
@@ -435,6 +463,7 @@ private fun Grid(
                 Modifier
                     .width(dayArea)
                     .fadeEdges(scroll)
+                    .then(edgeHold)
                     .horizontalScroll(scroll, enabled = scrolls, flingBehavior = snap),
                 horizontalArrangement = Arrangement.spacedBy(columnSpacing),
             ) {

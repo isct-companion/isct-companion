@@ -182,9 +182,21 @@
     "approach/core-deadline-plan",
     "goal/core-decides-shells-render",
     "approach/native-sdk-uniffi",
-    "approach/desktop-only-features-compiled-out"
+    "approach/desktop-only-features-compiled-out",
+    "d/vdzzx6"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "cond",
+     "name": "构建目标",
+     "def": "显式构建的命令行版本或常规桌面和移动端版本"
+    },
+    {
+     "kind": "object",
+     "name": "CLI 代码及专用依赖",
+     "def": "命令行入口、参数解析及其专用依赖"
+    }
+   ]
   },
   {
    "id": "t24",
@@ -509,6 +521,11 @@
      "kind": "cond",
      "name": "天数模式",
      "def": "桌面课程页的 5 天或 7 天开关状态"
+    },
+    {
+     "kind": "cond",
+     "name": "本周单次安排",
+     "def": "该周是否有单次的课、考试或日程落在周末某天"
     }
    ]
   },
@@ -678,9 +695,31 @@
     "d/8ngye5",
     "d/kbhgzn",
     "d/tf1qmx",
-    "d/21m7nk"
+    "d/21m7nk",
+    "d/y11by3"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "数据错误报告",
+     "def": "公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"
+    },
+    {
+     "kind": "object",
+     "name": "errata 短链接",
+     "def": "forms.isctcomp.app/errata，数据错误专用的表单短链接"
+    },
+    {
+     "kind": "object",
+     "name": "旧数据报告入口",
+     "def": "旧版 App 打开的 forms.isctcomp.app/feedback?type=data"
+    },
+    {
+     "kind": "object",
+     "name": "Isct-Data Issues 链接",
+     "def": "面向公众、指向 Isct-Data GitHub Issues 的报告链接"
+    }
+   ]
   },
   {
    "id": "t62",
