@@ -99,12 +99,11 @@ UniFFI checks signatures when the library loads.
 - Reminders are exact alarms once the person allows exact alarms in system
   settings; otherwise Android may deliver them up to 10 minutes late.
 - First-run tips (`design/Guide.kt`, modelled on desktop's `guide.tsx`) cover
-  the week swipe with session marks, lesson marks, assignment swipes and the
+  the week swipe with session marks, lesson marks, assignment actions and the
   ウェブ title's site list.
-- Hiding an assignment by swiping left commits once the row passes the
-  threshold, with the system snackbar's undo; iOS reveals a 非表示 button and
-  never hides on a long pull alone. The Material swipe-to-dismiss row has no
-  revealed-button state, and the undo covers the slip.
+- An assignment row swipes left to its actions and rests there, as iOS's
+  trailing swipe actions do (`design/SwipeActions.kt`); Material has no row
+  with that state.
 - ウェブ switches sites from its title as iOS does, but has no long press on
   the tab item: Material's navigation bar offers none. Our floating controls
   are Material surfaces, not Liquid Glass; the motion (`design/Motion.kt`:

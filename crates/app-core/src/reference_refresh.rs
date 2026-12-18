@@ -400,6 +400,15 @@ impl IndexProbes {
         cache.insert(index_url.into(), (Instant::now(), result.clone()));
         result
     }
+
+    /// Lets the next read ask an index that failed again at once: after a
+    /// press or a new network its old error says nothing. One being probed
+    /// now keeps its answer.
+    pub(crate) fn forget_failures(&self) {
+        if let Ok(mut cache) = self.0.try_lock() {
+            cache.retain(|_, (_, result)| result.is_ok());
+        }
+    }
 }
 
 /// The reference files the person follows: every enabled kind for its

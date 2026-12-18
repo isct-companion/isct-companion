@@ -52,6 +52,7 @@ export function HomePage({
   openExam,
   openAssignments,
   academicIntentOrThrow,
+  deadlines,
 }: {
   active: boolean;
   readOnly: boolean;
@@ -66,7 +67,7 @@ export function HomePage({
   academicIntentOrThrow: (intent: WorkspaceIntent) => Promise<unknown>;
 } & Pick<
   ComponentProps<typeof Today>,
-  "data" | "announcements" | "openAssignments"
+  "data" | "announcements" | "openAssignments" | "deadlines"
 >) {
   // Today folds away beside the calendar as the lecture list does.
   const todayPanel = usePanelRef();
@@ -141,6 +142,7 @@ export function HomePage({
                 openLecture(assignment.courseId, { assignmentId });
             }}
             hideAssignment={hideAssignment}
+            deadlines={deadlines}
             openAssignments={openAssignments}
           />
         </div>

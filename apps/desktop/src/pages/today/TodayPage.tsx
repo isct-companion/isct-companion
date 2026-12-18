@@ -15,6 +15,7 @@ import type { ImportantDateView } from "../../platform/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayAgenda } from "./TodayAgenda";
+import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -36,6 +37,7 @@ export function Today({
   openTask,
   openAssignments,
   hideAssignment,
+  deadlines,
   focusSection,
   selection,
   sidebar,
@@ -55,6 +57,7 @@ export function Today({
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
+  deadlines?: CustomDeadlineActions;
   active?: boolean;
   selection?: { courseId: string; assignmentId?: string };
   focusSection?: { section: "classes" | "assignments"; request: number };
@@ -180,6 +183,7 @@ export function Today({
               openTask={openTask}
               hideAssignment={hideAssignment}
               openAssignments={openAssignments}
+              deadlines={deadlines}
             />
           </>
         )}

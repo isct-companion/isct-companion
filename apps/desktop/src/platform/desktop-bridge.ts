@@ -10,6 +10,7 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
+  DeadlineCourseSearch,
   FinderPage,
   SchoolPageAvailability,
   SyncHint,
@@ -268,6 +269,8 @@ export interface DesktopBridge
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** The courses beyond this quarter's a deadline the person adds can name. */
+  deadlineCourses(input: string): Promise<DeadlineCourseSearch>;
   /** Builds the finder's catalog ahead of the first search. */
   prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
@@ -374,6 +377,7 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
+    deadlineCourses: (input) => result("deadline_courses", { input }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),

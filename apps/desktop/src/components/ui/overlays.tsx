@@ -368,10 +368,12 @@ export const Menu = Object.assign(MenuRoot, {
   ),
 });
 
-/** One entry of a right-click menu; `current` draws its checkmark. */
+/** One entry of a right-click menu; `current` draws its checkmark, and a
+ * destructive one (`danger`) reads in red, as a red button does. */
 export type ContextAction = {
   label: string;
   current?: boolean;
+  danger?: boolean;
   /** Shown in the check mark's place. */
   icon?: LucideIcon;
   /** Actions of one section sit together under its name; a line parts
@@ -415,6 +417,7 @@ export function ContextMenu({
                 )}
                 <ContextMenuPrimitive.Item
                   className="uiMenuItem"
+                  data-color={action.danger ? "red" : undefined}
                   onSelect={action.run}
                 >
                   <span>

@@ -9,6 +9,7 @@ import type { workspaceActions } from "../../store/workspace";
 import type { Course, TermId } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useRecords, type ShellRecords } from "../../platform/records";
+import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
 import type {
   CoursePlacementActions,
   SyncSnapshot,
@@ -70,6 +71,7 @@ export function LectureWorkspacePage({
   openAccounts,
   openPastExams,
   openWeb,
+  deadlines,
   schoolWebAvailable,
   canSync,
   sync,
@@ -93,6 +95,7 @@ export function LectureWorkspacePage({
   openAccounts: () => void;
   openPastExams?: (courseId: string) => void;
   openWeb: (url: string) => void;
+  deadlines?: CustomDeadlineActions;
   schoolWebAvailable: boolean;
   canSync: boolean;
   sync: SyncSnapshot;
@@ -115,6 +118,7 @@ export function LectureWorkspacePage({
       }
       active={active}
       assignmentsRequest={assignmentsRequest}
+      deadlines={deadlines}
       restoreAssignment={
         readOnly
           ? undefined
@@ -164,6 +168,7 @@ export function LectureWorkspacePage({
                   : undefined
               }
               openWeb={(url) => openWeb(url)}
+              deadlines={deadlines}
               schoolWebAvailable={schoolWebAvailable}
               refresh={
                 canSync && record

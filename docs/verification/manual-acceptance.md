@@ -4505,7 +4505,7 @@ A signed build, provisioning, and physical iOS and Android devices.
      WKWebView browser port, which only a real identity provider and OTP
      exercise.
 4. On Android, sign in from 設定, pull to refresh on 今日, open the
-   ウェブ tab and a course's LMS link, swipe an assignment to hide
+   ウェブ tab and a course's LMS link, swipe an assignment and hide
    it, then turn on reminders and wait for one to arrive.
    - *Why:* Pulls run through the WebView browser port and Core's injected
      scripts, which only a real identity provider and OTP exercise;
@@ -6677,13 +6677,13 @@ The iPhone app with open assignments on 今日.
    - *Why:* No disclosure chevron at the trailing end; the countdown chip is the
      last thing on the row. A chevron means the row went back to a
      NavigationLink.
-2. Swipe a row fully to the right, then another fully to the left.
-   - *Why:* A full right swipe pins at once; a full left swipe only reveals 非表示
-     and hides nothing until the button is tapped, so a careless pull
-     cannot hide work. Each action gives one light haptic.
+2. Swipe a row fully to the left, then swipe it right.
+   - *Why:* A left swipe only reveals 固定 and 非表示 and does nothing until one
+     is tapped, so a careless pull cannot hide work; a right swipe only
+     closes it. Pin and hide give one light haptic.
 3. Tap a row and long press another.
-   - *Why:* Tap opens the assignment page; long press offers open course,
-     LMS で提出, pin and hide, as before.
+   - *Why:* Tap opens the assignment page; long press has no menu, since
+     the swipe shows the actions.
 
 **Where to look**
 
@@ -6691,7 +6691,7 @@ The iPhone app with open assignments on 今日.
 
 **Expected**
 
-Rows have no chevrons, pin is a full swipe, hide needs a tap, and the
+Rows have no chevrons, every action needs a tap after the swipe, and the
 haptic fires once per action.
 
 **Why this is manual**
@@ -7510,15 +7510,12 @@ week and open assignments in the current quarter.
    stack.
    - *Why:* Each swipe turns one card with a haptic and the counter follows;
      past the ends the list scrolls instead.
-3. Swipe an assignment row right, another left, then tap すべて.
-   - *Why:* Right pins and left hides, as before the 課題 tab moved onto 今日;
-     すべて opens すべての課題. A left swipe past the threshold hides at
-     once with an undo, where iOS reveals a 非表示 button first: a
-     deliberate difference (apps/android/README.md).
-4. In すべての課題, tap a row under 非表示, go back, then long press it.
-   - *Why:* A hidden row opens its assignment and its menu offers 授業を開く,
-     LMSで提出 and 戻す, as on iOS; before, it could only be swiped
-     back.
+3. Swipe an assignment row left, then another, then tap すべて.
+   - *Why:* The row rests with its actions at the right end and nothing happens
+     until one is tapped; opening the second closes the first. すべて
+     opens すべての課題.
+4. In すべての課題, tap a row under 非表示, go back, then swipe it left.
+   - *Why:* A hidden row opens its assignment and offers 戻す, as on iOS.
 5. During a class, and on a day with exams or 新着, look at the rows of
    the cards and at the class card.
    - *Why:* Rows that push a page (this class's assignments, 試験, 新着) end in
@@ -7533,7 +7530,7 @@ The 今日 and 設定 tabs on the device or emulator.
 
 Four destinations with 設定 last, a turning three-card stack that
 yields to the list at its ends, swipeable assignment rows below, hidden
-rows that open and restore from their menu, and chevrons only on rows.
+rows that open and restore from their actions, and chevrons only on rows.
 
 **Why this is manual**
 

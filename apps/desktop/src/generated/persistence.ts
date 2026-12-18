@@ -60,7 +60,18 @@ export type Assignment = { kind: "assignment", courseId: string, title: string, 
 /**
  * The grade as displayed by the LMS.
  */
-grade?: string, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
+grade?: string, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, 
+/**
+ * A deadline the person added (`AssignmentMark::custom`): it belongs to
+ * no quarter and stays until it is completed, hidden or deleted.
+ */
+custom?: boolean, 
+/**
+ * The school-catalog course a deadline the person added names
+ * (`CustomDeadline::course_code`); `course_id` is the person's course of
+ * that code, or "" while they have none.
+ */
+courseCode?: string, courseTitle?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -200,9 +211,30 @@ editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: str
 
 export type AssignmentMark = { sourceKey: string, hidden: boolean, pinned?: boolean, completedAt?: string, 
 /**
+ * Present on a deadline the person added: the mark is then the
+ * assignment itself, kept with the person's other assignment marks.
+ */
+custom?: CustomDeadline, 
+/**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+
+export type CustomDeadline = { title: string, 
+/**
+ * RFC 3339.
+ */
+dueAt: string, courseId?: string, 
+/**
+ * A course of the school catalog instead, one the person may only sit
+ * in on: its code and title as the catalog gave them. It joins the
+ * person's course of that code once they have one.
+ */
+courseCode?: string, courseTitle?: string, 
+/**
+ * An http(s) page the deadline opens in the school browser.
+ */
+url?: string, };
 
 export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
 /**
@@ -1052,7 +1084,8 @@ contentLanguage: "ja" | "en", };
 
 export type AssignmentDetail = { assignmentId: string, courseId: string, 
 /**
- * The course's name as every shell shows it (`CourseDetail::title`).
+ * The course's name as every shell shows it (`CourseDetail::title`), or
+ * the catalog course's a deadline the person added names.
  */
 courseTitle: string, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, state: AssignmentState, handInAvailability: HandInAvailability, 
 /**
@@ -1071,7 +1104,17 @@ bodyHtml: string, originalBodyHtml: string | null,
 /**
  * Notes the assignment row carries besides the LMS text.
  */
-details: string, attachments: Array<AssignmentAttachment>, };
+details: string, attachments: Array<AssignmentAttachment>, 
+/**
+ * A deadline the person added: no LMS behind it; they complete, edit
+ * and delete it, and `source_url` is the page they gave it.
+ */
+custom: boolean, 
+/**
+ * The school-catalog course a deadline the person added names, while
+ * they have no course of that code; `course_title` is then its name.
+ */
+courseCode: string | null, };
 
 export type AssignmentState = "open" | "overdue" | "closed" | "submitted" | "graded";
 
@@ -1545,9 +1588,16 @@ today: AssignmentGroups,
  */
 record: AssignmentGroups, 
 /**
- * Each quarter's record, scoped by the course's academic affiliation.
+ * Each quarter's record (`AssignmentTerms`): whatever `record` lists is
+ * in at least one.
  */
-byTerm: { [key in string]: AssignmentGroups }, };
+byTerm: { [key in string]: AssignmentGroups }, 
+/**
+ * Deadlines the person added without a course (その他), kept out of
+ * `today` and `record`: completing one deletes it, and a day after it is
+ * due it is gone. One with a course is that course's work, like the rest.
+ */
+other: AssignmentGroups, };
 
 export type TodayPhase = "beforeClasses" | "betweenClasses" | "inClass" | "afterClasses" | "noClasses";
 
@@ -1557,12 +1607,26 @@ export type TodayClass = { occurrence: Occurrence,
  */
 periods: [number, number] | null, startsAt: string, endsAt: string, };
 
-export type DeadlineItem = { assignmentId: string, courseId: string | null, courseTitle: string | null, color: string | null, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, pinned: boolean, 
+export type DeadlineItem = { assignmentId: string, courseId: string | null, courseTitle: string | null, 
+/**
+ * The school-catalog course a deadline the person added names, while
+ * they have no course of that code; `course_title` is its title.
+ */
+courseCode: string | null, color: string | null, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, pinned: boolean, 
 /**
  * Whether a swipe or menu may pin or unpin it: pinning it would show it
  * in a pinned group (hidden work shows in none), or it is pinned already.
  */
-pinOffered: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
+pinOffered: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, 
+/**
+ * A deadline the person added: they complete, edit and delete it.
+ */
+custom: boolean, 
+/**
+ * One of その他, for no course of theirs: completing deletes it, and it
+ * neither pins nor hides.
+ */
+other: boolean, };
 
 export type MaterialItem = { materialId: string, courseId: string, courseTitle: string | null, color: string | null, title: string, 
 /**
@@ -1639,7 +1703,14 @@ export type AnnouncementsView = { items: Array<AnnouncementView>, };
 
 export type DeadlineGroups = { pinned: Array<DeadlineItem>, dueToday: Array<DeadlineItem>, dueTomorrow: Array<DeadlineItem>, dueThisWeek: Array<DeadlineItem>, dueNextWeek: Array<DeadlineItem>, later: Array<DeadlineItem>, undated: Array<DeadlineItem>, pastRecent: Array<DeadlineItem>, pastEarlier: Array<DeadlineItem>, hidden: Array<DeadlineItem>, };
 
-export type AssignmentBoard = { handIn: DeadlineGroups, today: DeadlineGroups, record: DeadlineGroups, };
+export type AssignmentBoard = { handIn: DeadlineGroups, today: DeadlineGroups, record: DeadlineGroups, other: DeadlineGroups, 
+/**
+ * The courses a deadline the person adds can name: the current
+ * quarter's. A course page adds one for its own course, of any quarter.
+ */
+courseChoices: Array<DeadlineCourse>, };
+
+export type DeadlineCourse = { courseId: string, title: string, color: string, };
 
 export type AcademicYearIndex = { currentYear: number, years: Array<number>, };
 
@@ -1743,7 +1814,12 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  * form saved for another reason must not settle a published-timetable
  * conflict as the person's own.
  */
-ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
+ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "saveCustomDeadline", title: string, dueAt: string, courseId?: string, 
+/**
+ * A school-catalog course instead of one of the person's
+ * (`DeadlineCourseSearch::catalog`).
+ */
+courseCode?: string, courseTitle?: string, url?: string, existingId?: string, } | { "kind": "setCustomDeadlineDone", assignmentId: string, done: boolean, } | { "kind": "deleteCustomDeadline", assignmentId: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
 export type EditedRow = { id: string, version: string, };
 
@@ -1849,6 +1925,19 @@ reads: Array<WorkspaceChange>,
  * `DataStore::commit_seq` read before the page's data.
  */
 seq: number, };
+
+export type DeadlineCourseSearch = { own: Array<DeadlineCourseOption>, catalog: Array<DeadlineCourseOption>, };
+
+export type DeadlineCourseOption = { 
+/**
+ * The person's course; none for a catalog course.
+ */
+courseId: string | null, code: string, title: string, 
+/**
+ * Where it sits: `2026-3Q` for the person's course, the catalog's
+ * quarters (`3Q`, `3-4Q`) for a catalog course.
+ */
+term: string, };
 
 export type FileKind = "pdf" | "markdown" | "text" | "image" | "video" | "audio" | "doc" | "slides" | "sheet" | "zip" | "archive" | "notebook" | "web";
 

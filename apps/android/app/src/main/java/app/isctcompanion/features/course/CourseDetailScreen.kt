@@ -6,10 +6,11 @@ import app.isctcompanion.design.SkeletonRows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import app.isctcompanion.design.EmptyState
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +91,8 @@ import app.isctcompanion.core.SyncScope
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
+import app.isctcompanion.features.assignments.CustomDeadlineEditor
+import app.isctcompanion.features.assignments.DeadlineCourseChoice
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
@@ -192,7 +197,6 @@ fun CourseDetailScreen(courseId: String) {
                 }
                 Links(detail, title, courseId)
                 RoomPlaces(detail)
-                RoomLinks(detail)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
@@ -340,6 +344,8 @@ private fun LessonChips(
                         lesson.label,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.SemiBold,
+                        // A single digit is narrower than the chip's least width.
+                        textAlign = TextAlign.Center,
                         color = if (selected) Theme.colors.accentInk else Theme.colors.ink,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -509,19 +515,34 @@ private fun examLine(exam: ExamView): String {
     return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
 }
 
+/** The course's links as one wrapping flow of chips, never a row to swipe:
+ * シラバス, LMS, each room on the campus map (a room chip shows only once Core can
+ * place it), adding a deadline,
+ * then the course's past exams. iOS keeps the same order. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Links(detail: CourseDetail?, title: String, courseId: String) {
-    if (detail == null) return
     val navigator = LocalNavigator.current
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        detail.lmsUrl?.let { url ->
-            LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
-        }
-        detail.syllabusUrl?.let { url ->
+    var adding by remember { mutableStateOf(false) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+        verticalArrangement = Arrangement.spacedBy(Theme.space4),
+    ) {
+        detail?.syllabusUrl?.let { url ->
             LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
         }
-        LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
+        detail?.lmsUrl?.let { url ->
+            LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
+        }
+        for (room in detail?.rooms.orEmpty()) {
+            RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
+        }
+        if (detail != null) {
+            LinkChip(t("assignments.addAssignment"), Icons.Rounded.Add) { adding = true }
+            LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
+        }
     }
+    if (adding) CustomDeadlineEditor(null, DeadlineCourseChoice(courseId, null, title)) { adding = false }
 }
 
 /** Where each room is. */
@@ -530,17 +551,6 @@ private fun RoomPlaces(detail: CourseDetail?) {
     for (room in detail?.rooms.orEmpty()) {
         room.line?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-        }
-    }
-}
-
-/** The way to the campus map, one chip per room; a chip shows only once Core
- * can place it. */
-@Composable
-private fun RoomLinks(detail: CourseDetail?) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        for (room in detail?.rooms.orEmpty()) {
-            RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
         }
     }
 }

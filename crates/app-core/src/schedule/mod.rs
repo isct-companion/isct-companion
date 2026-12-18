@@ -109,7 +109,7 @@ pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
 pub use tasks::TaskView;
-pub(crate) use tasks::{assignment_submitted, due_at};
+pub(crate) use tasks::{assignment_submitted, due_at, is_custom_assignment, is_other_deadline};
 #[cfg(feature = "agent")]
 pub(crate) use tasks::{deadline_passed, missed_lately};
 #[cfg(test)]
@@ -1193,6 +1193,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         crate::announcements::AnnouncementsView::decl(cfg),
         assignment_board::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
+        assignment_board::DeadlineCourse::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),
         CoursePlacementActions::decl(cfg),

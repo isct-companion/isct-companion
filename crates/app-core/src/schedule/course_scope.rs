@@ -167,18 +167,69 @@ pub(crate) fn course_terms(workspace: &Value, course: &Value) -> Vec<String> {
     terms
 }
 
-/// Index course affiliations once when building records for every quarter.
-pub(super) fn course_ids_by_term(workspace: &Value) -> BTreeMap<String, HashSet<&str>> {
-    let active = ActiveTerms::new(workspace);
-    let mut by_term = BTreeMap::<String, HashSet<&str>>::new();
-    for course in visible_courses(workspace) {
-        if let Some(id) = text(course, "id") {
-            for term in active.including_saved(course) {
-                by_term.entry(term.to_owned()).or_default().insert(id);
-            }
+/// The quarters whose records list an assignment: those of its course. Work
+/// of a course in no quarter (a catalog course off the timetable, or one that
+/// is gone) lists in the quarter the catalog copy was saved for, else the one
+/// its deadline falls in, so whatever the full record shows, a quarter does.
+pub(super) struct AssignmentTerms<'a> {
+    workspace: &'a Value,
+    by_course: HashMap<&'a str, Vec<String>>,
+}
+
+impl<'a> AssignmentTerms<'a> {
+    pub(super) fn new(workspace: &'a Value) -> Self {
+        let active = ActiveTerms::new(workspace);
+        let by_course = visible_courses(workspace)
+            .filter_map(|course| {
+                let mut terms: Vec<String> =
+                    active.including_saved(course).map(str::to_owned).collect();
+                if terms.is_empty() {
+                    terms.extend(text(course, "termId").map(str::to_owned));
+                }
+                Some((text(course, "id")?, terms))
+            })
+            .collect();
+        Self {
+            workspace,
+            by_course,
         }
     }
-    by_term
+
+    pub(super) fn of(&self, assignment: &Value) -> Vec<String> {
+        let course = text(assignment, "courseId").and_then(|id| self.by_course.get(id));
+        if let Some(terms) = course.filter(|terms| !terms.is_empty()) {
+            return terms.clone();
+        }
+        text(assignment, "dueAt")
+            .and_then(|due| super::parse_timestamp(due).ok())
+            .and_then(|due| {
+                crate::data::current_term_for(self.workspace, super::japan_today(due.into()))
+            })
+            .or_else(|| text(self.workspace, "currentTerm").map(str::to_owned))
+            .into_iter()
+            .collect()
+    }
+
+    /// Every assignment id by the quarters that list it, with each quarter
+    /// that has a course.
+    pub(super) fn index(&self) -> BTreeMap<String, HashSet<&'a str>> {
+        let mut ids: BTreeMap<String, HashSet<&'a str>> = self
+            .by_course
+            .values()
+            .flatten()
+            .map(|term| (term.clone(), HashSet::new()))
+            .collect();
+        for row in array(self.workspace, "assignments")
+            .iter()
+            .filter(|row| visible(row))
+        {
+            let Some(id) = text(row, "id") else { continue };
+            for term in self.of(row) {
+                ids.entry(term).or_default().insert(id);
+            }
+        }
+        ids
+    }
 }
 
 /// The quarter's courses, including independently saved courses off the timetable.

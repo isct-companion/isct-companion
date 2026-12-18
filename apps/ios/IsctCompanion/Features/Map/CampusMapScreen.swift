@@ -538,6 +538,16 @@ struct CampusMapScreen: View {
         }
     }
 
+    /// Why there is no map yet: what its download waits for or failed on, so
+    /// a download that does not arrive says so.
+    private var missingText: String {
+        let source = model.syncSource("references")
+        if let held = source?.held { return SyncText.held(held) }
+        if downloading { return t("common.downloading") }
+        if let failure = source?.failure { return SyncText.failure(failure, name: t("campusMap.browse")) }
+        return t("campusMap.notDownloaded")
+    }
+
     /// Loading, or the map file is missing or unreadable.
     @ViewBuilder
     private var statusPanel: some View {
@@ -549,7 +559,7 @@ struct CampusMapScreen: View {
                 ContentUnavailableView {
                     Label(t("campusMap.unavailable"), systemImage: "map")
                 } description: {
-                    Text(t(downloading ? "common.downloading" : "campusMap.notDownloaded"))
+                    Text(missingText)
                 } actions: {
                     Button(t("campusMap.download")) {
                         downloading = true

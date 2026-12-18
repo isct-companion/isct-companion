@@ -2,7 +2,6 @@ package app.isctcompanion.features.map
 
 import android.annotation.SuppressLint
 import android.graphics.PointF
-import android.graphics.RectF
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
@@ -40,7 +39,6 @@ internal class FloorPainter(private val view: MapView) {
     var onTap: (CampusMapIntent) -> Unit = {}
     var drawnStack by mutableStateOf<StackPicture?>(null)
         private set
-    private var labelSize = 0f
     /** The marks in the visible part and where they are, for a screen reader. */
     var onPlaced: (List<PlacedMark>) -> Unit = {}
     var onStack: (StackPicture?) -> Unit = {}
@@ -188,10 +186,7 @@ internal class FloorPainter(private val view: MapView) {
         chrome: MapInsets,
         showsPosition: Boolean,
         animates: Boolean,
-        fontPx: Float,
     ) {
-        val layoutChanged = labelSize != fontPx || this.chrome != chrome
-        labelSize = fontPx
         this.animates = animates
         this.scene = scene
         this.icons = icons
@@ -199,7 +194,6 @@ internal class FloorPainter(private val view: MapView) {
         this.showsPosition = showsPosition
         this.chrome = chrome
         render()
-        if (layoutChanged) raise()
     }
 
     /** Launched by the scene effect. Cancellation discards a superseded floor
@@ -227,11 +221,7 @@ internal class FloorPainter(private val view: MapView) {
     }
 
     fun canActivate(item: PlacedMark, source: CampusMapScene): Boolean {
-        if (scene !== source || item.hash != source.dataHash || item.level != source.levelId) return false
-        if (!source.stacked) return true
-        val drawn = drawnStack ?: return false
-        val plan = drawn.plan ?: return false
-        return drawn.matches(source) && plan.labels.any { plan.mark(it) == item.mark }
+        return scene === source && item.hash == source.dataHash && item.level == source.levelId && !source.stacked
     }
 
     /** MapLibre's compass and attribution button sit clear of the page's
@@ -239,7 +229,7 @@ internal class FloorPainter(private val view: MapView) {
     private fun layOut(map: MapLibreMap) {
         val gap = (CONTROL_GAP_DP * density).roundToInt()
         val inset = (PAGE_INSET_DP * density).roundToInt()
-        map.uiSettings.setCompassMargins(0, chrome.top - (CONTROL_DP * density).roundToInt(), inset, 0)
+        map.uiSettings.setCompassMargins(0, chrome.top, inset, 0)
         map.uiSettings.setAttributionMargins(inset, 0, 0, chrome.bottom + gap)
     }
 
@@ -288,10 +278,8 @@ internal class FloorPainter(private val view: MapView) {
         val map = map ?: return
         val stack = prepared ?: return
         raisedFor = map.cameraPosition
-        val open = RectF(chrome.left.toFloat(), chrome.top.toFloat(),
-            (view.width - chrome.right).toFloat(), (view.height - chrome.bottom).toFloat())
         layout = if (view.height > 0) {
-            StackLayout.project(stack.scene, map, view.height, open, stack.plan, density, labelSize)
+            StackLayout.project(stack.scene, map, view.height, stack.plan)
         } else null
         onStack(layout?.picture(stack.scene, stack.selection))
     }
@@ -447,8 +435,7 @@ internal class FloorPainter(private val view: MapView) {
     private companion object {
         /** The span across a tap that measures the map's scale there. */
         const val SCALE_DP = 20f
-        /** The page's control size, gap and side inset (`CampusMapScreen`). */
-        const val CONTROL_DP = 44
+        /** The gap between the page's controls and its side inset (`CampusMapScreen`). */
         val CONTROL_GAP_DP = Theme.space4.value
         val PAGE_INSET_DP = Theme.space6.value
         /** Room between the visible part's edges and what a framing shows. */
