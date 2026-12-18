@@ -11,10 +11,10 @@
 //! following `docs/data-ownership.md`. Only this device is affected: no
 //! tombstone is written, so cloud copies and other devices keep their data.
 //!
-//! Cloud sync is stopped by the shell before a full reset, through
-//! `CloudSync::prepare_reset`, because only the shell holds the cloud
-//! transport. A school-cache reset leaves cloud sync running: school caches
-//! never enter it, and it only writes user rows this reset keeps.
+//! A full reset stops cloud sync first and turns every cloud off, so nothing
+//! pulls the cleared data back; one that cannot be stopped ends the reset
+//! before anything is cleared. A school-cache reset leaves cloud sync running:
+//! school caches never enter it, and it only writes user rows this reset keeps.
 //!
 //! The school caches are the cache and sync tables, emptied whole
 //! (`DataStore::rebuild_cache`); a full reset also empties the user tables.
@@ -25,6 +25,7 @@
 //! refused as a conflict.
 
 use crate::{
+    cloud_sync::{CloudServices, CloudSync, CloudSyncError},
     course_files::CourseFiles,
     course_materials::purge_downloads,
     data::{DataError, DataStore, WorkspaceChangeSource},
@@ -49,6 +50,9 @@ pub enum ResetError {
     /// Another kind of reset is running; this one did not start.
     #[error("Another reset is already running.")]
     Busy,
+    /// Cloud sync could not be stopped; nothing was cleared.
+    #[error(transparent)]
+    Cloud(#[from] CloudSyncError),
     #[error("{0} cannot be reset on this device.")]
     Unsupported(&'static str),
     #[error("Local data could not be cleared: {0}")]
@@ -144,6 +148,10 @@ impl Core {
             widgets: self.widgets.clone(),
             sessions: self.sessions().clone(),
             downloads: downloads_folder(scope, &self.course_files)?,
+            cloud: matches!(scope, ResetScope::Everything)
+                .then(|| self.runtime.cloud())
+                .flatten()
+                .and_then(|cloud| Some((cloud.clone(), cloud.services()?))),
         };
         let task = tokio::spawn(run.execute());
         let flight = async move { task.await.unwrap_or(Err(ResetError::Stopped)) }
@@ -182,10 +190,15 @@ struct ResetRun {
     sessions: SchoolSessions,
     /// The course folder whose downloaded files go.
     downloads: Option<PathBuf>,
+    /// The cloud sync to stop first, when a shell attached one.
+    cloud: Option<(CloudSync, CloudServices)>,
 }
 
 impl ResetRun {
     async fn execute(self) -> Result<ResetReport, ResetError> {
+        if let Some((cloud, services)) = &self.cloud {
+            cloud.prepare_reset(services.clone()).await?;
+        }
         let admission = self.engine.close_admission().await;
         if !self.engine.wait_idle(IDLE_LIMIT).await {
             log::warn!(

@@ -63,14 +63,9 @@ impl Session {
         inner
             .handle
             .clone()
-            .spawn(async move {
-                if scope == ResetScope::Everything {
-                    if let Ok((sync, services)) = inner.cloud() {
-                        sync.prepare_reset(services.clone()).await?;
-                    }
-                }
-                Ok::<ResetSummary, SdkError>(inner.core.reset(scope).await?.into())
-            })
+            .spawn(
+                async move { Ok::<ResetSummary, SdkError>(inner.core.reset(scope).await?.into()) },
+            )
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
     }

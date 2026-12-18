@@ -129,12 +129,6 @@ impl CloudSync {
             .await
             .map_err(CommandError::from)
     }
-    pub(crate) async fn prepare_reset(&self, app: &AppHandle) -> Result<(), CommandError> {
-        self.0
-            .prepare_reset(services(app))
-            .await
-            .map_err(CommandError::from)
-    }
     pub(crate) async fn preview_restore(
         &self,
         app: &AppHandle,

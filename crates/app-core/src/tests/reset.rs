@@ -1,5 +1,7 @@
 use super::*;
 use crate::{
+    cloud_sync::{CloudFuture, CloudProvider, CloudVersion},
+    events::CoreEvent,
     ports::{SecretError, SecretVault},
     school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
     sync_state::{self, Commit, Dataset, Due, Key, Outcome},
@@ -21,6 +23,14 @@ impl SecretVault for MemoryVault {
     }
     fn delete(&self, account: &str) -> Result<(), SecretError> {
         self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+struct Quiet;
+
+impl crate::ports::EventSink for Quiet {
+    fn emit(&self, _: CoreEvent) -> Result<(), crate::ports::EventError> {
         Ok(())
     }
 }
@@ -377,6 +387,70 @@ async fn concurrent_resets_join_the_running_one() {
 
 fn store_events(core: &Core) -> usize {
     core.store.user_rows("personal_events").unwrap().len()
+}
+
+/// A cloud a reset may turn off but never reads or writes.
+struct UntouchedCloud;
+
+impl crate::cloud_sync::CloudTransport for UntouchedCloud {
+    fn disconnect(&self, _: CloudProvider) -> Result<(), CloudSyncError> {
+        Ok(())
+    }
+    fn read_workspace<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Option<Value>> {
+        unreachable!("a reset reads no cloud")
+    }
+    fn merge_and_push<'a>(
+        &'a self,
+        _: CloudProvider,
+        _: &'a Value,
+        _: &'a str,
+    ) -> CloudFuture<'a, Value> {
+        unreachable!("a reset writes no cloud")
+    }
+    fn versions<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
+        unreachable!("a reset reads no cloud")
+    }
+    fn restore_documents<'a>(
+        &'a self,
+        _: CloudProvider,
+        _: u64,
+    ) -> CloudFuture<'a, (Value, Value)> {
+        unreachable!("a reset reads no cloud")
+    }
+}
+
+/// A full reset turns every cloud off itself, so the next pass cannot pull
+/// the cleared data back, whichever entry asked for it; clearing the school's
+/// caches leaves sync on.
+#[tokio::test]
+async fn only_a_full_reset_turns_cloud_sync_off() {
+    let fixture = fixture("cloud");
+    let core = &fixture.core;
+    let drive = [CloudProvider::GoogleDrive];
+    let cloud = CloudSync::new(
+        core.store.directory().join("cloud-sync.sqlite"),
+        &drive,
+        &drive,
+    )
+    .unwrap();
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(CloudServices {
+        backup: crate::backup::BackupService::new(core.store.clone()),
+        transport: Arc::new(UntouchedCloud),
+        events: Arc::new(Quiet),
+    });
+    let on = || cloud.state().unwrap().providers[0].enabled;
+    assert!(on());
+    core.reset(ResetScope::SchoolCaches {
+        sign_out_web: false,
+        delete_downloads: false,
+    })
+    .await
+    .unwrap();
+    assert!(on());
+    core.reset(ResetScope::Everything).await.unwrap();
+    assert!(!on());
+    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 /// A full reset is the first-launch state: user data, settings, device
