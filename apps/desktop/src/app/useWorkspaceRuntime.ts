@@ -1,9 +1,7 @@
-import { retentionDays } from "../lib/course-file-policy";
 import { useEffect, useRef, useState } from "react";
 import type { Workspace } from "../lib/model";
 import type { CapabilityRuntime } from "../platform/capabilities";
 import type { NativeCapabilitySnapshot } from "../platform/desktop-bridge";
-import { cleanMaterials } from "../platform/course-storage";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { fetchRecords, useRecords } from "../platform/records";
 import { desktopBridge } from "../platform/native";
@@ -97,15 +95,6 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     };
   }, [sourceData?.deviceId]);
 
-  // Once per launch, after settings load: drop downloaded course files left unused.
-  const cleaned = useRef(false);
-  useEffect(() => {
-    if (!sourceData || cleaned.current) return;
-    cleaned.current = true;
-    void cleanMaterials(retentionDays(sourceData.settings)).catch(
-      () => undefined,
-    );
-  }, [Boolean(sourceData)]);
   // Once per launch, a moment after the first page has read what it shows:
   // Core builds the course finder's catalog, which the first search would
   // otherwise wait for. (WKWebView has no requestIdleCallback.)

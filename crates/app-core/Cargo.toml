@@ -30,6 +30,10 @@ volatile-web-sessions = []
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
 campus-map = ["dep:flate2", "dep:hmac"]
+# The `isctcomp` command line and the list of operations it is made from
+# (`vdzzx6`), a build of its own; no app turns it on. `ts` renders the answers'
+# types it prints.
+cli = ["dep:clap", "dep:dirs", "dep:schemars", "ts"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
@@ -46,6 +50,9 @@ rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+# No colour output: its terminal crates would come along.
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "string"], optional = true }
+dirs = { version = "7", optional = true }
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", "backup"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # rustls with ring, not 0.13's default aws-lc-rs: ring is what the tree
@@ -101,6 +108,11 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(windows)'.dependencies]
 ipp = { version = "8", default-features = false, optional = true }
+
+[[bin]]
+name = "isctcomp"
+path = "src/bin/isctcomp/main.rs"
+required-features = ["cli"]
 
 [[example]]
 name = "export-types"

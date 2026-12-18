@@ -102,7 +102,7 @@ final class CloudBackup {
     func importBackup(_ data: Data) async throws {
         guard let session = session() else { return }
         // Core validates the document and rejects anything that is not a backup.
-        _ = try await session.applyBackup(document: String(decoding: data, as: UTF8.self)).value()
+        _ = try await session.importBackup(document: String(decoding: data, as: UTF8.self)).value()
         await refresh()
         await refreshWorkspace()
     }

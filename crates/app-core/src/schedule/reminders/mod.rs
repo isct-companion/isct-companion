@@ -13,10 +13,7 @@ use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-use super::{
-    array, resolve_day_agenda, text, tokyo_date, visible, AgendaOptions, Occurrence,
-    OccurrenceKind, ScheduleError,
-};
+use super::{array, text, tokyo_date, visible, AgendaOptions, OccurrenceKind, ScheduleError};
 use crate::locale::{pick, ContentLanguage};
 
 #[cfg(any(test, feature = "mobile-reminders"))]
@@ -239,7 +236,6 @@ impl ReminderService {
                         &school,
                         now - Duration::seconds(REMINDER_GRACE_SECONDS),
                         horizon,
-                        None,
                     )?))
                 })
                 .await
@@ -411,14 +407,6 @@ fn claim_fired_entry(
     true
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "lowercase")]
-pub enum NotificationLocale {
-    Ja,
-    En,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -447,70 +435,6 @@ pub struct NotificationPlan {
     pub through: String,
     pub items: Vec<NotificationItem>,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct GlanceSnapshot {
-    pub term: String,
-    pub date: String,
-    pub agenda: Vec<Occurrence>,
-    pub next: Option<Occurrence>,
-    pub remaining: Vec<Occurrence>,
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub deadlines: Vec<Value>,
-}
-
-pub fn glance(
-    workspace: &Value,
-    school: &SchoolReads,
-    now: DateTime<FixedOffset>,
-) -> Result<GlanceSnapshot, ScheduleError> {
-    let term = reminder_term(workspace);
-    let date = tokyo_date(now);
-    let agenda = resolve_day_agenda(
-        workspace,
-        school,
-        &term,
-        &date,
-        AgendaOptions {
-            include_personal: true,
-            ..AgendaOptions::default()
-        },
-    )?;
-    let current = now
-        .with_timezone(
-            &FixedOffset::east_opt(9 * 3600)
-                .ok_or_else(|| ScheduleError::Compatibility("JST offset unavailable".into()))?,
-        )
-        .format("%H:%M")
-        .to_string();
-    let remaining: Vec<_> = agenda
-        .iter()
-        .filter(|row| row.start_time >= current)
-        .cloned()
-        .collect();
-    let next = remaining.first().cloned();
-    let mut deadlines: Vec<_> = array(workspace, "assignments")
-        .iter()
-        .filter(|row| {
-            open_assignment(row)
-                && text(row, "dueAt")
-                    .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-                    .is_some_and(|due| due >= now)
-        })
-        .cloned()
-        .collect();
-    deadlines.sort_by(|a, b| text(a, "dueAt").cmp(&text(b, "dueAt")));
-    Ok(GlanceSnapshot {
-        term,
-        date,
-        agenda,
-        next,
-        remaining,
-        deadlines,
-    })
-}
-
 /// The reminder switches and times in `settings.notifications`, each with its
 /// one default. The workspace projection writes these back, so every shell
 /// reads plain values.
@@ -573,9 +497,8 @@ pub(crate) fn notification_plan(
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     horizon: DateTime<FixedOffset>,
-    locale: Option<NotificationLocale>,
 ) -> Result<NotificationPlan, ScheduleError> {
-    notification_plan_with_tracked(workspace, school, now, horizon, locale, &BTreeSet::new())
+    notification_plan_with_tracked(workspace, school, now, horizon, &BTreeSet::new())
 }
 
 /// Include the current business reminder for each tracked key even outside
@@ -586,7 +509,6 @@ fn notification_plan_with_tracked(
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     horizon: DateTime<FixedOffset>,
-    locale: Option<NotificationLocale>,
     tracked: &BTreeSet<&str>,
 ) -> Result<NotificationPlan, ScheduleError> {
     if horizon < now {
@@ -602,11 +524,7 @@ fn notification_plan_with_tracked(
             "notification horizon is too long".into(),
         ));
     }
-    let language = match locale {
-        Some(NotificationLocale::Ja) => ContentLanguage::Ja,
-        Some(NotificationLocale::En) => ContentLanguage::En,
-        None => ContentLanguage::of(workspace),
-    };
+    let language = ContentLanguage::of(workspace);
     let japanese = language == ContentLanguage::Ja;
     let settings = workspace
         .pointer("/settings/notifications")
@@ -660,12 +578,8 @@ fn notification_plan_with_tracked(
             terms.extend(super::exams::exam_terms(workspace, school));
         }
         for source_term in terms {
-            let sessions = super::occurrence::CourseSessions::new(
-                workspace,
-                &school.rooms,
-                &source_term,
-                None,
-            )?;
+            let sessions =
+                super::occurrence::CourseSessions::new(workspace, &school.rooms, &source_term)?;
             let published =
                 super::exams::published_sessions_by_date(workspace, school, &source_term);
             let published_dates = published.iter().filter_map(|(date, exams)| {
@@ -681,7 +595,7 @@ fn notification_plan_with_tracked(
                     published.get(date).map(Vec::as_slice).unwrap_or_default(),
                     AgendaOptions {
                         include_personal: false,
-                        ..AgendaOptions::default()
+                        include_cancelled_courses: false,
                     },
                 )? {
                     if block.cancelled == Some(true)
@@ -761,9 +675,7 @@ fn notification_plan_with_tracked(
             .iter()
             .filter(|row| open_assignment(row))
         {
-            let Some(due) =
-                text(assignment, "dueAt").and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-            else {
+            let Some(due) = super::due_at(assignment) else {
                 continue;
             };
             let course_title = text(assignment, "courseId")

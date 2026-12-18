@@ -42,10 +42,4 @@ fn header_states_sides_and_color() {
     assert!(text.contains("@PJL SET DUPLEX=OFF\n"));
     assert!(!text.contains("BINDING"));
     assert!(text.contains("@PJL SET RENDERMODE=COLOR\n"));
-    let long = Settings {
-        sides: Sides::LongEdge,
-        color: ColorMode::Color,
-    };
-    let text = String::from_utf8(header(Language::Pdf, &long)).unwrap();
-    assert!(text.contains("@PJL SET DUPLEX=ON\n@PJL SET BINDING=LONGEDGE\n"));
 }

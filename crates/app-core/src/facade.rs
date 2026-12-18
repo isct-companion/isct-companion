@@ -30,6 +30,8 @@ pub struct Core {
     #[cfg(feature = "desktop-workspaces")]
     pub assignment_workspaces: crate::workspaces::AssignmentWorkspaces,
     pub workspace: WorkspaceService,
+    /// The folder of the person's course files, and what works in it.
+    pub course_files: crate::course_files::CourseFiles,
     pub(crate) reminders: crate::schedule::ReminderService,
     /// The campus map's reads over the stored Isct-Data file.
     #[cfg(feature = "campus-map")]
@@ -320,12 +322,11 @@ impl Core {
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
+        let course_files =
+            crate::course_files::CourseFiles::new(store.clone(), runtime.downloads.clone());
         #[cfg(feature = "desktop-workspaces")]
-        let assignment_workspaces = crate::workspaces::AssignmentWorkspaces::new(
-            store.clone(),
-            runtime.notes.clone(),
-            runtime.downloads.clone(),
-        );
+        let assignment_workspaces =
+            crate::workspaces::AssignmentWorkspaces::new(course_files.clone());
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
@@ -359,6 +360,7 @@ impl Core {
         let exam_share = crate::deadlines::ExamShareSlot::default();
         sync.register(Arc::new(crate::deadlines::Maintenance::new(
             store.clone(),
+            course_files.clone(),
             #[cfg(not(feature = "demo"))]
             exam_share.clone(),
             #[cfg(feature = "agent")]
@@ -387,6 +389,7 @@ impl Core {
             #[cfg(feature = "desktop-workspaces")]
             assignment_workspaces,
             workspace: WorkspaceService::new(store.clone()),
+            course_files,
             reminders,
             #[cfg(feature = "campus-map")]
             campus_map: crate::campus_map::CampusMapService::new(store.clone()),
@@ -781,11 +784,11 @@ impl Core {
         let site = self
             .school_browser()
             .map_or(site, |browser| browser.styled_site(site));
-        let commit =
-            self.workspace
-                .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
-                    changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
-                })?;
+        let commit = self
+            .workspace
+            .commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
+            })?;
         self.apply_school_page_styles();
         Ok(commit)
     }

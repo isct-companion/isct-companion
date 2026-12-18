@@ -1,5 +1,5 @@
 use super::*;
-use crate::subscriptions::tests::offering;
+use crate::subscriptions::tests::{isct_data, offering};
 
 /// CAP.H204 moved without a syllabus update-date change between these two releases.
 #[test]
@@ -32,10 +32,7 @@ fn published_room_change_reaches_the_store_once() {
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_finder_and_timetable_keep_both_rooms_in_one_meeting() {
-    let row = offering(
-        &crate::subscriptions::tests::isct_data("courses/2026/graduate-1.json"),
-        "202604216",
-    );
+    let row = offering(&isct_data("courses/2026/graduate-1.json"), "202604216");
     let meetings =
         crate::workspace::catalog_meetings(&row, &crate::schedule::default_teaching_periods())
             .unwrap();

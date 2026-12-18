@@ -77,7 +77,6 @@ pub(crate) struct Inner {
     drive: Option<Arc<DriveAuth>>,
     /// Holds the school-login backup's password (`cloud_credentials`).
     pub(crate) credential_vault: crate::ports::Vault,
-    pub files: PathBuf,
     backup_directory: PathBuf,
     capabilities: Capabilities,
     browser_shutdown_error: Option<Arc<Mutex<Option<SdkError>>>>,
@@ -339,9 +338,9 @@ impl Session {
     }
     /// Applies one intent and answers what it changed and the commit
     /// sequence; a shell queries again what reads the changes.
-    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
+    pub fn commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
-            let commit = i.core.workspace.mutate_commit(project_input(intent)?)?;
+            let commit = i.core.workspace.commit(project_input(intent)?)?;
             Ok(OperationResult::Committed {
                 commit: project(commit)?,
             })
@@ -517,7 +516,7 @@ impl Session {
     /// The styles switch a school page shows (`SchoolWebPage::styles`):
     /// turns this device's styles for the site of the page in front on or off
     /// and reloads the open pages of that site. Answers the commit like
-    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    /// `commit`; the page's new switch arrives as `school-web-page`.
     pub fn set_school_page_styles(
         &self,
         site: SchoolSite,
@@ -608,7 +607,7 @@ impl Session {
     }
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
-    pub fn apply_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
+    pub fn import_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             i.sync
                 .restore_document(i.sync_services.clone(), document.0)
@@ -834,6 +833,7 @@ async fn initialize(
     } else {
         None
     };
+    core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
@@ -871,7 +871,6 @@ async fn initialize(
         sync_services,
         drive,
         credential_vault,
-        files,
         backup_directory,
         capabilities,
         browser_shutdown_error,
@@ -880,14 +879,12 @@ async fn initialize(
             app_ocr_adapter::matrix_vision(),
         )),
     });
-    inner.core.runtime.notes.at(inner.files.clone());
     // Before the runtime starts syncing: the scene is in place by the first
     // read.
     #[cfg(feature = "demo")]
     {
         let core = inner.core.clone();
-        let files = inner.files.clone();
-        tokio::task::spawn_blocking(move || app_core::demo::seed(&core, &files))
+        tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
             .await
             .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
             .map_err(|detail| {

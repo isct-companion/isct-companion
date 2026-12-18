@@ -126,6 +126,7 @@ pub enum RecentItem {
 /// Which list a `RecentItem` comes from, naming it to `MarkRecentSeen`.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecentKind {
     Grade,
@@ -259,7 +260,7 @@ pub(super) fn deadline_item_with_course(
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
     let course_id = text(row, "courseId");
-    let due = text(row, "dueAt").and_then(|raw| super::parse_timestamp(raw).ok());
+    let due = super::due_at(row);
     let deadline = due.map(|due| deadline_view(due, now));
     let state = assignment_state(row, now);
     let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
@@ -547,19 +548,8 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
     }
-    // A shown deadline leaves its list once it passes, so it is a boundary
-    // too when it comes before the phase's own.
-    let shown_due = view
-        .class_assignments
-        .iter()
-        .chain(view.deadline_hero.as_ref())
-        .filter_map(|item| item.due_at.as_deref())
-        .filter_map(|raw| DateTime::parse_from_rfc3339(raw).ok())
-        .filter(|due| *due > now)
-        .min();
     view.next_boundary = next_boundary
         .into_iter()
-        .chain(shown_due)
         .chain(exam_boundary)
         .chain(next_assignment_boundary(workspace, now))
         .min()

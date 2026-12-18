@@ -10,16 +10,16 @@ import {
   emptyTaskView,
   mountApp,
   DEFAULT_TIMETABLE_AXIS,
-  overviewFor,
-  planningWeekFor,
   lectureListFor,
-  lectureSearchFor,
+  required,
+  shellQueries,
+  todayAgendaFor,
   until,
   workspaceFixture,
-  type FakeCore,
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
+import { tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
 /**
@@ -42,7 +42,7 @@ beforeAll(async () => {
   const warm = await mountApp(
     {
       workspace: workspaceFixture(),
-      queries: homeQueries,
+      queries: shellQueries,
     },
     { route: paths.home() },
   );
@@ -57,17 +57,6 @@ afterEach(async () => {
 /* ------------------------------------------------------------------ *
  * Local helpers the harness does not provide.
  * ------------------------------------------------------------------ */
-
-function required<T>(
-  find: () => T | null | undefined,
-  what: string,
-): Promise<T> {
-  return until(() => {
-    const found = find();
-    if (!found) throw new Error(`${what} is not ready`);
-    return found;
-  });
-}
 
 /** The native hide is not what these suites are about; answer it quietly. */
 function nativeNoise(command: string): unknown {
@@ -132,15 +121,6 @@ function lectureTasks(): TaskView {
   return view;
 }
 
-const homeQueries = {
-  workspaceOverview: (_query: unknown, core: FakeCore) =>
-    overviewFor(core.workspace),
-  planningWeek: (_query: unknown, core: FakeCore) =>
-    planningWeekFor(core.workspace),
-  lectureList: (_query: unknown, core: FakeCore) =>
-    lectureListFor(core.workspace),
-};
-
 /* ------------------------------------------------------------------ *
  * Today's assignments.
  * ------------------------------------------------------------------ */
@@ -153,24 +133,10 @@ async function mountToday(
     {
       workspace,
       queries: {
-        ...homeQueries,
+        ...shellQueries,
         taskView: tasks,
-        todayAgenda: (query) => {
-          const { now } = query as { now: string };
-          return {
-            date: jstDay(0),
-            today: jstDay(0),
-            week: [],
-            rows: [],
-            importantDates: [],
-            calendarNotice: null,
-            dayKind: "teachingDay",
-            nextClass: null,
-            exams: [],
-            tasks: structuredClone(tasks),
-            nextBoundary: new Date(Date.parse(now) + 86_400_000).toISOString(),
-          };
-        },
+        todayAgenda: (query) =>
+          todayAgendaFor(query, { tasks: structuredClone(tasks) }),
       },
       handle: nativeNoise,
     },
@@ -263,17 +229,6 @@ describe("Today's assignments", () => {
  * The lecture desk.
  * ------------------------------------------------------------------ */
 
-/** A YYYY-MM-DD date `offset` days from the real JST today. */
-function jstDay(offset: number): string {
-  const at = new Date(Date.now() + offset * 86_400_000);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
-}
-
 function lectureBlock(
   id: string,
   date: string,
@@ -313,23 +268,6 @@ function lectureWorkspace(): Workspace {
   return workspace;
 }
 
-async function mountLectures(workspace: Workspace): Promise<MountedApp> {
-  const mounted = await mountApp(
-    {
-      workspace,
-      queries: {
-        ...homeQueries,
-        taskView: lectureTasks(),
-        lectureSearch: (query, core) => lectureSearchFor(core.workspace, query),
-      },
-      handle: nativeNoise,
-    },
-    { route: paths.lectures() },
-  );
-  app = mounted;
-  return mounted;
-}
-
 function lectureRows(host: HTMLElement): HTMLElement[] {
   return [...host.querySelectorAll<HTMLElement>(".lectureList .lectureRow")];
 }
@@ -355,20 +293,21 @@ describe("the lecture desk", () => {
   it("asks once about data accuracy and marks a calendar session from its right-click menu", async () => {
     const workspace = lectureWorkspace();
     delete workspace.settings.dataNoticeAcknowledgedAt;
+    const today = tokyoDate(new Date());
     app = await mountApp(
       {
         workspace,
         queries: {
-          ...homeQueries,
+          ...shellQueries,
           timetableWeeks: (query) => [
             {
               monday: (query as { monday: string }).monday,
               axis: DEFAULT_TIMETABLE_AXIS,
               agendas: [
                 {
-                  date: jstDay(0),
+                  date: today,
                   occurrences: [
-                    lectureBlock("now", jstDay(0), "00:00", "23:59", "R3"),
+                    lectureBlock("now", today, "00:00", "23:59", "R3"),
                   ],
                   importantDates: [],
                   noClasses: false,
@@ -430,28 +369,20 @@ describe("the lecture desk", () => {
     await until(() =>
       expect(app!.core.intents).toContainEqual({
         kind: "markSession",
-        key: `now-${jstDay(0)}-00:00`,
+        key: `now-${today}-00:00`,
         mark: "cancelled",
       }),
     );
   }, 30_000);
 
-  it("waits for an explicit selection instead of opening a lecture on its own", async () => {
-    const mounted = await mountLectures(lectureWorkspace());
-    await readyLectureRows(mounted.host);
-
-    expect(window.location.hash.replace(/^#/, "")).toBe(paths.lectures());
-    expect(mounted.core.intents).toEqual([]);
-  }, 20_000);
-
-  it("opens the chosen assignment after browsing another quarter", async () => {
+  it("opens only the chosen assignment, also after browsing another quarter", async () => {
     // Regression: the task view answers for the new quarter at once while that
     // quarter's courses are still loading, and the list read a missing course.
     const mounted = await mountApp(
       {
         workspace: lectureWorkspace(),
         queries: {
-          ...homeQueries,
+          ...shellQueries,
           lectureList: (_query, core) => ({
             ...lectureListFor(core.workspace),
             allTerms: [TERM, "2026-4Q"],
@@ -464,6 +395,9 @@ describe("the lecture desk", () => {
     );
     app = mounted;
     await readyLectureRows(mounted.host);
+    // The desk waits for a choice instead of opening a lecture on its own.
+    expect(window.location.hash).toBe(`#${paths.lectures()}`);
+    expect(mounted.core.intents).toEqual([]);
     await click(await assignmentModeButton(mounted.host));
     const work = () =>
       mounted.host.querySelectorAll(".lectureList button.lectureRow").length;

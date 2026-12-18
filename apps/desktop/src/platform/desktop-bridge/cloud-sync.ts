@@ -121,17 +121,17 @@ export function cloudSyncCommands(
 ): CloudSyncBridge {
   return {
     cloudLifecycle: (kind) => invokeCommand("cloud_lifecycle", { kind }),
-    cloudSyncState: () => result<CloudSyncState>("cloud_sync_state"),
+    cloudSyncState: () => result<CloudSyncState>("cloud_state"),
     setCloudSyncProvider: (provider, enabled) =>
-      result<CloudSyncState>("set_cloud_sync_provider", { provider, enabled }),
+      result<CloudSyncState>("set_cloud_enabled", { provider, enabled }),
     syncCloudNow: (direction) =>
-      result<CloudSyncState>("sync_cloud_now", { direction }),
+      result<CloudSyncState>("sync_cloud", { direction }),
     setCloudSyncAutomatic: (automatic) =>
-      result<CloudSyncState>("set_cloud_sync_automatic", { automatic }),
+      result<CloudSyncState>("set_cloud_automatic", { automatic }),
     previewCloudRestore: (id) =>
       result<RestorePreview>("preview_cloud_restore", { id }),
     restoreCloudVersion: (id) =>
-      result<CloudSyncState>("restore_cloud_version", { id }),
+      result<CloudSyncState>("restore_cloud", { id }),
     onCloudSyncState: (callback) =>
       subscribe<CloudSyncState>(
         listen,
@@ -141,17 +141,17 @@ export function cloudSyncCommands(
         callback,
       ),
     cloudCredentialSyncState: () =>
-      invokeCommand<CredentialBackupState>("cloud_credential_sync_state"),
+      invokeCommand<CredentialBackupState>("credential_backup_state"),
     enableCloudCredentialSync: (password) =>
-      booleanCommand("enable_cloud_credential_sync", { password }),
+      booleanCommand("enable_credential_backup", { password }),
     changeCloudCredentialSyncPassword: (current, password) =>
-      booleanCommand("change_cloud_credential_sync_password", {
+      booleanCommand("change_credential_backup_password", {
         current,
         password,
       }),
     clearCloudCredentialSyncPassword: () =>
-      booleanCommand("clear_cloud_credential_sync_password"),
+      booleanCommand("disable_credential_backup"),
     deleteCloudCredentialSync: () =>
-      booleanCommand("delete_cloud_credential_sync"),
+      booleanCommand("delete_credential_backup"),
   };
 }

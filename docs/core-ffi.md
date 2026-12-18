@@ -7,12 +7,13 @@ each generated language rather than introducing a mobile HTTP server.
 
 ## Build and integration
 
-| Command               | Output                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `yarn sdk:generate`   | Swift/Kotlin sources under ignored `target/native-sdk/generated/`                           |
-| `yarn sdk:test`       | Real Core calls from Swift 6 and Kotlin/JVM                                                 |
-| `yarn sdk:test --ocr` | Same clients with optional scanner preparation/inference                                    |
-| `yarn sdk:ios`        | Device + Apple Silicon simulator XCFramework and a local Swift package in `bindings/swift/` |
+| Command               | Output                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `yarn sdk:generate`   | Swift/Kotlin sources under ignored `target/native-sdk/generated/`                                                   |
+| `yarn sdk:test`       | Real Core calls from Swift 6 and Kotlin/JVM                                                                         |
+| `yarn sdk:test --ocr` | Same clients with optional scanner preparation/inference                                                            |
+| `yarn sdk:ios`        | Device + Apple Silicon simulator XCFramework and a local Swift package in `bindings/swift/`                         |
+| `yarn sdk:check-ios`  | Nothing to ship: type-checks the iOS app and its extensions against this checkout's Core                            |
 | `yarn sdk:android`    | Android arm64 AAR (`--with-emulator` adds x86_64), dependency POM and generated Kotlin source in `bindings/kotlin/` |
 
 Builders default to release; `ISCT_SDK_PROFILE=dev` selects a faster debug SDK
@@ -64,7 +65,7 @@ Keychain/Keystore identity. Credentials never appear in query results.
 
 All service methods return an `Operation` immediately. Its identity is assigned
 before work is admitted. `awaitResult()` returns a typed `OperationResult`;
-`status()` recovers the current pending/terminal result. `mutateCommit` takes
+`status()` recovers the current pending/terminal result. `commit` takes
 one intent and answers the changes it made and the commit `seq`; a save of a
 row the shell showed carries that row's `rev`, which Core checks;
 `scheduleQuery` results carry the `seq` they were read at.
@@ -86,18 +87,18 @@ row the shell showed carries that row's `rev`, which Core checks;
 
 ## Services
 
-| Surface               | Main methods                                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
-| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                     |
-| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload            |
-| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
-| Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
-| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                    |
-| Backup/cloud          | `exportBackup`, `applyBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud` |
+| Surface               | Main methods                                                                                                                                        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace/read models | `commit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                                                                |
+| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                                                        |
+| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload                                               |
+| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                                                       |
+| Files/notes           | `openMaterial`                                                                                                                                      |
+| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                                                     |
+| Backup/cloud          | `exportBackup`, `importBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud`                                   |
 | Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate` |
-| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                   |
-| Campus printer        | `campusPrint`, `campusPrinterCapabilities` (Android's print service; unavailable on iOS)                         |
+| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                                                      |
+| Campus printer        | `campusPrint`, `campusPrinterCapabilities` (Android's print service; unavailable on iOS)                                                            |
 
 Core decides due work and when it is next due. The shell supplies
 network/foreground/browser facts and keeps one timer from Core's
@@ -155,7 +156,7 @@ shell; background changes are coalesced to at most one event per source per
 250 ms. Query answers name the `reads` they depend on; re-run the queries whose
 `reads` meet the event's `changes`. The mobile shells skip an event whose
 `changes` are only `freshness`. Delivery failure does not turn that committed mutation into an operation
-failure. `applyBackup` imports through the cloud journal like the desktop
+failure. `importBackup` imports through the cloud journal like the desktop
 (written as this device's newest edits, then uploaded), so it and a cloud
 version restore both emit `cloud-restore`. Pull and OCR progress use the same typed `CoreEvent` envelope.
 Query results are authoritative. The `school-session` event carries a complete revisioned snapshot.

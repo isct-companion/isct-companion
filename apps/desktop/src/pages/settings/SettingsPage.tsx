@@ -1,7 +1,4 @@
-import type {
-  Preference,
-  SchoolSite,
-} from "../../generated/persistence";
+import type { Preference, SchoolSite } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { settingsSection } from "../../app/routes";
@@ -279,7 +276,6 @@ function SettingsBody({
     ) : current === "developer" ? (
       <DeveloperSettings
         data={data}
-        update={update}
         saveAcademicProfile={saveAcademicProfile}
         developer={developer}
         setDeveloper={setDeveloper}

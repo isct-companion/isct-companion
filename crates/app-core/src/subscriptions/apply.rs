@@ -4,7 +4,8 @@ use super::{
 };
 use crate::data::{offering_course_id, versioned::content_hash};
 use rusqlite::{OptionalExtension, Transaction};
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn apply_row(
@@ -229,130 +230,99 @@ fn mark_missing(
     .map_err(SubscriptionError::from)
 }
 
+/// Where a published feed's entries are kept: one row each in `table`, named
+/// `row:<entry>` and known to the school's side as `source_key:<entry>`.
+struct FeedRows<'a> {
+    table: &'a str,
+    row: String,
+    source_key: String,
+    academic_year: i32,
+    provenance: Value,
+}
+
+/// Writes a feed's entries and marks the rows it no longer lists missing.
+/// `extend` adds what one kind of entry keeps besides its own fields.
+fn apply_feed<T: Serialize>(
+    tx: &Transaction<'_>,
+    feed: &impl Serialize,
+    rows: &FeedRows<'_>,
+    entries: &[T],
+    extend: impl Fn(&T, &mut Map<String, Value>) -> Result<(), SubscriptionError>,
+) -> Result<usize, SubscriptionError> {
+    let source_hash = content_hash(&serde_json::to_value(feed)?)?;
+    let mut changed = 0;
+    let mut live = HashSet::new();
+    for entry in entries {
+        let mut value = serde_json::to_value(entry)?;
+        let object = object_mut(&mut value, rows.table)?;
+        let entry_id = object
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SubscriptionError::from("a feed entry has no id"))?;
+        let id = format!("{}:{entry_id}", rows.row);
+        let source_key = format!("{}:{entry_id}", rows.source_key);
+        object.insert("id".into(), id.clone().into());
+        object.insert("academicYear".into(), rows.academic_year.into());
+        extend(entry, object)?;
+        object.insert("sourceKey".into(), source_key.into());
+        object.insert("provenance".into(), rows.provenance.clone());
+        changed += usize::from(apply_row(tx, rows.table, &id, &value, &source_hash)?);
+        live.insert(id);
+    }
+    changed += mark_missing(tx, rows.table, &format!("{}:%", rows.row), &live)?;
+    Ok(changed)
+}
+
 pub(crate) fn apply_important_dates(
     tx: &Transaction<'_>,
     feed: &ImportantDates,
 ) -> Result<usize, SubscriptionError> {
-    let feed_value = serde_json::to_value(feed).map_err(SubscriptionError::from)?;
-    let source_hash = content_hash(&feed_value)?;
-    let mut changed = 0;
-    let mut live = HashSet::new();
-    for entry in &feed.entries {
-        let id = format!("important-date:{}:{}", feed.academic_year, entry.id);
-        live.insert(id.clone());
-        let mut value = serde_json::to_value(entry).map_err(SubscriptionError::from)?;
-        let object = object_mut(&mut value, "important date")?;
-        object.insert("id".into(), id.clone().into());
-        object.insert("academicYear".into(), feed.academic_year.into());
-        object.insert(
-            "sourceKey".into(),
-            format!(
-                "reference:important-dates:{}:{}",
-                feed.academic_year, entry.id
-            )
-            .into(),
-        );
-        object.insert("provenance".into(), json!({"source":feed.source}));
-        changed += usize::from(apply_row(tx, "important_dates", &id, &value, &source_hash)?);
-    }
-    changed += mark_missing(
-        tx,
-        "important_dates",
-        &format!("important-date:{}:%", feed.academic_year),
-        &live,
-    )?;
-    Ok(changed)
+    let rows = FeedRows {
+        table: "important_dates",
+        row: format!("important-date:{}", feed.academic_year),
+        source_key: format!("reference:important-dates:{}", feed.academic_year),
+        academic_year: feed.academic_year,
+        provenance: json!({"source":feed.source}),
+    };
+    apply_feed(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
 }
 
 pub(crate) fn apply_class_schedules(
     tx: &Transaction<'_>,
     feed: &ClassSchedules,
 ) -> Result<usize, SubscriptionError> {
-    let feed_value = serde_json::to_value(feed).map_err(SubscriptionError::from)?;
-    let source_hash = content_hash(&feed_value)?;
-    let mut changed = 0;
-    let mut live = HashSet::new();
-    for entry in &feed.entries {
-        let id = format!("class-schedule:{}:{}", feed.academic_year, entry.id);
-        live.insert(id.clone());
-        let mut value = serde_json::to_value(entry).map_err(SubscriptionError::from)?;
-        let object = object_mut(&mut value, "class schedule")?;
-        object.insert("id".into(), id.clone().into());
-        object.insert("academicYear".into(), feed.academic_year.into());
-        object.insert(
-            "sourceKey".into(),
-            format!(
-                "reference:class-schedules:{}:{}",
-                feed.academic_year, entry.id
-            )
-            .into(),
-        );
-        object.insert("provenance".into(), json!({"source":feed.source}));
-        changed += usize::from(apply_row(tx, "class_schedules", &id, &value, &source_hash)?);
-    }
-    changed += mark_missing(
-        tx,
-        "class_schedules",
-        &format!("class-schedule:{}:%", feed.academic_year),
-        &live,
-    )?;
-    Ok(changed)
+    let rows = FeedRows {
+        table: "class_schedules",
+        row: format!("class-schedule:{}", feed.academic_year),
+        source_key: format!("reference:class-schedules:{}", feed.academic_year),
+        academic_year: feed.academic_year,
+        provenance: json!({"source":feed.source}),
+    };
+    apply_feed(tx, feed, &rows, &feed.entries, |_, _| Ok(()))
 }
 
 pub(crate) fn apply_exam_feed(
     tx: &Transaction<'_>,
     published: &PublishedExamFeed,
 ) -> Result<usize, SubscriptionError> {
-    let feed_value = serde_json::to_value(&published.feed).map_err(SubscriptionError::from)?;
-    let source_hash = content_hash(&feed_value)?;
-    let mut changed = 0;
-    let mut live = HashSet::new();
-    for entry in &published.feed.entries {
-        let id = format!(
-            "{}:{}:{}:{}:{}",
-            published.kind.row_prefix(),
-            published.feed.academic_year,
-            published.level,
-            published.quarter,
-            entry.id
-        );
-        live.insert(id.clone());
-        let mut value = serde_json::to_value(entry).map_err(SubscriptionError::from)?;
-        let object = object_mut(&mut value, "exam")?;
-        object.insert("id".into(), id.clone().into());
-        object.insert("academicYear".into(), published.feed.academic_year.into());
+    let academic_year = published.feed.academic_year;
+    let of = format!("{academic_year}:{}:{}", published.level, published.quarter);
+    let rows = FeedRows {
+        table: "exams",
+        row: format!("{}:{of}", published.kind.row_prefix()),
+        source_key: format!("{}:{of}", published.kind.source_key_prefix()),
+        academic_year,
+        provenance: json!({"source":published.feed.source,"dataUrl":published.url}),
+    };
+    let entries = &published.feed.entries;
+    apply_feed(tx, &published.feed, &rows, entries, |entry, object| {
         object.insert("level".into(), published.level.clone().into());
         if let Some(offering_id) = entry.syllabus_course_id.as_deref() {
-            let course_id = offering_course_id(tx, published.feed.academic_year, offering_id)?;
+            let course_id = offering_course_id(tx, academic_year, offering_id)?;
             object.insert("courseId".into(), course_id.into());
         }
-        object.insert(
-            "sourceKey".into(),
-            format!(
-                "{}:{}:{}:{}:{}",
-                published.kind.source_key_prefix(),
-                published.feed.academic_year,
-                published.level,
-                published.quarter,
-                entry.id
-            )
-            .into(),
-        );
-        object.insert(
-            "provenance".into(),
-            json!({"source":published.feed.source,"dataUrl":published.url}),
-        );
-        changed += usize::from(apply_row(tx, "exams", &id, &value, &source_hash)?);
-    }
-    let prefix = format!(
-        "{}:{}:{}:{}:%",
-        published.kind.row_prefix(),
-        published.feed.academic_year,
-        published.level,
-        published.quarter
-    );
-    changed += mark_missing(tx, "exams", &prefix, &live)?;
-    Ok(changed)
+        Ok(())
+    })
 }
 
 /// Replaces the subject registry: each subject and its merge, and which

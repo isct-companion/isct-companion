@@ -11,7 +11,8 @@ use super::*;
 #[cfg(kyomu_captures)]
 use crate::net::Response;
 use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
-use crate::school_session::{tests::NoVault, SchoolSessions, Site, Transport};
+use crate::school_session::{SchoolSessions, Site, Transport};
+use crate::test_support::NoVault;
 #[cfg(kyomu_captures)]
 use std::collections::HashMap;
 

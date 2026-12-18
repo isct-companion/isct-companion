@@ -50,7 +50,7 @@ jobs:
       rust: ${{ steps.route.outputs.rust }}
       core-contracts: ${{ steps.route.outputs.core-contracts }}
       plan: ${{ steps.route.outputs.plan }}
-      ios-syntax: ${{ steps.route.outputs.ios-syntax }}
+      ios-types: ${{ steps.route.outputs.ios-types }}
       android-config: ${{ steps.route.outputs.android-config }}
       native-sdk: ${{ steps.route.outputs.native-sdk }}
       native-ios: ${{ steps.route.outputs.native-ios }}
@@ -144,7 +144,7 @@ jobs:
               echo 'CHECK_PLAN'
             } >> "$GITHUB_OUTPUT"
           fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && grep -Eq '^(apple|windows|rust|ios-syntax|android-config|native-sdk|app-store-tools)=true$' "$plan" \
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && grep -Eq '^(apple|windows|rust|ios-types|android-config|native-sdk|app-store-tools)=true$' "$plan" \
             && bash scripts/checks/reuse-platform-checks.sh "$plan"; then
             sed '/^frontend=/!s/=true$/=false/' "$plan" | tee -a "$GITHUB_OUTPUT"
           else
@@ -160,15 +160,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.3'
+          ruby-version: "3.3"
           bundler-cache: true
           working-directory: scripts/app-store
       - name: Load the release lane without App Store credentials
-        if: '!inputs.warm'
+        if: "!inputs.warm"
         working-directory: scripts/app-store
         env:
-          FASTLANE_SKIP_UPDATE_CHECK: 'true'
-          FASTLANE_OPT_OUT_USAGE: 'true'
+          FASTLANE_SKIP_UPDATE_CHECK: "true"
+          FASTLANE_OPT_OUT_USAGE: "true"
         run: bundle exec fastlane lanes
 
   frontend:
@@ -196,16 +196,13 @@ jobs:
       # The frontend compiles for one desktop target (vite.config.ts). The
       # suites run the Windows paths (heic-to included), so this builds macOS.
       - run: yarn build
-        if: '!inputs.warm'
+        if: "!inputs.warm"
         env:
           TAURI_ENV_TARGET_TRIPLE: aarch64-apple-darwin
-      - name: Prepare Isct-Data fixtures
-        if: '!inputs.warm'
-        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - run: yarn test
-        if: '!inputs.warm'
+        if: "!inputs.warm"
       - run: yarn test:types
-        if: '!inputs.warm'
+        if: "!inputs.warm"
 
   windows:
     name: Windows backend
@@ -227,7 +224,7 @@ jobs:
       # desktop's own feature set, which a --workspace build would mix with
       # the phones'. The full suite's clippy covers test targets.
       - name: Check desktop
-        if: '!inputs.full'
+        if: "!inputs.full"
         shell: bash
         run: |
           cargo check -p isct-companion -p vpn-helper --locked --message-format short --color never 2>&1 | tee check.log
@@ -253,7 +250,7 @@ jobs:
         if: inputs.full
         run: >-
           cargo test --workspace --exclude isct-companion --exclude app-ffi --locked --no-fail-fast
-          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
+          --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
 
   apple:
     name: macOS Rust (${{ matrix.target }})
@@ -282,11 +279,19 @@ jobs:
           cargo check -p isct-companion -p vpn-helper --locked --target ${{ matrix.target }} --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
       - name: Prepare Isct-Data fixtures
-        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        if: matrix.target == 'aarch64-apple-darwin'
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
+      # Core as the desktop builds it, which the phones' Core job leaves out, and
+      # the command line: each desktop command and SDK method has its place in
+      # the operation list, and the operations run with no shell.
+      - name: Desktop Core and command line contracts
+        if: "!inputs.full"
+        run: >-
+          cargo test -p app-core --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
+          --features ts,cli,desktop-workspaces,agent,campus-printer,campus-vpn,volatile-web-sessions
       - name: Desktop Rust contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
-        run: cargo test --workspace --exclude app-ffi --locked
+        run: cargo test --workspace --exclude app-ffi --features app-core/ts,app-core/cli --locked
       - name: OCR disabled-backend contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: |
@@ -320,15 +325,28 @@ jobs:
         if: needs.route.outputs.core-contracts == 'true'
         run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
-  ios-syntax:
-    name: Swift syntax
+  ios-types:
+    name: iOS app against Core
     needs: route
-    if: needs.route.outputs.ios-syntax == 'true'
+    if: needs.route.outputs.ios-types == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - name: Parse Swift sources
-        run: git ls-files -z -- 'apps/ios/*.swift' 'apps/apple-widgets/*.swift' | xargs -0 swiftc -frontend -parse
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: ./.github/actions/rust-caches
+        with:
+          key: ios-types
+          compiler-cache: true
+      # A parse alone let the app stop compiling when Core renamed an error. The
+      # app adopts iOS 26 APIs, so it needs the iOS 26 SDK.
+      - name: Type-check the app against Core's bindings
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          node scripts/bindings/check-ios.mjs ${{ inputs.warm && '--build-only' || '' }}
 
   android-config:
     name: Android Gradle configuration
@@ -371,7 +389,20 @@ jobs:
   result:
     name: ${{ github.event_name == 'pull_request' && 'Platform checks' || 'Platform checks (branch)' }}
     if: always()
-    needs: [route, app-store-tools, frontend, windows, apple, rust, ios-syntax, android-config, native-sdk, campus-map, isct-data]
+    needs:
+      [
+        route,
+        app-store-tools,
+        frontend,
+        windows,
+        apple,
+        rust,
+        ios-types,
+        android-config,
+        native-sdk,
+        campus-map,
+        isct-data,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

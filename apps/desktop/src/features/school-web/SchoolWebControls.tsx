@@ -372,22 +372,6 @@ function OtpNotice({
   );
 }
 
-/** Settings › Accounts. Only a surface inside the app's routes has somewhere
- * to go. */
-function OpenAccounts({
-  label,
-  openAccounts,
-}: {
-  label: MessageKey;
-  openAccounts: () => void;
-}) {
-  return (
-    <UiButton type="button" onClick={openAccounts}>
-      {t(label)}
-    </UiButton>
-  );
-}
-
 /**
  * Back, Forward and Reload for the page in front. Core decides what each
  * does (Back closes a popup at the start of its history); a button is

@@ -259,9 +259,9 @@ fn failed_sqlite_commit_does_not_change_memory() {
         Err(CloudSyncError::Storage(_))
     ));
     assert!(!store.read(|journal| journal.state.automatic).unwrap());
-    std::fs::remove_dir_all(sqlite.parent().unwrap()).unwrap();
 }
 
+#[derive(Default)]
 struct FakeTransport {
     remote: Mutex<Option<Value>>,
     fail_push: AtomicBool,
@@ -274,20 +274,12 @@ struct FakeTransport {
     panic_push: AtomicBool,
 }
 
-impl Default for FakeTransport {
-    fn default() -> Self {
-        Self {
-            remote: Mutex::new(None),
-            fail_push: AtomicBool::new(false),
-            fail_versions: AtomicBool::new(false),
-            pushes: AtomicUsize::new(0),
-            reads: AtomicUsize::new(0),
-            started: Notify::new(),
-            release: Notify::new(),
-            block_push: AtomicBool::new(false),
-            panic_push: AtomicBool::new(false),
-        }
-    }
+/// A request the network failed.
+fn unreachable_cloud<T>(message: &str) -> Result<T, CloudSyncError> {
+    Err(CloudSyncError::Document(document::DocumentError::failed(
+        crate::error_code::ErrorCode::Network,
+        message,
+    )))
 }
 
 impl CloudTransport for FakeTransport {
@@ -298,15 +290,7 @@ impl CloudTransport for FakeTransport {
     fn read_workspace<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Option<Value>> {
         Box::pin(async move {
             self.reads.fetch_add(1, Ordering::SeqCst);
-            self.remote
-                .lock()
-                .map(|remote| remote.clone())
-                .map_err(|_| {
-                    CloudSyncError::Document(crate::cloud_sync::document::DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "Fake transport lock unavailable",
-                    ))
-                })
+            Ok(self.remote.lock().unwrap().clone())
         })
     }
 
@@ -327,22 +311,9 @@ impl CloudTransport for FakeTransport {
                 "fake provider panic"
             );
             if self.fail_push.swap(false, Ordering::SeqCst) {
-                return Err(CloudSyncError::Document(
-                    crate::cloud_sync::document::DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "offline",
-                    ),
-                ));
+                return unreachable_cloud("offline");
             }
-            self.remote
-                .lock()
-                .map_err(|_| {
-                    CloudSyncError::Document(crate::cloud_sync::document::DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "Fake transport lock unavailable",
-                    ))
-                })?
-                .replace(document.clone());
+            self.remote.lock().unwrap().replace(document.clone());
             Ok(document.clone())
         })
     }
@@ -350,12 +321,7 @@ impl CloudTransport for FakeTransport {
     fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
         Box::pin(async move {
             if self.fail_versions.swap(false, Ordering::SeqCst) {
-                return Err(CloudSyncError::Document(
-                    crate::cloud_sync::document::DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "history unavailable",
-                    ),
-                ));
+                return unreachable_cloud("history unavailable");
             }
             Ok(Vec::new())
         })
@@ -366,14 +332,7 @@ impl CloudTransport for FakeTransport {
         _provider: CloudProvider,
         _revision: u64,
     ) -> CloudFuture<'a, (Value, Value)> {
-        Box::pin(async {
-            Err(CloudSyncError::Document(
-                crate::cloud_sync::document::DocumentError::failed(
-                    crate::error_code::ErrorCode::Network,
-                    "version missing",
-                ),
-            ))
-        })
+        Box::pin(async { unreachable_cloud("version missing") })
     }
 }
 
@@ -546,35 +505,64 @@ impl Fixture {
         titles(&self.store.user_rows("personal_events").unwrap())
     }
 
-    fn automatic(&self) {
+    fn pushes(&self) -> usize {
+        self.transport.pushes.load(Ordering::SeqCst)
+    }
+
+    fn reads(&self) -> usize {
+        self.transport.reads.load(Ordering::SeqCst)
+    }
+
+    /// The person's own sync.
+    async fn sync(&self, direction: Direction) -> SyncState {
+        self.sync.sync(self.services(), direction).await.unwrap()
+    }
+
+    /// The app coming to the front.
+    async fn resume(&self) -> SyncState {
+        self.sync.resume(self.services()).await.unwrap()
+    }
+
+    async fn changed(&self) {
+        self.sync.changed(self.services()).await.unwrap();
+    }
+
+    /// The app started again on the journal it left.
+    async fn restart(&mut self) {
+        self.sync.shutdown().await;
+        let providers = [CloudProvider::GoogleDrive];
+        self.sync = CloudSync::new(self.root.join("cloud.sqlite"), &providers, &providers).unwrap();
+    }
+
+    fn journal(&self, edit: impl FnOnce(&mut Journal)) {
         self.sync
             .0
             .journal
             .change(|journal| {
-                journal.state.automatic = true;
+                edit(journal);
                 Ok(())
             })
             .unwrap();
     }
 
+    fn automatic(&self) {
+        self.journal(|journal| journal.state.automatic = true);
+    }
+
+    /// Records the last upload to `provider` as `ago` in the past.
+    fn uploaded(&self, provider: CloudProvider, ago: chrono::Duration) {
+        let at = (crate::clock::now() - ago).to_rfc3339();
+        self.journal(|journal| drop(journal.uploaded_at.insert(provider, at)));
+    }
+
     /// Moves this process's last remote check and each provider's last
     /// upload back by `hours`, as if the app had stayed open that long.
-    fn age(&self, check_hours: u64, upload_hours: i64) {
+    fn age(&self, check_hours: i64, upload_hours: i64) {
         self.sync.0.remote_check.lock().unwrap().last =
-            Some(crate::clock::now() - chrono::Duration::hours(check_hours as i64));
-        self.sync
-            .0
-            .journal
-            .change(|journal| {
-                for provider in journal.state.providers.iter().map(|row| row.provider) {
-                    journal.uploaded_at.insert(
-                        provider,
-                        (crate::clock::now() - chrono::Duration::hours(upload_hours)).to_rfc3339(),
-                    );
-                }
-                Ok(())
-            })
-            .unwrap();
+            Some(crate::clock::now() - chrono::Duration::hours(check_hours));
+        for row in self.sync.state().unwrap().providers {
+            self.uploaded(row.provider, chrono::Duration::hours(upload_hours));
+        }
     }
 }
 
@@ -603,14 +591,8 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn temporary(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("isct-cloud-sync-{name}-{}", uuid::Uuid::new_v4()))
+    crate::test_support::folder(&format!("isct-cloud-sync-{name}"))
 }
 
 #[tokio::test]
@@ -621,20 +603,20 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
         .set_automatic(fixture.services(), true)
         .await
         .unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
-    let reads = fixture.transport.reads.load(Ordering::SeqCst);
+    fixture.resume().await;
+    assert_eq!(fixture.pushes(), 1);
+    let reads = fixture.reads();
     for title in ["first", "second"] {
         fixture.add_event(title);
-        fixture.sync.changed(fixture.services()).await.unwrap();
+        fixture.changed().await;
     }
-    let waiting = fixture.sync.resume(fixture.services()).await.unwrap();
+    let waiting = fixture.resume().await;
     assert_eq!(
-        fixture.transport.reads.load(Ordering::SeqCst),
+        fixture.reads(),
         reads,
         "waiting for the hour must not poll the cloud"
     );
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.pushes(), 1);
     assert_eq!(
         waiting
             .tasks
@@ -646,33 +628,16 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
             .count(),
         1
     );
-    fixture.sync.shutdown().await;
-    fixture.sync = CloudSync::new(
-        fixture.root.join("cloud.sqlite"),
-        &[CloudProvider::GoogleDrive],
-        &[CloudProvider::GoogleDrive],
-    )
-    .unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
+    fixture.restart().await;
+    fixture.resume().await;
     assert_eq!(
-        fixture.transport.pushes.load(Ordering::SeqCst),
+        fixture.pushes(),
         1,
         "restart must preserve the hour limit, even after its launch pull"
     );
-    assert_eq!(fixture.transport.reads.load(Ordering::SeqCst), reads + 1);
+    assert_eq!(fixture.reads(), reads + 1);
     let reads = reads + 1;
-    fixture
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.uploaded_at.insert(
-                CloudProvider::GoogleDrive,
-                (crate::clock::now() - chrono::Duration::hours(2)).to_rfc3339(),
-            );
-            Ok(())
-        })
-        .unwrap();
+    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::hours(2));
     fixture
         .sync
         .provider_result(
@@ -686,9 +651,9 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
         )
         .await
         .unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
+    fixture.resume().await;
     assert_eq!(
-        fixture.transport.reads.load(Ordering::SeqCst),
+        fixture.reads(),
         reads,
         "disabled providers cannot trigger reconciliation reads"
     );
@@ -697,8 +662,8 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
         .provider_result(fixture.services(), CloudProvider::GoogleDrive, true, None)
         .await
         .unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 2);
+    fixture.resume().await;
+    assert_eq!(fixture.pushes(), 2);
     let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
     assert_eq!(
         remote["tables"]["personal_events"]
@@ -707,45 +672,20 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
             .len(),
         2
     );
-    fixture.sync.changed(fixture.services()).await.unwrap();
-    fixture
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.uploaded_at.insert(
-                CloudProvider::GoogleDrive,
-                (crate::clock::now() - chrono::Duration::hours(2)).to_rfc3339(),
-            );
-            Ok(())
-        })
-        .unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
+    fixture.changed().await;
+    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::hours(2));
+    fixture.resume().await;
     assert_eq!(
-        fixture.transport.pushes.load(Ordering::SeqCst),
+        fixture.pushes(),
         2,
         "an elapsed hour alone must not upload unchanged content"
     );
     // A deliberate manual upload need not wait for another hour.
-    fixture
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal
-                .uploaded_at
-                .insert(CloudProvider::GoogleDrive, crate::clock::now().to_rfc3339());
-            Ok(())
-        })
-        .unwrap();
+    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::zero());
     fixture.add_event("manual");
-    fixture.sync.changed(fixture.services()).await.unwrap();
-    fixture
-        .sync
-        .sync(fixture.services(), Direction::Upload)
-        .await
-        .unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 3);
+    fixture.changed().await;
+    fixture.sync(Direction::Upload).await;
+    assert_eq!(fixture.pushes(), 3);
     fixture.sync.shutdown().await;
 }
 
@@ -754,54 +694,34 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
 #[tokio::test]
 async fn automatic_launch_pulls_other_devices_changes_once_and_manual_launch_does_not() {
     let mac = Fixture::new("launch-mac");
-    let automatic = |fixture: &Fixture| {
-        fixture
-            .sync
-            .0
-            .journal
-            .change(|journal| {
-                journal.state.automatic = true;
-                Ok(())
-            })
-            .unwrap()
-    };
     let mut phone = Fixture::new("launch-phone");
     phone.transport = mac.transport.clone();
-    automatic(&phone);
+    phone.automatic();
     // No cloud copy yet: quiet.
-    let state = phone.sync.resume(phone.services()).await.unwrap();
+    let state = phone.resume().await;
     assert!(state.providers[0].failure.is_none());
 
     mac.add_event("from mac");
-    mac.sync
-        .sync(mac.services(), Direction::Upload)
-        .await
-        .unwrap();
-    phone.sync.resume(phone.services()).await.unwrap();
+    mac.sync(Direction::Upload).await;
+    phone.resume().await;
     assert!(
         phone.store.user_rows("personal_events").unwrap().is_empty(),
         "only the first pass of a launch pulls"
     );
 
-    phone.sync.shutdown().await;
-    phone.sync = CloudSync::new(
-        phone.root.join("cloud.sqlite"),
-        &[CloudProvider::GoogleDrive],
-        &[CloudProvider::GoogleDrive],
-    )
-    .unwrap();
-    let pushes = mac.transport.pushes.load(Ordering::SeqCst);
-    phone.sync.resume(phone.services()).await.unwrap();
+    phone.restart().await;
+    let pushes = mac.pushes();
+    phone.resume().await;
     assert_eq!(phone.store.user_rows("personal_events").unwrap().len(), 1);
     assert_eq!(
-        mac.transport.pushes.load(Ordering::SeqCst),
+        mac.pushes(),
         pushes,
         "a pull that leaves this device level with the cloud uploads nothing"
     );
 
     let mut manual = Fixture::new("launch-manual");
     manual.transport = mac.transport.clone();
-    manual.sync.resume(manual.services()).await.unwrap();
+    manual.resume().await;
     assert!(manual
         .store
         .user_rows("personal_events")
@@ -818,12 +738,8 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     fixture.add_event("first");
     fixture.transport.fail_push.store(true, Ordering::SeqCst);
 
-    let failed = fixture
-        .sync
-        .sync(fixture.services(), Direction::Upload)
-        .await
-        .unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
+    let failed = fixture.sync(Direction::Upload).await;
+    assert_eq!(fixture.pushes(), 1);
     assert_eq!(failed.tasks.len(), 1);
     assert_eq!(
         failed.tasks[0].deliveries[0].status,
@@ -844,13 +760,13 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
         .unwrap();
     for name in ["second", "third"] {
         fixture.add_event(name);
-        fixture.sync.changed(fixture.services()).await.unwrap();
+        fixture.changed().await;
     }
-    let reads = fixture.transport.reads.load(Ordering::SeqCst);
-    let waiting = fixture.sync.resume(fixture.services()).await.unwrap();
-    assert_eq!(fixture.transport.reads.load(Ordering::SeqCst), reads);
+    let reads = fixture.reads();
+    let waiting = fixture.resume().await;
+    assert_eq!(fixture.reads(), reads);
     assert_eq!(
-        fixture.transport.pushes.load(Ordering::SeqCst),
+        fixture.pushes(),
         1,
         "new saves must not bypass the provider cooldown"
     );
@@ -877,12 +793,8 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     let other = Fixture::new("retry-other");
     other.add_event("from another device");
     *fixture.transport.remote.lock().unwrap() = Some(other.backup.snapshot().unwrap());
-    let retried = fixture
-        .sync
-        .sync(fixture.services(), Direction::Upload)
-        .await
-        .unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 2);
+    let retried = fixture.sync(Direction::Upload).await;
+    assert_eq!(fixture.pushes(), 2);
     let receipt = retried.tasks.iter().find(|row| row.id == task).unwrap();
     assert_eq!(receipt.deliveries[0].status, DeliveryStatus::Completed);
     assert_eq!(retried.providers[0].failure, None);
@@ -899,20 +811,16 @@ async fn history_and_observer_failures_do_not_retry_a_completed_delivery() {
         .fail_versions
         .store(true, Ordering::SeqCst);
 
-    let state = fixture
-        .sync
-        .sync(fixture.services(), Direction::Upload)
-        .await
-        .unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
+    let state = fixture.sync(Direction::Upload).await;
+    assert_eq!(fixture.pushes(), 1);
     assert_eq!(
         state.tasks[0].deliveries[0].status,
         DeliveryStatus::Completed
     );
     assert_eq!(state.providers[0].failure, None);
     assert!(state.providers[0].last_synced_at.is_some());
-    fixture.sync.resume(fixture.services()).await.unwrap();
-    assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
+    fixture.resume().await;
+    assert_eq!(fixture.pushes(), 1);
 }
 
 #[tokio::test]
@@ -940,11 +848,7 @@ async fn provider_panic_is_settled_and_the_same_delivery_can_retry() {
     assert_eq!(pending.tasks[0].deliveries[0].retry_at, 0);
     let task = pending.tasks[0].id.clone();
 
-    let retried = fixture
-        .sync
-        .sync(fixture.services(), Direction::Upload)
-        .await
-        .unwrap();
+    let retried = fixture.sync(Direction::Upload).await;
     let receipt = retried.tasks.iter().find(|row| row.id == task).unwrap();
     assert_eq!(receipt.deliveries[0].status, DeliveryStatus::Completed);
 }
@@ -1009,15 +913,7 @@ async fn pending_apply_survives_journal_failure_and_replays() {
     let source = Fixture::new("pending-apply-commit-source");
     source.add_event("replayed");
     let document = source.backup.snapshot().unwrap();
-    fixture
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.pending_apply = Some(document);
-            Ok(())
-        })
-        .unwrap();
+    fixture.journal(|journal| journal.pending_apply = Some(document));
 
     let connection = rusqlite::Connection::open(&fixture.sync.0.journal.path).unwrap();
     connection
@@ -1048,7 +944,7 @@ async fn pending_apply_survives_journal_failure_and_replays() {
         .unwrap();
     drop(connection);
 
-    fixture.sync.resume(fixture.services()).await.unwrap();
+    fixture.resume().await;
     // The replay applies the records again without duplicating them.
     assert_eq!(fixture.store.user_rows("personal_events").unwrap().len(), 1);
     assert!(fixture
@@ -1067,11 +963,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
         let clouds = Arc::new(MemoryClouds::default());
         let source = Fixture::on("migration-source", &[provider], &clouds);
         source.add_event("remote only");
-        source
-            .sync
-            .sync(source.services(), Direction::Upload)
-            .await
-            .unwrap();
+        source.sync(Direction::Upload).await;
         let old = {
             let mut storage = clouds.0.lock().unwrap();
             let file = storage.get_mut(&provider).unwrap();
@@ -1089,11 +981,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
 
         let device = Fixture::on("migration-target", &[provider], &clouds);
         device.add_event("local only");
-        let state = device
-            .sync
-            .sync(device.services(), Direction::Pull)
-            .await
-            .unwrap();
+        let state = device.sync(Direction::Pull).await;
         assert_eq!(device.titles(), ["local only", "remote only"]);
         assert_eq!(clouds.titles(provider), ["local only", "remote only"]);
         let upgraded = clouds.0.lock().unwrap()[&provider].clone();
@@ -1118,27 +1006,19 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             .find(|version| version.provider == provider)
             .expect("the previous copy has a restorable version");
 
-        device
-            .sync
-            .sync(device.services(), Direction::Pull)
-            .await
-            .unwrap();
+        device.sync(Direction::Pull).await;
         assert_eq!(
             clouds.0.lock().unwrap()[&provider].revision,
             upgraded.revision
         );
 
         crate::workspace::WorkspaceService::new(device.store.clone())
-            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
                 shown: None,
                 edited: json!({"theme": "warm"}),
             })
             .unwrap();
-        device
-            .sync
-            .sync(device.services(), Direction::Upload)
-            .await
-            .unwrap();
+        device.sync(Direction::Upload).await;
         assert_eq!(
             theme(&clouds.0.lock().unwrap()[&provider]),
             Some(json!("warm"))
@@ -1168,10 +1048,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
     let clouds = Arc::new(MemoryClouds::default());
     let old = Fixture::on("format-old", &[Drive], &clouds);
     old.add_event("from the old build");
-    old.sync
-        .sync(old.services(), Direction::Upload)
-        .await
-        .unwrap();
+    old.sync(Direction::Upload).await;
     let at_format = |format: u64| {
         let mut clouds = clouds.0.lock().unwrap();
         let file = clouds.get_mut(&Drive).unwrap();
@@ -1182,21 +1059,9 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
 
     let device = Fixture::on("format-new", &[Drive], &clouds);
     device.add_event("on this device");
-    device
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.pending_apply = Some(queued.clone());
-            Ok(())
-        })
-        .unwrap();
+    device.journal(|journal| journal.pending_apply = Some(queued));
     // Even a pull replaces it.
-    let state = device
-        .sync
-        .sync(device.services(), Direction::Pull)
-        .await
-        .unwrap();
+    let state = device.sync(Direction::Pull).await;
     assert!(device
         .sync
         .0
@@ -1212,11 +1077,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
 
     at_format(10);
     device.add_event("edited here");
-    let state = device
-        .sync
-        .sync(device.services(), Direction::Upload)
-        .await
-        .unwrap();
+    let state = device.sync(Direction::Upload).await;
     assert_eq!(
         state.providers[0].blocked,
         Some(FormatMismatch {
@@ -1233,7 +1094,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .all(|delivery| delivery.status == DeliveryStatus::Completed));
     device.automatic();
     device.add_event("later");
-    device.sync.changed(device.services()).await.unwrap();
+    device.changed().await;
     let journal = device
         .sync
         .0
@@ -1261,20 +1122,12 @@ async fn idle_pass_neither_rewrites_the_journal_nor_publishes() {
             .unwrap()
     };
     sentinel();
-    fixture.sync.resume(fixture.services()).await.unwrap();
-    fixture.sync.resume(fixture.services()).await.unwrap();
+    fixture.resume().await;
+    fixture.resume().await;
     assert_eq!(stored(), "sentinel");
     assert!(fixture.observer.states.lock().unwrap().is_empty());
 
-    fixture
-        .sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.state.automatic = true;
-            Ok(())
-        })
-        .unwrap();
+    fixture.automatic();
     assert_ne!(stored(), "sentinel");
 }
 
@@ -1299,19 +1152,11 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
     assert_eq!(clouds.titles(Drive), ["android"]);
     let iphone = Fixture::on("join-iphone", &[Icloud], &clouds);
     iphone.add_event("iphone");
-    iphone
-        .sync
-        .sync(iphone.services(), Direction::Upload)
-        .await
-        .unwrap();
+    iphone.sync(Direction::Upload).await;
 
     let mac = Fixture::on("join-mac", &[Drive, Icloud], &clouds);
     mac.add_event("mac");
-    let state = mac
-        .sync
-        .sync(mac.services(), Direction::Upload)
-        .await
-        .unwrap();
+    let state = mac.sync(Direction::Upload).await;
     assert!(state.providers.iter().all(|row| row.failure.is_none()));
     let all = ["android", "iphone", "mac"].map(String::from).to_vec();
     assert_eq!(mac.titles(), all);
@@ -1322,11 +1167,7 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
     let tablet = Fixture::on("join-tablet", &[Drive], &clouds);
     tablet.add_event("tablet");
     for device in [&iphone, &android, &tablet] {
-        device
-            .sync
-            .sync(device.services(), Direction::Pull)
-            .await
-            .unwrap();
+        device.sync(Direction::Pull).await;
     }
     assert_eq!(iphone.titles(), all);
     assert_eq!(android.titles(), all);
@@ -1357,11 +1198,7 @@ async fn turning_a_cloud_on_starts_automatic_sync() {
     let clouds = Arc::new(MemoryClouds::default());
     let windows = Fixture::on("turn-on-windows", &[Drive], &clouds);
     windows.add_event("windows");
-    windows
-        .sync
-        .sync(windows.services(), Direction::Upload)
-        .await
-        .unwrap();
+    windows.sync(Direction::Upload).await;
 
     let mac = Fixture::on("turn-on-mac", &[Drive, Icloud], &clouds);
     mac.add_event("mac");
@@ -1372,9 +1209,9 @@ async fn turning_a_cloud_on_starts_automatic_sync() {
     assert!(!set(Drive, false).await.unwrap().automatic);
     assert!(!set(Icloud, true).await.unwrap().automatic);
     assert!(set(Drive, true).await.unwrap().automatic);
-    mac.sync.resume(mac.services()).await.unwrap();
+    mac.resume().await;
     assert_eq!(clouds.titles(Drive), ["mac", "windows"]);
-    mac.sync.resume(mac.services()).await.unwrap();
+    mac.resume().await;
     assert_eq!(mac.titles(), ["mac", "windows"]);
 
     mac.sync.set_automatic(mac.services(), false).await.unwrap();
@@ -1394,42 +1231,21 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
     let mac = Fixture::on("relay-mac", &[Drive, Icloud], &clouds);
     mac.automatic();
     mac.add_event("mac");
-    mac.sync
-        .sync(mac.services(), Direction::Upload)
-        .await
-        .unwrap();
+    mac.sync(Direction::Upload).await;
     let iphone = Fixture::on("relay-iphone", &[Icloud], &clouds);
-    iphone
-        .sync
-        .sync(iphone.services(), Direction::Pull)
-        .await
-        .unwrap();
+    iphone.sync(Direction::Pull).await;
     iphone.add_event("iphone");
-    iphone
-        .sync
-        .sync(iphone.services(), Direction::Upload)
-        .await
-        .unwrap();
+    iphone.sync(Direction::Upload).await;
     assert_eq!(clouds.titles(Drive), ["mac"]);
 
     // Coming to the front within five minutes of the last check reads nothing.
-    mac.sync.resume(mac.services()).await.unwrap();
+    mac.resume().await;
     assert_eq!(mac.titles(), ["mac"]);
 
     // An hour on, the check pulls iCloud's change. Drive took an upload ten
     // minutes ago, so the relay waits for the hour instead of skipping it.
     mac.age(2, 0);
-    mac.sync
-        .0
-        .journal
-        .change(|journal| {
-            journal.uploaded_at.insert(
-                Drive,
-                (crate::clock::now() - chrono::Duration::minutes(10)).to_rfc3339(),
-            );
-            Ok(())
-        })
-        .unwrap();
+    mac.uploaded(Drive, chrono::Duration::minutes(10));
     // The pass a periodic `tick` runs, without the shell's front signal.
     mac.sync.resume_inner(&mac.services()).await.unwrap();
     assert_eq!(mac.titles(), ["iphone", "mac"]);
@@ -1442,14 +1258,10 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
     }));
 
     mac.age(0, 2);
-    mac.sync.resume(mac.services()).await.unwrap();
+    mac.resume().await;
     assert_eq!(clouds.titles(Drive), ["iphone", "mac"]);
     let android = Fixture::on("relay-android", &[Drive], &clouds);
-    android
-        .sync
-        .sync(android.services(), Direction::Pull)
-        .await
-        .unwrap();
+    android.sync(Direction::Pull).await;
     assert_eq!(android.titles(), ["iphone", "mac"]);
     for device in [android, iphone, mac] {
         device.sync.shutdown().await;

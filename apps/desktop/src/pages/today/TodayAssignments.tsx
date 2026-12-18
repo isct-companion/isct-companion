@@ -33,9 +33,7 @@ export function TodayAssignments({
     ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
     : 0;
   const row = (assignment: Assignment) => {
-    const course = data.courses.find(
-      (item) => item.id === assignment.courseId && !item.deletedAt,
-    );
+    const course = data.courses.find((item) => item.id === assignment.courseId);
     const due = taskView?.deadlines?.[assignment.id];
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);

@@ -192,13 +192,14 @@ export function validate(doc, files = workingTreeFiles()) {
       problems.push(`${at}: covers is required`);
     } else {
       for (const glob of check.covers) {
-        const hits = files.filter((file) => globToRegExp(glob).test(file));
+        const pattern = globToRegExp(glob);
+        const hits = files.filter((file) => pattern.test(file));
         if (hits.length === 0)
           problems.push(`${at}: covers ${glob} matches no working-tree file`);
       }
       // A check whose whole surface is already exercised by a suite belongs in
       // `tests/`, not here.
-      if (check.covers.every((glob) => glob.startsWith("tests/"))) {
+      if (check.covers.every((glob) => /(^|\/)tests\//.test(glob))) {
         problems.push(`${at}: covers only test files; automate it instead`);
       }
     }

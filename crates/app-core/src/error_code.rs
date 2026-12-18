@@ -650,6 +650,7 @@ coded!(SubscriptionError, |e| match e {
 });
 coded!(ResetError, |e| match e {
     ResetError::Busy => C::ResetBusy,
+    ResetError::Cloud(error) => error.code(),
     ResetError::Unsupported(_) => C::ResetUnsupported,
     ResetError::Storage(_) => C::Storage,
     ResetError::Credentials(_) => C::ResetCredentials,

@@ -1,5 +1,6 @@
 use super::*;
-use crate::school_auth::{tests::MemoryVault, totp::current_otp_at, SchoolCredentials};
+use crate::school_auth::{totp::current_otp_at, SchoolCredentials};
+use crate::test_support::MemoryVault;
 
 #[test]
 fn otp_drafts_are_checked_and_exports_open_in_other_authenticators() {

@@ -2,8 +2,7 @@ use super::*;
 use crate::course_materials::tests::{enrolled, store};
 
 fn service(name: &str) -> Notes {
-    NoteStore::default()
-        .at(std::env::temp_dir().join(format!("isct-notes-{name}-{}", uuid::Uuid::new_v4())))
+    NoteStore::default().at(crate::test_support::folder(&format!("isct-notes-{name}")))
 }
 
 /// A section of a course LMS enrolment wrote, and the folder Core names for
@@ -98,10 +97,7 @@ fn an_oversized_note_is_rejected_before_touching_storage_and_one_at_the_limit_is
 
 #[test]
 fn root_selection_rejects_stale_handles_and_changes_only_after_persisting() {
-    let base = std::env::temp_dir().join(format!(
-        "isct-notes-root-selection-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let base = crate::test_support::folder("isct-notes-root-selection");
     let first_root = base.join("first");
     let second_root = base.join("second");
     let store = NoteStore::default();
@@ -132,15 +128,11 @@ fn root_selection_rejects_stale_handles_and_changes_only_after_persisting() {
         .at(second_root)
         .save(&data, context, String::new(), "new root".into())
         .unwrap();
-    let _ = fs::remove_dir_all(base);
 }
 
 #[test]
 fn constructing_a_handle_does_not_wait_for_long_note_io() {
-    let root = std::env::temp_dir().join(format!(
-        "isct-notes-nonblocking-at-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let root = crate::test_support::folder("isct-notes-nonblocking-at");
     let store = NoteStore::default();
     let notes = store.at(root.clone());
     let (entered_send, entered_receive) = std::sync::mpsc::channel();

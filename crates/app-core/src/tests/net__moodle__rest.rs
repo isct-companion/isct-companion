@@ -27,30 +27,14 @@
 //! `MOODLE_ENVELOPE_CAPTURES=/path/to/dir cargo test -p app-core --lib captured_maintenance_html`
 use super::*;
 use crate::net::Http;
-use crate::ports::{vault_item, SecretError, SecretVault};
+use crate::ports::vault_item;
 use crate::school_auth::SchoolAuthService;
 use crate::school_session::{Attempt, SchoolSessions, Site};
+use crate::test_support::NoVault;
 use serde_json::Map;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-/// Keeps the real keychain out of `SchoolAuthService`.
-struct NoVault;
-
-impl SecretVault for NoVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), SecretError> {
-        Err(SecretError::InvalidAccount)
-    }
-
-    fn load(&self, _account: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-
-    fn delete(&self, _account: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
 
 /// The desktop's stored token, from the item `OsSecretVault` writes in the
 /// login keychain. `SchoolAuthService::load_moodle_token` cannot read it

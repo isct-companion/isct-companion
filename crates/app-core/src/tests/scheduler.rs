@@ -4,7 +4,6 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Barrier,
 };
-use uuid::Uuid;
 
 #[derive(Default)]
 struct CountingExporter(AtomicUsize);
@@ -60,8 +59,7 @@ fn action(name: &str) -> Option<ScheduledAction> {
 }
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-scheduler-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-scheduler-{name}"))
 }
 
 fn services(store: &DataStore, exporter: Arc<dyn ScheduledExporter>) -> SchedulerServices {
@@ -291,12 +289,13 @@ async fn action_dispatch_preserves_messages_and_skips_retired_refresh_tasks() {
     ));
     // School and reference reads belong to the sync planner now: a stored
     // built-in refresh task is not an action, and no pass runs it.
-    for retired in [
+    let retired = [
         "lms-refresh",
         "school-refresh",
         "reference-refresh",
         "unknown",
-    ] {
+    ];
+    for retired in retired {
         assert!(matches!(
             execute(&services, action(retired)).await,
             Err(SchedulerError::InvalidTask(message))
@@ -305,12 +304,7 @@ async fn action_dispatch_preserves_messages_and_skips_retired_refresh_tasks() {
         add_task(&store, retired, retired, true);
     }
     Scheduler::default().run_due(&services).await.unwrap();
-    for retired in [
-        "lms-refresh",
-        "school-refresh",
-        "reference-refresh",
-        "unknown",
-    ] {
+    for retired in retired {
         assert!(task(&store, retired)
             .get("lastRunAt")
             .is_none_or(Value::is_null));
@@ -320,67 +314,53 @@ async fn action_dispatch_preserves_messages_and_skips_retired_refresh_tasks() {
     assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn in_flight_user_edit_wins_over_final_scheduler_write() {
-    let store = store("edit-wins");
-    add_task(&store, "edit-wins", "export", true);
+/// Runs task `name`, commits `change` while its export is in flight, and
+/// returns the store once the run's own final write was refused.
+async fn changed_in_flight(name: &str, change: impl FnOnce(&DataStore, Value)) -> DataStore {
+    let store = store(name);
+    add_task(&store, name, "export", true);
     let gate = Arc::new(Barrier::new(2));
-    let services = Arc::new(services(
-        &store,
-        Arc::new(BlockingExporter { gate: gate.clone() }),
-    ));
-    let scheduler = Arc::new(Scheduler::default());
+    let services = services(&store, Arc::new(BlockingExporter { gate: gate.clone() }));
     let running = {
-        let scheduler = scheduler.clone();
-        let services = services.clone();
-        tokio::spawn(async move { scheduler.run_now(&services, "edit-wins").await })
+        let id = name.to_owned();
+        tokio::spawn(async move { Scheduler::default().run_now(&services, &id).await })
     };
     gate.wait();
-    let mut edited = task(&store, "edit-wins");
-    let revision = edited["rev"].as_u64().unwrap();
-    edited["name"] = json!("User changed name");
-    store
-        .put_user_record_checked(
-            "scheduled_tasks",
-            edited,
-            crate::data::WorkspaceChangeSource::UserIntent,
-            Some(revision),
-        )
-        .unwrap();
+    change(&store, task(&store, name));
     gate.wait();
 
     assert!(matches!(
         running.await.unwrap(),
         Err(SchedulerError::Storage(DataError::Conflict(_)))
     ));
+    store
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_flight_user_edit_wins_over_final_scheduler_write() {
+    let store = changed_in_flight("edit-wins", |store, mut edited| {
+        let revision = edited["rev"].as_u64();
+        edited["name"] = json!("User changed name");
+        store
+            .put_user_record_checked(
+                "scheduled_tasks",
+                edited,
+                crate::data::WorkspaceChangeSource::UserIntent,
+                revision,
+            )
+            .unwrap();
+    })
+    .await;
     assert_eq!(task(&store, "edit-wins")["name"], "User changed name");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn in_flight_user_delete_is_not_undone_by_final_write() {
-    let store = store("delete-wins");
-    add_task(&store, "delete-wins", "export", true);
-    let gate = Arc::new(Barrier::new(2));
-    let services = Arc::new(services(
-        &store,
-        Arc::new(BlockingExporter { gate: gate.clone() }),
-    ));
-    let scheduler = Arc::new(Scheduler::default());
-    let running = {
-        let scheduler = scheduler.clone();
-        let services = services.clone();
-        tokio::spawn(async move { scheduler.run_now(&services, "delete-wins").await })
-    };
-    gate.wait();
-    let revision = task(&store, "delete-wins")["rev"].as_u64().unwrap();
-    store
-        .delete_user_record_checked("scheduled_tasks", "delete-wins", Some(revision))
-        .unwrap();
-    gate.wait();
-
-    assert!(matches!(
-        running.await.unwrap(),
-        Err(SchedulerError::Storage(DataError::Conflict(_)))
-    ));
+    let store = changed_in_flight("delete-wins", |store, task| {
+        store
+            .delete_user_record_checked("scheduled_tasks", "delete-wins", task["rev"].as_u64())
+            .unwrap();
+    })
+    .await;
     assert!(task(&store, "delete-wins")["deletedAt"].is_string());
 }

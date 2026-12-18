@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  ErrorBanner,
-  Group,
-  Modal,
-  Progress,
-  Stack,
-  Text,
-} from "./ui";
+import { Button, ErrorBanner, Group, Modal, Progress, Stack, Text } from "./ui";
 import type { MatrixScanOutline, MatrixVote } from "../generated/persistence";
 import { openMatrixCamera } from "../platform/matrix-camera";
 import { t } from "../i18n";
@@ -67,7 +59,6 @@ export function MatrixCamera({
       <Modal
         opened={!processing}
         keepMounted
-        keepMountedMode="display-none"
         onClose={onClose}
         title={t("matrixCamera.scanMatrixWithCamera")}
         size="xl"

@@ -252,7 +252,7 @@ fn corrected_session_override(
     let view = existing_override(workspace, key)
         .and_then(|change| {
             let term = session_term(workspace, change)?;
-            let sessions = CourseSessions::new(workspace, &school.rooms, &term, None).ok()?;
+            let sessions = CourseSessions::new(workspace, &school.rooms, &term).ok()?;
             session_exam_view(&sessions, &term, key, change)
         })
         .ok_or(ScheduleError::ExamUnavailable)?;
@@ -623,7 +623,7 @@ fn session_exam_views(
     term: &str,
     published: &[ExamView],
 ) -> Vec<ExamView> {
-    let Ok(sessions) = CourseSessions::new(workspace, rooms, term, None) else {
+    let Ok(sessions) = CourseSessions::new(workspace, rooms, term) else {
         return Vec::new();
     };
     array(workspace, "scheduleOverrides")

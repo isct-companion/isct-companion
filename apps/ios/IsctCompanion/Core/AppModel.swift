@@ -754,7 +754,7 @@ final class AppModel {
     private func commit(_ intent: WorkspaceIntent) async throws {
         guard let session else { throw SdkError.closed }
         do {
-            guard case .committed = try await session.mutateCommit(intent: intent).value()
+            guard case .committed = try await session.commit(intent: intent).value()
             else { throw SdkError(.unavailable, "workspace commit") }
             await scheduleRefresh()?.value
         } catch let error as SdkError where error.code == .conflict {

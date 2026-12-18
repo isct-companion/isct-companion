@@ -1,29 +1,12 @@
 use super::*;
+use crate::file_preview::archive::tests::archive;
 
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("core-workspace-{name}-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&path).unwrap();
+        let path = crate::test_support::made_folder(&format!("core-workspace-{name}"));
         Self(path)
     }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn archive(path: &Path, files: &[(&str, &str)]) {
-    use std::io::Write;
-    let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
-    for (name, body) in files {
-        zip.start_file(*name, zip::write::SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(body.as_bytes()).unwrap();
-    }
-    zip.finish().unwrap();
 }
 
 fn course() -> CourseKey {
@@ -31,6 +14,19 @@ fn course() -> CourseKey {
         term: "2026-3Q".into(),
         course: "CSC.T251".into(),
     }
+}
+
+/// A workspace of `assignment`, without a brief or handouts.
+fn created(service: &Workspaces, assignment: &str) -> WorkspaceInfo {
+    service
+        .create(
+            &course(),
+            assignment.into(),
+            "Report".into(),
+            String::new(),
+            Vec::new(),
+        )
+        .unwrap()
 }
 
 #[test]
@@ -131,15 +127,7 @@ fn submission_archive_is_recursive_and_skips_symlinks() {
 fn workspace_validation_rejects_symlinked_or_outside_paths() {
     let fixture = Fixture::new("validation");
     let service = Workspaces::new(fixture.0.clone());
-    let created = service
-        .create(
-            &course(),
-            "assignment-1".into(),
-            "Assignment".into(),
-            String::new(),
-            Vec::new(),
-        )
-        .unwrap();
+    let created = created(&service, "assignment-1");
     let link = fixture.0.join("link");
     std::os::unix::fs::symlink(&created.path, &link).unwrap();
     assert!(service.workspace_path(&link.to_string_lossy()).is_err());
@@ -153,15 +141,7 @@ fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
     use base64::Engine;
     let fixture = Fixture::new("upload");
     let service = Workspaces::new(fixture.0.clone());
-    let workspace = service
-        .create(
-            &course(),
-            "a1".into(),
-            "Report".into(),
-            String::new(),
-            vec![],
-        )
-        .unwrap();
+    let workspace = created(&service, "a1");
     let root = PathBuf::from(&workspace.path);
     fs::write(root.join("private.txt"), "not for submission").unwrap();
     fs::write(root.join("submit/report.txt"), "my report").unwrap();
@@ -207,15 +187,7 @@ fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
 fn folder_deleted_outside_the_app_is_missing_and_hand_in_falls_back_to_lms() {
     let fixture = Fixture::new("missing");
     let service = Workspaces::new(fixture.0.clone());
-    let created = service
-        .create(
-            &course(),
-            "a".into(),
-            "Report".into(),
-            String::new(),
-            Vec::new(),
-        )
-        .unwrap();
+    let created = created(&service, "a");
     fs::write(PathBuf::from(&created.path).join("submit/answer.txt"), "x").unwrap();
     let open = HandInView::of(
         service.find(&course(), "a").unwrap(),
@@ -266,21 +238,11 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
     use serde_json::json;
 
     let fixture = Fixture::new("draft-eligibility");
-    let store = DataStore::initialize_dir(fixture.0.join("data")).unwrap().0;
-    let notes = NoteStore::default();
-    notes.at(fixture.0.join("files"));
-    let service = AssignmentWorkspaces::new(store.clone(), notes, Downloader::default());
-    let folder = service
-        .at()
+    let store = crate::data::DataStore::initialize_dir(fixture.0.join("data"))
         .unwrap()
-        .create(
-            &course(),
-            "a".into(),
-            "Report".into(),
-            String::new(),
-            Vec::new(),
-        )
-        .unwrap();
+        .0;
+    let service = AssignmentWorkspaces::new(crate::test_support::course_files(&store));
+    let folder = created(&service.at().unwrap(), "a");
     fs::write(PathBuf::from(&folder.path).join("submit/answer.txt"), "x").unwrap();
 
     let page = "https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7";

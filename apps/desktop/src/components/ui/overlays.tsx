@@ -36,7 +36,6 @@ type ModalProps = {
   closeOnEscape?: boolean;
   withCloseButton?: boolean;
   keepMounted?: boolean;
-  keepMountedMode?: "display-none";
   classNames?: { body?: string };
   styles?: { body?: CSSProperties };
   overlayProps?: { backgroundOpacity?: number; blur?: number };
@@ -52,7 +51,6 @@ function DialogSurface({
   closeOnEscape = true,
   withCloseButton = true,
   keepMounted,
-  keepMountedMode,
   classNames,
   styles,
   overlayProps,

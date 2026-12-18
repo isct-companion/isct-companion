@@ -84,3 +84,4 @@ apps/desktop/src-tauri/resources/vpn/
 /STATUS.md
 # Written per machine by `npx slotledger init`.
 /.mcp.json
+/.claude/skills/slotledger/

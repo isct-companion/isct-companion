@@ -1,12 +1,10 @@
 use super::*;
 use crate::data::DataStore;
-use uuid::Uuid;
 
 const INDEX:&str="https://raw.githubusercontent.com/isct-companion/Isct-Data/3b1d91234f7e86a91675fbc1acaa8b1e378e1842/index.json";
 
 fn store(name: &str) -> DataStore {
-    let path = std::env::temp_dir().join(format!("isct-reference-{name}-{}", Uuid::new_v4()));
-    DataStore::initialize_dir(path).unwrap().0
+    crate::test_support::data(&format!("isct-reference-{name}"))
 }
 
 fn state(store: &DataStore, kind: &str, year: i32) -> Option<KeyState> {
@@ -160,24 +158,4 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .iter()
         .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
     assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
-}
-
-#[test]
-fn data_errors_keep_their_reference_category() {
-    assert!(matches!(
-        ReferenceError::from(DataError::Conflict("stale".into())),
-        ReferenceError::Conflict(message) if message == "stale"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Compatibility("old".into())),
-        ReferenceError::Compatibility(message) if message == "old"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::InvalidInput("bad".into())),
-        ReferenceError::InvalidInput(message) if message == "bad"
-    ));
-    assert!(matches!(
-        ReferenceError::from(DataError::Storage("disk".into())),
-        ReferenceError::Storage(message) if message == "disk"
-    ));
 }

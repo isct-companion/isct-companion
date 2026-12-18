@@ -43,6 +43,30 @@ If port 4173 is occupied, Vite selects another port. The native development
 configuration expects port 4173, so stop the old process before restarting the
 desktop app.
 
+### The command line
+
+`isctcomp` runs Core without a window: `isctcomp <domain> <action>`, with
+JSON answers on stdout and failures, under Core's error codes, on stderr. No
+app's build compiles it.
+
+```sh
+cargo run -p app-core --features cli --bin isctcomp -- --help
+cargo run -p app-core --features cli --bin isctcomp -- query today --data <folder>
+```
+
+Its commands are the operations of `crates/app-core/src/operations.rs`. A
+`WorkspaceQuery` or `WorkspaceIntent` added to Core is one by itself. A new
+desktop command or phone SDK method has to be placed in
+`crates/app-core/src/tests/operations.rs`: as an operation, or with the reason
+it is none. `isctcomp operations` lists every operation with its arguments and
+`isctcomp types` the answers' types.
+
+Only one process opens a data folder, so quit the app first; opening one
+upgrades it as the app does. Without `--data` a debug build uses the
+development app's folder and a release build the installed app's. Reads and
+changes on this device are in place; signing in, refreshing and handing in are
+not yet.
+
 ### The development app
 
 `yarn desktop:dev` and a regular `yarn desktop:build --debug` build a separate app, `app.isctcompanion.dev`
@@ -211,6 +235,9 @@ phase.
 
 Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
 one `<job>=true|false` line per job for the changed paths and suite mode.
+Every change to Core or a shell type-checks the iOS app against Core's
+bindings (`yarn sdk:check-ios`, the same on a Mac) and runs Core's tests with
+the desktop's features and the command line.
 A successful push records its verified plan. A same-repository PR can reuse
 the source checks when its merge tree matches that push's tree and its own
 plan matches the verified plan. Frontend checks run against the PR's Git

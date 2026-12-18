@@ -138,7 +138,7 @@ export function CoursePlanningPage({
     setOfferingPanel(null);
   }
   const panelCourse = panelCourseId
-    ? data.courses.find((c) => c.id === panelCourseId && !c.deletedAt)
+    ? data.courses.find((c) => c.id === panelCourseId)
     : undefined;
   const panelPlacement = panelCourse
     ? workspaceView.placements[panelCourse.id]

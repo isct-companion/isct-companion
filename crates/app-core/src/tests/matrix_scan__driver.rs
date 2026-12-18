@@ -283,9 +283,6 @@ fn the_deadline_and_a_stop_settle_while_recognition_blocks() {
         assert!(settled.timed_out);
         assert_eq!(settled.completed_samples, 0);
         // The late reading is dropped: the outcome stays frozen.
-        while vision.recognitions.load(Ordering::SeqCst) < 1 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
         std::thread::sleep(Duration::from_millis(50));
         let after = driver.poll(&id).unwrap();
         assert_eq!(

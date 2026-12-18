@@ -1,5 +1,6 @@
 use super::*;
-use crate::school_auth::{tests::MemoryVault, SchoolCredentials};
+use crate::school_auth::SchoolCredentials;
+use crate::test_support::MemoryVault;
 
 #[test]
 fn matrix_text_follows_the_editors_visual_row_order() {

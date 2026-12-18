@@ -149,6 +149,7 @@ pub(crate) type ExamShareSlot = Arc<std::sync::OnceLock<Arc<crate::exam_share::E
 /// restarts in `store-index.db`.
 pub(crate) struct Maintenance {
     store: DataStore,
+    course_files: crate::course_files::CourseFiles,
     #[cfg(not(feature = "demo"))]
     exam_share: ExamShareSlot,
     #[cfg(feature = "agent")]
@@ -159,6 +160,7 @@ pub(crate) struct Maintenance {
 impl Maintenance {
     pub(crate) fn new(
         store: DataStore,
+        course_files: crate::course_files::CourseFiles,
         #[cfg(not(feature = "demo"))] exam_share: ExamShareSlot,
         #[cfg(feature = "agent")] submissions: Option<crate::submissions::SubmissionService>,
     ) -> Self {
@@ -172,6 +174,7 @@ impl Maintenance {
             .map_or(earliest, |at| at.max(earliest));
         Self {
             store,
+            course_files,
             #[cfg(not(feature = "demo"))]
             exam_share,
             #[cfg(feature = "agent")]
@@ -187,6 +190,7 @@ impl Maintenance {
                 .clean_cached_materials(now.into())
                 .map_err(|error| error.to_string())
         });
+        let downloads = self.course_files.clean().map_err(|error| error.to_string());
         let gc = self
             .store
             .write(None, |transaction| crate::sync_gc::gc(transaction, now))
@@ -212,6 +216,7 @@ impl Maintenance {
             .map(|_| ())
             .and(retired.map(|_| ()))
             .and(snapshot.map(|_| ()))
+            .and(downloads.map(|_| ()))
             .and(ledger);
         #[cfg(not(feature = "demo"))]
         let result = result.and(exams);

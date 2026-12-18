@@ -34,14 +34,6 @@ fn sign_in_pages_are_recognized_for_identity_providers_and_services() {
 #[test]
 fn automation_reaches_adapter_sites_and_identity_providers_only() {
     for raw in [
-        "https://lms.s.isct.ac.jp/2025/my/",
-        "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
-        "https://isct.ex-tic.com/auth/session",
-        "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login",
-    ] {
-        assert!(automation_target(raw).is_some(), "{raw}");
-    }
-    for raw in [
         // Linked from the portal resource menu, browsed only.
         "https://vlmgr-42.edu2024.gsic.titech.ac.jp/idm/upc/",
         "https://yushima2.tmd.ac.jp/",

@@ -863,7 +863,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private suspend fun commit(intent: WorkspaceIntent) {
         val session = session ?: throw sessionClosed()
         try {
-            if (session.mutateCommit(intent).value() !is OperationResult.Committed) {
+            if (session.commit(intent).value() !is OperationResult.Committed) {
                 throw sdkFailure(ErrorCode.UNAVAILABLE, "workspace commit")
             }
         } catch (error: Exception) {

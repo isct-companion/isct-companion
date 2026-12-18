@@ -76,7 +76,7 @@ fn assert_declared_categories_add_up(data: &Value) {
 /// fills a fresh profile without overwriting what the person saved.
 #[test]
 fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
-    let root = std::env::temp_dir().join(format!("isct-kyomu-captures-{}", Uuid::new_v4()));
+    let root = crate::test_support::folder("isct-kyomu-captures");
     let store = crate::data::DataStore::initialize_dir(root.clone())
         .unwrap()
         .0;
@@ -152,5 +152,4 @@ fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
     assert_eq!(updated["settings"]["departmentId"], chosen);
     assert_eq!(updated["academicProfile"]["admissionYear"], admitted - 1);
     drop(store);
-    std::fs::remove_dir_all(root).unwrap();
 }

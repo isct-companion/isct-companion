@@ -9,7 +9,7 @@ pub(crate) fn service(app: &tauri::AppHandle) -> BackupService {
 }
 
 #[tauri::command]
-pub(crate) async fn export_data(
+pub(crate) async fn export_backup(
     webview: tauri::Webview,
     app: tauri::AppHandle,
 ) -> Result<String, CommandError> {
@@ -54,7 +54,7 @@ pub(crate) async fn save_file(
 }
 
 #[tauri::command]
-pub(crate) async fn import_data(
+pub(crate) async fn import_backup(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     document: String,

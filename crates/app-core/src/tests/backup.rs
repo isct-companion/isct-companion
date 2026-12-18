@@ -9,8 +9,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("core-backup-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::test_support::made_folder("core-backup");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         let backup = BackupService::new(store.clone());
         Self {
@@ -22,6 +21,12 @@ impl Fixture {
     fn add_event(&self, title: &str) -> String {
         let saved = self.store.put_user_record("personal_events", json!({"title": title, "kind": "event", "termId": "2026-3Q", "room": "", "days": [1], "startTime": "10:00", "endTime": "11:00"})).unwrap();
         saved["id"].as_str().unwrap().to_owned()
+    }
+    /// A copy arriving from another device.
+    fn sync_in(&self, document: &Value) {
+        self.backup
+            .apply(document, WorkspaceChangeSource::CloudSync)
+            .unwrap();
     }
     /// Titles of the events that are not deleted.
     fn events(&self) -> Vec<String> {
@@ -37,10 +42,15 @@ impl Fixture {
         titles
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
+
+/// A settings edit without a form.
+fn change_settings(store: &DataStore, edited: Value) {
+    crate::workspace::WorkspaceService::new(store.clone())
+        .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited,
+        })
+        .unwrap();
 }
 
 #[test]
@@ -49,27 +59,19 @@ fn backup_roundtrip_preserves_records_identity_and_later_edits() {
     source.add_event("original");
     let document = source.backup.snapshot().unwrap();
     BackupService::validate(&document).unwrap();
-    assert!(document.get("localNotes").is_none());
     let target = Fixture::new();
     let identity = target.backup.device_id().unwrap();
-    target
-        .backup
-        .apply(&document, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    target.sync_in(&document);
     assert_eq!(target.events(), ["original"]);
     assert_eq!(target.backup.device_id().unwrap(), identity);
     target.add_event("edited while remote request was running");
-    target
-        .backup
-        .apply(&document, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    target.sync_in(&document);
     assert_eq!(target.events().len(), 2);
 }
 
 #[test]
 fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
-    let root =
-        std::env::temp_dir().join(format!("core-legacy-preferences-{}", uuid::Uuid::new_v4()));
+    let root = crate::test_support::folder("core-legacy-preferences");
     let (original, _) = DataStore::initialize_dir(root.clone()).unwrap();
     let legacy = json!({
         "theme": "moss", "notifications": {"classes": false, "classLeadMinutes": 25},
@@ -87,12 +89,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
             [legacy.to_string()],
         )
         .unwrap();
-    crate::workspace::WorkspaceService::new(original.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
-            shown: None,
-            edited: json!({"theme": "warm"}),
-        })
-        .unwrap();
+    change_settings(&original, json!({"theme": "warm"}));
     drop(original);
 
     let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
@@ -137,12 +134,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
     BackupService::new(store.clone())
         .apply(&synced, WorkspaceChangeSource::CloudSync)
         .unwrap();
-    crate::workspace::WorkspaceService::new(store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
-            shown: None,
-            edited: json!({"theme": "mist"}),
-        })
-        .unwrap();
+    change_settings(&store, json!({"theme": "mist"}));
     assert_eq!(store.load_workspace().unwrap()["settings"]["theme"], "mist");
     // The save put the row right, for the devices it syncs to.
     let saved = BackupService::new(store).snapshot().unwrap();
@@ -154,7 +146,6 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         .unwrap()
         .clone();
     assert_eq!(row["value"], json!({"text": "", "base": ""}));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// A restore is the newest edit: it wins over the deletion and the addition
@@ -179,12 +170,10 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     // keeps other lines from the app's later look. Other line breaks are
     // the same lines.
     let style = |site: &str, part: &str, text: &str, base: &str| {
-        crate::workspace::WorkspaceService::new(laptop.store.clone())
-            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
-                shown: None,
-                edited: json!({"customization": {"sites": {site: {part: {"text": text, "base": base}}}}}),
-            })
-            .unwrap();
+        change_settings(
+            &laptop.store,
+            json!({"customization": {"sites": {site: {part: {"text": text, "base": base}}}}}),
+        );
     };
     style(
         "lms",
@@ -206,23 +195,12 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .unwrap();
     laptop.add_event("added after");
     // A preference never changed has no record in the old copy.
-    crate::workspace::WorkspaceService::new(laptop.store.clone())
-        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
-            shown: None,
-            edited: json!({"notifications": {"exams": false}}),
-        })
-        .unwrap();
+    change_settings(&laptop.store, json!({"notifications": {"exams": false}}));
     let exam_reminders = |fixture: &Fixture| {
         fixture.store.load_workspace().unwrap()["settings"]["notifications"]["exams"].clone()
     };
     let phone = Fixture::new();
-    phone
-        .backup
-        .apply(
-            &laptop.backup.snapshot().unwrap(),
-            WorkspaceChangeSource::CloudSync,
-        )
-        .unwrap();
+    phone.sync_in(&laptop.backup.snapshot().unwrap());
     phone.add_event("offline on the phone");
 
     // A mark that is off again shows nothing, and a course counts once
@@ -369,20 +347,14 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         crate::data::cloud_merge::version(&restored).unwrap()
     );
 
-    phone
-        .backup
-        .apply(&restored, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    phone.sync_in(&restored);
     assert_eq!(
         phone.events(),
         ["deleted by mistake", "kept", "offline on the phone"]
     );
     assert_eq!(exam_reminders(&phone), true);
     // The old copy arriving late cannot undo the restore.
-    phone
-        .backup
-        .apply(&old, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    phone.sync_in(&old);
     assert_eq!(
         phone.events(),
         ["deleted by mistake", "kept", "offline on the phone"]
@@ -421,10 +393,7 @@ fn history_restore_overrides_unseen_edits_to_the_same_class() {
     };
     mark("original", "exam");
     let selected = origin.backup.snapshot().unwrap();
-    restoring
-        .backup
-        .apply(&selected, WorkspaceChangeSource::CloudSync)
-        .unwrap();
+    restoring.sync_in(&selected);
 
     // The other device deleted the original and edited the same class again.
     origin
@@ -442,13 +411,7 @@ fn history_restore_overrides_unseen_edits_to_the_same_class() {
         .unwrap();
 
     check_mark(&restoring, &restoring_key);
-    origin
-        .backup
-        .apply(
-            &restoring.backup.snapshot().unwrap(),
-            WorkspaceChangeSource::CloudSync,
-        )
-        .unwrap();
+    origin.sync_in(&restoring.backup.snapshot().unwrap());
     check_mark(&origin, &origin_key);
 }
 
@@ -487,6 +450,7 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
         .unwrap();
     crate::deadlines::Maintenance::new(
         fixture.store.clone(),
+        crate::course_files::CourseFiles::new(fixture.store.clone(), Default::default()),
         #[cfg(not(feature = "demo"))]
         Default::default(),
         #[cfg(feature = "agent")]

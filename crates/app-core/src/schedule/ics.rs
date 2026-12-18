@@ -10,6 +10,7 @@ use super::{calendar_between, OccurrenceKind, ScheduleError, Term};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum CalendarExportScope {
     #[default]

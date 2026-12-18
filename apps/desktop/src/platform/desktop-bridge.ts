@@ -372,7 +372,7 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("application_error", { message }),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
-    mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
+    mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),

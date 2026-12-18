@@ -98,30 +98,12 @@ fn rejects_wrong_password_tampering_and_oversized_payloads() {
 mod backup {
     use super::*;
     use crate::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
+    use crate::test_support::MemoryVault;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     const NEW: &str = "correct horse battery staple";
-
-    #[derive(Clone, Default)]
-    struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
-
-    impl SecretVault for MemoryVault {
-        fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-            self.0.lock().unwrap().insert(account.into(), secret.into());
-            Ok(())
-        }
-
-        fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-            Ok(self.0.lock().unwrap().get(account).cloned())
-        }
-
-        fn delete(&self, account: &str) -> Result<(), SecretError> {
-            self.0.lock().unwrap().remove(account);
-            Ok(())
-        }
-    }
 
     /// Drive has no headless mode, so the file store is a map that can be
     /// taken offline; the vault, encryption and school logins are real.
@@ -135,43 +117,33 @@ mod backup {
         fn backup(&self) -> Option<Vec<u8>> {
             self.files.lock().unwrap().get(FILE_NAME).cloned()
         }
+
+        fn reach(&self) -> Result<MutexGuard<'_, HashMap<String, Vec<u8>>>, DocumentError> {
+            if self.offline.load(Ordering::SeqCst) {
+                return Err(DocumentError::failed(
+                    crate::error_code::ErrorCode::Network,
+                    "offline",
+                ));
+            }
+            Ok(self.files.lock().unwrap())
+        }
     }
 
     impl CredentialFiles for MemoryFiles {
         fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>> {
-            Box::pin(async move {
-                if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "offline",
-                    ));
-                }
-                Ok(self.files.lock().unwrap().get(name).cloned())
-            })
+            Box::pin(async move { Ok(self.reach()?.get(name).cloned()) })
         }
 
         fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
             Box::pin(async move {
-                if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "offline",
-                    ));
-                }
-                self.files.lock().unwrap().insert(name.into(), bytes);
+                self.reach()?.insert(name.into(), bytes);
                 Ok(())
             })
         }
 
         fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
             Box::pin(async move {
-                if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::failed(
-                        crate::error_code::ErrorCode::Network,
-                        "offline",
-                    ));
-                }
-                self.files.lock().unwrap().remove(name);
+                self.reach()?.remove(name);
                 Ok(())
             })
         }
