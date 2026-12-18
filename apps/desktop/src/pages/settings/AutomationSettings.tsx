@@ -67,7 +67,7 @@ export function AutomationSettings({
 }) {
   const [running, setRunning] = useState<string>();
   const locale = data.settings.locale;
-  const tasks = data.scheduledTasks.filter((task) => !task.deletedAt);
+  const tasks = data.scheduledTasks;
   const runNow = async (task: ScheduledTask) => {
     if (!runScheduledTask) return;
     setRunning(task.id);

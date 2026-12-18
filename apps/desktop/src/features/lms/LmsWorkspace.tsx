@@ -181,10 +181,7 @@ export function LmsWorkspaceBody({
       ? { ...opened, title: t("common.syllabus"), url: syllabus ?? opened.url }
       : opened;
   const assignments = useMemo(
-    () =>
-      data.assignments.filter(
-        (a) => a.courseId === course.id && !a.deletedAt && !a.hidden,
-      ),
+    () => data.assignments.filter((a) => a.courseId === course.id && !a.hidden),
     [data.assignments, course.id],
   );
   const assignmentsById = useMemo(

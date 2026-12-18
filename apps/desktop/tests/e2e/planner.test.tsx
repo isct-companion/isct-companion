@@ -99,7 +99,6 @@ function finderPage(
   ];
   const eligibility = options.eligibility ?? {};
   const placedOfferingIds = core.workspace.courses
-    .filter((row) => !row.deletedAt)
     .map((row) => row.offeringId)
     .filter((id): id is string => !!id);
   const row = (course: FinderCourse): FinderRowView => {

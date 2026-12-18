@@ -63,7 +63,7 @@ export function CourseEditors({
         <IntensiveEditor
           opened
           value={data.intensiveSchedules.find(
-            (item) => item.courseId === intensiveCourse.id && !item.deletedAt,
+            (item) => item.courseId === intensiveCourse.id,
           )}
           close={() => courseEditors.editIntensive(null)}
           save={async (value, editing) => {

@@ -289,11 +289,7 @@ describe("shell navigation", () => {
 
     // A lecture naming a deleted course falls back to the lecture list.
     await act(async () => {
-      core.publish(
-        workspaceFixture({
-          courses: [{ ...placedCourse, deletedAt: "2026-10-02T00:00:00Z" }],
-        }),
-      );
+      core.publish(workspaceFixture({ courses: [] }));
       await storeModule.workspaceStore.reload();
     });
     await visit(paths.lectures(placedCourse.id), paths.lectures());
@@ -916,9 +912,7 @@ describe("store failures", () => {
       ),
     );
     await until(() =>
-      expect(
-        core.calls.some((call) => call.command === "commit"),
-      ).toBe(true),
+      expect(core.calls.some((call) => call.command === "commit")).toBe(true),
     );
     await advance(50);
     // The failure is a notice; the page never falls into its error boundary.

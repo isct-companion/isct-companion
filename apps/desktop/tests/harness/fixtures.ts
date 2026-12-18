@@ -194,7 +194,7 @@ export function overviewFor(
   workspace: Workspace,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const active = workspace.courses.filter((row) => !row.deletedAt);
+  const active = workspace.courses;
   const colors: Record<string, string> = {};
   for (const row of active) colors[row.id] = row.color;
   return {
@@ -221,7 +221,7 @@ export function planningWeekFor(
   workspace: Workspace,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const active = workspace.courses.filter((row) => !row.deletedAt);
+  const active = workspace.courses;
   // Blocks land on the day each meeting names, so a fixture course with a
   // Tuesday and a Friday meeting produces blocks on both.
   const blocks = active.flatMap((row) =>
@@ -289,7 +289,7 @@ export function lectureSearchFor(
       fields.some((field) => field.toLowerCase().includes(part)),
     );
   const courses = workspace.courses.filter(
-    (row) => !row.deletedAt && (!term || row.termId === term),
+    (row) => !term || row.termId === term,
   );
   return {
     courseIds: courses
@@ -298,11 +298,7 @@ export function lectureSearchFor(
     assignmentIds: workspace.assignments
       .filter((row) => {
         const course = courses.find((item) => item.id === row.courseId);
-        return (
-          !row.deletedAt &&
-          course &&
-          matches(course.title, course.code, row.title)
-        );
+        return course && matches(course.title, course.code, row.title);
       })
       .map((row) => row.id),
     examKeys: [],

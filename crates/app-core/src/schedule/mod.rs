@@ -337,7 +337,7 @@ pub enum WorkspaceQuery {
     ClassGroups {
         today: String,
     },
-    /// Workspace records as stored, only the fields named (e.g. `settings`,
+    /// Workspace records as stored, without deleted ones, only the fields named (e.g. `settings`,
     /// `plans`), for a page that edits them; settings, terms and the current
     /// term come with every answer.
     Records {
@@ -910,9 +910,15 @@ pub fn query(
         WorkspaceQuery::Records { fields } => {
             let mut records = serde_json::Map::new();
             for field in fields.iter().map(String::as_str).chain(ALWAYS_RECORDS) {
-                if let Some(value) = workspace.get(field) {
-                    records.insert(field.to_owned(), value.clone());
-                }
+                let Some(value) = workspace.get(field) else {
+                    continue;
+                };
+                // Core computes with deleted rows; no page shows one.
+                let shown = match value {
+                    Value::Array(rows) => rows.iter().filter(|row| visible(row)).cloned().collect(),
+                    value => value.clone(),
+                };
+                records.insert(field.to_owned(), shown);
             }
             records.insert(
                 "reminderLeadOptions".into(),

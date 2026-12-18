@@ -357,7 +357,9 @@ describe("schedule query batches", () => {
     });
 
     await expect(
-      scheduleQueries<[boolean]>([{ kind: "validateAcademicProfile", profile }]),
+      scheduleQueries<[boolean]>([
+        { kind: "validateAcademicProfile", profile },
+      ]),
     ).resolves.toEqual([true]);
   });
 
@@ -403,7 +405,8 @@ describe("SQLite repository", () => {
       workspace: workspaceFixture(),
       handle: (command) => {
         if (command === "export_backup") return exported;
-        if (command === "import_backup") throw new Error("core migration failed");
+        if (command === "import_backup")
+          throw new Error("core migration failed");
         return undefined;
       },
     });
@@ -498,11 +501,7 @@ describe("shared workspace routes", () => {
       [paths.settings(), {}, settingsHome],
       ["/settings/bad", {}, settingsHome],
       [paths.lectures("missing"), { courses: [] }, paths.lectures()],
-      [
-        paths.lectures("deleted", "a"),
-        { courses: [{ id: "deleted", deletedAt: "now" }] },
-        paths.lectures(),
-      ],
+      [paths.lectures("deleted", "a"), { courses: [] }, paths.lectures()],
       [paths.lectures("c"), { courses: [{ id: "c" }] }, undefined],
       [
         paths.settings("files"),

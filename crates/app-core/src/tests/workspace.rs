@@ -198,6 +198,19 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
         })
         .unwrap();
     let deleted = service.read_back().unwrap();
+    // Core keeps the row to merge with other devices; a page never gets it.
+    assert!(deleted.workspace["events"][0]["deletedAt"].is_string());
+    let crate::schedule::WorkspaceQueryResult::Records(records) = crate::schedule::query(
+        &deleted.workspace,
+        &Default::default(),
+        crate::schedule::WorkspaceQuery::Records {
+            fields: vec!["events".into()],
+        },
+    )
+    .unwrap() else {
+        panic!("records expected")
+    };
+    assert_eq!(records["events"], json!([]));
     let revived = save(Some(opened(&saved)), "Brought back").unwrap_err();
     assert!(matches!(revived, DataError::Conflict(_)));
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);

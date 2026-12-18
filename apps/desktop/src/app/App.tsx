@@ -556,7 +556,7 @@ export function WorkspaceApp() {
   const showSchoolSetup =
     !readOnly &&
     !data.importStatus.timetableReviewedAt &&
-    !data.courses.some((course) => !course.deletedAt) &&
+    !data.courses.length &&
     !connectedSession(tokyoTechSession);
   const todayToggle = (
     <WorkspaceSidebarToggle
