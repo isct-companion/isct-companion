@@ -47,6 +47,7 @@ struct ClassRoomSheet: View {
                 .themedRows()
             }
             .themedList()
+            .fittedSheet()
             .disabled(busy)
             .navigationTitle(t("timetable.changeRoom"))
             .navigationBarTitleDisplayMode(.inline)
@@ -60,7 +61,6 @@ struct ClassRoomSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
-        .presentationDetents([.medium])
         .task {
             guard let answer = await model.classRoom(block.key) else { return dismiss() }
             room = answer.room
