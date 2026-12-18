@@ -433,7 +433,6 @@ impl Page {
             return;
         }
         match hit {
-            CampusMapStackHit::Amenity => {}
             CampusMapStackHit::Floor { point } if self.pick_unit_at(point) => {}
             CampusMapStackHit::Ground { point } => {
                 let at = [point.longitude, point.latitude];

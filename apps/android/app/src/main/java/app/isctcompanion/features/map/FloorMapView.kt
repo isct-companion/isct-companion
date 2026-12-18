@@ -137,13 +137,9 @@ fun FloorMapView(
         val picture = stack?.takeIf { current?.stacked == true && it.page == current.page && it.hash == current.dataHash }
         StackDrawing(picture, icons, painter::didDraw)
         if (current != null) {
-            val spoken = if (current.stacked) {
-                painter.drawnStack?.takeIf { it.matches(current) }?.plan?.let { plan ->
-                    plan.labels.map { label ->
-                        PlacedMark(current.dataHash, current.levelId, plan.mark(label), label.box.centerX().toInt(), label.box.centerY().toInt())
-                    }
-                }.orEmpty()
-            } else placed.filter { it.hash == current.dataHash && it.level == current.levelId }
+            // The stack draws no marks, so it has none to speak; the card names the room.
+            val spoken = if (current.stacked) emptyList()
+            else placed.filter { it.hash == current.dataHash && it.level == current.levelId }
             SpokenMarks(spoken) { item, place ->
                 val active = painter.canActivate(item, current)
                 if (active) onSelect(place, item.level)
