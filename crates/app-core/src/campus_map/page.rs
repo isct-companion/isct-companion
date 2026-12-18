@@ -434,9 +434,6 @@ impl Page {
         }
         match hit {
             CampusMapStackHit::Amenity => {}
-            CampusMapStackHit::Label { unit_id } => {
-                self.select(&CampusMapPlace::Unit { id: unit_id })
-            }
             CampusMapStackHit::Floor { point } if self.pick_unit_at(point) => {}
             CampusMapStackHit::Ground { point } => {
                 let at = [point.longitude, point.latitude];

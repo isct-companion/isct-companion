@@ -602,7 +602,6 @@ struct FloorMapView: UIViewRepresentable {
                 if let mark = touchedMark, let levelId {
                     guard marks[mark.id] === mark else { return }
                     switch mark.record.kind {
-                    case let .room(id, _, _): onTap(.stackTap(levelId: levelId, hit: .label(unitId: id)))
                     case .amenity: onTap(.stackTap(levelId: levelId, hit: .amenity))
                     default: break
                     }

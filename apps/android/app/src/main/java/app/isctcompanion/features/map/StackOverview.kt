@@ -139,7 +139,7 @@ internal class StackLayout(
     )
 
     companion object {
-        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float, fontPx: Float): StackLayout? {
+        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float): StackLayout? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
             fun plate(polygons: List<CampusMapPolygon>, z: Double): Pair<List<Path>, Offset?> {
                 var label: Offset? = null
@@ -164,7 +164,7 @@ internal class StackLayout(
             }
             val selected = scene.levels.firstOrNull { it.plan != null }
             return StackLayout(floors, plate(scene.stackGround, 0.0).first,
-                selected?.let { plan?.project(sight, it.baseM, visible, density, fontPx) })
+                selected?.let { plan?.project(sight, it.baseM, visible, density) })
         }
     }
 }
@@ -201,7 +201,7 @@ internal fun StackDrawing(picture: StackPicture?, icons: FloorMapIcons, onDrawn:
                 picture.captions.add(RectF(at.x, at.y + text.ascent(), at.x + text.measureText(title), at.y + text.descent()))
             }
         }
-        picture.plan?.draw(drawContext.canvas.nativeCanvas, icons, density, fontSize.toPx()) {
+        picture.plan?.draw(drawContext.canvas.nativeCanvas, icons, density) {
             border(picture.floors.first { it.selected }, colors.accent)
         }
         onDrawn(picture)
