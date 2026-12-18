@@ -147,8 +147,7 @@ fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_els
     );
     assert_eq!(merged(T, &old, &laptop), laptop);
     // An earlier version rewrites the row from the fields it knows, leaving
-    // the history behind or dropping it. What it writes out counts at its edit
-    // time; what it leaves out is no clear (`approach/cloud-record-merge`).
+    // the history behind or dropping it (1.4.2 drops rooms and extra classes).
     let mut aware = laptop.clone();
     aware["rev"] = json!(7);
     aware["updatedBy"] = json!("old phone");
@@ -165,7 +164,7 @@ fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_els
         assert_eq!(joined["rooms"], json!([room]));
         assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
     }
-    // Nor is a list it writes out without the item: only a stamp clears.
+    // Nor is a list without the item.
     let emptied = stamped(
         7,
         "03",
@@ -174,7 +173,6 @@ fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_els
     );
     let joined = merged(T, &laptop, &emptied);
     assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
-    // A field it writes out empty is its clear.
     let cleared = stamped(
         7,
         "03",

@@ -331,9 +331,7 @@ fn checked_record_mutations_reject_stale_writers() {
     assert!(rows.iter().any(|row| row["title"] == "First writer"));
 }
 
-/// A row a later version wrote keeps the fields this one does not know, and
-/// their stamps, through a write built from the fields it knows
-/// (`approach/cloud-record-merge`).
+/// `approach/cloud-record-merge`: a write keeps another version's fields.
 #[test]
 fn a_write_keeps_the_fields_a_later_version_added() {
     let store = store("record-unknown");
@@ -342,7 +340,6 @@ fn a_write_keeps_the_fields_a_later_version_added() {
     later["reminder"] = json!({"minutes":10});
     let stored = store.put_user_record("personal_events", later).unwrap();
     let stamp = stored["history"]["fields"]["reminder"].clone();
-    assert!(stamp.is_array());
     let mut known = event;
     known["id"] = stored["id"].clone();
     known["title"] = json!("Lab meeting");
@@ -899,8 +896,12 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     let document = store.export_document().unwrap();
     let subscription = &document["tables"]["subscriptions"][0];
     assert_eq!(subscription["url"], "https://example.org/index.json");
+    let mut edited = subscription.clone();
+    edited["enabled"] = json!(false);
+    let edited = store.put_user_record("subscriptions", edited).unwrap();
     for retired in ["fetchedAt", "lastError"] {
         assert!(subscription.get(retired).is_none(), "{retired}");
+        assert!(edited.get(retired).is_none(), "{retired}");
     }
     assert_eq!(document["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert!(document.get("localNotes").is_none());

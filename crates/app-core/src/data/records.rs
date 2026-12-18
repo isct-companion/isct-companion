@@ -110,8 +110,7 @@ pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), Dat
     contract_shape(table, value).map(|_| ())
 }
 
-/// `value` as this version's contract for `table` reads it: what it does not
-/// know is left out.
+/// `value` as this version's contract for `table` reads it.
 fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
     use crate::contracts::*;
     fn shape<T: DeserializeOwned + serde::Serialize>(
@@ -138,13 +137,14 @@ fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
     }
 }
 
-/// Writes back into `next` the fields of the stored `previous` this version
-/// does not know (`approach/cloud-record-merge`): a later version wrote them,
-/// and a writer that builds its row from the fields it knows must not drop
-/// them. Their history entries stay with the history `record_edit` carries
-/// over. A stored row this version cannot read at all is one a later version
-/// reshaped; nothing of it can be told apart then, so nothing is carried.
+/// Writes back the stored fields this version does not know, which another
+/// version wrote (`approach/cloud-record-merge`). A stored row it cannot read
+/// at all is a later version's reshaping: nothing is carried then.
 pub(super) fn keep_unknown_fields(table: &str, previous: &Value, next: &mut Value) {
+    let Ok(previous) = current_shape(table, previous.clone()) else {
+        return;
+    };
+    let previous = &previous;
     let Ok(known) = contract_shape(table, previous) else {
         return;
     };

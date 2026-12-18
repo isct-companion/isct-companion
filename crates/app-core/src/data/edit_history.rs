@@ -229,22 +229,18 @@ fn history_of(kind: &str, row: &Value) -> History {
             text(row, "updatedBy").to_owned(),
         )
     };
-    // Each unit it writes out, and each field it writes out empty: a switch
-    // off, a value null. Nothing else, so the rest is older than any write.
-    let mut fields: BTreeMap<String, Stamp> = split(kind, row)
-        .into_keys()
-        .map(|unit| (unit, at.clone()))
-        .collect();
-    for (field, value) in row.as_object().into_iter().flatten() {
-        let empty =
-            value.is_null() || (*value == false && SWITCHES.contains(&(kind, field.as_str())));
-        if empty && !STAMPS.contains(&field.as_str()) {
-            let unit = super::record_fields::group(kind, field).unwrap_or(field);
-            fields.insert(unit.to_owned(), at.clone());
+    // What it writes out, a switch off or a null included; nothing else.
+    let mut fields = BTreeMap::new();
+    if at != Stamp::default() {
+        fields.extend(split(kind, row).into_keys().map(|unit| (unit, at.clone())));
+        for (field, value) in row.as_object().into_iter().flatten() {
+            let empty =
+                value.is_null() || (*value == false && SWITCHES.contains(&(kind, field.as_str())));
+            if empty && !STAMPS.contains(&field.as_str()) {
+                let unit = super::record_fields::group(kind, field).unwrap_or(field);
+                fields.insert(unit.to_owned(), at.clone());
+            }
         }
-    }
-    if at == Stamp::default() {
-        fields.clear();
     }
     History {
         rev: revision(row),
