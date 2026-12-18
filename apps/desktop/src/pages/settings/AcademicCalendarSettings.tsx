@@ -151,7 +151,6 @@ export function AcademicCalendarSettings({
       )
     );
 
-  const own = data.exceptions;
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (readOnly || !editing) return;

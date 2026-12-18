@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import { errorText } from "../lib/error-text";
-import { t } from "../i18n";
 
 type Submission = () => Promise<unknown> | void;
 

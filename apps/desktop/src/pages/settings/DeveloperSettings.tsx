@@ -41,7 +41,6 @@ export function useDeveloperMode() {
 
 export function DeveloperSettings({
   data,
-  update,
   saveAcademicProfile,
   developer,
   setDeveloper,
@@ -49,7 +48,6 @@ export function DeveloperSettings({
   desktop,
 }: {
   data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
   saveAcademicProfile: (
     shown: AcademicProfile,
     edited: AcademicProfile,
