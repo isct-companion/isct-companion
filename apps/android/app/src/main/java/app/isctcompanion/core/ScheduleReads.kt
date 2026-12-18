@@ -92,7 +92,7 @@ internal class TimetableWeeks {
         val generation = reads.generation
         // A cold read fills the swipe window. Refreshes cover the pages visible while swiping.
         val reach: UByte = if (shown[monday] == null) 4u else 1u
-        val query = WorkspaceQuery.TimetableWeeks(Format.civil(monday), reach, TimetableMode.CLASSES)
+        val query = WorkspaceQuery.TimetableWeeks(Format.civil(monday), reach)
 
         while (generation == reads.generation) {
             val snapshot = read(query) ?: return null

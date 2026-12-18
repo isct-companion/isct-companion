@@ -1,6 +1,6 @@
 pub(crate) use super::profile_validation::validate_academic_profile;
-pub(crate) use planning::planning_week;
 pub use planning::PlanningWeek;
+pub(crate) use planning::{planning_week, week_length};
 #[cfg(feature = "ts")]
 pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 

@@ -545,6 +545,14 @@ final class AppModel {
         syncSnapshot = snapshot
     }
 
+    /// The Monday the timetable opens on (Core's `TodayView.timetableMonday`):
+    /// this week's, or the coming week's on a weekend day this week does not
+    /// show; this week's until Core has answered.
+    var timetableMonday: Date {
+        today.flatMap { Self.date($0.timetableMonday + "T00:00:00+09:00") }
+            ?? TimetableScreen.monday(of: AppClock.now)
+    }
+
     func week(starting monday: Date) async -> TimetablePage? {
         guard let session else { return nil }
         return await timetableWeeks.week(starting: monday, session: session)
@@ -1037,17 +1045,37 @@ extension AppModel {
         return check
     }
 
-    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
-    /// desktop's event editor does; Core gives it a colour. `false` when Core
-    /// did not take it.
-    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
-        let draft: [String: Any] = [
+    /// A stored weekly event as its form opens on it (Core's `EventDraft`);
+    /// none once it is gone.
+    func eventDraft(id: String) async -> EventDraft? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.eventDraft(id: id)]).value(),
+            case let .eventDraft(draft)? = result.values.first
+        else { return nil }
+        return draft
+    }
+
+    /// Saves a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
+    /// desktop's event editor does: a new one, to which Core gives a colour,
+    /// or with `editing` the stored one its form opened on, keeping `color`.
+    /// `false` when Core did not take it.
+    func saveEvent(
+        termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String,
+        color: String?, editing: EditedRow?
+    ) async -> Bool {
+        var draft: [String: Any] = [
             "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
         ]
+        if let color { draft["color"] = color }
         guard let data = try? JSONSerialization.data(withJSONObject: draft),
             let json = String(data: data, encoding: .utf8)
         else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
+        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: editing))
+    }
+
+    /// Deletes the stored weekly event its form opened on.
+    func deleteEvent(_ editing: EditedRow) async -> Bool {
+        await editWorkspace(.deleteEvent(event: editing))
     }
 }
 

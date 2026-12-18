@@ -83,8 +83,11 @@ extension TimetableScreen {
     /// One block (slotledger `approach/timetable-*`): a solid course fill,
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
+    /// A tap views: the course or an exam's details. A long press changes:
+    /// a class's marks and room, or a weekly event's form.
     func blockView(
-        _ block: Occurrence, height: CGFloat, narrow: Bool, openExam: @escaping (Occurrence) -> Void
+        _ block: Occurrence, height: CGFloat, narrow: Bool,
+        openExam: @escaping (Occurrence) -> Void, openEvent: @escaping (Occurrence) -> Void
     ) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
@@ -166,6 +169,13 @@ extension TimetableScreen {
                 NavigationLink(value: CourseRoute(id: id, zoom: block.key)) { content }
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
+            } else if block.kind == .event {
+                content
+                    .onLongPressGesture {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        openEvent(block)
+                    }
+                    .accessibilityAction(named: Text(t("courses.editWeeklyEvent"))) { openEvent(block) }
             } else {
                 content
             }

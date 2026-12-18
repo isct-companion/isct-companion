@@ -253,6 +253,8 @@ export function planningWeekFor(
         .filter((block) => block.day === index + 1)
         .map(({ day: _day, ...block }) => block),
     })),
+    // Core's `week_length`: Friday, or the last weekend day a meeting falls on.
+    weekLength: Math.max(5, ...blocks.map((block) => block.day)),
     conflictCount: 0,
     conflicts: [],
     ...overrides,

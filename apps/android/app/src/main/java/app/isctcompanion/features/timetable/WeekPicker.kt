@@ -81,7 +81,7 @@ fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pic
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { pick(thisWeek()) }) { Text(t("timetable.backToToday")) }
+            TextButton(onClick = { pick(model.timetableMonday) }) { Text(t("timetable.backToToday")) }
         }
         val quarterOfShown = shown?.weeks?.firstOrNull { it.monday == selected }?.term
         LazyRow(contentPadding = PaddingValues(horizontal = Theme.space8), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {

@@ -2,12 +2,14 @@ import IsctCore
 import SwiftUI
 
 /// 時間割: a dated week. Blocks come from Core's `TimetablePage` for
-/// Monday–Friday, whatever quarter the week is in; the title opens a picker
-/// that names each week's quarter (`TimetableYear`). A long press marks one
-/// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class). A weekly event is added from 「＋」 (today) or a long
-/// press on an empty cell (that day and periods); adding and planning
-/// courses stay on desktop.
+/// Monday–Friday and the weekend days Core adds, whatever quarter the week is
+/// in; a phone shows five days at a time and the rest scroll into view
+/// within the week (slotledger e6w43h). The title opens a picker that names
+/// each week's quarter (`TimetableYear`). A long press marks one session as
+/// an exam, a quiz or 休講 (choosing the checked mark again makes it a plain
+/// class). A weekly event is added from 「＋」 (today) or a long press on an
+/// empty cell (that day and periods), and a long press on one opens it to edit or
+/// delete; adding and planning courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
@@ -16,8 +18,16 @@ struct TimetableScreen: View {
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
-    @State private var newEvent: NewEventRequest?
+    @State private var eventForm: EventRequest?
     @State private var dragOffset: CGFloat = 0
+    /// How far the shown week's days have scrolled past Monday; a neighbour
+    /// always rests at Monday.
+    @State private var dayShift: CGFloat = 0
+    /// The day shift a drag started from.
+    @State private var dragStart: CGFloat?
+    /// A day to bring into view once its week is read: today, or a date a
+    /// link opened.
+    @State private var focusDay: Date?
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
     @State private var passing: (step: Int, turn: Int)?
@@ -60,15 +70,16 @@ struct TimetableScreen: View {
         // grid's data, and a vertical pull would fight the week swipe.
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space6) {
-                let thisWeek = Self.monday(of: AppClock.now)
+                let thisWeek = model.timetableMonday
                 TimetableHeader(
                     monday: monday,
+                    days: length(week),
                     year: year,
                     exportTerm: shownTerm,
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
-                    addEvent: { newEvent = NewEventRequest(day: AppClock.now) }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek, focus: AppClock.now) } },
+                    addEvent: { eventForm = .new(day: AppClock.now) }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -93,9 +104,17 @@ struct TimetableScreen: View {
         .background(Theme.bg)
         .sensoryFeedback(.selection, trigger: ticks.count)
         .toolbar(.hidden, for: .navigationBar)
+        // The page opens on Core's week for today, and follows it when that
+        // changes (midnight, a weekend day the week now shows) unless the
+        // person moved to another week.
+        .onChange(of: model.timetableMonday, initial: true) { old, new in
+            if monday == old || monday == Self.monday(of: AppClock.now) && old == new {
+                show(new, focus: AppClock.now)
+            }
+        }
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
-                show(Self.monday(of: day))
+                show(Self.monday(of: day), focus: day)
                 navigator.timetableDate = nil
             }
         }
@@ -107,6 +126,7 @@ struct TimetableScreen: View {
             guard let loaded = await model.week(starting: monday), !Task.isCancelled else { return }
             guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
             model.lastTimetableAxis = loaded.axis
+            bringFocusIntoView()
             guard let number = await model.academicYear(of: monday),
                 year?.year != number || yearSnapshot?.revision != weekRevision || year?.quarters.isEmpty == true
             else { return }
@@ -122,8 +142,8 @@ struct TimetableScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(item: $newEvent) { request in
-            NewEventSheet(request: request)
+        .sheet(item: $eventForm) { request in
+            EventSheet(request: request)
                 .presentationDetents([.large])
         }
         .sheet(item: $examDetails) { selection in
@@ -151,31 +171,86 @@ struct TimetableScreen: View {
     /// The week and its blocks change in the same update. Set apart (the
     /// blocks a frame later, from `onChange`), the grid slid in empty and its
     /// cards popped in where they stand. A jump (今日, the picker, a link)
-    /// drops a turn still gliding, so that turn never lands on top of it.
-    private func show(_ next: Date) {
+    /// drops a turn still gliding, so that turn never lands on top of it. A
+    /// week opens at Monday, or where `focus` shows.
+    private func show(_ next: Date, focus: Date? = nil) {
         passing = nil
         dragOffset = 0
+        dragStart = nil
+        dayShift = 0
         monday = next
+        focusDay = focus
+        bringFocusIntoView()
+    }
+
+    /// Scrolls the shown week to `focusDay` once the week is read, as the
+    /// last of the columns one screen shows.
+    private func bringFocusIntoView() {
+        guard let focus = focusDay, let week else { return }
+        focusDay = nil
+        guard let index = week.agendas.firstIndex(where: { $0.date == AppModel.civil(focus) }) else { return }
+        let shown = shownColumns(week.agendas.count)
+        dayShift = CGFloat(max(0, index - shown + 1)) * columnStride(shown)
     }
 
     /// The weeks lie side by side and follow the finger; a release turns or
     /// settles as `PageRelease` decides (slotledger `approach/motion-course-zoom`).
-    /// With Reduce Motion the grid stays put and the week cross-fades.
+    /// With Reduce Motion the grid stays put and the week cross-fades. A week
+    /// with more days than one screen shows scrolls through them first; only
+    /// a drag that starts at its first or last day moves the weeks, so one
+    /// that scrolls to that day stops there, giving a little.
     private func follow(_ dx: CGFloat) {
         // A drag that starts before a turn rests takes over from the new week.
         if passing != nil { land() }
-        ticks.follow(dx, page: gridWidth + Self.weekGap)
-        if !reduceMotion { dragOffset = dx }
+        let start = dragStart ?? dayShift
+        dragStart = start
+        let past = overflow(start - dx)
+        dayShift = start - dx + past
+        let pulls = pullsWeeks(past, from: start)
+        ticks.follow(pulls ? past : 0, page: gridWidth + Self.weekGap)
+        if !reduceMotion { dragOffset = pulls ? past : past * Self.edgeGive }
     }
 
     private func release(_ dx: CGFloat, velocity: CGFloat) {
-        guard let step = PageRelease.step(travel: dx, velocity: velocity, page: gridWidth + Self.weekGap) else {
-            ticks.land(nil)
-            withAnimation(PageRelease.settle(from: dragOffset, to: 0, velocity: velocity)) { dragOffset = 0 }
+        let start = dragStart ?? dayShift
+        let past = overflow(start - dx)
+        dragStart = nil
+        if pullsWeeks(past, from: start),
+            let step = PageRelease.step(travel: past, velocity: velocity, page: gridWidth + Self.weekGap)
+        {
+            turn(step == .next ? 1 : -1, velocity: velocity)
             return
         }
-        turn(step == .next ? 1 : -1, velocity: velocity)
+        ticks.land(nil)
+        withAnimation(PageRelease.settle(from: dragOffset, to: 0, velocity: velocity)) { dragOffset = 0 }
+        // Within the week the days come to rest on a whole column, carried
+        // on a little the way they were thrown.
+        let shown = shownColumns(length(week))
+        let stride = columnStride(shown)
+        guard stride > 0 else { return }
+        let projected = dayShift - velocity * Self.dayThrow
+        let rest = min(max((projected / stride).rounded() * stride, 0), maxShift(week))
+        withAnimation(PageRelease.settle(from: dayShift, to: rest, velocity: -velocity)) { dayShift = rest }
     }
+
+    /// How far `shift` lies past the shown week's first or last day, toward
+    /// the previous week (positive) or the next (negative).
+    private func overflow(_ shift: CGFloat) -> CGFloat {
+        min(max(shift, 0), maxShift(week)) - shift
+    }
+
+    /// Whether a pull `past` the first or last day reaches the weeks: only
+    /// from a drag that started at that day.
+    private func pullsWeeks(_ past: CGFloat, from start: CGFloat) -> Bool {
+        if past > 0 { return start <= 0.5 }
+        if past < 0 { return start >= maxShift(week) - 0.5 }
+        return false
+    }
+
+    /// Seconds of a throw's speed the days carry on for when they settle.
+    private static let dayThrow: CGFloat = 0.15
+    /// How far the days follow a pull past the day a drag scrolled to.
+    private static let edgeGive: CGFloat = 0.2
 
     private func turn(_ step: Int, velocity: CGFloat = 0) {
         if passing != nil { land() }
@@ -207,8 +282,34 @@ struct TimetableScreen: View {
 
     // MARK: Grid
 
-    private func days(from start: Date) -> [Date] {
-        (0..<5).compactMap { Calendar.tokyo.date(byAdding: .day, value: $0, to: start) }
+    private func days(from start: Date, count: Int) -> [Date] {
+        (0..<count).compactMap { Calendar.tokyo.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    /// The days from Monday a week shows: Core's, five until it is read.
+    private func length(_ week: TimetablePage?) -> Int { week?.agendas.count ?? 5 }
+
+    /// Space the day columns share beside the period column.
+    private var dayArea: CGFloat { gridWidth - Self.periodWidth - Self.columnSpacing }
+
+    /// The columns one screen shows: five on a phone, more where they fit
+    /// at `minimumColumn`, never more than the week has.
+    private func shownColumns(_ length: Int) -> Int {
+        let fit = Int((dayArea + Self.columnSpacing) / (Self.minimumColumn + Self.columnSpacing))
+        return min(length, max(5, fit))
+    }
+
+    private func columnWidth(_ shown: Int) -> CGFloat {
+        max(0, (dayArea - CGFloat(shown - 1) * Self.columnSpacing) / CGFloat(shown))
+    }
+
+    private func columnStride(_ shown: Int) -> CGFloat { columnWidth(shown) + Self.columnSpacing }
+
+    /// How far a week's days scroll: the columns past one screen's worth.
+    private func maxShift(_ week: TimetablePage?) -> CGFloat {
+        let count = length(week)
+        let shown = shownColumns(count)
+        return CGFloat(count - shown) * columnStride(shown)
     }
 
     /// Space between two weeks while they pass: past the gutter, so a
@@ -223,7 +324,8 @@ struct TimetableScreen: View {
         return ZStack(alignment: .topLeading) {
             ForEach([-1, 0, 1], id: \.self) { slot in
                 let start = Calendar.tokyo.date(byAdding: .day, value: 7 * slot, to: monday) ?? monday
-                grid(start, week: model.timetableWeeks[start])
+                let week = model.timetableWeeks[start]
+                grid(start, week: week, shift: slot == 0 ? min(dayShift, maxShift(week)) : 0)
                     .offset(x: CGFloat(slot) * page + dragOffset)
                     .allowsHitTesting(slot == 0)
                     .accessibilityHidden(slot != 0)
@@ -238,24 +340,35 @@ struct TimetableScreen: View {
 
     private static let columnSpacing: CGFloat = 3
     private static let periodWidth: CGFloat = 26
+    /// The narrowest day column a wide screen fits more days at.
+    private static let minimumColumn: CGFloat = 60
 
-    private func grid(_ start: Date, week: TimetablePage?) -> some View {
+    /// A week: the period column stays, the day columns beside it scroll by
+    /// `shift` when the week has more days than one screen shows.
+    private func grid(_ start: Date, week: TimetablePage?, shift: CGFloat) -> some View {
         let axis = week?.axis ?? self.axis
         let rowHeight = self.rowHeight(axis)
         let height = rowHeight * CGFloat(axis?.length ?? 12.5)
-        let days = days(from: start)
+        let count = length(week)
+        let days = days(from: start, count: count)
+        let width = columnWidth(shownColumns(count))
+        let strip = DayStrip(shift: shift, limit: maxShift(week), width: dayArea)
         return VStack(spacing: Theme.space3) {
             // The weekday group steps to the weeks a swipe turns to. The
             // pager hides its neighbours from accessibility.
             HStack(spacing: Self.columnSpacing) {
                 Color.clear.frame(width: Self.periodWidth, height: 1)
-                ForEach(days, id: \.self) { day in dayHeader(day).frame(maxWidth: .infinity) }
+                strip.wrap {
+                    HStack(spacing: Self.columnSpacing) {
+                        ForEach(days, id: \.self) { day in dayHeader(day).frame(width: width) }
+                    }
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if start == monday { weekdayRowHeight = height }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(weekDateRange(from: start))
+            .accessibilityLabel(weekDateRange(from: start, days: count))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: turn(1)
@@ -267,8 +380,12 @@ struct TimetableScreen: View {
             .accessibilityAction(named: Text(t("today.nextWeek"))) { turn(1) }
             HStack(alignment: .top, spacing: Self.columnSpacing) {
                 periodColumn(axis, rowHeight: rowHeight).frame(width: Self.periodWidth, height: height, alignment: .top)
-                ForEach(days, id: \.self) { day in
-                    dayColumn(day, week: week, axis: axis, rowHeight: rowHeight).frame(maxWidth: .infinity).frame(height: height)
+                strip.wrap {
+                    HStack(alignment: .top, spacing: Self.columnSpacing) {
+                        ForEach(days, id: \.self) { day in
+                            dayColumn(day, week: week, axis: axis, rowHeight: rowHeight).frame(width: width, height: height)
+                        }
+                    }
                 }
             }
         }
@@ -353,9 +470,11 @@ struct TimetableScreen: View {
                         let bottom = axis.offset(block.grid?.endTime ?? block.endTime) * rowHeight
                         let lanes = CGFloat(block.grid?.lanes ?? 1)
                         let width = column.size.width / lanes
-                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1) {
-                            examDetails = TimetableExamSelection(block: $0)
-                        }
+                        blockView(
+                            block, height: max(bottom - top - 4, 24), narrow: lanes > 1,
+                            openExam: { examDetails = TimetableExamSelection(block: $0) },
+                            openEvent: { eventForm = .stored($0.id) }
+                        )
                             .frame(width: width)
                             // Placed by layout, not by offset, so where a block
                             // is drawn is where it answers a tap.
@@ -379,7 +498,7 @@ struct TimetableScreen: View {
                     .contentShape(.rect)
                     .contextMenu {
                         Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus") {
-                            newEvent = NewEventRequest(day: day, periods: row.periods)
+                            eventForm = .new(day: day, periods: row.periods)
                         }
                     }
                     .padding(.top, CGFloat(row.top) * rowHeight)
@@ -411,13 +530,43 @@ struct TimetableScreen: View {
         return hero.occurrence.key == block.key
     }
 
+    /// The Monday of `date`'s week. Which week the page opens on for today
+    /// is Core's (`AppModel.timetableMonday`).
     static func monday(of date: Date) -> Date {
         let calendar = Calendar.tokyo
         let start = calendar.startOfDay(for: date)
         let weekday = calendar.component(.weekday, from: start)
-        // Saturday and Sunday look ahead to the coming week.
-        let offset = weekday == 1 ? 1 : weekday == 7 ? 2 : 2 - weekday
+        let offset = weekday == 1 ? -6 : 2 - weekday
         return calendar.date(byAdding: .day, value: offset, to: start) ?? start
+    }
+}
+
+/// The day columns of a week, clipped to the space beside the period column
+/// and moved by `shift`. An edge with more days past it fades a little, so
+/// the days out of view read as there.
+private struct DayStrip {
+    let shift: CGFloat
+    let limit: CGFloat
+    let width: CGFloat
+
+    private static let fade = Theme.space6
+
+    func wrap<Days: View>(@ViewBuilder _ days: () -> Days) -> some View {
+        days()
+            .offset(x: -shift)
+            .frame(width: width, alignment: .leading)
+            .clipped()
+            // Days scrolled out of view take no touches over the period column.
+            .contentShape(Rectangle())
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0.3), .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: shift > 0.5 ? Self.fade : 0)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0.3)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: shift < limit - 0.5 ? Self.fade : 0)
+                }
+            }
     }
 }
 

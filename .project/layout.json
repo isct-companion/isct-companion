@@ -182,9 +182,21 @@
     "approach/core-deadline-plan",
     "goal/core-decides-shells-render",
     "approach/native-sdk-uniffi",
-    "approach/desktop-only-features-compiled-out"
+    "approach/desktop-only-features-compiled-out",
+    "d/vdzzx6"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "cond",
+     "name": "构建目标",
+     "def": "显式构建的命令行版本或常规桌面和移动端版本"
+    },
+    {
+     "kind": "object",
+     "name": "CLI 代码及专用依赖",
+     "def": "命令行入口、参数解析及其专用依赖"
+    }
+   ]
   },
   {
    "id": "t24",
@@ -359,6 +371,31 @@
      "kind": "cond",
      "name": "位置",
      "def": "操作所在的页面"
+    },
+    {
+     "kind": "object",
+     "name": "每周日程",
+     "def": "用户自己建的每周重复日程"
+    },
+    {
+     "kind": "object",
+     "name": "日程块",
+     "def": "课表上画出的每周日程"
+    },
+    {
+     "kind": "cond",
+     "name": "手势",
+     "def": "手机上对课表块的操作，取值为点按或长按"
+    },
+    {
+     "kind": "object",
+     "name": "课表块",
+     "def": "课表上的课程块和日程块"
+    },
+    {
+     "kind": "object",
+     "name": "日程编辑表单",
+     "def": "每周日程的编辑与删除表单"
     }
    ],
    "title": "产品范围",
@@ -446,9 +483,71 @@
     "approach/timetable-block-true-time",
     "approach/timetable-exam-emphasis",
     "approach/motion-tokens",
-    "approach/motion-course-zoom"
+    "approach/motion-course-zoom",
+    "d/e6w43h"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "周末列",
+     "def": "时间表一周里周六、周日的列"
+    },
+    {
+     "kind": "object",
+     "name": "周内滚动",
+     "def": "一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"
+    },
+    {
+     "kind": "object",
+     "name": "翻周",
+     "def": "时间表换到上一周或下一周"
+    },
+    {
+     "kind": "cond",
+     "name": "学期周末安排",
+     "def": "该学期是否有课或每周日程落在周六或周日"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "显示时间表的平台，取值为手机、iPad 或桌面"
+    },
+    {
+     "kind": "cond",
+     "name": "时机",
+     "def": "时间表显示的时刻，取值为翻周后或打开时"
+    },
+    {
+     "kind": "cond",
+     "name": "今天",
+     "def": "今天是工作日还是周末"
+    },
+    {
+     "kind": "cond",
+     "name": "周末列",
+     "def": "该周是否含周末列"
+    },
+    {
+     "kind": "cond",
+     "name": "宽度",
+     "def": "屏幕宽度是否放得下 7 列"
+    },
+    {
+     "kind": "cond",
+     "name": "天数模式",
+     "def": "桌面课程页的 5 天或 7 天开关状态"
+    },
+    {
+     "kind": "cond",
+     "name": "本周单次安排",
+     "def": "该周是否有单次的课、考试或日程落在周末某天"
+    },
+    {
+     "kind": "object",
+     "name": "时间表内容",
+     "def": "手机课表和桌面日历显示的课程、考试和个人日程"
+    }
+   ]
   },
   {
    "id": "t45",
@@ -616,9 +715,31 @@
     "d/8ngye5",
     "d/kbhgzn",
     "d/tf1qmx",
-    "d/21m7nk"
+    "d/21m7nk",
+    "d/y11by3"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "数据错误报告",
+     "def": "公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"
+    },
+    {
+     "kind": "object",
+     "name": "errata 短链接",
+     "def": "forms.isctcomp.app/errata，数据错误专用的表单短链接"
+    },
+    {
+     "kind": "object",
+     "name": "旧数据报告入口",
+     "def": "旧版 App 打开的 forms.isctcomp.app/feedback?type=data"
+    },
+    {
+     "kind": "object",
+     "name": "Isct-Data Issues 链接",
+     "def": "面向公众、指向 Isct-Data GitHub Issues 的报告链接"
+    }
+   ]
   },
   {
    "id": "t62",

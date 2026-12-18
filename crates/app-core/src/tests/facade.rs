@@ -1049,7 +1049,7 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         json!({"kind":"courseContent","courseId":course,"now":now}),
         json!({"kind":"assignmentDetail","assignmentId":"lms-assignment:1001"}),
         json!({"kind":"lectureSearch","term":"2026-3Q","query":"handout"}),
-        json!({"kind":"timetableWeeks","monday":"2026-10-05","reach":1,"mode":"classes"}),
+        json!({"kind":"timetableWeeks","monday":"2026-10-05","reach":1}),
         json!({"kind":"todayAgenda","date":null,"now":now}),
         json!({"kind":"dayAgenda","term":"2026-3Q","date":"2026-10-05"}),
         json!({"kind":"calendarState","date":"2026-10-14"}),
