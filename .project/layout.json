@@ -47,9 +47,9 @@
     "approach/desktop-close-window",
     "d/bt8c1x",
     "d/0n9dsj",
-    "approach/settings-layering",
     "approach/desktop-about-page",
-    "approach/feedback-google-form"
+    "approach/feedback-google-form",
+    "approach/settings-layering"
    ],
    "names": [
     {
@@ -98,9 +98,11 @@
     "constraint/public-data-semantics",
     "goal/isct-data-reproducible-pipelines",
     "d/yej0dc",
-    "d/ty6xqz",
     "d/j2y41t",
-    "d/354rvy"
+    "d/354rvy",
+    "d/ty6xqz",
+    "d/0e27mh",
+    "d/hrmv0s"
    ],
    "names": [
     {
@@ -153,9 +155,9 @@
    "members": [
     "goal/release-1-2-0",
     "approach/app-store-school-review",
+    "d/7e98hy",
     "goal/release-assets-clean",
-    "approach/mobile-updates-and-sideload",
-    "d/7e98hy"
+    "approach/mobile-updates-and-sideload"
    ],
    "names": [
     {
@@ -178,25 +180,14 @@
    "members": [
     "approach/snapshot-without-offerings",
     "approach/core-operation-ownership",
-    "approach/single-commit-path-events",
-    "approach/core-deadline-plan",
     "goal/core-decides-shells-render",
     "approach/native-sdk-uniffi",
     "approach/desktop-only-features-compiled-out",
-    "d/vdzzx6"
+    "approach/single-commit-path-events",
+    "approach/core-deadline-plan",
+    "approach/agent-tool-registry"
    ],
-   "names": [
-    {
-     "kind": "cond",
-     "name": "构建目标",
-     "def": "显式构建的命令行版本或常规桌面和移动端版本"
-    },
-    {
-     "kind": "object",
-     "name": "CLI 代码及专用依赖",
-     "def": "命令行入口、参数解析及其专用依赖"
-    }
-   ]
+   "names": []
   },
   {
    "id": "t24",
@@ -221,26 +212,13 @@
     "approach/school-credentials-bundle",
     "approach/otp-qr-import",
     "d/q4f1f6",
-    "d/gfac7y",
-    "approach/school-second-factor-user-managed"
+    "approach/school-second-factor-user-managed",
+    "d/gfac7y"
    ],
    "names": [],
    "title": "凭据与敏感数据",
    "kind": "behavior",
    "desc": "学校凭据等敏感数据的保管、加密备份与不同步范围"
-  },
-  {
-   "id": "t26",
-   "members": [
-    "approach/mcp-local-server",
-    "approach/agent-tool-registry",
-    "approach/mcp-reads-project-core-read-models",
-    "approach/mcp-dev-school-fetch"
-   ],
-   "names": [],
-   "title": "本地 MCP 服务",
-   "kind": "behavior",
-   "desc": "桌面本地 MCP 服务的开关、认证、工具分级与暴露范围"
   },
   {
    "id": "t27",
@@ -289,16 +267,17 @@
    "desc": "学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式",
    "members": [
     "approach/school-browser-core-engine",
-    "constraint/school-write-boundary",
     "approach/school-web-resident",
-    "approach/school-web-windows-host-later",
     "approach/school-web-host-contract",
     "constraint/school-network-two-stacks",
-    "approach/school-web-front-page",
     "approach/school-web-input-layer",
     "d/mesqfz",
     "d/2brbna",
-    "d/3andy2"
+    "d/3andy2",
+    "constraint/school-write-boundary",
+    "approach/school-web-windows-host-later",
+    "approach/school-web-front-page",
+    "d/1cg7qm"
    ],
    "names": []
   },
@@ -332,9 +311,9 @@
    "id": "t34",
    "members": [
     "goal/product-promise",
+    "approach/course-editing-desktop-only",
     "goal/school-owner-only",
     "goal/product-targets",
-    "approach/course-editing-desktop-only",
     "d/jbjmwg"
    ],
    "names": [
@@ -377,11 +356,6 @@
      "kind": "object",
      "name": "每周日程",
      "def": "用户自己建的每周重复日程"
-    },
-    {
-     "kind": "object",
-     "name": "日程块",
-     "def": "课表上画出的每周日程"
     },
     {
      "kind": "cond",
@@ -430,7 +404,8 @@
     "d/tv98tk",
     "approach/lms-submission-contract",
     "approach/submission-capabilities",
-    "approach/course-finder-rules"
+    "approach/course-finder-rules",
+    "d/1vn8nc"
    ],
    "names": [
     {
@@ -480,10 +455,10 @@
     "approach/windows-artifact-signing",
     "env/updater-signing",
     "env/android-release-signing",
-    "env/ios-signing-secrets",
     "env/android-dev-windows",
     "env/icloud-cloudkit-setup",
-    "env/google-oauth-registration"
+    "env/google-oauth-registration",
+    "env/ios-signing-secrets"
    ],
    "names": []
   },
@@ -591,16 +566,16 @@
   {
    "id": "t47",
    "members": [
-    "approach/campus-vpn-layout",
     "goal/campus-printer-desktop",
     "approach/printer-student-id-from-verified-portal",
     "approach/printer-windows-direct-lpd",
     "approach/printer-availability-probe",
     "approach/printer-macos-cups-queue",
     "approach/printer-delivery-recovery",
-    "d/axcgvd",
     "d/402cn8",
-    "d/a6r1vm"
+    "d/a6r1vm",
+    "approach/campus-vpn-layout",
+    "d/axcgvd"
    ],
    "names": [],
    "title": "校园工具",
@@ -615,9 +590,9 @@
    "members": [
     "dep/campus-map-data",
     "approach/campus-map-imdf-subset",
-    "approach/campus-map-canonical-ids",
     "approach/campus-map-generated-geometry-untracked",
-    "d/mx4e0k"
+    "d/mx4e0k",
+    "approach/campus-map-canonical-ids"
    ],
    "names": []
   },
@@ -627,15 +602,15 @@
    "kind": "behavior",
    "desc": "校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式",
    "members": [
-    "goal/campus-map-ios",
     "goal/campus-map-desktop",
     "approach/campus-map-geojson-in-core",
     "approach/campus-map-entrances",
-    "approach/campus-map-room-matching",
     "approach/campus-map-icons",
     "approach/campus-map-selection",
     "approach/campus-map-search",
-    "approach/campus-map-card"
+    "approach/campus-map-card",
+    "goal/campus-map-ios",
+    "approach/campus-map-room-matching"
    ],
    "names": [
     {
@@ -668,13 +643,14 @@
     "approach/subscription-polling",
     "d/0mzmh8",
     "d/wdhsvf",
-    "d/33a15k",
-    "d/8j3ytx",
     "d/aa17ta",
     "d/h8nbng",
     "d/jdedyx",
     "d/p26m6s",
-    "d/wdhvm1"
+    "d/wdhvm1",
+    "d/33a15k",
+    "d/8j3ytx",
+    "d/a81nx4"
    ],
    "names": [
     {
@@ -732,7 +708,10 @@
     "d/kbhgzn",
     "d/tf1qmx",
     "d/21m7nk",
-    "d/y11by3"
+    "d/y11by3",
+    "d/qkw9k6",
+    "d/avxn2z",
+    "d/fkrw38"
    ],
    "names": [
     {
@@ -767,7 +746,8 @@
     "d/p4jdj5",
     "d/hhdakh",
     "d/0x5zh1",
-    "d/8y63kb"
+    "d/8y63kb",
+    "d/s7t8fz"
    ],
    "names": [],
    "title": "学校网页登录",
@@ -787,6 +767,68 @@
     "d/azfvr2"
    ],
    "names": []
+  },
+  {
+   "id": "t65",
+   "title": "命令行与本地 MCP",
+   "kind": "behavior",
+   "desc": "App 之外的两个入口：命令行程序 isctcomp 的范围、分级、数据与账号，以及桌面本地 MCP 服务的开关、认证与暴露范围",
+   "members": [
+    "d/j3cqr0",
+    "d/rbczyk",
+    "d/9shayn",
+    "d/vdzzx6",
+    "approach/mcp-reads-project-core-read-models",
+    "approach/mcp-dev-school-fetch",
+    "approach/mcp-local-server"
+   ],
+   "names": [
+    {
+     "kind": "object",
+     "name": "命令行程序",
+     "def": "由 Core 包单独构建的可执行文件 isctcomp"
+    },
+    {
+     "kind": "object",
+     "name": "CLI 代码及专用依赖",
+     "def": "命令行入口、参数解析及其专用依赖"
+    },
+    {
+     "kind": "cond",
+     "name": "构建目标",
+     "def": "显式构建的命令行版本或常规桌面和移动端版本"
+    },
+    {
+     "kind": "object",
+     "name": "高影响操作",
+     "def": "LMS 提交和撤回、过去问上传、云端恢复、重置、删除凭据"
+    },
+    {
+     "kind": "object",
+     "name": "跳过确认的参数",
+     "def": "让高影响操作不经确认直接执行的命令行参数"
+    },
+    {
+     "kind": "object",
+     "name": "机密内容",
+     "def": "密码、Cookie、令牌和 OTP 密钥"
+    },
+    {
+     "kind": "object",
+     "name": "数据目录",
+     "def": "命令行程序打开的 App 数据文件夹"
+    },
+    {
+     "kind": "cond",
+     "name": "数据目录状态",
+     "def": "数据目录不存在，或正被 App 占用"
+    },
+    {
+     "kind": "object",
+     "name": "运行中的 App",
+     "def": "正在前台或后台运行的桌面 App"
+    }
+   ]
   }
  ],
  "recompile": {
