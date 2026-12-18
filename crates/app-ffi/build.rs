@@ -175,6 +175,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "workspace/mod.rs",
         "exam_share/model.rs",
+        "identity/model.rs",
+        "course_reviews/model.rs",
         "workspace_changes.rs",
         "announcements.rs",
         "study_profile.rs",

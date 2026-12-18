@@ -30,7 +30,7 @@ macro_rules! captures {
     }};
 }
 
-pub(super) fn normalized(value: &str) -> String {
+pub(crate) fn normalized(value: &str) -> String {
     value.nfkc().collect()
 }
 pub(super) fn lower(value: &str) -> String {

@@ -47,6 +47,9 @@ pub struct Core {
     /// maintenance cleans its file cache.
     #[cfg(not(feature = "demo"))]
     exam_share: crate::deadlines::ExamShareSlot,
+    /// The anonymous identity and course reviews once a shell opened them
+    /// with its sign-in port (`Core::open_course_reviews`).
+    pub(crate) anonymous: crate::course_reviews::AnonymousSlot,
     school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
     /// The shell's device check in front of saved secrets.
     pub(crate) owner_gate: crate::saved_secrets::OwnerGate,
@@ -396,6 +399,7 @@ impl Core {
             sessions,
             #[cfg(not(feature = "demo"))]
             exam_share,
+            anonymous: Default::default(),
             school_browser: Mutex::new(None),
             owner_gate: Default::default(),
             store,

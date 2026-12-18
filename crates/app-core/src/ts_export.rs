@@ -40,6 +40,8 @@ pub fn typescript() -> Result<String, TsExportError> {
         crate::school_session::declarations(&cfg),
         crate::plan::declarations(&cfg),
         crate::exam_share::declarations(&cfg),
+        crate::identity::declarations(&cfg),
+        crate::course_reviews::declarations(&cfg),
         crate::schedule::declarations(&cfg),
         crate::workspace::declarations(&cfg),
         crate::course_query::declarations(&cfg),

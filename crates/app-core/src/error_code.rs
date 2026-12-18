@@ -153,6 +153,21 @@ codes! {
     ExamShareUploadDuplicate => "exam-share-upload-duplicate",
     ExamShareUploadQuota => "exam-share-upload-quota",
     ExamShareUploadPending => "exam-share-upload-pending",
+    IdentitySignIn => "identity-sign-in",
+    IdentityNotSchool => "identity-not-school",
+    IdentityEnrolled => "identity-enrolled",
+    IdentityReplacedRecently => "identity-replaced-recently",
+    IdentityNotEnrolled => "identity-not-enrolled",
+    IdentityPhrase => "identity-phrase",
+    IdentityCertificate => "identity-certificate",
+    IdentityClock => "identity-clock",
+    IdentityPresent => "identity-present",
+    ReviewsSuspended => "reviews-suspended",
+    ReviewsQuota => "reviews-quota",
+    ReviewsDailyLimit => "reviews-daily-limit",
+    ReviewsReadingStopped => "reviews-reading-stopped",
+    ReviewsUnknownSubject => "reviews-unknown-subject",
+    ReviewsTerms => "reviews-terms",
 }
 
 /// A public Core error: the code a shell shows copy for, and the values
@@ -332,6 +347,51 @@ coded!(crate::exam_share::ExamError, |e| {
         E::UploadPending | E::UploadInUse | E::UploadRegistered => C::ExamShareUploadPending,
     }
 });
+
+coded!(crate::identity::IdentityError, |e| {
+    use crate::identity::IdentityError as E;
+    match e {
+        E::Unavailable | E::Response => C::Unavailable,
+        E::Network => C::Network,
+        E::Timeout => C::Timeout,
+        E::Storage => C::Storage,
+        E::Cancelled => C::Cancelled,
+        E::SignIn => C::IdentitySignIn,
+        E::NotSchool => C::IdentityNotSchool,
+        E::Enrolled => C::IdentityEnrolled,
+        E::ReplacedRecently => C::IdentityReplacedRecently,
+        E::NotEnrolled | E::NotRegistered => C::IdentityNotEnrolled,
+        E::Phrase => C::IdentityPhrase,
+        E::Certificate => C::IdentityCertificate,
+        E::Clock => C::IdentityClock,
+        E::Present => C::IdentityPresent,
+    }
+});
+
+impl Coded for crate::course_reviews::ReviewError {
+    fn code(&self) -> ErrorCode {
+        use crate::course_reviews::ReviewError as E;
+        match self {
+            E::Identity(error) => error.code(),
+            E::InvalidInput => C::InvalidInput,
+            E::NotFound => C::Unavailable,
+            E::UnknownSubject => C::ReviewsUnknownSubject,
+            E::Storage => C::Storage,
+            E::Suspended { .. } => C::ReviewsSuspended,
+            E::Quota => C::ReviewsQuota,
+            E::DailyLimit => C::ReviewsDailyLimit,
+            E::ReadingStopped => C::ReviewsReadingStopped,
+            E::Terms => C::ReviewsTerms,
+        }
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        match self {
+            Self::Suspended { until } => named([("until", until.clone())]),
+            _ => HashMap::new(),
+        }
+    }
+}
 
 #[cfg(feature = "campus-map")]
 coded!(crate::campus_map::CampusMapError, |e| {

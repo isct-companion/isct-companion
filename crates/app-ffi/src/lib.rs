@@ -23,6 +23,7 @@ mod about;
 mod android_tls;
 mod campus_print;
 mod clock;
+mod course_reviews;
 mod diagnostics;
 mod error;
 mod exam_share;

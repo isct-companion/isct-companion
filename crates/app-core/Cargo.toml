@@ -86,6 +86,10 @@ schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
 # Settings shows the OTP setup as a QR code for other authenticators.
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# The anonymous identity (`identity`): RFC 9474 blind signatures for the pen's
+# certificate, and the recovery phrase in BIP-39 English words.
+blind-rsa-signatures = "0.19"
+bip39 = { version = "2", default-features = false, features = ["std"] }
 
 # The OAuth loopback listener; iOS returns through its URL scheme instead.
 [target.'cfg(not(target_os = "ios"))'.dependencies]

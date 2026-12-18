@@ -57,7 +57,7 @@ pub struct Recommendation {
 mod catalog;
 mod personal;
 
-mod conditions;
+pub(crate) mod conditions;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]

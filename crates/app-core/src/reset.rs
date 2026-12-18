@@ -178,6 +178,7 @@ impl Core {
             engine: self.reset_engine(),
             widgets: self.widgets.clone(),
             sessions: self.sessions().clone(),
+            anonymous: self.anonymous.clone(),
             device,
         };
         run.check()?;
@@ -201,6 +202,7 @@ struct ResetRun {
     engine: Arc<PlanEngine>,
     widgets: Arc<crate::widgets::Publisher>,
     sessions: SchoolSessions,
+    anonymous: crate::course_reviews::AnonymousSlot,
     device: Option<Arc<dyn ResetDevice>>,
 }
 
@@ -299,6 +301,18 @@ impl ResetRun {
             .reset(sign_out_web, everything)
             .await
             .map_err(|error| ResetError::Credentials(error.to_string()))?;
+        // A full reset leaves an identity synchronized through iCloud
+        // Keychain in place and marks it unused here.
+        if everything {
+            if let Some(anonymous) = self.anonymous.get().cloned() {
+                blocking(move || {
+                    anonymous
+                        .forget_on_device()
+                        .map_err(|error| ResetError::Credentials(error.to_string()))
+                })
+                .await?;
+            }
+        }
         Ok(report)
     }
 }

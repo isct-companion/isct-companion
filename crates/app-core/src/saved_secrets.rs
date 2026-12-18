@@ -51,6 +51,10 @@ pub enum SavedSecret {
     OtpQr,
     /// The password of the encrypted credential copy in the cloud.
     BackupPassword,
+    /// The anonymous identity's 12 recovery words.
+    IdentityPhrase,
+    /// `IdentityPhrase` as an SVG QR code another device of the person scans.
+    IdentityQr,
 }
 
 impl SavedSecret {
@@ -60,7 +64,7 @@ impl SavedSecret {
                 Some(SchoolAuthProfile::Science)
             }
             Self::TokyoTechPassword | Self::Matrix => Some(SchoolAuthProfile::TokyoTech),
-            Self::BackupPassword => None,
+            Self::BackupPassword | Self::IdentityPhrase | Self::IdentityQr => None,
         }
     }
 }
@@ -191,6 +195,15 @@ impl Core {
     /// only once that passed, so a sign-out meanwhile leaves nothing to show.
     pub async fn read_saved_secret(&self, secret: SavedSecret) -> Result<String, SavedSecretError> {
         self.owner_gate.pass().await?;
+        if matches!(secret, SavedSecret::IdentityPhrase | SavedSecret::IdentityQr) {
+            let phrase = self.identity_phrase().map_err(|_| SavedSecretError::Missing)?;
+            return match secret {
+                SavedSecret::IdentityQr => qrcode::QrCode::new(phrase)
+                    .map(|code| code.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).build())
+                    .map_err(|_| SavedSecretError::Missing),
+                _ => Ok(phrase),
+            };
+        }
         let (auth, sessions) = (self.auth.clone(), self.sessions().clone());
         tokio::task::spawn_blocking(move || read(secret, &auth, &sessions))
             .await
@@ -225,6 +238,8 @@ fn read(
         SavedSecret::BackupPassword => {
             cloud_credentials::saved_password(auth.vault())?.ok_or(SavedSecretError::Missing)
         }
+        // Read from the identity before the school accounts' permit.
+        SavedSecret::IdentityPhrase | SavedSecret::IdentityQr => Err(SavedSecretError::Missing),
     }
 }
 

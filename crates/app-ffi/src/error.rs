@@ -94,6 +94,11 @@ from_coded!(
 #[cfg(feature = "campus-map")]
 from_coded!(app_core::campus_map::CampusMapError);
 
+from_coded!(
+    app_core::identity::IdentityError,
+    app_core::course_reviews::ReviewError,
+);
+
 impl From<uniffi::UnexpectedUniFFICallbackError> for SdkError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
         Self::new(ErrorCode::Callback, e)
