@@ -8,12 +8,6 @@ use crate::{
 };
 use app_core::cloud_credentials::CredentialBackup;
 use std::sync::Arc;
-fn note_error(e: app_core::notes::NoteError) -> SdkError {
-    crate::error::coded(&e)
-}
-fn material_error(e: app_core::course_materials::MaterialError) -> SdkError {
-    crate::error::coded(&e)
-}
 #[uniffi::export]
 impl Session {
     pub fn save_note(
@@ -25,25 +19,18 @@ impl Session {
         self.blocking(move |i| {
             let notes = i.core.runtime.notes.at(i.files.clone());
             Ok(OperationResult::File {
-                file: project(
-                    notes
-                        .save(&i.core.store, project_input(context)?, id, text)
-                        .map_err(note_error)?,
-                )?,
+                file: project(notes.save(&i.core.store, project_input(context)?, id, text)?)?,
             })
         })
     }
     pub fn read_note(&self, context: CourseFolder, id: String) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::File {
-                file: project(
-                    i.core
-                        .runtime
-                        .notes
-                        .at(i.files.clone())
-                        .read(&i.core.store, project_input(context)?, id)
-                        .map_err(note_error)?,
-                )?,
+                file: project(i.core.runtime.notes.at(i.files.clone()).read(
+                    &i.core.store,
+                    project_input(context)?,
+                    id,
+                )?)?,
             })
         })
     }
@@ -54,14 +41,11 @@ impl Session {
     ) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::Files {
-                files: project(
-                    i.core
-                        .runtime
-                        .notes
-                        .at(i.files.clone())
-                        .list(&i.core.store, &course_id, sections)
-                        .map_err(note_error)?,
-                )?,
+                files: project(i.core.runtime.notes.at(i.files.clone()).list(
+                    &i.core.store,
+                    &course_id,
+                    sections,
+                )?)?,
             })
         })
     }
@@ -84,8 +68,7 @@ impl Session {
                 material: project(
                     service
                         .open(course_id, source, download, read_text, limit)
-                        .await
-                        .map_err(material_error)?,
+                        .await?,
                 )?,
             })
         })
@@ -116,8 +99,7 @@ impl Session {
                 .runtime
                 .downloads
                 .save_school_file(request, directory.into())
-                .await
-                .map_err(|error| crate::error::coded(&error))?;
+                .await?;
             Ok(OperationResult::SchoolFile {
                 file: match file {
                     app_core::school_files::SchoolFile::Saved {
@@ -145,7 +127,7 @@ impl Session {
                 i.files.clone(),
                 i.core.runtime.downloads.clone(),
             );
-            let count = service.clean(days).await.map_err(material_error)?;
+            let count = service.clean(days).await?;
             Ok(OperationResult::Text {
                 value: count.to_string(),
             })
@@ -220,9 +202,10 @@ impl Session {
             let url = crate::ports::parse_url(&response_url)?;
             let value = adpt_isct::lms::parse_resource_page(&html, &url, &module);
             Ok(OperationResult::Document {
-                value: JsonValue(serde_json::to_value(value).map_err(|e| SdkError::Internal {
-                    detail: e.to_string(),
-                })?),
+                value: JsonValue(
+                    serde_json::to_value(value)
+                        .map_err(|e| SdkError::new(ErrorCode::Internal, e))?,
+                ),
             })
         })
     }
@@ -230,7 +213,7 @@ impl Session {
         #[cfg(feature = "ocr")]
         {
             self.blocking(|i| {
-                i.matrix.warm_up().map_err(crate::matrix::scan_error)?;
+                i.matrix.warm_up()?;
                 Ok(OperationResult::Done)
             })
         }
@@ -244,24 +227,24 @@ impl Session {
         {
             self.start_identified(true, move |inner, operation_id, cancel| async move {
                 if cancel.is_cancelled() {
-                    return Err(SdkError::Cancelled);
+                    return Err(SdkError::new(
+                        ErrorCode::Cancelled,
+                        "The operation was cancelled.",
+                    ));
                 }
                 tokio::task::spawn_blocking(move || {
                     // The same driver as a camera frame: one detector, cut and model.
-                    let scan = inner
-                        .matrix
-                        .scan_photo(&image, |completed, total| {
-                            let _ = app_core::ports::EventSink::emit(
-                                &*inner.events,
-                                app_core::events::CoreEvent::OcrProgress {
-                                    operation_id,
-                                    completed: completed as u64,
-                                    total: total as u64,
-                                },
-                            );
-                            !cancel.is_cancelled()
-                        })
-                        .map_err(crate::matrix::scan_error)?;
+                    let scan = inner.matrix.scan_photo(&image, |completed, total| {
+                        let _ = app_core::ports::EventSink::emit(
+                            &*inner.events,
+                            app_core::events::CoreEvent::OcrProgress {
+                                operation_id,
+                                completed: completed as u64,
+                                total: total as u64,
+                            },
+                        );
+                        !cancel.is_cancelled()
+                    })?;
                     Ok(OperationResult::Recognitions {
                         cells: scan.cells.into_iter().map(Into::into).collect(),
                     })
@@ -305,32 +288,21 @@ impl Session {
     /// What the update checks know now; read on start, then follow
     /// `app-update` events.
     pub fn app_update(&self) -> Result<AppUpdate, SdkError> {
-        let update = self
-            .inner
-            .core
-            .app_update()
-            .map_err(|error| crate::error::coded(&error))?;
+        let update = self.inner.core.app_update()?;
         crate::json::project_input(update)
     }
 
     /// "Later" on the update prompt: Core stops offering `version` for this
     /// run and says so in an `app-update` event.
     pub fn set_app_update_aside(&self, version: String) -> Result<(), SdkError> {
-        self.inner
-            .core
-            .set_app_update_aside(version)
-            .map_err(|error| crate::error::coded(&error))
+        Ok(self.inner.core.set_app_update_aside(version)?)
     }
 
     /// The person's update check: now, whatever the settings say. Its
     /// release shows where they asked, not in the prompt.
     pub fn check_app_update(&self) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |inner, _| async move {
-            inner
-                .core
-                .check_app_update()
-                .await
-                .map_err(|error| crate::error::coded(&error))?;
+            inner.core.check_app_update().await?;
             Ok(OperationResult::Done)
         })
     }
@@ -418,10 +390,6 @@ impl Session {
     }
 }
 
-fn credential_backup_error(e: app_core::cloud_credentials::CredentialBackupError) -> SdkError {
-    crate::error::coded(&e)
-}
-
 /// How many characters a new school-login backup password must have.
 #[derive(Clone, Copy, Debug, uniffi::Record)]
 pub(crate) struct CredentialPasswordLength {
@@ -449,8 +417,7 @@ impl Session {
                 state: project(
                     CredentialBackup::new(&i.credential_vault, &files)
                         .state()
-                        .await
-                        .map_err(credential_backup_error)?,
+                        .await?,
                 )?,
             })
         })
@@ -464,8 +431,7 @@ impl Session {
             let files = i.credential_files()?;
             CredentialBackup::new(&i.credential_vault, &files)
                 .enable(&password, i.core.sessions())
-                .await
-                .map_err(credential_backup_error)?;
+                .await?;
             Ok(OperationResult::Done)
         })
     }
@@ -479,8 +445,7 @@ impl Session {
             let files = i.credential_files()?;
             CredentialBackup::new(&i.credential_vault, &files)
                 .change_password(&current, &new, i.core.sessions())
-                .await
-                .map_err(credential_backup_error)?;
+                .await?;
             Ok(OperationResult::Done)
         })
     }
@@ -488,9 +453,7 @@ impl Session {
     pub fn disable_credential_backup(&self) -> Result<Arc<Operation>, SdkError> {
         self.blocking(|i| {
             let files = i.credential_files()?;
-            CredentialBackup::new(&i.credential_vault, &files)
-                .disable()
-                .map_err(credential_backup_error)?;
+            CredentialBackup::new(&i.credential_vault, &files).disable()?;
             Ok(OperationResult::Done)
         })
     }
@@ -500,8 +463,7 @@ impl Session {
             let files = i.credential_files()?;
             CredentialBackup::new(&i.credential_vault, &files)
                 .delete()
-                .await
-                .map_err(credential_backup_error)?;
+                .await?;
             Ok(OperationResult::Done)
         })
     }

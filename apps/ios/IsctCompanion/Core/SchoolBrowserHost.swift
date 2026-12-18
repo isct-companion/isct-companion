@@ -150,7 +150,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
     }
 
     private func admit() throws {
-        if lock.withLock({ closedForGood }) { throw SdkError.Closed }
+        if lock.withLock({ closedForGood }) { throw SdkError.closed }
     }
 
     private func listener() -> BrowserEvents? {

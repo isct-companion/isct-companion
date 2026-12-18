@@ -19,9 +19,19 @@ Proposals and interface changes are judged against the project's written princip
 A change that works but conflicts with them is declined, with a pointer to the principle.
 
 Before proposing a feature or a large change, read the product and design decisions and the
-[design tokens](design/README.md). The decisions are kept in the project's slotledger: install it with
-`npx slotledger init`, or read the generated [STATUS.md](STATUS.md). Start from `goal/product-promise`,
-`goal/product-targets` and, for the phones, the `approach/mobile-*` keys.
+[design tokens](design/README.md). The decisions are kept in the project's slotledger: run
+`npx slotledger status` in a checkout to print them, or `npx slotledger web` to browse them. Start from
+the product scope below and, for the phones, the `approach/mobile-*` keys.
+
+### Product scope
+
+- **Promise** (`goal/product-promise`): open the app and know today's classes, the next room and what is due,
+  and reach materials and official actions without signing in again. It only organises official information:
+  it does not register for courses on your behalf or pose as an official service. Nothing is written or
+  submitted to the LMS unless you confirm it yourself.
+- **Platforms** (`goal/product-targets`): macOS (Apple silicon and Intel) 15 and later, Windows 10 and later on x64,
+  iOS/iPadOS 18 and later, and Android arm64-v8a with minSdk 34. Linux, HarmonyOS, 32-bit Android and Android x86
+  are not supported.
 A proposal starts from a problem in one of the product's primary jobs. Things the product decisions
 rule out (for example a local `Mark complete` that can contradict the LMS, project management or tag taxonomies) are not accepted.
 Open an issue before a large change so the direction is agreed first.
@@ -36,13 +46,13 @@ Interface changes:
 - **Each platform's conventions.**
   - Phones keep the system frame: tab bars, navigation bars, sheets, switches, pickers, system fonts and gestures come
     from the platform, and layouts survive the largest text sizes (`approach/mobile-moment-first` and `approach/mobile-gestures`
-    in [STATUS.md](STATUS.md)).
+    in slotledger).
   - Desktop is quiet and compact, like software that ships with the system: system font and desktop density, context menus,
     focus rings only during keyboard use, shadows only on floating layers, and motion only for continuity
-    (150–250 ms, honouring reduced motion). This is `goal/desktop-polish-direction` in [STATUS.md](STATUS.md).
+    (150–250 ms, honouring reduced motion). This is `goal/desktop-polish-direction` in slotledger.
   - Platform differences are separated at compile time ([AGENTS.md §3](AGENTS.md#3-isolate-native-differences-at-compile-time-not-with-runtime-checks)).
 - **Content before decoration.** Layout and spacing before cards, borders or shadows; short utility labels, no tutorial
-  copy or promotional sentences (`goal/desktop-polish-direction` and `approach/settings-layering` in [STATUS.md](STATUS.md)).
+  copy or promotional sentences (`goal/desktop-polish-direction` and `approach/settings-layering` in slotledger).
 - **Screenshots.** Include screenshots of each affected platform and list the states they cover.
 
 ## Open an issue

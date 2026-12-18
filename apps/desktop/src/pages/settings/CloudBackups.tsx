@@ -31,7 +31,7 @@ export function CloudBackups({
   const when = (iso: string) =>
     formatDay(iso, data.settings.locale, { time: true });
   const restore = ({ id, savedAt }: { id: string; savedAt: string }) =>
-    run("settings.backup.couldNotRestore", async () => {
+    run(async () => {
       setComparing(id);
       const preview = await desktopBridge
         ?.previewCloudRestore?.(id)

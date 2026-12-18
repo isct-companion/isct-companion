@@ -1,4 +1,4 @@
-use crate::{coded, CommandError};
+use crate::CommandError;
 use crate::{core_ports, require_local_main, run_data_command};
 use app_core::workspace::{WorkspaceCommit, WorkspaceIntent};
 
@@ -13,8 +13,12 @@ pub(crate) async fn mutate_workspace(
     require_local_main(&webview)?;
     let started = std::time::Instant::now();
     let core = core_ports::core(&app);
-    let commit =
-        run_data_command(move || core.workspace.mutate_commit(intent).map_err(coded)).await?;
+    let commit = run_data_command(move || {
+        core.workspace
+            .mutate_commit(intent)
+            .map_err(CommandError::from)
+    })
+    .await?;
     if std::env::var_os("ISCT_TRACE_READS").is_some() {
         log::info!(
             "[native-mutation] persist_ms={}",
@@ -33,7 +37,6 @@ pub(crate) async fn run_scheduled_task(
     require_local_main(&webview)?;
     core_ports::core(&app)
         .run_scheduled(id)
-        .await
-        .map_err(coded)?
-        .map_err(coded)
+        .await?
+        .map_err(CommandError::from)
 }

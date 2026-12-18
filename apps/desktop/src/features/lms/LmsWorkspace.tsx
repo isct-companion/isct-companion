@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst, shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
@@ -922,7 +923,7 @@ export function LmsWorkspaceBody({
                               refreshNotes();
                               open({ ...note, kind: "note" });
                             })
-                            .catch((error) => setNoteError(String(error)));
+                            .catch((error) => setNoteError(errorText(error)));
                         }}
                       >
                         {t("common.undo")}

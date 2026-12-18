@@ -85,7 +85,7 @@ impl Journal {
                 status: DeliveryStatus::Pending,
                 attempts: 0,
                 retry_at: 0,
-                error: None,
+                failure: None,
             })
             .collect::<Vec<_>>();
         if !deliveries.is_empty() {
@@ -167,7 +167,7 @@ impl Journal {
                     saved.attempts = saved.attempts.max(delivery.attempts);
                     if delivery.retry_at > saved.retry_at {
                         saved.retry_at = delivery.retry_at;
-                        saved.error = delivery.error.clone();
+                        saved.failure = delivery.failure.clone();
                     }
                 } else {
                     combined.task.deliveries.push(delivery.clone());
@@ -332,7 +332,7 @@ impl JournalStore {
                             enabled: authorized.contains(&provider)
                                 || provider == CloudProvider::Icloud,
                             last_synced_at: None,
-                            error: None,
+                            failure: None,
                             synced_version: None,
                             blocked: None,
                         })
@@ -350,7 +350,7 @@ impl JournalStore {
                 .is_some_and(|mismatch| mismatch.found <= crate::data::BACKUP_SCHEMA_VERSION)
             {
                 provider.blocked = None;
-                provider.error = None;
+                provider.failure = None;
             }
         }
         // A provider absent from this binary cannot execute. Drop only its
@@ -372,7 +372,7 @@ impl JournalStore {
                     provider: *provider,
                     enabled: authorized.contains(provider) || *provider == CloudProvider::Icloud,
                     last_synced_at: None,
-                    error: None,
+                    failure: None,
                     synced_version: None,
                     blocked: None,
                 });

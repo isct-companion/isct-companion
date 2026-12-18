@@ -1,7 +1,7 @@
 //! Local course materials and notes. No file bytes or session cookies reach JS;
 //! CourseMaterials in Core owns material downloads and cache policy.
 use crate::data::DataStore;
-use crate::{coded, shell, CommandError};
+use crate::{failed, CommandError};
 use serde::Serialize;
 use std::{
     fs,
@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager};
 
 use app_core::course_materials::CourseMaterials;
 pub(crate) use app_core::course_materials::Material;
+use app_core::error_code::ErrorCode;
 pub(crate) use app_core::notes::CourseFolder;
 use app_core::notes::Notes;
 use app_core::storage;
@@ -26,7 +27,7 @@ fn config(app: &AppHandle) -> Result<PathBuf, CommandError> {
     Ok(app
         .path()
         .app_data_dir()
-        .map_err(shell)?
+        .map_err(failed(ErrorCode::Storage))?
         .join("course-files-root.json"))
 }
 /// The chosen storage root. Only a missing configuration means "use the
@@ -35,20 +36,27 @@ fn config(app: &AppHandle) -> Result<PathBuf, CommandError> {
 pub(crate) fn root(app: &AppHandle) -> Result<(PathBuf, bool), CommandError> {
     match fs::read_to_string(config(app)?) {
         Ok(value) => {
-            let path: PathBuf = serde_json::from_str(&value).map_err(shell)?;
+            let path: PathBuf = serde_json::from_str(&value).map_err(failed(ErrorCode::Storage))?;
             Ok((path, true))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok((default_root(app)?, false))
         }
-        Err(error) => Err(format!("Course storage settings are unreadable: {error}").into()),
+        Err(error) => Err(CommandError::new(
+            ErrorCode::Storage,
+            format!("course storage settings are unreadable: {error}"),
+        )),
     }
 }
 /// The demo scene's course files stay inside its own data folder, out of
 /// Documents, and go when that folder does.
 #[cfg(feature = "demo")]
 fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
-    Ok(app.path().app_data_dir().map_err(shell)?.join("Courses"))
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(failed(ErrorCode::Storage))?
+        .join("Courses"))
 }
 
 #[cfg(not(feature = "demo"))]
@@ -57,7 +65,7 @@ fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
         .path()
         .document_dir()
         .or_else(|_| app.path().app_data_dir())
-        .map_err(shell)?;
+        .map_err(failed(ErrorCode::Storage))?;
     // A development build (`isolated_dev`) keeps its own course folder.
     Ok(base.join(if cfg!(isolated_dev) {
         "IsctCompanion Dev"
@@ -128,10 +136,10 @@ pub(crate) async fn choose_course_storage(
     tauri::async_runtime::spawn_blocking(move || -> Result<(), CommandError> {
         let selection = match chosen {
             None => default_root(&handle)?,
-            Some(chosen) => chosen.canonicalize().map_err(shell)?,
+            Some(chosen) => chosen.canonicalize().map_err(failed(ErrorCode::Storage))?,
         };
         let config = config(&handle)?;
-        let bytes = serde_json::to_vec(&selection).map_err(shell)?;
+        let bytes = serde_json::to_vec(&selection).map_err(failed(ErrorCode::Storage))?;
         crate::core_ports::runtime(&handle)
             .notes
             .select_root(selection, || {
@@ -139,21 +147,23 @@ pub(crate) async fn choose_course_storage(
                     match fs::remove_file(&config) {
                         Ok(()) => Ok(()),
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                        Err(error) => Err(shell(error)),
+                        Err(error) => Err(CommandError::new(ErrorCode::Storage, error)),
                     }
                 } else {
-                    let parent = config
-                        .parent()
-                        .ok_or("Storage configuration has no directory")?;
-                    fs::create_dir_all(parent).map_err(shell)?;
-                    storage::durable_replace(&config, &bytes).map_err(coded)
+                    let parent = config.parent().ok_or_else(|| {
+                        CommandError::new(
+                            ErrorCode::Storage,
+                            "storage configuration has no directory",
+                        )
+                    })?;
+                    fs::create_dir_all(parent).map_err(failed(ErrorCode::Storage))?;
+                    storage::durable_replace(&config, &bytes).map_err(CommandError::from)
                 }
-            })
-            .map_err(coded)?;
+            })?;
         Ok(())
     })
     .await
-    .map_err(shell)??;
+    .map_err(CommandError::join)??;
     course_storage_info(webview, app).await
 }
 async fn run_note_mutation<T: Send + 'static>(
@@ -164,12 +174,13 @@ async fn run_note_mutation<T: Send + 'static>(
     let data = crate::core_ports::core(app).store.clone();
     crate::core_ports::runtime(app)
         .run(async move {
-            tauri::async_runtime::spawn_blocking(move || mutate(service, data).map_err(coded))
-                .await
-                .map_err(shell)?
+            tauri::async_runtime::spawn_blocking(move || {
+                mutate(service, data).map_err(CommandError::from)
+            })
+            .await
+            .map_err(CommandError::join)?
         })
-        .await
-        .map_err(coded)?
+        .await?
 }
 
 #[tauri::command]
@@ -196,9 +207,11 @@ pub(crate) async fn read_course_note(
     crate::require_local_main(&webview)?;
     let service = notes(&app)?;
     let data = crate::core_ports::core(&app).store.clone();
-    tauri::async_runtime::spawn_blocking(move || service.read(&data, context, id).map_err(coded))
-        .await
-        .map_err(shell)?
+    tauri::async_runtime::spawn_blocking(move || {
+        service.read(&data, context, id).map_err(CommandError::from)
+    })
+    .await
+    .map_err(CommandError::join)?
 }
 #[tauri::command]
 pub(crate) async fn move_course_note(
@@ -225,10 +238,12 @@ pub(crate) async fn list_course_notes(
     let service = notes(&app)?;
     let data = crate::core_ports::core(&app).store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        service.list(&data, &course_id, sections).map_err(coded)
+        service
+            .list(&data, &course_id, sections)
+            .map_err(CommandError::from)
     })
     .await
-    .map_err(shell)?
+    .map_err(CommandError::join)?
 }
 /// What `url` opens as for the course `course_id` (Core's `Material`): a
 /// course file from disk, downloaded first when asked; files over `limit`
@@ -251,20 +266,18 @@ pub(crate) async fn open_course_material(
                 .open(course_id, url, download, read_text, limit)
                 .await
         })
-        .await
-        .map_err(coded)?
-        .map_err(coded)?;
+        .await??;
     if let Material::Ready { file, .. } = &result {
         app.asset_protocol_scope()
             .allow_file(&file.path)
-            .map_err(shell)?;
+            .map_err(failed(ErrorCode::Storage))?;
     }
     Ok(result)
 }
 
 /// A path the app saved under the storage root; anything else is refused.
 pub(crate) fn stored_file(app: &AppHandle, path: &str) -> Result<PathBuf, CommandError> {
-    storage::stored_file(&root(app)?.0, path).map_err(coded)
+    storage::stored_file(&root(app)?.0, path).map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) async fn open_course_file(
@@ -288,9 +301,8 @@ pub(crate) async fn clean_course_materials(
     let materials = materials(&app)?;
     crate::core_ports::runtime(&app)
         .run(async move { materials.clean(days).await })
-        .await
-        .map_err(coded)?
-        .map_err(coded)
+        .await?
+        .map_err(CommandError::from)
 }
 
 #[cfg(all(test, windows))]

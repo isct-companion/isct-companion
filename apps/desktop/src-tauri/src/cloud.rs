@@ -20,15 +20,15 @@ pub(crate) struct DesktopCloudService<V: SecretVault> {
 }
 
 impl<V: SecretVault> DesktopCloudService<V> {
-    pub(crate) fn new(vault: V) -> Result<Self, String> {
+    pub(crate) fn new(vault: V) -> Result<Self, CloudSyncError> {
         // A build without the client still opens; Drive then fails to sign in.
         let client = code_exchange::installed_client().unwrap_or(OAuthClient {
             id: String::new(),
             secret: None,
         });
-        let pkce = Pkce::new(vault, client).map_err(|error| error.to_string())?;
+        let pkce = Pkce::new(vault, client)?;
         Ok(Self {
-            drive: GoogleDrive::new(pkce).map_err(|error| error.to_string())?,
+            drive: GoogleDrive::new(pkce)?,
             shutdown: CancellationToken::new(),
             #[cfg(target_os = "macos")]
             icloud: document::TaggedWorkspace::new(crate::icloud::Store),
@@ -58,14 +58,12 @@ impl<V: SecretVault> DesktopCloudService<V> {
         self.drive.authorization().authorized()
     }
 
-    pub(crate) fn authorized_providers(&self) -> Result<Vec<CloudProvider>, String> {
-        Ok(
-            if self.drive_signed_in().map_err(|error| error.to_string())? {
-                vec![CloudProvider::GoogleDrive]
-            } else {
-                Vec::new()
-            },
-        )
+    pub(crate) fn authorized_providers(&self) -> Result<Vec<CloudProvider>, DocumentError> {
+        Ok(if self.drive_signed_in()? {
+            vec![CloudProvider::GoogleDrive]
+        } else {
+            Vec::new()
+        })
     }
 
     pub(crate) fn credential_backup(&self) -> CredentialBackup<'_, V, GoogleDrive<Pkce<V>>> {

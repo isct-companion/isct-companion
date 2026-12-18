@@ -9,7 +9,7 @@ use code_exchange::{Options, PendingAuthorization};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum OAuthError {
     #[error("OAuth configuration is invalid.")]
     Configuration,

@@ -267,9 +267,9 @@ impl Duty for Maintenance {
 /// restore, cloud sync). The shell owns the socket.
 #[cfg(feature = "agent")]
 pub trait AgentListener: Send + Sync {
-    /// Starts or stops listening to match `enabled`. `Err` says why a start
-    /// failed; Core tries again later.
-    fn reconcile(&self, enabled: bool) -> BoxFuture<'_, Result<(), String>>;
+    /// Starts or stops listening to match `enabled`. `false` when a start
+    /// failed, which the shell logs and shows; Core tries again later.
+    fn reconcile(&self, enabled: bool) -> BoxFuture<'_, bool>;
 }
 
 /// When a failed start is tried again: 5 s, doubled, at most 5 min.
@@ -348,20 +348,15 @@ impl Duty for AgentAccess {
                 .and_then(Result::ok)
                 .unwrap_or(false);
             use std::sync::atomic::Ordering;
-            match listener.reconcile(enabled).await {
-                Ok(()) => self.failures.store(0, Ordering::Release),
-                Err(error) => {
-                    let failures = self.failures.fetch_add(1, Ordering::AcqRel);
-                    let wait =
-                        crate::backoff::delay(LISTENER_RETRY, 2, LISTENER_RETRY_MAX, failures);
-                    if failures == 0 {
-                        log::error!("[mcp] server unavailable: {error}");
-                    }
-                    if let Ok(mut next) = self.next.lock() {
-                        let retry = crate::clock::now() + Duration::seconds(wait);
-                        *next = Some(next.map_or(retry, |next| next.min(retry)));
-                    }
-                }
+            if listener.reconcile(enabled).await {
+                self.failures.store(0, Ordering::Release);
+                return;
+            }
+            let failures = self.failures.fetch_add(1, Ordering::AcqRel);
+            let wait = crate::backoff::delay(LISTENER_RETRY, 2, LISTENER_RETRY_MAX, failures);
+            if let Ok(mut next) = self.next.lock() {
+                let retry = crate::clock::now() + Duration::seconds(wait);
+                *next = Some(next.map_or(retry, |next| next.min(retry)));
             }
         })
     }

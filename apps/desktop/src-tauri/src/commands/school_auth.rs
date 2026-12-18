@@ -1,6 +1,6 @@
 //! Credential commands keep potentially interactive OS vault calls off the UI thread.
 use crate::require_local_main;
-use crate::{coded, CommandError};
+use crate::CommandError;
 use app_core::school_auth::{
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentialStatus,
     SchoolCredentials,
@@ -15,8 +15,8 @@ async fn with_credentials<T: Send + 'static>(
 ) -> Result<T, CommandError> {
     tauri::async_runtime::spawn_blocking(move || operation(&service))
         .await
-        .map_err(|_| "The credential operation stopped unexpectedly.".to_string())?
-        .map_err(coded)
+        .map_err(CommandError::join)?
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -41,9 +41,8 @@ pub(crate) async fn connect_school(
     let core = crate::core_ports::core(&app);
     crate::core_ports::runtime(&app)
         .run(async move { core.connect_school(profile, credentials).await })
-        .await
-        .map_err(coded)?
-        .map_err(coded)
+        .await?
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -56,9 +55,8 @@ pub(crate) async fn delete_school_credentials(
     let core = crate::core_ports::core(&app);
     crate::core_ports::runtime(&app)
         .run(async move { core.delete_credentials(profile).await })
-        .await
-        .map_err(coded)?
-        .map_err(coded)
+        .await?
+        .map_err(CommandError::from)
 }
 
 /// The account's Retry: Core reads the saved credentials again and signs in
@@ -74,7 +72,7 @@ pub(crate) async fn retry_school(
     crate::core_ports::runtime(&app)
         .run(async move { core.retry_school(profile).await })
         .await
-        .map_err(coded)
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -86,8 +84,8 @@ pub(crate) async fn school_otp_code(
     let core = crate::core_ports::core(&app);
     tauri::async_runtime::spawn_blocking(move || core.school_otp_code())
         .await
-        .map_err(|_| "The credential operation stopped unexpectedly.".to_string())?
-        .map_err(coded)
+        .map_err(CommandError::join)?
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -107,7 +105,7 @@ pub(crate) fn parse_school_matrix(
     text: String,
 ) -> Result<app_core::school_auth::MatrixPaste, CommandError> {
     require_local_main(&webview)?;
-    app_core::school_auth::parse_matrix_text(&text).map_err(coded)
+    app_core::school_auth::parse_matrix_text(&text).map_err(CommandError::from)
 }
 
 /// Import is local parsing only; saving still requires the credential intent.
@@ -116,6 +114,6 @@ pub(crate) fn import_school_otp(
     webview: tauri::Webview,
     payload: String,
 ) -> Result<Vec<app_core::school_auth::OtpImportAccount>, CommandError> {
-    require_local_main(&webview).map_err(|_| app_core::school_auth::OtpImportError::Invalid)?;
+    require_local_main(&webview)?;
     Ok(app_core::school_auth::import_otp(&payload)?)
 }

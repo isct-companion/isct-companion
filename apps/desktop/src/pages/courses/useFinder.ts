@@ -143,7 +143,7 @@ export function useFinder({
       commit(page.commitKey);
   };
   const fail = (reason: unknown) => {
-    s.error = errorText(reason, { nativeMessage: false }) ?? String(reason);
+    s.error = errorText(reason);
     render();
   };
   function search(limit = PAGE) {
@@ -185,7 +185,7 @@ export function useFinder({
     s.tail = run.catch(() => undefined);
     void run
       .catch((reason) => {
-        if (generation === s.generation) s.error = errorText(reason, { nativeMessage: false }) ?? String(reason);
+        if (generation === s.generation) s.error = errorText(reason);
       })
       .finally(() => {
         if (generation !== s.generation) return;
@@ -313,7 +313,7 @@ export function useFinder({
             s.rows = [...s.rows, ...more.rows];
           },
           (reason) => {
-            if (sent === s.sent) s.error = errorText(reason, { nativeMessage: false }) ?? String(reason);
+            if (sent === s.sent) s.error = errorText(reason);
           },
         )
         .finally(() => {

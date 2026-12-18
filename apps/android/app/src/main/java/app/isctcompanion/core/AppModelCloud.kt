@@ -33,13 +33,13 @@ internal class CloudBackup(
 
     /** What restoring the cloud version would change here. */
     suspend fun previewRestore(id: String): RestorePreview? {
-        val session = session() ?: throw SdkException.Closed()
+        val session = session() ?: throw sessionClosed()
         return (session.previewCloudRestore(id).value() as? OperationResult.RestorePreview)?.preview
     }
 
     /** Restores a cloud version or a local recovery file, on every connected device. */
     suspend fun restore(id: String) {
-        val session = session() ?: throw SdkException.Closed()
+        val session = session() ?: throw sessionClosed()
         session.restoreCloud(id).value()
         refresh()
         refreshWorkspace()
@@ -47,7 +47,7 @@ internal class CloudBackup(
 
     /** The current workspace as a backup file (the desktop's Export…). */
     suspend fun export(): String? {
-        val session = session() ?: throw SdkException.Closed()
+        val session = session() ?: throw sessionClosed()
         return (session.exportBackup().value() as? OperationResult.Text)?.value
     }
 
@@ -77,26 +77,26 @@ internal class CloudBackup(
      * this device's logins under it. Throws Core's reason (a wrong password, a
      * short new one). */
     suspend fun enableCredentialBackup(password: String) {
-        (session() ?: throw SdkException.Closed()).enableCredentialBackup(password).value()
+        (session() ?: throw sessionClosed()).enableCredentialBackup(password).value()
     }
 
     /** Encrypts the Drive copy again under [new], once [current] opened it. */
     suspend fun changeCredentialBackupPassword(current: String, new: String) {
-        (session() ?: throw SdkException.Closed()).changeCredentialBackupPassword(current, new).value()
+        (session() ?: throw sessionClosed()).changeCredentialBackupPassword(current, new).value()
     }
 
     /** Deletes the Drive copy, which turns the sync off on every device. */
     suspend fun deleteCredentialBackup() {
-        (session() ?: throw SdkException.Closed()).deleteCredentialBackup().value()
+        (session() ?: throw sessionClosed()).deleteCredentialBackup().value()
     }
 
     /** Forgets this device's password; the Drive file stays for other devices. */
     suspend fun disableCredentialBackup() {
-        (session() ?: throw SdkException.Closed()).disableCredentialBackup().value()
+        (session() ?: throw sessionClosed()).disableCredentialBackup().value()
     }
 
     private suspend fun cloudOperation(start: (Session) -> Operation) {
-        val session = session() ?: throw SdkException.Closed()
+        val session = session() ?: throw sessionClosed()
         try {
             (start(session).value() as? OperationResult.Cloud)?.let { state = it.state }
         } catch (error: CancellationException) {

@@ -22,7 +22,7 @@ fn journal() -> Journal {
                 provider: CloudProvider::GoogleDrive,
                 enabled: true,
                 last_synced_at: None,
-                error: None,
+                failure: None,
                 synced_version: None,
                 blocked: None,
             }],
@@ -301,7 +301,12 @@ impl CloudTransport for FakeTransport {
             self.remote
                 .lock()
                 .map(|remote| remote.clone())
-                .map_err(|_| CloudSyncError::Transport("Fake transport lock unavailable".into()))
+                .map_err(|_| {
+                    CloudSyncError::Document(crate::cloud_sync::document::DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "Fake transport lock unavailable",
+                    ))
+                })
         })
     }
 
@@ -322,11 +327,21 @@ impl CloudTransport for FakeTransport {
                 "fake provider panic"
             );
             if self.fail_push.swap(false, Ordering::SeqCst) {
-                return Err(CloudSyncError::Transport("offline".into()));
+                return Err(CloudSyncError::Document(
+                    crate::cloud_sync::document::DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "offline",
+                    ),
+                ));
             }
             self.remote
                 .lock()
-                .map_err(|_| CloudSyncError::Transport("Fake transport lock unavailable".into()))?
+                .map_err(|_| {
+                    CloudSyncError::Document(crate::cloud_sync::document::DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "Fake transport lock unavailable",
+                    ))
+                })?
                 .replace(document.clone());
             Ok(document.clone())
         })
@@ -335,7 +350,12 @@ impl CloudTransport for FakeTransport {
     fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
         Box::pin(async move {
             if self.fail_versions.swap(false, Ordering::SeqCst) {
-                return Err(CloudSyncError::Transport("history unavailable".into()));
+                return Err(CloudSyncError::Document(
+                    crate::cloud_sync::document::DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "history unavailable",
+                    ),
+                ));
             }
             Ok(Vec::new())
         })
@@ -346,7 +366,14 @@ impl CloudTransport for FakeTransport {
         _provider: CloudProvider,
         _revision: u64,
     ) -> CloudFuture<'a, (Value, Value)> {
-        Box::pin(async { Err(CloudSyncError::Transport("version missing".into())) })
+        Box::pin(async {
+            Err(CloudSyncError::Document(
+                crate::cloud_sync::document::DocumentError::failed(
+                    crate::error_code::ErrorCode::Network,
+                    "version missing",
+                ),
+            ))
+        })
     }
 }
 
@@ -652,7 +679,10 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
             fixture.services(),
             CloudProvider::GoogleDrive,
             false,
-            Some("authorization unavailable".into()),
+            Some(CoreFailure::new(
+                crate::error_code::ErrorCode::DriveSignInRequired,
+                "authorization unavailable",
+            )),
         )
         .await
         .unwrap();
@@ -740,7 +770,7 @@ async fn automatic_launch_pulls_other_devices_changes_once_and_manual_launch_doe
     automatic(&phone);
     // No cloud copy yet: quiet.
     let state = phone.sync.resume(phone.services()).await.unwrap();
-    assert!(state.providers[0].error.is_none());
+    assert!(state.providers[0].failure.is_none());
 
     mac.add_event("from mac");
     mac.sync
@@ -800,8 +830,11 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
         DeliveryStatus::Pending
     );
     assert_eq!(
-        failed.tasks[0].deliveries[0].error.as_deref(),
-        Some("offline")
+        failed.tasks[0].deliveries[0]
+            .failure
+            .as_ref()
+            .map(|failure| failure.code),
+        Some(crate::error_code::ErrorCode::Network)
     );
     let task = failed.tasks[0].id.clone();
     fixture
@@ -852,7 +885,7 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 2);
     let receipt = retried.tasks.iter().find(|row| row.id == task).unwrap();
     assert_eq!(receipt.deliveries[0].status, DeliveryStatus::Completed);
-    assert_eq!(retried.providers[0].error, None);
+    assert_eq!(retried.providers[0].failure, None);
     assert_eq!(changes().last(), Some(&WorkspaceChangeSource::CloudSync));
 }
 
@@ -876,7 +909,7 @@ async fn history_and_observer_failures_do_not_retry_a_completed_delivery() {
         state.tasks[0].deliveries[0].status,
         DeliveryStatus::Completed
     );
-    assert_eq!(state.providers[0].error, None);
+    assert_eq!(state.providers[0].failure, None);
     assert!(state.providers[0].last_synced_at.is_some());
     fixture.sync.resume(fixture.services()).await.unwrap();
     assert_eq!(fixture.transport.pushes.load(Ordering::SeqCst), 1);
@@ -1174,7 +1207,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
     assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
     assert_eq!(clouds.titles(Drive), ["on this device"]);
     assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
-    assert_eq!(state.providers[0].error, None);
+    assert_eq!(state.providers[0].failure, None);
     assert_eq!(state.providers[0].blocked, None);
 
     at_format(10);
@@ -1279,7 +1312,7 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
         .sync(mac.services(), Direction::Upload)
         .await
         .unwrap();
-    assert!(state.providers.iter().all(|row| row.error.is_none()));
+    assert!(state.providers.iter().all(|row| row.failure.is_none()));
     let all = ["android", "iphone", "mac"].map(String::from).to_vec();
     assert_eq!(mac.titles(), all);
     for provider in [Drive, Icloud] {

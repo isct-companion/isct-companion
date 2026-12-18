@@ -54,7 +54,6 @@ pub(crate) enum CampusPrinterSetup {
         account: PrinterAccount,
     },
     /// The system step failed; the log has why.
-    #[cfg(target_os = "macos")]
     Failed,
 }
 

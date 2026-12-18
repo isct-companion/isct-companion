@@ -25,7 +25,7 @@ fun main(args:Array<String>) = runBlocking {
     // A vault callback that throws leaves the sign-out unfinished and the
     // account closed; signing out again redoes every step.
     try {session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH).value();error("Missing sign-out-incomplete")}
-    catch(e:SdkException.Storage) { check(e.detail=="sign-out-incomplete") { "Unexpected storage failure ${e.detail}" } }
+    catch(e:SdkException) { check(e.sdkCode==ErrorCode.SIGN_OUT_INCOMPLETE) { "Unexpected failure $e" } }
     check(session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH).value() is OperationResult.Flag) { "Signing out again must finish" }
     // The session is offline: connecting sends nothing and saves nothing.
     val offline=(session.connectSchool(SchoolAuthProfile.TOKYO_TECH,credentials).value() as OperationResult.SchoolConnect).outcome
@@ -37,7 +37,7 @@ fun main(args:Array<String>) = runBlocking {
     val committed=(op.value() as OperationResult.Committed).commit
     check(committed.changes.isNotEmpty())
     try {session.mutateCommit(WorkspaceIntent.SetAdmissionYear(1999)).value();error("Missing rejection")}
-    catch(_:SdkException.InvalidInput) {}
+    catch(e:SdkException) { check(e.sdkCode==ErrorCode.INVALID_INPUT) { "Unexpected failure $e" } }
     check(stream.next() is StreamUpdate.Event)
     val queries=listOf(WorkspaceQuery.Glance("2026-10-15T09:00:00+09:00"),WorkspaceQuery.NotificationPlan("2026-10-15T09:00:00+09:00","2026-10-16T09:00:00+09:00",null))
     val result=(session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
@@ -50,16 +50,16 @@ fun main(args:Array<String>) = runBlocking {
     if(session.capabilities().ocr) {
         session.prepareScanner().value()
         try {session.scanMatrix(byteArrayOf(1,2,3)).value();error("Expected invalid image")}
-        catch(_:SdkException.InvalidInput) {}
+        catch(e:SdkException) { check(e.sdkCode==ErrorCode.MATRIX_UNREADABLE) { "Unexpected failure $e" } }
     } else {
         try {session.scanMatrix(byteArrayOf()).value();error("Expected unavailable")}
-        catch(_:SdkException.Unavailable) {}
+        catch(e:SdkException) { check(e.sdkCode==ErrorCode.UNAVAILABLE) { "Unexpected failure $e" } }
     }
     session.suspend().value();session.resume().value()
     stream.unsubscribe()
-    try {stream.next();error("Expected closed stream")}catch(_:SdkException.Closed){}
+    try {stream.next();error("Expected closed stream")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.shutdown();session.shutdown()
-    try {session.mutateCommit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(_:SdkException.Closed){}
+    try {session.mutateCommit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.close();stream.close();directory.deleteRecursively()
     println("KOTLIN_CORE_SDK_SMOKE_PASSED")
 }

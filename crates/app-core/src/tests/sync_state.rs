@@ -23,9 +23,13 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
     );
 
     // A failure stores no freshness and backs the key off.
-    let next = fail(&db, &course, "timeout", at(0)).unwrap();
+    let next = fail(&db, &course, &ReadFailure::Http(503), at(0)).unwrap();
     assert_eq!(next, at(0) + Duration::minutes(5));
     let state = get(&db, &course).unwrap();
+    assert_eq!(
+        state.as_ref().and_then(|state| state.last_error.as_ref()),
+        Some(&ReadFailure::Http(503))
+    );
     assert_eq!(due(state.as_ref(), ttl, at(0)), Due::BackingOff(next));
     // Once the backoff passes, missing content is due before stale content.
     assert_eq!(due(state.as_ref(), ttl, at(1)), Due::Missing);
@@ -51,7 +55,7 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
         (
             state.failures,
             state.next_eligible,
-            state.last_error.as_deref()
+            state.last_error.as_ref()
         ),
         (0, None, None)
     );
@@ -61,7 +65,7 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
     assert_eq!(due(Some(&state), None, at(24 * 400)), Due::Fresh);
 
     // A later failure keeps the last good fetch.
-    fail(&db, &course, "http-503", at(30)).unwrap();
+    fail(&db, &course, &ReadFailure::Timeout, at(30)).unwrap();
     assert_eq!(get(&db, &course).unwrap().unwrap().fetched_at, Some(at(1)));
 }
 

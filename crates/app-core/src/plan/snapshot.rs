@@ -14,6 +14,7 @@ use super::{
 };
 use crate::{
     lifecycle::SchoolSite,
+    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_session::{SchoolSessionState, SignInPresentation},
     sync_state::{Dataset, Key, KeyState},
@@ -50,10 +51,11 @@ pub(super) fn label_name(dataset: Dataset) -> String {
 /// gone, or the school not answering. Other reasons (the school's errors, a
 /// changed site, storage) have nothing a person can do beyond what the banner
 /// says.
-pub(crate) fn failure_explanation(kind: &str) -> Option<String> {
+fn failure_explanation(kind: &ReadFailure) -> Option<String> {
+    use ReadFailure as F;
     let key = match kind {
-        "offline" => "schoolSession.problem.network",
-        "timeout" | "network" | "dns" | "tls" | "connect" | "stalled" | "host-paused" => {
+        F::Offline => "schoolSession.problem.network",
+        F::Timeout | F::Network | F::Dns | F::Tls | F::Connect | F::Stalled | F::HostPaused => {
             "schoolSession.problem.unanswered"
         }
         _ => return None,
@@ -61,41 +63,42 @@ pub(crate) fn failure_explanation(kind: &str) -> Option<String> {
     Some(key.to_owned())
 }
 
-/// The sentence a person sees for a failed read's `error_kind`.
-pub(crate) fn failure_reason(kind: &str) -> Label {
-    let known = match kind {
-        "timeout" => "timedOut",
-        "offline" => "noConnection",
-        "sign-in" => "signInRequired",
-        "site-changed" => "siteChanged",
-        "storage" => "notSaved",
-        "parse" => "unreadable",
-        "network" | "dns" | "tls" | "connect" => "unreachable",
-        "stalled" => "interrupted",
-        "too-large" => "tooLarge",
-        "host-paused" => "paused",
-        "cancelled" => "cancelled",
-        _ => "",
-    };
-    let (key, args) = if !known.is_empty() {
-        (known, json!({}))
-    } else if let Some(status) = kind
-        .strip_prefix("http-")
-        .filter(|status| status.len() == 3 && status.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        let key = match status.as_bytes().first() {
-            Some(b'5') => "serverFailed",
-            Some(b'3') => "serverRedirected",
-            _ => "serverRefused",
-        };
-        (key, json!({ "status": status }))
-    } else {
-        // The code stays in diagnostics; the person sees a plain sentence.
-        ("unknownCode", json!({}))
+/// The sentence a person sees for a failed read.
+fn failure_reason(kind: &ReadFailure) -> Label {
+    use ReadFailure as F;
+    let key = match kind {
+        F::Timeout => "timedOut",
+        F::Offline => "noConnection",
+        F::SignIn => "signInRequired",
+        F::Storage => "notSaved",
+        F::Parse => "unreadable",
+        F::Network | F::Dns | F::Tls | F::Connect => "unreachable",
+        F::Stalled => "interrupted",
+        F::TooLarge => "tooLarge",
+        F::HostPaused => "paused",
+        F::Cancelled => "cancelled",
+        F::Http(500..) => "serverFailed",
+        F::Http(300..=399) => "serverRedirected",
+        F::Http(_) => "serverRefused",
+        // The kind stays in diagnostics; the person sees a plain sentence.
+        F::Stopped
+        | F::Superseded
+        | F::NotEnrolled
+        | F::Unsupported
+        | F::InvalidKey
+        | F::Sesskey
+        | F::Token
+        | F::Unavailable
+        | F::Partial
+        | F::Moodle(_)
+        | F::Unknown => "unknownCode",
     };
     Label {
         key: format!("syncStatus.failure.{key}"),
-        args,
+        args: match kind {
+            F::Http(status) => json!({ "status": status.to_string() }),
+            _ => json!({}),
+        },
     }
 }
 
@@ -122,9 +125,9 @@ fn current_label(dataset: Dataset, key: &str, title: Option<&str>) -> Option<Lab
 
 /// The most common error kind, the count and the earliest retry.
 fn failure<'a>(
-    failed: impl Iterator<Item = (&'a str, Option<DateTime<Utc>>)>,
+    failed: impl Iterator<Item = (&'a ReadFailure, Option<DateTime<Utc>>)>,
 ) -> Option<SyncFailure> {
-    let mut kinds: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut kinds: BTreeMap<&ReadFailure, u32> = BTreeMap::new();
     let mut retry_at: Option<DateTime<Utc>> = None;
     let mut count = 0u32;
     for (kind, retry) in failed {
@@ -137,11 +140,11 @@ fn failure<'a>(
     let kind = kinds
         .into_iter()
         .max_by_key(|(_, count)| *count)
-        .map(|(kind, _)| kind.to_string())?;
+        .map(|(kind, _)| kind)?;
     Some(SyncFailure {
-        reason: failure_reason(&kind),
-        explanation: failure_explanation(&kind),
-        kind,
+        reason: failure_reason(kind),
+        explanation: failure_explanation(kind),
+        kind: kind.to_string(),
         keys_failed: count,
         retry_at,
         detail: None,
@@ -149,16 +152,18 @@ fn failure<'a>(
 }
 
 /// `grades: <reason>`, one line a failed page. Only 教務Web: its keys name
-/// pages a person can recognize and quote, the others are ids.
+/// pages a person can recognize and quote, the others are ids. The reason is
+/// what the page's reader said, or the kind of any other failure, whose own
+/// words (an address, a store path) are for the log.
 fn failed_pages(dataset: Dataset, failed: &BTreeMap<Key, FailedKey>) -> Option<String> {
     if dataset != Dataset::KyomuPage || failed.is_empty() {
         return None;
     }
     let lines: Vec<String> = failed
         .iter()
-        .map(|(key, failed)| {
-            let reason = failed.reason.as_deref().unwrap_or(&failed.kind);
-            format!("{}: {reason}", key.key)
+        .map(|(key, failed)| match failed.kind {
+            ReadFailure::Parse => format!("{}: {}", key.key, failed.reason),
+            ref kind => format!("{}: {kind}", key.key),
         })
         .collect();
     Some(lines.join("\n"))
@@ -274,7 +279,7 @@ pub(super) fn run_view(batch: &Batch) -> RunView {
             batch
                 .failed
                 .values()
-                .map(|failed| (failed.kind.as_str(), failed.retry)),
+                .map(|failed| (&failed.kind, failed.retry)),
         )
         .map(|failure| SyncFailure {
             detail: failed_pages(dataset, &batch.failed),
@@ -405,9 +410,9 @@ fn backing_off(state: &KeyState, now: DateTime<Utc>) -> bool {
     state.failures > 0 && state.next_eligible.is_some_and(|at| at > now)
 }
 
-fn failed_read(state: &KeyState) -> (&str, Option<DateTime<Utc>>) {
+fn failed_read(state: &KeyState) -> (&ReadFailure, Option<DateTime<Utc>>) {
     (
-        state.last_error.as_deref().unwrap_or("failed"),
+        state.last_error.as_ref().unwrap_or(&ReadFailure::Unknown),
         state.next_eligible,
     )
 }

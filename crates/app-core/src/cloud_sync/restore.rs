@@ -1,8 +1,8 @@
 use super::{
-    backup_compatibility, backup_storage, blocking, snapshot, BackupService, CloudServices,
-    CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
+    backup_compatibility, backup_storage, blocking, document::DocumentError, snapshot,
+    BackupService, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };
-use crate::data::WorkspaceChangeSource;
+use crate::{data::WorkspaceChangeSource, error_code::ErrorCode};
 use serde_json::Value;
 
 impl CloudSync {
@@ -15,8 +15,7 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move { service.restore_inner(&services, &id).await })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     /// What restoring the version `id` would change on this device.
@@ -40,8 +39,7 @@ impl CloudSync {
                 .await?;
                 Ok(RestorePreview { changes, unsaved })
             })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     /// Import an already decoded backup through the same durable restore path
@@ -59,8 +57,7 @@ impl CloudSync {
                     .restore_document_inner(&services, document, None)
                     .await
             })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     async fn restore_inner(
@@ -83,9 +80,7 @@ impl CloudSync {
             .versions
             .into_iter()
             .find(|version| version.id == id)
-            .ok_or_else(|| {
-                CloudSyncError::Compatibility("Cloud version no longer exists".into())
-            })?;
+            .ok_or(DocumentError::VersionMissing)?;
         let revision = id
             .rsplit(':')
             .next()
@@ -95,7 +90,8 @@ impl CloudSync {
             services
                 .transport
                 .restore_documents(cloud_version.provider, revision),
-            CloudSyncError::Interrupted,
+            // Nothing is queued yet, so nothing retries this by itself.
+            DocumentError::failed(ErrorCode::Timeout, "reading the cloud version timed out").into(),
         )
         .await
     }

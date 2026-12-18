@@ -10,6 +10,8 @@ pub enum BackupError {
     Data(#[from] DataError),
     #[error("{0}")]
     Invalid(String),
+    #[error("scheduled export exceeds the 32 MiB safety limit")]
+    TooLarge,
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -95,14 +97,12 @@ impl BackupService {
     pub fn write_scheduled(&self, directory: &Path) -> Result<PathBuf, BackupError> {
         let document = self.export()?;
         if document.len() > 32 * 1024 * 1024 {
-            return Err(BackupError::Invalid(
-                "scheduled export exceeds the 32 MiB safety limit".into(),
-            ));
+            return Err(BackupError::TooLarge);
         }
         std::fs::create_dir_all(directory)?;
         let destination = directory.join("workspace-latest.json");
         crate::storage::durable_replace(&destination, document.as_bytes())
-            .map_err(|error| BackupError::Invalid(error.to_string()))?;
+            .map_err(std::io::Error::other)?;
         Ok(destination)
     }
 }

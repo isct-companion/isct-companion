@@ -3,6 +3,7 @@ use super::planner::{
 };
 use super::runner::{ReadRefused, ReadRequest};
 use super::*;
+use crate::read_failure::ReadFailure;
 use crate::{
     data::DataStore,
     lifecycle::SchoolSite,
@@ -80,7 +81,7 @@ fn stored(
             message: None,
             failures: u32::from(next_eligible.is_some()),
             next_eligible,
-            last_error: next_eligible.map(|_| "timeout".into()),
+            last_error: next_eligible.map(|_| ReadFailure::Timeout),
             last_used: None,
             changed_at: None,
             due_marks: Vec::new(),
@@ -980,7 +981,14 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
         let id = first.run.clone();
         assert!(engine.snapshot().runs.iter().all(|run| run.run != id));
         engine
-            .settle_for_test(first, KeyEnd::failed("http-404", crate::announcements::URL))
+            .settle_for_test(
+                first,
+                KeyEnd::failed(
+                    ReadFailure::Http(404),
+                    crate::announcements::URL,
+                    "HTTP 404",
+                ),
+            )
             .await;
         let after = engine.snapshot();
         assert!(after.attention.problem.is_none());
@@ -1004,7 +1012,10 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
 
     let leased = first.key.clone();
     engine
-        .settle_for_test(first, KeyEnd::failed("network", ""))
+        .settle_for_test(
+            first,
+            KeyEnd::failed(ReadFailure::Network, "", "unreachable"),
+        )
         .await;
     let snapshot = engine.snapshot();
     let run = reference_runs(&snapshot)[0];
@@ -1019,8 +1030,8 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        (state.failures, state.last_error.as_deref()),
-        (1, Some("network"))
+        (state.failures, state.last_error.as_ref()),
+        (1, Some(&ReadFailure::Network))
     );
 
     // A second press within 30 s joins the first, though the read failed.
@@ -1311,7 +1322,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
     });
     assert!(matches!(refused, Err(Gated::Stale)));
     assert!(lease
-        .ending(&KeyEnd::failed("network", ""))
+        .ending(&KeyEnd::failed(ReadFailure::Network, "", "unreachable"))
         .write()
         .is_none());
     assert!(store.freshness(None).unwrap().is_empty());
@@ -1783,8 +1794,8 @@ async fn a_late_session_event_does_not_take_a_source_back() {
 }
 
 /// A person reporting a failed 教務Web read can only quote what the run's row
-/// shows: which page, and what its reader or projection said. A kind is the
-/// fallback when nothing was said; a paused host stays a pause, not a failure.
+/// shows: which page, and what its reader or projection said. A paused host
+/// stays a pause, not a failure.
 #[test]
 fn a_failed_kyomu_run_names_each_page_and_its_reason() {
     let page = |name: &str| Key::new(Dataset::KyomuPage, name);
@@ -1792,18 +1803,18 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         KeyEnd::Failed { kind, reason, .. } => (kind, reason),
         _ => panic!("not a failure"),
     };
-    let (kind, grades) = reason(school::kyomu_read_end(
+    let (kind, grades) = reason(school::net_end(
         crate::net::NetError::Invalid("The grade page shape is unknown.".into()),
         String::new(),
     ));
-    assert_eq!(kind, "parse");
-    let (kind, gpa) = reason(school::kyomu_read_end(
+    assert_eq!(kind, ReadFailure::Parse);
+    let (kind, gpa) = reason(school::net_end(
         crate::net::NetError::Http(500),
         String::new(),
     ));
-    assert_eq!((kind.as_str(), gpa.as_deref()), ("http-500", None));
+    assert_eq!(kind, ReadFailure::Http(500));
     assert!(matches!(
-        school::kyomu_read_end(
+        school::net_end(
             crate::net::NetError::HostPaused {
                 host: Host::Kyomu,
                 until_unix: 0
@@ -1813,10 +1824,10 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         KeyEnd::HostPaused { .. }
     ));
 
-    let failed = |kind: &str, reason: Option<String>| runner::FailedKey {
-        kind: kind.into(),
+    let failed = |kind: ReadFailure, reason: &str| runner::FailedKey {
+        kind,
         retry: None,
-        reason,
+        reason: reason.into(),
     };
     let batch = |dataset| runner::Batch {
         run: "r".into(),
@@ -1830,8 +1841,8 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         running: [(page("profile"), None)].into_iter().collect(),
         done: Default::default(),
         failed: [
-            (page("gpa"), failed("http-500", None)),
-            (page("grades"), failed("parse", grades.clone())),
+            (page("gpa"), failed(ReadFailure::Http(500), &gpa)),
+            (page("grades"), failed(ReadFailure::Parse, &grades)),
         ]
         .into_iter()
         .collect(),
@@ -1840,9 +1851,11 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
     };
     let run = snapshot::run_view(&batch(Dataset::KyomuPage));
     let detail = run.failure.unwrap().detail.unwrap();
-    for quoted in ["gpa", "http-500", "grades", grades.as_deref().unwrap()] {
+    for quoted in ["gpa: http-500", "grades", grades.as_str()] {
         assert!(detail.contains(quoted), "{quoted} missing from {detail:?}");
     }
+    // The network's own words stay in the log.
+    assert!(!detail.contains(&gpa), "{detail:?}");
     // A 教務Web page has no title; it is named by its page, never its key.
     assert_eq!(run.current.unwrap().key, "syncStatus.kyomuPage.profile");
     // Other datasets' keys are ids a person cannot read: no detail, and no
@@ -1911,9 +1924,9 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
             failed: [(
                 target,
                 runner::FailedKey {
-                    kind: "timeout".into(),
+                    kind: ReadFailure::Timeout,
                     retry: retry_at,
-                    reason: None,
+                    reason: "deadline exceeded".into(),
                 },
             )]
             .into_iter()
@@ -2166,7 +2179,7 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
             None,
             Some(now() + Duration::minutes(5)),
         );
-        state.1.last_error = Some(kind.into());
+        state.1.last_error = Some(ReadFailure::from_stored(kind));
         let inputs = inputs(vec![state]);
         let projected = snapshot::build(snapshot::Parts {
             generation: 0,

@@ -11,6 +11,9 @@ use std::{
         Arc, Mutex,
     },
 };
+fn refused<T>(result: &Result<T, SdkError>, code: ErrorCode) -> bool {
+    matches!(result, Err(SdkError::Failed { failure }) if failure.code == code)
+}
 static NEXT: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 struct Vault(Mutex<HashMap<String, String>>);
@@ -232,7 +235,7 @@ async fn typed_study_profile_round_trips_and_rejects_invalid_terms_atomically() 
             }],
         })
         .await;
-    assert!(matches!(invalid, Err(SdkError::InvalidInput { .. })));
+    assert!(refused(&invalid, ErrorCode::StudyAdmissionTerm));
     assert_eq!(f.records(&[]).await, committed_records);
     f.finish().await;
 }
@@ -278,7 +281,7 @@ async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
             edited: JsonValue(profile),
         })
         .await;
-    assert!(matches!(invalid, Err(SdkError::InvalidInput { .. })));
+    assert!(refused(&invalid, ErrorCode::InvalidInput));
     assert_eq!(f.records(&["exceptions"]).await, saved_records);
     let OperationResult::Schedule { snapshot: queried } = f
         .session
@@ -320,7 +323,7 @@ async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
         .unwrap();
     assert!(!op.cancel().unwrap());
     op.detach().unwrap();
-    assert!(matches!(op.await_result().await, Err(SdkError::Cancelled)));
+    assert!(refused(&op.await_result().await, ErrorCode::Cancelled));
     gate.notify_one();
     let mut rx = op.receiver.clone();
     while rx.borrow_and_update().is_none() {
@@ -353,7 +356,7 @@ async fn stream_lag_and_disposal_are_recoverable() {
     ));
     assert!(f.records(&[]).await.is_object());
     stream.unsubscribe().unwrap();
-    assert!(matches!(stream.next().await, Err(SdkError::Closed)));
+    assert!(refused(&stream.next().await, ErrorCode::Stopped));
     f.finish().await;
 }
 #[tokio::test]
@@ -379,20 +382,20 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
         .session
         .start(true, |_, cancel| async move {
             cancel.cancelled().await;
-            Err(SdkError::Cancelled)
+            Err(SdkError::new(ErrorCode::Cancelled, "told to stop"))
         })
         .unwrap();
     // An expired wait detaches only itself: the drain still owns the started
     // commit, while cooperative work is told to stop.
-    assert!(matches!(
-        f.session
+    assert!(refused(
+        &f.session
             .shutdown_with_timeout(std::time::Duration::from_millis(5))
             .await,
-        Err(SdkError::Timeout { .. })
+        ErrorCode::Timeout
     ));
-    assert!(matches!(
-        cancellable.await_result().await,
-        Err(SdkError::Cancelled)
+    assert!(refused(
+        &cancellable.await_result().await,
+        ErrorCode::Cancelled
     ));
     gate.notify_one();
     f.session.shutdown().await.unwrap();
@@ -402,12 +405,12 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     ));
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
-    assert!(matches!(
-        f.session
+    assert!(refused(
+        &f.session
             .mutate_commit(WorkspaceIntent::MarkTimetableReviewed),
-        Err(SdkError::Closed)
+        ErrorCode::Stopped
     ));
-    assert!(matches!(f.session.subscribe(), Err(SdkError::Closed)));
+    assert!(refused(&f.session.subscribe(), ErrorCode::Stopped));
     f.finish().await;
 }
 #[tokio::test]
@@ -419,10 +422,7 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
             panic!("test-only owned worker panic")
         })
         .unwrap();
-    assert!(matches!(
-        bad.await_result().await,
-        Err(SdkError::Internal { .. })
-    ));
+    assert!(refused(&bad.await_result().await, ErrorCode::Internal));
     // Core still answers after the worker's panic.
     assert!(matches!(
         f.session.school_session().unwrap().await_result().await,
@@ -495,13 +495,13 @@ async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
         OperationResult::Document { .. }
     ));
     #[cfg(not(feature = "ocr"))]
-    assert!(matches!(
-        f.session
+    assert!(refused(
+        &f.session
             .scan_matrix(vec![1, 2, 3])
             .unwrap()
             .await_result()
             .await,
-        Err(SdkError::Unavailable { .. })
+        ErrorCode::Unavailable
     ));
     f.finish().await;
 }
@@ -516,14 +516,14 @@ fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
         to: "2026-10-16".into(),
         periods: vec![1, 2, 3],
     };
-    assert!(matches!(
-        crate::json::project_input::<_, app_core::schedule::WorkspaceQuery>(bad),
-        Err(SdkError::InvalidInput { .. })
+    assert!(refused(
+        &crate::json::project_input::<_, app_core::schedule::WorkspaceQuery>(bad),
+        ErrorCode::InvalidInput
     ));
     // The same mismatch on the way out is Core's fault, not the caller's.
-    assert!(matches!(
-        crate::json::project::<_, [u8; 2]>(vec![1]),
-        Err(SdkError::Internal { .. })
+    assert!(refused(
+        &crate::json::project::<_, [u8; 2]>(vec![1]),
+        ErrorCode::Internal
     ));
 }
 
@@ -582,9 +582,9 @@ fn a_school_session_event_crosses_the_ffi_types_unchanged() {
 
     let mut malformed = event.payload();
     malformed.as_object_mut().unwrap().remove("revision");
-    assert!(matches!(
-        crate::decode_school_session(JsonValue(malformed)),
-        Err(SdkError::InvalidInput { .. })
+    assert!(refused(
+        &crate::decode_school_session(JsonValue(malformed)),
+        ErrorCode::InvalidInput
     ));
 }
 
@@ -807,19 +807,13 @@ async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
 struct BrokenVault;
 impl NativeVault for BrokenVault {
     fn load(&self, _: String) -> Result<Option<String>, SdkError> {
-        Err(SdkError::Callback {
-            detail: "test native callback".into(),
-        })
+        Err(SdkError::new(ErrorCode::Callback, "test native callback"))
     }
     fn store(&self, _: String, _: String) -> Result<(), SdkError> {
-        Err(SdkError::Callback {
-            detail: "test native callback".into(),
-        })
+        Err(SdkError::new(ErrorCode::Callback, "test native callback"))
     }
     fn delete(&self, _: String) -> Result<(), SdkError> {
-        Err(SdkError::Callback {
-            detail: "test native callback".into(),
-        })
+        Err(SdkError::new(ErrorCode::Callback, "test native callback"))
     }
 }
 #[tokio::test]
@@ -867,10 +861,7 @@ async fn callback_errors_keep_their_category_and_last_session_drop_releases_port
         .unwrap()
         .await_result()
         .await;
-    assert!(
-        matches!(result, Err(SdkError::Callback { .. })),
-        "{result:?}"
-    );
+    assert!(refused(&result, ErrorCode::Callback), "{result:?}");
     drop(session);
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while weak.strong_count() > 0 {
@@ -922,9 +913,7 @@ impl crate::ports::NativeBrowser for BrowserFixture {
         Ok(())
     }
     fn shutdown(&self) -> Result<(), SdkError> {
-        Err(SdkError::Callback {
-            detail: "test shutdown failure".into(),
-        })
+        Err(SdkError::new(ErrorCode::Callback, "test shutdown failure"))
     }
 }
 #[tokio::test]
@@ -955,21 +944,15 @@ async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks(
     .await
     .unwrap();
     let events = browser.0.lock().unwrap().clone().unwrap();
-    assert!(matches!(
-        session.shutdown().await,
-        Err(SdkError::Callback { .. })
-    ));
-    assert!(matches!(
-        session.shutdown().await,
-        Err(SdkError::Callback { .. })
-    ));
+    assert!(refused(&session.shutdown().await, ErrorCode::Callback));
+    assert!(refused(&session.shutdown().await, ErrorCode::Callback));
     let browser_id = BrowserId {
         site: SchoolSite::ScienceLms,
         generation: 1,
     };
-    assert!(matches!(
-        events.history_changed(browser_id, true, false),
-        Err(SdkError::Closed)
+    assert!(refused(
+        &events.history_changed(browser_id, true, false),
+        ErrorCode::Stopped
     ));
     drop(session);
     drop(events);
@@ -982,9 +965,9 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
     let operation = f.session.scan_matrix(vec![1, 2, 3]).unwrap();
-    assert!(matches!(
-        operation.await_result().await,
-        Err(SdkError::InvalidInput { .. })
+    assert!(refused(
+        &operation.await_result().await,
+        ErrorCode::MatrixUnreadable
     ));
     // Core's own events, such as a sync snapshot, may arrive first.
     let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -1034,9 +1017,7 @@ impl NativeCloud for SharedRecord {
             }
         }
         if object.as_ref().map(|o| o.tag.clone()) != expected {
-            return Err(SdkError::Conflict {
-                detail: "record changed".into(),
-            });
+            return Err(SdkError::new(ErrorCode::Conflict, "record changed"));
         }
         *object = Some(CloudObject {
             bytes,
@@ -1107,7 +1088,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
     cloud_op(mac.session.sync_cloud(Direction::Upload).unwrap()).await;
     let state = cloud_op(phone.session.sync_cloud(Direction::Pull).unwrap()).await;
     assert!(
-        state.providers.iter().all(|p| p.error.is_none()),
+        state.providers.iter().all(|p| p.failure.is_none()),
         "{state:?}"
     );
     assert!(phone.records(&["events"]).await["events"]
@@ -1157,7 +1138,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
         .unwrap();
     let state = cloud_op(phone.session.sync_cloud(Direction::Upload).unwrap()).await;
     assert!(
-        state.providers.iter().all(|p| p.error.is_none()),
+        state.providers.iter().all(|p| p.failure.is_none()),
         "{state:?}"
     );
     // The raced write was refused as a conflict and retried after a re-read.
@@ -1190,12 +1171,13 @@ impl crate::ports::NativeDriveTokens for AccountTokens {
             self.prompts.fetch_add(1, Ordering::SeqCst);
         }
         if self.cancel.load(Ordering::SeqCst) {
-            return Err(SdkError::Cancelled);
+            return Err(SdkError::new(ErrorCode::Cancelled, "closed"));
         }
         if self.decline.load(Ordering::SeqCst) {
-            return Err(SdkError::Authentication {
-                detail: "consent declined".into(),
-            });
+            return Err(SdkError::new(
+                ErrorCode::DriveSignInRequired,
+                "consent declined",
+            ));
         }
         Ok("token".into())
     }
@@ -1248,7 +1230,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
             .filter(|row| matches!(row.provider, CloudProvider::GoogleDrive))
             .collect::<Vec<_>>();
         assert_eq!(state.providers.len(), 1, "iCloud has no store here");
-        (rows[0].enabled, rows[0].error.clone())
+        (rows[0].enabled, rows[0].failure.as_ref().map(|it| it.code))
     };
     let session = open().await.unwrap();
     assert!(session.capabilities().unwrap().cloud);
@@ -1266,7 +1248,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     .await;
     let (enabled, reason) = drive(&declined);
     assert!(!enabled && !declined.automatic);
-    assert!(reason.unwrap().contains("consent declined"));
+    assert_eq!(reason, Some(ErrorCode::DriveSignInRequired));
 
     tokens.decline.store(false, Ordering::SeqCst);
     tokens.cancel.store(true, Ordering::SeqCst);
@@ -1298,7 +1280,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     let session = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             match open().await {
-                Err(SdkError::Busy { detail }) if detail == "data-folder-in-use" => {
+                Err(SdkError::Failed { failure }) if failure.code == ErrorCode::DataFolderInUse => {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await
                 }
                 opened => break opened.unwrap(),

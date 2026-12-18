@@ -322,9 +322,26 @@
     "goal/product-promise",
     "approach/course-editing-desktop-only",
     "goal/school-owner-only",
-    "goal/product-targets"
+    "goal/product-targets",
+    "d/jbjmwg"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "医歯学系课程与系统",
+     "def": "医歯学系的课程、シラバス、Dream Campus 与 Web Class"
+    },
+    {
+     "kind": "object",
+     "name": "医歯科目 ID",
+     "def": "给医歯学系科目分配的 ID"
+    },
+    {
+     "kind": "object",
+     "name": "医歯网站",
+     "def": "医歯学系的网站"
+    }
+   ],
    "title": "产品范围",
    "kind": "scope",
    "desc": "产品承诺、不做的功能与各端功能范围"

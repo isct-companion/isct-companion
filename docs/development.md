@@ -135,8 +135,8 @@ verification coverage are recorded in
 [Core consolidation checkpoints](verification/core-consolidation.md).
 
 The Core contracts (transport mapping, records, services, ports, read models,
-mutations, errors and shutdown) are decisions in slotledger; `STATUS.md` lists
-them. See the [documentation index](README.md). The desktop MCP adapter
+mutations, errors and shutdown) are decisions in slotledger; `npx slotledger status`
+lists them. See the [documentation index](README.md). The desktop MCP adapter
 shares those services at `http://127.0.0.1:47832/mcp` while the app is open; authentication
 is configured in Settings → AI agent access.
 

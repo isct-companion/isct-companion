@@ -19,6 +19,7 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+use app_core::error_code::ErrorCode;
 use cloud::DesktopCloudService;
 use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
@@ -31,7 +32,7 @@ mod command_error;
 mod downloads;
 mod exam_files;
 mod exam_share;
-pub(crate) use command_error::{coded, shell, CommandError};
+pub(crate) use command_error::{failed, CommandError};
 mod commands;
 mod desktop_updates;
 mod file_share;
@@ -132,7 +133,10 @@ fn window_material() -> Option<&'static str> {
 
 fn require_local_main(webview: &tauri::Webview) -> Result<(), CommandError> {
     if webview.label() != "main" {
-        return Err("native commands are restricted to the local main webview".into());
+        return Err(CommandError::new(
+            ErrorCode::WriteDenied,
+            "native commands are restricted to the local main webview",
+        ));
     }
     require_bundled_origin(webview)
 }
@@ -140,9 +144,7 @@ fn require_local_main(webview: &tauri::Webview) -> Result<(), CommandError> {
 /// The caller shows the bundled application, not a school page or any
 /// other origin.
 fn require_bundled_origin(webview: &tauri::Webview) -> Result<(), CommandError> {
-    let url = webview
-        .url()
-        .map_err(|_| "native caller URL is unavailable")?;
+    let url = webview.url().map_err(failed(ErrorCode::WriteDenied))?;
     let packaged = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
         || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"));
     #[cfg(debug_assertions)]
@@ -153,7 +155,10 @@ fn require_bundled_origin(webview: &tauri::Webview) -> Result<(), CommandError> 
     #[cfg(not(debug_assertions))]
     let trusted = packaged;
     if !trusted {
-        return Err("native command caller is not the bundled application origin".into());
+        return Err(CommandError::new(
+            ErrorCode::WriteDenied,
+            "native command caller is not the bundled application origin",
+        ));
     }
     Ok(())
 }
@@ -223,7 +228,7 @@ where
         result
     })
     .await
-    .map_err(|_| CommandError::from("The native data command stopped unexpectedly."))?
+    .map_err(CommandError::join)?
 }
 
 #[cfg(target_os = "macos")]

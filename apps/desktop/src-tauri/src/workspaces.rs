@@ -1,8 +1,9 @@
 //! Native assignment-workspace commands. Core owns the workspaces, their
 //! storage root and archive rules; this adapter adds the desktop openers.
 
-use crate::{coded, CommandError};
+use crate::{failed, CommandError};
 use app_core::{
+    error_code::ErrorCode,
     school_browser::SubmissionMessages,
     workspaces::{CreatedWorkspace, HandInView, WorkspaceError, WorkspaceInfo, Workspaces},
 };
@@ -10,26 +11,25 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 /// Workspaces under the root Core selected, fixed for this command.
-fn service(webview: &tauri::Webview, app: &AppHandle) -> Result<Workspaces, WorkspaceError> {
-    crate::require_local_main(webview).map_err(|error| WorkspaceError::Input(error.to_string()))?;
-    crate::core_ports::core(app).assignment_workspaces.at()
+fn service(webview: &tauri::Webview, app: &AppHandle) -> Result<Workspaces, CommandError> {
+    crate::require_local_main(webview)?;
+    Ok(crate::core_ports::core(app).assignment_workspaces.at()?)
 }
 
 async fn run_workspace<T>(
     app: &AppHandle,
     operation: impl FnOnce() -> Result<T, WorkspaceError> + Send + 'static,
-) -> Result<T, WorkspaceError>
+) -> Result<T, CommandError>
 where
     T: Send + 'static,
 {
     crate::core_ports::runtime(app)
         .run(async move {
-            tauri::async_runtime::spawn_blocking(operation)
+            Ok(tauri::async_runtime::spawn_blocking(operation)
                 .await
-                .map_err(|error| WorkspaceError::Storage(error.to_string()))?
+                .map_err(CommandError::join)??)
         })
-        .await
-        .map_err(|error| WorkspaceError::Storage(error.to_string()))?
+        .await?
 }
 
 #[tauri::command]
@@ -40,7 +40,7 @@ pub(crate) async fn assignment_workspace(
 ) -> Result<HandInView, CommandError> {
     crate::require_local_main(&webview)?;
     let workspaces = crate::core_ports::core(&app).assignment_workspaces.clone();
-    Ok(run_workspace(&app, move || workspaces.hand_in(&assignment)).await?)
+    run_workspace(&app, move || workspaces.hand_in(&assignment)).await
 }
 
 /// Core downloads the attachments, writes `ASSIGNMENT.md` and creates the
@@ -55,8 +55,7 @@ pub(crate) async fn create_assignment_workspace(
     let workspaces = crate::core_ports::core(&app).assignment_workspaces.clone();
     Ok(crate::core_ports::runtime(&app)
         .run(async move { workspaces.create(&assignment).await })
-        .await
-        .map_err(|error| WorkspaceError::Storage(error.to_string()))??)
+        .await??)
 }
 
 /// `finder`: the workspace in the file manager; `vscode`: the whole folder.
@@ -69,7 +68,7 @@ pub(crate) async fn open_workspace(
 ) -> Result<(), CommandError> {
     let service = service(&webview, &app)?;
     let dir = run_workspace(&app, move || service.workspace_path(&path)).await?;
-    Ok(match target.as_str() {
+    match target.as_str() {
         "finder" => app.opener().open_path(dir.to_string_lossy(), None::<&str>),
         "vscode" => {
             let url = url::Url::from_directory_path(&dir)
@@ -79,7 +78,7 @@ pub(crate) async fn open_workspace(
         }
         _ => return Err(WorkspaceError::Input("Unknown target".into()).into()),
     }
-    .map_err(|error| WorkspaceError::Storage(error.to_string()))?)
+    .map_err(failed(ErrorCode::OpenFailed))
 }
 
 #[tauri::command]
@@ -91,7 +90,7 @@ pub(crate) async fn set_workspace_submission(
     zip_name: String,
 ) -> Result<WorkspaceInfo, CommandError> {
     let service = service(&webview, &app)?;
-    Ok(run_workspace(&app, move || service.set_submission(&path, zip, &zip_name)).await?)
+    run_workspace(&app, move || service.set_submission(&path, zip, &zip_name)).await
 }
 
 #[derive(serde::Serialize)]
@@ -119,11 +118,10 @@ pub(crate) async fn prepare_workspace_submission(
                 service.prepare_draft(&assignment, Some(&path))
             })
             .await
-            .map_err(|error| CommandError::from(error.to_string()))?
-            .map_err(coded)
+            .map_err(CommandError::join)?
+            .map_err(CommandError::from)
         })
-        .await
-        .map_err(|error| CommandError::from(error.to_string()))??;
+        .await??;
     let url = controller
         .engine
         .prepare_submission(&page, prepared.files, messages)?;
@@ -140,7 +138,7 @@ pub(crate) async fn delete_workspace(
     path: String,
 ) -> Result<(), CommandError> {
     let service = service(&webview, &app)?;
-    Ok(run_workspace(&app, move || service.delete(&path)).await?)
+    run_workspace(&app, move || service.delete(&path)).await
 }
 
 #[tauri::command]
@@ -149,5 +147,5 @@ pub(crate) async fn clean_workspaces(
     app: AppHandle,
 ) -> Result<usize, CommandError> {
     let service = service(&webview, &app)?;
-    Ok(run_workspace(&app, move || service.clean()).await?)
+    run_workspace(&app, move || service.clean()).await
 }

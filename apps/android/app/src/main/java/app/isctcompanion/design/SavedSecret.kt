@@ -22,7 +22,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SavedSecret
-import app.isctcompanion.core.SdkException
+import app.isctcompanion.core.ErrorCode
+import app.isctcompanion.core.sdkCode
 import app.isctcompanion.core.readSavedSecret
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -85,10 +86,9 @@ class SavedSecretAccess internal constructor(
                 done(model.readSavedSecret(secret))
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (closed: SdkException.Cancelled) {
-                // The person closed the system's prompt.
             } catch (failure: Exception) {
-                model.notices.show(AppModel.describe(failure))
+                // Closing the system's prompt is the person's own answer.
+                if (failure.sdkCode != ErrorCode.CANCELLED) model.notices.show(AppModel.describe(failure))
             } finally {
                 busy = false
             }

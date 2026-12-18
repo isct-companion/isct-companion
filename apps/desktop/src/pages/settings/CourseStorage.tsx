@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { UiButton } from "../../components/ui";
@@ -13,7 +14,7 @@ export function CourseStorage() {
   useEffect(() => {
     void storageInfo()
       .then(setInfo)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorText(e)));
   }, []);
   const choose = async (reset: boolean) => {
     setBusy(true);
@@ -22,7 +23,7 @@ export function CourseStorage() {
       setInfo(await chooseStorage(reset));
       dispatchEvent(new Event("course-storage-changed"));
     } catch (error) {
-      setError(String(error));
+      setError(errorText(error));
     } finally {
       setBusy(false);
     }

@@ -76,7 +76,7 @@ struct BackupScreen: View {
                         Text(Self.name(provider.provider))
                         if let detail = detail(provider) {
                             Text(detail).font(.subheadline)
-                                .foregroundStyle(provider.error == nil ? Theme.muted : Theme.danger)
+                                .foregroundStyle(provider.failure == nil ? Theme.muted : Theme.danger)
                         }
                     }
                 }
@@ -130,8 +130,8 @@ struct BackupScreen: View {
         // The provider's own reason (signed out, declined sign-in, offline):
         // without it every failure looks the same. A declined sign-in leaves
         // the switch off with its reason.
-        if let error = provider.error {
-            return t("settings.backup.couldNotUpdateThisCloud") + "\n" + error
+        if let failure = provider.failure {
+            return t("settings.backup.couldNotUpdateThisCloud") + "\n" + AppModel.describe(failure)
         }
         guard provider.enabled else { return nil }
         return provider.lastSyncedAt.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) }

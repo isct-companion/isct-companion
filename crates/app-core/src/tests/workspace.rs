@@ -542,7 +542,7 @@ fn invalid_study_history_is_rejected_atomically() {
                 study_enrollments,
             })
             .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
+        assert!(matches!(error, DataError::StudyProfile(_)));
         let after = service.read_back().unwrap();
         assert_eq!(after.seq, before.seq);
         assert_eq!(
