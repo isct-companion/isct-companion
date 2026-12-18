@@ -235,6 +235,9 @@ phase.
 
 Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
 one `<job>=true|false` line per job for the changed paths and suite mode.
+Every change to Core or a shell type-checks the iOS app against Core's
+bindings (`yarn sdk:check-ios`, the same on a Mac) and runs Core's tests with
+the desktop's features and the command line.
 A successful push records its verified plan. A same-repository PR can reuse
 the source checks when its merge tree matches that push's tree and its own
 plan matches the verified plan. Frontend checks run against the PR's Git
