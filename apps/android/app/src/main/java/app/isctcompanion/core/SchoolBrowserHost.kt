@@ -119,13 +119,13 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
         ) {
-            throw SdkException.Callback("This WebView keeps one cookie store")
+            throw sdkFailure(ErrorCode.CALLBACK, "This WebView keeps one cookie store")
         }
         main.post { createApart(browser, initialUrl, over) }
     }
 
     override suspend fun apartCookies(browser: BrowserId): List<WebCookieRead> = withContext(Dispatchers.Main) {
-        val view = apart.firstOrNull { it.tab.id == browser }?.tab ?: throw SdkException.Closed()
+        val view = apart.firstOrNull { it.tab.id == browser }?.tab ?: throw sessionClosed()
         val store = WebViewCompat.getProfile(view.webView).cookieManager
         identityPages(browser.site)
             .flatMap { CookieManagerCompat.getCookieInfo(store, it) }
