@@ -12,8 +12,10 @@
 //! unseen of each other are compared by the clocks.
 //!
 //! A record an earlier version wrote has no history, or one its later edit
-//! left behind (`History::rev`). All of it then counts as written at its edit
-//! time.
+//! left behind (`History::rev`). What it writes out then counts as written at
+//! its edit time, a field written out empty included. What it leaves out says
+//! nothing: absence is not deletion, so it never clears the other copy's
+//! field, list item or setting key. Only a stamp clears.
 use super::cloud_merge;
 use super::record_fields::{GROUPS, LISTS, SWITCHES};
 use chrono::DateTime;
@@ -213,7 +215,7 @@ fn history_of(kind: &str, row: &Value) -> History {
         return history;
     }
     let deleted = row.get("deletedAt").and_then(Value::as_str);
-    let rest = if SEEDED.contains(&kind) && revision(row) <= 1 {
+    let at = if SEEDED.contains(&kind) && revision(row) <= 1 {
         Stamp::default()
     } else {
         let at = [Some(text(row, "updatedAt")), deleted];
@@ -227,14 +229,31 @@ fn history_of(kind: &str, row: &Value) -> History {
             text(row, "updatedBy").to_owned(),
         )
     };
+    // Each unit it writes out, and each field it writes out empty: a switch
+    // off, a value null. Nothing else, so the rest is older than any write.
+    let mut fields: BTreeMap<String, Stamp> = split(kind, row)
+        .into_keys()
+        .map(|unit| (unit, at.clone()))
+        .collect();
+    for (field, value) in row.as_object().into_iter().flatten() {
+        let empty =
+            value.is_null() || (*value == false && SWITCHES.contains(&(kind, field.as_str())));
+        if empty && !STAMPS.contains(&field.as_str()) {
+            let unit = super::record_fields::group(kind, field).unwrap_or(field);
+            fields.insert(unit.to_owned(), at.clone());
+        }
+    }
+    if at == Stamp::default() {
+        fields.clear();
+    }
     History {
         rev: revision(row),
         deletion: deleted.map(|deleted| Deletion {
-            at: rest.clone(),
+            at: at.clone(),
             deleted: Some(deleted.to_owned()),
         }),
-        rest,
-        fields: BTreeMap::new(),
+        rest: Stamp::default(),
+        fields,
     }
 }
 

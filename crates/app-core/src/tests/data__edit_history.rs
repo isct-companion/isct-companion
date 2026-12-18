@@ -135,29 +135,53 @@ fn a_deletion_holds_until_a_later_edit() {
 }
 
 #[test]
-fn records_of_earlier_versions_merge_by_their_edit_time() {
+fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_elses() {
+    let room = json!({"slot":"2026-1Q:1:5-8","room":"M-178","base":"M-157"});
     let old = stamped(5, "01", "phone", json!({"color":"#111111","title":"Old"}));
     let laptop = edit(
         T,
         Some(&old),
         "02",
         "laptop",
-        json!({"color":"#222222","title":"Old"}),
+        json!({"color":"#222222","title":"Old","rooms":[room],"extraClasses":["2026-05-01"]}),
     );
     assert_eq!(merged(T, &old, &laptop), laptop);
-    // An earlier version's edit leaves the history behind, or drops it. What
-    // it cleared stays cleared.
+    // An earlier version rewrites the row from the fields it knows, leaving
+    // the history behind or dropping it. What it writes out counts at its edit
+    // time; what it leaves out is no clear (`approach/cloud-record-merge`).
     let mut aware = laptop.clone();
     aware["rev"] = json!(7);
     aware["updatedBy"] = json!("old phone");
     aware["updatedAt"] = json!("2026-01-03T00:00:00Z");
-    aware.as_object_mut().unwrap().remove("title");
-    let blind = stamped(7, "03", "old phone", json!({"color":"#222222"}));
+    aware["color"] = json!("#333333");
+    for field in ["title", "rooms", "extraClasses"] {
+        aware.as_object_mut().unwrap().remove(field);
+    }
+    let blind = stamped(7, "03", "old phone", json!({"color":"#333333"}));
     for edited in [aware, blind] {
         let joined = merged(T, &laptop, &edited);
-        assert!(joined.get("title").is_none());
-        assert_eq!(joined["color"], "#222222");
+        assert_eq!(joined["color"], "#333333");
+        assert_eq!(joined["title"], "Old");
+        assert_eq!(joined["rooms"], json!([room]));
+        assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
     }
+    // Nor is a list it writes out without the item: only a stamp clears.
+    let emptied = stamped(
+        7,
+        "03",
+        "old phone",
+        json!({"color":"#222222","extraClasses":[]}),
+    );
+    let joined = merged(T, &laptop, &emptied);
+    assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
+    // A field it writes out empty is its clear.
+    let cleared = stamped(
+        7,
+        "03",
+        "old phone",
+        json!({"color":"#222222","title":null}),
+    );
+    assert!(merged(T, &laptop, &cleared).get("title").is_none());
 }
 
 #[test]

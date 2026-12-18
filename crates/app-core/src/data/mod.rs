@@ -344,6 +344,9 @@ fn put_user_record_in_transaction(
     object.remove("deletedAt");
     normalize_optional_nulls(&mut value);
     let mut value = current_shape(table, value)?;
+    if let Some(old) = &previous {
+        keep_unknown_fields(table, old, &mut value);
+    }
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
     if let Some(old) = previous

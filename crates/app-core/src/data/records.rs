@@ -107,20 +107,58 @@ pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError>
 }
 
 pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), DataError> {
+    contract_shape(table, value).map(|_| ())
+}
+
+/// `value` as this version's contract for `table` reads it: what it does not
+/// know is left out.
+fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
     use crate::contracts::*;
+    fn shape<T: DeserializeOwned + serde::Serialize>(
+        table: &str,
+        value: &Value,
+    ) -> Result<Value, DataError> {
+        let typed = serde_json::from_value::<T>(value.clone())
+            .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
+        serde_json::to_value(typed).map_err(DataError::from)
+    }
     match table {
-        "manual_courses" => validate_contract::<Course>(table, value),
-        "manual_memberships" => validate_contract::<Membership>(table, value),
-        "plan_items" => validate_contract::<PlanItem>(table, value),
-        "personal_events" => validate_contract::<PersonalEvent>(table, value),
-        "calendar_exceptions" => validate_contract::<CalendarException>(table, value),
-        "assignment_marks" => validate_contract::<AssignmentMark>(table, value),
-        "course_overrides" => validate_contract::<CourseOverride>(table, value),
-        "intensive_schedules" => validate_contract::<IntensiveSchedule>(table, value),
-        "schedule_overrides" => validate_contract::<ScheduleOverride>(table, value),
-        "subscriptions" => validate_contract::<Subscription>(table, value),
-        "scheduled_tasks" => validate_contract::<ScheduledTask>(table, value),
+        "manual_courses" => shape::<Course>(table, value),
+        "manual_memberships" => shape::<Membership>(table, value),
+        "plan_items" => shape::<PlanItem>(table, value),
+        "personal_events" => shape::<PersonalEvent>(table, value),
+        "calendar_exceptions" => shape::<CalendarException>(table, value),
+        "assignment_marks" => shape::<AssignmentMark>(table, value),
+        "course_overrides" => shape::<CourseOverride>(table, value),
+        "intensive_schedules" => shape::<IntensiveSchedule>(table, value),
+        "schedule_overrides" => shape::<ScheduleOverride>(table, value),
+        "subscriptions" => shape::<Subscription>(table, value),
+        "scheduled_tasks" => shape::<ScheduledTask>(table, value),
         _ => Err("table has no user-data contract".into()),
+    }
+}
+
+/// Writes back into `next` the fields of the stored `previous` this version
+/// does not know (`approach/cloud-record-merge`): a later version wrote them,
+/// and a writer that builds its row from the fields it knows must not drop
+/// them. Their history entries stay with the history `record_edit` carries
+/// over. A stored row this version cannot read at all is one a later version
+/// reshaped; nothing of it can be told apart then, so nothing is carried.
+pub(super) fn keep_unknown_fields(table: &str, previous: &Value, next: &mut Value) {
+    let Ok(known) = contract_shape(table, previous) else {
+        return;
+    };
+    let (Some(previous), Some(next)) = (previous.as_object(), next.as_object_mut()) else {
+        return;
+    };
+    for (field, value) in previous {
+        if field != edit_history::HISTORY
+            && !value.is_null()
+            && known.get(field).is_none()
+            && !next.contains_key(field)
+        {
+            next.insert(field.clone(), value.clone());
+        }
     }
 }
 
