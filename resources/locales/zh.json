@@ -97,7 +97,7 @@
   "about.privacy.device": "课表、笔记、设置和下载的文件都保存在这台设备上。",
   "about.privacy.credentials": "学校的账号和密码保存在这台设备上。",
   "about.privacy.backup": "云备份在你开启之前不会使用；开启后，副本保存在你自己的 iCloud 或 Google 云端硬盘中。",
-  "about.privacy.noServer": "开发者不运营任何服务器：无需注册，没有广告，也不追踪使用情况。校历等公开数据从 GitHub 下载。",
+  "about.privacy.noServer": "开发者不运营保存你数据的服务器：无需注册，没有广告，也不追踪使用情况。校历等公开数据从 GitHub 下载。课程评价为可选功能，以匿名身份写入开发者运营的评价服务。",
   "about.licenses.app": "IsctCompanion 是以 GNU GPL v3 或更高版本发布的自由软件。补充条款允许通过应用商店分发，并要求修改版使用其他名称。",
   "about.licenses.text": "许可证全文",
   "about.licenses.terms": "补充条款",

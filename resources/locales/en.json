@@ -97,7 +97,7 @@
   "about.privacy.device": "Your timetable, notes, settings and downloaded files are stored on this device.",
   "about.privacy.credentials": "School accounts and passwords are saved on this device.",
   "about.privacy.backup": "Cloud backup is off until you turn it on. Then a copy is kept in your own iCloud or Google Drive.",
-  "about.privacy.noServer": "The developers run no server: no sign-up, no ads and no usage tracking. Public data such as the academic calendar is downloaded from GitHub.",
+  "about.privacy.noServer": "The developers run no server for your data: no sign-up, no ads and no usage tracking. Public data such as the academic calendar is downloaded from GitHub. Course reviews are optional and use an anonymous identity on the developers' review service.",
   "about.licenses.app": "IsctCompanion is free software under the GNU GPL v3 or later. Its additional terms allow app-store distribution and ask modified versions to use another name.",
   "about.licenses.text": "License text",
   "about.licenses.terms": "Additional terms",

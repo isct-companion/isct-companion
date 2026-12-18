@@ -1,6 +1,6 @@
 # IsctCompanion privacy policy
 
-Updated: 25 October 2026
+Updated: 18 December 2026
 
 IsctCompanion is an independent study companion for Institute of Science Tokyo.
 It is developed by Gliese129 and OHNope and is not an official university app.
@@ -25,9 +25,65 @@ choose to send to an LMS assignment draft are transmitted to the university's
 LMS. The university controls these accounts and services and applies its own
 privacy policies.
 
-The developers do not operate an application server, receive your school
-password through a developer service, or keep a server-side copy of your school
-records. The app has no advertising or usage analytics SDK.
+The developers do not receive your school password through a developer
+service or keep a server-side copy of your school records. The app has no
+advertising or usage analytics SDK. The only services the developers operate are
+the optional anonymous identity and course reviews described below.
+
+## Optional anonymous identity and course reviews
+
+Course reviews are optional. Nothing is sent to these services until you set up
+an anonymous identity in Settings, and the app contacts them only when you open
+or write reviews or manage the identity.
+
+**Anonymous identity.** When you set it up, you sign in with your school Google
+account in a separate Google sign-in used only for this. Google's answer goes to
+the identity service, which checks that the account belongs to the school and
+keeps one record per school account: a keyed hash of Google's account number,
+the month of your last enrolment, a public key that lets your devices delete the
+record, and a hash used to retry an interrupted enrolment. It does not store the
+sign-in token, your email address or your name. The service signs your
+identity without seeing it (a blind signature), so its records do not say which
+identity belongs to which account.
+
+The identity itself is a random secret on your device. On Apple devices a copy
+is kept in your iCloud Keychain. You can show it as a QR code or 12 recovery
+words to add it to another device; anyone who has them can use your identity
+and see its reviews.
+
+**Course reviews.** Reviews, the tags you choose, an optional score from 0 to
+100 and an optional comment are stored under your identity, not under your
+account. Comments are public after a moderator reads them; tags and score bands
+are published in a file every member downloads. Individual scores are not
+published. Stored identities and scores are encrypted, and review records are
+named by keyed hashes. A moderator can return a comment and suspend writing for
+an identity. Reports you make about a comment are stored with the comment.
+
+To limit bulk copying, the service counts how many courses' comments each
+identity reads per day; it does not store which courses. These counts are
+deleted daily.
+
+Comments are processed by Cloudflare Workers AI, on the same provider as the
+services, to suggest tags and translate them; suggested tags are marked and you
+can remove them.
+
+**What this means.** The developers do not know which identity belongs to which
+student. Reviews and scores written under one identity are linked to each
+other, so someone who reads several of them may still recognise the author,
+for example from the courses or the writing style. If the services' data and
+keys were both disclosed together, combining them with other records such as
+class lists could identify a person.
+
+**Hosting.** The two services run on Cloudflare as separate services with
+separate databases and no identifier in common, with request logging turned
+off. Cloudflare processes connection information
+such as IP addresses to deliver the services under its own privacy policy.
+
+**Deleting.** Settings → Anonymous identity → Delete identity removes your
+reviews (unless you choose to keep them), then asks the identity service to
+delete your account's record, then deletes the identity from your devices. To
+stop the same account taking a new identity at once, the record may stay for up
+to 12 months after your last enrolment before it is deleted.
 
 ## Optional cloud synchronization
 
@@ -65,7 +121,9 @@ privacy policy; the app itself sends nothing.
 ## Your controls and deletion
 
 Settings lets you remove saved school sign-in details, disconnect cloud
-synchronization, clear school caches or reset this device. The reset screen lists
+synchronization, delete the anonymous identity, clear school caches or reset
+this device. Resetting this device keeps an anonymous identity that is in your
+iCloud Keychain and stops using it on this device. The reset screen lists
 what the selected action deletes and keeps. Exported files, course notes,
 diagnostic logs, cloud copies and copies on other devices may remain depending
 on the action; manage those copies separately in Files, the cloud provider or

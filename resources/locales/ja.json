@@ -97,7 +97,7 @@
   "about.privacy.device": "時間割、メモ、設定、ダウンロードしたファイルはこの端末に保存されます。",
   "about.privacy.credentials": "学校のアカウントとパスワードはこの端末に保存されます。",
   "about.privacy.backup": "クラウドバックアップは、オンにするまで使われません。オンにすると、あなた自身の iCloud または Google ドライブにコピーを保存します。",
-  "about.privacy.noServer": "開発者はサーバーを運営していません。登録、広告、利用状況の追跡はありません。学年暦などの公開データは GitHub からダウンロードします。",
+  "about.privacy.noServer": "開発者はあなたのデータを預かるサーバーを運営していません。登録、広告、利用状況の追跡はありません。学年暦などの公開データは GitHub からダウンロードします。授業評価は任意で、開発者が運営する評価サービスに匿名 ID で書き込みます。",
   "about.licenses.app": "IsctCompanion は GNU GPL v3 以降で公開されているフリーソフトウェアです。追加条項で、アプリストアでの配布を認め、改変版には別の名前を使うよう定めています。",
   "about.licenses.text": "ライセンス本文",
   "about.licenses.terms": "追加条項",
