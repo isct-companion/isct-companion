@@ -81,6 +81,7 @@ pub struct NotificationChoices {
 /// write.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(
     tag = "name",
     rename_all = "camelCase",

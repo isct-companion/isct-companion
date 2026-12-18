@@ -181,6 +181,7 @@ pub enum ScheduleError {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaRequestOptions {
     #[serde(default)]
@@ -197,6 +198,7 @@ pub struct AgendaRequestOptions {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -331,10 +333,12 @@ pub enum WorkspaceQuery {
         periods: [u8; 2],
     },
     ValidateAcademicProfile {
+        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         profile: crate::contracts::AcademicProfile,
     },
     AcademicTermForDate {
         date: String,
+        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         profile: crate::contracts::AcademicProfile,
     },
     /// A new weekly event added for the civil `date` (today, or a dated
@@ -358,6 +362,7 @@ pub enum WorkspaceQuery {
     },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
+        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
         meetings: Vec<crate::contracts::Meeting>,
     },
     /// Whether a weekly event's form can be saved, as saving judges it.

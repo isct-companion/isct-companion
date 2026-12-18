@@ -4,6 +4,7 @@ use ts_rs::TS;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 pub struct ColorCourse {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -21,6 +22,7 @@ pub struct ColorCourse {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 pub struct ColorOverrides {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional))]

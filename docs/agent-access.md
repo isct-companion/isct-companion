@@ -18,8 +18,10 @@ restarts. Keep it private. Keep IsctCompanion open while using the server.
 Calls use the desktop's existing Core service, with permission checked on every
 call. The server listens only while Allow local agents is on: the token is
 created the first time it is turned on, and turning it off stops the listener
-(within a few seconds, or immediately from Settings). There is no CLI command,
-stdio adapter, bridge file or direct database mode to configure. The server
+(within a few seconds, or immediately from Settings). The server has no stdio
+adapter, bridge file or direct database mode; the command line `isctcomp`
+([development guide](development.md#the-command-line)) is an entry of its own
+and does not go through it. The server
 binds only to loopback; authentication and Host/Origin checks protect the
 endpoint. If the port is unavailable, Settings shows the error and the app
 retries every few seconds, so the server starts once the port frees.

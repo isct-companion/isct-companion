@@ -64,6 +64,8 @@ pub mod net;
 pub mod notes;
 pub mod notification;
 pub mod oauth;
+#[cfg(feature = "cli")]
+pub mod operations;
 pub mod plan;
 pub mod ports;
 pub(crate) mod read_failure;

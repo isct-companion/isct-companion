@@ -253,7 +253,7 @@ jobs:
         if: inputs.full
         run: >-
           cargo test --workspace --exclude isct-companion --exclude app-ffi --locked --no-fail-fast
-          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
+          --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
 
   apple:
     name: macOS Rust (${{ matrix.target }})

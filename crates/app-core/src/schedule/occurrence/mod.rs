@@ -40,6 +40,7 @@ pub enum OccurrenceKind {
 /// quiz (小テスト) or cancelled (休講).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum SessionMark {
     Class,
