@@ -382,6 +382,7 @@ impl Coded for crate::course_reviews::ReviewError {
             E::DailyLimit => C::ReviewsDailyLimit,
             E::ReadingStopped => C::ReviewsReadingStopped,
             E::Terms => C::ReviewsTerms,
+            E::OwnerCheck(error) => error.code(),
         }
     }
 

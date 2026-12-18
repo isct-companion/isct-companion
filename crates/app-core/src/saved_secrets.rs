@@ -132,7 +132,7 @@ impl OwnerGate {
     }
 
     /// Asks the system, unless a check passed within [`CONFIRMED_FOR`].
-    async fn pass(&self) -> Result<(), OwnerCheckError> {
+    pub(crate) async fn pass(&self) -> Result<(), OwnerCheckError> {
         let closings = {
             let state = self.state();
             if state

@@ -56,6 +56,10 @@ impl Core {
 
     /// One course review action; see `ReviewAction`.
     pub async fn course_reviews(&self, action: ReviewAction) -> Result<ReviewAnswer, ReviewError> {
-        self.anonymous()?.reviews.act(action, &self.store).await
+        let anonymous = self.anonymous()?;
+        if matches!(action, ReviewAction::Mine) {
+            self.owner_gate.pass().await?;
+        }
+        anonymous.reviews.act(action, &self.store).await
     }
 }

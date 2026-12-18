@@ -60,6 +60,9 @@ pub enum ReviewError {
     ReadingStopped,
     #[error("The terms must be accepted before a text is sent")]
     Terms,
+    /// "My reviews" proves authorship, so it opens behind the device check.
+    #[error(transparent)]
+    OwnerCheck(#[from] crate::saved_secrets::OwnerCheckError),
 }
 
 impl From<Failure> for ReviewError {
