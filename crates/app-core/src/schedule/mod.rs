@@ -77,7 +77,7 @@ pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
 pub(crate) use event_draft::event_problem;
-pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
+pub use event_draft::{EventCheck, EventDraft, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
@@ -347,6 +347,10 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         periods: Option<[u8; 2]>,
     },
+    /// The form for the stored weekly event `id`.
+    EventDraft {
+        id: String,
+    },
     /// The form for the room of the class session `key` (`Occurrence::key`)
     /// names, offered where `Occurrence::room_editable` is set.
     ClassRoom {
@@ -463,6 +467,7 @@ impl WorkspaceQuery {
             | Self::CourseCheck { .. }
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
+            Self::EventDraft { .. } => &[Events],
             Self::TeachingPeriods
             | Self::NewEventDraft { .. }
             | Self::IntensiveDays { .. }
@@ -691,6 +696,7 @@ pub enum WorkspaceQueryResult {
     ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
+    EventDraft(EventDraft),
     ClassRoom(ClassRoom),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
@@ -882,6 +888,9 @@ pub fn query(
             periods,
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
+        )),
+        WorkspaceQuery::EventDraft { id } => Ok(WorkspaceQueryResult::EventDraft(
+            event_draft::event_draft(workspace, &id)?,
         )),
         WorkspaceQuery::ClassRoom { key } => Ok(WorkspaceQueryResult::ClassRoom(
             class_room::class_room(workspace, &school.rooms, &key)?,
@@ -1312,6 +1321,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LectureSearch::decl(cfg),
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
+        EventDraft::decl(cfg),
         ClassRoom::decl(cfg),
         class_room::RoomScope::decl(cfg),
         class_room::RoomSlot::decl(cfg),

@@ -998,7 +998,11 @@ startTime: string, endTime: string,
  */
 withCourseId: string | null, withTitle: string, };
 
-export type PlanningWeek = { courses: unknown[], days: Array<PlanningDay>, axis: TimetableAxis, conflictCount: number, 
+export type PlanningWeek = { courses: unknown[], days: Array<PlanningDay>, 
+/**
+ * The days from Monday a week of the quarter shows (`week_length`).
+ */
+weekLength: number, axis: TimetableAxis, conflictCount: number, 
 /**
  * Every clash, once per course involved, so a shell can explain a
  * red block without re-deriving overlaps.
@@ -1454,6 +1458,16 @@ termId: string | null,
  */
 days: Array<number>, startTime: string, endTime: string, };
 
+export type EventDraft = { editing: EditedRow, termId: string, title: string, room: string, 
+/**
+ * 1 = Monday … 7 = Sunday.
+ */
+days: Array<number>, startTime: string, endTime: string, 
+/**
+ * The colour it keeps when saved again.
+ */
+color: string, };
+
 export type ClassRoom = { 
 /**
  * The room as the school prints it or the person typed it.
@@ -1586,6 +1600,11 @@ export type RecentKind = "grade" | "material";
 
 export type TodayView = { date: string, term: string, 
 /**
+ * The Monday the class timetable opens on: this week's, or the coming
+ * week's on a weekend day this week does not show.
+ */
+timetableMonday: string, 
+/**
  * Enough course or assignment data to leave the first-load state.
  */
 hasAcademicRecords: boolean, 
@@ -1716,13 +1735,13 @@ export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPe
 /**
  * A change to make to `draft` first; the view carries the result.
  */
-edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "dayAgenda", term: string, date: string, options: AgendaRequestOptions, } | { "kind": "calendarState", date: string, } | { "kind": "quarterRange", term: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "declaredCredits", term: string, } | { "kind": "displayColor", course: ColorCourse, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "academicTermForDate", date: string, profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "classRoom", key: string, } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
+edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "dayAgenda", term: string, date: string, options: AgendaRequestOptions, } | { "kind": "calendarState", date: string, } | { "kind": "quarterRange", term: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "declaredCredits", term: string, } | { "kind": "displayColor", course: ColorCourse, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "academicTermForDate", date: string, profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "eventDraft", id: string, } | { "kind": "classRoom", key: string, } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
 /**
  * The colour the form picked, when it picks one.
  */
 color?: string, } | { "kind": "glance", now: string, } | { "kind": "notificationPlan", now: string, horizon: string, locale: NotificationLocale | null, } | { "kind": "classGroups", today: string, } | { "kind": "records", fields: Array<string>, } | { "kind": "preferences" } | { "kind": "siteStyleSource", site: SchoolSite, } | { "kind": "studyProfile" };
 
-export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "dayAgenda", "value": Array<Occurrence> } | { "kind": "calendarState", "value": unknown | null } | { "kind": "quarterRange", "value": QuarterRange | null } | { "kind": "scheduledCourses", "value": unknown[] } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "declaredCredits", "value": number | null } | { "kind": "displayColor", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "academicTerm", "value": string | null } | { "kind": "glance", "value": GlanceSnapshot } | { "kind": "notificationPlan", "value": NotificationPlan } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
+export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "dayAgenda", "value": Array<Occurrence> } | { "kind": "calendarState", "value": unknown | null } | { "kind": "quarterRange", "value": QuarterRange | null } | { "kind": "scheduledCourses", "value": unknown[] } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "declaredCredits", "value": number | null } | { "kind": "displayColor", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "academicTerm", "value": string | null } | { "kind": "glance", "value": GlanceSnapshot } | { "kind": "notificationPlan", "value": NotificationPlan } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
 
 export type WorkspaceCommit = { 
 /**

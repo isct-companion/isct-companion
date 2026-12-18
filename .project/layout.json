@@ -359,6 +359,16 @@
      "kind": "cond",
      "name": "位置",
      "def": "操作所在的页面"
+    },
+    {
+     "kind": "object",
+     "name": "每周日程",
+     "def": "用户自己建的每周重复日程"
+    },
+    {
+     "kind": "object",
+     "name": "日程块",
+     "def": "课表上画出的每周日程"
     }
    ],
    "title": "产品范围",
@@ -446,9 +456,61 @@
     "approach/timetable-block-true-time",
     "approach/timetable-exam-emphasis",
     "approach/motion-tokens",
-    "approach/motion-course-zoom"
+    "approach/motion-course-zoom",
+    "d/e6w43h"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "周末列",
+     "def": "时间表一周里周六、周日的列"
+    },
+    {
+     "kind": "object",
+     "name": "周内滚动",
+     "def": "一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"
+    },
+    {
+     "kind": "object",
+     "name": "翻周",
+     "def": "时间表换到上一周或下一周"
+    },
+    {
+     "kind": "cond",
+     "name": "学期周末安排",
+     "def": "该学期是否有课或每周日程落在周六或周日"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "显示时间表的平台，取值为手机、iPad 或桌面"
+    },
+    {
+     "kind": "cond",
+     "name": "时机",
+     "def": "时间表显示的时刻，取值为翻周后或打开时"
+    },
+    {
+     "kind": "cond",
+     "name": "今天",
+     "def": "今天是工作日还是周末"
+    },
+    {
+     "kind": "cond",
+     "name": "周末列",
+     "def": "该周是否含周末列"
+    },
+    {
+     "kind": "cond",
+     "name": "宽度",
+     "def": "屏幕宽度是否放得下 7 列"
+    },
+    {
+     "kind": "cond",
+     "name": "天数模式",
+     "def": "桌面课程页的 5 天或 7 天开关状态"
+    }
+   ]
   },
   {
    "id": "t45",

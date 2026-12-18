@@ -551,6 +551,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         if (shown == null || snapshot.generation >= shown.generation) syncSnapshot = snapshot
     }
 
+    /** The Monday the timetable opens on (Core's `TodayView.timetableMonday`):
+     * this week's, or the coming week's on a weekend day this week does not
+     * show; this week's until Core has answered. */
+    val timetableMonday: LocalDate
+        get() = today?.timetableMonday?.let(LocalDate::parse)
+            ?: Format.today().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+
     suspend fun week(monday: LocalDate): TimetablePage? {
         val session = session ?: return null
         return timetableWeeks.week(monday, session) { scheduleSnapshot(session, it) }
@@ -810,32 +817,47 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (value as? WorkspaceQueryResult.CourseSearch)?.v1
     }
 
-    /** What a new weekly event starts as (Core's `NewEventDraft`): the
-     * weekday and quarter of [day], at [periods] when a cell chose them,
-     * else 5–6限. */
     /** Whether a weekly event's form can be saved, as saving judges it
      * (Core's `EventCheck`). */
     suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
         (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
 
+    /** What a new weekly event starts as (Core's `NewEventDraft`): the
+     * weekday and quarter of [day], at [periods] when a cell chose them,
+     * else 5–6限. */
     suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
         val session = session ?: return null
         val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
         return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1
     }
 
-    /** Adds a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
-     * desktop's event editor does; Core gives it a colour. `false` when Core
-     * did not take it. */
-    suspend fun addEvent(termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String): Boolean {
+    /** A stored weekly event as its form opens on it (Core's `EventDraft`);
+     * none once it is gone. */
+    suspend fun eventDraft(id: String): EventDraft? {
+        val session = session ?: return null
+        return (scheduleSnapshot(session, WorkspaceQuery.EventDraft(id))?.values?.firstOrNull() as? WorkspaceQueryResult.EventDraft)?.v1
+    }
+
+    /** Saves a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
+     * desktop's event editor does: a new one, to which Core gives a colour,
+     * or with [editing] the stored one its form opened on, keeping [color].
+     * `false` when Core did not take it. */
+    suspend fun saveEvent(
+        termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String,
+        color: String?, editing: EditedRow?,
+    ): Boolean {
         val draft = JSONObject()
             .put("title", title)
             .put("room", room)
             .put("days", JSONArray(days))
             .put("startTime", startTime)
             .put("endTime", endTime)
-        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
+        color?.let { draft.put("color", it) }
+        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, editing))
     }
+
+    /** Deletes the stored weekly event its form opened on. */
+    suspend fun deleteEvent(editing: EditedRow): Boolean = commit(WorkspaceIntent.DeleteEvent(editing))
 
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */

@@ -71,6 +71,8 @@ internal fun Block(
     rowHeight: Dp,
     columnWidth: Dp,
     current: Boolean,
+    /** Opens a weekly event's form, for a tap on one. */
+    openEvent: (String) -> Unit,
 ) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
@@ -135,12 +137,15 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    // A block that opens nothing and takes no mark (an event of
-                    // the person's own) does not answer a touch.
-                    enabled = details != null || id != null || state != null,
+                    // A tap opens an exam's details, the course, or a weekly
+                    // event's form.
+                    enabled = details != null || id != null || state != null || block.kind == OccurrenceKind.EVENT,
                     onClick = {
-                        if (details != null) showsExam = true
-                        else id?.let { navigator.openCourse(it, block.key) }
+                        when {
+                            details != null -> showsExam = true
+                            id != null -> navigator.openCourse(id, block.key)
+                            block.kind == OccurrenceKind.EVENT -> openEvent(block.id)
+                        }
                     },
                     onLongClick = if (state == null) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
