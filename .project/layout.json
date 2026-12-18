@@ -301,11 +301,57 @@
    "desc": "课程资料的下载、缓存与打开方式，作业工作区和目录布局",
    "members": [
     "approach/course-files-root-split",
-    "approach/course-material-cache",
     "approach/lms-file-scheme",
-    "d/hvrgtz"
+    "d/hvrgtz",
+    "approach/course-material-cache"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "课程资料",
+     "def": "从 LMS 下载到课程文件目录的文件"
+    },
+    {
+     "kind": "object",
+     "name": "笔记",
+     "def": "用户在课程文件目录里写的笔记"
+    },
+    {
+     "kind": "object",
+     "name": "不完整的课程资料",
+     "def": "下载失败或没有下载完的课程资料"
+    },
+    {
+     "kind": "object",
+     "name": "上一份有效的课程资料",
+     "def": "刷新前已完整下载的那一份"
+    },
+    {
+     "kind": "object",
+     "name": "课程文件目录",
+     "def": "存放课程资料和笔记的根文件夹"
+    },
+    {
+     "kind": "object",
+     "name": "旧目录中的文件",
+     "def": "换位置之前已存放的课程文件"
+    },
+    {
+     "kind": "cond",
+     "name": "未打开天数",
+     "def": "课程资料距离上次打开的天数，相对清理期限"
+    },
+    {
+     "kind": "cond",
+     "name": "刷新结果",
+     "def": "重新下载一份课程资料的结果"
+    },
+    {
+     "kind": "cond",
+     "name": "平台",
+     "def": "桌面或手机"
+    }
+   ]
   },
   {
    "id": "t34",
