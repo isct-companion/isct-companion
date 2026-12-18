@@ -48,7 +48,7 @@ fn alternating(course: &Value) -> bool {
 /// The two halves of a 物理学演習・実験 class, which meet in turns.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ClassGroup {
     Red,

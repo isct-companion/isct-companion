@@ -11,8 +11,11 @@ default = []
 desktop-workspaces = []
 # Phone notification scheduling through the native SDK.
 mobile-reminders = []
+# The list of Core's operations and the schemas of their arguments, which the
+# command line and the MCP tools are made from.
+operations = ["dep:schemars"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["dep:schemars", "desktop-workspaces"]
+agent = ["operations", "desktop-workspaces"]
 ts = ["dep:ts-rs", "adpt-isct/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
@@ -30,10 +33,9 @@ volatile-web-sessions = []
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
 campus-map = ["dep:flate2", "dep:hmac"]
-# The `isctcomp` command line and the list of operations it is made from
-# (`vdzzx6`), a build of its own; no app turns it on. `ts` renders the answers'
-# types it prints.
-cli = ["dep:clap", "dep:dirs", "dep:schemars", "ts"]
+# The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
+# on. `ts` renders the answers' types it prints.
+cli = ["dep:clap", "dep:dirs", "operations", "ts"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }

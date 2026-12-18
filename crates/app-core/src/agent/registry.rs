@@ -4,12 +4,14 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{assignments, logs, reads, submissions, writes, AgentError, Context};
+use super::{assignments, content, logs, materials, notes, reads, submissions, sync, writes};
+use super::{AgentError, Context};
 use crate::operation_schema::{input_schema, schema};
+use crate::operations::{operations, Operation};
 use crate::workspace_changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
 
 /// What a call does besides answering.
@@ -46,8 +48,8 @@ const fn asks(effect: Effect) -> bool {
 const REQUIRES_INTERACTION: &str = "anthropic/requiresUserInteraction";
 
 pub struct ToolSpec {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub effect: Effect,
     /// Changes nothing (MCP `readOnlyHint`).
     pub read_only: bool,
@@ -63,8 +65,10 @@ pub struct ToolSpec {
     pub input_schema: Map<String, Value>,
     pub output_schema: Map<String, Value>,
     pub(super) reads: &'static [WorkspaceChange],
-    run: fn(&Context<'_>, Value) -> Result<Value, AgentError>,
+    run: Run,
 }
+
+type Run = Box<dyn Fn(&Context<'_>, Value) -> Result<Value, AgentError> + Send + Sync>;
 
 impl ToolSpec {
     pub(super) fn run(&self, cx: &Context<'_>, args: Value) -> Result<Value, AgentError> {
@@ -91,13 +95,108 @@ pub(super) trait Tool {
     fn run(cx: &Context<'_>, args: Self::Args) -> Result<Self::Output, AgentError>;
 }
 
+/// A change of the app's that is a tool as it is: Core's own operation, with
+/// its name, arguments and rules (`approach/agent-tool-registry`).
+struct Change {
+    /// The operation, in its `commit` domain.
+    action: &'static str,
+    /// Where a caller finds what the arguments name.
+    source: &'static str,
+    destructive: bool,
+    idempotent: bool,
+}
+
+/// Changes nothing the person typed, and the same call again changes nothing.
+const fn mark(action: &'static str, source: &'static str) -> Change {
+    Change {
+        action,
+        source,
+        destructive: false,
+        idempotent: true,
+    }
+}
+
+/// Replaces or removes what the person entered.
+const fn replace(action: &'static str, source: &'static str) -> Change {
+    Change {
+        action,
+        source,
+        destructive: true,
+        idempotent: false,
+    }
+}
+
+const CHANGES: &[Change] = &[
+    mark("mark-session", "`key` is an occurrence's in `schedule`."),
+    replace(
+        "set-class-room",
+        "`key` is an occurrence's in `schedule`; one class or every week of it, as `scope` says.",
+    ),
+    replace(
+        "edit-exam",
+        "`examKey` is an exam's `key` in `exams`. Send every field that should differ from the published one.",
+    ),
+    mark(
+        "link-exam",
+        "`examKey` is an exam's `key` in `exams`, `courseId` a course's `id` in `courses`.",
+    ),
+    replace("remove-exam", "`examKey` is an exam's `key` in `exams`."),
+    mark(
+        "record-lesson",
+        "`occurrence` is a class's and `sectionId` a lesson's in `course_content`.",
+    ),
+    replace(
+        "remove-lesson-mark",
+        "`occurrence` is a class's in `course_content`.",
+    ),
+    replace(
+        "edit-class-days",
+        "Use it to add a make-up class. `key` is one of a class's `keys` in `course_content`.",
+    ),
+    mark(
+        "set-assignment-mark",
+        "Only the fields given change. The LMS is not touched.",
+    ),
+    replace(
+        "save-course",
+        "To change a course, `editing` is its `id` and, as `version`, its `editVersion` in `courses`; leave it out for a new one.",
+    ),
+    replace(
+        "delete-course-batch",
+        "Each course is its `id` and, as `version`, its `editVersion` in `courses`; one from the school is left as it is.",
+    ),
+    mark(
+        "set-course-on-timetable",
+        "`courseId` is a course's `id` in `courses`.",
+    ),
+    replace(
+        "save-calendar-exception",
+        "To change one, `editing` is the `exception` of its day in `academic_year`; leave it out for a new one.",
+    ),
+    replace(
+        "delete-calendar-exception",
+        "`exception` is that of its day in `academic_year`.",
+    ),
+    replace(
+        "save-intensive-schedule",
+        "To change one, `editing` is the `id` and, as `version`, the `editVersion` of `intensive` in `course`; leave it out for a first one.",
+    ),
+    Change {
+        destructive: false,
+        ..replace("copy-events", "Terms are YYYY-nQ.")
+    },
+];
+
 static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
-    vec![
+    let mut tools = vec![
         entry::<reads::Today>(),
         entry::<reads::Schedule>(),
         entry::<reads::Courses>(),
         entry::<reads::Exams>(),
         entry::<reads::Course>(),
+        entry::<content::CourseContent>(),
+        entry::<content::LectureSearch>(),
+        entry::<content::AcademicYear>(),
         entry::<reads::SearchCatalog>(),
         entry::<reads::Registration>(),
         entry::<reads::Grades>(),
@@ -106,14 +205,18 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<reads::Recommended>(),
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
+        entry::<materials::MaterialsOpen>(),
+        entry::<notes::NotesList>(),
+        entry::<notes::NotesRead>(),
+        entry::<sync::SyncStatus>(),
         entry::<logs::ApplicationLogs>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),
         entry::<writes::WeeklyEventCreate>(),
         entry::<writes::WeeklyEventUpdate>(),
         entry::<writes::WeeklyEventDelete>(),
-        entry::<writes::HideAssignment>(),
-        entry::<writes::RestoreAssignment>(),
+        entry::<notes::NotesSave>(),
+        entry::<sync::SyncRefresh>(),
         entry::<assignments::WorkspaceCreate>(),
         entry::<submissions::SubmissionPrepare>(),
         entry::<submissions::SubmissionSave>(),
@@ -123,8 +226,51 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<school::SchoolFetch>(),
         #[cfg(debug_assertions)]
         entry::<school::SchoolSend>(),
-    ]
+    ];
+    let mut operations = operations();
+    tools.extend(CHANGES.iter().filter_map(|change| {
+        let at = operations.iter().position(|operation| {
+            operation.domain == "commit" && operation.action == change.action
+        })?;
+        Some(changed_by(operations.swap_remove(at), change))
+    }));
+    tools
 });
+
+#[derive(Serialize, JsonSchema)]
+struct Committed {
+    /// Whether the call changed anything: false when it was so already.
+    changed: bool,
+}
+
+/// The tool of one of Core's `commit` operations.
+fn changed_by(operation: Operation, change: &Change) -> ToolSpec {
+    ToolSpec {
+        name: operation.action.replace('-', "_"),
+        description: format!("{} {}", operation.about.replace('\n', " "), change.source),
+        effect: Effect::LocalWrite,
+        read_only: false,
+        destructive: change.destructive,
+        idempotent: change.idempotent,
+        open_world: false,
+        meta: Map::new(),
+        input_schema: Map::from_iter([
+            ("type".into(), json!("object")),
+            ("properties".into(), json!(operation.arguments)),
+            ("required".into(), json!(operation.required)),
+            ("additionalProperties".into(), json!(false)),
+        ]),
+        output_schema: schema::<Committed>(SchemaSettings::draft2020_12().for_serialize()),
+        reads: &[],
+        run: Box::new(move |cx, args| {
+            let Value::Object(args) = args else {
+                return Err("arguments must be an object".into());
+            };
+            let changed = crate::workspace::commit_for_agent(cx.store, operation.intent(args)?)?;
+            Ok(json!(Committed { changed }))
+        }),
+    }
+}
 
 /// Every tool, in the order `tools/list` shows them.
 pub fn tools() -> &'static [ToolSpec] {
@@ -137,12 +283,12 @@ pub(super) fn find(name: &str) -> Option<&'static ToolSpec> {
 
 /// The side effect decides the hints and `_meta`; a tool adds only whether
 /// it overwrites and whether repeating it is safe.
-fn entry<T: Tool>() -> ToolSpec {
+fn entry<T: Tool + 'static>() -> ToolSpec {
     let lms_write = T::EFFECT == Effect::LmsWrite;
     let asks = asks(T::EFFECT);
     ToolSpec {
-        name: T::NAME,
-        description: T::DESCRIPTION,
+        name: T::NAME.into(),
+        description: T::DESCRIPTION.into(),
         effect: T::EFFECT,
         read_only: T::EFFECT == Effect::Read,
         destructive: T::DESTRUCTIVE || asks,
@@ -156,7 +302,7 @@ fn entry<T: Tool>() -> ToolSpec {
         input_schema: input_schema::<T::Args>(),
         output_schema: schema::<T::Output>(SchemaSettings::draft2020_12().for_serialize()),
         reads: T::READS,
-        run: run::<T>,
+        run: Box::new(run::<T>),
     }
 }
 

@@ -2922,14 +2922,17 @@ checks:
       A built desktop app and a real MCP client.
     steps:
       - action: |
-          Enable AI agent access, choose the client under Connect an agent,
-          copy its setup and paste it unchanged (Claude Code: run it; Codex:
-          ~/.codex/config.toml; Claude Desktop or Cursor: their JSON file).
+          Turn on Let AI assistants on this computer connect and press
+          Install for every assistant listed. Confirm in Claude for Claude
+          Desktop, restart Codex and Cursor, start a new Claude Code session,
+          and list the server's tools in each. Then press Remove, or remove
+          the extension in Claude, and look again.
         reason: |
-          Initialization and the tool list are negotiated by the client, not
-          by our tests; a real client is the only way to see that handshake.
-          People could not get from a bare URL and token to a working client,
-          so the copied text must work without editing. Every tool declares
+          Each assistant reads its setup from a place and in a format its own
+          updates can change, and Claude Desktop asks in its own dialog: only
+          the real programs show that an install still connects and that a
+          removal leaves their other servers alone. Initialization and the
+          tool list are negotiated by the client. Every tool declares
           an output schema and hints; a client that rejects one drops or
           refuses that tool, so every tool in Core's registry must be listed
           and callable.
@@ -2964,6 +2967,7 @@ checks:
       Confirming a real client negotiates the protocol and that the OS file
       mode holds needs the built app.
     covers:
+      - apps/desktop/src-tauri/src/agent_clients/**
       - apps/desktop/src-tauri/src/agent_server.rs
       - apps/desktop/src/pages/settings/AgentSettings.tsx
       - crates/app-core/src/agent/**

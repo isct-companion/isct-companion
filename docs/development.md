@@ -64,8 +64,10 @@ it is none. `isctcomp operations` lists every operation with its arguments and
 Only one process opens a data folder, so quit the app first; opening one
 upgrades it as the app does. Without `--data` a debug build uses the
 development app's folder and a release build the installed app's. Reads and
-changes on this device are in place; signing in, refreshing and handing in are
-not yet.
+changes on this device are in place, and `materials open` gives a course
+file's path, downloading it when it is not on this device. The command line
+has no school account yet, so a download that needs one answers `login`;
+signing in, refreshing and handing in are still to come.
 
 ### The development app
 

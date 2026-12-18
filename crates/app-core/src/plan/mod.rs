@@ -448,7 +448,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ResetScope {
     /// The data read from the school, to read it again. Can also end the school

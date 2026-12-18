@@ -378,7 +378,7 @@ pub struct SchoolAuthService {
 impl SchoolAuthService {
     /// Accounts whose markers stay in the vault, for an embedder without a
     /// folder of its own for them: the `isctcomp` command line and tests.
-    #[cfg(any(test, feature = "cli"))]
+    #[cfg(any(test, feature = "operations"))]
     pub fn new(vault: impl SecretVault + 'static) -> Self {
         Self {
             vault: Arc::new(vault),

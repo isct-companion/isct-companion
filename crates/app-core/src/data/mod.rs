@@ -1053,18 +1053,40 @@ impl DataStore {
         reads: &[crate::workspace_changes::WorkspaceChange],
         action: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value) -> Result<T, DataError>,
     ) -> Result<T, AgentWriteError> {
+        self.agent_commit(reads, |write, current, _| action(write, current))
+            .map(|(written, _)| written)
+    }
+
+    /// `agent_write` with the school data an intent decides with; also answers
+    /// whether the commit changed anything.
+    #[cfg(feature = "agent")]
+    pub(crate) fn agent_commit<T>(
+        &self,
+        reads: &[crate::workspace_changes::WorkspaceChange],
+        action: impl FnOnce(
+            &WorkspaceWrite<'_, '_>,
+            &Value,
+            &crate::schedule::SchoolReads,
+        ) -> Result<T, DataError>,
+    ) -> Result<(T, bool), AgentWriteError> {
         let disabled = std::cell::Cell::new(false);
-        let written =
-            self.workspace_write(WorkspaceChangeSource::Mcp, reads, |write, current, _| {
+        let written = self.workspace_write(
+            WorkspaceChangeSource::Mcp,
+            reads,
+            |write, current, school| {
                 if !agent_access_enabled_in(write.transaction)? {
                     disabled.set(true);
                     return Err(DataError::InvalidInput("agent access is off".into()));
                 }
-                action(write, current)
-            });
+                action(write, current, school)
+            },
+        );
         match written {
             Err(_) if disabled.get() => Err(AgentWriteError::Disabled),
-            written => Ok(written?.0),
+            written => {
+                let (written, _, tables) = written?;
+                Ok((written, !tables.is_empty()))
+            }
         }
     }
 

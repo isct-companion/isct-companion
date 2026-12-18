@@ -4,8 +4,8 @@
 //! arguments, calls Core and prints; it decides nothing itself.
 //!
 //! Answers go to stdout as JSON, failures to stderr with Core's code. It
-//! starts no background work, reads nothing from the network, and the school
-//! accounts are out of its reach.
+//! starts no background work, and goes to the school only for a course file
+//! that is not on this device; the school accounts are out of its reach.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)

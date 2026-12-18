@@ -11,7 +11,7 @@ import { accountText } from "../../features/campus-print";
 import { InfoTip, UiButton } from "../../components/ui";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "./useToolStatus";
+import { useToolStatus } from "../../platform/use-tool-status";
 
 /** What the last Add said, kept as data so it follows a language switch. */
 type Result =

@@ -483,7 +483,7 @@ fn linked_source_override(
 
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
-pub(super) fn exam_terms(
+pub(crate) fn exam_terms(
     workspace: &Value,
     school: &SchoolReads,
 ) -> std::collections::BTreeSet<String> {

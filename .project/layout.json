@@ -826,7 +826,9 @@
     "d/vdzzx6",
     "approach/mcp-reads-project-core-read-models",
     "approach/mcp-dev-school-fetch",
-    "approach/mcp-local-server"
+    "approach/mcp-local-server",
+    "d/xhchnr",
+    "d/xd78dg"
    ],
    "names": [
     {
@@ -873,6 +875,56 @@
      "kind": "object",
      "name": "运行中的 App",
      "def": "正在前台或后台运行的桌面 App"
+    },
+    {
+     "kind": "object",
+     "name": "本地 MCP 服务",
+     "def": "桌面 App 在本机回环地址上提供的 MCP 服务"
+    },
+    {
+     "kind": "object",
+     "name": "AI 助手的配置",
+     "def": "Claude Code、Codex、Cursor 各自保存 MCP 服务的配置"
+    },
+    {
+     "kind": "object",
+     "name": "Claude Desktop 扩展",
+     "def": "装进 Claude Desktop、连接本地 MCP 服务的 .mcpb 扩展"
+    },
+    {
+     "kind": "object",
+     "name": "App 内的个人记录",
+     "def": "课表、课程、考试、校历、课程内容、课程笔记和作业标记"
+    },
+    {
+     "kind": "object",
+     "name": "学校数据刷新",
+     "def": "查看学校数据的更新状态和触发重新读取"
+    },
+    {
+     "kind": "object",
+     "name": "App 自身的设置与账号",
+     "def": "App 设置、学籍资料、账号、云同步、备份和重置"
+    },
+    {
+     "kind": "object",
+     "name": "删除课程笔记",
+     "def": "把用户写的课程笔记删掉"
+    },
+    {
+     "kind": "object",
+     "name": "新增操作的开放方式",
+     "def": "App 新增的业务操作是做成 MCP 工具，还是写明不开放的原因"
+    },
+    {
+     "kind": "cond",
+     "name": "配置文件状态",
+     "def": "AI 助手的配置文件能否按它应有的格式读懂"
+    },
+    {
+     "kind": "cond",
+     "name": "助手",
+     "def": "要安装到的 AI 助手"
     }
    ]
   }

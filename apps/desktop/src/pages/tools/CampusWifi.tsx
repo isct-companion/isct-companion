@@ -13,7 +13,7 @@ import { InfoTip, UiButton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
-import { useToolStatus } from "./useToolStatus";
+import { useToolStatus } from "../../platform/use-tool-status";
 
 const OUTCOME_TEXT: Record<
   Exclude<CampusWifiOutcome, "science-tokyo-x">,

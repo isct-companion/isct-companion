@@ -496,7 +496,7 @@ impl CourseMaterials {
         .await;
     }
 
-    fn automatic_download_limit(&self) -> u64 {
+    pub(crate) fn automatic_download_limit(&self) -> u64 {
         self.store
             .load_fields(&[])
             .ok()

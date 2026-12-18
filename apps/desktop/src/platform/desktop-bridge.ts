@@ -208,6 +208,10 @@ export type AgentConnection =
   | { state: "off" }
   | { state: "listening"; url: string; token: string }
   | { state: "failed"; failure: CoreFailure };
+/** An AI assistant this build can set up itself (`agent_clients`). */
+export type AgentClient = "claude-code" | "codex" | "claude-desktop" | "cursor";
+/** One found on this computer, and whether it has the MCP server. */
+export type AgentClientStatus = { client: AgentClient; installed: boolean };
 
 export interface AppUpdateStatus {
   phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
@@ -313,6 +317,9 @@ export interface DesktopBridge
   saveFile(name: string, contents: string): Promise<boolean>;
   /** Local MCP server state; reconciles the listener with the setting first. */
   agentConnection?(): Promise<AgentConnection>;
+  agentClients?(): Promise<AgentClientStatus[]>;
+  installAgentClient?(client: AgentClient): Promise<void>;
+  removeAgentClient?(client: AgentClient): Promise<void>;
 }
 
 export function createTauriDesktopBridge(
@@ -458,6 +465,11 @@ export function createTauriDesktopBridge(
       booleanCommand("save_file", { name, contents }),
     ...cloudSyncCommands(commands, listen),
     agentConnection: () => result<AgentConnection>("agent_connection"),
+    agentClients: () => invokeCommand("agent_clients"),
+    installAgentClient: (client) =>
+      invokeCommand("install_agent_client", { client }),
+    removeAgentClient: (client) =>
+      invokeCommand("remove_agent_client", { client }),
   };
 }
 

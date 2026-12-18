@@ -25,6 +25,7 @@ use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
 use secrets::OsSecretVault;
 
+mod agent_clients;
 mod agent_server;
 mod cloud;
 mod cloud_sync;
@@ -466,6 +467,9 @@ pub fn run() {
             commands::backup::save_file,
             commands::backup::import_backup,
             commands::agent::agent_connection,
+            commands::agent::agent_clients,
+            commands::agent::install_agent_client,
+            commands::agent::remove_agent_client,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

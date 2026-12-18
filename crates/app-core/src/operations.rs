@@ -1,7 +1,7 @@
 //! The operations Core offers its entries, in one list: what each is called,
 //! what it takes, how far it reaches and how it runs
-//! (`approach/agent-tool-registry`). The command line is made from this list;
-//! `tests/operations.rs` holds every desktop command and phone SDK method
+//! (`approach/agent-tool-registry`). The command line and the MCP tools that
+//! change something are made from this list; `tests/operations.rs` holds every desktop command and phone SDK method
 //! against it.
 //!
 //! A query or change added to [`WorkspaceQuery`] or [`WorkspaceIntent`] is an
@@ -31,6 +31,8 @@ pub enum Level {
     Read,
     /// Changes the person's own data on this device.
     Local,
+    /// Reads from the school what this device does not have yet.
+    Network,
 }
 
 type Answer = Result<Value, CoreFailure>;
@@ -60,7 +62,21 @@ impl Operation {
 
     /// Runs it with its arguments by name. One it does not take is refused,
     /// and a `now` left out is Core's own clock.
-    pub async fn call(&self, core: &Core, mut arguments: Map<String, Value>) -> Answer {
+    pub async fn call(&self, core: &Core, arguments: Map<String, Value>) -> Answer {
+        (self.run)(core, self.taken(arguments)?).await
+    }
+
+    /// The change a `commit` operation makes with these arguments, for an
+    /// entry that commits it on its own terms (an agent's tools).
+    #[cfg(feature = "agent")]
+    pub(crate) fn intent(
+        &self,
+        arguments: Map<String, Value>,
+    ) -> Result<WorkspaceIntent, CoreFailure> {
+        intent(self.taken(arguments)?)
+    }
+
+    fn taken(&self, mut arguments: Map<String, Value>) -> Result<Map<String, Value>, CoreFailure> {
         if let Some(unknown) = arguments
             .keys()
             .find(|name| !self.arguments.contains_key(*name))
@@ -75,7 +91,7 @@ impl Operation {
         if let Some(kind) = &self.kind {
             arguments.insert("kind".into(), kind.as_str().into());
         }
-        (self.run)(core, arguments).await
+        Ok(arguments)
     }
 }
 
@@ -95,7 +111,8 @@ pub fn operations() -> Vec<Operation> {
         "commit",
         Level::Local,
         |core, arguments| {
-            async move { answer(&core.workspace.commit(parse(arguments)?).map_err(coded)?) }.boxed()
+            async move { answer(&core.workspace.commit(intent(arguments)?).map_err(coded)?) }
+                .boxed()
         },
     ));
     list.push(single::<FinderRequest>(
@@ -136,6 +153,29 @@ pub fn operations() -> Vec<Operation> {
         "The folder course files and notes are kept in",
         Level::Read,
         |core, _| async move { answer(&core.course_files.info().map_err(coded)?) }.boxed(),
+    ));
+    list.push(single::<MaterialSource>(
+        "materials",
+        "open",
+        "Where a course file is on this device, downloaded first when it is not there, or the files of an LMS folder or a ZIP",
+        Level::Network,
+        |core, arguments| {
+            async move {
+                let MaterialSource {
+                    course_id,
+                    source,
+                    download,
+                } = parse(arguments)?;
+                let materials = core.course_files.materials().map_err(coded)?;
+                answer(
+                    &materials
+                        .open(course_id, source, download, false, None)
+                        .await
+                        .map_err(coded)?,
+                )
+            }
+            .boxed()
+        },
     ));
     list.push(single::<NoteList>(
         "notes",
@@ -229,6 +269,21 @@ pub fn operations() -> Vec<Operation> {
 
 #[derive(JsonSchema)]
 struct NoArguments {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct MaterialSource {
+    course_id: String,
+    /// The address of an item, or of a folder's or a ZIP's file.
+    source: String,
+    /// Whether to download a file that is not on this device.
+    #[serde(default = "yes")]
+    download: bool,
+}
+
+const fn yes() -> bool {
+    true
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -357,6 +412,14 @@ pub fn kebab(name: &str) -> String {
 
 fn parse<T: DeserializeOwned>(arguments: Map<String, Value>) -> Result<T, CoreFailure> {
     serde_json::from_value(Value::Object(arguments)).map_err(|error| invalid(error.to_string()))
+}
+
+fn intent(arguments: Map<String, Value>) -> Result<WorkspaceIntent, CoreFailure> {
+    let intent: WorkspaceIntent = parse(arguments)?;
+    intent
+        .check_draft()
+        .map_err(|error| invalid(format!("draft: {error}")))?;
+    Ok(intent)
 }
 
 fn answer(value: &impl Serialize) -> Answer {

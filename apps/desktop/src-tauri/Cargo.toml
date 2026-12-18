@@ -25,13 +25,19 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 log = "0.4"
+# The MCP server's entry in other assistants' own files, which keep their
+# order, comments and layout (agent_clients).
+toml_edit = "0.25"
+indexmap = { version = "2", features = ["serde"] }
+# The Claude Desktop extension, stored uncompressed.
+zip = { version = "9", default-features = false }
 app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer", "volatile-web-sessions"] }
 # Direct dependency carries DEP_LITERT_DLL to build.rs on Windows.
 app-ocr = { path = "../../../crates/app-ocr" }
 app-ocr-adapter = { path = "../../../crates/app-ocr-adapter" }
-tokio = { version = "1", features = ["time", "sync", "fs", "io-util", "net"] }
+tokio = { version = "1", features = ["time", "sync", "fs", "io-util", "net", "process"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 tauri = { version = "2.12", features = ["unstable", "protocol-asset"] }
 tauri-plugin-opener = "2.5"
 # Native file dialogs (native_dialog.rs); the same rfd and backends
@@ -90,7 +96,7 @@ core-foundation = "0.9"
 # NSAlert sheets, the print panel and the file picker: school pages'
 # confirm/alert/prompt, window.print() and <input type=file> (school_webkit/mod.rs),
 # and the close prompt (window_close_macos.rs).
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "NSAlert", "NSApplication", "NSButton", "NSCell", "NSControl", "NSDragging", "NSEvent", "NSGraphics", "NSMenu", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSSavePanel", "NSSecureTextField", "NSSharingService", "NSTextField", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "NSAlert", "NSApplication", "NSButton", "NSCell", "NSControl", "NSDragging", "NSEvent", "NSGraphics", "NSMenu", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSSavePanel", "NSSecureTextField", "NSSharingService", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
 # Native notifications (notifications_macos.rs).
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 # School view WebKit hooks (school_webkit/mod.rs) and the identity cookies Core
