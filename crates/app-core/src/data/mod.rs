@@ -270,9 +270,6 @@ fn put_user_record_in_transaction(
     let object = value
         .as_object_mut()
         .ok_or_else(|| "record must be an object".to_string())?;
-    object.remove("editVersion");
-    object.remove("overlayId");
-    object.remove(edit_history::HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -346,6 +343,12 @@ fn put_user_record_in_transaction(
     let mut value = current_shape(table, value)?;
     if let Some(old) = &previous {
         keep_unknown_fields(table, old, &mut value);
+    }
+    // After the carry, so what a view adds never reaches a stored row.
+    if let Some(object) = value.as_object_mut() {
+        object.remove("editVersion");
+        object.remove("overlayId");
+        object.remove(edit_history::HISTORY);
     }
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
