@@ -38,6 +38,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.core.EventCheck
 import app.isctcompanion.core.EventForm
 import app.isctcompanion.core.EventProblem
+import app.isctcompanion.core.deleteEvent
 import app.isctcompanion.core.TimetableSave
 import app.isctcompanion.core.eventCheck
 import app.isctcompanion.core.eventForm
@@ -81,6 +82,7 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var confirmsDelete by remember { mutableStateOf(false) }
     val start = rememberTimePickerState(is24Hour = true)
     val end = rememberTimePickerState(is24Hour = true)
     LaunchedEffect(request, attempt) {
@@ -124,6 +126,21 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
     if (phase == FormPhase.GONE) return DeletedElsewhere(dismiss)
+    if (confirmsDelete && request is EventRequest.Edit) {
+        return AlertDialog(
+            onDismissRequest = { confirmsDelete = false },
+            title = { Text(t("courses.deleteTitle", "title" to (shown?.title ?: title))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        model.deleteEvent(request.id)
+                        dismiss()
+                    }
+                }) { Text(t("common.delete"), color = Theme.colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmsDelete = false }) { Text(t("common.cancel")) } },
+        )
+    }
     if (phase == FormPhase.UNREAD) {
         return AlertDialog(
             onDismissRequest = dismiss,
@@ -156,6 +173,10 @@ internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
                 TimeInput(end)
                 if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
                 term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
+                if (request is EventRequest.Edit) TextButton(
+                    enabled = ready && !busy, onClick = { confirmsDelete = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(t("common.delete"), color = Theme.colors.danger) }
             }
         },
         confirmButton = {

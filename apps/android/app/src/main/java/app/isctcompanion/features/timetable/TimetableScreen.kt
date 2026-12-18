@@ -42,13 +42,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +86,6 @@ import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.TimetableAxis
 import app.isctcompanion.core.TimetableYear
 import app.isctcompanion.core.TodayPhase
-import app.isctcompanion.core.deleteEvent
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.PageRelease
@@ -122,7 +119,7 @@ private const val weekCenter = weekPages / 2
  * each week's quarter (`TimetableYear`). A long press on a class marks one
  * session as an exam, a quiz or 休講 (choosing the checked mark again makes
  * it a plain class) or changes its room; on an empty cell it adds a weekly
- * event there, on an event it edits or deletes it. The header exports the
+ * event there, on an event it opens the event's form. The header exports the
  * quarter as an .ics. Adding and planning courses stay on desktop. */
 @Composable
 fun TimetableScreen() {
@@ -142,7 +139,6 @@ fun TimetableScreen() {
     var picker by remember { mutableStateOf(false) }
     var event by remember { mutableStateOf<EventRequest?>(null) }
     var room by remember { mutableStateOf<CourseRoomRequest?>(null) }
-    var deleting by remember { mutableStateOf<Occurrence?>(null) }
     // The grid's fade for a jump, and for every week change when the system
     // asks for less motion (slotledger `approach/motion-course-zoom`).
     val fade = remember { Animatable(1f) }
@@ -270,7 +266,6 @@ fun TimetableScreen() {
                     actions = BlockActions(
                         addEvent = { day, periods -> event = EventRequest.New(day, periods) },
                         editEvent = { event = EventRequest.Edit(it.id) },
-                        deleteEvent = { deleting = it },
                         changeRoom = { room = it },
                     ),
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -286,19 +281,6 @@ fun TimetableScreen() {
     }
     event?.let { request -> WeeklyEventDialog(request) { event = null } }
     room?.let { request -> CourseRoomDialog(request) { room = null } }
-    deleting?.let { block ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(t("courses.deleteTitle", "title" to block.title)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = null
-                    scope.launch { model.deleteEvent(block.id) }
-                }) { Text(t("common.delete"), color = Theme.colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(t("common.cancel")) } },
-        )
-    }
 }
 
 private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)

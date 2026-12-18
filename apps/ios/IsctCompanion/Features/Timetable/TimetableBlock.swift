@@ -37,15 +37,14 @@ struct ExamTag: View {
 struct BlockActions {
     let openExam: (Occurrence) -> Void
     let editEvent: (Occurrence) -> Void
-    let deleteEvent: (Occurrence) -> Void
     let changeRoom: (CourseRoomRequest) -> Void
 }
 
 /// Long press on a block. A class or exam: mark this one session as an exam,
 /// a quiz or 休講 (Core's `MarkSession`), and set the room of its weekly
 /// class. Core's `Occurrence.mark` is checked; choosing it again sends
-/// `class`, and Core decides whether that clears the mark. A weekly event:
-/// edit or delete it.
+/// `class`, and Core decides whether that clears the mark. A weekly event
+/// has no menu: its long press opens its form, which also deletes it.
 private struct BlockMenu: ViewModifier {
     let block: Occurrence
     let actions: BlockActions
@@ -58,10 +57,6 @@ private struct BlockMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            if block.kind == .event {
-                Button(t("common.edit"), systemImage: "pencil") { actions.editEvent(block) }
-                Button(t("common.delete"), systemImage: "trash", role: .destructive) { actions.deleteEvent(block) }
-            }
             if block.mark != nil {
                 Section(t("timetable.thisLesson")) {
                     ForEach(marks, id: \.1) { mark, value, label in
@@ -174,8 +169,11 @@ extension TimetableScreen {
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
             } else if block.kind == .event {
-                Button { actions.editEvent(block) } label: { content }
-                    .buttonStyle(PressableStyle())
+                // A long press edits, as on a class; a tap has nothing to open.
+                content
+                    .onLongPressGesture { actions.editEvent(block) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: t("common.edit")) { actions.editEvent(block) }
             } else {
                 content
             }

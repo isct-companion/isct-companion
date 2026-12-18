@@ -34,6 +34,7 @@ struct WeeklyEventSheet: View {
     @State private var start = AppClock.now
     @State private var end = AppClock.now
     @State private var busy = false
+    @State private var confirmsDelete = false
     /// Why the last save failed.
     @State private var failure: String?
     /// Core's answer for the form as it is (`EventCheck`); none yet until
@@ -65,6 +66,12 @@ struct WeeklyEventSheet: View {
                     }
                     // School times are Tokyo times wherever the phone is.
                     .environment(\.timeZone, .tokyo)
+                    if eventId != nil {
+                        Section {
+                            Button(t("common.delete"), role: .destructive) { confirmsDelete = true }
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                 }
                 .themedRows()
             }
@@ -98,6 +105,10 @@ struct WeeklyEventSheet: View {
                     }
                 }
             }
+        }
+        .alert(t("courses.deleteTitle", ["title": shown?.title ?? title]), isPresented: $confirmsDelete) {
+            Button(t("common.delete"), role: .destructive) { Task { await delete() } }
+            Button(t("common.cancel"), role: .cancel) {}
         }
         .appNoticeFlow()
         .interactiveDismissDisabled(busy)
@@ -166,6 +177,14 @@ struct WeeklyEventSheet: View {
         case .gone: phase = .gone
         case let .failed(reason): failure = reason
         }
+    }
+
+    private func delete() async {
+        guard let eventId else { return }
+        busy = true
+        defer { busy = false }
+        await model.deleteEvent(eventId)
+        dismiss()
     }
 
     /// `13:30` as a time today in Tokyo, for the pickers.

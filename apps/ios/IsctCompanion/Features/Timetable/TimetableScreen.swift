@@ -7,7 +7,7 @@ import SwiftUI
 /// each week's quarter (`TimetableYear`). A long press on a class marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
 /// it a plain class) or changes its room; on an empty cell it adds a weekly
-/// event there, on an event it edits or deletes it. Adding and planning
+/// event there, on an event it opens the event's form. Adding and planning
 /// courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
@@ -19,7 +19,6 @@ struct TimetableScreen: View {
     @State private var examDetails: TimetableExamSelection?
     @State private var event: EventRequest?
     @State private var room: CourseRoomRequest?
-    @State private var deleting: Occurrence?
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -132,14 +131,6 @@ struct TimetableScreen: View {
         .sheet(item: $room) { request in
             CourseRoomSheet(request: request)
                 .presentationDetents([.medium, .large])
-        }
-        .alert(
-            t("courses.deleteTitle", ["title": deleting?.title ?? ""]),
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            presenting: deleting
-        ) { block in
-            Button(t("common.delete"), role: .destructive) { Task { await model.deleteEvent(block.id) } }
-            Button(t("common.cancel"), role: .cancel) {}
         }
         .sheet(item: $examDetails) { selection in
             TimetableExamDetails(selection: selection) { id in
@@ -393,7 +384,6 @@ struct TimetableScreen: View {
         BlockActions(
             openExam: { examDetails = TimetableExamSelection(block: $0) },
             editEvent: { event = .edit(id: $0.id) },
-            deleteEvent: { deleting = $0 },
             changeRoom: { room = $0 }
         )
     }

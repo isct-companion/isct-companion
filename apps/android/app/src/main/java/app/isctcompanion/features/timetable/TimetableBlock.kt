@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.DropdownMenu
@@ -71,7 +69,6 @@ internal val laneGap = 2.dp
 internal class BlockActions(
     val addEvent: (LocalDate, ByteArray) -> Unit,
     val editEvent: (Occurrence) -> Unit,
-    val deleteEvent: (Occurrence) -> Unit,
     val changeRoom: (CourseRoomRequest) -> Unit,
 )
 
@@ -149,12 +146,17 @@ internal fun Block(
                 )
                 .combinedClickable(
                     enabled = details != null || id != null || event,
+                    // A weekly event has no page to open: a long press edits
+                    // it, as on a class, and its form also deletes it.
                     onClick = {
                         if (details != null) showsExam = true
-                        else if (event) actions.editEvent(block)
                         else id?.let { navigator.openCourse(it, block.key) }
                     },
-                    onLongClick = if (state == null && slot == null && !event) null else ({
+                    onLongClickLabel = if (event) t("common.edit") else null,
+                    onLongClick = if (event) ({
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actions.editEvent(block)
+                    }) else if (state == null && slot == null) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menu = true
                     }),
@@ -217,24 +219,6 @@ internal fun Block(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (event) {
-                DropdownMenuItem(
-                    text = { Text(t("common.edit")) },
-                    leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                    onClick = {
-                        menu = false
-                        actions.editEvent(block)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(t("common.delete"), color = Theme.colors.danger) },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Theme.colors.danger) },
-                    onClick = {
-                        menu = false
-                        actions.deleteEvent(block)
-                    },
-                )
-            }
             if (state != null) Text(
                 t("timetable.thisLesson"), style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted,
                 modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
