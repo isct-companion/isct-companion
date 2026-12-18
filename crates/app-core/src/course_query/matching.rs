@@ -1,5 +1,5 @@
 use super::{
-    clashes, condition,
+    condition,
     conditions::{level_filter, lower, normalized, vocabulary},
     factors_of,
     personal::{mark_strength, overlap, recommendation, weekly},
@@ -148,7 +148,7 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .iter()
             .any(|s| s.get("kind") == Some(v)),
         "credits" => v.as_f64() == Some(total_credits(course)),
-        "free" => !clashes(course, &ctx.busy),
+        "free" => !ctx.taken.contains(text(course, "id")),
         "text" => v.as_str().is_some_and(|s| indexed.haystack.contains(s)),
         _ => false,
     })

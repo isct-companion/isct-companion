@@ -37,6 +37,7 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
+import app.isctcompanion.LocalModel
 import java.time.LocalDate
 
 /** The week chip, 今日 and the quarter export above the week's date range,
@@ -45,6 +46,8 @@ import java.time.LocalDate
 @Composable
 internal fun TimetableHeader(
     monday: LocalDate,
+    /** The days from Monday the week shows. */
+    days: Int,
     year: TimetableYear?,
     term: String?,
     openPicker: () -> Unit,
@@ -52,7 +55,7 @@ internal fun TimetableHeader(
     /** Opens a new weekly event for today. */
     addEvent: () -> Unit,
 ) {
-    val atThisWeek = monday == thisWeek()
+    val atThisWeek = monday == LocalModel.current.timetableMonday
     Column(
         Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2, end = Theme.space2),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
@@ -71,7 +74,7 @@ internal fun TimetableHeader(
                 fontWeight = FontWeight.Bold,
                 lineHeight = TextUnit.Unspecified,
             )
-            val range = weekDateRange(monday)
+            val range = weekDateRange(monday, days)
             CountingText(
                 range,
                 Modifier
@@ -148,7 +151,9 @@ private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
     return week?.let { weekLabel(it, year) } ?: t("timetable.academicYear", "year" to year.year)
 }
 
-internal fun weekDateRange(monday: LocalDate): String {
-    val friday = monday.plusDays(4)
-    return "${Format.shownDate(monday)} – ${Format.shownDate(friday)}"
+/** Monday to the week's last shown day: Friday, or a weekend day the week
+ * shows ([days] from Monday). */
+internal fun weekDateRange(monday: LocalDate, days: Int = 5): String {
+    val last = monday.plusDays(days - 1L)
+    return "${Format.shownDate(monday)} – ${Format.shownDate(last)}"
 }

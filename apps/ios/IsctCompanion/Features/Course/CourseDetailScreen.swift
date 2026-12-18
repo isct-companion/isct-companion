@@ -43,6 +43,7 @@ struct CourseDetailScreen: View {
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
+                    ForEach(detail?.roomConflicts ?? [], id: \.self) { ConflictLabel(text: roomChangedText($0)) }
                     examLines
                     links(title: title)
                     roomLinks

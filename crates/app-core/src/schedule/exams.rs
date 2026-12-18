@@ -343,6 +343,34 @@ pub(crate) fn marked_session_override(
     Ok(Some(Value::Object(row)))
 }
 
+/// The stored override after the person gives one class session a room. The
+/// room it has anyway, or none, is dropped so later changes still reach it.
+pub(crate) fn session_room_override(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    room: &str,
+) -> Result<Option<Value>, ScheduleError> {
+    let usual = super::session_with(workspace, &school.rooms, key, None)?
+        .ok_or_else(super::class_room::no_class)?;
+    let mut row = session_override_base(workspace, key);
+    let mark = existing_override(workspace, key).and_then(|row| text(row, "mark"));
+    row.remove("room");
+    if super::class_room::differs(school.rooms.table(), room, &usual.room) {
+        row.insert("room".into(), room.into());
+        row.insert("courseId".into(), usual.course_id.into());
+    }
+    match mark {
+        Some("class") => {
+            row.insert("mark".into(), "class".into());
+            Ok(Some(Value::Object(row)))
+        }
+        // An exam or a quiz has a room of its own (`corrected_exam_override`).
+        Some(_) => Err(super::class_room::no_class()),
+        None => Ok(unmarked(row)),
+    }
+}
+
 /// The stored correction after the user deletes this exam from their
 /// schedule. A marked class session loses its mark and stays a class; a row
 /// of the exam timetable is unlinked from the course, which every schedule
@@ -1154,7 +1182,7 @@ fn require_link_course(courses: &[&Value], course_id: &str) -> Result<(), Schedu
     }
 }
 
-fn existing_override<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
+pub(super) fn existing_override<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
     array(workspace, "scheduleOverrides")
         .iter()
         .find(|row| visible(row) && text(row, "targetKey") == Some(key))

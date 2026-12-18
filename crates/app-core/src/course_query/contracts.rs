@@ -1,6 +1,6 @@
 //! Shell contracts for finder projections; catalog rows read in the content
 //! language.
-use super::{Condition, Recommendation, Value};
+use super::{Condition, FinderClash, Recommendation, Value};
 use crate::contracts::{ClassFormat, CreditSplit, Quarter};
 use crate::study_profile::CourseEligibility;
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ pub struct FinderSchedule {
     pub room: Option<String>,
 }
 /// One search result with what its row shows: whether it is on the
-/// timetable or clashes with it, what it would replace, its credits, its
+/// timetable, what it would clash with there, its credits, its
 /// eligibility when that is not plainly allowed, and its 教務 recommendation.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -70,10 +70,8 @@ pub struct FinderRowView {
     pub matched: Vec<String>,
     /// Its code is on the term's timetable.
     pub placed: bool,
-    /// One of its weekly slots overlaps the timetable.
-    pub clash: bool,
-    /// The placed plan courses adding it would replace.
-    pub replaces: Vec<String>,
+    /// What adding it would put it beside.
+    pub clashes: Vec<FinderClash>,
     pub credits: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

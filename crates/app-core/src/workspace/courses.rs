@@ -32,7 +32,18 @@ pub(super) fn edit_terms(
         terms.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
         write.save_setting("selectedTerm", &Value::String(term_id))?;
     } else if current.get("selectedTerm").and_then(Value::as_str) == Some(&term_id) {
-        return Err("the selected term cannot be removed".into());
+        // Removing is offered on the quarter on screen, so the view moves: to
+        // today's quarter, else to the nearest one listed.
+        let listed = || terms.iter().filter_map(Value::as_str);
+        let next = current
+            .get("currentTerm")
+            .and_then(Value::as_str)
+            .filter(|today| *today != term_id)
+            .or_else(|| listed().rfind(|term| *term < term_id.as_str()))
+            .or_else(|| listed().next());
+        if let Some(next) = next {
+            write.save_setting("selectedTerm", &next.into())?;
+        }
     }
     write.save_setting("terms", &Value::Array(terms))
 }
@@ -55,6 +66,12 @@ pub(super) fn save_course(
     if let Some(existing) = existing
         .filter(|row| row.pointer("/source/provider").and_then(Value::as_str) != Some("manual"))
     {
+        // The school sets the rest. A form that sends it is refused rather
+        // than reported saved without it.
+        let school = ["code", "credits", "instructionLanguage", "meetings", "url"];
+        if school.iter().any(|key| draft.contains_key(*key)) {
+            return Err("the school sets this course's code, credits, language and times".into());
+        }
         put_course_override(
             write,
             existing,
@@ -291,6 +308,34 @@ pub(super) fn put_course_override<const N: usize>(
     write
         .put("course_overrides", Value::Object(overlay), None)
         .map(|_| ())
+}
+
+/// Stores a room for every week of the class session `key` names.
+pub(super) fn save_weekly_room(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    school: &crate::schedule::SchoolReads,
+    key: &str,
+    room: &str,
+    scope: crate::schedule::RoomScope,
+) -> Result<(), DataError> {
+    use crate::schedule::class_room::{weekly_room, WeeklyRoom};
+    let course = |id: &str| {
+        visible_row(current, "courses", id).ok_or_else(|| "course was not found".to_string())
+    };
+    match weekly_room(current, &school.rooms, key, room, scope)? {
+        WeeklyRoom::Own {
+            course_id,
+            meetings,
+        } => {
+            let mut row = course(&course_id)?.clone();
+            row["meetings"] = meetings;
+            write.put("manual_courses", row, None).map(|_| ())
+        }
+        WeeklyRoom::Overlay { course_id, rooms } => {
+            put_course_override(write, course(&course_id)?, [("rooms", rooms)])
+        }
+    }
 }
 
 pub(super) fn set_course_on_timetable(

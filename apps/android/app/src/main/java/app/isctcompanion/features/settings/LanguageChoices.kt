@@ -3,6 +3,7 @@ package app.isctcompanion.features.settings
 import androidx.compose.runtime.Composable
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.Preference
+import app.isctcompanion.design.Choices
 import app.isctcompanion.design.t
 
 // Each language in its own script, whatever the app's language is.

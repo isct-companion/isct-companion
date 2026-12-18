@@ -153,17 +153,12 @@ function CoursesBody({
     planning,
     term === currentTerm ? tokyoDate(new Date(now)) : undefined,
   );
+  // Five days still show a weekend day the quarter meets on (Core's
+  // `weekLength`).
   const columns =
     weekLength === "7"
       ? allColumns
-      : allColumns.slice(
-          0,
-          allColumns[6]?.blocks.length
-            ? 7
-            : allColumns[5]?.blocks.length
-              ? 6
-              : 5,
-        );
+      : allColumns.slice(0, planning?.weekLength ?? 5);
   const removable =
     !courseCount && !events.length && (data.terms ?? []).includes(term);
   const select = (block: Block) => {

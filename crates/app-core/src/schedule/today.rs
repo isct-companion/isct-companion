@@ -162,6 +162,9 @@ pub(crate) fn recent_version<'a>(
 pub struct TodayView {
     pub date: String,
     pub term: String,
+    /// The Monday the class timetable opens on: this week's, or the coming
+    /// week's on a weekend day this week does not show.
+    pub timetable_monday: String,
     /// Enough course or assignment data to leave the first-load state.
     pub has_academic_records: bool,
     /// Week of the quarter, counted from its first day.
@@ -473,6 +476,7 @@ pub(crate) fn today_view(
         .into_iter()
         .map(|row| row.item);
     let mut view = TodayView {
+        timetable_monday: super::range::class_week_monday(workspace, school, &date)?,
         date: date.clone(),
         term,
         has_academic_records: super::course_scope::has_courses(workspace)

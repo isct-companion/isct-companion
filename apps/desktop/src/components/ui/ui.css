@@ -599,6 +599,11 @@ textarea.uiInput {
   max-height: min(320px, var(--radix-select-content-available-height, 60vh));
   overflow-y: auto;
 }
+.uiMenuSeparator {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--line);
+}
 .uiMenuLabel {
   padding: var(--space-2) var(--space-5);
   color: var(--muted);

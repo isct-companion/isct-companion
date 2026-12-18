@@ -144,14 +144,126 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         .is_some_and(|result| result.status == CourseEligibilityStatus::Unknown)));
 }
 
+/// A workspace whose timetable holds these published courses as drafts.
+fn drafts(term: &str, plans: &[(&str, &str)]) -> Value {
+    let plan = |(id, term): &(&str, &str)| json!({"id":format!("{term}:{id}"),"termId":term,"courseId":id,"offeringId":id});
+    json!({
+        "currentTerm":term, "settings":{}, "memberships":[],
+        "courses":plans.iter().map(|(id, term)| planned(id, term)).collect::<Vec<_>>(),
+        "planItems":plans.iter().map(plan).collect::<Vec<_>>(),
+    })
+}
+
+/// What each found row says it would clash with, by course id.
+fn clashes(
+    workspace: &Value,
+    offerings: Vec<Value>,
+    keys: &[&str],
+) -> BTreeMap<String, Vec<String>> {
+    let term = &workspace["currentTerm"];
+    finder_page(
+        workspace,
+        offerings,
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":term,"keys":keys})).unwrap(),
+    )
+    .unwrap()
+    .rows
+    .iter()
+    .map(|row| {
+        let named = |clash: &FinderClash| {
+            let what = clash.course_id.as_ref().unwrap_or(&clash.title);
+            [clash.term_id.as_deref(), Some(what)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let id = text(&row.course, "id").to_owned();
+        (id, row.clashes.iter().map(named).collect())
+    })
+    .collect()
+}
+
 #[test]
-fn replacement_ignores_same_course_and_nonweekly_results() {
-    let placed =
-        ["202602427", "202602425", "202602444", "202602451"].map(|id| planned(id, "2026-3Q"));
-    let clashes = clashing_courses(&science("202602427"), &placed);
-    assert_eq!(clashes.len(), 1);
-    assert_eq!(clashes[0]["code"], "CSC.T364");
-    assert!(clashing_courses(&science("202602451"), &placed).is_empty());
+fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
+    // The course itself, one in other periods and an intensive one are none.
+    let same_quarter = drafts(
+        "2026-3Q",
+        &["202602427", "202602425", "202602444", "202602451"].map(|id| (id, "2026-3Q")),
+    );
+    let rows = clashes(
+        &same_quarter,
+        vec![science("202602427"), science("202602451")],
+        &[],
+    );
+    assert_eq!(rows["202602427"], ["202602444"]);
+    assert!(rows["202602451"].is_empty());
+
+    // 202602404 runs in 3Q and 4Q, so it counts in both; a 3Q course does
+    // not meet what 4Q holds.
+    let both = drafts(
+        "2026-3Q",
+        &[("202602421", "2026-3Q"), ("202602433", "2026-4Q")],
+    );
+    let rows = clashes(&both, vec![science("202602404"), science("202602427")], &[]);
+    assert_eq!(rows["202602404"], ["202602421", "2026-4Q 202602433"]);
+    assert!(rows["202602427"].is_empty());
+
+    // Added in 3Q, it holds its slot in 4Q too, and a search for free slots
+    // leaves out both it and what clashes with it.
+    let placed = drafts(
+        "2026-4Q",
+        &[("202602404", "2026-3Q"), ("202602404", "2026-4Q")],
+    );
+    let offerings = || vec![science("202602404"), science("202602433")];
+    assert_eq!(
+        clashes(&placed, offerings(), &[])["202602433"],
+        ["202602404"]
+    );
+    assert!(clashes(&placed, offerings(), &["空き"]).is_empty());
+}
+
+#[test]
+fn clashes_follow_the_clock_the_timetable_draws() {
+    let mut workspace = drafts("2026-3Q", &[("202602427", "2026-3Q")]);
+    let found = |workspace: &Value, offering: Value| {
+        clashes(workspace, vec![offering], &[])
+            .into_values()
+            .next()
+            .unwrap()
+    };
+    // 202602427 meets on Tuesday 3–4限, 10:45–12:25. A course saved with its
+    // own times counts by them.
+    let own = |start: &str, end: &str| json!([{"days":[2],"periods":[],"startTime":start,"endTime":end,"room":""}]);
+    let mut manual = planned("202602396", "2026-3Q");
+    manual["meetings"] = own("10:00", "11:00");
+    workspace["courses"] = json!([manual]);
+    workspace["planItems"][0]["courseId"] = "202602396".into();
+    assert_eq!(found(&workspace, science("202602427")), ["202602396"]);
+    workspace["courses"][0]["meetings"] = own("09:00", "10:45");
+    assert!(found(&workspace, science("202602427")).is_empty());
+
+    // The person's weekly event is named too, and leaves the slot free.
+    workspace["events"] = json!([{"id":"work","termId":"2026-3Q","title":"Work","days":[2],
+        "startTime":"12:00","endTime":"13:00"}]);
+    assert_eq!(found(&workspace, science("202602427")), ["Work"]);
+    assert_eq!(
+        clashes(&workspace, vec![science("202602427")], &["空き"]).len(),
+        1
+    );
+
+    // 演習 and 実験 of one class meet in turns, so they never clash.
+    let half = |code: &str| {
+        let mut row = science("202602396");
+        row["code"] = code.into();
+        row["id"] = code.into();
+        row
+    };
+    let mut turns = drafts("2026-3Q", &[("202602396", "2026-3Q")]);
+    turns["courses"][0]["code"] = "LAS.P105-01".into();
+    assert!(found(&turns, half("LAS.P107-01")).is_empty());
+    assert_eq!(found(&turns, half("LAS.P106-01")), ["202602396"]);
 }
 
 fn planned(id: &str, term: &str) -> Value {
@@ -163,34 +275,6 @@ fn planned(id: &str, term: &str) -> Value {
         &crate::schedule::default_teaching_periods(),
     )
     .unwrap()
-}
-#[test]
-fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {
-    let workspace = json!({
-        "currentTerm":"2026-4Q", "settings":{},
-        "courses":[planned("202602404","2026-3Q")],
-        "memberships":[],
-        "planItems":[
-            {"id":"plan-3q","termId":"2026-3Q","courseId":"202602404"},
-            {"id":"plan-4q","termId":"2026-4Q","courseId":"202602404"}
-        ]
-    });
-    let view = finder_page(
-        &workspace,
-        vec![],
-        SubjectIndex::default(),
-        serde_json::from_value(json!({"year":2026,"term":"2026-4Q"})).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(view.context.busy.len(), 1);
-    assert_eq!(
-        (
-            view.context.busy[0].day,
-            view.context.busy[0].from,
-            view.context.busy[0].to
-        ),
-        (2, 7, 8)
-    );
 }
 #[test]
 fn finder_query_grammar() {

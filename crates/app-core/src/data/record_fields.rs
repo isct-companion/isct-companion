@@ -26,6 +26,7 @@ pub(super) const GROUPS: &[(&str, &str, &[&str])] = &[
 pub(super) const LISTS: &[(&str, &str, &str)] = &[
     ("course_overrides", "lessonLog", "occurrence"),
     ("course_overrides", "extraClasses", ""),
+    ("course_overrides", "rooms", "slot"),
     ("terms", "value", ""),
 ];
 /// Switches that are off until someone turns them on: a new record writing

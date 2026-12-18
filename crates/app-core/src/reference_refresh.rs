@@ -172,7 +172,9 @@ impl From<DataError> for ReferenceError {
 impl From<SubscriptionError> for ReferenceError {
     fn from(error: SubscriptionError) -> Self {
         match error {
-            SubscriptionError::Validation(message) => Self::InvalidInput(message),
+            SubscriptionError::Validation(_) | SubscriptionError::NotPublished(_) => {
+                Self::InvalidInput(error.to_string())
+            }
             SubscriptionError::Network(message) => Self::Network(message),
             SubscriptionError::Storage(message) => Self::Storage(message),
         }
@@ -585,7 +587,21 @@ async fn read_file(
     } else {
         &no_files
     };
-    let fetched = fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await?;
+    let (fetched, outcome) =
+        match fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await {
+            // 2025 has no course catalog, and a new year starts with its
+            // calendar. Stored rows stay, and nothing is read again until the
+            // index changes.
+            Err(SubscriptionError::NotPublished(_)) => {
+                let nothing = TransportFetch {
+                    value: None,
+                    data_url: index_url.to_string(),
+                    remote_hash: "unpublished".into(),
+                };
+                (nothing, Outcome::Unavailable)
+            }
+            fetched => (fetched?, Outcome::Complete),
+        };
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
     }
@@ -598,8 +614,9 @@ async fn read_file(
         data_url: fetched.data_url.clone(),
     };
     let Some(payload) = fetched.value.as_ref() else {
-        // Only the index changed; the stored file is still current.
-        if known_hash.is_none() {
+        // Only the index changed, or the year has no file: what is stored
+        // is still current.
+        if known_hash.is_none() && outcome == Outcome::Complete {
             return Err(ReferenceError::InvalidInput(
                 "The reference source returned no data.".into(),
             ));
@@ -616,7 +633,7 @@ async fn read_file(
                 key,
                 Commit {
                     validator: Some(&encoded),
-                    outcome: Outcome::Complete,
+                    outcome,
                     message: None,
                 },
                 now,

@@ -5,13 +5,13 @@ description: When the project has the slotledger MCP (record/compile/handover/as
 
 # Recording project state with slotledger
 
-slotledger stores lasting decisions as versioned slots. Each decision states its rationale and premises; when a premise gets a new value, the decisions that rest on it directly are flagged automatically. Unfinished work the user hands over goes in a short handover that is deleted when the work ends. It won't block you; just follow the steps below.
+slotledger stores lasting decisions as versioned slots. Each decision is one text that reads on its own, plus its premises; when a premise gets a new value, the decisions that rest on it directly are flagged automatically. Unfinished work the user hands over goes in a short handover that is deleted when the work ends. It won't block you; just follow the steps below.
 
 ## Setting up
 
 Before installing slotledger into a project (or when brief says the settings aren't set), ask the user two things, then pass the answers to `slotledger init` or `slotledger config` (brief prints the exact command):
 
-1. **Language**: which language decisions, rationales, handover titles and questions should be written in. slotledger's own messages stay in English.
+1. **Language**: which language decisions, handover titles and questions should be written in. slotledger's own messages stay in English.
 2. **Strictness**:
    - strict: record every lasting decision as soon as you make it.
    - balanced (default): record decisions other work or a later session rests on, and an assumption only when several decisions rest on it and it could turn out wrong.
@@ -25,29 +25,35 @@ Call `brief` before editing when hooks are unavailable; this establishes the ses
 
 ## When to record
 
-Record only lasting decisions that later work must follow and that can be stated in engineering terms. The test: if this changed later, would some other decision or session go wrong without being told? If not, don't record it. Record a decision as soon as you make or change it, not at the end. Keep recording light: say what was decided and why, in plain words. You don't classify decisions: compiling sorts them into tables for people at the end of the turn.
+Record only lasting decisions that later work must follow and that can be stated in engineering terms. The test: if this changed later, would some other decision or session go wrong without being told? If not, don't record it. Record a decision as soon as you make or change it, not at the end. Keep recording light: say what was decided, in plain words. You don't classify decisions: compiling sorts them into tables for people at the end of the turn.
 
 What counts: a behavior rule (in this situation, do or don't do this), structure or ownership, configuration and parameters (including an experiment's setup), a definition of a term or metric, an acceptance threshold, an outside limit. In research projects too, only what can be defined this way goes in: when a result changes the plan, record the engineering decision it leads to ("main method is now A2, configured as …"), not the result.
 
-**A new decision** gets a short title (what it's about, a few words, at most 40 characters), a value and a rationale. The tool assigns its id, like `k7m2qx`, and returns it:
+**A new decision** is one text, `value`, and nothing else: no title, no rationale, no quote. The tool assigns its id, like `k7m2qx`, and returns it:
 
 ```
-record({ title: "Sync backend", value: "Self-hosted server", rationale: "..." })  →  Recorded k7m2qx v1 "Sync backend"
+record({ value: "Sync goes through our own server, because users are on both Windows and macOS." })  →  Recorded k7m2qx v1
 ```
 
-**To change one**, pass its id with `update: true`. An id without `update: true` is refused, so a new decision never overwrites an old one by accident. A new title alone is also an update, and asks nothing of what rests on it. Older keys such as `approach/sync-backend` or `goal/offline` work as ids too.
+People read this text as it is, so write it for someone who never saw the conversation:
+
+- Say what holds from now on, in plain words and short sentences, one thing each. Put several parts in a short list, one per line starting with "- ".
+- Work in a reason or condition only when later work needs it to apply the decision.
+- Say what the user meant, never what they typed: "这个算 goal 吗？感觉分类一开始就错了" becomes "记录时不分类，整理成表格时再分".
+- Leave out passwords, keys, tokens and personal details. What looks like a credential is cut out anyway.
+
+**To change one**, pass its id with `update: true`. An id without `update: true` is refused, so a new decision never overwrites an old one by accident. Older keys such as `approach/sync-backend` or `goal/offline` work as ids too.
 
 Don't record: results or measurements, hypotheses, plans, steps or progress, receipts of one run or release (commits, hashes, reservation windows, versions frozen for a run), debugging findings, one-off work, demos, smoke tests, exploratory runs, or implementation details the code already shows (which library, file or function). These belong in the project's own reports or in the code. A value that reads like a one-off record (a hash, a date or time window, 本轮 / 第 N 步 / 已完成, an interval, one release) is held once: restate it without the one-time details, or pass `lasting: true` if it really is a lasting decision.
 
-Keep it to few calls: a decision the user states is one `record` with their words in userQuote, and the reason they give goes in its rationale, not in a separate decision (add one only when several decisions rest on it); there's no need to search with `brief` first, since `record` holds back near-duplicates itself.
+Keep it to few calls: a decision the user states is one `record` with `byUser: true`, and a reason they give goes in the same text, not in a separate decision (add one only when several decisions rest on it); there's no need to search with `brief` first, since `record` holds back near-duplicates itself.
 
-- **Write a clear rationale.** It is used to question the user when a premise changes.
 - **Fill in depends** with the ids of the decisions this one rests on. The record result suggests candidates.
-- **If the user said it, include userQuote.** Only then does it count as the user's decision.
-- **Changing or retiring a decision the user made is refused.** Ask the user first; once they agree, write it with userQuote.
-- **Update, don't duplicate.** A new decision that looks like an existing one is held back once with the similar ones listed (id, title, value): update one of them, merge with `replaces: [ids]`, or pass `new: true` if it really is separate.
+- **If the user stated or agreed to it, pass `byUser: true`.** Only then does it count as the user's decision. Never pass it for something they didn't say.
+- **Changing or retiring a decision the user made is refused.** Ask the user first; once they agree, write it with `byUser: true`.
+- **Update, don't duplicate.** A new decision that looks like an existing one is held back once with the similar ones listed: update one of them, merge with `replaces: [ids]`, or pass `new: true` if it really is separate.
 - **Merge duplicates** when brief lists them: record the one to keep with `replaces`. The old ones are retired and what depended on them is re-pointed, keeping its status.
-- **One decision, one thing that can change on its own.** If a value bundles several choices (say a loss's first-token term, its later-position weight and its teacher) and different decisions rest on different parts, split it with `split`: give the pieces titles (the tool assigns their ids), and in `dependents` point each decision at the pieces it really rests on, by piece title. Split several decisions in one call. Re-pointing asks nothing of anyone, and afterwards a change to one piece only flags what rests on that piece. `record` suggests this when most of a change's dependents turn out unaffected.
+- **One decision, one thing that can change on its own.** If a value bundles several choices (say a loss's first-token term, its later-position weight and its teacher) and different decisions rest on different parts, split it with `split`: give each piece a name for this call (the tool assigns their ids), and in `dependents` point each decision at the pieces it really rests on, by that name. Split several decisions in one call. Re-pointing asks nothing of anyone, and afterwards a change to one piece only flags what rests on that piece. `record` suggests this when most of a change's dependents turn out unaffected.
 
 ## When a premise changes
 
@@ -68,7 +74,7 @@ Only a new value (or retiring, deleting, rejecting) flags anything, and only one
 
 ## Handovers
 
-A handover carries unfinished work to a later session or someone else. Write one **only when the user says this is a handover**, with their words in userQuote, and only with what's left (at least one step still to do, or a note). Nothing else becomes a handover: work you finish in this session, or a request to do something now ("run the tests"), needs nothing recorded, and a rule the user wants kept from now on is a decision, not a handover. A handover is a short work order and holds only:
+A handover carries unfinished work to a later session or someone else. Write one **only when the user says this is a handover** (then pass `byUser: true`), and only with what's left (at least one step still to do, or a note). Nothing else becomes a handover: work you finish in this session, or a request to do something now ("run the tests"), needs nothing recorded, and a rule the user wants kept from now on is a decision, not a handover. A handover is a short work order and holds only:
 
 - **title**
 - **context**: the decisions it relies on, each as `{ key: id, quote }` with the words that matter copied from the decision's current value. Look them up when you write the handover (`brief({ query })`); it then stands on its own. `context: []` if it relies on none. If a quoted decision later changes, brief and `task({ slug })` show it as changed since written.
@@ -88,7 +94,7 @@ A handover carries unfinished work to a later session or someone else. Write one
 2. Answer with `compile({ batch, answer })`. On errors, fix them and answer the same batch again in full. A good answer brings the next batch, until nothing is left.
 3. Then end the turn. Don't describe the compiling: the user sees the result in the report. Mention only a possible conflict it reports, if it's real.
 
-**A recompile** runs only when the user asks for one, usually in a session of its own: `compile({ recompile: true, userQuote })` with their words. It goes over every decision, then compiles what's left over, then arranges the tables, then has you explain what went; each step's text says what to answer. Work through it alone, without subagents and without asking about single decisions. Be decisive: retire what later work wouldn't miss, the user's decisions included, and merge what overlaps. Retired decisions stay in the history and can be restored. If your context was compacted on the way, `compile()` shows the current step again. At the end it returns the whole account: what was dropped, grouped by why, what to check first, what was merged. Give the user all of it in their language; a count alone doesn't tell them why their decisions went.
+**A recompile** runs only when the user asks for one, usually in a session of its own: `compile({ recompile: true, byUser: true })`. It goes over every decision, then compiles what's left over, then arranges the tables, then has you explain what went; each step's text says what to answer. Work through it alone, without subagents and without asking about single decisions. Be decisive: retire what later work wouldn't miss, the user's decisions included, merge what overlaps, and reword what's hard to read. What you retire can be restored for two weeks. If your context was compacted on the way, `compile()` shows the current step again. At the end it returns the whole account: what was dropped, grouped by why, what to check first, what was merged. Give the user all of it in their language; a count alone doesn't tell them why their decisions went. It also cleans the log and commits slotledger's own files by themselves, so don't commit them again; if it says it couldn't commit, tell the user.
 
 Leave older decisions that aren't in tables alone unless the user asks (`compile({ all: true })` or a recompile).
 
@@ -104,7 +110,7 @@ Leave older decisions that aren't in tables alone unless the user asks (`compile
 
 - If the user is around, ask them directly; record the answer with `respond`, passing the question ID from brief as question.
 - If the user isn't around, use `ask`; the question appears in the end-of-turn report.
-- Only when the user answers the numbered items of the end-of-turn report, e.g. "1A" or "withdraw 2", first call `brief({ prompt: "<their reply>" })` to see what the numbers mean, then record it with `respond`. userQuote is the user's exact words.
+- Only when the user answers the numbered items of the end-of-turn report, e.g. "1A" or "withdraw 2", first call `brief({ prompt: "<their reply>" })` to see what the numbers mean, then record it with `respond`. Write a free answer as a clear decision, not as typed.
 
 ## Shared team docs
 
@@ -112,7 +118,7 @@ The team may follow the project in a shared doc (Notion, a wiki, or similar) tha
 
 - **Writing:** call `export` (markdown for pages, json for databases) and write its output as is. Replace the whole page, or each entry under its heading (decision id, question ID, handover slug). Don't summarize, reword, or add your own entries; if something is missing, record it in slotledger first, then export again.
 - **Reading:** when the doc has a teammate's edit or comment, record it in slotledger before you act on it:
-  - a decision someone stated → `record` with their words in userQuote (changing the user's decisions still needs their agreement)
+  - a decision someone stated → `record` with `byUser: true` (changing the user's decisions still needs their agreement)
   - an answer to a listed question → `respond` with the question ID
   - anything that needs the user's call → ask the user, or `ask`
 - After recording, export again and overwrite the doc, so their edit shows up as slotledger's version.

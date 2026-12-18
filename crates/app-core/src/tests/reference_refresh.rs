@@ -79,6 +79,24 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
 
 #[tokio::test]
 #[ignore = "reads a published Isct-Data release over HTTPS"]
+async fn isct_data_a_year_without_a_published_catalog_is_read_without_failing() {
+    // This release publishes a 2025 calendar but no 2025 courses; viewing a
+    // 2025 quarter must not leave the refresh failing and retrying.
+    let store = store("not-published");
+    let probes = IndexProbes::default();
+    for _ in 0..2 {
+        assert!(matches!(
+            read(&store, &probes, COURSES_KIND, 2025, INDEX).await,
+            KeyEnd::Done { changed: 0 }
+        ));
+        let state = state(&store, COURSES_KIND, 2025).unwrap();
+        assert_eq!((state.failures, state.last_error), (0, None));
+        assert!(state.next_eligible.is_none() && state.fetched_at.is_some());
+    }
+}
+
+#[tokio::test]
+#[ignore = "reads a published Isct-Data release over HTTPS"]
 async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year() {
     let store = store("study-guide");
     store

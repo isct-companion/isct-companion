@@ -182,9 +182,21 @@
     "approach/core-deadline-plan",
     "goal/core-decides-shells-render",
     "approach/native-sdk-uniffi",
-    "approach/desktop-only-features-compiled-out"
+    "approach/desktop-only-features-compiled-out",
+    "d/vdzzx6"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "cond",
+     "name": "构建目标",
+     "def": "显式构建的命令行版本或常规桌面和移动端版本"
+    },
+    {
+     "kind": "object",
+     "name": "CLI 代码及专用依赖",
+     "def": "命令行入口、参数解析及其专用依赖"
+    }
+   ]
   },
   {
    "id": "t24",
@@ -320,12 +332,72 @@
    "id": "t34",
    "members": [
     "goal/product-promise",
-    "approach/course-editing-desktop-only",
     "goal/school-owner-only",
     "goal/product-targets",
+    "approach/course-editing-desktop-only",
     "d/jbjmwg"
    ],
    "names": [
+    {
+     "kind": "object",
+     "name": "桌面专用编辑",
+     "def": "加课与选课规划、笔记、自定义 CSS/JS、高级目录搜索、校历编辑和开发者设置"
+    },
+    {
+     "kind": "object",
+     "name": "移动端时间表",
+     "def": "iPhone、iPad 与 Android 上的课表页"
+    },
+    {
+     "kind": "object",
+     "name": "课程内容",
+     "def": "LMS 课程的资料与文字"
+    },
+    {
+     "kind": "object",
+     "name": "课程块教室",
+     "def": "从课表上的课程块修改的教室"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的教室",
+     "def": "学校登记的课程显示的教室"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "操作所在的平台，取值为桌面或移动"
+    },
+    {
+     "kind": "cond",
+     "name": "位置",
+     "def": "操作所在的页面"
+    },
+    {
+     "kind": "object",
+     "name": "每周日程",
+     "def": "用户自己建的每周重复日程"
+    },
+    {
+     "kind": "object",
+     "name": "日程块",
+     "def": "课表上画出的每周日程"
+    },
+    {
+     "kind": "cond",
+     "name": "手势",
+     "def": "手机上对课表块的操作，取值为点按或长按"
+    },
+    {
+     "kind": "object",
+     "name": "课表块",
+     "def": "课表上的课程块和日程块"
+    },
+    {
+     "kind": "object",
+     "name": "日程编辑表单",
+     "def": "每周日程的编辑与删除表单"
+    },
     {
      "kind": "object",
      "name": "医歯学系课程与系统",
@@ -354,13 +426,49 @@
    "members": [
     "goal/ios-share-to-submit",
     "approach/reminders-local",
-    "approach/course-finder-rules",
     "approach/assignment-timeline-core",
     "d/tv98tk",
     "approach/lms-submission-contract",
-    "approach/submission-capabilities"
+    "approach/submission-capabilities",
+    "approach/course-finder-rules"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "已修得的课",
+     "def": "成绩已取得的课程"
+    },
+    {
+     "kind": "object",
+     "name": "加课",
+     "def": "在选课列表里把课程加入计划"
+    },
+    {
+     "kind": "object",
+     "name": "别的课",
+     "def": "加课时课表上已有的其他课程"
+    },
+    {
+     "kind": "object",
+     "name": "冲突的课",
+     "def": "与另一门课同时段的课程"
+    },
+    {
+     "kind": "object",
+     "name": "粘贴的课程代码",
+     "def": "用户粘贴的文字里识别出的课程代码"
+    },
+    {
+     "kind": "cond",
+     "name": "撞上",
+     "def": "与所加课程同时段的内容，取值为课程或个人日程"
+    },
+    {
+     "kind": "cond",
+     "name": "课的状态",
+     "def": "课程是草稿、已登记还是已修得"
+    }
+   ]
   },
   {
    "id": "t38",
@@ -391,9 +499,71 @@
     "approach/timetable-block-true-time",
     "approach/timetable-exam-emphasis",
     "approach/motion-tokens",
-    "approach/motion-course-zoom"
+    "approach/motion-course-zoom",
+    "d/e6w43h"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "周末列",
+     "def": "时间表一周里周六、周日的列"
+    },
+    {
+     "kind": "object",
+     "name": "周内滚动",
+     "def": "一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"
+    },
+    {
+     "kind": "object",
+     "name": "翻周",
+     "def": "时间表换到上一周或下一周"
+    },
+    {
+     "kind": "cond",
+     "name": "学期周末安排",
+     "def": "该学期是否有课或每周日程落在周六或周日"
+    },
+    {
+     "kind": "cond",
+     "name": "端",
+     "def": "显示时间表的平台，取值为手机、iPad 或桌面"
+    },
+    {
+     "kind": "cond",
+     "name": "时机",
+     "def": "时间表显示的时刻，取值为翻周后或打开时"
+    },
+    {
+     "kind": "cond",
+     "name": "今天",
+     "def": "今天是工作日还是周末"
+    },
+    {
+     "kind": "cond",
+     "name": "周末列",
+     "def": "该周是否含周末列"
+    },
+    {
+     "kind": "cond",
+     "name": "宽度",
+     "def": "屏幕宽度是否放得下 7 列"
+    },
+    {
+     "kind": "cond",
+     "name": "天数模式",
+     "def": "桌面课程页的 5 天或 7 天开关状态"
+    },
+    {
+     "kind": "cond",
+     "name": "本周单次安排",
+     "def": "该周是否有单次的课、考试或日程落在周末某天"
+    },
+    {
+     "kind": "object",
+     "name": "时间表内容",
+     "def": "手机课表和桌面日历显示的课程、考试和个人日程"
+    }
+   ]
   },
   {
    "id": "t45",
@@ -506,7 +676,48 @@
     "d/p26m6s",
     "d/wdhvm1"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "选课与申告",
+     "def": "在教務网页上完成的选课和申告"
+    },
+    {
+     "kind": "object",
+     "name": "用户修改",
+     "def": "用户对学校课程数据的个人修改"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的教室",
+     "def": "学校登记的课程在某个时段的教室"
+    },
+    {
+     "kind": "object",
+     "name": "学校课程的固定字段",
+     "def": "学校课程的每周上课时间、代码、学分和语言"
+    },
+    {
+     "kind": "object",
+     "name": "申告数据",
+     "def": "教務的 registrations 和 declared 两份数据"
+    },
+    {
+     "kind": "cond",
+     "name": "教室冲突",
+     "def": "用户改过教室之后学校的教室也变了"
+    },
+    {
+     "kind": "cond",
+     "name": "教務网页",
+     "def": "App 内教務网页的打开状态"
+    },
+    {
+     "kind": "cond",
+     "name": "课程每周时段数",
+     "def": "学校课程在一个学季里的每周上课时段个数"
+    }
+   ]
   },
   {
    "id": "t60",
@@ -520,9 +731,31 @@
     "d/8ngye5",
     "d/kbhgzn",
     "d/tf1qmx",
-    "d/21m7nk"
+    "d/21m7nk",
+    "d/y11by3"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "数据错误报告",
+     "def": "公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"
+    },
+    {
+     "kind": "object",
+     "name": "errata 短链接",
+     "def": "forms.isctcomp.app/errata，数据错误专用的表单短链接"
+    },
+    {
+     "kind": "object",
+     "name": "旧数据报告入口",
+     "def": "旧版 App 打开的 forms.isctcomp.app/feedback?type=data"
+    },
+    {
+     "kind": "object",
+     "name": "Isct-Data Issues 链接",
+     "def": "面向公众、指向 Isct-Data GitHub Issues 的报告链接"
+    }
+   ]
   },
   {
    "id": "t62",

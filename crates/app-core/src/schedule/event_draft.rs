@@ -1,6 +1,6 @@
-//! What a new weekly event starts as, on every shell: the day it is added
-//! for, the times of the teaching periods it is added at, and the quarter
-//! that day falls in.
+//! What a weekly event's form opens with, on every shell: for a new event
+//! the day it is added for, the times of the teaching periods it is added
+//! at and the quarter that day falls in; for a stored one what it holds.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,8 @@ use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-use super::{parse_civil_date, text, timing::teaching_periods, ScheduleError};
+use super::{parse_civil_date, text, timing::teaching_periods, visible_by_id, ScheduleError};
+use crate::workspace::EditedRow;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -20,6 +21,24 @@ pub struct NewEventDraft {
     pub days: Vec<u8>,
     pub start_time: String,
     pub end_time: String,
+}
+
+/// A stored weekly event as its form opens on it, with the row a save or a
+/// delete names (`WorkspaceIntent::SaveEvent`'s `editing`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EventDraft {
+    pub editing: EditedRow,
+    pub term_id: String,
+    pub title: String,
+    pub room: String,
+    /// 1 = Monday … 7 = Sunday.
+    pub days: Vec<u8>,
+    pub start_time: String,
+    pub end_time: String,
+    /// The colour it keeps when saved again.
+    pub color: String,
 }
 
 /// What keeps a weekly event from being saved, the first that applies:
@@ -121,5 +140,31 @@ pub(super) fn new_event_draft(
         days: vec![weekday],
         start_time,
         end_time,
+    })
+}
+
+/// The weekly event `id` as its form opens on it.
+pub(super) fn event_draft(workspace: &Value, id: &str) -> Result<EventDraft, ScheduleError> {
+    let event = visible_by_id(workspace, "events", id)
+        .ok_or_else(|| ScheduleError::InvalidInput(format!("Event {id} is no longer there.")))?;
+    let field = |name| text(event, name).unwrap_or_default().to_owned();
+    Ok(EventDraft {
+        editing: EditedRow {
+            id: id.into(),
+            version: field("editVersion"),
+        },
+        term_id: field("termId"),
+        title: field("title"),
+        room: field("room"),
+        days: event
+            .get("days")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|day| u8::try_from(day.as_u64()?).ok())
+            .collect(),
+        start_time: field("startTime"),
+        end_time: field("endTime"),
+        color: super::event_color(event),
     })
 }
