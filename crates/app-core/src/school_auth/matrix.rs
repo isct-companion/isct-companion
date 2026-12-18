@@ -11,7 +11,7 @@ impl SchoolAuthService {
     }
 }
 
-const MATRIX_ROWS: usize = 7;
+pub const MATRIX_ROWS: usize = 7;
 const MATRIX_COLUMNS: usize = 10;
 
 /// A paste-friendly rendering in the same row-major order as the editor:

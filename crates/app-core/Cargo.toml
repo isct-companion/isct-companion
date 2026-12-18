@@ -35,7 +35,14 @@ volatile-web-sessions = []
 campus-map = ["dep:flate2", "dep:hmac"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
-cli = ["dep:clap", "dep:dirs", "operations", "ts"]
+cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
+# `isctcomp` signs in with the school accounts the installed app saved
+# (`rbczyk`). Only for the build that ships inside the app: on macOS the
+# keychain refuses one without the app's signature and entitlements.
+cli-app-login = ["cli"]
+# The secret vault of the desktop: Keychain, or Credential Manager. Phones
+# bring theirs through the SDK.
+os-vault = ["dep:keyring", "dep:security-framework"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
@@ -55,6 +62,11 @@ ts-rs = { version = "12", features = ["serde-compat"], optional = true }
 # No colour output: its terminal crates would come along.
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "string"], optional = true }
 dirs = { version = "7", optional = true }
+# What the command line asks for, at the terminal itself: a password without
+# echo, and a line that shows.
+rpassword = { version = "7", optional = true }
+rprompt = { version = "2", optional = true }
+keyring = { version = "4.2", optional = true }
 rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", "backup"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 # rustls with ring, not 0.13's default aws-lc-rs: ring is what the tree
@@ -107,6 +119,9 @@ capture-gate = { path = "../capture-gate" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3.7", features = ["OSX_10_15"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 ipp = { version = "8", default-features = false, optional = true }

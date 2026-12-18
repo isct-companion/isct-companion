@@ -31,7 +31,7 @@ toml_edit = "0.25"
 indexmap = { version = "2", features = ["serde"] }
 # The Claude Desktop extension, stored uncompressed.
 zip = { version = "9", default-features = false }
-app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer", "volatile-web-sessions"] }
+app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer", "volatile-web-sessions", "os-vault"] }
 # Direct dependency carries DEP_LITERT_DLL to build.rs on Windows.
 app-ocr = { path = "../../../crates/app-ocr" }
 app-ocr-adapter = { path = "../../../crates/app-ocr-adapter" }
@@ -48,12 +48,10 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 base64 = "0.23"
-keyring = "4.2"
 # TLS comes from Core: build clients with `app_core::net::client_builder()`.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy", "json", "form", "stream", "cookies"] }
 url = "2.5"
 scraper = "0.29"
-tauri-plugin-secure-storage = "1.5.0"
 tauri-plugin-clipboard-manager = "2"
 # The embedded MCP HTTP transport.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
@@ -81,7 +79,6 @@ objc2-service-management = { version = "0.3.2", default-features = false, featur
 libc = "0.2"
 # Touch ID in front of saved secrets (owner_check_macos.rs).
 objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext", "LAError", "LAPublicDefines"] }
-security-framework = { version = "3.7", features = ["OSX_10_15"] }
 block2 = "0.6"
 objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKError", "CKRecord", "CKRecordID", "block2"] }
 # Campus Wi-Fi: interface address notifications and DNS bound to that interface.

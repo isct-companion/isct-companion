@@ -1,5 +1,60 @@
 use super::*;
-use app_core::operations::Level;
+use app_core::{
+    operations::Level,
+    ports::{SecretError, SecretVault},
+};
+use std::{collections::HashMap, sync::Mutex};
+
+/// In place of the system's vault, which a test never touches.
+#[derive(Clone, Default)]
+struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
+
+impl SecretVault for MemoryVault {
+    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        self.0.lock().unwrap().insert(account.into(), secret.into());
+        Ok(())
+    }
+    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+    fn delete(&self, account: &str) -> Result<(), SecretError> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+const PASSWORD: &str = "hunter2-password";
+const OTP: &str = "JBSWY3DPEHPK3PXP";
+
+impl MemoryVault {
+    /// With both accounts saved, as a sign-in writes them.
+    fn saved() -> Self {
+        let vault = Self::default();
+        let accounts = serde_json::json!({"version": 1, "accounts": {
+            "science": {"username": "person", "password": PASSWORD, "otpSecret": OTP},
+            "tokyo-tech": {"username": "25B00000", "password": PASSWORD, "matrix": "Q".repeat(70)},
+        }});
+        vault
+            .store("school-accounts", &accounts.to_string())
+            .unwrap();
+        vault
+    }
+}
+
+/// Types the same text at every question, and agrees or not.
+struct Types {
+    text: &'static str,
+    agrees: bool,
+}
+
+impl Person for Types {
+    fn ask(&self, _: Question) -> Result<String, CoreFailure> {
+        Ok(self.text.into())
+    }
+    fn confirm(&self, _: &str) -> Result<bool, CoreFailure> {
+        Ok(self.agrees)
+    }
+}
 
 struct Data(PathBuf);
 
@@ -11,13 +66,30 @@ impl Data {
     }
 
     async fn run(&self, words: &[&str]) -> Result<Value, CoreFailure> {
+        let nobody = Types {
+            text: "",
+            agrees: false,
+        };
+        self.run_as(words, Login::Own, MemoryVault::default(), nobody)
+            .await
+    }
+
+    async fn run_as(
+        &self,
+        words: &[&str],
+        login: Login,
+        vault: MemoryVault,
+        person: Types,
+    ) -> Result<Value, CoreFailure> {
         let operations = operations();
         let folder = self.0.to_str().unwrap();
         let line = ["isctcomp"].into_iter().chain(words.iter().copied());
         let matches = command(&operations)
             .try_get_matches_from(line.chain(["--data", folder]))
             .unwrap();
-        run(&operations, &matches)
+        let accounts =
+            SchoolAuthService::with_status_cache(vault, self.0.join("accounts").join(STATUS_FILE));
+        run(&operations, &matches, login, accounts, &person)
             .await
             .map(|answer| serde_json::from_str(&answer).unwrap())
     }
@@ -102,4 +174,120 @@ async fn every_read_that_needs_no_argument_answers_on_a_new_folder() {
 #[test]
 fn every_operation_makes_a_valid_command() {
     command(&operations()).debug_assert();
+}
+
+// The app's accounts are only for the build that ships with the app. Any
+// other has a vault and a status of its own, or it would overwrite the app's.
+#[test]
+fn only_the_build_inside_the_app_uses_the_accounts_the_app_saved() {
+    let shipped = cfg!(feature = "cli-app-login");
+    assert_eq!(LOGIN, if shipped { Login::App } else { Login::Own });
+
+    assert_eq!(Login::Own.vault(), OsVault::local("isctcomp"));
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        Login::App.vault(),
+        OsVault::with_icloud_keychain(APP_SERVICE)
+    );
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(Login::App.vault(), OsVault::local(APP_SERVICE));
+    assert_ne!(Login::App.status_folder(), Login::Own.status_folder());
+
+    // Where the installed app keeps them.
+    let app: Value = serde_json::from_str(include_str!(
+        "../../../../apps/desktop/src-tauri/tauri.conf.json"
+    ))
+    .unwrap();
+    assert_eq!(app["productName"], APP_SERVICE);
+    assert_eq!(app["identifier"], Login::App.status_folder());
+}
+
+// What a run writes is its answer or its failure; nothing the vault holds or
+// the person typed is in either.
+#[tokio::test]
+async fn no_secret_is_in_an_answer_or_a_failure() {
+    let data = Data::new();
+    let typed = |text| Types {
+        text,
+        agrees: false,
+    };
+    let run = |words: &'static [&'static str], text| {
+        data.run_as(words, Login::Own, MemoryVault::saved(), typed(text))
+    };
+
+    let status = run(&["accounts", "status"], "").await.unwrap();
+    assert_eq!(status["credentials"]["science"]["username"], "person");
+    assert_eq!(status["credentials"]["tokyoTech"]["hasMatrix"], true);
+
+    let mut shown = vec![status.to_string()];
+    // Each is refused before anything is sent.
+    for (words, text, code) in [
+        (
+            &["accounts", "connect"][..],
+            "hunter2-password",
+            ErrorCode::OtpImportInvalid,
+        ),
+        (
+            &["accounts", "connect", "--profile", "tokyo-tech"],
+            "hunter2-password",
+            ErrorCode::InvalidInput,
+        ),
+        (
+            &[
+                "accounts",
+                "connect",
+                "--json",
+                r#"{"password":"hunter2-password"}"#,
+            ],
+            "",
+            ErrorCode::InvalidInput,
+        ),
+        (
+            &["accounts", "delete", "--profile", "science"],
+            "",
+            ErrorCode::Cancelled,
+        ),
+    ] {
+        let failure = run(words, text).await.unwrap_err();
+        assert_eq!(failure.code, code, "{words:?}: {failure}");
+        shown.push(json(&failure).unwrap());
+    }
+    let operations = operations();
+    let flag = command(&operations)
+        .try_get_matches_from(["isctcomp", "accounts", "connect", "--password", PASSWORD])
+        .unwrap_err();
+    shown.push(flag.to_string());
+    for text in shown {
+        for secret in [PASSWORD, OTP, "QQQQ"] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
+}
+
+// Deleting needs a yes every time. The app's web view stays signed in until
+// the app clears it, so its account is kept, to be signed out there.
+#[tokio::test]
+async fn deleting_an_account_asks_and_leaves_the_apps_to_finish_in_the_app() {
+    let data = Data::new();
+    let words = ["accounts", "delete", "--profile", "science"];
+    let delete = |login, vault: &MemoryVault, agrees| {
+        data.run_as(&words, login, vault.clone(), Types { text: "", agrees })
+    };
+    let saved = |vault: &MemoryVault| {
+        let accounts = vault.load("school-accounts").unwrap().unwrap();
+        (
+            accounts.contains("science"),
+            accounts.contains("tokyo-tech"),
+        )
+    };
+    let vault = MemoryVault::saved();
+
+    let refused = delete(Login::Own, &vault, false).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Cancelled);
+    let left = delete(Login::App, &vault, true).await.unwrap_err();
+    assert_eq!(left.code, ErrorCode::SignOutIncomplete);
+    assert_eq!(saved(&vault), (true, true));
+
+    assert_eq!(delete(Login::Own, &vault, true).await.unwrap(), true);
+    assert_eq!(saved(&vault), (false, true));
 }

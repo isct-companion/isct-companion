@@ -69,6 +69,8 @@ pub mod oauth;
 mod operation_schema;
 #[cfg(feature = "operations")]
 pub mod operations;
+#[cfg(feature = "os-vault")]
+pub mod os_vault;
 pub mod plan;
 pub mod ports;
 pub(crate) mod read_failure;

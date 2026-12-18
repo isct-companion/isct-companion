@@ -63,11 +63,48 @@ it is none. `isctcomp operations` lists every operation with its arguments and
 
 Only one process opens a data folder, so quit the app first; opening one
 upgrades it as the app does. Without `--data` a debug build uses the
-development app's folder and a release build the installed app's. Reads and
-changes on this device are in place, and `materials open` gives a course
-file's path, downloading it when it is not on this device. The command line
-has no school account yet, so a download that needs one answers `login`;
-signing in, refreshing and handing in are still to come.
+development app's folder and a release build the installed app's.
+
+#### School accounts
+
+`materials open` gives a course file's path and downloads a file that is not
+on this device, which needs the Science Tokyo account. An `isctcomp` you
+compile has a login of its own, apart from the app's: its credentials are in
+the system vault under `isctcomp`, and what they are in
+`app.isctcompanion.cli` in the system's application data folder. Sign in once:
+
+```sh
+cargo run -p app-core --features cli --bin isctcomp -- accounts connect
+cargo run -p app-core --features cli --bin isctcomp -- materials open --course-id <id> --source <address>
+```
+
+`accounts connect` asks for the username, the password and the OTP setup link
+or secret at the terminal; `--profile tokyo-tech` asks for the Matrix instead,
+row by row or pasted whole. Secrets are no arguments, do not show while typed,
+and are in no answer or failure. Only the answer `"kind": "connected"` saved
+the account: `refused`, `needs-web` and the others are answers too, so check
+`kind`, not the exit code. Without an account, or with a refused one,
+`materials open` answers `login`. `accounts status` says what is saved and how
+each account stands, and `accounts delete --profile <account>` asks before it
+signs one out. An operation that asks needs a terminal; piped input does not
+answer for you.
+
+On macOS the keychain knows a program by its signature, so after a rebuild it
+asks whether the new `isctcomp` may read what the last one saved. To keep one
+signature, sign each build with your development identity:
+
+```sh
+codesign --force --sign "$ISCT_MACOS_DEV_SIGNING_IDENTITY" --identifier app.isctcompanion.cli target/debug/isctcomp
+```
+
+The feature `cli-app-login` builds the `isctcomp` that uses the accounts and
+data of the installed app instead. On macOS only a program with the app's
+signature and keychain group can read those; any other answers
+`vault-unavailable`. Deleting such an account finishes in the app, which alone
+can clear its school websites: `accounts delete` answers `sign-out-incomplete`
+and the app offers to finish. No release carries this build yet.
+
+Refreshing and handing in are still to come.
 
 ### The development app
 

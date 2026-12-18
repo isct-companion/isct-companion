@@ -966,6 +966,10 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
         ],
     ),
     ("deletes what the person wrote", &["notes.move"]),
+    (
+        "signing in and out is the person's own, and takes their secrets",
+        &["accounts"],
+    ),
 ];
 
 // An operation the app gains is offered to agents or left out on purpose;

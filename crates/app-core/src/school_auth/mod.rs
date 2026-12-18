@@ -1,4 +1,4 @@
-pub use {matrix::parse_matrix_text, matrix::MatrixPaste};
+pub use matrix::{parse_matrix_text, MatrixPaste, MATRIX_ROWS};
 mod otp_enrollment;
 pub(crate) use otp_enrollment::EnrollmentError;
 mod otp_import;
@@ -50,8 +50,14 @@ impl SchoolAuthError {
     }
 }
 
+/// The credentials' status metadata, in the folder a shell keeps it in
+/// (`SchoolAuthService::with_status_cache`).
+pub const STATUS_FILE: &str = "school-credential-status.json";
+
+/// A school account: Science Tokyo's, for the LMS, or Tokyo Tech's, for 教務Web.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolAuthProfile {
     Science,
@@ -376,9 +382,8 @@ pub struct SchoolAuthService {
 }
 
 impl SchoolAuthService {
-    /// Accounts whose markers stay in the vault, for an embedder without a
-    /// folder of its own for them: the `isctcomp` command line and tests.
-    #[cfg(any(test, feature = "operations"))]
+    /// Accounts whose markers stay in the vault: tests.
+    #[cfg(test)]
     pub fn new(vault: impl SecretVault + 'static) -> Self {
         Self {
             vault: Arc::new(vault),

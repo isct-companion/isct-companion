@@ -377,6 +377,7 @@ checks:
       whether a real session fits the bound and comes back signed in.
     covers:
       - apps/desktop/src-tauri/src/secrets.rs
+      - crates/app-core/src/os_vault.rs
       - crates/app-core/src/secret_parts.rs
       - crates/app-core/src/school_session/store.rs
     verified: null
@@ -7802,6 +7803,7 @@ checks:
       - scripts/desktop/tauri.mjs
       - apps/desktop/src-tauri/build.rs
       - apps/desktop/src-tauri/src/secrets.rs
+      - crates/app-core/src/os_vault.rs
     verified: null
 
   - id: CLOUD-PROVIDER-COMBINATIONS
@@ -9224,6 +9226,7 @@ checks:
       - crates/app-core/src/ports.rs
       - apps/ios/IsctCompanion/Core/KeychainVault.swift
       - apps/desktop/src-tauri/src/secrets.rs
+      - crates/app-core/src/os_vault.rs
     verified: null
 
   - id: SCHOOL-CREDENTIALS-KEYCHAIN-REFRESH
@@ -9398,6 +9401,7 @@ checks:
     covers:
       - apps/desktop/src/lib/sync-text.ts
       - apps/desktop/src-tauri/src/secrets.rs
+      - crates/app-core/src/os_vault.rs
       - crates/app-core/src/school_session/identity.rs
     verified: null
 
