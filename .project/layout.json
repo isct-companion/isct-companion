@@ -13,11 +13,11 @@
     "approach/matrix-canonical-grid",
     "approach/matrix-blur-rejection",
     "approach/matrix-locator-tuning",
-    "approach/matrix-model-manual-download",
     "approach/matrix-inference-backends",
     "approach/desktop-camera-system-default",
     "approach/matrix-ocr-dataset-pipeline",
-    "constraint/matrix-model-promotion-gate"
+    "constraint/matrix-model-promotion-gate",
+    "approach/matrix-model-manual-download"
    ],
    "names": []
   },
@@ -117,13 +117,13 @@
    "members": [
     "approach/now-card-tint",
     "approach/course-colour-tokens",
-    "approach/radius-roles-per-platform",
     "approach/type-roles",
     "approach/containers-elevation",
     "approach/neutral-themes",
     "approach/chip-variants",
     "constraint/visual-rules-in-slotledger",
-    "d/g2wgaq"
+    "d/g2wgaq",
+    "approach/radius-roles-per-platform"
    ],
    "names": [],
    "title": "视觉 tokens 与组件",
