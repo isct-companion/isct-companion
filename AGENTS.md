@@ -198,7 +198,7 @@ Record a lasting decision with `record`; hand unfinished work over with
 results are not recorded there. Do not write handoff, PLAN, TODO or notes
 files, including notes between sessions, and do not keep project state in agent
 memory (Claude's auto memory, Codex memories). `STATUS.md` is generated from
-`.project/events.jsonl`; never edit either by hand.
+`.project/events.jsonl` and kept out of git; never edit the log by hand.
 
 ## 8. Preserve human authorship when squashing
 
