@@ -769,7 +769,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         courseTitle: String?,
         url: String?,
         existingId: String?,
-    ): Boolean = commit(WorkspaceIntent.SaveCustomDeadline(title, dueAt, courseId, courseCode, courseTitle, url, existingId))
+    ): Boolean = editWorkspace(WorkspaceIntent.SaveCustomDeadline(title, dueAt, courseId, courseCode, courseTitle, url, existingId))
 
     /** Core's course search for a deadline the person adds: their courses of
      * any quarter and the school catalog's; null when Core cannot answer. */
@@ -780,10 +780,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     suspend fun setCustomDeadlineDone(assignmentId: String, done: Boolean): Boolean =
-        commit(WorkspaceIntent.SetCustomDeadlineDone(assignmentId, done))
+        editWorkspace(WorkspaceIntent.SetCustomDeadlineDone(assignmentId, done))
 
     suspend fun deleteCustomDeadline(assignmentId: String): Boolean =
-        commit(WorkspaceIntent.DeleteCustomDeadline(assignmentId))
+        editWorkspace(WorkspaceIntent.DeleteCustomDeadline(assignmentId))
 
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
     suspend fun markRecentSeen(list: RecentKind, id: String) {

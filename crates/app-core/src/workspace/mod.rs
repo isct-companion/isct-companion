@@ -57,9 +57,7 @@ pub struct WorkspaceCommit {
 )]
 pub enum WorkspaceIntent {
     /// Settings a phone changed together (`schedule::Preference`).
-    SetPreferences {
-        changes: Vec<Preference>,
-    },
+    SetPreferences { changes: Vec<Preference> },
     /// The settings a form was shown and what it left. Only the fields that
     /// differ are stored (a field dropped or set to null is cleared), so two
     /// devices or forms editing different fields do not undo each other; a
@@ -89,17 +87,11 @@ pub enum WorkspaceIntent {
         edited: Value,
     },
     /// The term the timetable opens on.
-    SelectTerm {
-        term_id: String,
-    },
+    SelectTerm { term_id: String },
     /// Adds a term to the person's list and opens the timetable on it.
-    AddTerm {
-        term_id: String,
-    },
+    AddTerm { term_id: String },
     /// Takes a term off the person's list; what is planned in it stays.
-    RemoveTerm {
-        term_id: String,
-    },
+    RemoveTerm { term_id: String },
     /// Saves the course editor: a new course of the person's own, or their changes to
     /// the one `editing` names.
     SaveCourse {
@@ -111,9 +103,7 @@ pub enum WorkspaceIntent {
         editing: Option<EditedRow>,
     },
     /// Deletes courses the person made.
-    DeleteCourseBatch {
-        courses: Vec<EditedRow>,
-    },
+    DeleteCourseBatch { courses: Vec<EditedRow> },
     /// Takes planned courses out of a term.
     RemoveCatalogPlans {
         course_ids: Vec<String>,
@@ -146,9 +136,7 @@ pub enum WorkspaceIntent {
         editing: Option<EditedRow>,
     },
     /// Deletes a weekly event.
-    DeleteEvent {
-        event: EditedRow,
-    },
+    DeleteEvent { event: EditedRow },
     /// Copies every weekly event of `from_term_id` into `term_id`.
     CopyEvents {
         from_term_id: String,
@@ -163,9 +151,7 @@ pub enum WorkspaceIntent {
         editing: Option<EditedRow>,
     },
     /// Deletes the exception as the editor opened on it.
-    DeleteCalendarException {
-        exception: EditedRow,
-    },
+    DeleteCalendarException { exception: EditedRow },
     /// Follows published data or stops, or reads it from another address.
     SetSubscription {
         subscription_kind: String,
@@ -223,9 +209,7 @@ pub enum WorkspaceIntent {
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
     #[cfg_attr(feature = "cli", schemars(skip))]
-    UndoMarkSession {
-        key: String,
-    },
+    UndoMarkSession { key: String },
     /// Links an exam to a course of its quarter, or to none. Choosing the
     /// course matching would pick returns the exam to automatic matching.
     LinkExam {
@@ -237,14 +221,9 @@ pub enum WorkspaceIntent {
     /// Deletes an exam from the user's schedule: a marked class session
     /// loses its mark, a published exam is unlinked from its course.
     /// `MarkSession` or `LinkExam` with the previous value restores it.
-    RemoveExam {
-        exam_key: String,
-    },
+    RemoveExam { exam_key: String },
     /// Turns a scheduled task on or off.
-    SetScheduledTaskEnabled {
-        task_id: String,
-        enabled: bool,
-    },
+    SetScheduledTaskEnabled { task_id: String, enabled: bool },
     /// Saves the dates an intensive course meets on.
     SaveIntensiveSchedule {
         course_id: String,
@@ -294,13 +273,9 @@ pub enum WorkspaceIntent {
     },
     /// Completes a deadline the person added, or reopens it; completing one
     /// of no course of theirs (その他) deletes it.
-    SetCustomDeadlineDone {
-        assignment_id: String,
-        done: bool,
-    },
-    DeleteCustomDeadline {
-        assignment_id: String,
-    },
+    SetCustomDeadlineDone { assignment_id: String, done: bool },
+    /// Deletes a deadline the person added.
+    DeleteCustomDeadline { assignment_id: String },
     /// Sets the lesson of one class (`ClassLesson.occurrence`, any class of
     /// the course's quarters); later classes count on from it
     /// (slotledger `3eb157`).
@@ -334,17 +309,12 @@ pub enum WorkspaceIntent {
     /// on it found them. Like the shells' Undo toast it lasts for this
     /// session only.
     #[cfg_attr(feature = "cli", schemars(skip))]
-    UndoClassDays {
-        course_id: String,
-    },
+    UndoClassDays { course_id: String },
     /// Records that the person checked the imported timetable.
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
     /// changes again.
-    MarkRecentSeen {
-        list: RecentKind,
-        id: String,
-    },
+    MarkRecentSeen { list: RecentKind, id: String },
     /// Today's read all: every item new now stops being new until it changes
     /// again, including those past the few Today shows.
     MarkAllRecentSeen,
@@ -355,9 +325,7 @@ pub enum WorkspaceIntent {
         group: Option<ClassGroup>,
     },
     /// Closes a closable alert on this device; it stays closed.
-    DismissAnnouncement {
-        id: String,
-    },
+    DismissAnnouncement { id: String },
 }
 
 /// The row a form edits, as the form was opened on it. The save is refused

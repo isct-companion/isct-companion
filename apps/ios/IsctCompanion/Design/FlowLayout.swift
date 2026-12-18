@@ -4,7 +4,7 @@ import SwiftUI
 /// width runs out, like Compose's `FlowRow` on Android. SwiftUI has no
 /// wrapping layout of its own, so this places them through `Layout`. A view
 /// of no width takes no place in a line.
-struct FlowLayout: Layout {
+struct FlowLayout: SwiftUI.Layout {
     var spacing: CGFloat = Theme.space4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
