@@ -21,13 +21,13 @@ final class KeychainVault: NativeVault, @unchecked Sendable {
         switch status {
         case errSecSuccess:
             guard let data = result as? Data, let text = String(data: data, encoding: .utf8) else {
-                throw SdkError.Unavailable(detail: "Keychain item is not text")
+                throw SdkError(.vaultUnavailable, "Keychain item is not text")
             }
             return text
         case errSecItemNotFound:
             return nil
         default:
-            throw SdkError.Unavailable(detail: "Keychain read failed (OSStatus \(status))")
+            throw SdkError(.vaultUnavailable, "Keychain read failed (OSStatus \(status))")
         }
     }
 
@@ -37,7 +37,7 @@ final class KeychainVault: NativeVault, @unchecked Sendable {
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if update == errSecSuccess { return }
         guard update == errSecItemNotFound else {
-            throw SdkError.Unavailable(detail: "Keychain write failed (OSStatus \(update))")
+            throw SdkError(.vaultUnavailable, "Keychain write failed (OSStatus \(update))")
         }
         var insert = query
         insert[kSecValueData as String] = data
@@ -45,14 +45,14 @@ final class KeychainVault: NativeVault, @unchecked Sendable {
             Self.deviceOnly.contains(account) ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleAfterFirstUnlock
         let status = SecItemAdd(insert as CFDictionary, nil)
         guard status == errSecSuccess else {
-            throw SdkError.Unavailable(detail: "Keychain write failed (OSStatus \(status))")
+            throw SdkError(.vaultUnavailable, "Keychain write failed (OSStatus \(status))")
         }
     }
 
     func delete(account: String) throws {
         let status = SecItemDelete(try baseQuery(account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw SdkError.Unavailable(detail: "Keychain delete failed (OSStatus \(status))")
+            throw SdkError(.vaultUnavailable, "Keychain delete failed (OSStatus \(status))")
         }
     }
 

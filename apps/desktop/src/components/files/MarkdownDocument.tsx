@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { ReaderTools } from "./ReaderPane";
 import { t, type MessageKey } from "../../i18n";
 import {
@@ -156,7 +157,7 @@ export function MarkdownDocument({
         }
       })
       .catch((reason) => {
-        if (!disposed) setError(String(reason));
+        if (!disposed) setError(errorText(reason));
       });
     return () => {
       disposed = true;

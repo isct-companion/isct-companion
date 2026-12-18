@@ -135,10 +135,9 @@ struct ConflictState {
 impl WorkspaceTransport for ConflictOnce {
     fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
         Box::pin(async move {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| DocumentError::Transport("test lock failed".into()))?;
+            let state = self.state.lock().map_err(|_| {
+                DocumentError::failed(crate::error_code::ErrorCode::Network, "test lock failed")
+            })?;
             Ok(Some(state.remote.clone()))
         })
     }
@@ -150,10 +149,9 @@ impl WorkspaceTransport for ConflictOnce {
         _expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| DocumentError::Transport("test lock failed".into()))?;
+            let mut state = self.state.lock().map_err(|_| {
+                DocumentError::failed(crate::error_code::ErrorCode::Network, "test lock failed")
+            })?;
             state.writes += 1;
             if state.writes == 1 {
                 state.remote = state.replacement.clone();

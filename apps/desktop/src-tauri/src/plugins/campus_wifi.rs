@@ -11,7 +11,8 @@
 //! Until the splash is passed, macOS keeps Wi-Fi out of the default route and
 //! system DNS, so requests are bound to the Wi-Fi interface and names are
 //! resolved by hickory against the lease's DNS server, from the Wi-Fi address.
-use crate::{coded, shell, CommandError};
+use crate::{failed, CommandError};
+use app_core::error_code::{CoreFailure, ErrorCode};
 
 use app_core::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
 use hickory_resolver::{
@@ -92,12 +93,18 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandError> {
     crate::require_local_main(&webview)?;
     let result = read_status().await;
-    log::info!("[campus-wifi] status {result:?}");
+    if let Ok(status) = &result {
+        log::info!("[campus-wifi] status {status:?}");
+    }
     result
 }
 
+fn no_wifi() -> CommandError {
+    CommandError::new(ErrorCode::WifiMissing, "no Wi-Fi interface")
+}
+
 async fn read_status() -> Result<CampusWifiStatus, CommandError> {
-    let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
+    let interface = wifi_interface().ok_or_else(no_wifi)?;
     let Some(address) = campus_address(&interface) else {
         return Ok(if on_science_tokyo_x(&interface) {
             CampusWifiStatus::ScienceTokyoX
@@ -122,19 +129,18 @@ async fn connect(
     on_step: tauri::ipc::Channel<CampusWifiStep>,
 ) -> Result<CampusWifiOutcome, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "A Wi-Fi sign-in is already running.".to_string())?;
+    let _busy = state.0.try_lock().map_err(failed(ErrorCode::Busy))?;
     let step = |step| {
         let _ = on_step.send(step);
     };
     let runtime = app.state::<crate::core_ports::DesktopRuntime>();
     let result = tokio::select! {
         result = sign_in(&app, leave_science_tokyo_x, step) => result,
-        () = runtime.closed() => Err("Wi-Fi sign-in stopped.".into()),
+        () = runtime.closed() => Err(CommandError::new(ErrorCode::Stopped, "the app is closing")),
     };
-    log::info!("[campus-wifi] {result:?}");
+    if let Ok(outcome) = &result {
+        log::info!("[campus-wifi] {outcome:?}");
+    }
     result
 }
 
@@ -143,7 +149,7 @@ async fn sign_in(
     leave_science_tokyo_x: bool,
     step: impl Fn(CampusWifiStep),
 ) -> Result<CampusWifiOutcome, CommandError> {
-    let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
+    let interface = wifi_interface().ok_or_else(no_wifi)?;
     let address = match campus_address(&interface) {
         Some(address) => address,
         None => {
@@ -154,7 +160,7 @@ async fn sign_in(
             let name = interface.clone();
             tauri::async_runtime::spawn_blocking(move || join(&name))
                 .await
-                .map_err(shell)??;
+                .map_err(CommandError::join)??;
             wait_for_address(&interface).await?
         }
     };
@@ -171,8 +177,7 @@ async fn sign_in(
             .load(SchoolAuthProfile::TokyoTech)
     })
     .await
-    .map_err(shell)?
-    .map_err(coded)?;
+    .map_err(CommandError::join)??;
     let Some(credentials) = credentials else {
         return Ok(CampusWifiOutcome::NeedsAccount);
     };
@@ -188,7 +193,10 @@ async fn sign_in(
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    Err("The portal answered but the network is still closed.".into())
+    Err(CommandError::new(
+        ErrorCode::WifiStillClosed,
+        "the portal answered but the network is still closed",
+    ))
 }
 
 /// The default path can stay on Ethernet while Wi-Fi obtains its lease.
@@ -203,11 +211,13 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
         Type::RAW,
         Some(Protocol::from(libc::AF_INET)),
     )
-    .map_err(shell)?;
-    socket.set_nonblocking(true).map_err(shell)?;
+    .map_err(failed(ErrorCode::Internal))?;
+    socket
+        .set_nonblocking(true)
+        .map_err(failed(ErrorCode::Internal))?;
     // SAFETY: the owned socket keeps the same open descriptor until AsyncFd drops it.
-    let changes =
-        unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }.map_err(shell)?;
+    let changes = unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }
+        .map_err(failed(ErrorCode::Internal))?;
     let address = async {
         loop {
             if let Some(address) = campus_address(interface) {
@@ -219,7 +229,7 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
                 let read = changes
                     .async_io(Interest::READABLE, |mut socket| socket.read(&mut header))
                     .await
-                    .map_err(shell)?;
+                    .map_err(CommandError::join)?;
                 if read == header.len() && i32::from(header[3]) == libc::RTM_NEWADDR {
                     break;
                 }
@@ -228,17 +238,23 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
     };
     tokio::time::timeout(Duration::from_secs(30), address)
         .await
-        .map_err(|_| format!("{SSID} did not assign an address."))?
+        .map_err(|_| {
+            CommandError::new(
+                ErrorCode::WifiJoinFailed,
+                format!("{SSID} did not assign an address"),
+            )
+        })?
 }
 
 /// `None` when online, otherwise the splash page the network redirects to,
-/// with its HTML.
-async fn probe(client: &Client) -> Result<Option<(Url, String)>, CommandError> {
+/// with its HTML. Not logged here: while a grant is being applied a failed
+/// probe is expected.
+async fn probe(client: &Client) -> Result<Option<(Url, String)>, CoreFailure> {
     let response = client
         .get(PROBE_URL)
         .send()
         .await
-        .map_err(|error| format!("Wi-Fi check failed: {error}"))?;
+        .map_err(|error| CoreFailure::new(ErrorCode::Network, error.to_string()))?;
     let url = response.url().clone();
     let body = response.text().await.unwrap_or_default();
     if is_splash(&url) {
@@ -246,7 +262,10 @@ async fn probe(client: &Client) -> Result<Option<(Url, String)>, CommandError> {
     } else if body.contains("<TITLE>Success</TITLE>") {
         Ok(None)
     } else {
-        Err("Redirected to an unknown sign-in page.".into())
+        Err(CoreFailure::new(
+            ErrorCode::SchoolSiteChanged,
+            "redirected to an unknown sign-in page",
+        ))
     }
 }
 
@@ -286,13 +305,20 @@ async fn submit(
                         .next()
                         .is_some()
             })
-            .ok_or("The ScienceTokyo sign-in page has changed.")?;
+            .ok_or_else(|| {
+                CommandError::new(ErrorCode::SchoolSiteChanged, "no ScienceTokyo sign-in form")
+            })?;
         let action = form
             .value()
             .attr("action")
             .and_then(|action| page.join(action).ok())
             .filter(|action| is_splash(action) && action.host_str() == page.host_str())
-            .ok_or("The ScienceTokyo sign-in form points elsewhere.")?;
+            .ok_or_else(|| {
+                CommandError::new(
+                    ErrorCode::SchoolSiteChanged,
+                    "the sign-in form points elsewhere",
+                )
+            })?;
         let hidden: Vec<(String, String)> = form
             .select(&select("input[type=hidden][name]"))
             .map(|input| {
@@ -362,14 +388,16 @@ fn join(interface: &str) -> Result<(), CommandError> {
     let output = Command::new("/usr/sbin/networksetup")
         .args(["-setairportnetwork", interface, SSID, PASSPHRASE])
         .output()
-        .map_err(|error| format!("Could not run networksetup: {error}"))?;
+        .map_err(failed(ErrorCode::WifiJoinFailed))?;
     // networksetup reports most failures on stdout with exit status 0.
     let message = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    match (output.status.success(), message.is_empty()) {
-        (true, true) => Ok(()),
-        (_, false) => Err(message.into()),
-        (false, true) => Err(format!("Could not join {SSID}.").into()),
+    if output.status.success() && message.is_empty() {
+        return Ok(());
     }
+    Err(CommandError::new(
+        ErrorCode::WifiJoinFailed,
+        format!("networksetup {}: {message}", output.status),
+    ))
 }
 
 /// HTTP over the Wi-Fi interface with a cookie store (the splash keeps its
@@ -397,7 +425,7 @@ fn client(interface: &str, address: Ipv4Addr) -> Result<Client, CommandError> {
     );
     // The Wi-Fi address is IPv4, so only A records are usable.
     builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4Only;
-    let resolver = builder.build().map_err(shell)?;
+    let resolver = builder.build().map_err(failed(ErrorCode::Internal))?;
     // Bound to the Wi-Fi interface: a system proxy would carry the splash
     // requests off it.
     app_core::net::client_builder()
@@ -408,7 +436,7 @@ fn client(interface: &str, address: Ipv4Addr) -> Result<Client, CommandError> {
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
         .build()
-        .map_err(shell)
+        .map_err(failed(ErrorCode::Internal))
 }
 
 struct WifiResolver(TokioResolver);

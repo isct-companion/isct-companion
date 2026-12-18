@@ -1,3 +1,4 @@
+import { errorCode, failureText } from "../../platform/native-error";
 import { Server, ServerOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
@@ -37,7 +38,11 @@ export function AgentSettings({
         if (active) setConnection(value);
       })
       .catch((reason: unknown) => {
-        if (active) setConnection({ state: "failed", error: String(reason) });
+        if (active)
+          setConnection({
+            state: "failed",
+            failure: { code: errorCode(reason) ?? "internal", detail: "" },
+          });
       });
     return () => {
       active = false;
@@ -131,7 +136,7 @@ export function AgentSettings({
               role={connection?.state === "failed" ? "alert" : "status"}
             >
               {connection?.state === "failed"
-                ? `${t("settings.agent.mcpServerIsUnavailable")} ${connection.error}`
+                ? `${t("settings.agent.mcpServerIsUnavailable")} ${failureText(connection.failure)}`
                 : t("common.loading")}
             </EmptyState>
           )}

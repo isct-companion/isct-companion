@@ -178,7 +178,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     }
 
     private fun admit() {
-        if (synchronized(lock) { closedForGood }) throw SdkException.Closed()
+        if (synchronized(lock) { closedForGood }) throw sessionClosed()
     }
 
     private fun listener(): BrowserEvents? = synchronized(lock) { events }

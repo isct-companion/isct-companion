@@ -167,6 +167,7 @@ const emitKotlin =
 kotlinc([
   join(generated, "app/isctcompanion/core/app_ffi.kt"),
   "bindings/kotlin/src/main/kotlin/app/isctcompanion/core/OperationValue.kt",
+  "bindings/kotlin/src/main/kotlin/app/isctcompanion/core/SdkFailure.kt",
   "bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt",
   "-classpath",
   [jna, coroutines, android, annotations].join(delimiter),

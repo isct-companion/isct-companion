@@ -1,17 +1,23 @@
 import { Clock } from "lucide-react";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { useState } from "react";
-import { t, type MessageKey } from "../../i18n";
+import { lookup, t, type MessageKey } from "../../i18n";
 import type { ScheduledTask, Workspace } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { UiButton, EmptyState } from "../../components/ui";
 import { Row, SettingsGroup, Toggle } from "../../components/forms";
 import { formatDay } from "../../lib/civil-date";
 
-/** What Core stores as a task's `lastResult`; any other text shows as stored. */
+/** What Core stores as a task's `lastResult`; a failed run
+ * stores its error code. */
 const RESULT_KEYS: Record<string, MessageKey> = {
   Running: "settings.automation.result.running",
   "Export completed": "settings.automation.result.exportCompleted",
+};
+
+const resultText = (result: string) => {
+  const known = RESULT_KEYS[result];
+  return known ? t(known) : lookup(`error.${result}`);
 };
 
 const TASKS: Partial<
@@ -83,6 +89,7 @@ export function AutomationSettings({
         )}
         {tasks.map((task, index) => {
           const known = TASKS[task.action];
+          const result = task.lastResult && resultText(task.lastResult);
           const last = task.lastRunAt
             ? `${t("settings.automation.lastRun")} ${formatDay(
                 task.lastRunAt,
@@ -90,7 +97,7 @@ export function AutomationSettings({
                 {
                   time: true,
                 },
-              )}${task.lastResult ? ` · ${RESULT_KEYS[task.lastResult] ? t(RESULT_KEYS[task.lastResult]) : task.lastResult}` : ""}`
+              )}${result ? ` · ${result}` : ""}`
             : t("settings.automation.notRunYet");
           return (
             <Row

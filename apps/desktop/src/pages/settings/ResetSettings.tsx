@@ -168,7 +168,7 @@ export function ResetSettings({
         ),
       );
     } catch (error) {
-      notify(errorText(error) ?? t("settings.reset.failed"));
+      notify(errorText(error));
     } finally {
       setResetting(false);
     }

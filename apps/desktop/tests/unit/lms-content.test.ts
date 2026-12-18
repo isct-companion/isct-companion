@@ -553,7 +553,7 @@ describe("matrix image recognition", () => {
     expect(progress).toEqual([[12, 70]]);
   });
 
-  it("rethrows a host failure that is not an Error as an Error", async () => {
+  it("rethrows what Tauri itself rejects with as an internal error", async () => {
     pretendDesktopApp(true);
     installFakeCore({
       workspace: workspaceFixture(),
@@ -564,10 +564,7 @@ describe("matrix image recognition", () => {
     });
     await expect(
       recognizeMatrixImage(new File(["raw"], "photo.jpg")),
-    ).rejects.toBeInstanceOf(Error);
-    await expect(
-      recognizeMatrixImage(new File(["raw"], "photo.jpg")),
-    ).rejects.toThrowError(/^shell exploded$/);
+    ).rejects.toMatchObject({ code: "internal" });
   });
 });
 

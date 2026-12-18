@@ -1,10 +1,11 @@
-use crate::{coded, CommandError};
+use crate::{failed, CommandError};
 use crate::{
     kyomu_guide,
     lifecycle::SchoolSite,
     require_local_main,
     school_web::{SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds},
 };
+use app_core::error_code::ErrorCode;
 use app_core::school_browser::{SchoolWebEntry, SchoolWebPage};
 use tauri_plugin_opener::OpenerExt;
 
@@ -21,7 +22,7 @@ pub(crate) fn resolve_school_url(
     site: SchoolSite,
 ) -> Result<app_core::school_browser::SchoolWebTarget, CommandError> {
     require_local_main(&webview)?;
-    app_core::school_browser::browsing_target(&url, site).map_err(coded)
+    app_core::school_browser::browsing_target(&url, site).map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -31,11 +32,11 @@ pub(crate) fn open_external(
     url: String,
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
-    let safe = external_url(&url).ok_or_else(|| "This link cannot be opened.".to_string())?;
-    Ok(app
-        .opener()
+    let safe = external_url(&url)
+        .ok_or_else(|| CommandError::new(ErrorCode::OpenFailed, "not a web address"))?;
+    app.opener()
         .open_url(safe, None::<&str>)
-        .map_err(|_| "external URL could not be opened".to_string())?)
+        .map_err(failed(ErrorCode::OpenFailed))
 }
 
 #[tauri::command]
@@ -46,7 +47,7 @@ pub(crate) fn configure_school_web_policy(
     policy: SchoolWebPolicy,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    Ok(controller.configure(&app, policy)?)
+    controller.configure(&app, policy)
 }
 
 /// Shows `site`'s view for `surface`, the app page presenting it, entering
@@ -77,7 +78,11 @@ pub(crate) async fn set_school_page_styles(
 ) -> Result<app_core::workspace::WorkspaceCommit, CommandError> {
     require_local_main(&webview)?;
     let core = crate::core_ports::core(&app);
-    crate::run_data_command(move || core.set_school_page_styles(site, on).map_err(coded)).await
+    crate::run_data_command(move || {
+        core.set_school_page_styles(site, on)
+            .map_err(CommandError::from)
+    })
+    .await
 }
 
 /// The page the person sees of `site`. A surface reads it once its
@@ -103,7 +108,7 @@ pub(crate) fn school_otp_intent(
     controller
         .engine
         .school_otp_intent(id, intent)
-        .map_err(coded)
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -113,7 +118,7 @@ pub(crate) fn set_school_web_bounds(
     bounds: WebBounds,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    Ok(controller.set_bounds(bounds)?)
+    controller.set_bounds(bounds)
 }
 
 #[tauri::command]
@@ -121,11 +126,8 @@ pub(crate) fn hide_school_web(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
 ) -> Result<bool, CommandError> {
-    if let Err(error) = require_local_main(&webview) {
-        log::error!("hide_school_web rejected for {}: {error}", webview.label());
-        return Err(error);
-    }
-    Ok(controller.hide_all()?)
+    require_local_main(&webview)?;
+    controller.hide_all()
 }
 
 /// The app page `surface` stops showing its site.
@@ -136,7 +138,7 @@ pub(crate) fn leave_school_web(
     surface: String,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    Ok(controller.leave(&surface)?)
+    controller.leave(&surface)
 }
 
 #[tauri::command]
@@ -146,7 +148,7 @@ pub(crate) fn reload_school_web(
     site: SchoolSite,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.reload(site).map_err(coded)
+    controller.engine.reload(site).map_err(CommandError::from)
 }
 
 /// The person's "Cancel, I'll sign in myself" while Core signs the school
@@ -158,7 +160,10 @@ pub(crate) fn cancel_school_web_sign_in(
     site: SchoolSite,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.cancel_sign_in(site).map_err(coded)
+    controller
+        .engine
+        .cancel_sign_in(site)
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -169,7 +174,10 @@ pub(crate) fn navigate_school_web(
     url: String,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.navigate(site, &url).map_err(coded)
+    controller
+        .engine
+        .navigate(site, &url)
+        .map_err(CommandError::from)
 }
 
 /// The app's Back for the school view (or the popup in front of it), through
@@ -181,7 +189,7 @@ pub(crate) fn school_web_back(
     site: SchoolSite,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.back(site).map_err(coded)
+    controller.engine.back(site).map_err(CommandError::from)
 }
 
 /// The app's Forward, the counterpart of Back.
@@ -192,7 +200,7 @@ pub(crate) fn school_web_forward(
     site: SchoolSite,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.forward(site).map_err(coded)
+    controller.engine.forward(site).map_err(CommandError::from)
 }
 
 /// Closes the popup in front of the school view.
@@ -203,7 +211,7 @@ pub(crate) fn close_school_web_popup(
     site: SchoolSite,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    Ok(controller.close_popup(site)?)
+    controller.close_popup(site)
 }
 
 #[tauri::command]
@@ -214,7 +222,7 @@ pub(crate) fn set_school_web_zoom(
     scale: f64,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    Ok(controller.set_zoom(site, scale)?)
+    controller.set_zoom(site, scale)
 }
 
 #[tauri::command]
@@ -224,7 +232,10 @@ pub(crate) fn set_kyomu_guide(
     items: Vec<kyomu_guide::GuideItem>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    controller.engine.set_guide(items).map_err(coded)
+    controller
+        .engine
+        .set_guide(items)
+        .map_err(CommandError::from)
 }
 
 #[cfg(test)]

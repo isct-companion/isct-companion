@@ -320,7 +320,7 @@ export function UploadDialog({
           ),
         ]);
     } catch (failure) {
-      setPickerError(errorText(failure) ?? t("examShare.upload.failedFiles"));
+      setPickerError(errorText(failure));
     } finally {
       setChoosing(false);
     }

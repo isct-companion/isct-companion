@@ -16,11 +16,11 @@ import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import {
   importOtp,
-  otpImportError,
   readOtpImage,
   type OtpImportAccount,
 } from "../platform/otp-import";
-import { NativeError } from "../platform/native-error";
+import { errorCode } from "../platform/native-error";
+import { errorText } from "../lib/error-text";
 import { confirmAction } from "./confirm";
 import { OtpGuideButton } from "./OtpGuide";
 import { SchoolOtpCode } from "./SchoolOtpCode";
@@ -164,11 +164,9 @@ export function OtpSetupInput({
       } catch (reason) {
         if (current !== generation.current) return;
         setError(
-          pasted &&
-            reason instanceof NativeError &&
-            reason.code === "otp-import-invalid"
+          pasted && errorCode(reason) === "otp-import-invalid"
             ? t("settings.credentialImport.notASetupLinkOrSecret")
-            : otpImportError(reason),
+            : errorText(reason),
         );
       }
     } finally {

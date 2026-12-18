@@ -3,51 +3,39 @@ import {
   type InvokeArgs,
   type InvokeOptions,
 } from "@tauri-apps/api/core";
-import type { ErrorCode } from "../generated/persistence";
-import { lookup, t } from "../i18n";
+import type { CoreFailure, ErrorCode } from "../generated/persistence";
+import { t } from "../i18n";
 
-/** A native command's rejection. Core rejects with a stable code, shown as
- * the shared catalogs' `error.<code>` copy; its `detail` is for logs only. */
+/** A failure's copy, `error.<code>` in the shared catalogs. Its `detail` is
+ * for the log, which native code has already written it to. */
+export const failureText = ({ code, params }: CoreFailure) =>
+  t(`error.${code}`, params);
+
+/** What a native command rejected with. */
 export class NativeError extends Error {
-  constructor(
-    readonly code: ErrorCode,
-    readonly detail?: string,
-    params?: Record<string, string>,
-  ) {
-    super(t(`error.${code}`, params));
+  readonly code: ErrorCode;
+
+  constructor(failure: CoreFailure) {
+    super(failureText(failure));
     this.name = "NativeError";
+    this.code = failure.code;
   }
 }
 
-/** The desktop shell words its own failures as catalog keys
- * (`share.copyFailed`); any other text shows as it came. */
-const shellText = (text: string) => lookup(text) ?? text;
+const isFailure = (error: unknown): error is CoreFailure =>
+  typeof error === "object" && error !== null && "code" in error;
 
-/** Normalizes what a native command rejects with: a Core failure
- * (`{ code, params?, detail }`), the desktop shell's own copy
- * (`{ message }`), or a plain string from older paths and test hosts. */
-export function nativeError(error: unknown, fallback: string): Error {
+/** A command rejects with a `CoreFailure`. Anything else comes from Tauri
+ * itself (an unknown command, an argument it could not read): a fault in the
+ * app, not something to show the person. */
+export function nativeError(error: unknown): Error {
   if (error instanceof Error) return error;
-  if (typeof error === "string") return new Error(shellText(error));
-  if (error && typeof error === "object") {
-    if ("code" in error && typeof error.code === "string") {
-      const params =
-        "params" in error && error.params && typeof error.params === "object"
-          ? (error.params as Record<string, string>)
-          : undefined;
-      const detail =
-        "detail" in error && typeof error.detail === "string"
-          ? error.detail
-          : undefined;
-      return new NativeError(error.code as ErrorCode, detail, params);
-    }
-    if ("message" in error && typeof error.message === "string")
-      return new Error(shellText(error.message));
-  }
-  return new Error(fallback);
+  return new NativeError(
+    isFailure(error) ? error : { code: "internal", detail: String(error) },
+  );
 }
 
-/** The Core code of a rejection, to branch on instead of its text. */
+/** The code of a rejection, to branch on. */
 export const errorCode = (error: unknown): ErrorCode | undefined =>
   error instanceof NativeError ? error.code : undefined;
 
@@ -60,6 +48,6 @@ export async function invoke<T>(
   try {
     return await tauriInvoke<T>(command, args, options);
   } catch (error) {
-    throw nativeError(error, `${command} failed`);
+    throw nativeError(error);
   }
 }

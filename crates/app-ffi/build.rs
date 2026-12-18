@@ -149,6 +149,27 @@ fn read_items(path: &Path) -> Result<Vec<Item>, Box<dyn std::error::Error>> {
     Ok(syn::parse_file(&fs::read_to_string(path)?)?.items)
 }
 
+/// The stable codes of Core's `codes!` table, as the foreign enum of the same
+/// type: a code added there reaches the shells with no second list.
+fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::error::Error>> {
+    let table = read_items(path)?
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Macro(item) if item.mac.path.is_ident("codes") => Some(item.mac.tokens),
+            _ => None,
+        })
+        .ok_or("error_code.rs has no `codes!` table")?;
+    let variants = table.into_iter().filter_map(|token| match token {
+        proc_macro2::TokenTree::Ident(variant) => Some(variant),
+        _ => None,
+    });
+    Ok(quote! {
+        pub use app_core::error_code::ErrorCode;
+        #[uniffi::remote(Enum)]
+        pub enum ErrorCode { #(#variants,)* }
+    })
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let core = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../app-core/src");
     let files = [
@@ -208,7 +229,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use crate::json::JsonValue;
         use serde::{Serialize, Deserialize};
         use std::collections::{HashMap, HashMap as BTreeMap};
+        use crate::error::CoreFailure;
     };
+    output.extend(error_codes(&core.join("error_code.rs"))?);
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
     for name in files.into_iter().chain(campus_map) {

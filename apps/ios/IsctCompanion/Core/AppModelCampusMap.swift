@@ -13,7 +13,7 @@ extension AppModel {
         do {
             guard case let .flag(known) = try await session.campusMapHas(room: room).value() else { return false }
             return known
-        } catch SdkError.Unavailable {
+        } catch let error as SdkError where error.code == .unavailable {
             return false
         } catch is CancellationError {
             return false
@@ -31,7 +31,7 @@ extension AppModel {
                 return .failed(t("error.internal"))
             }
             return .ready(scene)
-        } catch SdkError.Unavailable {
+        } catch let error as SdkError where error.code == .unavailable {
             return .missing
         } catch {
             return .failed(Self.describe(error))

@@ -1,13 +1,14 @@
 use super::*;
 use crate::workspace::{tests::ReadBack, WorkspaceIntent};
 use crate::{
+    backup::BackupError,
     cloud_sync::{
         CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
     },
     events::CoreEvent,
     ports::{EventError, SecretError, SecretVault},
     schedule::{NotificationItem, NotificationSink, NotificationSinkError},
-    scheduler::{ExportError, ScheduledExporter},
+    scheduler::ScheduledExporter,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -54,7 +55,7 @@ impl EventSink for NoopEvents {
 
 struct NoopExporter;
 impl ScheduledExporter for NoopExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         Ok(())
     }
 }
@@ -98,7 +99,14 @@ impl CloudTransport for NoopCloud {
         _provider: CloudProvider,
         _revision: u64,
     ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
-        Box::pin(async { Err(CloudSyncError::Transport("version missing".into())) })
+        Box::pin(async {
+            Err(CloudSyncError::Document(
+                crate::cloud_sync::document::DocumentError::failed(
+                    crate::error_code::ErrorCode::Network,
+                    "version missing",
+                ),
+            ))
+        })
     }
 }
 

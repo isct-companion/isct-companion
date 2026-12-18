@@ -1,3 +1,4 @@
+import { failureText } from "../../platform/native-error";
 import {
   GitBranch,
   Globe,
@@ -83,8 +84,10 @@ export function About({
     ready: "settings.about.updateReadyToInstall",
     error: "settings.about.updateCheckFailed",
   } satisfies Record<string, MessageKey>;
-  const phase = pending && (!status || ["idle", "current", "error"].includes(status.phase))
-    ? "checking" : status?.phase ?? "idle";
+  const phase =
+    pending && (!status || ["idle", "current", "error"].includes(status.phase))
+      ? "checking"
+      : (status?.phase ?? "idle");
   const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
   const progress =
     status?.phase === "downloading" && status.progress
@@ -159,8 +162,8 @@ export function About({
                     {phase !== "idle" && t(labels[phase])}
                     {status?.version ? ` · ${status.version}` : ""}
                     {progress}
-                    {status?.phase === "error" && status.message
-                      ? ` · ${status.message}`
+                    {status?.phase === "error" && status.failure
+                      ? ` · ${failureText(status.failure)}`
                       : ""}
                   </span>
                 </div>

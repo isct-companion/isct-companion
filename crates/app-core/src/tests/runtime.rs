@@ -1,10 +1,6 @@
 use super::*;
 use crate::plan::Duty;
-use crate::{
-    data::DataStore,
-    plan::PlanHints,
-    scheduler::{ExportError, ScheduledExporter},
-};
+use crate::{backup::BackupError, data::DataStore, plan::PlanHints, scheduler::ScheduledExporter};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -17,7 +13,7 @@ use uuid::Uuid;
 struct CountingExporter(AtomicUsize);
 
 impl ScheduledExporter for CountingExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         self.0.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }

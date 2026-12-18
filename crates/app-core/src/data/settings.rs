@@ -370,8 +370,7 @@ pub(super) fn validate_study_enrollments(profile: &Value) -> Result<(), DataErro
         .iter()
         .map(|enrollment| enrollment.admitted_term.clone())
         .collect::<Vec<_>>();
-    crate::study_profile::canonicalize_study_enrollments(&mut enrollments)
-        .map_err(|error| DataError::InvalidInput(error.to_string()))?;
+    crate::study_profile::canonicalize_study_enrollments(&mut enrollments)?;
     if enrollments
         .iter()
         .map(|enrollment| &enrollment.admitted_term)

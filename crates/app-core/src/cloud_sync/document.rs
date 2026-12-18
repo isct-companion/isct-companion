@@ -4,6 +4,7 @@ use super::{
     CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion, FormatMismatch,
 };
 use crate::data::{cloud_merge, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION};
+use crate::error_code::{CoreFailure, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{future::Future, pin::Pin};
@@ -32,9 +33,6 @@ pub enum DocumentError {
     InvalidJson,
     #[error("Cloud workspace format is invalid or unsupported.")]
     InvalidFormat,
-    /// The copy is `outdated`: there is nothing to read from it.
-    #[error("The cloud copy was written by an older version of the app.")]
-    OlderFormat,
     /// A copy a newer build wrote, in a backup format this build neither
     /// reads nor overwrites.
     #[error("The cloud copy uses backup format {found}.")]
@@ -49,8 +47,34 @@ pub enum DocumentError {
     VersionMissing,
     #[error("Cloud workspace exceeds the size limit.")]
     TooLarge,
-    #[error("{0}")]
-    Transport(String),
+    /// The provider could not be reached or used, under the code of what
+    /// failed: the network, the vault, the sign-in or the shell's own store.
+    #[error("{}", .0.detail)]
+    Failed(CoreFailure),
+}
+
+impl DocumentError {
+    pub fn failed(code: ErrorCode, detail: impl Into<String>) -> Self {
+        Self::Failed(CoreFailure::new(code, detail))
+    }
+}
+
+impl From<crate::net::NetError> for DocumentError {
+    fn from(error: crate::net::NetError) -> Self {
+        Self::Failed(CoreFailure::of(&error))
+    }
+}
+
+impl From<crate::ports::SecretError> for DocumentError {
+    fn from(error: crate::ports::SecretError) -> Self {
+        Self::Failed(CoreFailure::of(&error))
+    }
+}
+
+impl From<crate::oauth::OAuthError> for DocumentError {
+    fn from(error: crate::oauth::OAuthError) -> Self {
+        Self::Failed(CoreFailure::of(&error))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -152,7 +176,12 @@ impl Providers {
             .iter()
             .find(|(candidate, _)| *candidate == provider)
             .map(|(_, store)| store.as_ref())
-            .ok_or_else(|| DocumentError::Transport("This cloud provider is not available.".into()))
+            .ok_or_else(|| {
+                DocumentError::failed(
+                    ErrorCode::Unavailable,
+                    "This cloud provider is not available.",
+                )
+            })
     }
 }
 
@@ -201,34 +230,31 @@ impl<T: WorkspaceTransport> DocumentCloud<T> {
     }
 }
 
-fn transport_error(error: DocumentError) -> CloudSyncError {
-    match error {
-        DocumentError::OlderFormat => CloudSyncError::OlderFormat,
-        DocumentError::NewerFormat { found } => CloudSyncError::NewerFormat(FormatMismatch {
-            found,
-            supported: crate::data::BACKUP_SCHEMA_VERSION,
-        }),
-        error => CloudSyncError::Transport(error.to_string()),
+impl From<DocumentError> for CloudSyncError {
+    fn from(error: DocumentError) -> Self {
+        match error {
+            DocumentError::NewerFormat { found } => Self::NewerFormat(FormatMismatch {
+                found,
+                supported: BACKUP_SCHEMA_VERSION,
+            }),
+            error => Self::Document(error),
+        }
     }
 }
 
 impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
     fn disconnect(&self, provider: CloudProvider) -> Result<(), CloudSyncError> {
-        self.transport.disconnect(provider).map_err(transport_error)
+        Ok(self.transport.disconnect(provider)?)
     }
 
     fn read_workspace<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Option<Value>> {
         Box::pin(async move {
-            let file = self
-                .transport
-                .read(provider)
-                .await
-                .map_err(transport_error)?;
+            let file = self.transport.read(provider).await?;
             if file
                 .as_ref()
                 .is_some_and(|file| file.outdated() || file.siblings.iter().any(older_document))
             {
-                return Err(transport_error(DocumentError::OlderFormat));
+                return Err(CloudSyncError::OlderFormat);
             }
             Ok(file.and_then(|file| {
                 let mut document = file.merged_document()?;
@@ -261,15 +287,14 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
                 .clone()
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or_else(|| device_kind(std::env::consts::OS).to_owned());
-            merge_and_push(
+            Ok(merge_and_push(
                 &self.transport,
                 provider,
                 document,
                 device,
                 Some(&device_name),
             )
-            .await
-            .map_err(transport_error)
+            .await?)
         })
     }
 
@@ -278,8 +303,7 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
             Ok(self
                 .transport
                 .read(provider)
-                .await
-                .map_err(transport_error)?
+                .await?
                 .map(|file| versions(provider, &file))
                 .unwrap_or_default())
         })
@@ -294,12 +318,11 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
             let file = self
                 .transport
                 .read(provider)
-                .await
-                .map_err(transport_error)?
-                .ok_or_else(|| transport_error(DocumentError::VersionMissing))?;
+                .await?
+                .ok_or(DocumentError::VersionMissing)?;
             let selected = file
                 .version_document(revision)
-                .ok_or_else(|| transport_error(DocumentError::VersionMissing))?;
+                .ok_or(DocumentError::VersionMissing)?;
             Ok((
                 selected.clone(),
                 file.merged_document().ok_or(CloudSyncError::OlderFormat)?,
@@ -374,18 +397,25 @@ impl<S: ObjectStore> WorkspaceTransport for TaggedWorkspace<S> {
             let tag = expected
                 .map(|read| read.tag.clone().ok_or(DocumentError::Conflict))
                 .transpose()?;
-            let bytes =
-                serde_json::to_vec(file).map_err(|e| DocumentError::Transport(e.to_string()))?;
-            if bytes.len() > MAX_DOCUMENT_BYTES {
-                return Err(DocumentError::TooLarge);
-            }
-            self.store.write(provider, bytes, tag).await
+            self.store
+                .write(provider, workspace_bytes(file)?, tag)
+                .await
         })
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
         self.store.disconnect(provider)
     }
+}
+
+/// The envelope as every provider stores it, within the size limit.
+pub(super) fn workspace_bytes(file: &CloudWorkspaceFile) -> Result<Vec<u8>, DocumentError> {
+    let bytes = serde_json::to_vec(file)
+        .map_err(|error| DocumentError::failed(ErrorCode::Internal, error.to_string()))?;
+    if bytes.len() > MAX_DOCUMENT_BYTES {
+        return Err(DocumentError::TooLarge);
+    }
+    Ok(bytes)
 }
 
 pub(crate) fn parse_cloud_workspace(bytes: &[u8]) -> Result<CloudWorkspaceFile, DocumentError> {

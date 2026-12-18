@@ -365,7 +365,7 @@ async fn listener_and_token_follow_the_agent_access_setting() {
     fixture.enabled(true);
     assert!(matches!(
         access.reconcile().await,
-        AgentConnection::Failed { error } if error.contains("already in use")
+        AgentConnection::Failed { failure } if failure.code == ErrorCode::AgentPortInUse
     ));
     drop(blocker);
     let AgentConnection::Listening { url, token } = access.reconcile().await else {

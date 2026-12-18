@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { Minus, Plus, Search } from "lucide-react";
 import { PasswordInput, UiButton, UiSelect } from "../ui";
 import { ReaderTools } from "./ReaderPane";
@@ -130,7 +131,7 @@ function PdfPage({
       })
       .catch((e) => {
         if (!disposed && e?.name !== "RenderingCancelledException")
-          setError(String(e));
+          setError(errorText(e));
       });
     return () => {
       disposed = true;
@@ -280,7 +281,7 @@ export function PdfDocument({
         }
       })
       .catch((e) => {
-        if (!disposed) setError(String(e));
+        if (!disposed) setError(errorText(e));
       });
     return () => {
       disposed = true;
@@ -523,7 +524,7 @@ export function PdfDocument({
       setSearchStatus(t("lms.noMatches"));
     } catch (error) {
       if (task === searchTask.current)
-        setSearchStatus(`${t("lms.searchUnavailable")} · ${String(error)}`);
+        setSearchStatus(`${t("lms.searchUnavailable")} · ${errorText(error)}`);
     } finally {
       if (task === searchTask.current) setFinding(false);
     }
