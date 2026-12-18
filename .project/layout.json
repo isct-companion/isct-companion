@@ -334,7 +334,8 @@
     "goal/product-promise",
     "goal/school-owner-only",
     "goal/product-targets",
-    "approach/course-editing-desktop-only"
+    "approach/course-editing-desktop-only",
+    "d/jbjmwg"
    ],
    "names": [
     {
@@ -396,6 +397,21 @@
      "kind": "object",
      "name": "日程编辑表单",
      "def": "每周日程的编辑与删除表单"
+    },
+    {
+     "kind": "object",
+     "name": "医歯学系课程与系统",
+     "def": "医歯学系的课程、シラバス、Dream Campus 与 Web Class"
+    },
+    {
+     "kind": "object",
+     "name": "医歯科目 ID",
+     "def": "给医歯学系科目分配的 ID"
+    },
+    {
+     "kind": "object",
+     "name": "医歯网站",
+     "def": "医歯学系的网站"
     }
    ],
    "title": "产品范围",

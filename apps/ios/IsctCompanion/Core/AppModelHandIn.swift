@@ -3,14 +3,14 @@ import IsctCore
 extension AppModel {
     /// Queues this selection for the LMS draft page the person will save.
     func handIn(_ assignment: String, files: [SharedFile]) async throws -> (id: String, url: String, receipt: UploadReceipt) {
-        guard let session else { throw SdkError.Closed }
+        guard let session else { throw SdkError.closed }
         let messages = UploadMessages(
             waiting: t("failure.preparingYourLMSUpload"),
             queued: t("failure.filesSentToTheUpload"),
             failed: t("failure.theUploadAreaIsNot"))
         guard case let .draftUpload(id, url, receipt) = try await session.prepareHandIn(
             assignmentId: assignment, files: files, messages: messages).value()
-        else { throw SdkError.Unavailable(detail: "") }
+        else { throw SdkError(.unavailable, "hand-in") }
         return (id, url, receipt)
     }
 

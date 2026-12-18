@@ -13,7 +13,9 @@
 
 use crate::{
     data::{DataError, WorkspaceChangeSource},
+    net::NetError,
     plan::{Gated, KeyEnd, Lease},
+    read_failure::ReadFailure,
     sync_state::{self, Commit, Dataset, Key, Outcome, RunOutcome},
 };
 use chrono::{DateTime, FixedOffset, Utc};
@@ -476,20 +478,19 @@ enum Fetched {
 
 /// The raw host answers the file itself; a redirect is no answer Core
 /// follows, and shows as `http-3xx`.
-async fn fetch(url: &str, etag: Option<&str>) -> Result<Fetched, String> {
-    let kind = |error: reqwest::Error| crate::net::classify(error).kind();
+async fn fetch(url: &str, etag: Option<&str>) -> Result<Fetched, NetError> {
     let client = crate::net::client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(kind)?;
+        .map_err(crate::net::classify)?;
     let mut request = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json");
     if let Some(etag) = etag {
         request = request.header(reqwest::header::IF_NONE_MATCH, etag);
     }
-    let response = request.send().await.map_err(kind)?;
+    let response = request.send().await.map_err(crate::net::classify)?;
     let status = response.status();
     if status == reqwest::StatusCode::NOT_MODIFIED {
         return Ok(Fetched::Unchanged);
@@ -499,17 +500,15 @@ async fn fetch(url: &str, etag: Option<&str>) -> Result<Fetched, String> {
     }
     if !status.is_success() {
         // `http-429` in the run's row is how a rate limit shows.
-        return Err(format!("http-{}", status.as_u16()));
+        return Err(NetError::Http(status.as_u16()));
     }
     let etag = response
         .headers()
         .get(reqwest::header::ETAG)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
-    let bytes = crate::net::read_response_limited(response, LIMIT)
-        .await
-        .map_err(|error| error.kind())?;
-    let body = String::from_utf8(bytes).map_err(|_| "parse".to_string())?;
+    let bytes = crate::net::read_response_limited(response, LIMIT).await?;
+    let body = String::from_utf8(bytes).map_err(|error| NetError::Invalid(error.to_string()))?;
     Ok(Fetched::File { etag, body })
 }
 
@@ -530,6 +529,11 @@ fn etag_for(validator: Option<&str>, format: Format) -> Option<&str> {
     validator.and_then(|validator| validator.strip_prefix(prefix))
 }
 
+fn http_end(status: u16, url: &str) -> KeyEnd {
+    let error = NetError::Http(status);
+    KeyEnd::failed((&error).into(), url, &error)
+}
+
 /// How the read of the format 2 file, then of format 1 while 2 is missing,
 /// ended: the alerts when a file came, and the validator to keep.
 async fn fetch_alerts(
@@ -542,17 +546,17 @@ async fn fetch_alerts(
             Ok(Fetched::Unchanged) if etag.is_some() => {
                 return Ok((None, known.map(str::to_owned)))
             }
-            Ok(Fetched::Unchanged) => return Err(KeyEnd::failed("http-304", url)),
+            Ok(Fetched::Unchanged) => return Err(http_end(304, url)),
             Ok(Fetched::File { etag, body }) => {
                 return match parse(&body, format) {
                     Ok(alerts) => Ok((Some(alerts), etag.map(|etag| validator(format, &etag)))),
-                    Err(reason) => Err(KeyEnd::failed_because("parse", url, &reason)),
+                    Err(reason) => Err(KeyEnd::failed(ReadFailure::Parse, url, reason)),
                 };
             }
-            Err(kind) => return Err(KeyEnd::failed(kind, url)),
+            Err(error) => return Err(KeyEnd::failed((&error).into(), url, &error)),
         }
     }
-    Err(KeyEnd::failed("http-404", URL))
+    Err(http_end(404, URL))
 }
 
 /// Reads the leased announcements key: conditional GETs, then the alerts and
@@ -577,7 +581,7 @@ pub(crate) async fn read(lease: &Lease) -> KeyEnd {
     });
     let known = match known {
         Ok(known) => known,
-        Err(_) => return KeyEnd::failed("storage", URL),
+        Err(error) => return KeyEnd::failed(ReadFailure::Storage, URL, error),
     };
     let fetched = fetch_alerts(known.as_deref()).await;
     if lease.is_cancelled() {
@@ -605,17 +609,14 @@ pub(crate) async fn read(lease: &Lease) -> KeyEnd {
                 },
                 now,
             )?;
-            sync_state::record_run(
-                transaction,
-                &lease.run_record(outcome, changed, URL, None, now),
-            )?;
+            sync_state::record_run(transaction, &lease.run_record(outcome, changed, URL, now))?;
             Ok(changed)
         },
     );
     match written {
         Ok(changed) => KeyEnd::Done { changed },
         Err(Gated::Stale) => KeyEnd::Stale,
-        Err(Gated::Failed(_)) => KeyEnd::failed("storage", URL),
+        Err(Gated::Failed(error)) => KeyEnd::failed(ReadFailure::Storage, URL, error),
     }
 }
 

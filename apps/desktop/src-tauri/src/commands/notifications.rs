@@ -1,5 +1,6 @@
 use crate::require_local_main;
-use crate::{coded, shell, CommandError};
+use crate::{failed, CommandError};
+use app_core::error_code::ErrorCode;
 use app_core::notification::NotificationContent;
 #[cfg(target_os = "windows")]
 use tauri::Manager;
@@ -24,7 +25,9 @@ pub(crate) async fn notification_permission(
     require_local_main(&webview)?;
     #[cfg(target_os = "macos")]
     {
-        Ok(crate::notifications_macos::permission().await?)
+        crate::notifications_macos::permission()
+            .await
+            .map_err(failed(ErrorCode::Callback))
     }
     #[cfg(target_os = "windows")]
     {
@@ -46,7 +49,9 @@ pub(crate) fn open_notification_settings(
     );
     #[cfg(target_os = "windows")]
     let url = "ms-settings:notifications";
-    app.opener().open_url(url, None::<&str>).map_err(shell)
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(failed(ErrorCode::OpenFailed))
 }
 
 impl app_core::schedule::NotificationSink for DesktopNotifications {
@@ -64,24 +69,24 @@ impl app_core::schedule::NotificationSink for DesktopNotifications {
             let content = NotificationContent::new(item.title, item.body).map_err(|error| {
                 app_core::schedule::NotificationSinkError::Delivery(error.to_string())
             })?;
-            show(&self.0, &content).await.map_err(|error| {
-                app_core::schedule::NotificationSinkError::Delivery(error.to_string())
-            })
+            show(&self.0, &content)
+                .await
+                .map_err(app_core::schedule::NotificationSinkError::Delivery)
         })
     }
 }
 
 #[cfg(target_os = "macos")]
-async fn show(_app: &tauri::AppHandle, content: &NotificationContent) -> Result<(), CommandError> {
-    Ok(crate::notifications_macos::show(content.title(), content.body()).await?)
+async fn show(_app: &tauri::AppHandle, content: &NotificationContent) -> Result<(), String> {
+    crate::notifications_macos::show(content.title(), content.body()).await
 }
 
 #[cfg(target_os = "windows")]
-async fn show(app: &tauri::AppHandle, content: &NotificationContent) -> Result<(), CommandError> {
+async fn show(app: &tauri::AppHandle, content: &NotificationContent) -> Result<(), String> {
     let app = app.clone();
     let title = content.title().to_owned();
     let body = content.body().to_owned();
-    Ok(tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         let activate = app.clone();
         tauri_winrt_notification::Toast::new(&app.config().identifier)
             .title(&title)
@@ -99,7 +104,7 @@ async fn show(app: &tauri::AppHandle, content: &NotificationContent) -> Result<(
             .map_err(|error| format!("notification could not be shown: {error}"))
     })
     .await
-    .map_err(|error| format!("notification task failed: {error}"))??)
+    .map_err(|error| format!("notification task failed: {error}"))?
 }
 
 /// A notification the shell raises itself, for work nobody has a window
@@ -108,7 +113,7 @@ async fn show(app: &tauri::AppHandle, content: &NotificationContent) -> Result<(
 pub(crate) async fn show_text(app: &tauri::AppHandle, title: String, body: String) {
     let shown = match NotificationContent::new(title, body) {
         Ok(content) => show(app, &content).await,
-        Err(error) => Err(coded(error)),
+        Err(error) => Err(error.to_string()),
     };
     if let Err(error) = shown {
         log::warn!("[notifications] could not show a notification: {error}");
@@ -123,8 +128,10 @@ pub(crate) async fn notify(
     body: String,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
-    let content = NotificationContent::new(title, body).map_err(coded)?;
-    show(&app, &content).await?;
+    let content = NotificationContent::new(title, body)?;
+    show(&app, &content)
+        .await
+        .map_err(failed(ErrorCode::Callback))?;
     Ok(true)
 }
 
@@ -134,7 +141,9 @@ pub(crate) async fn request_notification_permission(
     webview: tauri::Webview,
 ) -> Result<&'static str, CommandError> {
     require_local_main(&webview)?;
-    Ok(crate::notifications_macos::request_permission().await?)
+    crate::notifications_macos::request_permission()
+        .await
+        .map_err(failed(ErrorCode::Callback))
 }
 
 #[cfg(target_os = "windows")]

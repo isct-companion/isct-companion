@@ -26,7 +26,7 @@ class KeystoreVault(context: Context) : NativeVault {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES))
             String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
         } catch (error: Exception) {
-            throw SdkException.Unavailable("Keystore read failed: ${error.javaClass.simpleName}")
+            throw sdkFailure(ErrorCode.VAULT_UNAVAILABLE, "Keystore read failed: ${error.javaClass.simpleName}")
         }
     }
 
@@ -36,10 +36,10 @@ class KeystoreVault(context: Context) : NativeVault {
             cipher.init(Cipher.ENCRYPT_MODE, key())
             Base64.encodeToString(cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         } catch (error: Exception) {
-            throw SdkException.Unavailable("Keystore write failed: ${error.javaClass.simpleName}")
+            throw sdkFailure(ErrorCode.VAULT_UNAVAILABLE, "Keystore write failed: ${error.javaClass.simpleName}")
         }
         if (!preferences.edit().putString(account, sealed).commit()) {
-            throw SdkException.Unavailable("Keystore write failed")
+            throw sdkFailure(ErrorCode.VAULT_UNAVAILABLE, "Keystore write failed")
         }
     }
 

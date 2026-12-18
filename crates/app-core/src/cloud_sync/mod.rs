@@ -8,10 +8,13 @@ use crate::data::RestoreChanges;
 use crate::{
     backup::{BackupError, BackupService},
     data::{cloud_merge, WorkspaceChangeSource},
+    error_code::CoreFailure,
     events::CoreEvent,
+    oauth::OAuthError,
     ports::EventSink,
     runtime_tasks::{RuntimeTaskError, RuntimeTasks},
 };
+use document::DocumentError;
 use journal::{version, Job, Journal, JournalStore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,7 +49,8 @@ pub struct ProviderState {
     pub provider: CloudProvider,
     pub enabled: bool,
     pub last_synced_at: Option<String>,
-    pub error: Option<String>,
+    #[serde(default)]
+    pub failure: Option<CoreFailure>,
     #[serde(default)]
     pub synced_version: Option<String>,
     /// Set while the provider's copy is in a newer build's backup format: it
@@ -113,7 +117,8 @@ pub struct Delivery {
     pub status: DeliveryStatus,
     pub attempts: u32,
     pub retry_at: i64,
-    pub error: Option<String>,
+    #[serde(default)]
+    pub failure: Option<CoreFailure>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -218,10 +223,14 @@ pub enum CloudSyncError {
     /// (`CloudWorkspaceFile::outdated`). Never left as a result.
     #[error("The cloud copy was written by an older version of the app.")]
     OlderFormat,
-    #[error("{0}")]
-    Transport(String),
-    #[error("{0}")]
-    Conflict(String),
+    /// The provider's read or write failed.
+    #[error(transparent)]
+    Document(DocumentError),
+    /// A pull the person asked for found no copy on that cloud.
+    #[error("No cloud copy exists yet.")]
+    NoCopy,
+    #[error("This build does not sync with that cloud.")]
+    UnsupportedProvider,
     #[error("Sync interrupted or timed out; the saved task will retry.")]
     Interrupted,
     #[error("Sign-in was cancelled.")]
@@ -232,6 +241,16 @@ pub enum CloudSyncError {
     Task(#[source] RuntimeTaskError),
     #[error("Cloud storage worker failed; the saved task will retry.")]
     StorageTask(#[source] RuntimeTaskError),
+}
+
+/// A sign-in the person closed is no failure of the provider.
+impl From<OAuthError> for CloudSyncError {
+    fn from(error: OAuthError) -> Self {
+        match error {
+            OAuthError::Cancelled => Self::Cancelled,
+            error => Self::Document(error.into()),
+        }
+    }
 }
 
 impl From<RuntimeTaskError> for CloudSyncError {
@@ -464,8 +483,7 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move { service.capture_inner(&services, true).await })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     async fn provider_result(
@@ -473,16 +491,17 @@ impl CloudSync {
         services: CloudServices,
         provider: CloudProvider,
         enabled: bool,
-        error: Option<String>,
+        failure: Option<CoreFailure>,
     ) -> Result<SyncState, CloudSyncError> {
         let service = self.clone();
         self.0
             .tasks
             // The journal serializes this change; an in-flight queue pass
             // must not delay reporting a failed connection.
-            .run(async move { service.provider_result_inner(&services, provider, enabled, error) })
-            .await
-            .map_err(CloudSyncError::from)?
+            .run(
+                async move { service.provider_result_inner(&services, provider, enabled, failure) },
+            )
+            .await?
     }
 
     /// Turning Google Drive on signs in first. A failed sign-in leaves it off
@@ -498,8 +517,8 @@ impl CloudSync {
         // shutdown has nothing to wait for in a half-finished sign-in.
         if enabled && provider == CloudProvider::GoogleDrive && !sign_in.signed_in(provider)? {
             if let Err(error) = sign_in.sign_in(provider).await {
-                let reason =
-                    (!matches!(error, CloudSyncError::Cancelled)).then(|| error.to_string());
+                let reason = (!matches!(error, CloudSyncError::Cancelled))
+                    .then(|| CoreFailure::report(&error));
                 return self
                     .provider_result(services, provider, false, reason)
                     .await;
@@ -513,8 +532,7 @@ impl CloudSync {
                     .set_enabled_inner(&services, provider, enabled)
                     .await
             })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     pub async fn set_automatic(
@@ -537,8 +555,7 @@ impl CloudSync {
                 service.due_changed();
                 service.state()
             })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     pub async fn sync(
@@ -562,8 +579,7 @@ impl CloudSync {
                 service.publish(&services)?;
                 service.resume_inner(&services).await
             })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     /// Replay pending work after startup or a native lifecycle wake. A wake
@@ -577,8 +593,7 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move { service.resume_inner(&services).await })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     pub async fn prepare_reset(&self, services: CloudServices) -> Result<(), CloudSyncError> {
@@ -586,8 +601,7 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move { service.prepare_reset_inner(&services).await })
-            .await
-            .map_err(CloudSyncError::from)?
+            .await?
     }
 
     pub async fn shutdown(&self) {
@@ -616,7 +630,7 @@ impl CloudSync {
         services: &CloudServices,
         provider: CloudProvider,
         enabled: bool,
-        error: Option<String>,
+        failure: Option<CoreFailure>,
     ) -> Result<SyncState, CloudSyncError> {
         self.0.journal.change(|journal| {
             let row = journal
@@ -624,9 +638,9 @@ impl CloudSync {
                 .providers
                 .iter_mut()
                 .find(|row| row.provider == provider)
-                .ok_or_else(|| CloudSyncError::Compatibility("Unsupported sync provider".into()))?;
+                .ok_or(CloudSyncError::UnsupportedProvider)?;
             row.enabled = enabled;
-            row.error = error;
+            row.failure = failure;
             Ok(())
         })?;
         self.publish(services)?;
@@ -645,9 +659,7 @@ impl CloudSync {
             .iter()
             .any(|row| row.provider == provider)
         {
-            return Err(CloudSyncError::Compatibility(
-                "Unsupported sync provider".into(),
-            ));
+            return Err(CloudSyncError::UnsupportedProvider);
         }
         let _run = self.0.run.lock().await;
         if !enabled {
@@ -670,7 +682,7 @@ impl CloudSync {
                 .providers
                 .iter_mut()
                 .find(|row| row.provider == provider)
-                .ok_or_else(|| CloudSyncError::Compatibility("Unsupported sync provider".into()))?;
+                .ok_or(CloudSyncError::UnsupportedProvider)?;
             if enabled && !row.enabled {
                 // Turning a provider on is its first copy from this device:
                 // the merged data goes up without waiting out the hour.
@@ -682,7 +694,7 @@ impl CloudSync {
                 journal.state.automatic = true;
             }
             row.enabled = enabled;
-            row.error = None;
+            row.failure = None;
             Ok(())
         })?;
         if enabled && self.state()?.automatic {
@@ -803,7 +815,7 @@ impl CloudSync {
             .flat_map(|job| &job.task.deliveries)
             .filter(|delivery| {
                 delivery.status == DeliveryStatus::Pending
-                    && delivery.error.is_some()
+                    && delivery.failure.is_some()
                     && delivery.retry_at > now
             })
             .map(|delivery| delivery.provider)
@@ -887,7 +899,7 @@ impl CloudSync {
                     let delivery = delivery_mut(journal, &job.task.id, delivery.provider)?;
                     delivery.status = DeliveryStatus::Running;
                     delivery.attempts = delivery.attempts.saturating_add(1);
-                    delivery.error = None;
+                    delivery.failure = None;
                     Ok(())
                 })?;
                 self.publish(services)?;
@@ -1016,22 +1028,22 @@ impl CloudSync {
             match &result {
                 Ok(_) => {
                     delivery.status = DeliveryStatus::Completed;
-                    delivery.error = None;
+                    delivery.failure = None;
                 }
                 Err(CloudSyncError::Stopped) => {
                     delivery.status = DeliveryStatus::Pending;
-                    delivery.error = None;
+                    delivery.failure = None;
                     delivery.retry_at = 0;
                 }
                 // Answered: a retry cannot help, so the provider waits for
                 // the app to be updated (`blocked`).
                 Err(error @ CloudSyncError::NewerFormat(_)) => {
                     delivery.status = DeliveryStatus::Completed;
-                    delivery.error = Some(error.to_string());
+                    delivery.failure = Some(CoreFailure::of(error));
                 }
                 Err(error) => {
                     delivery.status = DeliveryStatus::Pending;
-                    delivery.error = Some(error.to_string());
+                    delivery.failure = Some(CoreFailure::of(error));
                     let delay =
                         crate::backoff::delay(30, 2, 240, delivery.attempts.saturating_sub(1));
                     delivery.retry_at = crate::clock::now().timestamp() + delay;
@@ -1042,7 +1054,7 @@ impl CloudSync {
                 .providers
                 .iter_mut()
                 .find(|state| state.provider == provider)
-                .ok_or_else(|| CloudSyncError::Storage("Unsupported provider".into()))?;
+                .ok_or(CloudSyncError::UnsupportedProvider)?;
             match result {
                 Ok(None) => {}
                 Ok(Some((document, versions))) => {
@@ -1050,7 +1062,7 @@ impl CloudSync {
                     if direction == Direction::Upload {
                         journal.uploaded_at.insert(provider, now.clone());
                     }
-                    provider_state.error = None;
+                    provider_state.failure = None;
                     provider_state.blocked = None;
                     provider_state.last_synced_at = Some(now);
                     provider_state.synced_version = Some(version(&document)?);
@@ -1062,10 +1074,10 @@ impl CloudSync {
                 }
                 Err(CloudSyncError::Stopped) => {}
                 Err(error) => {
+                    provider_state.failure = Some(CoreFailure::of(&error));
                     if let CloudSyncError::NewerFormat(mismatch) = error {
                         provider_state.blocked = Some(mismatch);
                     }
-                    provider_state.error = Some(error.to_string());
                 }
             }
             Ok(())
@@ -1093,9 +1105,7 @@ impl CloudSync {
         // A pull that finds nothing names no workspace.
         if job.task.direction == Direction::Pull && remote.is_none() && !outdated {
             return if job.manual {
-                Err(CloudSyncError::Transport(
-                    "No cloud copy exists yet.".into(),
-                ))
+                Err(CloudSyncError::NoCopy)
             } else {
                 Ok(None)
             };
@@ -1124,7 +1134,7 @@ impl CloudSync {
             )
             .await?
         } else {
-            remote.ok_or_else(|| CloudSyncError::Transport("No cloud copy exists yet.".into()))?
+            remote.ok_or(CloudSyncError::NoCopy)?
         };
         // Re-read after every remote await. Applying a stale snapshot must not
         // overwrite local edits made while the provider was in flight.
@@ -1231,7 +1241,7 @@ impl CloudSync {
             for provider in &mut journal.state.providers {
                 provider.enabled = false;
                 provider.synced_version = None;
-                provider.error = None;
+                provider.failure = None;
                 provider.last_synced_at = None;
             }
             Ok(())

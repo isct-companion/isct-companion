@@ -1,8 +1,8 @@
 //! Settings → reset. Core decides what a scope removes; this file lends it
 //! the desktop course folder. Core clears the school views' cookies through
 //! its web cookie port (`school_cookies`).
+use crate::CommandError;
 use crate::{cloud_sync, core_ports, require_local_main};
-use crate::{coded, CommandError};
 use app_core::{
     plan::{ResetReport, ResetScope},
     reset::ResetDevice,
@@ -39,7 +39,7 @@ pub(crate) async fn reset_caches(
     core_ports::core(&app)
         .reset_with(scope, device(&app))
         .await
-        .map_err(coded)
+        .map_err(CommandError::from)
 }
 
 /// What `reset_caches(scope)` would remove now, for the confirmation panel.
@@ -53,5 +53,5 @@ pub(crate) async fn reset_caches_preview(
     core_ports::core(&app)
         .reset_preview(scope, device(&app))
         .await
-        .map_err(coded)
+        .map_err(CommandError::from)
 }

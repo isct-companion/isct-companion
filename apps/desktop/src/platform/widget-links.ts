@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { nativeOs } from "./desktop-bridge";
+import { invoke } from "./native-error";
 
 type WidgetRoute =
   | { kind: "course"; courseId: string }

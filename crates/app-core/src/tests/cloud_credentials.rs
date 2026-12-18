@@ -141,7 +141,10 @@ mod backup {
         fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>> {
             Box::pin(async move {
                 if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::Transport("offline".into()));
+                    return Err(DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "offline",
+                    ));
                 }
                 Ok(self.files.lock().unwrap().get(name).cloned())
             })
@@ -150,7 +153,10 @@ mod backup {
         fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
             Box::pin(async move {
                 if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::Transport("offline".into()));
+                    return Err(DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "offline",
+                    ));
                 }
                 self.files.lock().unwrap().insert(name.into(), bytes);
                 Ok(())
@@ -160,7 +166,10 @@ mod backup {
         fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
             Box::pin(async move {
                 if self.offline.load(Ordering::SeqCst) {
-                    return Err(DocumentError::Transport("offline".into()));
+                    return Err(DocumentError::failed(
+                        crate::error_code::ErrorCode::Network,
+                        "offline",
+                    ));
                 }
                 self.files.lock().unwrap().remove(name);
                 Ok(())

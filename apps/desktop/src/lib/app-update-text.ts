@@ -8,9 +8,6 @@ export function lastInstallText(last: AppLastInstall) {
     case "incomplete":
       return t("app.theUpdateToVersionDid", { version: last.version });
     case "failed":
-      return t("app.installingVersionFailedMessage", {
-        version: last.version,
-        message: last.message,
-      });
+      return t("app.installingVersionFailed", { version: last.version });
   }
 }

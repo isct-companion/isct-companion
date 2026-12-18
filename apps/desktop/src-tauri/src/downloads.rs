@@ -1,6 +1,6 @@
 //! Desktop file saves and system handoff. Callers validate their own sources.
-use crate::{shell, CommandError};
-use app_core::download_names::name_candidates;
+use crate::{failed, CommandError};
+use app_core::{download_names::name_candidates, error_code::ErrorCode};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -27,7 +27,10 @@ impl Downloads {
             name: file_name(&path),
             path: path.to_string_lossy().into_owned(),
         };
-        self.0.lock().map_err(shell)?.insert(path.clone());
+        self.0
+            .lock()
+            .map_err(failed(ErrorCode::Internal))?
+            .insert(path.clone());
         #[cfg(target_os = "macos")]
         bounce_downloads_stack(&path);
         log::info!("[download] saved {}", saved.name);
@@ -42,7 +45,10 @@ pub(crate) async fn save_copy(
     source: PathBuf,
     name: String,
 ) -> Result<SavedDownload, CommandError> {
-    let directory = app.path().download_dir().map_err(shell)?;
+    let directory = app
+        .path()
+        .download_dir()
+        .map_err(failed(ErrorCode::Storage))?;
     crate::core_ports::runtime(&app)
         .run(async move {
             let path = tauri::async_runtime::spawn_blocking(move || {
@@ -50,22 +56,23 @@ pub(crate) async fn save_copy(
                 write_unique(&directory, &name, source)
             })
             .await
-            .map_err(shell)?
-            .map_err(shell)?;
+            .map_err(CommandError::join)?
+            .map_err(failed(ErrorCode::Storage))?;
             app.state::<Downloads>().finished(path)
         })
-        .await
-        .map_err(crate::coded)?
+        .await?
 }
 
 /// The caller has checked which local file this operation may hand to the OS.
 pub(crate) fn show_file(app: &AppHandle, path: &Path, reveal: bool) -> Result<(), CommandError> {
     if reveal {
-        app.opener().reveal_item_in_dir(path).map_err(shell)
+        app.opener()
+            .reveal_item_in_dir(path)
+            .map_err(failed(ErrorCode::OpenFailed))
     } else {
         app.opener()
             .open_path(path.to_string_lossy(), None::<&str>)
-            .map_err(shell)
+            .map_err(failed(ErrorCode::OpenFailed))
     }
 }
 
@@ -79,7 +86,7 @@ pub(crate) fn reveal_download(webview: tauri::Webview, path: String) -> Result<b
         .state::<Downloads>()
         .0
         .lock()
-        .map_err(shell)?
+        .map_err(failed(ErrorCode::Internal))?
         .contains(&path)
         || !path.is_file()
     {

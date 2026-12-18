@@ -7,7 +7,7 @@
 //! code when a person would act on them the same way. Errors defined in
 //! `school_browser` are mapped here so that module stays untouched by this
 //! table.
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +60,6 @@ codes! {
     SignOutIncomplete => "sign-out-incomplete",
     WebSignOutIncomplete => "web-sign-out-incomplete",
     SignInRequired => "sign-in-required",
-    SchoolMaintenance => "school-maintenance",
     SchoolSiteChanged => "school-site-changed",
     HostPaused => "host-paused",
     WorkspaceFolderMissing => "workspace-folder-missing",
@@ -78,12 +77,15 @@ codes! {
     CloudPasswordWrong => "cloud-password-wrong",
     CloudCredentialFile => "cloud-credential-file",
     CloudCredentialMissing => "cloud-credential-missing",
-    CloudConflict => "cloud-conflict",
     CloudConflictExhausted => "cloud-conflict-exhausted",
     CloudFormat => "cloud-format",
     CloudVersionMissing => "cloud-version-missing",
     CloudTooLarge => "cloud-too-large",
     CloudRetrying => "cloud-retrying",
+    CloudCopyMissing => "cloud-copy-missing",
+    DriveSignInRequired => "drive-sign-in-required",
+    IcloudSignedOut => "icloud-signed-out",
+    IcloudRestricted => "icloud-restricted",
     ResetBusy => "reset-busy",
     ResetUnsupported => "reset-unsupported",
     ResetCredentials => "reset-credentials",
@@ -93,6 +95,16 @@ codes! {
     OtpImportMultiple => "otp-import-multiple",
     OtpImportUnsupported => "otp-import-unsupported",
     AgentDisabled => "agent-disabled",
+    AgentPortInUse => "agent-port-in-use",
+    CopyFailed => "copy-failed",
+    ShareFailed => "share-failed",
+    OpenFailed => "open-failed",
+    UpdateFailed => "update-failed",
+    WifiMissing => "wifi-missing",
+    WifiJoinFailed => "wifi-join-failed",
+    WifiStillClosed => "wifi-still-closed",
+    PrinterReceiverFailed => "printer-receiver-failed",
+    VpnHelperFailed => "vpn-helper-failed",
     MatrixScanEnded => "matrix-scan-ended",
     MatrixUnreadable => "matrix-unreadable",
     GuideTooManyCourses => "guide-too-many-courses",
@@ -148,9 +160,13 @@ codes! {
 pub trait Coded: std::fmt::Display {
     fn code(&self) -> ErrorCode;
     /// Named values for the copy, e.g. `{{term}}`. Never free text.
-    fn params(&self) -> BTreeMap<&'static str, String> {
-        BTreeMap::new()
+    fn params(&self) -> HashMap<String, String> {
+        HashMap::new()
     }
+}
+
+fn named<const N: usize>(values: [(&str, String); N]) -> HashMap<String, String> {
+    HashMap::from(values.map(|(name, value)| (name.to_owned(), value)))
 }
 
 /// What a shell receives for a failure. `detail` is the error's diagnostic
@@ -159,9 +175,9 @@ pub trait Coded: std::fmt::Display {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CoreFailure {
     pub code: ErrorCode,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     #[cfg_attr(feature = "ts", ts(type = "Record<string, string> | undefined"))]
-    pub(crate) params: BTreeMap<String, String>,
+    pub params: HashMap<String, String>,
     pub detail: String,
 }
 
@@ -169,7 +185,7 @@ impl CoreFailure {
     pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self {
             code,
-            params: BTreeMap::new(),
+            params: HashMap::new(),
             detail: detail.into(),
         }
     }
@@ -177,13 +193,30 @@ impl CoreFailure {
     pub fn of(error: &(impl Coded + ?Sized)) -> Self {
         Self {
             code: error.code(),
-            params: error
-                .params()
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect(),
+            params: error.params(),
             detail: error.to_string(),
         }
+    }
+
+    /// The failure that leaves Core for a shell, with its cause in the log:
+    /// the shell shows only the code's copy. Layers below pass the error on
+    /// and do not log it again.
+    pub fn report(error: &(impl Coded + ?Sized)) -> Self {
+        Self::of(error).logged()
+    }
+
+    /// Logs a failure raised at the boundary itself. What the person asked
+    /// to stop, or the app closing, is no fault to look for later.
+    pub fn logged(self) -> Self {
+        if !self.ended() {
+            log::warn!(target: "app_core::failure", "{self}");
+        }
+        self
+    }
+
+    /// The work was told to end rather than going wrong.
+    pub fn ended(&self) -> bool {
+        matches!(self.code, C::Cancelled | C::Stopped | C::ResetStopped)
     }
 }
 
@@ -198,6 +231,10 @@ impl std::error::Error for CoreFailure {}
 impl Coded for CoreFailure {
     fn code(&self) -> ErrorCode {
         self.code
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        self.params.clone()
     }
 }
 
@@ -224,6 +261,7 @@ use crate::{
     net::NetError,
     notes::NoteError,
     notification::NotificationContentError,
+    oauth::OAuthError,
     ports::{EventError, SecretError},
     reference_refresh::ReferenceError,
     reset::ResetError,
@@ -231,7 +269,7 @@ use crate::{
     runtime_tasks::RuntimeTaskError,
     saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError, ScheduleError},
-    scheduler::{ExportError, SchedulerError},
+    scheduler::SchedulerError,
     school_auth::{OtpImportError, SchoolAuthError},
     school_browser::{BrowserError, SchoolBrowserError, SubmissionError},
     storage::StorageError,
@@ -314,14 +352,26 @@ coded!(crate::campus_map::CampusMapError, |e| {
     }
 });
 
-coded!(DataError, |e| match e {
-    DataError::ExamUnavailable => C::ExamUnavailable,
-    DataError::InvalidInput(_) => C::InvalidInput,
-    DataError::Conflict(_) => C::Conflict,
-    DataError::Compatibility(_) => C::Compatibility,
-    DataError::Storage(_) => C::Storage,
-    DataError::Open(error) => error.code(),
-});
+impl Coded for DataError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::ExamUnavailable => C::ExamUnavailable,
+            Self::InvalidInput(_) => C::InvalidInput,
+            Self::Conflict(_) => C::Conflict,
+            Self::Compatibility(_) => C::Compatibility,
+            Self::Storage(_) => C::Storage,
+            Self::StudyProfile(error) => error.code(),
+            Self::Open(error) => error.code(),
+        }
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        match self {
+            Self::StudyProfile(error) => error.params(),
+            _ => HashMap::new(),
+        }
+    }
+}
 coded!(crate::data::StoreOpenError, |e| {
     use crate::data::StoreOpenError as E;
     match e {
@@ -384,29 +434,59 @@ coded!(RuntimeError, |e| match e {
     RuntimeError::CloudAlreadyAttached => C::Internal,
     RuntimeError::NoExporter => C::Unavailable,
 });
-coded!(CloudSyncError, |e| match e {
-    CloudSyncError::Storage(_) => C::Storage,
-    CloudSyncError::Compatibility(_)
-    | CloudSyncError::NewerFormat(_)
-    | CloudSyncError::OlderFormat => C::CloudFormat,
-    CloudSyncError::Transport(_) => C::Network,
-    CloudSyncError::Conflict(_) => C::CloudConflict,
-    CloudSyncError::Interrupted | CloudSyncError::Task(_) | CloudSyncError::StorageTask(_) =>
-        C::CloudRetrying,
-    CloudSyncError::Stopped => C::Stopped,
-    CloudSyncError::Cancelled => C::Cancelled,
-});
-coded!(DocumentError, |e| match e {
-    DocumentError::InvalidJson
-    | DocumentError::InvalidFormat
-    | DocumentError::NewerFormat { .. }
-    | DocumentError::OlderFormat
-    | DocumentError::RevisionExhausted => C::CloudFormat,
-    DocumentError::Conflict => C::CloudConflict,
-    DocumentError::ConflictExhausted => C::CloudConflictExhausted,
-    DocumentError::VersionMissing => C::CloudVersionMissing,
-    DocumentError::TooLarge => C::CloudTooLarge,
-    DocumentError::Transport(_) => C::Network,
+impl Coded for CloudSyncError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Storage(_) => C::Storage,
+            Self::Compatibility(_) | Self::NewerFormat(_) | Self::OlderFormat => C::CloudFormat,
+            Self::Document(error) => error.code(),
+            Self::NoCopy => C::CloudCopyMissing,
+            Self::UnsupportedProvider => C::Unavailable,
+            Self::Interrupted | Self::Task(_) | Self::StorageTask(_) => C::CloudRetrying,
+            Self::Stopped => C::Stopped,
+            Self::Cancelled => C::Cancelled,
+        }
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        match self {
+            Self::Document(error) => error.params(),
+            _ => HashMap::new(),
+        }
+    }
+}
+impl Coded for DocumentError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::InvalidJson
+            | Self::InvalidFormat
+            | Self::NewerFormat { .. }
+            | Self::RevisionExhausted => C::CloudFormat,
+            Self::Conflict => C::Conflict,
+            Self::ConflictExhausted => C::CloudConflictExhausted,
+            Self::VersionMissing => C::CloudVersionMissing,
+            Self::TooLarge => C::CloudTooLarge,
+            Self::Failed(failure) => failure.code,
+        }
+    }
+
+    fn params(&self) -> HashMap<String, String> {
+        match self {
+            Self::Failed(failure) => failure.params.clone(),
+            _ => HashMap::new(),
+        }
+    }
+}
+coded!(OAuthError, |e| match e {
+    OAuthError::Cancelled => C::Cancelled,
+    OAuthError::Timeout => C::Timeout,
+    OAuthError::Busy => C::Busy,
+    OAuthError::Request => C::Network,
+    OAuthError::Browser => C::Callback,
+    OAuthError::Configuration | OAuthError::Response | OAuthError::Rejected { .. } =>
+        C::Unavailable,
+    OAuthError::Random | OAuthError::Callback | OAuthError::State | OAuthError::Loopback =>
+        C::Internal,
 });
 impl Coded for CredentialEncryptionError {
     fn code(&self) -> ErrorCode {
@@ -416,13 +496,13 @@ impl Coded for CredentialEncryptionError {
         }
     }
 
-    fn params(&self) -> BTreeMap<&'static str, String> {
+    fn params(&self) -> HashMap<String, String> {
         match self {
-            Self::InvalidPassword => BTreeMap::from([
+            Self::InvalidPassword => named([
                 ("min", PASSWORD_LENGTH.min.to_string()),
                 ("max", PASSWORD_LENGTH.max.to_string()),
             ]),
-            _ => BTreeMap::new(),
+            _ => HashMap::new(),
         }
     }
 }
@@ -438,7 +518,7 @@ impl Coded for CredentialBackupError {
             .map_or(C::CloudCredentialMissing, |inner| inner.code())
     }
 
-    fn params(&self) -> BTreeMap<&'static str, String> {
+    fn params(&self) -> HashMap<String, String> {
         self.inner().map(|inner| inner.params()).unwrap_or_default()
     }
 }
@@ -548,6 +628,7 @@ coded!(NoteError, |e| match e {
 coded!(BackupError, |e| match e {
     BackupError::Data(e) => e.code(),
     BackupError::Invalid(_) | BackupError::Json(_) => C::Compatibility,
+    BackupError::TooLarge => C::TooLarge,
     BackupError::Storage(_) => C::Storage,
 });
 coded!(IngestError, |e| match e {
@@ -581,11 +662,11 @@ coded!(AppUpdateError, |e| match e {
     AppUpdateError::Storage(error) => error.code(),
     AppUpdateError::NotStarted => C::Unavailable,
 });
-coded!(ExportError, |_e| C::Callback);
 coded!(SchedulerError, |e| match e {
     SchedulerError::InvalidTask(_) => C::InvalidInput,
     SchedulerError::Storage(e) => e.code(),
     SchedulerError::Export(e) => e.code(),
+    SchedulerError::Stopped(_) => C::Internal,
 });
 coded!(ReferenceError, |e| match e {
     ReferenceError::InvalidInput(_) => C::InvalidInput,
@@ -659,22 +740,6 @@ impl Coded for crate::submissions::SubmissionError {
             E::UnsupportedLedger { .. } => C::Compatibility,
         }
     }
-
-    fn params(&self) -> BTreeMap<&'static str, String> {
-        use crate::submissions::SubmissionError as E;
-        match self {
-            E::Unsupported(reason) => BTreeMap::from([("reason", reason.name().to_owned())]),
-            E::Limit(limit) => BTreeMap::from([("limit", limit.name().to_owned())]),
-            E::RemoteNotEmpty {
-                replaced, removed, ..
-            } => BTreeMap::from([
-                ("replaced", replaced.len().to_string()),
-                ("removed", removed.len().to_string()),
-            ]),
-            E::ConfirmationMismatch(field) => BTreeMap::from([("field", (*field).to_owned())]),
-            _ => BTreeMap::new(),
-        }
-    }
 }
 
 impl Coded for StudyProfileError {
@@ -686,12 +751,12 @@ impl Coded for StudyProfileError {
         }
     }
 
-    fn params(&self) -> BTreeMap<&'static str, String> {
+    fn params(&self) -> HashMap<String, String> {
         match self {
             Self::InvalidAdmissionTerm { term } | Self::DuplicateAdmissionTerm { term } => {
-                BTreeMap::from([("term", term.clone())])
+                named([("term", term.clone())])
             }
-            Self::InvalidEntryGrade => BTreeMap::new(),
+            Self::InvalidEntryGrade => HashMap::new(),
         }
     }
 }

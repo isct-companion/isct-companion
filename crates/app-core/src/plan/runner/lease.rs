@@ -4,6 +4,7 @@ use super::{guard, AccountWait, Dataset, Depth, Key, KeyState};
 use crate::{
     data::{DataError, DataStore, WorkspaceChangeSource},
     net::Host,
+    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     sync_state::{self, RunOutcome, RunRecord},
 };
@@ -11,6 +12,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::Transaction;
 use std::{
     collections::HashMap,
+    fmt,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -328,13 +330,12 @@ impl Lease {
         self.writer.clone()
     }
 
-    /// The `sync_runs` row of a read that ends now.
+    /// The `sync_runs` row of a read that landed now.
     pub(crate) fn run_record<'a>(
         &'a self,
         outcome: RunOutcome,
         changed: usize,
         source: &'a str,
-        error_kind: Option<&'a str>,
         finished_at: DateTime<Utc>,
     ) -> RunRecord<'a> {
         RunRecord {
@@ -347,7 +348,7 @@ impl Lease {
             requests: None,
             bytes: None,
             source,
-            error_kind,
+            error_kind: None,
         }
     }
 
@@ -391,10 +392,11 @@ pub(crate) enum KeyEnd {
     },
     /// Nothing landed; the key backs off.
     Failed {
-        kind: String,
+        kind: ReadFailure,
         source: String,
-        /// What the reader or the projection said, for the run's row.
-        reason: Option<String>,
+        /// What the reader, the network or the store said, for the log and
+        /// the run's row.
+        reason: String,
     },
     /// The read could not reach the account's school: no credential on its
     /// path served it and none could be got. Not a failure, no backoff: the
@@ -434,25 +436,22 @@ pub(crate) enum KeyEnd {
 }
 
 impl KeyEnd {
-    pub(crate) fn failed(kind: impl Into<String>, source: impl Into<String>) -> Self {
-        Self::Failed {
-            kind: kind.into(),
-            source: source.into(),
-            reason: None,
-        }
-    }
-
-    /// A failure with the reason shown on the run's row. Bounded, since a
-    /// storage or client error's text is not ours.
-    pub(crate) fn failed_because(
-        kind: impl Into<String>,
+    /// A failure always says why: the kind alone cannot tell which part of a
+    /// read went wrong. Bounded, since a storage or client error's text is
+    /// not ours.
+    pub(crate) fn failed(
+        kind: ReadFailure,
         source: impl Into<String>,
-        reason: &str,
+        reason: impl fmt::Display,
     ) -> Self {
         Self::Failed {
-            kind: kind.into(),
+            kind,
             source: source.into(),
-            reason: Some(reason.chars().take(MAX_FAILURE_REASON).collect()),
+            reason: reason
+                .to_string()
+                .chars()
+                .take(MAX_FAILURE_REASON)
+                .collect(),
         }
     }
 }
@@ -466,7 +465,7 @@ pub(crate) struct Ending {
     run: String,
     started: DateTime<Utc>,
     source: String,
-    record: Option<(RunOutcome, String, bool)>,
+    record: Option<(RunOutcome, ReadFailure, bool)>,
 }
 
 impl Ending {
@@ -528,17 +527,17 @@ impl Lease {
             // Waiting for the account is not the key's failure: the planner
             // holds the key until its credential facts move.
             KeyEnd::Blocked { .. } => {
-                Some((RunOutcome::SignInRequired, "sign-in".to_string(), false))
+                Some((RunOutcome::SignInRequired, ReadFailure::SignIn, false))
             }
-            KeyEnd::Offline { .. } => Some((RunOutcome::Waiting, "offline".to_string(), false)),
+            KeyEnd::Offline { .. } => Some((RunOutcome::Waiting, ReadFailure::Offline, false)),
             // A paused host is not this key's failure and leaves no run
             // (`d/kt8ts2`): the planner holds every key of the host.
             KeyEnd::HostPaused { .. } => None,
             KeyEnd::Cancelled { .. } => {
-                Some((RunOutcome::Cancelled, "cancelled".to_string(), false))
+                Some((RunOutcome::Cancelled, ReadFailure::Cancelled, false))
             }
             KeyEnd::NotEnrolled { .. } => {
-                Some((RunOutcome::Waiting, "not-enrolled".to_string(), false))
+                Some((RunOutcome::Waiting, ReadFailure::NotEnrolled, false))
             }
         };
         Ending {

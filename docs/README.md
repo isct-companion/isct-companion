@@ -1,7 +1,7 @@
 # Documentation
 
 Decisions, plans and handoffs are not kept here: they live in the project's
-slotledger (`npx slotledger status` or `npx slotledger web` shows them). What remains in
+slotledger (`npx slotledger status` prints them). What remains in
 `docs/` is what a script, a workflow, the app or a reader outside the project
 needs as a file.
 

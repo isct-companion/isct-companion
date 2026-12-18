@@ -21,7 +21,5 @@ export const applicationLogs = {
   copy: (notify: (message: string) => void) =>
     void desktopBridge!.copyApplicationLogs!()
       .then(() => notify(t("settings.credentialImport.copied")))
-      .catch((reason: unknown) =>
-        notify(errorText(reason) ?? t("settings.otp.copyFailed")),
-      ),
+      .catch((reason: unknown) => notify(errorText(reason))),
 };

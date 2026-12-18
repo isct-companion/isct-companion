@@ -50,20 +50,16 @@ impl Session {
                 .into_iter()
                 .map(|file| (std::path::PathBuf::from(file.path), file.name))
                 .collect();
-            let upload = i
-                .core
-                .school_browser()?
-                .prepare_assignment_submission(
-                    &i.core.store,
-                    &assignment_id,
-                    paths,
-                    app_core::school_browser::SubmissionMessages {
-                        waiting: messages.waiting,
-                        queued: messages.queued,
-                        failed: messages.failed,
-                    },
-                )
-                .map_err(|error| crate::error::coded(&error))?;
+            let upload = i.core.school_browser()?.prepare_assignment_submission(
+                &i.core.store,
+                &assignment_id,
+                paths,
+                app_core::school_browser::SubmissionMessages {
+                    waiting: messages.waiting,
+                    queued: messages.queued,
+                    failed: messages.failed,
+                },
+            )?;
             Ok(OperationResult::DraftUpload {
                 id: upload.id.clone(),
                 url: upload.url.clone(),

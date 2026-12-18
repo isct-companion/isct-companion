@@ -49,6 +49,7 @@ rustls-platform-verifier = "0.7"
 [build-dependencies]
 syn = { version = "3", features = ["full", "visit-mut"] }
 quote = "1"
+proc-macro2 = "1"
 
 [[bin]]
 name = "isct-bindgen"

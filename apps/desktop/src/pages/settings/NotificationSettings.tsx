@@ -66,7 +66,7 @@ export function NotificationSettings({
         );
       } else notify(t("settings.notification.notificationsAreOff"));
     } catch (error) {
-      notify(errorText(error, { nativeMessage: false }) ?? String(error));
+      notify(errorText(error));
     }
   };
 

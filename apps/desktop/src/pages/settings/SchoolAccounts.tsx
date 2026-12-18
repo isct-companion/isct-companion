@@ -35,7 +35,7 @@ import i18n, { t, type MessageKey } from "../../i18n";
 import { SyncPrompt } from "../../components/guide";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { desktopBridge } from "../../platform/native";
-import { NativeError } from "../../platform/native-error";
+import { errorCode } from "../../platform/native-error";
 import {
   MATRIX_COLUMNS,
   MATRIX_ROWS,
@@ -572,9 +572,7 @@ function Account({
       setOutcome(next);
       await refresh();
     } catch (reason) {
-      setError(
-        errorText(reason) ?? t("settings.schoolAccounts.signInCouldNotStart"),
-      );
+      setError(errorText(reason));
       await refresh().catch(() => undefined);
     } finally {
       setBusy(false);
@@ -617,10 +615,8 @@ function Account({
       // Signing out did not finish: Core marks the account, and its row
       // says so and offers to forget again (every step is redone). Any
       // other failure shows here.
-      if (!(
-        reason instanceof NativeError && reason.code === "sign-out-incomplete"
-      ))
-        setError(errorText(reason) ?? t("common.unknownError"));
+      if (!(errorCode(reason) === "sign-out-incomplete"))
+        setError(errorText(reason));
       await refresh().catch(() => undefined);
     } finally {
       setBusy(false);

@@ -14,8 +14,8 @@ published glance snapshot; they do not instantiate Core or load OCR.
 
 Cancelling a Swift task waiting in `value()` throws Swift's `CancellationError`
 and detaches that waiter. Core continues work it already admitted, including a
-database or file commit. A Core-requested cooperative cancellation remains the
-typed `SdkError.Cancelled` when the Swift task itself was not cancelled.
+database or file commit. A Core-requested cooperative cancellation remains an
+`SdkError` with the code `.cancelled` when the Swift task itself was not cancelled.
 
 See [the integration contract](../../docs/core-ffi.md) and the actual Swift client
 in `crates/app-ffi/tests/foreign/Smoke.swift`. The Native Core SDK CI artifact

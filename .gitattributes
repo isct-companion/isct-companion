@@ -1,5 +1,10 @@
 crates/app-core/tests/fixtures/subscriptions/** text eol=lf
-.project/events.jsonl merge=union
+.project/events.jsonl merge=union linguist-generated
+# slotledger's compiled tables: folded in pull requests, one line in a local diff.
+.project/compiled.json -diff linguist-generated
+.project/layout.json -diff linguist-generated
+# Exported from Core's types (`cargo run -p app-core --features ts --example export-types`).
+apps/desktop/src/generated/** linguist-generated
 # Kyocera's PPD may be redistributed only unaltered: keep it byte-for-byte.
 crates/adpt-printer/assets/*.PPD -text
 # Built by `yarn markdown-viewer` and bundled by the Android and iOS apps.

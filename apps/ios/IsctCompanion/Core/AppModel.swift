@@ -449,7 +449,7 @@ final class AppModel {
         guard case var .schedule(result) = try await session.scheduleQuery(queries: [
                 .preferences, .today(now: now),
                 .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
-              ]).value() else { throw SdkError.Unavailable(detail: "dashboard") }
+              ]).value() else { throw SdkError(.unavailable, "dashboard") }
 
         // A new install may have no term for an overview yet.
         var newOverview: WorkspaceOverview?
@@ -560,11 +560,11 @@ final class AppModel {
 
     /// A quarter as an iCalendar file, written by Core as the desktop's export.
     func quarterIcs(term: String, scope: CalendarExportScope) async throws -> String {
-        guard let session else { throw SdkError.Unavailable(detail: "quarter calendar") }
+        guard let session else { throw SdkError(.unavailable, "quarter calendar") }
         let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(AppClock.now))
         guard case let .schedule(result) = try await session.scheduleQuery(queries: [query]).value(),
             case let .quarterIcs(text)? = result.values.first
-        else { throw SdkError.Unavailable(detail: "quarter calendar") }
+        else { throw SdkError(.unavailable, "quarter calendar") }
         return text
     }
 
@@ -579,7 +579,7 @@ final class AppModel {
     func examShare(_ action: ExamAction) async throws -> ExamAnswer {
         guard let session,
             case let .examShare(answer) = try await session.examShare(action: action).value()
-        else { throw SdkError.Unavailable(detail: "unavailable") }
+        else { throw SdkError(.unavailable, "unavailable") }
         if case let .account(account) = answer { examAccount = account }
         return answer
     }
@@ -752,21 +752,21 @@ final class AppModel {
 
     /// Route a committed intent through the same pending read as its event.
     private func commit(_ intent: WorkspaceIntent) async throws {
-        guard let session else { throw SdkError.Closed }
+        guard let session else { throw SdkError.closed }
         do {
             guard case .committed = try await session.mutateCommit(intent: intent).value()
-            else { throw SdkError.Unavailable(detail: "workspace commit") }
+            else { throw SdkError(.unavailable, "workspace commit") }
             await scheduleRefresh()?.value
-        } catch SdkError.Conflict(let detail) {
+        } catch let error as SdkError where error.code == .conflict {
             await refresh()
-            throw SdkError.Conflict(detail: detail)
+            throw error
         }
     }
 
     @discardableResult
     private func editWorkspace(_ intent: WorkspaceIntent) async -> Bool {
         do { try await commit(intent); return true }
-        catch SdkError.Conflict { return false }
+        catch let error as SdkError where error.code == .conflict { return false }
         catch { problem = Self.describe(error); return false }
     }
 
@@ -823,35 +823,14 @@ final class AppModel {
 
     // MARK: Formatting helpers
 
+    /// The copy to show for an error: an SDK failure's is its code's.
     nonisolated static func describe(_ error: Error) -> String {
-        // A failure Core raised carries its stable code as `detail`; its copy
-        // is the shared catalog's `error.<code>`. Other details are never shown.
-        if let code = coreCode(error) {
-            if let copy = lookup("error.\(code)") { return copy }
-        }
-        switch error {
-        case SdkError.Network: return t("failure.youreOfflineShowingSavedData")
-        case SdkError.Authentication: return t("failure.signInToYourSchool")
-        case SdkError.Maintenance: return t("failure.theSchoolSiteIsUnder")
-        case SdkError.Timeout: return t("failure.theSchoolSiteIsNot")
-        case SdkError.Busy: return t("failure.thePreviousTaskHasNot")
-        case SdkError.Unavailable: return t("failure.thisIsNotAvailableRight")
-        case is SdkError: return t("error.internal")
-        default: return error.localizedDescription
-        }
+        guard let error = error as? SdkError else { return error.localizedDescription }
+        return describe(error.failure)
     }
 
-    nonisolated private static func coreCode(_ error: Error) -> String? {
-        switch error {
-        case let SdkError.InvalidInput(detail), let SdkError.Conflict(detail),
-            let SdkError.Storage(detail), let SdkError.Compatibility(detail),
-            let SdkError.Authentication(detail), let SdkError.Maintenance(detail),
-            let SdkError.Network(detail), let SdkError.Timeout(detail),
-            let SdkError.Unavailable(detail), let SdkError.Busy(detail),
-            let SdkError.Callback(detail), let SdkError.Internal(detail):
-            return detail
-        default: return nil
-        }
+    nonisolated static func describe(_ failure: CoreFailure) -> String {
+        t(errorCopyKey(code: failure.code), failure.params)
     }
 
     nonisolated static func timestamp(_ date: Date, fractional: Bool = false) -> String {

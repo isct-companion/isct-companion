@@ -5,7 +5,8 @@
 //! when something uses the campus network (`standby`). The helper ends any
 //! tunnel left unused. Decisions are app-core's; this plugin carries them to
 //! the webview and does the IO (`helper`).
-use crate::{core_ports::core, require_local_main, CommandError};
+use crate::{core_ports::core, failed, require_local_main, CommandError};
+use app_core::error_code::ErrorCode;
 use app_core::vpn::{VpnError, VpnService, VpnState};
 use serde::Serialize;
 use std::sync::Arc;
@@ -83,7 +84,6 @@ struct VpnStatus {
     publishers: Vec<String>,
     publishers_default: bool,
     error: Option<&'static str>,
-    detail: Option<String>,
 }
 
 impl From<VpnState> for VpnStatus {
@@ -98,7 +98,6 @@ impl From<VpnState> for VpnStatus {
             publishers: Vec::new(),
             publishers_default: true,
             error: None,
-            detail: None,
         };
         match state {
             VpnState::Disconnected => blank("disconnected"),
@@ -113,7 +112,6 @@ impl From<VpnState> for VpnStatus {
             },
             VpnState::Error(error) => Self {
                 error: Some(error.code()),
-                detail: Some(error.to_string()),
                 ..blank("error")
             },
         }
@@ -169,7 +167,7 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, CommandError> {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|error| CommandError::from(error.to_string()))
+        .map_err(CommandError::join)
 }
 
 #[tauri::command]
@@ -181,7 +179,6 @@ async fn status(webview: tauri::Webview, app: tauri::AppHandle) -> Result<VpnSta
         return Ok(VpnStatus {
             state: "unavailable",
             error: None,
-            detail: None,
             ..status
         });
     }
@@ -207,7 +204,7 @@ fn payload(app: &tauri::AppHandle) -> Result<std::path::PathBuf, CommandError> {
     Ok(app
         .path()
         .resource_dir()
-        .map_err(|error| CommandError::from(error.to_string()))?
+        .map_err(failed(ErrorCode::Storage))?
         .join("resources/vpn")
         .join(helper::HELPER))
 }
@@ -313,16 +310,16 @@ async fn install(
 ) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let helper = payload(&app)?;
-    if !helper.exists() {
-        return Err("this build does not include the campus VPN helper".into());
-    }
     let resources = helper
         .parent()
-        .ok_or("this build does not include the campus VPN helper")?
+        .filter(|_| helper.exists())
+        .ok_or_else(|| {
+            CommandError::new(ErrorCode::Unavailable, "this build includes no VPN helper")
+        })?
         .to_path_buf();
     let outcome = blocking(move || helper::run_install(&resources))
         .await?
-        .map_err(CommandError::from)?;
+        .map_err(failed(ErrorCode::VpnHelperFailed))?;
     let service = service(&app);
     match outcome {
         #[cfg(target_os = "windows")]

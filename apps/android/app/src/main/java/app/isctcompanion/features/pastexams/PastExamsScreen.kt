@@ -65,7 +65,8 @@ import app.isctcompanion.core.ExamRequestPage
 import app.isctcompanion.core.ExamSitePages
 import app.isctcompanion.core.ExamTeacher
 import app.isctcompanion.core.ExamUploadPhase
-import app.isctcompanion.core.SdkException
+import app.isctcompanion.core.ErrorCode
+import app.isctcompanion.core.sdkCode
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.RowChevron
@@ -127,12 +128,10 @@ internal class ExamCalls(private val model: AppModel) {
         error = null
         return try {
             model.examShare(action)
-        } catch (_: SdkException.Cancelled) {
-            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = AppModel.describe(e)
+            if (e.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(e)
             null
         } finally {
             if (action == ExamAction.Connect) connecting = false

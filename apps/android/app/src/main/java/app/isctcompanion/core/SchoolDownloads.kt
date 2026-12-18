@@ -39,10 +39,8 @@ class SchoolDownloads(private val context: Context, private val feedback: (Strin
         val file = try {
             val result = session.saveSchoolFile(url, referer, contentDisposition, mimeType, staging.absolutePath).value()
             (result as? OperationResult.SchoolFile)?.file
-        } catch (failure: SdkException.Authentication) {
-            return feedback(t("failure.signInToYourSchool"))
         } catch (failure: SdkException) {
-            null
+            return feedback(AppModel.describe(failure))
         }
         when (file) {
             is SchoolFile.Saved -> {

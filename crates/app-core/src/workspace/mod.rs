@@ -647,8 +647,7 @@ fn apply_intent(
             admission_year,
             mut study_enrollments,
         } => {
-            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)
-                .map_err(|error| DataError::InvalidInput(error.to_string()))?;
+            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)?;
             let mut profile = academic_profile_with_admission_year(current, admission_year)?;
             profile.insert(
                 "studyEnrollments".into(),

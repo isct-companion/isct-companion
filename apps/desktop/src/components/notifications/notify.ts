@@ -18,7 +18,7 @@ export const notify = {
       action: { label: t("common.undo"), run: undo },
     }),
   error: (error: unknown, retry?: () => void) => {
-    const message = errorText(error) ?? t("common.unknownError");
+    const message = errorText(error);
     show(
       message,
       retry && { label: t("app.retrySaving"), run: retry },

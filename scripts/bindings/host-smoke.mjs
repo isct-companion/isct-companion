@@ -36,6 +36,7 @@ if (process.platform === "darwin") {
     join(output, "ModuleCache"),
     join(generated, "IsctCore.swift"),
     "bindings/swift/Sources/IsctCore/Operation+Value.swift",
+    "bindings/swift/Sources/IsctCore/SdkError+Code.swift",
     "-Xcc",
     `-fmodule-map-file=${join(generated, "IsctCoreFFI.modulemap")}`,
     "-I",
@@ -102,6 +103,7 @@ const cp = [jna, coroutines].join(":");
 run("kotlinc", [
   join(host, "app/isctcompanion/core/app_ffi.kt"),
   "bindings/kotlin/src/main/kotlin/app/isctcompanion/core/OperationValue.kt",
+  "bindings/kotlin/src/main/kotlin/app/isctcompanion/core/SdkFailure.kt",
   join(fixture, "Smoke.kt"),
   "-classpath",
   cp,

@@ -46,7 +46,7 @@ final class SavedSecretAccess {
         Task {
             do {
                 done(try await model.readSavedSecret(secret))
-            } catch SdkError.Cancelled {
+            } catch let error as SdkError where error.code == .cancelled {
                 // The person closed the system's prompt.
             } catch {
                 model.notices.show(AppModel.describe(error))

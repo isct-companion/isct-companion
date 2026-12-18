@@ -71,7 +71,7 @@ row the shell showed carries that row's `rev`, which Core checks;
 
 - A Swift/Kotlin task stopping its wait does not abort admitted work.
 - The supplied `value()` helpers detach when their native task is cancelled.
-  Swift reports this as `CancellationError`; `SdkError.Cancelled` remains a Core
+  Swift reports this as `CancellationError`; an `SdkError` coded `cancelled` remains a Core
   cooperative-cancellation result when the Swift task itself is still active.
 - `detach()` stops this handle's waiters; the underlying operation continues.
 - `cancel()` cooperates with cancellable capabilities such as OCR and returns
@@ -126,18 +126,23 @@ custom serde defaults are not automatically foreign constructor defaults.
 `school-web-page` event carries; read it after subscribing and keep the
 higher `revision`. Dynamic document fields do not erase result discriminants.
 
-`SdkError` distinguishes InvalidInput, Conflict, Storage, Compatibility,
-Authentication, Network, Timeout, Busy, Unavailable, Callback, Cancelled, Closed and
-Internal. Match variants, not diagnostic text. Unexpected native vault callback
-exceptions retain Callback; denied vault access remains Unavailable. Browser and
-cloud service errors retain their existing Core platform/transport categories.
-After an Internal failure, query again before deciding whether to retry;
-the SDK never automatically replays a mutation. Invalid foreign input maps to
-InvalidInput; an impossible Core-to-SDK projection maps to Internal. OCR Busy
-means retry after the active scan, while Unavailable means the capability cannot
-currently run. Cookie access failures retain network/timeout/cancellation rather
-than being mislabeled as missing login. Reminder errors retain storage, input,
-compatibility, task and native-delivery categories.
+Every failure is one shape, `CoreFailure`: a stable `code`, the `params` its copy
+interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
+`SdkException`) carries it in both directions. React to `code`, show the copy
+`error.<code>` (`errorCopyKey`) with the params, and never show or parse `detail`.
+The codes and the mapping from each Core error are one table,
+`crates/app-core/src/error_code.rs`; the foreign `ErrorCode` enum is generated from
+it, so a new code needs its copy in the three catalogs and nothing here.
+
+Core logs a failure once, as it crosses the boundary; a shell does not log it
+again. A cancelled call or a closing session is not logged. A failure a shell
+raises into Core keeps its code: the cloud stores' and Drive's reach the sync
+state as they are (`ProviderState.failure`), `conflict` makes the sync merge and
+write again, and `cancelled` means the person closed the prompt.
+
+After `internal`, query again before deciding whether to retry; the SDK never
+automatically replays a mutation. Invalid foreign input is `invalid-input`; an
+impossible Core-to-SDK projection is `internal`.
 
 ## Subscriptions and native callbacks
 

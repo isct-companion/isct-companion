@@ -4,20 +4,15 @@
 //! `crate::plan` decides when it is read.
 
 use crate::data::{DataError, DataStore, WorkspaceChangeSource};
+use crate::{backup::BackupError, error_code::Coded};
 use chrono::{DateTime, Duration, Utc};
 use rrule::{RRuleSet, Tz};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
-pub enum ExportError {
-    #[error("{0}")]
-    Failed(String),
-}
-
 pub trait ScheduledExporter: Send + Sync {
-    fn export(&self) -> Result<(), ExportError>;
+    fn export(&self) -> Result<(), BackupError>;
 }
 
 #[derive(Clone)]
@@ -33,7 +28,9 @@ pub enum SchedulerError {
     #[error(transparent)]
     Storage(#[from] DataError),
     #[error(transparent)]
-    Export(#[from] ExportError),
+    Export(#[from] BackupError),
+    #[error("scheduled export stopped: {0}")]
+    Stopped(#[from] tokio::task::JoinError),
 }
 
 /// Scheduled task actions (`scheduled_tasks.action`). Unknown stored values
@@ -185,11 +182,7 @@ async fn execute(
         Some(ScheduledAction::Export) => {
             // The exporter writes a file; keep it off the async executor.
             let exporter = services.exporter.clone();
-            tokio::task::spawn_blocking(move || exporter.export())
-                .await
-                .map_err(|_| {
-                    ExportError::Failed("Scheduled export stopped unexpectedly.".into())
-                })??;
+            tokio::task::spawn_blocking(move || exporter.export()).await??;
             Ok("Export completed".into())
         }
         Some(ScheduledAction::Hook) => Err(SchedulerError::InvalidTask(
@@ -299,7 +292,8 @@ impl Scheduler {
         let occurrence = now.to_rfc3339();
         task["lastOccurrenceAt"] = Value::String(occurrence.clone());
         task["lastRunAt"] = Value::String(occurrence);
-        task["lastResult"] = Value::String(format!("Failed: {error}"));
+        task["lastResult"] = Value::String(failed_result(&error));
+        crate::diagnostics::report("scheduler", &error);
         if let Err(error) = services.store.put_user_record_checked(
             "scheduled_tasks",
             task,
@@ -373,20 +367,27 @@ impl Scheduler {
             Some(expected),
         )?;
 
-        let message = execute(services, ScheduledAction::of(&task))
-            .await
-            .unwrap_or_else(|error| format!("Failed: {error}"));
+        let ran = execute(services, ScheduledAction::of(&task)).await;
         let expected = task.get("rev").and_then(Value::as_u64).unwrap_or(0);
         task["lastRunAt"] = Value::String(crate::clock::now().to_rfc3339());
-        task["lastResult"] = Value::String(message.clone());
+        task["lastResult"] = Value::String(match &ran {
+            Ok(message) => message.clone(),
+            Err(error) => failed_result(error),
+        });
         services.store.put_user_record_checked(
             "scheduled_tasks",
             task,
             WorkspaceChangeSource::Scheduler,
             Some(expected),
         )?;
-        Ok(message)
+        ran
     }
+}
+
+/// What a failed run leaves in `lastResult`: its error code, whose copy the
+/// shell shows.
+fn failed_result(error: &SchedulerError) -> String {
+    error.code().name().into()
 }
 
 #[cfg(test)]

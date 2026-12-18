@@ -49,9 +49,7 @@ export function useViewQuery<T>(
   return {
     value: query.data?.value,
     pending: query.isFetching || query.isPlaceholderData || query.isPending,
-    error: query.error
-      ? (errorText(query.error, { nativeMessage: false }) ?? String(query.error))
-      : undefined,
+    error: query.error ? errorText(query.error) : undefined,
     retry: () => void query.refetch(),
   };
 }

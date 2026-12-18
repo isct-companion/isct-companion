@@ -10,7 +10,7 @@ use uuid::Uuid;
 struct CountingExporter(AtomicUsize);
 
 impl ScheduledExporter for CountingExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         self.0.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
@@ -23,11 +23,10 @@ struct InspectingExporter {
 }
 
 impl ScheduledExporter for InspectingExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         let claimed = self
             .store
-            .user_rows("scheduled_tasks")
-            .map_err(|error| ExportError::Failed(error.to_string()))?
+            .user_rows("scheduled_tasks")?
             .into_iter()
             .find(|task| task["id"].as_str() == Some(self.id.as_str()))
             .is_some_and(|task| task["lastResult"] == "Running");
@@ -39,8 +38,8 @@ impl ScheduledExporter for InspectingExporter {
 struct FailingExporter;
 
 impl ScheduledExporter for FailingExporter {
-    fn export(&self) -> Result<(), ExportError> {
-        Err(ExportError::Failed("export destination unavailable".into()))
+    fn export(&self) -> Result<(), BackupError> {
+        Err(std::io::Error::other("export destination unavailable").into())
     }
 }
 
@@ -49,7 +48,7 @@ struct BlockingExporter {
 }
 
 impl ScheduledExporter for BlockingExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         self.gate.wait();
         self.gate.wait();
         Ok(())
@@ -224,9 +223,7 @@ async fn invalid_subhour_schedule_is_recorded_once_without_blocking_other_tasks(
 
     scheduler.run_due(&services).await.unwrap();
     let recorded = task(&store, "a-invalid");
-    assert!(recorded["lastResult"]
-        .as_str()
-        .is_some_and(|result| result.starts_with("Failed:") && result.contains("hourly")));
+    assert_eq!(recorded["lastResult"], "invalid-input");
     let recorded_revision = recorded["rev"].as_u64().unwrap();
     assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
 
@@ -269,26 +266,17 @@ async fn automatic_runs_defer_while_manual_runs_wait() {
 }
 
 #[tokio::test]
-async fn exporter_failure_is_typed_and_persisted() {
+async fn a_failed_run_is_returned_and_leaves_its_code() {
     let store = store("typed-export");
     add_task(&store, "typed-export", "export", true);
     let services = services(&store, Arc::new(FailingExporter));
     assert!(matches!(
-        execute(&services, action("export")).await,
-        Err(SchedulerError::Export(ExportError::Failed(message)))
-            if message == "export destination unavailable"
-    ));
-    assert_eq!(
         Scheduler::default()
             .run_now(&services, "typed-export")
-            .await
-            .unwrap(),
-        "Failed: export destination unavailable"
-    );
-    assert_eq!(
-        task(&store, "typed-export")["lastResult"],
-        "Failed: export destination unavailable"
-    );
+            .await,
+        Err(SchedulerError::Export(BackupError::Storage(_)))
+    ));
+    assert_eq!(task(&store, "typed-export")["lastResult"], "storage");
 }
 
 #[tokio::test]

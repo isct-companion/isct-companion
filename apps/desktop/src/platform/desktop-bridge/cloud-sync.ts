@@ -1,4 +1,7 @@
-import type { CredentialBackupState } from "../../generated/persistence";
+import type {
+  CoreFailure,
+  CredentialBackupState,
+} from "../../generated/persistence";
 import { subscribe, type BridgeCommands, type ListenNative } from "./helpers";
 
 /** Automatic sync, per device; contract in slotledger approach/cloud-upload-queue. */
@@ -28,7 +31,7 @@ type CloudSyncTask = {
     status: "pending" | "running" | "completed";
     attempts: number;
     retryAt: number;
-    error?: string;
+    failure?: CoreFailure;
   }[];
 };
 export type CloudSyncState = {
@@ -41,7 +44,7 @@ export type CloudSyncState = {
     enabled: boolean;
     lastSyncedAt?: string;
     syncedVersion?: string;
-    error?: string;
+    failure?: CoreFailure;
   }[];
   /** Earlier cloud copies as each cloud lists them. */
   versions: CloudSyncVersion[];
@@ -117,7 +120,7 @@ export function cloudSyncCommands(
   listen: ListenNative,
 ): CloudSyncBridge {
   return {
-    cloudLifecycle: (kind) => result<void>("cloud_lifecycle", { kind }),
+    cloudLifecycle: (kind) => invokeCommand("cloud_lifecycle", { kind }),
     cloudSyncState: () => result<CloudSyncState>("cloud_sync_state"),
     setCloudSyncProvider: (provider, enabled) =>
       result<CloudSyncState>("set_cloud_sync_provider", { provider, enabled }),

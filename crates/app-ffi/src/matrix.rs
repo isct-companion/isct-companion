@@ -6,8 +6,7 @@ use crate::session::unavailable;
 use crate::{SdkError, Session};
 #[cfg(feature = "ocr")]
 use app_core::matrix_scan::{
-    MatrixCameraDriver, MatrixCameraSnapshot, MatrixScanError, MatrixVote, MatrixYuvFrame,
-    MatrixYuvMatrix,
+    MatrixCameraDriver, MatrixCameraSnapshot, MatrixVote, MatrixYuvFrame, MatrixYuvMatrix,
 };
 use std::sync::Arc;
 
@@ -107,10 +106,6 @@ impl From<MatrixCameraSnapshot> for MatrixCameraState {
         }
     }
 }
-#[cfg(feature = "ocr")]
-pub(crate) fn scan_error(e: MatrixScanError) -> SdkError {
-    crate::error::coded(&e)
-}
 
 /// One camera session. Its OCR consumer runs on its own thread from
 /// `begin_matrix_camera` until the session completes or stops; dropping the
@@ -150,7 +145,7 @@ impl MatrixCameraSession {
             self.driver
                 .submit(&self.id, frame.frame_id, &v, frame.captured_ms)
                 .map(Into::into)
-                .map_err(scan_error)
+                .map_err(SdkError::from)
         }
         #[cfg(not(feature = "ocr"))]
         {
@@ -166,8 +161,8 @@ impl MatrixCameraSession {
             let ready = result
                 .wait_for(Option::is_some)
                 .await
-                .map_err(|_| SdkError::Closed)?;
-            ready.clone().ok_or(SdkError::Closed)?
+                .map_err(|_| SdkError::closed())?;
+            ready.clone().ok_or_else(SdkError::closed)?
         }
         #[cfg(not(feature = "ocr"))]
         Err(unavailable("OCR backend"))
@@ -191,7 +186,7 @@ impl Session {
         #[cfg(feature = "ocr")]
         {
             let driver = self.inner.matrix.clone();
-            let id = driver.begin().map_err(scan_error)?;
+            let id = driver.begin()?;
             let consumer = (driver.clone(), id.clone());
             let (completed, result) = tokio::sync::watch::channel(None);
             std::thread::Builder::new()
@@ -202,14 +197,12 @@ impl Session {
                         .0
                         .process(&consumer.1, |_| true)
                         .map(Into::into)
-                        .map_err(scan_error);
+                        .map_err(SdkError::from);
                     completed.send_replace(Some(state));
                 })
                 .map_err(|e| {
                     driver.stop(&id);
-                    SdkError::Internal {
-                        detail: e.to_string(),
-                    }
+                    SdkError::new(crate::types::ErrorCode::Internal, e)
                 })?;
             Ok(Arc::new(MatrixCameraSession { driver, id, result }))
         }

@@ -14,7 +14,7 @@
 //! changed rows stamps `changed_at` and marks what depends on the key
 //! ([`dependents`]). Ingest only says whether its key changed; the planner
 //! only reads these facts. `sync_runs` is diagnostics.
-use crate::data::DataError;
+use crate::{data::DataError, read_failure::ReadFailure};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -163,8 +163,7 @@ impl Outcome {
 }
 
 /// One `dataset_state` row.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct KeyState {
     pub dataset: String,
     pub key: String,
@@ -174,7 +173,7 @@ pub(crate) struct KeyState {
     pub message: Option<String>,
     pub failures: u32,
     pub next_eligible: Option<DateTime<Utc>>,
-    pub last_error: Option<String>,
+    pub last_error: Option<ReadFailure>,
     /// When a complete read last changed the key's rows.
     pub changed_at: Option<DateTime<Utc>>,
     /// When the key falls due because something it depends on changed,
@@ -286,12 +285,11 @@ pub(crate) fn renew(
 }
 
 /// Records a failed read and returns when the key may be tried again.
-/// Stored rows and `fetched_at` stay. `error_kind` is a short code
-/// (`timeout`, `http-503`, `parse`), never response text.
+/// Stored rows and `fetched_at` stay.
 pub(crate) fn fail(
     connection: &Connection,
     key: &Key,
-    error_kind: &str,
+    error_kind: &ReadFailure,
     now: DateTime<Utc>,
 ) -> Result<DateTime<Utc>, DataError> {
     let failures: u32 = connection
@@ -317,7 +315,7 @@ pub(crate) fn fail(
                 key.key,
                 failures,
                 next.to_rfc3339(),
-                error_kind,
+                error_kind.to_string(),
             ],
         )
         .map_err(DataError::from)?;
@@ -379,7 +377,9 @@ fn key_state(row: &rusqlite::Row<'_>) -> rusqlite::Result<KeyState> {
         message: row.get(5)?,
         failures: row.get(6)?,
         next_eligible: time(row.get(7)?),
-        last_error: row.get(8)?,
+        last_error: row
+            .get::<_, Option<String>>(8)?
+            .map(|name| ReadFailure::from_stored(&name)),
         last_used: time(row.get(9)?),
         changed_at: time(row.get(10)?),
         due_marks: marks(row.get::<_, Option<String>>(11)?.as_deref()).map_err(|error| {
@@ -585,7 +585,7 @@ pub(crate) struct RunRecord<'a> {
     /// Canonical source: a REST function name, `host/path` for a page
     /// ([`source_of_url`]), or an Isct-Data file URL. Never a query string.
     pub source: &'a str,
-    pub(crate) error_kind: Option<&'a str>,
+    pub(crate) error_kind: Option<&'a ReadFailure>,
 }
 
 /// Ends one read: its diagnostics row, and for a read that landed
@@ -610,7 +610,7 @@ pub(crate) fn record_run(connection: &Connection, run: &RunRecord<'_>) -> Result
                 run.requests,
                 run.bytes.map(|bytes| bytes as i64),
                 run.source,
-                run.error_kind,
+                run.error_kind.map(ToString::to_string),
             ],
         )
         .map_err(DataError::from)?;
