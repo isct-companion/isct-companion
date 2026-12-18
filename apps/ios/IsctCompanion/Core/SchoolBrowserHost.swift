@@ -85,7 +85,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
 
     func apartCookies(browser: BrowserId) async throws -> [WebCookieRead] {
         try await Task { @MainActor in
-            guard let page = self.apart.first(where: { $0.page.id == browser })?.page else { throw SdkError.Closed }
+            guard let page = self.apart.first(where: { $0.page.id == browser })?.page else { throw SdkError.closed }
             return await WebCookieSeed.schoolCookies(of: page.webView.configuration.websiteDataStore)
         }.value
     }
