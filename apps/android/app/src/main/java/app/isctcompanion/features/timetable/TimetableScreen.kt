@@ -62,11 +62,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,6 +83,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -620,34 +616,28 @@ private fun DayColumn(
     }
 }
 
-/** One cell per teaching block under the classes: a long press offers a
- * weekly event there, as a right click on the desktop timetable does. */
+/** One cell per teaching block under the classes: a long press opens a
+ * new weekly event there. */
 @Composable
 private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         for (row in axis.rows) {
             val periods = row.periods?.takeIf { it.size == 2 } ?: continue
             key(row.top) {
-                var menu by remember { mutableStateOf(false) }
+                val haptics = LocalHapticFeedback.current
                 Box(
                     Modifier
                         .offset(y = rowHeight * row.top.toFloat())
                         .fillMaxWidth()
                         .height(rowHeight * (row.bottom - row.top).toFloat())
                         // Taps and drags pass on to the pager; only a long press stays.
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { menu = true }) },
-                ) {
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(t("timetable.addWeeklyEventHere")) },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
-                            onClick = {
-                                menu = false
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 addEvent(periods)
-                            },
-                        )
-                    }
-                }
+                            })
+                        },
+                )
             }
         }
     }
