@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
 import { ErrorBanner, Paper, Input, Skeleton } from "../../components/ui";
@@ -59,12 +59,17 @@ export function CalendarView({
     ).map(([as, label]) => ({
       label,
       current: state === as,
+      section: t("timetable.thisLesson"),
       run: () => mark(block, state === as ? "class" : as),
     }));
     return block.roomEditable
       ? [
           ...marks,
-          { label: t("timetable.changeRoom"), run: () => setRoomOf(block) },
+          {
+            label: t("timetable.changeRoom"),
+            icon: MapPin,
+            run: () => setRoomOf(block),
+          },
         ]
       : marks;
   };

@@ -234,6 +234,7 @@ internal fun Block(
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text(t("timetable.changeRoom")) },
+                    leadingIcon = { Icon(Icons.Rounded.LocationOn, null) },
                     onClick = {
                         menu = false
                         changesRoom = true

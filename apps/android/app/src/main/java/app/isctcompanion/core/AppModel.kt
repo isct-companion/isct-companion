@@ -779,10 +779,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun classRoom(key: String): ClassRoom? =
         (query(WorkspaceQuery.ClassRoom(key)) as? WorkspaceQueryResult.ClassRoom)?.v1
 
-    /** Sets it for every week or for this class alone. `false` when Core did
-     * not take it. */
-    suspend fun setClassRoom(key: String, room: String, everyWeek: Boolean): Boolean =
-        commit(WorkspaceIntent.SetClassRoom(key, room, everyWeek))
+    /** Sets it for the classes [scope] names. `false` when Core did not
+     * take it. */
+    suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
+        commit(WorkspaceIntent.SetClassRoom(key, room, scope))
 
     private fun sessionMarkedText(mark: String) = when (mark) {
         "exam" -> "app.markedExam"

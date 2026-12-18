@@ -66,7 +66,7 @@ use ts_rs::TS;
 
 pub use calendar::TimetableYear;
 pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
-pub use class_room::{ClassRoom, RoomConflict};
+pub use class_room::{ClassRoom, RoomConflict, RoomScope, RoomSlot};
 pub(crate) use colors::is_hex_color;
 pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
@@ -1313,6 +1313,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
         ClassRoom::decl(cfg),
+        class_room::RoomScope::decl(cfg),
+        class_room::RoomSlot::decl(cfg),
         RoomConflict::decl(cfg),
         EventCheck::decl(cfg),
         CourseCheck::decl(cfg),

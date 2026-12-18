@@ -7,15 +7,34 @@ import {
   Stack,
   TextInput,
 } from "../../components/ui";
-import type { Block } from "../../components/timetable/timetable";
+import { dayShort, type Block } from "../../components/timetable/timetable";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import type { ClassRoom } from "../../generated/persistence";
+import type {
+  ClassRoom,
+  RoomScope,
+  RoomSlot,
+} from "../../generated/persistence";
 import { t } from "../../i18n";
+import { periodsLabel } from "../../lib/periods";
 import { useScheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
 
-/** The room of one class, every week or this once, as Core's `ClassRoom` has
- * it. An empty room follows the school, or the weekly room. */
+/** `每周五 第 7–8 节`, or its own times for a class without periods. */
+const slotLabel = (slot: RoomSlot) =>
+  t("timetable.everyWeekAt", {
+    day: t(dayShort[slot.day - 1]),
+    time: periodsLabel(slot.periods) ?? `${slot.startTime}–${slot.endTime}`,
+  });
+
+const scopeLabel = (scope: RoomScope, slot: RoomSlot | null) =>
+  scope === "course"
+    ? t("timetable.everyClass")
+    : scope === "slot" && slot
+      ? slotLabel(slot)
+      : t("timetable.thisLessonOnly");
+
+/** The room of one class, for the classes Core's `ClassRoom` offers. An empty
+ * room follows the school, or the weekly room. */
 export function ClassRoomEditor({
   block,
   close,
@@ -29,19 +48,20 @@ export function ClassRoomEditor({
     key: block.key,
   }).value;
   // What the person changed; the rest stays as the form opened.
-  const [edit, setEdit] = useState<{ room?: string; once?: boolean }>({});
+  const [edit, setEdit] = useState<{ room?: string; scope?: RoomScope }>({});
   const room = edit.room ?? form?.room ?? "";
-  const once = edit.once ?? form?.once ?? false;
-  const save = (room: string, everyWeek: boolean) =>
+  const scope = edit.scope ?? form?.scope ?? "once";
+  const save = (room: string, scope: RoomScope) =>
     void run(async () => {
       await workspaceActions.mutate({
         kind: "setClassRoom",
         key: block.key,
         room,
-        everyWeek,
+        scope,
       });
       close();
     });
+  const school = form?.schoolRoom;
   return (
     <Modal
       opened
@@ -55,7 +75,7 @@ export function ClassRoomEditor({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            save(room, !once);
+            save(room, scope);
           }}
         >
           <Stack aria-busy={busy}>
@@ -74,25 +94,32 @@ export function ClassRoomEditor({
                   label={t("common.room")}
                   value={room}
                   description={
-                    form.schoolRoom
-                      ? t("exam.sourceValue", { value: form.schoolRoom })
-                      : undefined
+                    school && (
+                      // The school's room goes into the field.
+                      <button
+                        type="button"
+                        className="textButton"
+                        onClick={() => setEdit({ ...edit, room: school })}
+                      >
+                        {t("exam.sourceValue", { value: school })}
+                      </button>
+                    )
                   }
                   onChange={(event) =>
                     setEdit({ ...edit, room: event.currentTarget.value })
                   }
                 />
-                {form.everyWeek && (
+                {form.scopes.length > 1 && (
                   <SegmentedControl
                     aria-label={t("timetable.changeRoom")}
-                    value={once ? "once" : "everyWeek"}
+                    value={scope}
                     onChange={(value) =>
-                      setEdit({ ...edit, once: value === "once" })
+                      setEdit({ ...edit, scope: value as RoomScope })
                     }
-                    data={[
-                      { value: "everyWeek", label: t("timetable.everyWeek") },
-                      { value: "once", label: t("timetable.thisLessonOnly") },
-                    ]}
+                    data={form.scopes.map((value) => ({
+                      value,
+                      label: scopeLabel(value, form.slot),
+                    }))}
                   />
                 )}
               </>
@@ -108,11 +135,11 @@ export function ClassRoomEditor({
                   <Button
                     variant="default"
                     disabled={busy}
-                    onClick={() => save(form.room, true)}
+                    onClick={() => save(form.room, "slot")}
                   >
                     {t("exam.keepMine")}
                   </Button>
-                  <Button disabled={busy} onClick={() => save("", true)}>
+                  <Button disabled={busy} onClick={() => save("", "slot")}>
                     {t("exam.usePublished")}
                   </Button>
                 </>

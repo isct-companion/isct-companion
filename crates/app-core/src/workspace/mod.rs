@@ -21,7 +21,7 @@ pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind};
+use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind, RoomScope};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -212,12 +212,12 @@ pub enum WorkspaceIntent {
         mark: String,
     },
     /// Sets the room of the class session `key` names (`Occurrence.key`), for
-    /// every week or for this class alone. Empty follows what the room would
-    /// be otherwise: the school's, or the weekly one.
+    /// the classes `scope` names (`ClassRoom::scopes`). Empty follows what the
+    /// room would be otherwise: the school's, or the weekly one.
     SetClassRoom {
         key: String,
         room: String,
-        every_week: bool,
+        scope: RoomScope,
     },
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
@@ -787,14 +787,10 @@ fn apply_intent(
             undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
         }
-        WorkspaceIntent::SetClassRoom {
-            key,
-            room,
-            every_week,
-        } => {
+        WorkspaceIntent::SetClassRoom { key, room, scope } => {
             let mut once = room.trim();
-            if every_week {
-                save_weekly_room(write, current, school, &key, once)?;
+            if scope != RoomScope::Once {
+                save_weekly_room(write, current, school, &key, once, scope)?;
                 // The weekly room then shows on this class too.
                 once = "";
             }

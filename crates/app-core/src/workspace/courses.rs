@@ -317,12 +317,13 @@ pub(super) fn save_weekly_room(
     school: &crate::schedule::SchoolReads,
     key: &str,
     room: &str,
+    scope: crate::schedule::RoomScope,
 ) -> Result<(), DataError> {
     use crate::schedule::class_room::{weekly_room, WeeklyRoom};
     let course = |id: &str| {
         visible_row(current, "courses", id).ok_or_else(|| "course was not found".to_string())
     };
-    match weekly_room(current, &school.rooms, key, room)? {
+    match weekly_room(current, &school.rooms, key, room, scope)? {
         WeeklyRoom::Own {
             course_id,
             meetings,

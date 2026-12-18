@@ -2417,6 +2417,8 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
     );
 }
 
+use crate::schedule::RoomScope;
+
 /// A device that plans these published courses in `term`, with the published
 /// calendar, and each course's id there.
 fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
@@ -2455,12 +2457,12 @@ fn set_room(
     service: &WorkspaceService,
     key: &str,
     room: &str,
-    every_week: bool,
+    scope: RoomScope,
 ) -> Result<ReadBack, DataError> {
     service.apply(WorkspaceIntent::SetClassRoom {
         key: key.into(),
         room: room.into(),
-        every_week,
+        scope,
     })
 }
 
@@ -2491,36 +2493,51 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     let monday = |date: &str| format!("{id}-weekly-0-{date}");
     let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
 
-    let weekly = set_room(&mac, &first, " M-178 ", true).unwrap();
+    let weekly = set_room(&mac, &first, " M-178 ", RoomScope::Slot).unwrap();
     assert_eq!(rooms_of(&weekly, id), ["M-178", "W8E-307"]);
     let form = class_room(&weekly, &second);
-    assert_eq!((form.room.as_str(), form.once), ("M-178", false));
+    assert_eq!((form.room.as_str(), form.scope), ("M-178", RoomScope::Slot));
+    // It meets twice a week, so every class is a choice of its own.
+    let all = [RoomScope::Course, RoomScope::Slot, RoomScope::Once];
+    assert_eq!(form.scopes, all);
+    let slot = form.slot.unwrap();
+    assert_eq!((slot.day, slot.periods), (1, Some([5, 6])));
     assert_eq!(form.school_room.as_deref(), Some("W8E-307"));
     assert_eq!(form.conflict, None);
 
     // One class alone has its own, also beside a mark, until it is set to the
     // weekly one again.
-    let once = set_room(&mac, &second, "W9-324", false).unwrap();
+    let once = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
     assert_eq!(class_room(&once, &first).room, "M-178");
     let form = class_room(&once, &second);
-    assert_eq!((form.room.as_str(), form.once), ("W9-324", true));
-    let same = set_room(&mac, &second, "M-178", false).unwrap();
-    assert!(!class_room(&same, &second).once);
+    assert_eq!(
+        (form.room.as_str(), form.scope),
+        ("W9-324", RoomScope::Once)
+    );
+    let same = set_room(&mac, &second, "M-178", RoomScope::Once).unwrap();
+    assert_eq!(class_room(&same, &second).scope, RoomScope::Slot);
     assert!(!rows(&same.workspace, "scheduleOverrides")
         .unwrap()
         .any(is_live));
 
     // Setting every week from a class with its own room shows there too.
-    set_room(&mac, &second, "W9-324", false).unwrap();
-    let all = set_room(&mac, &second, "W9-321", true).unwrap();
+    set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();
+    let slot = set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
     for key in [&first, &second] {
-        assert_eq!(class_room(&all, key).room, "W9-321");
+        assert_eq!(class_room(&slot, key).room, "W9-321");
     }
+    // Every class of the course takes it, and empty gives them back.
+    let thursday = format!("{id}-weekly-1-2026-10-22");
+    let every = set_room(&mac, &first, "W9-322", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&every, id), ["W9-322", "W9-322"]);
+    let back = set_room(&mac, &thursday, "", RoomScope::Course).unwrap();
+    assert_eq!(rooms_of(&back, id), ["W8E-307", "W8E-307"]);
+    set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
 
     // Two devices that each set another class keep both.
     let (pc, there) = planning("rooms-pc", "2026-3Q", &[offering]);
     let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
-    set_room(&pc, &thursday, "W9-324", true).unwrap();
+    set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
     mac.store
         .merge_cloud_data(
             &pc.store.export_document().unwrap(),
@@ -2532,9 +2549,9 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
         ["W9-321", "W9-324"]
     );
 
-    let cleared = set_room(&mac, &first, "", true).unwrap();
+    let cleared = set_room(&mac, &first, "", RoomScope::Slot).unwrap();
     assert_eq!(rooms_of(&cleared, id), ["W8E-307", "W9-324"]);
-    assert!(set_room(&mac, &monday("2026-10-20"), "M-178", true).is_err());
+    assert!(set_room(&mac, &monday("2026-10-20"), "M-178", RoomScope::Slot).is_err());
 
     // The form of a school course takes what is the person's; the rest is
     // refused instead of reported saved.
@@ -2572,8 +2589,10 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
         .to_owned();
     let key = format!("{id}-weekly-1-2026-10-14");
     let form = class_room(&saved, &key);
-    assert_eq!((form.every_week, form.school_room), (true, None));
-    let changed = set_room(&service, &key, "C", true).unwrap();
+    assert_eq!(form.scopes[0], RoomScope::Course);
+    assert_eq!(form.school_room, None);
+    assert_eq!(form.slot.unwrap().periods, None);
+    let changed = set_room(&service, &key, "C", RoomScope::Slot).unwrap();
     assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
 }
 
@@ -2605,7 +2624,10 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
             assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
             form.map(|conflict| (conflict.room, conflict.school_room))
         };
-        assert_eq!(flagged(&set_room(&service, &key, own, true).unwrap()), None);
+        assert_eq!(
+            flagged(&set_room(&service, &key, own, RoomScope::Slot).unwrap()),
+            None
+        );
         service
             .store
             .catalog_upsert_offerings(std::slice::from_ref(&after))
@@ -2615,7 +2637,7 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
         let expected = (own != "M-103").then(|| (own.to_owned(), "M-103".to_owned()));
         assert_eq!(flagged(&moved), expected);
 
-        let decided = set_room(&service, &key, choice, true).unwrap();
+        let decided = set_room(&service, &key, choice, RoomScope::Slot).unwrap();
         assert_eq!(rooms_of(&decided, id), [left]);
         assert_eq!(flagged(&decided), None);
     }
@@ -2638,7 +2660,7 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
     };
     let before = classes(&service.read_back().unwrap());
     let key = format!("{}-weekly-0-2026-04-20", ids[0]);
-    let after = set_room(&service, &key, "M-178", true).unwrap();
+    let after = set_room(&service, &key, "M-178", RoomScope::Slot).unwrap();
     assert_eq!(classes(&after), before);
     assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");
 }

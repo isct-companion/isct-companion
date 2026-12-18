@@ -1460,14 +1460,19 @@ export type ClassRoom = {
  */
 room: string, 
 /**
- * The class meets weekly, so the room can be set for every week.
+ * The choices to offer, in order: every class only where the course has
+ * more than one weekly slot, and this class alone always.
  */
-everyWeek: boolean, 
+scopes: Array<RoomScope>, 
 /**
- * The form opens on this class alone: it has a room of its own already,
- * or is no weekly class.
+ * The choice the form opens on: this class alone when it has a room of
+ * its own already, else its slot.
  */
-once: boolean, 
+scope: RoomScope, 
+/**
+ * The weekday and time of `RoomScope::Slot`.
+ */
+slot: RoomSlot | null, 
 /**
  * The school's room for the slot, as shown; none for the person's own
  * course and where the school gives none. An empty form follows it.
@@ -1477,6 +1482,18 @@ schoolRoom: string | null,
  * Set while the weekly room waits for the person's decision.
  */
 conflict: RoomConflict | null, };
+
+export type RoomScope = "course" | "slot" | "once";
+
+export type RoomSlot = { 
+/**
+ * 1 = Monday … 7 = Sunday.
+ */
+day: number, 
+/**
+ * The first and last teaching period; none for a time of its own.
+ */
+periods: [number, number] | null, startTime: string, endTime: string, };
 
 export type RoomConflict = { room: string, schoolRoom: string, };
 
@@ -1723,7 +1740,7 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  * form saved for another reason must not settle a published-timetable
  * conflict as the person's own.
  */
-ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, everyWeek: boolean, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "deleteScheduleOverride", overrideId: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "recordScheduledTaskRun", taskId: string, occurrenceAt: string, runAt: string, result: string, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
+ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "deleteScheduleOverride", overrideId: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "recordScheduledTaskRun", taskId: string, occurrenceAt: string, runAt: string, result: string, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
 export type EditedRow = { id: string, version: string, };
 

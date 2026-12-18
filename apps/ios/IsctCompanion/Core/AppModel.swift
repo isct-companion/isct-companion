@@ -934,10 +934,9 @@ extension AppModel {
         return form
     }
 
-    /// Sets it for every week or for this class alone. `false` when Core did
-    /// not take it.
-    func setClassRoom(_ key: String, room: String, everyWeek: Bool) async -> Bool {
-        await editWorkspace(.setClassRoom(key: key, room: room, everyWeek: everyWeek))
+    /// Sets it for the classes `scope` names. `false` when Core did not take it.
+    func setClassRoom(_ key: String, room: String, scope: RoomScope) async -> Bool {
+        await editWorkspace(.setClassRoom(key: key, room: room, scope: scope))
     }
 }
 

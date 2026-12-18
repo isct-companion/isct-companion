@@ -60,8 +60,11 @@ private struct SessionMarks: ViewModifier {
                     ))
                 }
             }
+            // Apart from the marks: it opens a form of its own.
             if block.roomEditable == true {
-                Button(t("timetable.changeRoom"), systemImage: "mappin") { changesRoom = true }
+                Section {
+                    Button(t("timetable.changeRoom"), systemImage: "mappin") { changesRoom = true }
+                }
             }
         }
         .sheet(isPresented: $changesRoom) { ClassRoomSheet(block: block) }

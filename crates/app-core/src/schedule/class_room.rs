@@ -1,6 +1,7 @@
-//! The room the person gives a class, every week or this once.
+//! The room the person gives a class: every class of the course, every week
+//! of this class's slot, or this once.
 //!
-//! Every week, their own course takes it in its meeting. A school course keeps
+//! For every week, their own course takes it in its meetings. A school course keeps
 //! the school's meetings: its overlay holds the person's room per weekly slot
 //! (`rooms`, `MeetingRoomOverride`) with the school's room at that time
 //! (`base`). Whether the school changed the room since is told by comparing
@@ -15,6 +16,32 @@ use serde_json::{json, Value};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+/// Which classes a room is set for.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum RoomScope {
+    /// Every weekly class of the course.
+    Course,
+    /// Every week of this class's weekday and time.
+    Slot,
+    /// This class alone.
+    Once,
+}
+
+/// The weekday and time a slot's choice names.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSlot {
+    /// 1 = Monday … 7 = Sunday.
+    pub day: u8,
+    /// The first and last teaching period; none for a time of its own.
+    pub periods: Option<[u8; 2]>,
+    pub start_time: String,
+    pub end_time: String,
+}
+
 /// What the form for a class's room opens with.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -22,11 +49,14 @@ use ts_rs::TS;
 pub struct ClassRoom {
     /// The room as the school prints it or the person typed it.
     pub room: String,
-    /// The class meets weekly, so the room can be set for every week.
-    pub every_week: bool,
-    /// The form opens on this class alone: it has a room of its own already,
-    /// or is no weekly class.
-    pub once: bool,
+    /// The choices to offer, in order: every class only where the course has
+    /// more than one weekly slot, and this class alone always.
+    pub scopes: Vec<RoomScope>,
+    /// The choice the form opens on: this class alone when it has a room of
+    /// its own already, else its slot.
+    pub scope: RoomScope,
+    /// The weekday and time of `RoomScope::Slot`.
+    pub slot: Option<RoomSlot>,
     /// The school's room for the slot, as shown; none for the person's own
     /// course and where the school gives none. An empty form follows it.
     pub school_room: Option<String>,
@@ -114,10 +144,39 @@ pub(super) fn class_room(
         .filter(|(course, meeting)| is_own(course) || slot_key(meeting).is_some());
     let once = weekly.is_none() || change.is_some_and(|change| text(change, "room").is_some());
     let school = weekly.as_ref().filter(|(course, _)| !is_own(course));
+    let mut scopes = Vec::new();
+    if let Some((course, _)) = &weekly {
+        let id = text_or_empty(course, "id");
+        let stored = visible_by_id(workspace, "courses", id).unwrap_or(course);
+        if weekly_meetings(stored).count() > 1 {
+            scopes.push(RoomScope::Course);
+        }
+        scopes.push(RoomScope::Slot);
+    }
+    scopes.push(RoomScope::Once);
+    // The slot as the course holds it: a class moved to another day, or held
+    // on a replacement day, still names its own weekday.
+    let slot = weekly.as_ref().and_then(|(_, meeting)| {
+        let small = |value: Option<&Value>| u8::try_from(value?.as_u64()?).ok();
+        let periods = array(meeting, "periods");
+        Some(RoomSlot {
+            day: small(array(meeting, "days").first())?,
+            periods: small(periods.first())
+                .zip(small(periods.last()))
+                .map(|(a, b)| [a, b]),
+            start_time: session.start_time.clone(),
+            end_time: session.end_time.clone(),
+        })
+    });
     Ok(ClassRoom {
+        slot,
         room: session.room,
-        every_week: weekly.is_some(),
-        once,
+        scopes,
+        scope: if once {
+            RoomScope::Once
+        } else {
+            RoomScope::Slot
+        },
         school_room: school
             .map(|(_, meeting)| rooms.label(school_room(meeting)))
             .filter(|room| !room.is_empty()),
@@ -135,23 +194,35 @@ pub(crate) enum WeeklyRoom {
     Overlay { course_id: String, rooms: Value },
 }
 
-/// What storing `room` for every week of the class `key` names writes. On a
-/// school course the school's own room, or none, follows the school again; any
-/// other is kept with the school's room of now, which settles a conflict.
+/// The weekly meetings of a course: all of the person's own, and those of a
+/// school course the school names a slot by.
+fn weekly_meetings(course: &Value) -> impl Iterator<Item = &Value> {
+    let own = is_own(course);
+    array(course, "meetings")
+        .iter()
+        .filter(move |meeting| own || slot_key(meeting).is_some())
+}
+
+/// What storing `room` for the weekly classes `scope` names, from the class
+/// `key` names, writes: its slot, or every slot of its course. On a school
+/// course the school's own room, or none, follows the school again; any other
+/// is kept with the school's room of now, which settles a conflict.
 pub(crate) fn weekly_room(
     workspace: &Value,
     rooms: &Rooms,
     key: &str,
     room: &str,
+    scope: RoomScope,
 ) -> Result<WeeklyRoom, ScheduleError> {
     let (course, meeting) = weekly_meeting(workspace, rooms, key)?.ok_or_else(no_class)?;
     let course_id = text_or_empty(&course, "id").to_owned();
+    // The session's course holds the meetings of one quarter only.
+    let stored = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
+    let chosen = |candidate: &Value| scope == RoomScope::Course || *candidate == meeting;
     if is_own(&course) {
-        // The session's course holds the meetings of one quarter only.
-        let stored = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
         let mut meetings = stored["meetings"].clone();
         for stored in meetings.as_array_mut().into_iter().flatten() {
-            if *stored == meeting {
+            if chosen(stored) {
                 stored["room"] = room.into();
             }
         }
@@ -160,15 +231,20 @@ pub(crate) fn weekly_room(
             meetings,
         });
     }
-    let slot = slot_key(&meeting).ok_or_else(no_class)?;
-    let base = school_room(&meeting);
-    let mut entries: Vec<_> = overrides(&course)
-        .iter()
-        .filter(|entry| text(entry, "slot") != Some(slot.as_str()))
-        .cloned()
-        .collect();
-    if differs(rooms.table(), room, base) {
-        entries.push(json!({"slot": slot, "room": room, "base": base}));
+    let mut entries = overrides(&course).to_vec();
+    let mut found = false;
+    for meeting in weekly_meetings(stored).filter(|meeting| chosen(meeting)) {
+        let (Some(slot), base) = (slot_key(meeting), school_room(meeting)) else {
+            continue;
+        };
+        found = true;
+        entries.retain(|entry| text(entry, "slot") != Some(slot.as_str()));
+        if differs(rooms.table(), room, base) {
+            entries.push(json!({"slot": slot, "room": room, "base": base}));
+        }
+    }
+    if !found {
+        return Err(no_class());
     }
     Ok(WeeklyRoom::Overlay {
         course_id,
