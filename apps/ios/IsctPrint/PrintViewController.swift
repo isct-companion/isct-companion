@@ -2,14 +2,20 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Receives one document while the provider's grant is live. The app takes
-/// the published transfer when the person opens it and confirms the print.
+/// Receives one document while the provider's grant is live, then brings
+/// the app forward on its print screen, as "Hand in assignment" brings it
+/// forward on its inbox. Should the app not open, the file waits in the App
+/// Group and the sheet says to open the app.
 final class PrintViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let items = extensionContext?.inputItems as? [NSExtensionItem]
         let provider = items?.first?.attachments?.first
-        let host = UIHostingController(rootView: PrintHandoff(provider: provider) { [weak self] in
+        let host = UIHostingController(rootView: PrintHandoff(provider: provider, openApp: { [weak self] in
+            // On screen by now, so the responder chain reaches the application.
+            guard let self else { return false }
+            return ExtensionInput.openApp(from: self, to: .print)
+        }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         })
         addChild(host)
@@ -22,6 +28,7 @@ final class PrintViewController: UIViewController {
 
 private struct PrintHandoff: View {
     let provider: NSItemProvider?
+    let openApp: () -> Bool
     let finish: () -> Void
     @State private var message: String?
 
@@ -56,6 +63,10 @@ private struct PrintHandoff: View {
                     defer { transfer.discard() }
                     try Task.checkCancellation()
                     try SharedInbox.publish(transfer, choice: nil, to: .print)
+                    if openApp() {
+                        finish()
+                        return
+                    }
                     message = t("campusPrint.handoff.saved")
                 } catch CocoaError.fileReadTooLarge {
                     message = t("campusPrint.notice.tooLarge", ["megabytes": limitMiB])

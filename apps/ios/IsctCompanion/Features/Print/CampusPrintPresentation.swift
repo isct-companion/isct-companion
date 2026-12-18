@@ -8,8 +8,11 @@ struct CampusPrintPresentation: ViewModifier {
     @State private var request: CampusPrintRequest?
     private var run: CampusPrintRun { .shared }
 
+    /// A handed-over file opens even while another print is sending: the
+    /// sheet shows that send first, then the new file, as on Android. Only
+    /// a finished print's result, shown as an alert, goes first.
     private var canReceive: Bool {
-        guard case .idle = run.state else { return false }
+        if case .ended = run.state { return false }
         return phase == .active && model.status == .ready && request == nil && inbox.transfer == nil
     }
 
@@ -30,6 +33,9 @@ struct CampusPrintPresentation: ViewModifier {
             }
             .onChange(of: canReceive, initial: true) { _, ready in
                 if ready { takeNext() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: CampusPrintRequest.handedOver)) { _ in
+                takeNext()
             }
     }
 

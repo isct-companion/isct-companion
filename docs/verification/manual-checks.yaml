@@ -6028,32 +6028,39 @@ checks:
     steps:
       - action: |
           On each phone, share the PDF from Files to "学内プリンタで印刷"
-          ("Print via campus printer"). On iOS, check the saved-file message,
-          tap Done and open IsctCompanion. Read the print settings on each phone.
+          ("Print via campus printer"). Read the print settings on each phone.
         reason: |
-          No account is saved, so the screen must say to save the Tokyo Tech
+          The app must open on its print screen by itself, on iOS too, where
+          the action extension hands the file over through the App Group and
+          brings the app forward without a separate step. No account is saved,
+          so the screen must say to save the Tokyo Tech
           account first and keep 印刷 off; the share sheet must also list
           "課題を提出" for handing in, apart from printing, and must not
           offer printing for the Word file.
       - action: |
-          Save the account, share the PDF again, tap the second thumbnail,
-          then the third, set two copies, two-sided, black and white, and
-          print. Leave the screen while it sends.
+          Save the account, share the PDF again, tap 選択を解除, tap the second
+          thumbnail, then the third, set two copies, two-sided, black and
+          white, and print. Leave the app while it sends.
         reason: |
-          The first tap must choose only page 2, the second add page 3
-          ("2-3", 2 pages, 1 sheet x 2), the job must be billed to the
-          student, and only pages 2 and 3 must come out, twice; the send
-          must finish with the app in the background and a notification
-          must say how it ended. With notifications disabled, return to the
-          app: the same result must remain until acknowledged.
+          All pages are marked while all print; clearing leaves none and keeps
+          印刷 off, then the taps choose page 2 and add page 3 ("2-3", 2 pages,
+          1 sheet x 2). The job must be billed to the student, and only pages
+          2 and 3 must come out, twice; the send must finish with the app in
+          the background and a notification must say how it ended. With
+          notifications disabled, return to the app: the same result must
+          remain until acknowledged. Print once more and stay in the app on
+          another screen: the result must show in the app and no notification
+          may appear, on either phone.
       - action: |
-          While a send is pending, share a different PDF and return to the app.
-          Acknowledge the first result, check the new filename and close the
-          settings without printing.
+          While a send is pending, share a different PDF. Wait for the first
+          send to end, acknowledge its result, check the new filename and
+          close the settings without printing.
         reason: |
-          Confirming the earlier result must release its job without sending
-          or discarding the new document. The printer must show only the
-          originally submitted job.
+          On both phones the print screen must open at once on the pending
+          send, then show its result, then the new document. Confirming the
+          earlier result must release its job without sending or discarding
+          the new document. The printer must show only the originally
+          submitted job.
       - action: |
           Share the landscape photo, switch it between 縦 and 横, turn it
           once, and print it in colour on A4.
@@ -6107,6 +6114,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Print/CampusPrint.swift
       - apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift
       - apps/ios/IsctPrint/PrintViewController.swift
+      - apps/ios/ExtensionShared/ExtensionInput.swift
       - crates/app-ffi/src/campus_print.rs
       - crates/app-core/src/campus_printer/mod.rs
       - crates/adpt-printer/src/pages.rs

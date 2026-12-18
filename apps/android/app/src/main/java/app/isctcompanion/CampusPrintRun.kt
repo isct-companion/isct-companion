@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.app.Notification
@@ -79,13 +81,19 @@ internal object CampusPrintRun {
                 runCatching { op.value() }
                 refresh(app.model)
                 val ended = current.value as? CampusPrintProgress.Ended
-                if (ended != null && ended.id == id && visibleScreens == 0) notify(app, ended)
+                // As on iOS: a notification only when the app is not in
+                // front. In front, the print screen or the app's own
+                // dialog (CampusPrintResultDialog) shows how it ended.
+                if (ended != null && ended.id == id && !inFront()) notify(app, ended)
             } finally {
                 CampusPrintSending.release(app)
             }
         }
         return id
     }
+
+    private fun inFront(): Boolean =
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private fun notify(context: Context, ended: CampusPrintProgress.Ended) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return

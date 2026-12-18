@@ -295,7 +295,7 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SHARE-HAND-IN` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/SharedInbox.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/InboxSheet.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/HandInCard.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelHandIn.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>crates/app-ffi/src/hand_in.rs<br>crates/app-core/src/school_browser/submission.rs<br>crates/adpt-isct/assets/assignment-upload.js |
 | `ANDROID-APP-UPDATE` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/AppNotices.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt |
 | `APP-UPDATE-PROMPT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/useDesktopUpdates.ts<br>apps/desktop/src/store/app-update.ts<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift |
-| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/adpt-printer/src/pages.rs<br>crates/adpt-printer/src/lpd.rs |
+| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>apps/ios/ExtensionShared/ExtensionInput.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/adpt-printer/src/pages.rs<br>crates/adpt-printer/src/lpd.rs |
 | `IOS-SETTINGS-PAGES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/StudyProfileScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/DataUpdatesScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift |
 | `MOBILE-NOTIFICATION-PERMISSION` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/NotificationScheduler.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/NotificationScheduler.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/NotificationSettings.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AssignmentLeadsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsRows.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/AndroidManifest.xml |
 | `IOS-TODAY-CLASS-STACK` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
@@ -6868,27 +6868,34 @@ file; and access to the print release or billing page.
 **Steps**
 
 1. On each phone, share the PDF from Files to "学内プリンタで印刷"
-   ("Print via campus printer"). On iOS, check the saved-file message,
-   tap Done and open IsctCompanion. Read the print settings on each phone.
-   - *Why:* No account is saved, so the screen must say to save the Tokyo Tech
+   ("Print via campus printer"). Read the print settings on each phone.
+   - *Why:* The app must open on its print screen by itself, on iOS too, where
+     the action extension hands the file over through the App Group and
+     brings the app forward without a separate step. No account is saved,
+     so the screen must say to save the Tokyo Tech
      account first and keep 印刷 off; the share sheet must also list
      "課題を提出" for handing in, apart from printing, and must not
      offer printing for the Word file.
-2. Save the account, share the PDF again, tap the second thumbnail,
-   then the third, set two copies, two-sided, black and white, and
-   print. Leave the screen while it sends.
-   - *Why:* The first tap must choose only page 2, the second add page 3
-     ("2-3", 2 pages, 1 sheet x 2), the job must be billed to the
-     student, and only pages 2 and 3 must come out, twice; the send
-     must finish with the app in the background and a notification
-     must say how it ended. With notifications disabled, return to the
-     app: the same result must remain until acknowledged.
-3. While a send is pending, share a different PDF and return to the app.
-   Acknowledge the first result, check the new filename and close the
-   settings without printing.
-   - *Why:* Confirming the earlier result must release its job without sending
-     or discarding the new document. The printer must show only the
-     originally submitted job.
+2. Save the account, share the PDF again, tap 選択を解除, tap the second
+   thumbnail, then the third, set two copies, two-sided, black and
+   white, and print. Leave the app while it sends.
+   - *Why:* All pages are marked while all print; clearing leaves none and keeps
+     印刷 off, then the taps choose page 2 and add page 3 ("2-3", 2 pages,
+     1 sheet x 2). The job must be billed to the student, and only pages
+     2 and 3 must come out, twice; the send must finish with the app in
+     the background and a notification must say how it ended. With
+     notifications disabled, return to the app: the same result must
+     remain until acknowledged. Print once more and stay in the app on
+     another screen: the result must show in the app and no notification
+     may appear, on either phone.
+3. While a send is pending, share a different PDF. Wait for the first
+   send to end, acknowledge its result, check the new filename and
+   close the settings without printing.
+   - *Why:* On both phones the print screen must open at once on the pending
+     send, then show its result, then the new document. Confirming the
+     earlier result must release its job without sending or discarding
+     the new document. The printer must show only the originally
+     submitted job.
 4. Share the landscape photo, switch it between 縦 and 横, turn it
    once, and print it in colour on A4.
    - *Why:* The page preview must follow the orientation and the turn, and the
@@ -6942,6 +6949,7 @@ in crates/adpt-printer/src/tests.
 - `apps/ios/IsctCompanion/Features/Print/CampusPrint.swift`
 - `apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift`
 - `apps/ios/IsctPrint/PrintViewController.swift`
+- `apps/ios/ExtensionShared/ExtensionInput.swift`
 - `crates/app-ffi/src/campus_print.rs`
 - `crates/app-core/src/campus_printer/mod.rs`
 - `crates/adpt-printer/src/pages.rs`

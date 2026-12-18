@@ -21,13 +21,21 @@ enum ExtensionInput {
         }
     }
 
-    /// Brings the app forward on its hand-in inbox. Extensions have no API for this
-    /// (`UIApplication.open` is unavailable to them), so the URL goes to the
-    /// application found up the responder chain through the Objective-C
+    /// Where the app opens: its hand-in inbox, or the print screen on the
+    /// file the "Print via campus printer" action handed over.
+    enum Destination: String {
+        case inbox
+        case print
+    }
+
+    /// Brings the app forward on `destination`. Extensions have no API for
+    /// this (`UIApplication.open` is unavailable to them), so the URL goes to
+    /// the application found up the responder chain through the Objective-C
     /// runtime. Should that ever stop working, the files still wait in the
-    /// inbox for the next time the app opens.
-    static func openApp(from start: UIResponder) {
-        guard let url = URL(string: "isctcompanion://inbox") else { return }
+    /// App Group for the next time the app opens; `false` says so.
+    @discardableResult
+    static func openApp(from start: UIResponder, to destination: Destination = .inbox) -> Bool {
+        guard let url = URL(string: "isctcompanion://\(destination.rawValue)") else { return false }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = start
         while let current = responder {
@@ -35,9 +43,10 @@ enum ExtensionInput {
                 typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
                 let open = unsafeBitCast(current.method(for: selector), to: Open.self)
                 open(current, selector, url as NSURL, NSDictionary(), nil)
-                return
+                return true
             }
             responder = current.next
         }
+        return false
     }
 }

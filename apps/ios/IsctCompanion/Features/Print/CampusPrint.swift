@@ -26,6 +26,11 @@ final class CampusPrintRequest: Identifiable, Sendable {
         transfer?.discard()
     }
 
+    /// Posted when the action brings the app forward on a file it handed
+    /// over (`isctcompanion://print`), which may come while the app is
+    /// already in front, so no change of phase would take it.
+    static let handedOver = Notification.Name("app.isctcompanion.print.handedOver")
+
     /// The print the action handed over, if one waits.
     static func shared() -> CampusPrintRequest? {
         guard let transfer = SharedInbox.take(from: .print) else { return nil }

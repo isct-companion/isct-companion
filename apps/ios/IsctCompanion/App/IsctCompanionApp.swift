@@ -225,6 +225,10 @@ struct RootView: View {
                     Task { await inbox.receiveOpenIn(url) }
                 } else if url.scheme == "isctcompanion", url.host == "inbox" {
                     inbox.refresh()
+                } else if url.scheme == "isctcompanion", url.host == "print" {
+                    // The "Print via campus printer" action handed a file
+                    // over; the print sheet opens on it.
+                    NotificationCenter.default.post(name: CampusPrintRequest.handedOver, object: nil)
                 } else if url.scheme == "isctcompanion", url.host == "widget" {
                     widgetURL = url
                 }

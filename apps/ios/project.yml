@@ -303,8 +303,8 @@ targets:
         Demo:
           CODE_SIGN_ENTITLEMENTS: ""
   # Action extension: "Print via campus printer" in the share sheet's
-  # actions. Hands one PDF or picture to the app's own print screen, which
-  # Core sends to the campus printer.
+  # actions. Hands one PDF or picture to the app and brings it forward on
+  # its own print screen, which Core sends to the campus printer.
   IsctPrint:
     type: app-extension
     platform: iOS
@@ -317,6 +317,7 @@ targets:
         buildPhase: resources
       - path: ../../crates/app-core/src/campus_printer/max-document-mib.json
         buildPhase: resources
+      - path: ExtensionShared
       - path: IsctCompanion/Shared/SharedInbox.swift
     dependencies:
       - package: IsctWidgets

@@ -55,19 +55,24 @@ struct CampusPrintScreen: View {
                 if id == submittedID { dismiss() }
             }, again: id == submittedID ? { run.acknowledge(model, id: id) } : nil)
         case .idle:
-            switch loaded {
-            case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .unsupported:
-                ContentUnavailableView {
-                    Label(request.name, systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(t("campusPrint.screen.otherFiles"))
-                }
-            case let .ready(document):
-                if let capabilities = try? campusPrinterCapabilities() {
+            // Without Core's printer settings there is nothing to offer.
+            if let capabilities = try? campusPrinterCapabilities() {
+                switch loaded {
+                case .loading:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .unsupported:
+                    ContentUnavailableView {
+                        Label(request.name, systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(t("campusPrint.screen.otherFiles"))
+                    }
+                case let .ready(document):
                     PrintSettings(document: document, capabilities: capabilities, submittedID: $submittedID)
-                } else {
+                }
+            } else {
+                ContentUnavailableView {
+                    Label(t("campusPrint.window.printToCampusPrinter"), systemImage: "exclamationmark.triangle")
+                } description: {
                     Text(t("campusPrint.screen.checkFailed"))
                 }
             }

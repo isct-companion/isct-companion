@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.core.CampusPrintColor
 import app.isctcompanion.core.CampusPrintImageLayout
+import app.isctcompanion.core.CampusPrinterCapabilities
 import app.isctcompanion.core.CampusPrinterState
 import app.isctcompanion.core.CampusPrintMessage
 import app.isctcompanion.core.campusPrintImageLayout
@@ -98,7 +99,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Core's words for a document past its limit. */
-private fun tooLargeText(): String = t("campusPrint.notice.tooLarge", "megabytes" to maxDocumentBytes() / (1024 * 1024))
+private fun tooLargeText(capabilities: CampusPrinterCapabilities): String =
+    t("campusPrint.notice.tooLarge", "megabytes" to capabilities.maxDocumentBytes.toLong() / (1024 * 1024))
 
 // ---- The screen ----
 
@@ -118,6 +120,8 @@ internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClo
         }
     }
     var submittedID by rememberSaveable { mutableStateOf<Long?>(null) }
+    // As on iOS: without Core's printer settings there is nothing to offer.
+    val capabilities = remember { runCatching { campusPrinterCapabilities() }.getOrNull() }
     TabPage(
         t("campusPrint.window.printToCampusPrinter"),
         navigationIcon = {
@@ -135,13 +139,15 @@ internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClo
                         if (ownJob) onClose()
                     }, onAgain = acknowledge.takeIf { ownJob })
                 }
-                CampusPrintProgress.Idle -> when (val document = loaded) {
+                CampusPrintProgress.Idle -> if (capabilities == null) {
+                    EmptyState(Icons.Rounded.ErrorOutline, t("campusPrint.screen.checkFailed"))
+                } else when (val document = loaded) {
                     LoadedPrintDocument.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Theme.colors.accent)
                     }
-                    LoadedPrintDocument.TooLarge -> EmptyState(Icons.Rounded.ErrorOutline, tooLargeText())
+                    LoadedPrintDocument.TooLarge -> EmptyState(Icons.Rounded.ErrorOutline, tooLargeText(capabilities))
                     LoadedPrintDocument.Unsupported -> EmptyState(Icons.Rounded.ErrorOutline, t("campusPrint.screen.otherFiles"))
-                    is LoadedPrintDocument.Ready -> SettingsView(app, document.document) { submittedID = it.toLong() }
+                    is LoadedPrintDocument.Ready -> SettingsView(app, document.document, capabilities) { submittedID = it.toLong() }
                 }
             }
         }
@@ -149,8 +155,12 @@ internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClo
 }
 
 @Composable
-private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocument, submitted: (ULong) -> Unit) {
-    val capabilities = remember { campusPrinterCapabilities() }
+private fun ColumnScope.SettingsView(
+    app: IsctApplication,
+    document: PrintDocument,
+    capabilities: CampusPrinterCapabilities,
+    submitted: (ULong) -> Unit,
+) {
     val maxCopies = capabilities.maxCopies.toInt()
     val total = document.pages
     var copies by rememberSaveable { mutableIntStateOf(1) }
@@ -342,10 +352,10 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
     }
 
     // Larger than Core takes: refused here, before anything is read.
-    val tooLarge = remember(document.file) { document.isPdf && document.file.length() > maxDocumentBytes() }
+    val tooLarge = remember(document.file) { document.isPdf && document.file.length() > capabilities.maxDocumentBytes.toLong() }
     val blocked = pagesBad || tooLarge || check !is CampusPrinterState.Ready
     BottomBar(
-        summary = if (tooLarge) tooLargeText() else if (pagesBad || document.isPdf && total == 0) "" else t("campusPrint.screen.summary", "pages" to count, "sheets" to sheets, "copies" to copies),
+        summary = if (tooLarge) tooLargeText(capabilities) else if (pagesBad || document.isPdf && total == 0) "" else t("campusPrint.screen.summary", "pages" to count, "sheets" to sheets, "copies" to copies),
     ) {
         ActionButton(t("campusPrint.window.print"), onClick = {
             val job = CampusPrintJob(
