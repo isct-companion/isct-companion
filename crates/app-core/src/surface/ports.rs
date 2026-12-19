@@ -17,15 +17,17 @@ pub use crate::events::{EventError, EventSink};
 
 // The embedded school pages: the native web view, and what it reports.
 pub use app_school::browser::{
-    ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserFuture,
-    BrowserId, DenyReason, DownloadDisposition, History, LoadFailed, LoadFailure,
+    ActionId, BecameDownload, Browser, BrowserAction, BrowserCommand, BrowserError, BrowserFuture,
+    BrowserId, BrowserListener, DenyReason, DownloadDisposition, History, LoadFailed, LoadFailure,
     NavigationDecision, NavigationKind, NavigationRequest, NewWindowDecision, NewWindowRequest,
-    OtpScript, PageId, PageLoaded, SchoolBrowser, SchoolBrowserListener, SchoolWebSurface,
-    WindowFeatures,
+    PageId, PageLoaded, PageScript, SchoolWebSurface, WindowFeatures,
 };
 
 // The web view's cookie store.
-pub use app_school::session::{WebCookie, WebCookieRead, WebCookieSeed};
+pub use app_infra::web_view::WebCookieRead;
+#[cfg(not(feature = "volatile-web-sessions"))]
+pub use app_school::session::read_cookie_info;
+pub use app_school::session::{WebCookie, WebCookieSeed};
 
 // The system browser an OAuth sign-in runs in, and the client it signs in for.
 #[cfg(not(target_os = "ios"))]

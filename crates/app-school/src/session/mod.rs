@@ -56,7 +56,8 @@ mod web;
 
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub(crate) use cookies::identity_pages;
-pub use cookies::WebCookieRead;
+#[cfg(any(test, not(feature = "volatile-web-sessions")))]
+pub use cookies::read_cookie_info;
 pub(crate) use hold::Hold;
 pub(crate) use identity::Ended;
 pub use identity::SignInAdmission;
@@ -1150,7 +1151,7 @@ impl SchoolSessions {
     pub(crate) async fn accept_web_sign_in(
         &self,
         profile: SchoolAuthProfile,
-        reads: &[WebCookieRead],
+        reads: &[app_infra::web_view::WebCookieRead],
     ) -> bool {
         self.0.accept_web_sign_in(profile, reads).await
     }

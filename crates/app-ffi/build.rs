@@ -153,6 +153,32 @@ impl VisitMut for SyncRenames {
         syn::visit_mut::visit_type_path_mut(self, path);
     }
 }
+/// The web view port, generic over the site its views belong to. The shells
+/// see it at the school's sites, under the names `app_school::browser` gives it.
+const WEB_VIEW_PORT: &str = "../../app-infra/src/web_view/port.rs";
+struct SchoolWebView;
+impl VisitMut for SchoolWebView {
+    fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
+    fn visit_generics_mut(&mut self, generics: &mut syn::Generics) {
+        *generics = syn::Generics::default();
+    }
+    fn visit_path_segment_mut(&mut self, segment: &mut syn::PathSegment) {
+        let at_site: PathArguments = PathArguments::AngleBracketed(syn::parse_quote!(<S>));
+        if segment.arguments == at_site {
+            segment.arguments = PathArguments::None;
+        }
+        syn::visit_mut::visit_path_segment_mut(self, segment);
+    }
+    fn visit_ident_mut(&mut self, ident: &mut syn::Ident) {
+        let name = match ident.to_string().as_str() {
+            "S" => "SchoolSite",
+            "Surface" => "SchoolWebSurface",
+            "FailedLoad" => "SchoolWebFailure",
+            _ => return,
+        };
+        *ident = syn::Ident::new(name, ident.span());
+    }
+}
 fn read_items(path: &Path) -> Result<Vec<Item>, Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={}", path.display());
     Ok(syn::parse_file(&fs::read_to_string(path)?)?.items)
@@ -228,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-school/src/session/reach.rs",
         "../../app-school/src/browser/mod.rs",
         "../../app-rules/src/school/styles.rs",
-        "../../app-school/src/browser/port.rs",
+        WEB_VIEW_PORT,
         "../../app-school/src/browser/otp_types.rs",
         "../../app-rules/src/school/site.rs",
         "../../app-jobs/src/cloud/mod.rs",
@@ -282,7 +308,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             items.push(item);
         }
-        for item in items {
+        for mut item in items {
+            if name == WEB_VIEW_PORT {
+                SchoolWebView.visit_item_mut(&mut item);
+            }
             match item {
                 Item::Struct(mut item)
                     if matches!(item.fields, syn::Fields::Named(_))

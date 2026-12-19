@@ -3,7 +3,7 @@ use crate::{
     session::auth::{SchoolAuthProfile, SchoolAuthService},
     session::{SchoolSessions, WebCookie, WebCookieSeed},
 };
-use app_infra::{http::BoxFuture, vault::test_support::NoVault};
+use app_infra::{http::BoxFuture, vault::test_support::NoVault, web_view::WebCookieRead};
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use std::{
     collections::HashMap,
@@ -26,7 +26,7 @@ impl Events {
 
 #[derive(Default)]
 struct FakeBrowser {
-    listener: Mutex<Option<Weak<dyn SchoolBrowserListener>>>,
+    listener: Mutex<Option<Weak<dyn BrowserListener<SchoolSite>>>>,
     commands: Mutex<Vec<BrowserCommand>>,
     current: Mutex<HashMap<BrowserId, Url>>,
     /// Report the next dispatch as sent to a view that no longer exists.
@@ -43,7 +43,7 @@ struct FakeBrowser {
     apart: Mutex<Vec<(BrowserId, Url, Vec<SchoolSite>)>>,
     /// The engine keeps no second store: it refuses such a view.
     one_store: AtomicBool,
-    apart_cookies: Mutex<Vec<crate::session::WebCookieRead>>,
+    apart_cookies: Mutex<Vec<WebCookieRead>>,
 }
 
 impl FakeBrowser {
@@ -57,7 +57,7 @@ impl FakeBrowser {
         current.keys().find(|id| id.site == site).copied()
     }
 
-    fn listener(&self) -> Arc<dyn SchoolBrowserListener> {
+    fn listener(&self) -> Arc<dyn BrowserListener<SchoolSite>> {
         self.listener
             .lock()
             .unwrap()
@@ -95,8 +95,8 @@ async fn settle(attempt: usize) {
     }
 }
 
-impl SchoolBrowser for FakeBrowser {
-    fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
+impl Browser<SchoolSite> for FakeBrowser {
+    fn attach(&self, listener: Weak<dyn BrowserListener<SchoolSite>>) -> Result<(), BrowserError> {
         self.listener.lock().unwrap().replace(listener);
         Ok(())
     }
@@ -119,10 +119,7 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
-    fn apart_cookies(
-        &self,
-        _browser: BrowserId,
-    ) -> BrowserFuture<'_, Vec<crate::session::WebCookieRead>> {
+    fn apart_cookies(&self, _browser: BrowserId) -> BrowserFuture<'_, Vec<WebCookieRead>> {
         let held = self.apart_cookies.lock().unwrap().clone();
         Box::pin(async move { Ok(held) })
     }
@@ -1030,8 +1027,8 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
 }
 
 /// The provider's session in a store the person signed in in.
-fn signed_in() -> crate::session::WebCookieRead {
-    crate::session::WebCookieRead {
+fn signed_in() -> WebCookieRead {
+    WebCookieRead {
         name: "_exgen_idp_session".into(),
         value: "signed-in".into(),
         domain: "isct.ex-tic.com".into(),
@@ -1260,7 +1257,7 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     let inspections = |web: &ByHand| {
         let commands = web.browser.commands.lock().unwrap();
         let eval =
-            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOtp { .. });
+            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOnPage { .. });
         commands.iter().filter(eval).count()
     };
 
@@ -1348,7 +1345,7 @@ async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
             let eval = commands
                 .iter()
                 .filter_map(|command| match &command.command {
-                    BrowserAction::EvalOtp { page, .. } => Some((*page, command.action)),
+                    BrowserAction::EvalOnPage { page, .. } => Some((*page, command.action)),
                     _ => None,
                 });
             eval.collect::<Vec<_>>()
@@ -1357,7 +1354,7 @@ async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
             .await;
         let (page, action) = evals(&web)[count - 1];
         let listener = web.browser.listener();
-        listener.otp_script_result(page, action, Some(reply.into()));
+        listener.script_result(page, action, Some(reply.into()));
         drain().await;
     };
     let goes_to = async |count: usize, url: &str| {

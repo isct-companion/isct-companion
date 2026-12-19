@@ -1,16 +1,15 @@
 use super::policy::{
-    is_logout_url, navigation_rule, new_window_rule, reopen_url, restore_record, DenyReason,
-    Verdict,
+    is_logout_url, navigation_rule, new_window_rule, reopen_url, restore_record, Verdict,
 };
 use super::{
-    ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
-    DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
-    NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
-    SchoolBrowserError, SchoolBrowserListener, SchoolWebAccess, SchoolWebAction, SchoolWebEntry,
-    SchoolWebEvent, SchoolWebEvents, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
-    SchoolWebProblem, SchoolWebResult,
+    ActionId, BecameDownload, Browser, BrowserAction, BrowserCommand, BrowserError, BrowserId,
+    BrowserListener, DenyReason, DownloadDisposition, History, LoadFailed, LoadFailure,
+    NavigationDecision, NavigationKind, NavigationRequest, NewWindowDecision, NewWindowRequest,
+    PageId, PageLoaded, PageScript, SchoolBrowserError, SchoolWebAccess, SchoolWebAction,
+    SchoolWebEntry, SchoolWebEvent, SchoolWebEvents, SchoolWebFailure, SchoolWebNotice,
+    SchoolWebPage, SchoolWebProblem, SchoolWebResult,
 };
-use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
+use super::{SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
     session::address::{
         bare_path, browsing_url, is_identity_login, is_login_url, is_sign_in_page, outside_school,
@@ -74,20 +73,20 @@ struct Inner {
     /// The accounts' identities, written into the web view before an
     /// App-initiated navigation.
     sessions: SchoolSessions,
-    browser: Arc<dyn SchoolBrowser>,
+    browser: Arc<dyn Browser<SchoolSite>>,
     state: Mutex<State>,
     tasks: RuntimeTasks,
     runtime: tokio::runtime::Handle,
     next_generation: AtomicU64,
     next_action: AtomicU64,
-    listener: Mutex<Option<Arc<dyn SchoolBrowserListener>>>,
+    listener: Mutex<Option<Arc<dyn BrowserListener<SchoolSite>>>>,
     restore_io: Mutex<()>,
     /// Told when the person leaves the 教務 site's page.
     kyomu_left: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Told the LMS activity (cmid) whose hand-in page the person left.
     hand_in_left: Mutex<Option<HandInLeft>>,
     /// The document-start scripts last sent to the views
-    /// (`SchoolBrowser::set_look`). Held while sending, so the last change
+    /// (`Browser::set_look`). Held while sending, so the last change
     /// is the last sent.
     look: Mutex<Vec<String>>,
     clock: Clock,
@@ -394,7 +393,7 @@ impl SchoolBrowserEngine {
     pub fn new(
         sessions: SchoolSessions,
         events: SchoolWebEvents,
-        browser: Arc<dyn SchoolBrowser>,
+        browser: Arc<dyn Browser<SchoolSite>>,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
         Self::with_clock(sessions, events, browser, Arc::new(app_infra::clock::now))
     }
@@ -402,7 +401,7 @@ impl SchoolBrowserEngine {
     pub(super) fn with_clock(
         sessions: SchoolSessions,
         events: SchoolWebEvents,
-        browser: Arc<dyn SchoolBrowser>,
+        browser: Arc<dyn Browser<SchoolSite>>,
         clock: Clock,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
@@ -426,7 +425,8 @@ impl SchoolBrowserEngine {
             page_moves: tokio::sync::watch::channel(0).0,
             reopen_turn: tokio::sync::Mutex::new(()),
         });
-        let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
+        let listener: Arc<dyn BrowserListener<SchoolSite>> =
+            Arc::new(Listener(Arc::downgrade(&inner)));
         browser.attach(Arc::downgrade(&listener))?;
         inner.listener.guard().replace(listener);
         let views: std::sync::Weak<dyn AccountViews> = Arc::downgrade(&inner) as _;
@@ -981,7 +981,7 @@ impl SchoolBrowserEngine {
     }
 }
 
-impl SchoolBrowserListener for Listener {
+impl BrowserListener<SchoolSite> for Listener {
     fn can_present_ui(&self, browser: BrowserId) -> bool {
         self.0.upgrade().is_some_and(|inner| {
             !inner.tasks.is_closed()
@@ -1007,12 +1007,12 @@ impl SchoolBrowserListener for Listener {
             });
         }
     }
-    fn otp_script_allowed(&self, page: PageId, action: ActionId, url: &Url) -> bool {
+    fn script_allowed(&self, page: PageId, action: ActionId, url: &Url) -> bool {
         self.0
             .upgrade()
             .is_some_and(|inner| inner.otp_script_allowed(page, action, url))
     }
-    fn otp_script_result(&self, page: PageId, action: ActionId, result: Option<String>) {
+    fn script_result(&self, page: PageId, action: ActionId, result: Option<String>) {
         if let Some(inner) = self.0.upgrade() {
             inner.otp_result(page, action, result);
         }
@@ -1752,7 +1752,7 @@ impl Inner {
         Ok(())
     }
 
-    fn dispatch_eval(&self, browser: BrowserId, script: String) -> Result<(), BrowserError> {
+    fn dispatch_eval(&self, browser: BrowserId, script: String) -> Result<(), SchoolBrowserError> {
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
         self.sent(
             browser,
@@ -1761,7 +1761,8 @@ impl Inner {
                 action,
                 command: BrowserAction::Eval(script),
             }),
-        )
+        )?;
+        Ok(())
     }
 }
 

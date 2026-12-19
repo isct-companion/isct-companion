@@ -123,7 +123,7 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
 /// windows (`school_webkit/mod.rs`, `school_webview2/mod.rs`). A macOS view
 /// loads `start` as it is built, so it is built with the looks of now, from
 /// its first document. One `apart` keeps a store of its own in memory
-/// (`SchoolBrowser::ensure_apart`), which goes with it.
+/// (`Browser::ensure_apart`), which goes with it.
 pub(crate) fn create_webview(
     app: &AppHandle,
     id: BrowserId,

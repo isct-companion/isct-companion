@@ -32,11 +32,11 @@ fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
     );
     // Read back from the store of a sign-in by hand, the cookie names its
     // domain and no host: GetAccess's check of the identity needs it too.
-    let read = WebCookieRead::from_cookie_info(
+    let read = cookies::read_cookie_info(
         "AUTH_SESSION_ID=a; domain=.titech.ac.jp; path=/; secure; httponly",
     )
     .unwrap();
-    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[read.cookie()]);
+    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[cookies::written(&read)]);
     let jar = Snapshot { cookies: identity }.jar();
     assert_eq!(jar.header(&url).as_deref(), Some("AUTH_SESSION_ID=a"));
 }

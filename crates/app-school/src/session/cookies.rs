@@ -4,84 +4,65 @@
 
 use super::WebCookie;
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::web_view::WebCookieRead;
 use std::collections::BTreeMap;
 use url::Url;
 
-/// One cookie as a shell read it from its web store, with every attribute
-/// the platform keeps.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WebCookieRead {
-    pub name: String,
-    pub value: String,
-    /// A domain cookie's has a leading dot; without one it is host-only.
-    pub domain: String,
-    pub path: String,
-    pub secure: bool,
-    pub http_only: bool,
-    /// The `SameSite` value (`None`, `Lax`, `Strict`); `None` when the
-    /// platform reports none.
-    pub same_site: Option<String>,
-    /// The expiry in Unix seconds; `None` for a session cookie.
-    pub expires: Option<i64>,
+/// The cookie a line of Android's `CookieManagerCompat.getCookieInfo`
+/// names. It is written as a `Set-Cookie` value, except that a host-only
+/// cookie has a `domain` too, without the leading dot of a domain
+/// cookie's, which a `Set-Cookie` parser would not tell apart.
+#[cfg(any(test, not(feature = "volatile-web-sessions")))]
+pub fn read_cookie_info(line: &str) -> Option<WebCookieRead> {
+    let parsed = cookie_store::RawCookie::parse(line).ok()?;
+    let domain = line.split(';').skip(1).find_map(|attribute| {
+        let (name, value) = attribute.split_once('=')?;
+        let named = name.trim().eq_ignore_ascii_case("domain");
+        named.then(|| value.trim().to_owned())
+    })?;
+    Some(WebCookieRead {
+        name: parsed.name().to_owned(),
+        value: parsed.value().to_owned(),
+        domain,
+        path: parsed.path().unwrap_or("/").to_owned(),
+        secure: parsed.secure().unwrap_or(false),
+        http_only: parsed.http_only().unwrap_or(false),
+        same_site: parsed.same_site().map(|policy| policy.to_string()),
+        expires: parsed
+            .expires_datetime()
+            .map(|expires| expires.unix_timestamp()),
+    })
 }
 
-impl WebCookieRead {
-    /// The cookie a line of Android's `CookieManagerCompat.getCookieInfo`
-    /// names. It is written as a `Set-Cookie` value, except that a host-only
-    /// cookie has a `domain` too, without the leading dot of a domain
-    /// cookie's, which a `Set-Cookie` parser would not tell apart.
-    #[cfg(any(test, not(feature = "volatile-web-sessions")))]
-    pub fn from_cookie_info(line: &str) -> Option<Self> {
-        let parsed = cookie_store::RawCookie::parse(line).ok()?;
-        let domain = line.split(';').skip(1).find_map(|attribute| {
-            let (name, value) = attribute.split_once('=')?;
-            let named = name.trim().eq_ignore_ascii_case("domain");
-            named.then(|| value.trim().to_owned())
-        })?;
-        Some(Self {
-            name: parsed.name().to_owned(),
-            value: parsed.value().to_owned(),
-            domain,
-            path: parsed.path().unwrap_or("/").to_owned(),
-            secure: parsed.secure().unwrap_or(false),
-            http_only: parsed.http_only().unwrap_or(false),
-            same_site: parsed.same_site().map(|policy| policy.to_string()),
-            expires: parsed
-                .expires_datetime()
-                .map(|expires| expires.unix_timestamp()),
-        })
+/// `read` as the `Set-Cookie` line a browser would have received.
+pub(super) fn written(read: &WebCookieRead) -> WebCookie {
+    let mut parts = vec![format!("{}={}", read.name, read.value)];
+    if read.domain.starts_with('.') {
+        parts.push(format!("Domain={}", read.domain));
     }
-
-    /// The cookie as the `Set-Cookie` line a browser would have received.
-    pub(crate) fn cookie(&self) -> WebCookie {
-        let mut parts = vec![format!("{}={}", self.name, self.value)];
-        if self.domain.starts_with('.') {
-            parts.push(format!("Domain={}", self.domain));
-        }
-        parts.push(format!("Path={}", self.path));
-        if self.secure {
-            parts.push("Secure".to_owned());
-        }
-        if self.http_only {
-            parts.push("HttpOnly".to_owned());
-        }
-        if let Some(same_site) = &self.same_site {
-            parts.push(format!("SameSite={same_site}"));
-        }
-        if let Some(at) = self
-            .expires
-            .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
-        {
-            parts.push(format!("Expires={}", at.format(super::HTTP_DATE)));
-        }
-        WebCookie {
-            url: format!(
-                "https://{}{}",
-                self.domain.trim_start_matches('.'),
-                self.path
-            ),
-            set_cookie: parts.join("; "),
-        }
+    parts.push(format!("Path={}", read.path));
+    if read.secure {
+        parts.push("Secure".to_owned());
+    }
+    if read.http_only {
+        parts.push("HttpOnly".to_owned());
+    }
+    if let Some(same_site) = &read.same_site {
+        parts.push(format!("SameSite={same_site}"));
+    }
+    if let Some(at) = read
+        .expires
+        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+    {
+        parts.push(format!("Expires={}", at.format(super::HTTP_DATE)));
+    }
+    WebCookie {
+        url: format!(
+            "https://{}{}",
+            read.domain.trim_start_matches('.'),
+            read.path
+        ),
+        set_cookie: parts.join("; "),
     }
 }
 

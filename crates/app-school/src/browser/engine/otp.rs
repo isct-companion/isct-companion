@@ -328,9 +328,9 @@ impl Inner {
             .dispatch(BrowserCommand {
                 browser: page.browser,
                 action,
-                command: BrowserAction::EvalOtp {
+                command: BrowserAction::EvalOnPage {
                     page,
-                    script: OtpScript(script),
+                    script: PageScript(script),
                 },
             })
             .is_err()

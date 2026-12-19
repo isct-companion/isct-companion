@@ -1,4 +1,4 @@
-use super::{NavigationKind, NavigationRequest, NewWindowRequest};
+use super::{DenyReason, NavigationKind, NavigationRequest, NewWindowRequest};
 use crate::session::address::{automation_target, browsing_url};
 use url::Url;
 
@@ -117,27 +117,6 @@ pub fn browsing_target(
 pub(crate) fn is_logout_url(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     path.contains("logout") || path.contains("signout")
-}
-
-/// Why a navigation or new window was refused. Every refusal is logged.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DenyReason {
-    /// The view (or its opener) is gone or was replaced.
-    Closed,
-    /// A hidden site tried to open another window or app.
-    Background,
-    /// Plain HTTP the person did not ask for. Nothing relaxes ATS or
-    /// cleartext rules; a link the person follows goes to the system browser.
-    Cleartext,
-    /// User name or password inside the URL.
-    Credentials,
-    /// A scheme no school view loads (`file:`, `javascript:`, top-level `data:`).
-    Scheme,
-    /// The engine was about to send an earlier form again.
-    Resubmission,
-    /// The opener already has as many popups as a view may hold.
-    TooManyPopups,
 }
 
 /// The rule table's answer before the engine applies it to a view.

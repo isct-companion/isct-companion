@@ -13,7 +13,7 @@ use app_rules::{
     views::preferences::Preference,
 };
 use app_school::{
-    browser::{SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents},
+    browser::{Browser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents},
     session::{
         auth::{SchoolAuthError, SchoolAuthProfile, SchoolCredentials, SchoolOtpCode},
         SchoolConnectOutcome, SchoolSessionSnapshot, WebCookieSeed,
@@ -25,7 +25,7 @@ impl Core {
     /// Attaches the shell's school web view: the pages the person opens.
     pub fn attach_school_browser(
         &self,
-        browser: Arc<dyn SchoolBrowser>,
+        browser: Arc<dyn Browser<SchoolSite>>,
     ) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {
         let mut owner = self
             .school_browser

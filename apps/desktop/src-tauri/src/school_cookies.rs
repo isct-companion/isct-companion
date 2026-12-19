@@ -148,7 +148,7 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
-/// The school cookies in the store of one view (`SchoolBrowser::ensure_apart`).
+/// The school cookies in the store of one view (`Browser::ensure_apart`).
 #[cfg(target_os = "macos")]
 pub(crate) fn read_view(
     platform: tauri::webview::PlatformWebview,

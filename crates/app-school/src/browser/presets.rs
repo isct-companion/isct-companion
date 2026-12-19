@@ -93,7 +93,7 @@ fn look(site: SchoolSite, own: &SchoolPageCustomization) -> Option<([String; 2],
 
 /// The scripts every school view and popup runs at the start of each
 /// document, before the page's own scripts and its first paint
-/// (`SchoolBrowser::set_look`), for the sites whose styles switch is on.
+/// (`Browser::set_look`), for the sites whose styles switch is on.
 ///
 /// The first marks the page with its site (`[data-isct-site="kyomu"]`, which
 /// the CSS scopes its rules with) and puts the site's stylesheets in at

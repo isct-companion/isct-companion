@@ -1,6 +1,6 @@
 //! The school pages shown inside the app: what a page may load or open, when
 //! Core signs its view in, and what the person sees of it. The web view
-//! itself is the shell's, behind `SchoolBrowser`.
+//! itself is the shell's, behind `Browser`.
 
 mod engine;
 pub mod kyomu_guide;
@@ -16,10 +16,7 @@ pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
 pub use port::*;
 pub use submission::{selected_files, submission_url};
-pub use {
-    policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted,
-    policy::DenyReason,
-};
+pub use {policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted};
 pub use {submission::DraftUpload, submission::SubmissionError, submission::SubmissionMessages};
 
 use crate::session::auth::SchoolAuthProfile;
@@ -146,24 +143,6 @@ pub struct SchoolWebPage {
     /// there are none, so a shell shows the switch only where it does
     /// something.
     pub styles: Option<bool>,
-}
-
-/// A load of the page in front that failed. It stays until that view or
-/// popup shows a later page, Core sends it a navigation, it closes, or it
-/// fails again.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SchoolWebFailure {
-    /// The address it was going to, offered for Retry and Open in browser.
-    pub url: Option<String>,
-    pub reason: LoadFailure,
-}
-
-/// The app screen currently presenting a resident school view.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct SchoolWebSurface {
-    pub site: SchoolSite,
-    pub id: String,
 }
 
 /// How a surface brings a site's view on screen. Every open records the

@@ -158,6 +158,7 @@ area:school-web:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-school/src/browser/**
+          - crates/app-infra/src/web_view/**
           - apps/desktop/src/{features/school-web,pages/web}/**
           - apps/desktop/src-tauri/src/school_webkit/**
           - apps/desktop/src-tauri/src/{school_browser_native,school_web}.rs

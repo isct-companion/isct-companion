@@ -227,10 +227,12 @@ pub trait NativeBrowser: Send + Sync {
 }
 #[derive(uniffi::Object)]
 pub struct BrowserEvents {
-    listener: Mutex<Option<Weak<dyn core::SchoolBrowserListener>>>,
+    listener: Mutex<Option<Weak<dyn core::BrowserListener<app_core::school::SchoolSite>>>>,
 }
 impl BrowserEvents {
-    fn listener(&self) -> Result<Arc<dyn core::SchoolBrowserListener>, SdkError> {
+    fn listener(
+        &self,
+    ) -> Result<Arc<dyn core::BrowserListener<app_core::school::SchoolSite>>, SdkError> {
         self.listener
             .lock()
             .map_err(|_| SdkError::closed())?
@@ -265,7 +267,7 @@ impl BrowserEvents {
         action_id: u64,
         url: String,
     ) -> Result<bool, SdkError> {
-        Ok(self.listener()?.otp_script_allowed(
+        Ok(self.listener()?.script_allowed(
             project_input(page)?,
             core::ActionId(action_id),
             &parse_url(&url)?,
@@ -279,7 +281,7 @@ impl BrowserEvents {
         result: Option<String>,
     ) -> Result<(), SdkError> {
         self.listener()?
-            .otp_script_result(project_input(page)?, core::ActionId(action_id), result);
+            .script_result(project_input(page)?, core::ActionId(action_id), result);
         Ok(())
     }
     /// `reason` is `Cancelled` for loads the engine replaced or policy
@@ -402,10 +404,10 @@ impl Browser {
 fn dispatch_error(e: SdkError) -> core::BrowserError {
     core::BrowserError::Dispatch(e.to_string())
 }
-impl core::SchoolBrowser for Browser {
+impl core::Browser<app_core::school::SchoolSite> for Browser {
     fn attach(
         &self,
-        listener: Weak<dyn core::SchoolBrowserListener>,
+        listener: Weak<dyn core::BrowserListener<app_core::school::SchoolSite>>,
     ) -> Result<(), core::BrowserError> {
         *self
             .events
@@ -460,7 +462,7 @@ impl core::SchoolBrowser for Browser {
             core::BrowserAction::GoBack => BrowserAction::GoBack,
             core::BrowserAction::GoForward => BrowserAction::GoForward,
             core::BrowserAction::Eval(script) => BrowserAction::Evaluate { script },
-            core::BrowserAction::EvalOtp { page, script } => BrowserAction::EvaluateOtp {
+            core::BrowserAction::EvalOnPage { page, script } => BrowserAction::EvaluateOtp {
                 page: project(page).map_err(dispatch_error)?,
                 script: script.0,
             },
@@ -592,7 +594,7 @@ pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, Sdk
 #[cfg(not(feature = "volatile-web-sessions"))]
 #[uniffi::export]
 pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
-    app_core::ports::WebCookieRead::from_cookie_info(&line).map(Into::into)
+    app_core::ports::read_cookie_info(&line).map(Into::into)
 }
 
 /// Whether a school attachment (`Content-Disposition: attachment`) of
