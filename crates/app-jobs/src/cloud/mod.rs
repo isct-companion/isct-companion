@@ -2,6 +2,7 @@
 mod apply;
 mod capture;
 pub mod credentials;
+mod delivery;
 pub mod document;
 mod duty;
 mod error;
@@ -9,6 +10,7 @@ pub mod google_drive;
 mod history;
 mod journal;
 mod ports;
+mod queue;
 mod restore;
 mod state;
 
@@ -21,23 +23,16 @@ pub use state::{
 };
 
 use app_infra::tasks::RuntimeTasks;
-use app_local::{backup::BackupService, store::WorkspaceChangeSource};
-use app_rules::{error::CoreFailure, merge::cloud};
+use app_local::backup::BackupService;
+use app_rules::error::CoreFailure;
+use duty::RemoteCheck;
 use error::backup_storage;
-use journal::{version, Job, Journal, JournalStore};
+use journal::{Journal, JournalStore};
 use serde_json::Value;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
-
-const REMOTE_TIMEOUT: Duration = Duration::from_secs(45);
-/// Automatic mode asks every provider for other devices' changes at launch,
-/// at most this often while the app stays open, and on a return to front
-/// that comes at least `FOREGROUND_CHECK_SPACING` after the last check.
-const REMOTE_CHECK_INTERVAL: chrono::Duration = chrono::Duration::hours(1);
-const FOREGROUND_CHECK_SPACING: chrono::Duration = chrono::Duration::minutes(5);
 
 #[derive(Clone)]
 pub struct CloudSync(Arc<Inner>);
@@ -60,14 +55,6 @@ struct Inner {
     /// Told whenever the queue or the switches moved, so the `PlanEngine`
     /// reads `next_due` again.
     on_change: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
-}
-
-/// When this process last asked the clouds for other devices' changes, and
-/// whether the shell has reported a return to front since.
-#[derive(Default)]
-struct RemoteCheck {
-    last: Option<chrono::DateTime<chrono::Utc>>,
-    foreground: bool,
 }
 
 impl CloudSync {
@@ -95,12 +82,6 @@ impl CloudSync {
         let _ = self.0.on_change.set(changed);
     }
 
-    fn due_changed(&self) {
-        if let Some(changed) = self.0.on_change.get() {
-            changed();
-        }
-    }
-
     pub fn state(&self) -> Result<SyncState, CloudSyncError> {
         self.0.journal.read(Journal::public_state)
     }
@@ -118,113 +99,6 @@ impl CloudSync {
             .lock()
             .ok()
             .and_then(|services| services.clone())
-    }
-
-    /// When the next automatic pass is due: at once after a local change,
-    /// else at the earliest retry, hourly upload or check for other
-    /// devices' changes. `None` without ports, or once stopped.
-    pub fn next_due(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        if self.0.tasks.is_closed() {
-            return None;
-        }
-        self.services()?;
-        let now = app_infra::clock::now();
-        if let Some(at) = self.0.capture_at.lock().ok().and_then(|at| *at) {
-            return Some(at);
-        }
-        let queue = self
-            .0
-            .journal
-            .read(|journal| queue_due(journal, now))
-            .ok()
-            .flatten();
-        let automatic = self.state().map(|state| state.automatic).unwrap_or(false);
-        let remote = automatic
-            .then(|| {
-                self.0
-                    .remote_check
-                    .lock()
-                    .ok()
-                    .map(|check| match check.last {
-                        None => now,
-                        Some(last) if check.foreground => last + FOREGROUND_CHECK_SPACING,
-                        Some(last) => last + REMOTE_CHECK_INTERVAL,
-                    })
-            })
-            .flatten();
-        [queue, remote].into_iter().flatten().min()
-    }
-
-    /// One automatic pass: the queue, then a capture when local content
-    /// changed. Overlapping passes coalesce.
-    pub async fn run_due(&self) -> Result<(), CloudSyncError> {
-        let Some(services) = self.services() else {
-            return Ok(());
-        };
-        let Ok(_permit) = self.0.pass.clone().try_acquire_owned() else {
-            return Ok(());
-        };
-        self.0
-            .interrupted
-            .store(false, std::sync::atomic::Ordering::Release);
-        let service = self.clone();
-        let ran = self
-            .0
-            .tasks
-            .run(async move {
-                if let Err(error) = service.resume_inner(&services).await {
-                    app_infra::diagnostics::report("cloud-sync", &error);
-                }
-                let now = app_infra::clock::now();
-                let due = service
-                    .0
-                    .capture_at
-                    .lock()
-                    .ok()
-                    .and_then(|mut at| at.take_if(|at| *at <= now))
-                    .is_some();
-                if due && !service.0.tasks.is_closed() {
-                    if let Err(error) = service.capture_inner(&services, true).await {
-                        // Tried again on a later pass.
-                        service.request_capture();
-                        return Err(error);
-                    }
-                }
-                Ok(())
-            })
-            .await
-            .map_err(CloudSyncError::from);
-        // An interrupt ends this pass only; manual syncs run on.
-        self.0
-            .interrupted
-            .store(false, std::sync::atomic::Ordering::Release);
-        ran?
-    }
-
-    /// Stops the automatic pass that runs before its next delivery; the
-    /// queue keeps what is left (`Duty::interrupt`).
-    pub(crate) fn interrupt(&self) {
-        self.0
-            .interrupted
-            .store(true, std::sync::atomic::Ordering::Release);
-    }
-
-    async fn provider_result(
-        &self,
-        services: CloudServices,
-        provider: CloudProvider,
-        enabled: bool,
-        failure: Option<CoreFailure>,
-    ) -> Result<SyncState, CloudSyncError> {
-        let service = self.clone();
-        self.0
-            .tasks
-            // The journal serializes this change; an in-flight queue pass
-            // must not delay reporting a failed connection.
-            .run(
-                async move { service.provider_result_inner(&services, provider, enabled, failure) },
-            )
-            .await?
     }
 
     /// Turning Google Drive on signs in first. A failed sign-in leaves it off
@@ -305,20 +179,6 @@ impl CloudSync {
             .await?
     }
 
-    /// Replay pending work after startup or a native lifecycle wake. A wake
-    /// also makes the next automatic pass check the clouds, at most once
-    /// every five minutes.
-    pub async fn resume(&self, services: CloudServices) -> Result<SyncState, CloudSyncError> {
-        if let Ok(mut check) = self.0.remote_check.lock() {
-            check.foreground = true;
-        }
-        let service = self.clone();
-        self.0
-            .tasks
-            .run(async move { service.resume_inner(&services).await })
-            .await?
-    }
-
     /// Finishes a restore already begun, then turns every cloud and the
     /// automatic sync off and forgets what was synced during a reset.
     pub async fn prepare_reset(&self, services: CloudServices) -> Result<(), CloudSyncError> {
@@ -348,6 +208,30 @@ impl CloudSync {
         (services.events)(state);
         self.due_changed();
         Ok(())
+    }
+
+    fn due_changed(&self) {
+        if let Some(changed) = self.0.on_change.get() {
+            changed();
+        }
+    }
+
+    async fn provider_result(
+        &self,
+        services: CloudServices,
+        provider: CloudProvider,
+        enabled: bool,
+        failure: Option<CoreFailure>,
+    ) -> Result<SyncState, CloudSyncError> {
+        let service = self.clone();
+        self.0
+            .tasks
+            // The journal serializes this change; an in-flight queue pass
+            // must not delay reporting a failed connection.
+            .run(
+                async move { service.provider_result_inner(&services, provider, enabled, failure) },
+            )
+            .await?
     }
 
     fn provider_result_inner(
@@ -432,441 +316,6 @@ impl CloudSync {
         self.state()
     }
 
-    async fn resume_inner(&self, services: &CloudServices) -> Result<SyncState, CloudSyncError> {
-        if self.0.tasks.is_closed() {
-            return Err(CloudSyncError::Stopped);
-        }
-        let Ok(_run) = self.0.run.try_lock() else {
-            return self.state();
-        };
-        let before = self.state()?;
-        // Uploads reconcile only when this device changes something, so
-        // without this a device that is only read never sees another's edits,
-        // and a device with two providers relays only when it is edited.
-        if before.automatic && self.remote_check_due()? {
-            let document = snapshot(&services.backup).await?;
-            self.0
-                .journal
-                .change(|journal| journal.enqueue(document, Direction::Pull))?;
-        }
-        let worker = self.clone();
-        let worker_services = services.clone();
-        let result =
-            match tokio::spawn(async move { worker.run_queue(&worker_services).await }).await {
-                Ok(result) => result,
-                Err(error) => Err(CloudSyncError::Task(error.into())),
-            };
-        let settled = self.0.journal.change(|journal| {
-            journal.recover();
-            Ok(())
-        });
-        // An idle pass writes nothing (no-op journal changes are skipped) and
-        // publishes nothing; work in the pass already published its steps.
-        let after = self.state()?;
-        if settled.is_ok() && after != before {
-            let _ = self.publish(services);
-        }
-        result?;
-        settled?;
-        Ok(after)
-    }
-
-    fn remote_check_due(&self) -> Result<bool, CloudSyncError> {
-        let mut check = self
-            .0
-            .remote_check
-            .lock()
-            .map_err(|_| CloudSyncError::Storage("Sync clock unavailable".into()))?;
-        let now = app_infra::clock::now();
-        let due = check.last.is_none_or(|last| {
-            let elapsed = now.signed_duration_since(last);
-            elapsed >= REMOTE_CHECK_INTERVAL
-                || (check.foreground && elapsed >= FOREGROUND_CHECK_SPACING)
-        });
-        check.foreground = false;
-        if due {
-            check.last = Some(now);
-        }
-        Ok(due)
-    }
-
-    async fn run_queue(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
-        self.finish_apply(services).await?;
-        self.0.journal.change(Journal::coalesce_uploads)?;
-        let jobs = self.0.journal.read(|journal| journal.jobs.clone())?;
-        let now = app_infra::clock::now().timestamp();
-        let mut cooling = jobs
-            .iter()
-            .flat_map(|job| &job.task.deliveries)
-            .filter(|delivery| {
-                delivery.status == DeliveryStatus::Pending
-                    && delivery.failure.is_some()
-                    && delivery.retry_at > now
-            })
-            .map(|delivery| delivery.provider)
-            .collect::<std::collections::HashSet<_>>();
-        for mut job in jobs {
-            if self.0.tasks.is_closed()
-                || self
-                    .0
-                    .interrupted
-                    .load(std::sync::atomic::Ordering::Acquire)
-            {
-                return Err(CloudSyncError::Stopped);
-            }
-            let now = app_infra::clock::now().timestamp();
-            let mut due = Vec::new();
-            for delivery in &job.task.deliveries {
-                if self.delivery_due(&job, delivery, &cooling, now)? {
-                    due.push(delivery.provider);
-                }
-            }
-            if due.is_empty() {
-                continue;
-            }
-            self.0.journal.change(|journal| {
-                journal.state.syncing = true;
-                Ok(())
-            })?;
-            self.publish(services)?;
-            if job.task.direction == Direction::Upload {
-                let providers = self
-                    .state()?
-                    .providers
-                    .into_iter()
-                    .filter(|provider| {
-                        provider.enabled
-                            && (job.manual || provider.blocked.is_none())
-                            && !cooling.contains(&provider.provider)
-                    })
-                    .collect::<Vec<_>>();
-                for provider in providers {
-                    if let Ok(Some(remote)) = self
-                        .remote(
-                            services.transport.read_workspace(provider.provider),
-                            CloudSyncError::Interrupted,
-                        )
-                        .await
-                    {
-                        job.document = cloud::merge(&job.document, &remote);
-                    }
-                }
-                job.task.version = version(&job.document)?;
-                self.0.journal.change(|journal| {
-                    let saved = journal
-                        .jobs
-                        .iter_mut()
-                        .find(|saved| saved.task.id == job.task.id)
-                        .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))?;
-                    saved.document = job.document.clone();
-                    saved.task.version = job.task.version.clone();
-                    Ok(())
-                })?;
-            }
-            let mut convergence = job.document.clone();
-            let mut delivered = false;
-            for delivery in job.task.deliveries.clone() {
-                if self.0.tasks.is_closed() {
-                    return Err(CloudSyncError::Stopped);
-                }
-                if !due.contains(&delivery.provider)
-                    || cooling.contains(&delivery.provider)
-                    || !self
-                        .state()?
-                        .providers
-                        .iter()
-                        .any(|provider| provider.provider == delivery.provider && provider.enabled)
-                {
-                    continue;
-                }
-                self.0.journal.change(|journal| {
-                    journal.state.syncing = true;
-                    let delivery = delivery_mut(journal, &job.task.id, delivery.provider)?;
-                    delivery.status = DeliveryStatus::Running;
-                    delivery.attempts = delivery.attempts.saturating_add(1);
-                    delivery.failure = None;
-                    Ok(())
-                })?;
-                self.publish(services)?;
-                let outcome = self.deliver(services, &job, delivery.provider).await;
-                if let Ok(Some((document, _))) = &outcome {
-                    delivered = true;
-                    convergence = cloud::merge(&convergence, document);
-                }
-                let stopped = matches!(&outcome, Err(CloudSyncError::Stopped));
-                if outcome.is_err() {
-                    cooling.insert(delivery.provider);
-                }
-                self.record_delivery(&job.task, delivery.provider, outcome)?;
-                self.publish(services)?;
-                if stopped {
-                    return Err(CloudSyncError::Stopped);
-                }
-            }
-            if delivered && job.task.direction == Direction::Upload {
-                self.0
-                    .journal
-                    .change(|journal| journal.enqueue(convergence, Direction::Upload))?;
-                if self.state()?.automatic {
-                    let latest = snapshot(&services.backup).await?;
-                    self.0
-                        .journal
-                        .change(|journal| journal.enqueue(latest, Direction::Upload))?;
-                }
-            }
-            // An automatic pull that finds this device ahead of a cloud copy
-            // (edits from a build that could not reach it) queues the upload;
-            // the hourly limit still applies. An explicit Pull never uploads.
-            if delivered
-                && job.task.direction == Direction::Pull
-                && !job.manual
-                && self.state()?.automatic
-            {
-                let latest = snapshot(&services.backup).await?;
-                self.0
-                    .journal
-                    .change(|journal| journal.enqueue(latest, Direction::Upload))?;
-            }
-        }
-        self.0.journal.change(|journal| {
-            let mut completed = 0;
-            journal.jobs.reverse();
-            journal.jobs.retain(|job| {
-                if job
-                    .task
-                    .deliveries
-                    .iter()
-                    .all(|delivery| delivery.status == DeliveryStatus::Completed)
-                {
-                    completed += 1;
-                    completed <= 10
-                } else {
-                    true
-                }
-            });
-            journal.jobs.reverse();
-            journal
-                .state
-                .versions
-                .sort_by(|left, right| right.saved_at.cmp(&left.saved_at));
-            Ok(())
-        })
-    }
-
-    fn delivery_due(
-        &self,
-        job: &Job,
-        delivery: &Delivery,
-        cooling: &std::collections::HashSet<CloudProvider>,
-        now: i64,
-    ) -> Result<bool, CloudSyncError> {
-        if delivery.status == DeliveryStatus::Completed
-            || delivery.retry_at > now
-            || cooling.contains(&delivery.provider)
-        {
-            return Ok(false);
-        }
-        self.0.journal.read(|journal| {
-            let Some(provider) = journal
-                .state
-                .providers
-                .iter()
-                .find(|row| row.provider == delivery.provider && row.enabled)
-            else {
-                return false;
-            };
-            // A newer build's copy waits for an update; only a sync the
-            // person starts reads it again.
-            if provider.blocked.is_some() {
-                return job.manual;
-            }
-            job.task.direction == Direction::Pull
-                || job.manual
-                || delivery.attempts > 0
-                || (provider.synced_version.as_ref() != Some(&job.task.version)
-                    && journal.upload_due(delivery.provider, app_infra::clock::now()))
-        })
-    }
-
-    /// `Ok(None)`: an automatic pull found no cloud copy, which is not a failure.
-    fn record_delivery(
-        &self,
-        task: &Task,
-        provider: CloudProvider,
-        result: Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError>,
-    ) -> Result<(), CloudSyncError> {
-        let direction = task.direction;
-        let task = task.id.as_str();
-        match &result {
-            Ok(_) => app_infra::diagnostics::info(
-                "cloud-sync",
-                &format!("{provider:?} confirmed task {task}"),
-            ),
-            Err(error) => app_infra::diagnostics::report(
-                "cloud-sync",
-                &format!("{provider:?} task {task}: {error}"),
-            ),
-        }
-        self.0.journal.change(|journal| {
-            journal.state.syncing = false;
-            let delivery = delivery_mut(journal, task, provider)?;
-            match &result {
-                Ok(_) => {
-                    delivery.status = DeliveryStatus::Completed;
-                    delivery.failure = None;
-                }
-                Err(CloudSyncError::Stopped) => {
-                    delivery.status = DeliveryStatus::Pending;
-                    delivery.failure = None;
-                    delivery.retry_at = 0;
-                }
-                // Answered: a retry cannot help, so the provider waits for
-                // the app to be updated (`blocked`).
-                Err(error @ CloudSyncError::NewerFormat(_)) => {
-                    delivery.status = DeliveryStatus::Completed;
-                    delivery.failure = Some(CoreFailure::of(error));
-                }
-                Err(error) => {
-                    delivery.status = DeliveryStatus::Pending;
-                    delivery.failure = Some(CoreFailure::of(error));
-                    let delay = app_rules::freshness::backoff::delay(
-                        30,
-                        2,
-                        240,
-                        delivery.attempts.saturating_sub(1),
-                    );
-                    delivery.retry_at = app_infra::clock::now().timestamp() + delay;
-                }
-            }
-            let provider_state = journal
-                .state
-                .providers
-                .iter_mut()
-                .find(|state| state.provider == provider)
-                .ok_or(CloudSyncError::UnsupportedProvider)?;
-            match result {
-                Ok(None) => {}
-                Ok(Some((document, versions))) => {
-                    let now = app_infra::clock::now().to_rfc3339();
-                    if direction == Direction::Upload {
-                        journal.uploaded_at.insert(provider, now.clone());
-                    }
-                    provider_state.failure = None;
-                    provider_state.blocked = None;
-                    provider_state.last_synced_at = Some(now);
-                    provider_state.synced_version = Some(version(&document)?);
-                    journal
-                        .state
-                        .versions
-                        .retain(|version| version.provider != provider);
-                    journal.state.versions.extend(versions);
-                }
-                Err(CloudSyncError::Stopped) => {}
-                Err(error) => {
-                    provider_state.failure = Some(CoreFailure::of(&error));
-                    if let CloudSyncError::NewerFormat(mismatch) = error {
-                        provider_state.blocked = Some(mismatch);
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
-
-    async fn deliver(
-        &self,
-        services: &CloudServices,
-        job: &Job,
-        provider: CloudProvider,
-    ) -> Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError> {
-        // An older build's copy is replaced at once by this device's data,
-        // which counts as current, whichever way the job was going.
-        let (remote, outdated) = match self
-            .remote(
-                services.transport.read_workspace(provider),
-                CloudSyncError::Interrupted,
-            )
-            .await
-        {
-            Err(CloudSyncError::OlderFormat) => (None, true),
-            read => (read?, false),
-        };
-        // A pull that finds nothing names no workspace.
-        if job.task.direction == Direction::Pull && remote.is_none() && !outdated {
-            return if job.manual {
-                Err(CloudSyncError::NoCopy)
-            } else {
-                Ok(None)
-            };
-        }
-        let migrate = remote
-            .as_ref()
-            .and_then(|document| document["schemaVersion"].as_u64())
-            .is_some_and(|schema| schema < app_rules::workspace::backup::BACKUP_SCHEMA_VERSION);
-        if let Some(document) = remote.as_ref().filter(|_| migrate) {
-            self.apply_document(services, document, WorkspaceChangeSource::CloudSync)
-                .await?;
-        }
-        let document = if job.task.direction == Direction::Upload || outdated || migrate {
-            let source = if outdated || migrate {
-                snapshot(&services.backup).await?
-            } else {
-                job.document.clone()
-            };
-            let backup = services.backup.clone();
-            let device = blocking(move || backup.device_id().map_err(backup_storage)).await?;
-            self.remote(
-                services
-                    .transport
-                    .merge_and_push(provider, &source, &device),
-                CloudSyncError::Interrupted,
-            )
-            .await?
-        } else {
-            remote.ok_or(CloudSyncError::NoCopy)?
-        };
-        // Re-read after every remote await. Applying a stale snapshot must not
-        // overwrite local edits made while the provider was in flight.
-        let latest = snapshot(&services.backup).await?;
-        let merged = cloud::merge(&latest, &document);
-        self.apply_document(services, &merged, WorkspaceChangeSource::CloudSync)
-            .await?;
-        self.capture_inner(services, false).await?;
-        // History is auxiliary metadata. A failed history listing must not
-        // turn an already committed cloud write into another upload attempt.
-        let versions = match self
-            .remote(
-                services.transport.versions(provider),
-                CloudSyncError::Interrupted,
-            )
-            .await
-        {
-            Ok(versions) => versions,
-            Err(error) => {
-                app_infra::diagnostics::report("cloud-history", &format!("{provider:?}: {error}"));
-                self.state()?
-                    .versions
-                    .into_iter()
-                    .filter(|version| version.provider == provider)
-                    .collect()
-            }
-        };
-        Ok(Some((document, versions)))
-    }
-
-    async fn remote<T>(
-        &self,
-        work: CloudFuture<'_, T>,
-        timeout_error: CloudSyncError,
-    ) -> Result<T, CloudSyncError> {
-        tokio::select! {
-            _ = self.0.tasks.closed() => Err(CloudSyncError::Stopped),
-            result = tokio::time::timeout(REMOTE_TIMEOUT, work) => {
-                result.unwrap_or(Err(timeout_error))
-            }
-        }
-    }
-
     async fn prepare_reset_inner(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let _run = self.0.run.lock().await;
         self.finish_apply(services).await?;
@@ -888,24 +337,6 @@ impl CloudSync {
     }
 }
 
-fn delivery_mut<'a>(
-    journal: &'a mut Journal,
-    task: &str,
-    provider: CloudProvider,
-) -> Result<&'a mut Delivery, CloudSyncError> {
-    journal
-        .jobs
-        .iter_mut()
-        .find(|job| job.task.id == task)
-        .and_then(|job| {
-            job.task
-                .deliveries
-                .iter_mut()
-                .find(|delivery| delivery.provider == provider)
-        })
-        .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
-}
-
 async fn snapshot(backup: &BackupService) -> Result<Value, CloudSyncError> {
     let backup = backup.clone();
     blocking(move || backup.snapshot().map_err(backup_storage)).await
@@ -917,51 +348,6 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| CloudSyncError::StorageTask(error.into()))?
-}
-
-/// When the queue next has a delivery to run: now for one due, else the
-/// earliest retry or hourly upload a pending delivery waits for.
-fn queue_due(
-    journal: &Journal,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    let mut next: Option<chrono::DateTime<chrono::Utc>> = None;
-    let mut consider = |at: chrono::DateTime<chrono::Utc>| {
-        next = Some(next.map_or(at, |next| next.min(at)));
-    };
-    for job in &journal.jobs {
-        for delivery in &job.task.deliveries {
-            if delivery.status == DeliveryStatus::Completed {
-                continue;
-            }
-            let Some(provider) = journal
-                .state
-                .providers
-                .iter()
-                .find(|row| row.provider == delivery.provider && row.enabled)
-            else {
-                continue;
-            };
-            if provider.blocked.is_some() && !job.manual {
-                continue;
-            }
-            if delivery.retry_at > now.timestamp() {
-                if let Some(at) = chrono::DateTime::from_timestamp(delivery.retry_at, 0) {
-                    consider(at);
-                }
-            } else if job.task.direction == Direction::Pull || job.manual || delivery.attempts > 0 {
-                consider(now);
-            } else if provider.synced_version.as_ref() != Some(&job.task.version) {
-                consider(
-                    journal
-                        .upload_due_at(delivery.provider)
-                        .unwrap_or(now)
-                        .max(now),
-                );
-            }
-        }
-    }
-    next
 }
 
 #[cfg(test)]

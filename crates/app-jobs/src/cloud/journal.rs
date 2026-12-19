@@ -433,6 +433,24 @@ fn persist(path: &std::path::Path, journal: &Journal) -> Result<(), CloudSyncErr
     Ok(())
 }
 
+pub(super) fn delivery_mut<'a>(
+    journal: &'a mut Journal,
+    task: &str,
+    provider: CloudProvider,
+) -> Result<&'a mut Delivery, CloudSyncError> {
+    journal
+        .jobs
+        .iter_mut()
+        .find(|job| job.task.id == task)
+        .and_then(|job| {
+            job.task
+                .deliveries
+                .iter_mut()
+                .find(|delivery| delivery.provider == provider)
+        })
+        .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
+}
+
 pub(super) fn version(document: &Value) -> Result<String, CloudSyncError> {
     cloud::version(document).map_err(|error| CloudSyncError::Compatibility(error.to_string()))
 }
