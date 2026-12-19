@@ -72,7 +72,6 @@ area:course-catalog:
           - crates/app-rules/src/finder/**
           - 'crates/app-rules/src/{merge/catalog,merge/drafts,workspace/study_profile}.rs'
           - crates/app-local/src/store/{catalog_store,catalog_drafts}.rs
-          - crates/app-local/src/store/catalog_drafts/**
           - apps/desktop/src/pages/courses/**
           - apps/ios/IsctCompanion/Features/Settings/StudyProfileScreen.swift
           - apps/android/app/src/main/java/app/isctcompanion/features/settings/StudyProfileScreen.kt
