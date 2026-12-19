@@ -1,7 +1,30 @@
-use super::{OtpWindow, SchoolAuthError, SchoolAuthService, SchoolOtpCode};
+//! One-time passwords: reading a setup, and the codes it gives now and next.
+
+use super::{SchoolAuthError, SchoolAuthService};
 use ring::hmac;
+use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
+
+/// A code and the Unix second its time step starts.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OtpWindow {
+    pub from: u64,
+    pub code: String,
+}
+
+/// The current App OTP, its expiry as a Unix timestamp in seconds, and the
+/// length of its time step, so a shell can draw how much of it is left.
+#[derive(Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SchoolOtpCode {
+    pub otp: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub expires_at: u64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub period: u64,
+}
 
 pub(super) struct OtpConfig {
     secret: Vec<u8>,

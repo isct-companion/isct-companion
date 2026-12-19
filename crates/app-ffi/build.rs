@@ -296,7 +296,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "../../app-rules/src/finder/mod.rs",
                             "catalog" | "clash" | "conditions"
                         )
-                        | ("../../app-school/src/session/auth/mod.rs", "matrix")
+                        | (
+                            "../../app-school/src/session/auth/mod.rs",
+                            "credentials" | "matrix" | "status" | "totp"
+                        )
                         | (
                             "../../app-school/src/session/mod.rs",
                             "presentation" | "snapshot"
