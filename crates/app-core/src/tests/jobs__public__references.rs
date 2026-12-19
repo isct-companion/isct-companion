@@ -151,9 +151,15 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .put_workspace_setting("selectedTerm", json!("2031-1Q"))
         .unwrap();
     store.put_user_record("subscriptions",json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,"url":INDEX})).unwrap();
+    // Stored by a build that read the index from GitHub.
+    store.put_user_record("subscriptions",json!({"id":"subscription:public:exams","kind":"exams","enabled":true,"url":FORMER_PUBLIC_INDEX})).unwrap();
     let workspace = store.load_workspace().unwrap();
     let keys = followed(&workspace);
     assert!(!keys.iter().any(|(kind, _, _)| kind == "calendar"));
+    assert!(keys
+        .iter()
+        .any(|(kind, _, index)| kind == "exams" && index == PUBLIC_INDEX));
+    assert_eq!(subscription_views(&workspace)["exams"]["url"], PUBLIC_INDEX);
     assert!(keys
         .iter()
         .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
