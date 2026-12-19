@@ -454,16 +454,21 @@ pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<
 }
 
 pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>, DataError> {
+    setting_rows(connection, None)
+}
+
+fn setting_rows(connection: &Connection, key: Option<&str>) -> Result<Vec<Value>, DataError> {
     let mut statement = connection
         .prepare(
             "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at,
                     (SELECT kept.value FROM settings kept
                      WHERE kept.key='history:' || settings.key)
-             FROM settings WHERE key NOT LIKE 'history:%' ORDER BY key",
+             FROM settings WHERE key NOT LIKE 'history:%' AND (?1 IS NULL OR key=?1)
+             ORDER BY key",
         )
         .map_err(DataError::from)?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map([key], |row| {
             let raw: String = row.get(1)?;
             let mut setting = json!({
                 "key": row.get::<_, String>(0)?,
@@ -601,9 +606,7 @@ pub(super) fn save_setting(
     value: &Value,
     device_id: &str,
 ) -> Result<bool, DataError> {
-    let previous = read_settings_export(transaction)?
-        .into_iter()
-        .find(|row| row["key"] == key);
+    let previous = setting_rows(transaction, Some(key))?.pop();
     let mut row = json!({"key": key, "value": value, "source": "user"});
     let rev = previous
         .as_ref()
@@ -611,7 +614,7 @@ pub(super) fn save_setting(
         + 1;
     let changed =
         super::local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
-    // A stored value that no longer reads back is written again.
+    // A setting with no live value is written even when unchanged.
     if !changed && read_setting(transaction, key)?.is_some() {
         return Ok(false);
     }

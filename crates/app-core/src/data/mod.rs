@@ -338,7 +338,6 @@ fn put_user_record_in_transaction(
         object.remove(*field);
     }
     normalize_optional_nulls(&mut value);
-    let mut value = current_shape(table, value);
     let device = device_id(transaction, actor)?;
     let changed = local_edit::edit(
         table,

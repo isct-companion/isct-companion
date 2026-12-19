@@ -203,11 +203,7 @@ fn milliseconds(at: &str) -> i64 {
 
 /// The history `row` carries, when it is of the row's own revision.
 fn history_of(kind: &str, row: &Value) -> History {
-    let kept = row
-        .get(HISTORY)
-        .and_then(|history| History::deserialize(history).ok())
-        .filter(|history| history.rev == revision(row));
-    if let Some(history) = kept {
+    if let Some(history) = own_history(row) {
         return history;
     }
     let deleted = row.get("deletedAt").and_then(Value::as_str);
@@ -354,21 +350,41 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
-/// The units `row`'s own history names, none when an earlier version left
-/// that history behind.
-pub(super) fn own_units(row: &Value) -> BTreeSet<String> {
+/// `row`'s history, unless an earlier version left it behind.
+fn own_history(row: &Value) -> Option<History> {
     row.get(HISTORY)
         .and_then(|history| History::deserialize(history).ok())
         .filter(|history| history.rev == revision(row))
-        .map(|history| history.fields.into_keys().collect())
-        .unwrap_or_default()
+}
+
+/// A restored copy's own history, read before the restore restamps the copy.
+pub(super) struct Restored(History);
+
+impl Restored {
+    pub(super) fn of(row: &Value) -> Self {
+        Self(own_history(row).unwrap_or_default())
+    }
+
+    /// Whether the copy's history names `field`, or an item of it.
+    pub(super) fn names(&self, field: &str) -> bool {
+        self.0.fields.keys().any(|unit| {
+            unit.strip_prefix(field)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
 }
 
 /// Records a local edit of `previous` into `next`, which already carries its
-/// new revision, time and device. `next`'s own history only says what a
-/// restored copy knew of.
-pub(super) fn record(kind: &str, previous: Option<&Value>, next: &mut Value) {
-    let restored = next
+/// new revision, time and device. A restored copy's clears are written again
+/// where this device does not know them: an item it never saw would
+/// otherwise come back from an older copy. Returns whether any was.
+pub(super) fn record(
+    kind: &str,
+    previous: Option<&Value>,
+    next: &mut Value,
+    restored: &Restored,
+) -> bool {
+    let seen = next
         .get(HISTORY)
         .and_then(|history| History::deserialize(history).ok())
         .map_or(0, |history| history.latest().0);
@@ -376,13 +392,20 @@ pub(super) fn record(kind: &str, previous: Option<&Value>, next: &mut Value) {
     let old = previous.map(|row| split(kind, row)).unwrap_or_default();
     let units = split(kind, next);
     let at = Stamp(
-        milliseconds(text(next, "updatedAt")).max(history.latest().0.max(restored) + 1),
+        milliseconds(text(next, "updatedAt")).max(history.latest().0.max(seen) + 1),
         0,
         text(next, "updatedBy").to_owned(),
     );
     for unit in old.keys().chain(units.keys()).collect::<BTreeSet<_>>() {
         if old.get(unit) != units.get(unit) {
             history.fields.insert(unit.clone(), at.clone());
+        }
+    }
+    let mut cleared = false;
+    for (unit, when) in &restored.0.fields {
+        if !units.contains_key(unit) && history.at(unit) < when {
+            history.fields.insert(unit.clone(), at.clone());
+            cleared = true;
         }
     }
     let deleted = next.get("deletedAt").and_then(Value::as_str);
@@ -394,6 +417,7 @@ pub(super) fn record(kind: &str, previous: Option<&Value>, next: &mut Value) {
     }
     history.rev = revision(next);
     next[HISTORY] = json!(history);
+    cleared
 }
 
 #[cfg(test)]

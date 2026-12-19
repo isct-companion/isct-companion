@@ -2,10 +2,10 @@
 //! Writers build the new copy from the fields they know; 1.4.2 doing so wiped
 //! the rooms and extra class days a later version had added, so the fields
 //! this version does not read are written back here, for every writer.
+use super::edit_history::{self, Restored};
 use super::records::{contract_shape, current_shape, read_as};
-use super::{cloud_merge, content_hash, edit_history, is_backup_setting, DataError};
+use super::{cloud_merge, content_hash, is_backup_setting, DataError};
 use super::{Value, USER_BACKUP_TABLES};
-use std::collections::BTreeSet;
 
 pub(super) const VIEW_FIELDS: &[&str] = &["editVersion", "overlayId", edit_history::HISTORY];
 
@@ -20,8 +20,9 @@ pub(super) fn edit(
     at: &str,
     by: &str,
 ) -> Result<bool, DataError> {
+    let restored = Restored::of(next);
+    *next = current_shape(kind, std::mem::take(next));
     if let Some(previous) = previous {
-        let cleared = edit_history::own_units(next);
         if kind == "academicProfile" {
             let known = read_as::<crate::contracts::AcademicProfile>(kind, &previous["value"]);
             carry(
@@ -29,12 +30,12 @@ pub(super) fn edit(
                 known,
                 &mut next["value"],
                 "value/",
-                &cleared,
+                &restored,
             );
         } else if USER_BACKUP_TABLES.contains(&kind) {
             let previous = current_shape(kind, previous.clone());
             let known = contract_shape(kind, &previous);
-            carry(&previous, known, next, "", &cleared);
+            carry(&previous, known, next, "", &restored);
         }
     }
     next["rev"] = rev.into();
@@ -44,14 +45,14 @@ pub(super) fn edit(
     if setting {
         next["hash"] = content_hash(&next["value"])?.into();
     }
-    if USER_BACKUP_TABLES.contains(&kind) || is_backup_setting(kind) {
-        edit_history::record(kind, previous, next);
-    }
-    Ok(match previous {
-        None => true,
-        Some(previous) if setting => previous["hash"] != next["hash"],
-        Some(previous) => !cloud_merge::same_content(previous, next),
-    })
+    let cleared = (USER_BACKUP_TABLES.contains(&kind) || is_backup_setting(kind))
+        && edit_history::record(kind, previous, next, &restored);
+    Ok(cleared
+        || match previous {
+            None => true,
+            Some(previous) if setting => previous["hash"] != next["hash"],
+            Some(previous) => !cloud_merge::same_content(previous, next),
+        })
 }
 
 /// A `from` this version cannot read at all is a later version's reshaping:
@@ -61,22 +62,17 @@ fn carry(
     known: Result<Value, DataError>,
     to: &mut Value,
     unit: &str,
-    cleared: &BTreeSet<String>,
+    restored: &Restored,
 ) {
     let (Some(from), Ok(known), Some(to)) = (from.as_object(), known, to.as_object_mut()) else {
         return;
     };
     for (field, value) in from {
-        let unit = format!("{unit}{field}");
-        let named = cleared.iter().any(|name| {
-            name.strip_prefix(&unit)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        });
         if !value.is_null()
             && !VIEW_FIELDS.contains(&field.as_str())
             && known.get(field).is_none()
             && !to.contains_key(field)
-            && !named
+            && !restored.names(&format!("{unit}{field}"))
         {
             to.insert(field.clone(), value.clone());
         }

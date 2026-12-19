@@ -519,3 +519,30 @@ fn scheduled_export_replaces_a_complete_document_in_the_same_format() {
         );
     }
 }
+
+/// A copy restored on a device that never saw the cleared item keeps it
+/// cleared against an older copy arriving later.
+#[test]
+fn a_restored_clear_holds_on_a_device_that_never_saw_the_item() {
+    let laptop = Fixture::new();
+    let mut row = json!({"id": "o", "sourceKey": "c1", "courseId": "c1", "color": "#123456", "extraClasses": ["2026-05-01"]});
+    laptop
+        .store
+        .put_user_record("course_overrides", row.clone())
+        .unwrap();
+    let with = laptop.backup.snapshot().unwrap();
+    row["extraClasses"] = json!([]);
+    laptop
+        .store
+        .put_user_record("course_overrides", row)
+        .unwrap();
+    let without = laptop.backup.snapshot().unwrap();
+    let phone = Fixture::new();
+    phone
+        .backup
+        .restore(&without, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    phone.sync_in(&with);
+    let rows = phone.store.user_rows("course_overrides").unwrap();
+    assert_eq!(rows[0]["extraClasses"], json!([]), "{rows:?}");
+}
