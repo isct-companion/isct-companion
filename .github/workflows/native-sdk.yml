@@ -49,7 +49,7 @@ jobs:
           if [[ "$WARM_ONLY" == true ]]; then test_args=(--no-run); fi
           # iOS's feature set; Android's, whose web view keeps its sessions, is
           # linted and compiled.
-          cargo test -p app-rules -p app-core -p app-ffi --features app-ffi/volatile-web-sessions --locked -j 2 "${test_args[@]}"
+          cargo test -p app-rules -p app-infra -p app-core -p app-ffi --features app-ffi/volatile-web-sessions --locked -j 2 "${test_args[@]}"
           cargo test -p app-ffi --features ocr --locked -j 2 "${test_args[@]}"
           # The map's geometry tests; its rules over the published export run
           # in campus-map.yml.
