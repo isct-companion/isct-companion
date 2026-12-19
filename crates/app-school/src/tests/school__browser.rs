@@ -2273,6 +2273,31 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
         .unwrap();
     failed(id, 8, LoadFailure::Offline);
     assert_eq!(notice(), shown(LoadFailure::Offline));
+
+    // A navigation that could not be sent, which another has replaced since,
+    // says nothing of the page now on its way.
+    assert!(engine.navigate(site, campus).unwrap());
+    assert!(engine.navigate(site, KYOMU_HOME).unwrap());
+    let unsent = |sequence: u64, action: ActionId| {
+        listener.load_failed(LoadFailed {
+            page: PageId {
+                browser: id,
+                sequence,
+            },
+            cause: Some(action),
+            url: None,
+            reason: LoadFailure::Other,
+            message: "The command was not sent.".into(),
+        })
+    };
+    let commands = browser.commands.lock().unwrap().clone();
+    let [.., replaced, last] = &commands[..] else {
+        panic!("two navigations were sent");
+    };
+    unsent(9, replaced.action);
+    assert_eq!(notice(), None);
+    unsent(10, last.action);
+    assert!(notice().is_some());
     listener.closed(id);
     assert_eq!(notice(), None);
 

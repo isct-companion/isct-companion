@@ -440,7 +440,6 @@ impl Inner {
             }
             let view = state.views.get_mut(&SITE)?;
             view.navigation = Some(action);
-            view.actions.insert(action, true);
             Some(BrowserCommand {
                 browser: page.browser,
                 action,

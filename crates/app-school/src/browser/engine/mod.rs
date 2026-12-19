@@ -136,8 +136,8 @@ struct ViewState {
     last_page: u64,
     otp_loading: bool,
     url: String,
+    /// The navigation Core sent last, until a page arrives or it fails.
     navigation: Option<ActionId>,
-    actions: HashMap<ActionId, bool>,
     /// The web operation signing the view in (`operation`).
     op: Option<WebOp>,
     /// What the last operation left to say, until the view shows another
@@ -883,7 +883,7 @@ impl SchoolBrowserEngine {
         if let Some(browser) = browser {
             let _ = self
                 .0
-                .dispatch_eval(browser, super::submission::cancel_script(id), false);
+                .dispatch_eval(browser, super::submission::cancel_script(id));
         }
     }
 
@@ -942,7 +942,6 @@ impl SchoolBrowserEngine {
                     otp_loading: false,
                     url: initial.to_string(),
                     navigation: None,
-                    actions: HashMap::new(),
                     op: None,
                     problem: None,
                     covered: false,
@@ -1186,11 +1185,6 @@ impl Inner {
             {
                 view.otp_loading = false;
             }
-            if let Some(cause) = event.cause {
-                view.actions.remove(&cause);
-            } else if let Some(action) = view.navigation {
-                view.actions.remove(&action);
-            }
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
@@ -1263,7 +1257,7 @@ impl Inner {
         }
         let _ = self.inject_submission(event.page.browser, event.url.as_str());
         if let Some(guide) = guide {
-            let _ = self.dispatch_eval(event.page.browser, guide, false);
+            let _ = self.dispatch_eval(event.page.browser, guide);
         }
     }
 
@@ -1307,14 +1301,17 @@ impl Inner {
                 }
                 return;
             }
-            if let Some(cause) = event.cause {
-                if view.actions.remove(&cause) != Some(true) {
-                    return;
-                }
-            } else if event.page.sequence <= view.last_page {
+            // A script, or a navigation another replaced.
+            if event
+                .cause
+                .is_some_and(|cause| view.navigation != Some(cause))
+            {
                 return;
             }
-            view.last_page = view.last_page.max(event.page.sequence);
+            if event.page.sequence <= view.last_page {
+                return;
+            }
+            view.last_page = event.page.sequence;
             view.navigation = None;
             view.failure = Some(failure);
             if browser.site == SchoolSite::SciencePortal {
@@ -1684,10 +1681,6 @@ impl Inner {
                 }
                 let failure = if view.id == browser {
                     view.navigation = Some(action);
-                    if view.actions.len() >= 64 {
-                        view.actions.clear();
-                    }
-                    view.actions.insert(action, true);
                     view.visit.sent();
                     &mut view.failure
                 } else if let Some(popup) = view.popups.iter_mut().find(|popup| popup.id == browser)
@@ -1750,7 +1743,7 @@ impl Inner {
         };
         if let Some(pending) = pending {
             let result = pending.script().and_then(|script| {
-                self.dispatch_eval(browser, script, false)
+                self.dispatch_eval(browser, script)
                     .map_err(|error| super::SubmissionError::Browser(error.to_string()))
             });
             pending.report_dispatch(result.is_ok());
@@ -1759,24 +1752,8 @@ impl Inner {
         Ok(())
     }
 
-    fn dispatch_eval(
-        &self,
-        browser: BrowserId,
-        script: String,
-        critical: bool,
-    ) -> Result<(), BrowserError> {
+    fn dispatch_eval(&self, browser: BrowserId, script: String) -> Result<(), BrowserError> {
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
-        {
-            let mut state = self.state.guard();
-            if let Some(view) = state.views.get_mut(&browser.site) {
-                if view.id == browser {
-                    if view.actions.len() >= 64 {
-                        view.actions.retain(|_, critical| *critical);
-                    }
-                    view.actions.insert(action, critical);
-                }
-            }
-        }
         self.sent(
             browser,
             self.browser.dispatch(BrowserCommand {
