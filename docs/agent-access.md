@@ -60,6 +60,10 @@ same database views as the app, including the person's own changes.
 - `course` (one course with its LMS items and assignments), `search_catalog`,
   and the imported registration, grade, GPA, requirement and
   recommended-course records.
+- `campus_printer` answers what the app's printer setting shows: whose student
+  ID print jobs bill, whether the printer answers on this network (one short
+  connect to it, hence `openWorldHint`) and whether the system has the app's
+  printer queue.
 
 A stored plan or override Core cannot apply is left out of the computation
 and listed under `problems` in `schedule` and `today`, so an answer is never

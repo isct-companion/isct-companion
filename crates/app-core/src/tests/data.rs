@@ -380,7 +380,8 @@ fn insert_school_assignment(store: &DataStore) {
     insert_assignment(store, "assignment-1", 42, "2026-10-06T00:00:00Z");
 }
 
-fn insert_assignment(store: &DataStore, id: &str, lms_id: u32, updated_at: &str) {
+/// A graded LMS assignment whose grade a read found at `graded_at`.
+fn insert_assignment(store: &DataStore, id: &str, lms_id: u32, graded_at: &str) {
     let mut connection = store.test_connection();
     let transaction = connection.transaction().unwrap();
     upsert_row(
@@ -390,7 +391,8 @@ fn insert_assignment(store: &DataStore, id: &str, lms_id: u32, updated_at: &str)
             "id":id, "kind":"assignment", "courseId":"course-1",
             "title":"Work", "details":"", "dueAt":null,
             "sourceKey":format!("lms:default:assignment:{lms_id}"), "source":{"provider":"lms"},
-            "rev":1, "updatedAt":updated_at, "updatedBy":"lms"
+            "rev":1, "updatedAt":"2026-10-06T00:00:00Z", "updatedBy":"lms",
+            "submission":"graded", "grade":"8 / 10", "gradedAt":graded_at
         }),
         true,
     )
@@ -411,17 +413,24 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
             id: id.into(),
         })
     };
+    let seen = |workspace: &Value| {
+        workspace["recentSeen"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let first = mark("assignment-1").unwrap();
-    assert_eq!(
-        first.workspace["recentSeen"]["grade:assignment-1"],
-        "2026-10-06T00:00:00Z"
-    );
+    assert_eq!(seen(&first.workspace), ["grade:assignment-1"]);
     // The first entry is older than the recent window, so it cannot show
-    // again and the next mark drops it.
+    // again and the next mark drops it; the fresh grade, once seen, no longer
+    // counts as new.
     let second = mark("assignment-2").unwrap();
-    assert_eq!(
-        second.workspace["recentSeen"],
-        json!({"grade:assignment-2": fresh})
+    assert_eq!(seen(&second.workspace), ["grade:assignment-2"]);
+    assert!(
+        crate::schedule::unseen_recent(&second.workspace, crate::clock::now().fixed_offset())
+            .is_empty()
     );
     assert!(mark("missing").is_err());
 }

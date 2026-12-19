@@ -39,6 +39,20 @@ pub(crate) fn device_uri(student: &StudentId) -> String {
     format!("lpd://{}@{HOST}/{QUEUE}", student.as_str())
 }
 
+const LPSTAT: &str = "/usr/bin/lpstat";
+
+/// Whether CUPS has the queue, by its name: `lpstat` fails for a queue it
+/// does not have. Which student ID it bills cannot be read back, since CUPS
+/// leaves the user out of the device URI it reports to anyone but root.
+/// Blocks for the call.
+pub fn has_queue() -> std::io::Result<bool> {
+    Ok(std::process::Command::new(LPSTAT)
+        .args(["-v", PRINTER_NAME])
+        .output()?
+        .status
+        .success())
+}
+
 /// A login name as CUPS's allow list takes it: letters, digits, `.`, `_`
 /// and `-`, not starting with `-`. That leaves out `,` (a list separator),
 /// `@` (a group) and anything a shell or CUPS would read differently.

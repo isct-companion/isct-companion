@@ -1116,10 +1116,10 @@ fn phone_workspace() -> Value {
     // Rows as LMS ingest writes them: `type` is always "link", the module
     // says what the item is, and a label has no address.
     data["materials"] = json!([
-        {"id":"slides-1","courseId":"course","title":"Slides 1","type":"link","module":"resource","sectionNumber":1,"updatedAt":"2026-04-06T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=101"},
-        {"id":"slides-2","courseId":"course","title":"Slides 2","type":"link","module":"resource","sectionNumber":2,"updatedAt":"2026-04-13T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=102","resourceUrl":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2002/mod_resource/content/1/slides-2.pdf"},
-        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"updatedAt":"2026-04-13T08:30:00+09:00","url":""},
-        {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"updatedAt":"2026-04-13T08:00:00+09:00"}
+        {"id":"slides-1","courseId":"course","title":"Slides 1","type":"link","module":"resource","sectionNumber":1,"newAt":"2026-04-06T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=101"},
+        {"id":"slides-2","courseId":"course","title":"Slides 2","type":"link","module":"resource","sectionNumber":2,"newAt":"2026-04-13T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=102","resourceUrl":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2002/mod_resource/content/1/slides-2.pdf"},
+        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"newAt":"2026-04-13T08:30:00+09:00","url":""},
+        {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"newAt":"2026-04-13T08:00:00+09:00"}
     ]);
     data["assignments"] = json!([
         {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
@@ -1130,7 +1130,7 @@ fn phone_workspace() -> Value {
         {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
         {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
         {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","updatedAt":"2026-04-12T09:00:00+09:00"},
+        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
         {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
     ]);
     data
@@ -1388,8 +1388,10 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(holiday.upcoming[0].occurrence.date, "2026-04-20");
     // An item opened since its last change is no longer new; one opened
     // before a newer change is new again.
+    let opened =
+        crate::schedule::recent_version(&off, crate::schedule::RecentKind::Material, "slides-2");
     off["recentSeen"] = json!({
-        "material:slides-2": "2026-04-13T08:00:00+09:00",
+        "material:slides-2": opened,
         "grade:graded": "2026-04-11T09:00:00+09:00",
     });
     let seen = today_at(&off, "2026-04-13T12:00:00+09:00");

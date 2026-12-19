@@ -1,20 +1,19 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { useTimeout } from "usehooks-ts";
 import type { SavedSecret } from "../generated/persistence";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
 import { errorCode } from "../platform/native-error";
 import { notify } from "./notifications/notify";
 import { Button, PasswordInput, Tooltip } from "./ui";
+import { useBriefFlag } from "./use-brief-flag";
 
 const SAVED_SECRET = "••••••••";
 
 /** Runs a copy and says so for two seconds. Closing the system's prompt is
  * the person's own answer, so it says nothing. */
 export function useSecretCopy() {
-  const [copied, setCopied] = useState(false);
-  useTimeout(() => setCopied(false), copied ? 2000 : null);
+  const [copied, setCopied] = useBriefFlag();
   const copy = async (run: () => Promise<void> | undefined) => {
     try {
       await run();

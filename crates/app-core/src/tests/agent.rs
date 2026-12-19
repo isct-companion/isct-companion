@@ -20,7 +20,6 @@ struct Fixture {
     store: DataStore,
     files: crate::course_files::CourseFiles,
     /// Core's real sessions, with no network and no saved account.
-    #[cfg(debug_assertions)]
     sessions: crate::school_session::SchoolSessions,
 }
 
@@ -30,7 +29,6 @@ impl Fixture {
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         agent_access(&store, true);
         let files = crate::test_support::course_files(&store);
-        #[cfg(debug_assertions)]
         let sessions = crate::school_session::SchoolSessions::new(
             None,
             Arc::new(crate::school_auth::SchoolAuthService::new(
@@ -41,7 +39,6 @@ impl Fixture {
             root,
             store,
             files,
-            #[cfg(debug_assertions)]
             sessions,
         }
     }
@@ -51,7 +48,6 @@ impl Fixture {
             self.store.clone(),
             self.workspaces(),
             Arc::new(Err(UNOPENED.into())),
-            #[cfg(debug_assertions)]
             self.sessions.clone(),
         )
     }
@@ -581,7 +577,6 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 submissions: Err(UNOPENED),
                 view,
                 now: jst(monday_morning()).unwrap(),
-                #[cfg(debug_assertions)]
                 sessions: &fixture.sessions,
             };
             tool.run(&cx, args.clone()).unwrap()

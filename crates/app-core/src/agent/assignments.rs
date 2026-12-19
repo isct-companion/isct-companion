@@ -2,7 +2,7 @@
 //! assignment, has Core create the workspace (attachments downloaded,
 //! `ASSIGNMENT.md` written) and then writes its own files into `submit/`.
 use super::registry::{Effect, Tool};
-use super::{non_empty, AgentError, Context};
+use super::{non_empty, runtime, AgentError, Context};
 use crate::workspaces::{SubmitFile, WorkspaceError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -141,11 +141,7 @@ impl Tool for WorkspaceCreate {
 
     fn run(cx: &Context<'_>, args: AssignmentArgs) -> Result<WorkspaceCreated, AgentError> {
         let id = non_empty(&args.assignment_id, "assignmentId")?;
-        // Downloads are async; a tool runs on a blocking thread of the
-        // shell's runtime, so it waits for them there.
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| AgentError::Compatibility("no async runtime for downloads".into()))?;
-        let created = runtime.block_on(cx.workspaces.create(id))?;
+        let created = runtime()?.block_on(cx.workspaces.create(id))?;
         Ok(WorkspaceCreated {
             path: created.workspace.path,
             submit_files: created.workspace.submit_files,

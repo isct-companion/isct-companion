@@ -4,8 +4,9 @@
 //! arguments, calls Core and prints; it decides nothing itself.
 //!
 //! Answers go to stdout as JSON, failures to stderr with Core's code. It
-//! starts no background work, reads nothing from the network, and the school
-//! accounts are out of its reach.
+//! starts no background work, reads no school data from the network (an
+//! operation such as `campus-printer status` may try a campus device), and the
+//! school accounts are out of its reach.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)

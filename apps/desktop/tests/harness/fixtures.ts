@@ -285,6 +285,8 @@ export function todayAgendaFor(
     nextClass: null,
     exams: [],
     tasks: emptyTaskView(),
+    recent: [],
+    moreRecent: [],
     nextBoundary: new Date(Date.parse(now) + 86_400_000).toISOString(),
     ...overrides,
   };
