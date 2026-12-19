@@ -27,7 +27,7 @@ use super::{array, text, visible, ScheduleError, SchoolReads};
 /// `SetLessonMarks` puts a list read from `CourseContent.marks` back.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LessonAnchor {
     /// The class's start (RFC 3339), as `ClassLesson.occurrence` gives it.
@@ -269,7 +269,7 @@ pub(crate) fn course_classes(
 /// (`WorkspaceIntent::EditClassDays`). Undo saves the inverse.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ClassDayDraft {
     /// Sessions (`ClassLesson.keys`) and the type each takes, as the
@@ -288,7 +288,7 @@ pub struct ClassDayDraft {
 /// it (`ClassDayDraft::edited`) and the preview carries the next draft.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -383,7 +383,7 @@ impl ClassDayDraft {
 /// One session of a class day and the type it takes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DayMark {
     pub key: String,

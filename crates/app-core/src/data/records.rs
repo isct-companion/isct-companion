@@ -74,6 +74,35 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
             }
             Ok(())
         }
+        // The timetable computes a day's clock from its periods: one it cannot
+        // read would leave no timetable at all.
+        "intensive_schedules" => {
+            let schedule =
+                serde_json::from_value::<crate::contracts::IntensiveSchedule>(value.clone())
+                    .map_err(|error| invalid(&error))?;
+            let date = |date: &str| {
+                crate::schedule::parse_civil_date(date).map_err(|error| invalid(&error))
+            };
+            let (from, to) = (date(&schedule.from)?, date(&schedule.to)?);
+            if from > to {
+                return Err(invalid(&"the dates must be in order"));
+            }
+            let days = schedule.days.unwrap_or_default();
+            for day in &days {
+                if !(from..=to).contains(&date(&day.date)?) {
+                    return Err(invalid(&"a day is outside the schedule's dates"));
+                }
+            }
+            for (first, last) in days
+                .iter()
+                .filter_map(|day| day.periods)
+                .chain([schedule.periods])
+            {
+                crate::schedule::validate_period_range([first, last])
+                    .map_err(|error| invalid(&error))?;
+            }
+            Ok(())
+        }
         "schedule_overrides" => {
             serde_json::from_value::<crate::contracts::ScheduleOverride>(value.clone())
                 .map_err(|error| invalid(&error))?

@@ -1,5 +1,6 @@
-//! Tools that change the person's own local data: the plan, weekly personal
-//! events and locally hidden assignments. Each write runs in one
+//! Tools that change the person's plan and weekly personal events, in an
+//! agent's own terms: an offering or event by its id. The app's other changes
+//! are tools as they are (`registry::CHANGES`). Each write runs in one
 //! transaction and rechecks agent access there.
 use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
@@ -265,59 +266,4 @@ fn live_event(workspace: &Value, id: &str) -> Result<Value, DataError> {
         .into_iter()
         .find(|row| text(row, "id") == Some(id))
         .ok_or_else(|| DataError::InvalidInput("event was not found".into()))
-}
-
-/// The assignment a hide or restore touched, and whether it is now hidden.
-#[derive(Serialize, JsonSchema)]
-pub(super) struct AssignmentMarked {
-    id: String,
-    hidden: bool,
-}
-
-fn mark_assignment(
-    cx: &Context<'_>,
-    id: &str,
-    hidden: bool,
-) -> Result<AssignmentMarked, AgentError> {
-    let id = non_empty(id, "id")?;
-    cx.store.agent_write(
-        crate::workspace::reads::ASSIGNMENT_MARKS,
-        |write, current| {
-            crate::workspace::set_assignment_mark(write, current, id, Some(hidden), None, None)
-        },
-    )?;
-    Ok(AssignmentMarked {
-        id: id.into(),
-        hidden,
-    })
-}
-
-pub(super) struct HideAssignment;
-
-impl Tool for HideAssignment {
-    const NAME: &'static str = "hide_assignment";
-    const DESCRIPTION: &'static str = "Hide an assignment locally without changing LMS.";
-    const EFFECT: Effect = Effect::LocalWrite;
-    const IDEMPOTENT: bool = true;
-    type Args = IdArgs;
-    type Output = AssignmentMarked;
-
-    fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<AssignmentMarked, AgentError> {
-        mark_assignment(cx, &id, true)
-    }
-}
-
-pub(super) struct RestoreAssignment;
-
-impl Tool for RestoreAssignment {
-    const NAME: &'static str = "restore_assignment";
-    const DESCRIPTION: &'static str = "Restore a locally hidden assignment.";
-    const EFFECT: Effect = Effect::LocalWrite;
-    const IDEMPOTENT: bool = true;
-    type Args = IdArgs;
-    type Output = AssignmentMarked;
-
-    fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<AssignmentMarked, AgentError> {
-        mark_assignment(cx, &id, false)
-    }
 }

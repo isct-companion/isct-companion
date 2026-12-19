@@ -63,6 +63,10 @@ pub(super) struct Meeting {
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Course {
     pub id: String,
+    /// With `id`, what `save_course` edits, as its `version`; a course that
+    /// changed since is refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) edit_version: Option<String>,
     /// YYYY-nQ.
     pub term_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,6 +175,30 @@ impl LmsItem {
         item.folder_files = item.folder_files.filter(|files| !files.is_empty());
         Ok(item)
     }
+}
+
+/// The dates an intensive course (集中講義) meets on.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct Intensive {
+    pub id: String,
+    /// With `id`, what `save_intensive_schedule` edits: its `version`.
+    pub(crate) edit_version: String,
+    pub from: String,
+    pub to: String,
+    /// The first and last teaching period of an ordinary day.
+    pub periods: [u8; 2],
+    pub days: Vec<IntensiveDay>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct IntensiveDay {
+    pub date: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub periods: Option<[u8; 2]>,
 }
 
 /// A weekly personal event: a template, like a course meeting.
@@ -631,7 +659,7 @@ pub(super) struct ExamConflict {
 }
 
 /// The name a Core enum serializes as.
-fn wire_name<T: Serialize>(value: &T) -> String {
+pub(super) fn wire_name<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(Value::String(name)) => name,
         _ => String::new(),

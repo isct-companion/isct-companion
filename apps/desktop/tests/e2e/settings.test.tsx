@@ -1498,7 +1498,7 @@ describe("Study profile", () => {
 
 describe("Agent access", () => {
   it(
-    "keeps the token out of the page and copies it, alone or in each client's setup, only on click",
+    "installs and removes an assistant in one click and keeps the token out of the page",
     async () => {
       const url = "http://127.0.0.1:47832/mcp";
       const token = "private-test-token";
@@ -1510,41 +1510,64 @@ describe("Agent access", () => {
       });
       const workspace = workspaceFixture();
       workspace.settings.agentAccess = { enabled: true };
+      // What the computer has; the host changes it as the commands ask.
+      const installed = new Map([
+        ["claude-code", false],
+        ["claude-desktop", true],
+      ]);
+      let refuse = false;
       const mounted = await mountSettings(paths.settings("agent"), {
         workspace,
-        handle: (command) =>
-          command === "agent_connection"
-            ? { state: "listening", url, token }
-            : undefined,
+        handle: (command, args) => {
+          const { client } = (args ?? {}) as { client: string };
+          if (command === "agent_connection")
+            return { state: "listening", url, token };
+          if (command === "agent_clients")
+            return [...installed].map(([client, installed]) => ({
+              client,
+              installed,
+            }));
+          if (
+            command === "install_agent_client" ||
+            command === "remove_agent_client"
+          ) {
+            if (refuse) throw { code: "agent-client-setup", detail: "" };
+            installed.set(client, command === "install_agent_client");
+            return null;
+          }
+          return undefined;
+        },
       });
       app = mounted;
-      const pane = settingsPane(mounted);
+      const pane = await wait(() => settingsPane(mounted));
+      const row = (name: string) =>
+        [...pane.querySelectorAll<HTMLElement>('.row[role="group"]')].find(
+          (row) => row.querySelector("b")?.textContent === name,
+        )!;
 
-      const copyToken = await wait(() => buttonIn(pane, "Copy token"));
-      expect(document.body.innerHTML).not.toContain(token);
-      expect(copy).not.toHaveBeenCalled();
-      await click(copyToken);
-      await wait(() => expect(copy).toHaveBeenCalledTimes(1));
-      expect(copy).toHaveBeenCalledWith(token);
+      await click(await wait(() => buttonIn(row("Claude Code"), "Install")));
+      const remove = await wait(() => buttonIn(row("Claude Code"), "Remove"));
+      // Only Claude can take its extension out, and it says where.
+      expect(row("Claude Desktop").querySelector("button")).toBeNull();
+      expect(row("Claude Desktop").textContent).toContain("Extensions");
+      // An assistant this computer does not have is not offered.
+      expect(pane.textContent).not.toContain("Cursor");
 
-      // Each client's setup carries the address and the whole token.
-      const snippet = () => pane.querySelector<HTMLElement>(".agentSnippet")!;
-      await click(buttonIn(snippet(), "Copy"));
-      await wait(() => expect(copy).toHaveBeenCalledTimes(2));
-      const claude = copy.mock.calls[1][0];
-      expect(claude).toContain(url);
-      expect(claude).toContain(token);
-      await click(
-        [...pane.querySelectorAll("button")].find(
-          (label) => label.textContent === "Codex",
-        )!,
+      // A refused change says so and leaves the row as it is.
+      refuse = true;
+      await click(remove);
+      await wait(() =>
+        expect(document.body.textContent).toContain(
+          "setup could not be changed",
+        ),
       );
-      await click(buttonIn(snippet(), "Copy"));
-      await wait(() => expect(copy).toHaveBeenCalledTimes(3));
-      const codex = copy.mock.calls[2][0];
-      expect(codex).not.toBe(claude);
-      expect(codex).toContain(url);
-      expect(codex).toContain(token);
+      refuse = false;
+      await click(await wait(() => buttonIn(row("Claude Code"), "Remove")));
+      await wait(() => buttonIn(row("Claude Code"), "Install"));
+
+      // Any other assistant takes the address and the whole token.
+      await click(buttonIn(pane, "Copy token"));
+      await wait(() => expect(copy).toHaveBeenCalledWith(token));
       expect(document.body.innerHTML).not.toContain(token);
     },
     TIMEOUT,

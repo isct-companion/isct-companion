@@ -126,7 +126,7 @@ pub enum RecentItem {
 /// Which list a `RecentItem` comes from, naming it to `MarkRecentSeen`.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RecentKind {
     Grade,

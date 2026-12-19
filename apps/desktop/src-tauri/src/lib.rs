@@ -20,11 +20,12 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use app_core::error_code::ErrorCode;
+use app_core::os_vault::OsVault;
 use cloud::DesktopCloudService;
 use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
-use secrets::OsSecretVault;
 
+mod agent_clients;
 mod agent_server;
 mod cloud;
 mod cloud_sync;
@@ -322,7 +323,6 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
-        .plugin(tauri_plugin_secure_storage::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(core_ports::DesktopRuntime::default())
         .manage(commands::matrix_camera::MatrixScan::default())
@@ -466,6 +466,9 @@ pub fn run() {
             commands::backup::save_file,
             commands::backup::import_backup,
             commands::agent::agent_connection,
+            commands::agent::agent_clients,
+            commands::agent::install_agent_client,
+            commands::agent::remove_agent_client,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -484,7 +487,7 @@ pub fn run() {
                 }
             };
             app.manage(data_store);
-            let vault = OsSecretVault::new(app.handle().clone());
+            let vault = secrets::vault(app.handle()).map_err(std::io::Error::other)?;
             app.manage(DesktopCloudService::new(vault.clone()).map_err(std::io::Error::other)?);
             // The demo scene's school accounts live in memory only.
             #[cfg(feature = "demo")]
@@ -492,7 +495,9 @@ pub fn run() {
             #[cfg(not(feature = "demo"))]
             let school_auth = SchoolAuthService::with_status_cache(
                 vault.clone(),
-                app.path().app_data_dir()?.join(secrets::SCHOOL_STATUS_FILE),
+                app.path()
+                    .app_data_dir()?
+                    .join(app_core::school_auth::STATUS_FILE),
             );
             app.manage(std::sync::Arc::new(school_auth));
             app_core::announcements::set_app_version(&app.package_info().version.to_string());
@@ -537,7 +542,7 @@ pub fn run() {
                 std::process::exit(1);
             }
             let authorized = app
-                .state::<DesktopCloudService<OsSecretVault>>()
+                .state::<DesktopCloudService<OsVault>>()
                 .authorized_providers()
                 .unwrap_or_default();
             app.manage(
@@ -623,7 +628,7 @@ pub fn run() {
                 if !runtime.stopped() {
                     api.prevent_exit();
                     if runtime.begin_exit() {
-                        app.state::<DesktopCloudService<OsSecretVault>>().shutdown();
+                        app.state::<DesktopCloudService<OsVault>>().shutdown();
                         #[cfg(all(windows, tool = "campus-printer"))]
                         plugins::campus_printer::queue::stop(app);
                         // Draining owned work can take up to EXIT_TIMEOUT. A

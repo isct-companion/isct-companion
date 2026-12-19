@@ -8,6 +8,8 @@
 mod calendar;
 mod catalog;
 mod courses;
+#[cfg(feature = "operations")]
+mod drafts;
 
 pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
@@ -47,7 +49,7 @@ pub struct WorkspaceCommit {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -94,6 +96,7 @@ pub enum WorkspaceIntent {
     /// the one `editing` names.
     SaveCourse {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        #[cfg_attr(feature = "operations", schemars(with = "drafts::CourseDraft"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
@@ -119,7 +122,7 @@ pub enum WorkspaceIntent {
         offerings: Vec<Value>,
     },
     /// Takes back the courses the last `AddCatalogCourses` planned.
-    #[cfg_attr(feature = "cli", schemars(skip))]
+    #[cfg_attr(feature = "operations", schemars(skip))]
     UndoCatalogCourses {
         term_id: String,
         offering_ids: Vec<String>,
@@ -127,6 +130,7 @@ pub enum WorkspaceIntent {
     /// Saves a weekly event: a new one, or the changes to the one `editing` names.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        #[cfg_attr(feature = "operations", schemars(with = "drafts::EventFields"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
@@ -143,6 +147,10 @@ pub enum WorkspaceIntent {
     /// Saves a date the person set apart: no class, or another weekday's classes.
     SaveCalendarException {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        #[cfg_attr(
+            feature = "operations",
+            schemars(with = "drafts::CalendarExceptionDraft")
+        )]
         draft: Value,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -193,6 +201,10 @@ pub enum WorkspaceIntent {
             feature = "ts",
             ts(type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\"")
         )]
+        #[cfg_attr(
+            feature = "operations",
+            schemars(with = "crate::schedule::SessionMark")
+        )]
         mark: String,
     },
     /// Sets the room of the class session `key` names (`Occurrence.key`), for
@@ -206,7 +218,7 @@ pub enum WorkspaceIntent {
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
-    #[cfg_attr(feature = "cli", schemars(skip))]
+    #[cfg_attr(feature = "operations", schemars(skip))]
     UndoMarkSession { key: String },
     /// Links an exam to a course of its quarter, or to none. Choosing the
     /// course matching would pick returns the exam to automatic matching.
@@ -226,6 +238,7 @@ pub enum WorkspaceIntent {
     SaveIntensiveSchedule {
         course_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
+        #[cfg_attr(feature = "operations", schemars(with = "drafts::IntensiveDraft"))]
         draft: Value,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -242,6 +255,8 @@ pub enum WorkspaceIntent {
         pinned: Option<bool>,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
+        // Stored and synced, but no page shows it.
+        #[cfg_attr(feature = "operations", schemars(skip))]
         completed_at: Option<String>,
     },
     /// Sets the lesson of one class (`ClassLesson.occurrence`, any class of
@@ -276,7 +291,7 @@ pub enum WorkspaceIntent {
     /// Puts the course's class days back exactly as the last `EditClassDays`
     /// on it found them. Like the shells' Undo toast it lasts for this
     /// session only.
-    #[cfg_attr(feature = "cli", schemars(skip))]
+    #[cfg_attr(feature = "operations", schemars(skip))]
     UndoClassDays { course_id: String },
     /// Records that the person checked the imported timetable.
     MarkTimetableReviewed,
@@ -296,12 +311,12 @@ pub enum WorkspaceIntent {
     DismissAnnouncement { id: String },
 }
 
-/// The row a form edits, as the form was opened on it. The save is refused
-/// when the row changed or was deleted since
-/// (`approach/single-commit-path-events`).
+// (`approach/single-commit-path-events`)
+/// The row being edited, at the version it was read. The save is refused when
+/// the row changed or was deleted since.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct EditedRow {
     pub id: String,
@@ -469,6 +484,22 @@ impl WorkspaceService {
             seq,
         })
     }
+}
+
+/// Applies an agent's `intent`, with access checked in its transaction, and
+/// answers whether it changed anything. The app's Undo stays with the person's
+/// own last change.
+#[cfg(feature = "agent")]
+pub(crate) fn commit_for_agent(
+    store: &DataStore,
+    intent: WorkspaceIntent,
+) -> Result<bool, crate::data::AgentWriteError> {
+    let reads = intent.reads();
+    store
+        .agent_commit(reads, |write, current, school| {
+            apply_intent(write, current, school, intent, &mut UndoReceipts::default())
+        })
+        .map(|((), changed)| changed)
 }
 
 /// Saves one weekly personal event in `term_id` and returns its id. Shared

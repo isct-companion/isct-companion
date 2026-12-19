@@ -78,6 +78,8 @@ pub(crate) use credits::declared_term_credits;
 pub(crate) use event_draft::event_problem;
 pub use event_draft::{EventCheck, EventDraft, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
+#[cfg(feature = "agent")]
+pub(crate) use exams::exam_terms;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
     exam_views, linked_exam_override, marked_session_override, recorded_exam,
@@ -178,7 +180,7 @@ pub enum ScheduleError {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "cli", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -275,7 +277,7 @@ pub enum WorkspaceQuery {
     },
     /// Whether an academic profile can be saved, as saving judges it.
     ValidateAcademicProfile {
-        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
+        #[cfg_attr(feature = "operations", schemars(with = "Value"))]
         profile: crate::contracts::AcademicProfile,
     },
     /// A new weekly event added for the civil `date` (today, or a dated
@@ -295,7 +297,7 @@ pub enum WorkspaceQuery {
     ClassRoom { key: String },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
-        #[cfg_attr(feature = "cli", schemars(with = "Value"))]
+        #[cfg_attr(feature = "operations", schemars(with = "Value"))]
         meetings: Vec<crate::contracts::Meeting>,
     },
     /// Whether a weekly event's form can be saved, as saving judges it.

@@ -33,10 +33,10 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("backup.run-scheduled"), &["run_scheduled_task"], &[]),
     (Planned("reset"), &["reset"], &["reset"]),
     (Planned("sync.refresh"), &["sync_hint"], &["sync_hint"]),
-    (Planned("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),
-    (Planned("accounts.connect"), &["connect_school", "import_school_otp", "parse_school_matrix"], &["connect_school", "import_otp", "parse_matrix_text"]),
+    (Is("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),
+    (Is("accounts.connect"), &["connect_school", "import_school_otp", "parse_school_matrix"], &["connect_school", "import_otp", "parse_matrix_text"]),
     (Planned("accounts.retry"), &["retry_school"], &["retry_school"]),
-    (Planned("accounts.delete"), &["delete_credentials"], &["delete_credentials"]),
+    (Is("accounts.delete"), &["delete_credentials"], &["delete_credentials"]),
     (Planned("cloud.status"), &["cloud_state"], &["cloud_state"]),
     (Planned("cloud.set-enabled"), &["set_cloud_enabled"], &["set_cloud_enabled"]),
     (Planned("cloud.set-automatic"), &["set_cloud_automatic"], &["set_cloud_automatic"]),
@@ -48,7 +48,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("credential-backup.change-password"), &["change_credential_backup_password"], &["change_credential_backup_password"]),
     (Planned("credential-backup.disable"), &["disable_credential_backup"], &["disable_credential_backup"]),
     (Planned("credential-backup.delete"), &["delete_credential_backup"], &["delete_credential_backup"]),
-    (Planned("materials.open"), &["open_material"], &["open_material"]),
+    (Is("materials.open"), &["open_material"], &["open_material"]),
     (Is("materials.folder"), &["course_storage_info"], &[]),
     (Planned("materials.choose-folder"), &["choose_course_storage"], &[]),
     (Is("notes.save"), &["save_course_note"], &[]),
@@ -83,6 +83,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("hands Core a port of the platform"), &[], &["attach_reminder_port", "refresh_reminder_port", "attach_owner_check", "attach_widgets", "refresh_widgets", "widget_route", "vault_item", "cloudkit_record", "read_cookie_info", "identity_pages"]),
     (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
+    (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
     (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
 ];
 
@@ -190,4 +191,100 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
             Secret => {}
         }
     }
+}
+
+/// Answers the questions in order, and keeps what was asked.
+struct Typist(std::sync::Mutex<(Vec<&'static str>, Vec<Question>)>);
+
+impl Typist {
+    fn new(answers: &[&'static str]) -> Self {
+        Self(std::sync::Mutex::new((answers.to_vec(), Vec::new())))
+    }
+
+    fn asked(&self) -> Vec<Question> {
+        self.0.lock().unwrap().1.clone()
+    }
+}
+
+impl Person for Typist {
+    fn ask(&self, question: Question) -> Result<String, CoreFailure> {
+        let mut state = self.0.lock().unwrap();
+        state.1.push(question);
+        Ok(state.0.remove(0).into())
+    }
+    fn confirm(&self, _: &str) -> Result<bool, CoreFailure> {
+        panic!("a sign-in runs without a confirmation")
+    }
+}
+
+// What is typed reaches the sign-in whole, and a paste of the card is read to
+// its last row even when a row is wrong: the rest would reach the shell.
+#[test]
+fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
+    let science = Typist::new(&["password", "JBSW Y3DP EHPK 3PXP"]);
+    let typed_in = typed(
+        &science,
+        SchoolAuthProfile::Science,
+        Some("person".to_owned()),
+    )
+    .unwrap();
+    assert_eq!(typed_in.username, "person");
+    assert_eq!(typed_in.password, "password");
+    assert_eq!(typed_in.otp_secret, "JBSWY3DPEHPK3PXP");
+    assert_eq!(
+        science.asked(),
+        [
+            Question::Password(SchoolAuthProfile::Science),
+            Question::OtpSetup
+        ]
+    );
+    assert!(science.asked().into_iter().all(Question::hidden));
+
+    let rows = [
+        "ABCDEFGHIJ",
+        "BCDEFGHIJK",
+        "C D E F G H I J K L",
+        "DEFGHIJKLM",
+        "EFGHIJKLMN",
+        "FGHIJKLMNO",
+        "GHIJKLMNOP",
+    ];
+    let card =
+        |rows: [&'static str; 7]| Typist::new(&[&["25B00000", "password"][..], &rows].concat());
+    let tokyo_tech = card(rows);
+    let typed_in = typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).unwrap();
+    assert_eq!(typed_in.matrix, rows.concat().replace(' ', ""));
+
+    let mut short = rows;
+    short[0] = "ABC";
+    let tokyo_tech = card(short);
+    assert!(typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).is_err());
+    assert_eq!(
+        tokyo_tech.asked().last(),
+        Some(&Question::MatrixRow(MATRIX_ROWS))
+    );
+}
+
+// A sign-in the school did not accept saves nothing and hands nothing back.
+#[cfg(not(feature = "demo"))]
+#[tokio::test]
+async fn a_connect_without_an_answer_saves_nothing_and_shows_no_secret() {
+    use crate::{school_auth::SchoolAuthService, test_support};
+    let vault = test_support::MemoryVault::default();
+    let core = Core::new(
+        test_support::data("connect"),
+        std::sync::Arc::new(SchoolAuthService::new(vault.clone())),
+    );
+    // Offline from the start: nothing typed here may leave for the school.
+    core.sessions().network(crate::plan::Network::Offline);
+    let connect = operations()
+        .into_iter()
+        .find(|operation| operation.name() == "accounts.connect")
+        .unwrap();
+    let person = Typist::new(&["person", "a-password", "JBSWY3DPEHPK3PXP"]);
+    let outcome = connect.call(&core, &person, Map::new()).await.unwrap();
+    assert_eq!(outcome["kind"], "unreachable");
+    let outcome = outcome.to_string();
+    assert!(!outcome.contains("a-password") && !outcome.contains("JBSW"));
+    assert!(vault.0.lock().unwrap().is_empty());
 }

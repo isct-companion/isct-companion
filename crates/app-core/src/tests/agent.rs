@@ -19,6 +19,8 @@ struct Fixture {
     root: PathBuf,
     store: DataStore,
     files: crate::course_files::CourseFiles,
+    /// Core's own planner, never started: it knows no account.
+    sync: crate::plan::PlanEngine,
     /// Core's real sessions, with no network and no saved account.
     #[cfg(debug_assertions)]
     sessions: crate::school_session::SchoolSessions,
@@ -30,17 +32,21 @@ impl Fixture {
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         agent_access(&store, true);
         let files = crate::test_support::course_files(&store);
-        #[cfg(debug_assertions)]
-        let sessions = crate::school_session::SchoolSessions::new(
-            None,
-            Arc::new(crate::school_auth::SchoolAuthService::new(
-                crate::test_support::NoVault,
-            )),
+        let auth = Arc::new(crate::school_auth::SchoolAuthService::new(
+            crate::test_support::NoVault,
+        ));
+        let sync = crate::plan::PlanEngine::new(
+            store.clone(),
+            auth.clone(),
+            crate::plan::Network::Offline,
         );
+        #[cfg(debug_assertions)]
+        let sessions = crate::school_session::SchoolSessions::new(None, auth);
         Self {
             root,
             store,
             files,
+            sync,
             #[cfg(debug_assertions)]
             sessions,
         }
@@ -49,6 +55,8 @@ impl Fixture {
     fn service(&self) -> AgentService {
         AgentService::new(
             self.store.clone(),
+            self.files.clone(),
+            self.sync.hints(),
             self.workspaces(),
             Arc::new(Err(UNOPENED.into())),
             #[cfg(debug_assertions)]
@@ -273,10 +281,13 @@ fn every_tool_declares_object_schemas_and_its_effect() {
     let lms_writes = tools()
         .iter()
         .filter(|tool| tool.effect == Effect::LmsWrite)
-        .map(|tool| tool.name)
+        .map(|tool| tool.name.as_str())
         .collect::<Vec<_>>();
     assert_eq!(lms_writes, ["submission_save", "submission_remove"]);
-    let names = tools().iter().map(|tool| tool.name).collect::<Vec<_>>();
+    let names = tools()
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect::<Vec<_>>();
     let mut unique = names.clone();
     unique.sort_unstable();
     unique.dedup();
@@ -552,6 +563,13 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
         .unwrap();
     let course = courses["courses"][0]["id"].as_str().unwrap().to_string();
+    service
+        .call(
+            "save_intensive_schedule",
+            json!({"courseId": course, "draft": {"from":"2026-10-20","to":"2026-10-21","periods":[1,2],
+                "days":[{"date":"2026-10-20","periods":[1,2]}]}}),
+        )
+        .unwrap();
     // LMS ingest stores `folderFiles: null` for an item that is not a folder.
     let item = json!({
         "id":"lms-item:1", "kind":"material", "courseId":course, "session":0,
@@ -563,6 +581,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
     let detail = service.call("course", json!({"id": course})).unwrap();
     assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
+    assert_eq!(detail["intensive"]["days"][0]["date"], "2026-10-20");
     let every = || -> Result<View, AgentError> { Ok(fixture.store.load_reads()?) };
     for (name, args) in [
         ("today", json!({})),
@@ -570,6 +589,9 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         ("exams", json!({"year":2026,"quarter":"3Q"})),
         ("courses", json!({"year":2026,"quarter":"3Q"})),
         ("course", json!({"id": course})),
+        ("course_content", json!({"courseId": course})),
+        ("lecture_search", json!({"query": "MEC"})),
+        ("academic_year", json!({"year": 2026})),
         ("recommended", json!({"departmentId":"math"})),
     ] {
         let tool = registry::find(name).unwrap();
@@ -577,6 +599,8 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
             let workspaces = fixture.workspaces();
             let cx = Context {
                 store: &fixture.store,
+                files: &fixture.files,
+                sync: &fixture.sync.hints(),
                 workspaces: &workspaces,
                 submissions: Err(UNOPENED),
                 view,
@@ -660,7 +684,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let created = call("workspace_create");
     assert_eq!(created["missing"], json!([]));
     let path = PathBuf::from(created["path"].as_str().unwrap());
-    assert!(path.starts_with(fixture.root.join("files").canonicalize().unwrap()));
+    assert!(path.starts_with(crate::storage::canonical(&fixture.root.join("files")).unwrap()));
     let brief = std::fs::read_to_string(path.join("ASSIGNMENT.md")).unwrap();
     assert_eq!(read["notes"], assignment["details"]);
     assert!(brief.contains(read["notes"].as_str().unwrap()), "{brief}");
@@ -862,4 +886,416 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
         (&marked["kind"], &marked["origin"]),
         (&json!("quiz"), &json!("session"))
     );
+}
+
+/// Why an operation of Core's is not a tool of the MCP server.
+const NOT_TOOLS: &[(&str, &[&str])] = &[
+    (
+        "a tool answers or does the same in an agent's own terms",
+        &[
+            // today, schedule, courses, course, exams, assignment
+            "query.today",
+            "query.today-agenda",
+            "query.timetable-weeks",
+            "query.planning-week",
+            "query.task-view",
+            "query.assignment-board",
+            "query.assignment-detail",
+            "query.course-detail",
+            "query.lecture-list",
+            "query.scheduled-courses",
+            "query.workspace-overview",
+            // course_content, search_catalog
+            "query.class-days",
+            "query.course-search",
+            "courses.search",
+            // plan_*, weekly_event_*, record_lesson
+            "commit.add-catalog-courses",
+            "commit.remove-catalog-plans",
+            "commit.save-event",
+            "commit.delete-event",
+            "commit.set-lesson-marks",
+        ],
+    ),
+    (
+        "lays out or checks a form of the app; saving checks the same",
+        &[
+            "query.teaching-periods",
+            "query.academic-years",
+            "query.timetable-year",
+            "query.deadline-display",
+            "query.exam-association",
+            "query.exam-courses",
+            "query.intensive-days",
+            "query.validate-academic-profile",
+            "query.new-event-draft",
+            "query.event-draft",
+            "query.class-room",
+            "query.course-check",
+            "query.event-check",
+            "query.class-groups",
+            "query.quarter-ics",
+        ],
+    ),
+    (
+        "the app's own settings, profile and upkeep stay with the person",
+        &[
+            "query.announcements",
+            "query.subscription-views",
+            "query.records",
+            "query.preferences",
+            "query.site-style-source",
+            "query.study-profile",
+            "commit.set-preferences",
+            "commit.update-settings",
+            "commit.set-study-profile",
+            "commit.edit-academic-profile",
+            "commit.select-term",
+            "commit.add-term",
+            "commit.remove-term",
+            "commit.set-subscription",
+            "commit.set-scheduled-task-enabled",
+            "commit.set-class-group",
+            "commit.mark-timetable-reviewed",
+            "commit.mark-recent-seen",
+            "commit.mark-all-recent-seen",
+            "commit.dismiss-announcement",
+            "materials.folder",
+            "backup.export",
+            "reset-preview",
+        ],
+    ),
+    ("deletes what the person wrote", &["notes.move"]),
+    (
+        "signing in and out is the person's own, and takes their secrets",
+        &["accounts"],
+    ),
+];
+
+// An operation the app gains is offered to agents or left out on purpose;
+// the two lists cannot drift apart unnoticed (`approach/agent-tool-registry`).
+#[test]
+fn every_operation_is_a_tool_or_says_why_not() {
+    let offered = |operation: &crate::operations::Operation| {
+        let action = operation.action.replace('-', "_");
+        let name = match operation.domain {
+            "query" | "commit" => action,
+            domain => format!("{domain}_{action}"),
+        };
+        registry::find(&name).is_some()
+    };
+    let left_out = |operation: &crate::operations::Operation| {
+        NOT_TOOLS
+            .iter()
+            .flat_map(|(_, names)| *names)
+            .filter(|name| **name == operation.name() || **name == operation.domain)
+            .count()
+    };
+    let operations = crate::operations::operations();
+    for operation in &operations {
+        // `today` answers for agents what `query.today` does for the page.
+        if operation.name() == "query.today" {
+            continue;
+        }
+        assert_eq!(
+            usize::from(offered(operation)) + left_out(operation),
+            1,
+            "{} must be a tool or say why not, once",
+            operation.name()
+        );
+    }
+    for name in NOT_TOOLS.iter().flat_map(|(_, names)| *names) {
+        assert!(
+            operations
+                .iter()
+                .any(|operation| operation.name() == *name || operation.domain == *name),
+            "{name} is no operation"
+        );
+    }
+}
+
+// What an agent changes, the next read shows, found by the names the reads
+// give; a draft that is misspelt, or stale, changes nothing.
+#[test]
+fn an_agent_changes_the_schedule_by_what_it_read() {
+    let fixture = Fixture::new();
+    seed_personal_schedule(&fixture);
+    let service = fixture.service().with_clock(monday_morning);
+    let call = |name: &str, args: Value| service.call(name, args);
+    let class = |date: &str| {
+        call("schedule", json!({"from": date, "to": date})).unwrap()["days"][0]["occurrences"][0]
+            .clone()
+    };
+
+    let key = class("2026-11-02")["key"].clone();
+    let cancel = json!({"key": key, "mark": "cancelled"});
+    assert_eq!(
+        call("mark_session", cancel.clone()).unwrap(),
+        json!({"changed": true})
+    );
+    assert_eq!(class("2026-11-02")["cancelled"], true);
+    assert_eq!(
+        call("mark_session", cancel).unwrap(),
+        json!({"changed": false})
+    );
+    call(
+        "set_class_room",
+        json!({"key": class("2026-10-05")["key"], "room": "W9-1", "scope": "once"}),
+    )
+    .unwrap();
+    assert_eq!(class("2026-10-05")["room"], "W9-1");
+
+    // A day of the person's own, changed and then taken back.
+    let day = |label: &str| json!({"date": "2026-11-30", "type": "no-class", "label": label});
+    call("save_calendar_exception", json!({"draft": day("Trip")})).unwrap();
+    let exception = || {
+        let year = call("academic_year", json!({"year": 2026})).unwrap();
+        let day = year["days"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|day| day["date"] == "2026-11-30")
+            .cloned();
+        day
+    };
+    let opened = exception().unwrap()["exception"].clone();
+    call(
+        "save_calendar_exception",
+        json!({"draft": day("Conference"), "editing": opened}),
+    )
+    .unwrap();
+    assert_eq!(exception().unwrap()["label"], "Conference");
+    let stale = call("delete_calendar_exception", json!({"exception": opened})).unwrap_err();
+    assert!(matches!(stale, AgentError::Conflict(_)), "{stale}");
+    call(
+        "delete_calendar_exception",
+        json!({"exception": exception().unwrap()["exception"]}),
+    )
+    .unwrap();
+    assert!(exception().is_none());
+
+    // A course of the person's own.
+    let meeting = json!({"days": [5], "periods": [], "startTime": "18:00", "endTime": "19:00", "room": "Lab"});
+    call(
+        "save_course",
+        json!({"termId": "2026-3Q", "draft": {"title": "Reading group", "meetings": [meeting]}}),
+    )
+    .unwrap();
+    let own = || {
+        let found = call("lecture_search", json!({"query": "reading group"})).unwrap();
+        let courses = call("courses", json!({"year": 2026, "quarter": "3Q"})).unwrap();
+        let course = courses["courses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|course| course["id"] == found["courses"][0]["id"])
+            .cloned();
+        course
+    };
+    let course = own().unwrap();
+    let editing = json!({"id": course["id"], "version": course["editVersion"]});
+    call(
+        "save_course",
+        json!({"termId": "2026-3Q", "draft": {"instructor": "Ada"}, "editing": editing}),
+    )
+    .unwrap();
+    let course = own().unwrap();
+    assert_eq!(
+        (&course["title"], &course["instructor"]),
+        (&json!("Reading group"), &json!("Ada"))
+    );
+    assert_eq!(course["meetings"][0]["room"], "Lab");
+
+    for (tool, args) in [
+        (
+            "save_course",
+            json!({"termId": "2026-3Q", "draft": {"title": "X", "teacher": "Ada"}}),
+        ),
+        (
+            "save_calendar_exception",
+            json!({"draft": {"date": "2026-12-01", "type": "day-off", "label": "X"}}),
+        ),
+        // Periods the timetable cannot read would leave no timetable at all.
+        (
+            "save_intensive_schedule",
+            json!({"courseId": course["id"], "draft": {"from": "2026-10-20", "to": "2026-10-20",
+                "periods": [6, 1], "days": [{"date": "2026-10-20", "periods": [6, 1]}]}}),
+        ),
+        (
+            "save_intensive_schedule",
+            json!({"courseId": course["id"], "draft": {"from": "2026-10-20", "to": "2026-10-20",
+                "periods": [1, 2], "days": [{"date": "2026-10-21", "periods": [1, 2]}]}}),
+        ),
+        (
+            "set_assignment_mark",
+            json!({"assignmentId": "a", "completedAt": "2026-10-20T00:00:00Z"}),
+        ),
+    ] {
+        let refused = call(tool, args.clone()).unwrap_err();
+        assert!(
+            matches!(refused, AgentError::InvalidInput(_)),
+            "{args}: {refused}"
+        );
+    }
+
+    agent_access(&fixture.store, false);
+    assert!(matches!(
+        crate::workspace::commit_for_agent(
+            &fixture.store,
+            crate::workspace::WorkspaceIntent::MarkAllRecentSeen
+        ),
+        Err(AgentWriteError::Disabled)
+    ));
+}
+
+// Notes are the person's own files: an agent adds and rewrites one it names,
+// and an id no note has is refused rather than made into a note.
+#[test]
+fn notes_are_written_to_the_lesson_they_were_read_from() {
+    let fixture = Fixture::new();
+    fixture.seed_offering();
+    let service = fixture.service();
+    let course = service
+        .call(
+            "plan_add",
+            json!({"offeringId":"202634954","term":"2026-3Q"}),
+        )
+        .unwrap()["courseId"]
+        .clone();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let note = |more: Value| {
+        let mut args = json!({"courseId": course, "sectionId": 7});
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    let id = service
+        .call("notes_save", note(json!({"text": "# Week 1"})))
+        .unwrap()["id"]
+        .clone();
+    service
+        .call("notes_save", note(json!({"id": id, "text": "# Week one"})))
+        .unwrap();
+    let list = || {
+        service
+            .call("notes_list", json!({"courseId": course, "sectionIds": [7]}))
+            .unwrap()
+    };
+    let listed = list();
+    assert_eq!(listed["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        service.call("notes_read", note(json!({"id": id}))).unwrap()["text"],
+        "# Week one"
+    );
+    let unknown = "0198c0de-0000-7000-8000-000000000000";
+    service
+        .call("notes_save", note(json!({"id": unknown, "text": "x"})))
+        .unwrap_err();
+    assert_eq!(list(), listed);
+}
+
+// The data's age and what holds a source reach an agent; with no account
+// saved, asking for a refresh says so there instead of failing.
+#[tokio::test]
+async fn sync_tools_tell_what_keeps_a_source_from_being_read() {
+    let fixture = Fixture::new();
+    let service = fixture.service();
+    assert_eq!(
+        service
+            .call("sync_refresh", json!({"source": "lms"}))
+            .unwrap(),
+        json!({"source": "lms"})
+    );
+    let status = service.call("sync_status", json!({})).unwrap();
+    let sources = status["sources"].as_array().unwrap();
+    assert!(
+        sources.iter().any(|source| source["source"] == "lms"),
+        "{status}"
+    );
+    service
+        .call("sync_refresh", json!({"source": "mail"}))
+        .unwrap_err();
+}
+
+// A file already in the course folder opens without the school; one that is
+// not there says why it could not be fetched instead of failing the call, and
+// a page is told from a file. The command line opens the same way.
+#[test]
+fn a_course_file_opens_from_its_folder_or_says_why_not() {
+    let fixture = Fixture::new();
+    fixture.seed_offering();
+    let service = fixture.service();
+    let course = service
+        .call(
+            "plan_add",
+            json!({"offeringId":"202634954","term":"2026-3Q"}),
+        )
+        .unwrap()["courseId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let file = |name: &str| {
+        format!("https://lms.s.isct.ac.jp/2026/pluginfile.php/7/mod_resource/content/1/{name}")
+    };
+    let kept = crate::course_materials::material_path(
+        &fixture.files.root().unwrap(),
+        &crate::course_materials::course_folder(&fixture.store, &course).unwrap(),
+        &file("notes.txt").parse().unwrap(),
+    )
+    .unwrap();
+    std::fs::write(&kept, "week one").unwrap();
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let open = |source: String| {
+        service
+            .call(
+                "materials_open",
+                json!({"courseId": course, "source": source}),
+            )
+            .unwrap()
+    };
+    let ready = open(file("notes.txt"));
+    assert_eq!(
+        (
+            &ready["state"],
+            &ready["file"]["text"],
+            &ready["file"]["bytes"]
+        ),
+        (&json!("ready"), &json!("week one"), &json!(8))
+    );
+    assert_eq!(
+        PathBuf::from(ready["file"]["path"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        kept.canonicalize().unwrap()
+    );
+    let absent = open(file("slides.pdf"));
+    assert_eq!(absent["state"], "failed");
+    assert!(absent["reason"].is_string(), "{absent}");
+    let page = open("https://lms.s.isct.ac.jp/2026/mod/forum/view.php?id=9".into());
+    assert_eq!(page["state"], "page");
+    let looked = service
+        .call(
+            "materials_open",
+            json!({"courseId": course, "source": file("slides.pdf"), "download": false}),
+        )
+        .unwrap();
+    assert_eq!(looked, json!({"state": "missing"}));
+
+    // A person asks for the file they name; an agent stays under their limit
+    // until it says otherwise.
+    let large = |arguments: &serde_json::Map<String, Value>| arguments["large"]["default"].clone();
+    let tool = registry::find("materials_open").unwrap();
+    assert_eq!(
+        large(tool.input_schema["properties"].as_object().unwrap()),
+        false
+    );
+    let operation = crate::operations::operations()
+        .into_iter()
+        .find(|operation| operation.name() == "materials.open")
+        .unwrap();
+    assert_eq!(large(&operation.arguments), true);
 }

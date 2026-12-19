@@ -25,6 +25,26 @@ pub(crate) const MATERIAL_TREE: &str = "material";
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) const WORKSPACE_TREE: &str = "workspace";
 
+/// The real path of `path`. Every root check and every path Core hands out
+/// goes through here, so the two keep one spelling. On Windows that is the
+/// plain `C:\…` one wherever it names the same file (`dunce`): the `\\?\`
+/// form `fs::canonicalize` gives does not open in Explorer or most programs.
+pub(crate) fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    return dunce::canonicalize(path);
+    #[cfg(not(windows))]
+    path.canonicalize()
+}
+
+/// A path a shell gave back, in the spelling `canonical` gives: releases
+/// before it handed out `\\?\` paths on Windows.
+pub(crate) fn plain(path: &Path) -> &Path {
+    #[cfg(windows)]
+    return dunce::simplified(path);
+    #[cfg(not(windows))]
+    path
+}
+
 /// `<root>/material`.
 pub fn material_root(root: &Path) -> PathBuf {
     root.join(MATERIAL_TREE)
@@ -99,15 +119,14 @@ pub fn component(value: &str) -> Result<&str, StorageError> {
 
 pub(crate) fn storage_dir(root: &Path, parts: &[&str]) -> Result<PathBuf, StorageError> {
     fs::create_dir_all(root).map_err(storage_error)?;
-    let canonical_root = root.canonicalize().map_err(storage_error)?;
+    let canonical_root = canonical(root).map_err(storage_error)?;
     let mut path = canonical_root.clone();
     for name in parts {
         path.push(component(name)?);
         if path.exists() {
             let metadata = fs::symlink_metadata(&path).map_err(storage_error)?;
             if metadata.file_type().is_symlink()
-                || !path
-                    .canonicalize()
+                || !canonical(&path)
                     .map_err(storage_error)?
                     .starts_with(&canonical_root)
             {
@@ -182,8 +201,8 @@ pub(crate) fn describe(
 /// Validate a file selected from a material result before the shell opens it.
 pub fn stored_file(root: &Path, raw_path: &str) -> Result<PathBuf, StorageError> {
     let supplied_root = root;
-    let root = supplied_root.canonicalize().map_err(storage_error)?;
-    let raw = PathBuf::from(raw_path);
+    let root = canonical(supplied_root).map_err(storage_error)?;
+    let raw = plain(Path::new(raw_path));
     // macOS commonly reports the same temporary path as both `/tmp/...` and
     // `/private/tmp/...`. Derive components from either spelling, then walk
     // them below the canonical root so symlinks are still rejected.
@@ -205,7 +224,7 @@ pub fn stored_file(root: &Path, raw_path: &str) -> Result<PathBuf, StorageError>
             return Err(outside_storage());
         }
     }
-    let path = raw.canonicalize().map_err(storage_error)?;
+    let path = canonical(raw).map_err(storage_error)?;
     if !path.is_file() || !path.starts_with(root) {
         return Err(outside_storage());
     }

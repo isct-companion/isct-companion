@@ -6,7 +6,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new() -> Self {
         let path = crate::test_support::made_folder("isct-files");
-        Self(path.canonicalize().unwrap())
+        Self(crate::storage::canonical(&path).unwrap())
     }
 
     fn files(&self) -> CourseFiles {
@@ -33,6 +33,15 @@ fn the_picked_folder_holds_until_it_is_taken_back() {
         assert_eq!(files.root().unwrap(), own);
         assert!(files.choose(Some(&picked)).unwrap().custom);
         assert_eq!(files.root().unwrap(), picked);
+    }
+    // A folder picked on Windows before Core gave plain paths was saved in
+    // the `\\?\` spelling; it reads back as the plain one.
+    #[cfg(windows)]
+    {
+        let verbatim = picked.canonicalize().unwrap();
+        assert_ne!(verbatim, picked);
+        let choice = folder.files().choice();
+        fs::write(choice, serde_json::to_string(&verbatim).unwrap()).unwrap();
     }
     let files = folder.files();
     files.start(own.clone()).unwrap();

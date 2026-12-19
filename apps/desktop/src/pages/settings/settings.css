@@ -423,38 +423,6 @@ button.calendarDay.open {
 .diagnosticLogRow[data-level="ERROR"] > :last-child {
   color: var(--danger);
 }
-.agentSetup {
-  display: grid;
-  /* A grid track defaults to min-content, so one long line widened the pane. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  margin-top: var(--space-6);
-}
-.agentSetup > p {
-  margin: 0;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.agentSnippet {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
-}
-.agentSnippet pre {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  /* Wrap rather than scroll: the one-line Claude Code command stays readable
-     in full, and Copy still takes the unwrapped text. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.5;
-}
 
 /* Background theme swatches: each its own light background with a surface
    dot; the chosen one ringed in the accent. */
