@@ -1,6 +1,7 @@
 // Checks the layering of Core's crates (slotledger `9ghrzq`, `ygjage`, `p8pkm3`):
 // which of our crates each may depend on, which outside crates a layer must
-// not carry, and which modules a crate's files may name.
+// not carry, which modules a crate's files may name, and that SQL stays in
+// app-local.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -39,6 +40,23 @@ const refused = {
   "app-local": ["reqwest", "rustls"],
   "app-school": ["rusqlite"],
 };
+// The same, except that tests may look into a file the store keeps.
+const refusedOutsideTests = {
+  "app-jobs": ["rusqlite"],
+  "app-core": ["rusqlite"],
+  "app-ffi": ["rusqlite"],
+  "isct-companion": ["rusqlite"],
+};
+
+// A crate above the store names its `Transaction` and `Connection` only to
+// hand them back, and the compiler cannot keep it from running a statement on
+// one, so this does. `prepare`, `execute` and `query` are other things'
+// methods too: they count on a connection by its usual names, and elsewhere
+// the statement they are given counts.
+const sqlCalls =
+  /\.\s*(?:query_(?:row|map|one|and_then|row_and_then)|prepare_(?:cached|with_flags)|execute_batch|pragma_(?:update|query)\w*|transaction_with_behavior|unchecked_transaction)\s*(?=\()|\b(?:connection|conn|transaction|tx)\s*\.\s*(?:prepare|execute|query)\s*(?=\()/g;
+const sqlStatement =
+  /^[\s\\]*(?:(?:SELECT|PRAGMA|VACUUM|SAVEPOINT|ATTACH|DETACH)\b|WITH\s[^"]*?\bAS\s*\(|(?:BEGIN|COMMIT|ROLLBACK)\s*(?:;|$|(?:IMMEDIATE|EXCLUSIVE|DEFERRED|TRANSACTION|TO)\b)|(?:INSERT|REPLACE)\s[^"]*?\bINTO\b|UPDATE\s+\S[^"]*?\bSET\b|DELETE\s+FROM\b|(?:CREATE|DROP|ALTER)\s+(?:\w+\s+)*(?:TABLE|INDEX|TRIGGER|VIEW)\b)/;
 
 // `app-infra` holds HTTP beside the clock and durable files the store needs.
 // The compiler cannot keep the store off its HTTP client, so this does.
@@ -72,7 +90,8 @@ for (const pkg of metadata.packages) {
     if (ours.has(dep.name) && !layer.includes(dep.name)) {
       problems.push(`${pkg.name} depends on ${dep.name}; it may name only: ${layer.join(", ") || "none of ours"}`);
     }
-    if (refused[pkg.name]?.includes(dep.name)) {
+    const outsideTests = dep.kind === "dev" ? undefined : refusedOutsideTests[pkg.name];
+    if (refused[pkg.name]?.includes(dep.name) || outsideTests?.includes(dep.name)) {
       problems.push(`${pkg.name} carries ${dep.name}, which belongs to another layer`);
     }
   }
@@ -87,15 +106,12 @@ function sources(dir) {
   });
 }
 
-// Blank comments and literals without moving source locations. Rust block
-// comments nest, so once inside one, only its opening and closing tokens count.
-function rustCode(source) {
-  const ignored = /\/\/[^\n]*|\/\*|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\\n])'/gs;
+// Where each comment and literal of a source is. Rust block comments nest, so
+// once inside one, only its opening and closing tokens count.
+function* ignoredSpans(source) {
+  const ignored = /\/\/[^\n]*|\/\*|\b[bc]?r(#*)"(.*?)"\1|"((?:\\.|[^"\\])*)"|'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\\n])'/gs;
   const block = /\/\*|\*\//g;
-  let code = "";
-  let end = 0;
   for (let match; (match = ignored.exec(source)); ) {
-    code += source.slice(end, match.index);
     if (match[0] === "/*") {
       block.lastIndex = ignored.lastIndex;
       let depth = 1;
@@ -104,8 +120,17 @@ function rustCode(source) {
       }
       ignored.lastIndex = block.lastIndex || source.length;
     }
-    end = ignored.lastIndex;
-    code += source.slice(match.index, end).replace(/[^\n]/g, " ");
+    yield { start: match.index, end: ignored.lastIndex, text: match[2] ?? match[3] };
+  }
+}
+
+// Blank comments and literals without moving source locations.
+function rustCode(source) {
+  let code = "";
+  let end = 0;
+  for (const span of ignoredSpans(source)) {
+    code += source.slice(end, span.start) + source.slice(span.start, span.end).replace(/[^\n]/g, " ");
+    end = span.end;
   }
   return code + source.slice(end);
 }
@@ -206,6 +231,21 @@ if (ours.has("app-local")) {
         if (line.trimStart().startsWith("//")) return;
         if (storeMayNotName.test(line)) problems.push(`${relative(root, file)}:${index + 1} reaches the network from the store`);
       });
+  }
+}
+
+for (const pkg of metadata.packages) {
+  if (!allowed[pkg.name] || pkg.name === "app-local") continue;
+  for (const file of sources(join(dirname(pkg.manifest_path), "src"))) {
+    const source = readFileSync(file, "utf8");
+    const report = (index, what) =>
+      problems.push(`${relative(root, file)}:${source.slice(0, index).split("\n").length} ${what}; only app-local runs SQL`);
+    for (const { 0: call, index } of rustCode(source).matchAll(sqlCalls)) {
+      report(index, `calls ${call.replace(/\s+/g, "")}()`);
+    }
+    for (const { start, text } of ignoredSpans(source)) {
+      if (text !== undefined && sqlStatement.test(text)) report(start, "holds a SQL statement");
+    }
   }
 }
 

@@ -1,11 +1,11 @@
 //! The sync journal: the queue, the providers and what was last seen and sent,
-//! kept in one SQLite row.
+//! kept as one record in a file of its own (`app_local::store::record_file`).
 use super::{
     history::history, CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus,
     Direction, ProviderState, SyncState, Task,
 };
+use app_local::store::record_file;
 use app_rules::merge::cloud;
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
@@ -311,16 +311,7 @@ impl JournalStore {
         supported: &[CloudProvider],
         authorized: &[CloudProvider],
     ) -> Result<Self, CloudSyncError> {
-        let connection = rusqlite::Connection::open(&path).map_err(storage)?;
-        connection
-            .execute_batch(
-                "PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)",
-            )
-            .map_err(storage)?;
-        let saved: Option<String> = connection
-            .query_row("SELECT value FROM journal WHERE id=1", [], |row| row.get(0))
-            .optional()
-            .map_err(storage)?;
+        let saved = record_file::open(&path).map_err(storage)?;
         let mut journal = if let Some(saved) = saved {
             serde_json::from_str(&saved).map_err(|error| {
                 CloudSyncError::Compatibility(format!("Invalid sync journal: {error}"))
@@ -420,17 +411,7 @@ impl JournalStore {
 
 fn persist(path: &std::path::Path, journal: &Journal) -> Result<(), CloudSyncError> {
     let serialized = serde_json::to_string(journal).map_err(storage)?;
-    let connection = rusqlite::Connection::open(path).map_err(storage)?;
-    connection
-        .execute_batch("PRAGMA synchronous=FULL")
-        .map_err(storage)?;
-    connection
-        .execute(
-            "INSERT INTO journal(id,value) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-            [serialized],
-        )
-        .map_err(storage)?;
-    Ok(())
+    record_file::replace(path, &serialized).map_err(storage)
 }
 
 pub(super) fn delivery_mut<'a>(

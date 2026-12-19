@@ -1,67 +1,26 @@
-//! The device-local record of LMS writes: preparations, operation records,
-//! the snapshot objects each names, and the assignments to read again once
-//! a write settled.
+//! The device-local record of LMS writes: what a preparation and an operation
+//! are in the ledger's rows, which `app_local::store::ledger_store` keeps.
 //!
-//! It is its own SQLite file, `submissions.db`, in its own store
-//! generation (`app_local::store::root`). Not the store's user tables: backup and cloud
-//! sync read those whole, and a write in flight on this device means nothing
-//! on another. Not its school tables: they are emptied whenever their format
-//! changes, and losing a pending record would lift the single-flight guard
+//! The ledger is a file of its own. A write in flight on this device means
+//! nothing on another, so backup and cloud sync never see it, and losing a
+//! pending record with the school tables would lift the single-flight guard
 //! and let a write whose outcome is unknown be sent again. Only one Core
 //! process holds the data folder (`core.lock`), so every record whose
 //! `owner` is another run lost its executor. No write transaction is held
-//! across a network wait. References to snapshot objects are rows
-//! (`preparation_files`, `operation_files`), committed with what names them.
+//! across a network wait.
 use super::{
-    Operation, OperationState, Preparation, SnapshotFile, SubmissionError, RECEIPT_RETENTION,
+    Operation, OperationState, Preparation, SnapshotFile, SubmissionError, CHECK_FIRST,
+    RECEIPT_RETENTION,
+};
+use app_local::store::{
+    ledger_store::{
+        Claimed, FileRow, LedgerStore, OperationChange, OperationRow, PreparationRow, Refresh,
+    },
+    StoreOpenError,
 };
 use app_school::moodle::submission::{LmsIdentity, RemoteState};
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
-use std::{
-    collections::BTreeSet,
-    path::Path,
-    sync::{Mutex, MutexGuard},
-};
-
-pub(super) const FILE: &str = "submissions.db";
-/// The ledger format `store-index.db` records for its generation.
-pub(super) const FORMAT: i64 = 3;
-
-const SCHEMA: &str = r#"
-CREATE TABLE preparations (
-  id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, value TEXT NOT NULL
-);
-CREATE TABLE preparation_files (
-  preparation_id TEXT NOT NULL REFERENCES preparations(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL,
-  PRIMARY KEY (preparation_id, name)
-);
-CREATE INDEX preparation_files_by_object ON preparation_files(sha256);
-CREATE TABLE operations (
-  id TEXT PRIMARY KEY, preparation_id TEXT NOT NULL,
-  site TEXT NOT NULL, user_id INTEGER NOT NULL, assign_id INTEGER NOT NULL,
-  key TEXT NOT NULL, state TEXT NOT NULL, owner TEXT NOT NULL,
-  next_check INTEGER, checks INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL, value TEXT NOT NULL
-);
-CREATE UNIQUE INDEX operations_one_unsettled ON operations(site, user_id, assign_id)
-  WHERE state NOT IN ('succeeded','failed');
-CREATE INDEX operations_by_key ON operations(key);
-CREATE INDEX operations_by_preparation ON operations(preparation_id);
-CREATE TABLE operation_files (
-  operation_id TEXT NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL,
-  PRIMARY KEY (operation_id, name)
-);
-CREATE INDEX operation_files_by_object ON operation_files(sha256);
-CREATE TABLE refresh_outbox (
-  operation_id TEXT PRIMARY KEY, lms_course_id INTEGER NOT NULL,
-  revision INTEGER NOT NULL, next_attempt INTEGER NOT NULL
-);
-"#;
-
-/// States that end a write; every other state blocks new writes.
-const SETTLED: &str = "('succeeded','failed')";
+use serde::de::DeserializeOwned;
+use std::{collections::BTreeSet, path::Path};
 
 /// How `claim` ended.
 pub(super) enum Claim {
@@ -73,51 +32,26 @@ pub(super) enum Claim {
     Expired,
 }
 
-/// An assignment to read again after a write settled.
-pub(super) struct Refresh {
-    pub(super) operation: String,
-    pub(super) lms_course_id: u64,
-    /// The resource revision the write raised; an earlier read is not it.
-    pub(super) revision: u64,
-}
-
-pub(super) struct Ledger {
-    connection: Mutex<Connection>,
-}
+pub(super) struct Ledger(LedgerStore);
 
 impl Ledger {
-    /// Creates the ledger in a new generation's folder.
-    pub(super) fn create(path: &Path) -> Result<(), SubmissionError> {
-        let mut connection = connect(path)?;
-        let transaction = connection.transaction()?;
-        transaction.execute_batch(SCHEMA)?;
-        transaction.pragma_update(None, "user_version", FORMAT)?;
-        transaction.commit()?;
-        Ok(())
-    }
-
     pub(super) fn open(path: &Path) -> Result<Self, SubmissionError> {
-        let connection = connect(path)?;
-        let found: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if found != FORMAT {
-            return Err(SubmissionError::UnsupportedLedger {
-                found,
-                expected: FORMAT,
-            });
-        }
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
-    }
-
-    fn lock(&self) -> Result<MutexGuard<'_, Connection>, SubmissionError> {
-        self.connection
-            .lock()
-            .map_err(|_| SubmissionError::Storage("The submission ledger is unavailable".into()))
+        LedgerStore::open(path)
+            .map(Self)
+            .map_err(|error| match error {
+                StoreOpenError::UnsupportedFormat {
+                    found, expected, ..
+                } => SubmissionError::UnsupportedLedger { found, expected },
+                StoreOpenError::Io(message) => SubmissionError::Storage(message),
+                error => SubmissionError::Storage(error.to_string()),
+            })
     }
 
     pub(super) fn preparation(&self, id: &str) -> Result<Option<Preparation>, SubmissionError> {
-        preparation(&*self.lock()?, id)
+        self.0
+            .preparation(id)?
+            .map(|value| decode(&value))
+            .transpose()
     }
 
     /// Records `preparation` with its snapshot references, in one
@@ -128,46 +62,30 @@ impl Ledger {
         preparation: &Preparation,
         now: i64,
     ) -> Result<Preparation, SubmissionError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(existing) = preparation_of(&transaction, &preparation.id)? {
-            if existing.expires_at > now {
-                return Ok(existing);
-            }
-        }
-        transaction.execute("DELETE FROM preparations WHERE id=?1", [&preparation.id])?;
-        transaction.execute(
-            "INSERT INTO preparations (id, expires_at, value) VALUES (?1, ?2, ?3)",
-            params![
-                preparation.id,
-                preparation.expires_at,
-                serde_json::to_string(preparation)?
-            ],
-        )?;
-        insert_files(
-            &transaction,
-            "preparation_files",
-            "preparation_id",
-            &preparation.id,
-            &preparation.files,
-        )?;
-        transaction.commit()?;
-        Ok(preparation.clone())
+        let row = PreparationRow {
+            id: preparation.id.clone(),
+            expires_at: preparation.expires_at,
+            value: serde_json::to_string(preparation)?,
+            files: file_rows(&preparation.files),
+        };
+        let kept = self.0.publish_preparation(&row, |existing| {
+            let existing: Preparation = decode(&existing)?;
+            Ok::<_, SubmissionError>((existing.expires_at > now).then_some(existing))
+        })?;
+        Ok(kept.unwrap_or_else(|| preparation.clone()))
     }
 
     /// Drops a preparation whose write succeeded; its objects stay while
     /// the operation names them.
     pub(super) fn release(&self, preparation: &str) -> Result<(), SubmissionError> {
-        self.lock()?
-            .execute("DELETE FROM preparations WHERE id=?1", [preparation])?;
-        Ok(())
+        Ok(self.0.release(preparation)?)
     }
 
-    /// In one IMMEDIATE transaction: reads the preparation, checks it has
-    /// not expired and that `check` accepts it, refuses while a write for
-    /// its account and assignment is not settled, and records the write
-    /// `operation` makes of it with its snapshot references. Once it
-    /// commits, the preparation's expiry no longer matters.
+    /// In one transaction: reads the preparation, checks it has not expired
+    /// and that `check` accepts it, refuses while a write for its account and
+    /// assignment is not settled, and records the write `operation` makes of
+    /// it with its snapshot references. Once it commits, the preparation's
+    /// expiry no longer matters.
     pub(super) fn claim(
         &self,
         preparation_id: &str,
@@ -176,57 +94,30 @@ impl Ledger {
         check: impl FnOnce(&Preparation) -> Result<(), SubmissionError>,
         operation: impl FnOnce(&Preparation) -> Operation,
     ) -> Result<Claim, SubmissionError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let Some(preparation) =
-            preparation_of(&transaction, preparation_id)?.filter(|found| found.expires_at > now)
-        else {
-            return Ok(Claim::Expired);
-        };
-        check(&preparation)?;
-        let operation = operation(&preparation);
-        let mut busy = operations(
-            &transaction,
-            &format!(
-                "SELECT value FROM operations WHERE site=?1 AND user_id=?2 AND assign_id=?3
-                 AND state NOT IN {SETTLED} ORDER BY rowid"
-            ),
-            params![
-                operation.identity.site,
-                operation.identity.user_id as i64,
-                operation.assign_id as i64
-            ],
-        )?;
-        if !busy.is_empty() {
-            // The same write, when it is among them, answers for itself.
-            let same = busy.iter().position(|other| other.key == operation.key);
-            return Ok(Claim::Busy(Box::new(busy.swap_remove(same.unwrap_or(0)))));
-        }
-        transaction.execute(
-            "INSERT INTO operations (id, preparation_id, site, user_id, assign_id, key, state, owner, updated_at, value)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                operation.id,
-                operation.preparation_id,
-                operation.identity.site,
-                operation.identity.user_id as i64,
-                operation.assign_id as i64,
-                operation.key,
-                operation.state.name(),
-                owner,
-                operation.updated_at,
-                serde_json::to_string(&operation)?,
-            ],
-        )?;
-        insert_files(
-            &transaction,
-            "operation_files",
-            "operation_id",
-            &operation.id,
-            &operation.files,
-        )?;
-        transaction.commit()?;
-        Ok(Claim::Claimed(Box::new(preparation), Box::new(operation)))
+        let claimed = self.0.claim(preparation_id, owner, |recorded| {
+            let recorded = recorded
+                .map(|value| decode::<Preparation>(&value))
+                .transpose()?;
+            let Some(preparation) = recorded.filter(|found| found.expires_at > now) else {
+                return Ok(None);
+            };
+            check(&preparation)?;
+            let operation = operation(&preparation);
+            let row = operation_row(&operation)?;
+            Ok::<_, SubmissionError>(Some((row, (preparation, operation))))
+        })?;
+        Ok(match claimed {
+            Claimed::Recorded((preparation, operation)) => {
+                Claim::Claimed(Box::new(preparation), Box::new(operation))
+            }
+            Claimed::Unsettled((_, operation), unsettled) => {
+                let mut busy: Vec<Operation> = decode_all(&unsettled)?;
+                // The same write, when it is among them, answers for itself.
+                let same = busy.iter().position(|other| other.key == operation.key);
+                Claim::Busy(Box::new(busy.swap_remove(same.unwrap_or(0))))
+            }
+            Claimed::Nothing => Claim::Expired,
+        })
     }
 
     /// Stores `operation` as it is now, owned by `owner`, only while its
@@ -241,56 +132,28 @@ impl Ledger {
         refresh: Option<Refresh>,
         now: i64,
     ) -> Result<bool, SubmissionError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = transaction.execute(
-            "UPDATE operations SET state=?1, owner=?2, updated_at=?3, value=?4,
-               next_check=CASE WHEN ?1='outcome_unknown' THEN COALESCE(next_check, ?7) ELSE NULL END
-             WHERE id=?5 AND state=?6",
-            params![
-                operation.state.name(),
-                owner,
-                operation.updated_at,
-                serde_json::to_string(operation)?,
-                operation.id,
-                from.name(),
-                operation.updated_at + super::CHECK_FIRST,
-            ],
-        )?;
-        if changed == 1 {
-            if let Some(refresh) = refresh {
-                transaction.execute(
-                    "INSERT OR REPLACE INTO refresh_outbox (operation_id, lms_course_id, revision, next_attempt)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![
-                        refresh.operation,
-                        refresh.lms_course_id as i64,
-                        refresh.revision as i64,
-                        now
-                    ],
-                )?;
-            }
-        }
-        transaction.commit()?;
-        Ok(changed == 1)
+        let change = OperationChange {
+            state: operation.state.name(),
+            owner,
+            updated_at: operation.updated_at,
+            value: &serde_json::to_string(operation)?,
+            next_check: operation.updated_at + CHECK_FIRST,
+        };
+        Ok(self
+            .0
+            .transition(&operation.id, from.name(), &change, refresh, now)?)
     }
 
     /// Forgets a claimed write that was refused before anything was sent.
     pub(super) fn withdraw(&self, operation: &str) -> Result<(), SubmissionError> {
-        self.lock()?.execute(
-            "DELETE FROM operations WHERE id=?1 AND state='prepared'",
-            [operation],
-        )?;
-        Ok(())
+        Ok(self.0.withdraw(operation)?)
     }
 
     pub(super) fn operation(&self, id: &str) -> Result<Option<Operation>, SubmissionError> {
-        Ok(operations(
-            &*self.lock()?,
-            "SELECT value FROM operations WHERE id=?1",
-            params![id],
-        )?
-        .pop())
+        self.0
+            .operation(id)?
+            .map(|value| decode(&value))
+            .transpose()
     }
 
     /// The latest write of `preparation`.
@@ -298,12 +161,10 @@ impl Ledger {
         &self,
         preparation: &str,
     ) -> Result<Option<Operation>, SubmissionError> {
-        Ok(operations(
-            &*self.lock()?,
-            "SELECT value FROM operations WHERE preparation_id=?1 ORDER BY rowid DESC LIMIT 1",
-            params![preparation],
-        )?
-        .pop())
+        self.0
+            .latest_for(preparation)?
+            .map(|value| decode(&value))
+            .transpose()
     }
 
     /// The write not settled yet for one account and assignment.
@@ -312,25 +173,16 @@ impl Ledger {
         identity: &LmsIdentity,
         assign_id: u64,
     ) -> Result<Vec<Operation>, SubmissionError> {
-        operations(
-            &*self.lock()?,
-            &format!(
-                "SELECT value FROM operations WHERE site=?1 AND user_id=?2 AND assign_id=?3
-                 AND state NOT IN {SETTLED} ORDER BY rowid"
-            ),
-            params![identity.site, identity.user_id as i64, assign_id as i64],
+        decode_all(
+            &self
+                .0
+                .unsettled(&identity.site, identity.user_id, assign_id)?,
         )
     }
 
     /// Unsettled writes another run owned: their executor is gone.
     pub(super) fn orphaned(&self, owner: &str) -> Result<Vec<Operation>, SubmissionError> {
-        operations(
-            &*self.lock()?,
-            &format!(
-                "SELECT value FROM operations WHERE owner<>?1 AND state NOT IN {SETTLED} ORDER BY rowid"
-            ),
-            params![owner],
-        )
+        decode_all(&self.0.orphaned(owner)?)
     }
 
     /// A write of the same content Core confirmed, while the LMS still
@@ -340,31 +192,18 @@ impl Ledger {
         key: &str,
         state: &RemoteState,
     ) -> Result<Option<Operation>, SubmissionError> {
-        Ok(operations(
-            &*self.lock()?,
-            "SELECT value FROM operations WHERE key=?1 AND state='succeeded' ORDER BY rowid DESC",
-            params![key],
-        )?
-        .into_iter()
-        .find(|operation| operation.verified.as_ref() == Some(state)))
+        Ok(decode_all::<Operation>(&self.0.succeeded(key)?)?
+            .into_iter()
+            .find(|operation| operation.verified.as_ref() == Some(state)))
     }
 
     /// Writes whose outcome is unknown and whose next check has come, with
     /// how many checks each had.
     pub(super) fn checks_due(&self, now: i64) -> Result<Vec<(Operation, u32)>, SubmissionError> {
-        let connection = self.lock()?;
-        let mut statement = connection.prepare(
-            "SELECT value, checks FROM operations
-             WHERE state='outcome_unknown' AND next_check IS NOT NULL AND next_check<=?1
-             ORDER BY next_check",
-        )?;
-        let rows = statement
-            .query_map([now], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .map(|(value, checks)| Ok((serde_json::from_str(&value)?, checks)))
+        self.0
+            .checks_due(now)?
+            .into_iter()
+            .map(|(value, checks)| Ok((decode(&value)?, checks)))
             .collect()
     }
 
@@ -376,50 +215,16 @@ impl Ledger {
         at: i64,
         queue: bool,
     ) -> Result<(), SubmissionError> {
-        let connection = self.lock()?;
-        if queue {
-            connection.execute(
-                "UPDATE operations SET next_check=COALESCE(next_check, ?2)
-                 WHERE id=?1 AND state='outcome_unknown'",
-                params![operation, at],
-            )?;
-        } else {
-            connection.execute(
-                "UPDATE operations SET next_check=?2, checks=checks+1
-                 WHERE id=?1 AND state='outcome_unknown'",
-                params![operation, at],
-            )?;
-        }
-        Ok(())
+        Ok(self.0.schedule_check(operation, at, queue)?)
     }
 
     /// When the next check or refresh is due, in Unix seconds.
     pub(super) fn next_due(&self) -> Result<Option<i64>, SubmissionError> {
-        Ok(self.lock()?.query_row(
-            "SELECT MIN(at) FROM (
-               SELECT MIN(next_check) AS at FROM operations WHERE state='outcome_unknown'
-               UNION ALL SELECT MIN(next_attempt) FROM refresh_outbox)",
-            [],
-            |row| row.get(0),
-        )?)
+        Ok(self.0.next_due()?)
     }
 
     pub(super) fn refreshes_due(&self, now: i64) -> Result<Vec<Refresh>, SubmissionError> {
-        let connection = self.lock()?;
-        let mut statement = connection.prepare(
-            "SELECT operation_id, lms_course_id, revision FROM refresh_outbox
-             WHERE next_attempt<=?1 ORDER BY next_attempt",
-        )?;
-        let rows = statement
-            .query_map([now], |row| {
-                Ok(Refresh {
-                    operation: row.get(0)?,
-                    lms_course_id: row.get::<_, i64>(1)? as u64,
-                    revision: row.get::<_, i64>(2)? as u64,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        Ok(self.0.refreshes_due(now)?)
     }
 
     /// The refresh landed, or comes again at `retry`.
@@ -428,18 +233,7 @@ impl Ledger {
         operation: &str,
         retry: Option<i64>,
     ) -> Result<(), SubmissionError> {
-        let connection = self.lock()?;
-        match retry {
-            None => connection.execute(
-                "DELETE FROM refresh_outbox WHERE operation_id=?1",
-                [operation],
-            )?,
-            Some(at) => connection.execute(
-                "UPDATE refresh_outbox SET next_attempt=?2 WHERE operation_id=?1",
-                params![operation, at],
-            )?,
-        };
-        Ok(())
+        Ok(self.0.refreshed(operation, retry)?)
     }
 
     /// Maintenance, first half: drops expired preparations and settled
@@ -447,81 +241,40 @@ impl Ledger {
     /// their references, in one committed transaction; then answers every
     /// object still referenced.
     pub(super) fn expire(&self, now: i64) -> Result<BTreeSet<String>, SubmissionError> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute("DELETE FROM preparations WHERE expires_at <= ?1", [now])?;
-        transaction.execute(
-            &format!(
-                "DELETE FROM operations WHERE state IN {SETTLED} AND updated_at <= ?1
-                 AND id NOT IN (SELECT operation_id FROM refresh_outbox)"
-            ),
-            [now - RECEIPT_RETENTION],
-        )?;
-        transaction.commit()?;
-        let mut statement = connection.prepare(
-            "SELECT sha256 FROM preparation_files UNION SELECT sha256 FROM operation_files",
-        )?;
-        let referenced = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<BTreeSet<_>, _>>()?;
-        Ok(referenced)
+        Ok(self.0.expire(now, now - RECEIPT_RETENTION)?)
     }
 }
 
-pub(super) fn connect(path: &Path) -> Result<Connection, SubmissionError> {
-    let connection = Connection::open(path)?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    connection.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
-    )?;
-    Ok(connection)
+fn operation_row(operation: &Operation) -> Result<OperationRow, SubmissionError> {
+    Ok(OperationRow {
+        id: operation.id.clone(),
+        preparation_id: operation.preparation_id.clone(),
+        site: operation.identity.site.clone(),
+        user_id: operation.identity.user_id,
+        assign_id: operation.assign_id,
+        key: operation.key.clone(),
+        state: operation.state.name(),
+        updated_at: operation.updated_at,
+        value: serde_json::to_string(operation)?,
+        files: file_rows(&operation.files),
+    })
 }
 
-fn insert_files(
-    transaction: &Transaction<'_>,
-    table: &str,
-    column: &str,
-    id: &str,
-    files: &[SnapshotFile],
-) -> Result<(), SubmissionError> {
-    for file in files {
-        transaction.execute(
-            &format!("INSERT INTO {table} ({column}, name, sha256, bytes) VALUES (?1, ?2, ?3, ?4)"),
-            params![id, file.name, file.sha256, file.bytes as i64],
-        )?;
-    }
-    Ok(())
-}
-
-fn preparation(connection: &Connection, id: &str) -> Result<Option<Preparation>, SubmissionError> {
-    let value: Option<String> = connection
-        .query_row("SELECT value FROM preparations WHERE id=?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    value
-        .map(|value| serde_json::from_str(&value).map_err(SubmissionError::from))
-        .transpose()
-}
-
-fn preparation_of(
-    transaction: &Transaction<'_>,
-    id: &str,
-) -> Result<Option<Preparation>, SubmissionError> {
-    preparation(transaction, id)
-}
-
-fn operations(
-    connection: &Connection,
-    sql: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Operation>, SubmissionError> {
-    let mut statement = connection.prepare(sql)?;
-    let values = statement
-        .query_map(params, |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    values
+fn file_rows(files: &[SnapshotFile]) -> Vec<FileRow> {
+    files
         .iter()
-        .map(|value| serde_json::from_str(value).map_err(SubmissionError::from))
+        .map(|file| FileRow {
+            name: file.name.clone(),
+            sha256: file.sha256.clone(),
+            bytes: file.bytes,
+        })
         .collect()
+}
+
+fn decode<T: DeserializeOwned>(value: &str) -> Result<T, SubmissionError> {
+    Ok(serde_json::from_str(value)?)
+}
+
+fn decode_all<T: DeserializeOwned>(values: &[String]) -> Result<Vec<T>, SubmissionError> {
+    values.iter().map(|value| decode(value)).collect()
 }

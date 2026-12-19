@@ -121,3 +121,132 @@ impl DataStore {
         })
     }
 }
+
+/// The stored record of one LMS course; none when it is not readable JSON.
+pub fn lms_course(connection: &Connection, lms_id: i64) -> Result<Option<Value>, DataError> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT value FROM lms_courses WHERE lms_id=?1",
+            [lms_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(DataError::from)?;
+    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+}
+
+/// Removes page bodies, resource links and folder listings of one course's
+/// modules, and the bodies of its sections. Titles, structure and
+/// assignments stay. The caller invalidates the course's key in the same
+/// transaction (`sync_state::invalidate`).
+pub fn strip_lms_course(
+    connection: &Connection,
+    lms_id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(), DataError> {
+    for (id, mut value) in course_rows(
+        connection,
+        "SELECT id,value FROM lms_items WHERE lms_course_id=?1",
+        lms_id,
+    )? {
+        let mut stripped = value
+            .as_object_mut()
+            .and_then(|item| item.remove("forumPosts"))
+            .is_some();
+        for field in ["bodyHtml", "resourceUrl", "folderFiles"] {
+            if let Some(slot) = value.get_mut(field).filter(|slot| !slot.is_null()) {
+                *slot = Value::Null;
+                stripped = true;
+            }
+        }
+        if stripped {
+            rewrite_stripped(connection, "lms_items", &id, value, now)?;
+        }
+    }
+    for (id, mut value) in course_rows(
+        connection,
+        "SELECT id,value FROM lms_courses WHERE lms_id=?1",
+        lms_id,
+    )? {
+        let mut stripped = false;
+        for section in value
+            .get_mut("sections")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            stripped |= section
+                .as_object_mut()
+                .and_then(|section| section.remove("bodyHtml"))
+                .is_some();
+        }
+        if stripped {
+            rewrite_stripped(connection, "lms_courses", &id, value, now)?;
+        }
+    }
+    Ok(())
+}
+
+fn course_rows(
+    connection: &Connection,
+    sql: &str,
+    lms_id: i64,
+) -> Result<Vec<(String, Value)>, DataError> {
+    let mut statement = connection.prepare(sql).map_err(DataError::from)?;
+    let rows = statement
+        .query_map([lms_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(DataError::from)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(DataError::from)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, raw)| Some((id, serde_json::from_str(&raw).ok()?)))
+        .collect())
+}
+
+/// Stores a stripped row with a new revision and the hash of its new
+/// content, so the next complete read writes the details back instead of
+/// matching the hash of the content gc removed.
+fn rewrite_stripped(
+    connection: &Connection,
+    table: &str,
+    id: &str,
+    mut value: Value,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<(), DataError> {
+    let timestamp = now.to_rfc3339();
+    let revision = value.get("rev").and_then(Value::as_u64).unwrap_or(0) + 1;
+    if let Some(object) = value.as_object_mut() {
+        object.insert("rev".into(), revision.into());
+        object.insert("updatedAt".into(), timestamp.clone().into());
+    }
+    let mut content = value.clone();
+    if let Some(object) = content.as_object_mut() {
+        for key in [
+            "rev",
+            "updatedAt",
+            "updatedBy",
+            "source",
+            "lastSeenAt",
+            "missingSince",
+            "deletedAt",
+        ] {
+            object.remove(key);
+        }
+    }
+    connection
+        .execute(
+            &format!("UPDATE {table} SET value=?2,hash=?3,updated_at=?4,rev=?5 WHERE id=?1"),
+            params![
+                id,
+                serde_json::to_string(&value).map_err(DataError::from)?,
+                content_hash(&content)?,
+                timestamp,
+                revision as i64,
+            ],
+        )
+        .map_err(DataError::from)?;
+    Ok(())
+}
