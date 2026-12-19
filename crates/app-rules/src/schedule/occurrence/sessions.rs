@@ -210,7 +210,7 @@ impl<'a> CourseSessions<'a> {
 
     /// A class date the person added (slotledger `3eb157`): the course meets
     /// at its usual time for that weekday, unless one of the sessions
-    /// `so_far` on the day already has it meet.
+    /// `so_far` on the day already has it meet and stays on the day.
     fn added_session(
         &self,
         course: &Value,
@@ -224,7 +224,9 @@ impl<'a> CourseSessions<'a> {
         let course_id = text_or_empty(course, "id");
         let key = format!("{course_id}-extra-{}", day.date);
         let meets = so_far.iter().any(|block| {
-            block.course_id.as_deref() == Some(course_id) && block.cancelled != Some(true)
+            block.course_id.as_deref() == Some(course_id)
+                && block.cancelled != Some(true)
+                && !self.moved_away(block)
         });
         if meets || !asked_for(only, &key) {
             return None;
@@ -235,6 +237,13 @@ impl<'a> CourseSessions<'a> {
             .find(|meeting| meets_on(meeting, day.weekday))
             .or_else(|| meetings.first())?;
         meeting_occurrence(course, usual, key, day.date, self.rooms, &self.periods)
+    }
+
+    fn moved_away(&self, session: &Occurrence) -> bool {
+        self.changes
+            .get(session.key.as_str())
+            .and_then(|change| self.edited(session.clone(), change))
+            .is_some_and(|changed| changed.date != session.date)
     }
 
     /// The days set for an intensive course, whatever the calendar says.

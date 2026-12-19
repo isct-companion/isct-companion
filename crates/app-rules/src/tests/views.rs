@@ -527,6 +527,13 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
             ]
         );
     }
+    // Once the weekly class is moved off its day, a day added there is the
+    // day's class.
+    data["scheduleOverrides"] = json!([{"id":"move","targetKey":"course-weekly-0-2026-04-13","date":"2026-04-16","hidden":false}]);
+    assert_eq!(
+        shown(&data, "2026-04-13"),
+        [block("course-extra-2026-04-13", "08:50")]
+    );
     data["scheduleOverrides"] = json!([]);
 
     data["intensiveSchedules"] = json!([]);
