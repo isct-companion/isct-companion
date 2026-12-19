@@ -104,7 +104,6 @@ impl SecretVault for OsVault {
         match self.entry(account)?.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            // Cancellation/denied access must not be mistaken for missing passwords.
             Err(_) => Err(access("OS credential vault read failed.")),
         }
     }

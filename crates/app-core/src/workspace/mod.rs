@@ -11,7 +11,6 @@ mod courses;
 #[cfg(feature = "operations")]
 mod drafts;
 
-pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 pub(crate) use catalog::{
@@ -311,9 +310,8 @@ pub enum WorkspaceIntent {
     DismissAnnouncement { id: String },
 }
 
-// (`approach/single-commit-path-events`)
 /// The row being edited, at the version it was read. The save is refused when
-/// the row changed or was deleted since.
+/// the row changed or was deleted since (`approach/single-commit-path-events`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]

@@ -265,7 +265,6 @@ struct Committed {
     changed: bool,
 }
 
-/// The tool of one of Core's `commit` operations.
 fn changed_by(operation: Operation, change: &Change) -> ToolSpec {
     ToolSpec {
         destructive: change.destructive,

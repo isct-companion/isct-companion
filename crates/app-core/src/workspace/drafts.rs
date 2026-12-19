@@ -2,7 +2,9 @@
 //! The app's own forms send a row as they hold it, with any field a newer
 //! version stored on it; a caller who only has the schema is told of a field
 //! that is misspelt or does not exist.
+#![allow(dead_code, reason = "read through its schema and its refusals")]
 use super::WorkspaceIntent;
+use crate::contracts::InstructionLanguage;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
@@ -11,7 +13,6 @@ use serde_json::Value;
 /// empty on a new course. A course from the school takes only `title`,
 /// `instructor` and `color`, all three replaced together (one left out
 /// follows the school again), and `onTimetable`.
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct CourseDraft {
@@ -19,7 +20,7 @@ pub(super) struct CourseDraft {
     code: Option<String>,
     instructor: Option<String>,
     credits: Option<f64>,
-    instruction_language: Option<Language>,
+    instruction_language: Option<InstructionLanguage>,
     /// #rrggbb.
     color: Option<String>,
     meetings: Option<Vec<MeetingDraft>>,
@@ -28,17 +29,7 @@ pub(super) struct CourseDraft {
     on_timetable: Option<bool>,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-enum Language {
-    Ja,
-    En,
-    JaEn,
-    Other,
-}
-
 /// One weekly class time of a course.
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct MeetingDraft {
@@ -60,7 +51,6 @@ struct MeetingDraft {
 }
 
 /// A weekly personal event.
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct EventFields {
@@ -88,7 +78,6 @@ enum ExceptionKind {
 }
 
 /// A date the person set apart from the school's calendar.
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct CalendarExceptionDraft {
@@ -104,7 +93,6 @@ pub(super) struct CalendarExceptionDraft {
 }
 
 /// The dates an intensive course (集中講義) meets on.
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct IntensiveDraft {
@@ -119,7 +107,6 @@ pub(super) struct IntensiveDraft {
     room: Option<String>,
 }
 
-#[allow(dead_code, reason = "read through its schema and its refusals")]
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct IntensiveDayDraft {

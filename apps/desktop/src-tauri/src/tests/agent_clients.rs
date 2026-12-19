@@ -81,18 +81,25 @@ fn an_edit_goes_through_a_link_and_leaves_a_broken_file_alone() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+// The manifest and the proxy it starts are two files that must agree: the
+// entry point is in the archive, and the proxy reads every variable it is
+// given.
 #[test]
-fn the_claude_extension_names_the_token_file_and_is_found_once_installed() {
-    let packed =
-        bundle::pack("http://127.0.0.1:47832/mcp", Path::new("/data/agent-token")).unwrap();
+fn the_claude_extension_starts_its_proxy_and_is_found_once_installed() {
+    let packed = bundle::pack(
+        "IsctCompanion",
+        "http://127.0.0.1:47832/mcp",
+        Path::new("/data/agent-token"),
+    )
+    .unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(packed)).unwrap();
-    assert!(archive.by_name("server/index.mjs").is_ok());
     let manifest: serde_json::Value =
         serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
-    assert_eq!(
-        manifest["server"]["mcp_config"]["env"]["ISCT_MCP_TOKEN_FILE"],
-        "/data/agent-token"
-    );
+    let entry = manifest["server"]["entry_point"].as_str().unwrap();
+    let proxy = std::io::read_to_string(archive.by_name(entry).unwrap()).unwrap();
+    for variable in manifest["server"]["mcp_config"]["env"].as_object().unwrap().keys() {
+        assert!(proxy.contains(variable.as_str()), "{variable}");
+    }
     // As Claude unpacks it, among others and with other files about.
     let folder = std::env::temp_dir().join(format!("isct-extensions-{}", uuid::Uuid::new_v4()));
     assert!(!bundle::is_among(&folder));

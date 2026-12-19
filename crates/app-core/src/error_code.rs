@@ -706,6 +706,7 @@ coded!(AgentError, |e| match e {
     AgentError::Unavailable(_) => C::Unavailable,
     AgentError::Diagnostics(e) => e.code(),
     AgentError::Submission(e) => e.code(),
+    AgentError::Core(failure) => failure.code,
 });
 
 #[cfg(feature = "agent")]

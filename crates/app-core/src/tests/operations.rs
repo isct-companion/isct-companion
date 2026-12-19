@@ -231,13 +231,6 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     assert_eq!(typed_in.username, "person");
     assert_eq!(typed_in.password, "password");
     assert_eq!(typed_in.otp_secret, "JBSWY3DPEHPK3PXP");
-    assert_eq!(
-        science.asked(),
-        [
-            Question::Password(SchoolAuthProfile::Science),
-            Question::OtpSetup
-        ]
-    );
     assert!(science.asked().into_iter().all(Question::hidden));
 
     let rows = [

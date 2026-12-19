@@ -69,6 +69,7 @@ pub use class_room::{ClassRoom, RoomConflict, RoomScope, RoomSlot};
 pub(crate) use colors::is_hex_color;
 pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
+pub(crate) use search::lecture_search;
 pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
 pub use course_detail::CourseDetail;

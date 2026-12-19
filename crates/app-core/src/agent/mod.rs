@@ -21,7 +21,7 @@ pub use registry::{tools, Effect, ToolSpec};
 
 use crate::course_files::CourseFiles;
 use crate::data::{AgentWriteError, DataError, DataStore};
-use crate::error_code::{CoreFailure, ErrorCode};
+use crate::error_code::CoreFailure;
 use crate::plan::PlanHints;
 use crate::submissions::{SubmissionError, SubmissionService};
 use crate::workspace_changes::WorkspaceChange;
@@ -51,6 +51,9 @@ pub enum AgentError {
     /// An LMS write tool's failure, under its `submission-*` code.
     #[error(transparent)]
     Submission(SubmissionError),
+    /// An operation's failure, under Core's own code.
+    #[error(transparent)]
+    Core(#[from] CoreFailure),
 }
 
 impl From<&str> for AgentError {
@@ -82,16 +85,6 @@ impl From<crate::schedule::ScheduleError> for AgentError {
             crate::schedule::ScheduleError::ExamUnavailable => Self::Unavailable(error.to_string()),
             crate::schedule::ScheduleError::InvalidInput(message) => Self::InvalidInput(message),
             crate::schedule::ScheduleError::Compatibility(message) => Self::Compatibility(message),
-        }
-    }
-}
-/// An operation fails under Core's own codes.
-impl From<CoreFailure> for AgentError {
-    fn from(failure: CoreFailure) -> Self {
-        match failure.code {
-            ErrorCode::InvalidInput | ErrorCode::NoteTooLarge => Self::InvalidInput(failure.detail),
-            ErrorCode::Storage | ErrorCode::WriteDenied => Self::Storage(failure.detail),
-            _ => Self::Compatibility(failure.detail),
         }
     }
 }
