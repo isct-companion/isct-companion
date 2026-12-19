@@ -5,14 +5,15 @@ mod clash;
 mod contracts;
 mod matching;
 
-pub(crate) use catalog::{follow_merges, SubjectIndex, SyllabusDepartment};
+pub(crate) use app_rules::school::departments::{department_key, SyllabusDepartment};
+pub(crate) use app_rules::school::subjects::{follow_merges, SubjectIndex};
 pub use clash::FinderClash;
 pub(crate) use conditions::{condition, factors_of, live_text, Condition, Factor};
 pub use contracts::*;
 pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
-pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
+pub(crate) use {catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {personal::total_credits, personal::FinderPersonal};
 
@@ -312,7 +313,7 @@ fn page(
 ) -> Result<FinderPage, FinderError> {
     let departments = SyllabusDepartment::all()
         .iter()
-        .map(|department| department.shown(catalog.language))
+        .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
     let ctx = FinderContext {
         current_quarter: personal.current_quarter,

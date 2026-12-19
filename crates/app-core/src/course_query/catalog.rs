@@ -1,11 +1,10 @@
-use super::IndexedCourse;
+use super::{IndexedCourse, SubjectIndex, SyllabusDepartment};
 use crate::locale::{ContentLanguage, Localized};
 use crate::rooms::Rooms;
 #[cfg(not(feature = "demo"))]
 use crate::schedule::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -25,128 +24,20 @@ pub struct FinderDepartment {
     #[serde(skip)]
     pub(crate) names: Localized,
 }
-/// One department as the syllabus lists it (`departments.json`).
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SyllabusDepartment {
-    pub id: String,
-    pub name: Localized,
-    pub(crate) unit_code: String,
-    #[serde(default)]
-    pub(crate) code_prefix: String,
-    #[serde(default)]
-    pub scope: Option<String>,
-}
-impl SyllabusDepartment {
-    /// Every department in `departments.json`, parsed once. The file ships
-    /// inside the binary, so a table that does not parse is a build defect
-    /// `isct_data_the_listed_departments_are_the_study_guides` catches; it
-    /// reads as empty here.
-    pub(crate) fn all() -> &'static [Self] {
-        static DEPARTMENTS: std::sync::OnceLock<Vec<SyllabusDepartment>> =
-            std::sync::OnceLock::new();
-        DEPARTMENTS.get_or_init(|| {
-            serde_json::from_str(include_str!("departments.json")).unwrap_or_default()
-        })
-    }
-    /// The department a stored `settings.departmentId` names. Ids are the
-    /// table's own; nothing else is ever stored (`validate_department`).
-    pub(crate) fn by_id(id: &str) -> Option<&'static Self> {
-        Self::all().iter().find(|department| department.id == id)
-    }
-    pub(super) fn shown(&self, language: ContentLanguage) -> FinderDepartment {
-        let name = self
+impl FinderDepartment {
+    /// `department` with its name in `language`.
+    pub(super) fn shown(department: &SyllabusDepartment, language: ContentLanguage) -> Self {
+        let name = department
             .name
             .pick(language)
-            .map_or_else(|| self.id.clone(), str::to_owned);
-        FinderDepartment {
-            id: self.id.clone(),
+            .map_or_else(|| department.id.clone(), str::to_owned);
+        Self {
+            id: department.id.clone(),
             name,
-            unit_code: self.unit_code.clone(),
-            code_prefix: self.code_prefix.clone(),
-            scope: self.scope.clone(),
-            names: self.name.clone(),
-        }
-    }
-}
-
-/// The finder key for the department `id`: the id itself, the same in
-/// every language, so a key never shows one language's name in another
-/// (`conditions::word`).
-pub(crate) fn department_key(id: &str) -> Option<String> {
-    SyllabusDepartment::by_id(id).map(|department| department.id.clone())
-}
-
-/// Isct-Data's subject registry as the finder matches with it: which
-/// subject a printed code belongs to, merges followed, and every code of a
-/// subject (`d/ty6xqz`). Codes only find subjects; offerings stay apart.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct SubjectIndex {
-    subject_of: HashMap<String, String>,
-    codes_of: HashMap<String, Vec<String>>,
-}
-
-/// The subject `id` stands for once every `mergedInto` is followed
-/// (`d/ty6xqz`); `merged_into` answers one step. The registry refuses loops;
-/// the bound keeps a bad copy finite.
-pub(crate) fn follow_merges<E>(
-    id: String,
-    mut merged_into: impl FnMut(&str) -> Result<Option<String>, E>,
-) -> Result<String, E> {
-    let mut id = id;
-    for _ in 0..64 {
-        match merged_into(&id)? {
-            Some(next) => id = next,
-            None => break,
-        }
-    }
-    Ok(id)
-}
-
-impl SubjectIndex {
-    /// From the registry's subjects (id and the subject it was merged
-    /// into) and its codes (code and subject id).
-    pub(crate) fn new(
-        subjects: Vec<(String, Option<String>)>,
-        codes: Vec<(String, String)>,
-    ) -> Self {
-        let merged: HashMap<String, String> = subjects
-            .into_iter()
-            .filter_map(|(id, into)| Some((id, into?)))
-            .collect();
-        let canonical = |id: String| {
-            follow_merges(id, |id| {
-                Ok::<_, std::convert::Infallible>(merged.get(id).cloned())
-            })
-            .unwrap_or_else(|never| match never {})
-        };
-        let mut index = Self::default();
-        for (code, subject) in codes {
-            let subject = canonical(subject);
-            index
-                .codes_of
-                .entry(subject.clone())
-                .or_default()
-                .push(code.clone());
-            index.subject_of.insert(code, subject);
-        }
-        index
-    }
-
-    /// The subject a printed code (`PHY.M204`) belongs to.
-    pub(crate) fn subject(&self, code: &str) -> Option<&str> {
-        self.subject_of.get(code).map(String::as_str)
-    }
-
-    /// Every code of the subject `code` belongs to, `code` included; just
-    /// `code` when the registry does not list it.
-    pub(crate) fn same_subject<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
-        match self
-            .subject(code)
-            .and_then(|subject| self.codes_of.get(subject))
-        {
-            Some(codes) => codes.iter().map(String::as_str).collect(),
-            None => vec![code],
+            unit_code: department.unit_code.clone(),
+            code_prefix: department.code_prefix.clone(),
+            scope: department.scope.clone(),
+            names: department.name.clone(),
         }
     }
 }

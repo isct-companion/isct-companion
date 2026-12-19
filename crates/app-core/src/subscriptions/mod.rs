@@ -3,6 +3,7 @@ mod client;
 mod courses;
 pub(crate) mod feeds;
 
+pub(crate) use app_rules::school::subjects::printed_codes;
 pub(crate) use apply::{
     apply_class_schedules, apply_courses, apply_exam_feed, apply_important_dates, apply_reference,
     apply_subjects,
@@ -10,7 +11,7 @@ pub(crate) use apply::{
 pub(crate) use client::{KnownCourseFiles, ReferenceFetch, SubscriptionClient};
 #[cfg(test)]
 pub(crate) use courses::CourseFile;
-pub(crate) use courses::{printed_codes, CourseManifest, CourseManifestFile};
+pub(crate) use courses::{CourseManifest, CourseManifestFile};
 pub(crate) use feeds::{
     AcademicCalendar, ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
     SubjectRegistry,

@@ -15,3 +15,10 @@
         clippy::unreachable
     )
 )]
+
+pub mod text;
+
+pub mod error;
+pub mod files;
+pub mod rooms;
+pub mod school;

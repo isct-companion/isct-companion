@@ -28,7 +28,7 @@ fn text_merges_by_line_and_keeps_mine_where_both_changed() {
 /// changes its middle.
 #[test]
 fn an_update_of_a_built_in_sheet_reaches_the_persons_version_of_it() {
-    let base = crate::school_browser::presets::of_site(crate::lifecycle::SchoolSite::Kyomu)
+    let base = crate::school::styles::of_site(crate::school::site::SchoolSite::Kyomu)
         .unwrap()
         .css;
     let mine = format!("/* mine */\n{base}/* mine too */\n");

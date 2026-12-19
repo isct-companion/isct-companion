@@ -59,10 +59,10 @@ mod timing;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use thiserror::Error;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+pub use app_rules::error::RuleError as ScheduleError;
 pub use calendar::TimetableYear;
 pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
 pub use class_room::{ClassRoom, RoomConflict, RoomScope, RoomSlot};
@@ -167,16 +167,6 @@ pub(crate) use {
 pub(crate) use {
     today::today_view, today::RecentKind, today::TodayClass, today::TodayPhase, today::TodayView,
 };
-
-#[derive(Clone, Debug, Error, Eq, PartialEq)]
-pub enum ScheduleError {
-    #[error("Exam is no longer available.")]
-    ExamUnavailable,
-    #[error("{0}")]
-    InvalidInput(String),
-    #[error("{0}")]
-    Compatibility(String),
-}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]

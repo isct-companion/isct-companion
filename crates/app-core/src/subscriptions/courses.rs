@@ -93,15 +93,6 @@ impl CourseManifest {
     }
 }
 
-/// The subject codes an offering's printed code names: one, or two for a
-/// code the syllabus prints as `ENT.A635(LAC.A635)`.
-pub(crate) fn printed_codes(code: &str) -> Vec<&str> {
-    match code.strip_suffix(')').and_then(|code| code.split_once('(')) {
-        Some((first, second)) => vec![first, second],
-        None => vec![code],
-    }
-}
-
 /// The group a course file's path names: `courses/2026/undergraduate-7.json`
 /// is `undergraduate-7` of 2026.
 pub(super) fn course_path_group(path: &str) -> Option<&str> {

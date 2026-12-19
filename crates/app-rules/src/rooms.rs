@@ -7,7 +7,7 @@
 //! timetables, reminders and widgets, whether two strings are the same room,
 //! where the map opens, and what a search finds. A spelling the table cannot
 //! read is added to the table, never guessed here.
-use crate::locale::{pick, ContentLanguage};
+use crate::text::locale::{pick, ContentLanguage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -15,12 +15,12 @@ use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 
 /// The format this app reads, and its `index.json` key (`rooms["1"]`).
-pub(crate) const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 1;
 
 /// The form a string is looked up by, and the one the table's spellings are
 /// written in: NFKC, one kind of hyphen, no whitespace, upper case. `ー` is a
 /// letter and stays.
-pub(crate) fn key(text: &str) -> String {
+pub fn key(text: &str) -> String {
     text.nfkc()
         .filter(|c| !c.is_whitespace())
         .map(|c| match c {
@@ -37,28 +37,28 @@ const SEPARATORS: [char; 5] = [',', '、', ';', '/', '・'];
 /// The published file. Fields this version does not know are ignored.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RoomTableFile {
+pub struct RoomTableFile {
     buildings: Vec<Building>,
-    pub(crate) rooms: Vec<Room>,
+    pub rooms: Vec<Room>,
     lists: Vec<List>,
     not_rooms: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(crate) struct Building {
-    pub(crate) id: String,
+pub struct Building {
+    pub id: String,
     name: Value,
     pub(crate) aliases: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Room {
-    pub(crate) id: String,
+pub struct Room {
+    pub id: String,
     building_id: String,
     /// Its number (`W9-324`), unique on its campus; none for a room the
     /// school only names.
-    pub(crate) code: Option<String>,
+    pub code: Option<String>,
     name: Option<Value>,
     /// Every spelling, as [`key`]s, its own code among them.
     pub(crate) aliases: Vec<String>,
@@ -67,7 +67,7 @@ pub(crate) struct Room {
 impl Room {
     /// Its code in every language, else its name, for a place that shows the
     /// building beside it; everywhere else `RoomTable::label`.
-    pub(crate) fn plain_label(&self, language: ContentLanguage) -> &str {
+    pub fn plain_label(&self, language: ContentLanguage) -> &str {
         self.code
             .as_deref()
             .or_else(|| pick(self.name.as_ref(), language))
@@ -75,7 +75,7 @@ impl Room {
     }
 
     /// Its name in each language it has one in.
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
         ["ja", "en"]
             .into_iter()
             .filter_map(|language| self.name.as_ref()?.get(language)?.as_str())
@@ -91,7 +91,7 @@ struct List {
 
 /// What one spelling means, rooms and buildings by their place in the table.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Meaning {
+pub enum Meaning {
     /// One room; several when the spelling is ambiguous, which is never
     /// decided for the person.
     Room(Vec<usize>),
@@ -103,9 +103,9 @@ pub(crate) enum Meaning {
 }
 
 /// A string, or one part of it, with what the table says it means.
-pub(crate) struct Part<'a> {
-    pub(crate) key: String,
-    pub(crate) meaning: Option<&'a Meaning>,
+pub struct Part<'a> {
+    pub key: String,
+    pub meaning: Option<&'a Meaning>,
 }
 
 impl<'a> Part<'a> {
@@ -130,7 +130,7 @@ enum Named {
 /// The parsed table. Empty until one is downloaded: then every string is
 /// unknown and reads as the school wrote it.
 #[derive(Debug, Default)]
-pub(crate) struct RoomTable {
+pub struct RoomTable {
     buildings: Vec<Building>,
     rooms: Vec<Room>,
     /// The building of each room, by place.
@@ -141,7 +141,7 @@ pub(crate) struct RoomTable {
 }
 
 /// IDs are unique within each published collection, in both the map and room table.
-pub(crate) fn positions<'a>(ids: impl Iterator<Item = &'a String>) -> HashMap<String, usize> {
+pub fn positions<'a>(ids: impl Iterator<Item = &'a String>) -> HashMap<String, usize> {
     ids.cloned().zip(0..).collect()
 }
 
@@ -161,7 +161,7 @@ fn aliases<'a>(
 }
 
 impl RoomTable {
-    pub(crate) fn parse(raw: &str) -> Result<Self, serde_json::Error> {
+    pub fn parse(raw: &str) -> Result<Self, serde_json::Error> {
         let document: RoomTableFile = serde_json::from_str(raw)?;
         let buildings = positions(document.buildings.iter().map(|b| &b.id));
         let rooms = positions(document.rooms.iter().map(|r| &r.id));
@@ -211,7 +211,7 @@ impl RoomTable {
         })
     }
 
-    pub(crate) fn rooms(&self) -> &[Room] {
+    pub fn rooms(&self) -> &[Room] {
         &self.rooms
     }
 
@@ -232,13 +232,13 @@ impl RoomTable {
     }
 
     #[cfg(feature = "campus-map")]
-    pub(crate) fn buildings(&self) -> &[Building] {
+    pub fn buildings(&self) -> &[Building] {
         &self.buildings
     }
 
     /// Every spelling with what it means, in no order.
     #[cfg(feature = "campus-map")]
-    pub(crate) fn spellings(&self) -> impl Iterator<Item = (&str, &Meaning)> {
+    pub fn spellings(&self) -> impl Iterator<Item = (&str, &Meaning)> {
         self.meanings
             .iter()
             .map(|(spelling, meaning)| (spelling.as_str(), meaning))
@@ -246,7 +246,7 @@ impl RoomTable {
 
     /// What `raw` means: as one spelling when the table knows it whole,
     /// otherwise part by part.
-    pub(crate) fn read(&self, raw: &str) -> Vec<Part<'_>> {
+    pub fn read(&self, raw: &str) -> Vec<Part<'_>> {
         let part = |key: String| Part {
             meaning: self.meanings.get(&key),
             key,
@@ -292,30 +292,30 @@ impl RoomTable {
 
     /// Whether `a` and `b` name the same rooms, whatever their spelling and
     /// order. Where the table cannot read one, its text decides.
-    pub(crate) fn same(&self, a: &str, b: &str) -> bool {
+    pub fn same(&self, a: &str, b: &str) -> bool {
         self.identity(a) == self.identity(b)
     }
 
-    pub(crate) fn identity(&self, raw: &str) -> impl Eq {
+    pub fn identity(&self, raw: &str) -> impl Eq {
         BTreeSet::from_iter(self.named(raw))
     }
 }
 
 /// A room as a read model carries it.
-pub(crate) struct RoomText {
+pub struct RoomText {
     /// The text as the school printed it or the person typed it: what an edit
     /// form holds and the map is opened with.
-    pub(crate) raw: String,
+    pub raw: String,
     /// What every compact place shows.
-    pub(crate) label: String,
+    pub label: String,
     /// What a detail view adds under the label: the building, the room's
     /// name, and the school's own text where it differs from the label.
-    pub(crate) place: Option<String>,
+    pub place: Option<String>,
 }
 
 impl RoomText {
     /// Text shown as it is: typed by the person, or unknown to the table.
-    pub(crate) fn typed(raw: &str) -> Self {
+    pub fn typed(raw: &str) -> Self {
         Self {
             raw: raw.to_owned(),
             label: raw.to_owned(),
@@ -327,7 +327,7 @@ impl RoomText {
 /// The room table with the language names read in: what read models name
 /// rooms with.
 #[derive(Clone, Debug)]
-pub(crate) struct Rooms {
+pub struct Rooms {
     table: Arc<RoomTable>,
     language: ContentLanguage,
 }
@@ -339,15 +339,15 @@ impl Default for Rooms {
 }
 
 impl Rooms {
-    pub(crate) fn new(table: Arc<RoomTable>, language: ContentLanguage) -> Self {
+    pub fn new(table: Arc<RoomTable>, language: ContentLanguage) -> Self {
         Self { table, language }
     }
 
-    pub(crate) fn language(&self) -> ContentLanguage {
+    pub fn language(&self) -> ContentLanguage {
         self.language
     }
 
-    pub(crate) fn table(&self) -> &RoomTable {
+    pub fn table(&self) -> &RoomTable {
         &self.table
     }
 
@@ -361,14 +361,14 @@ impl Rooms {
 
     /// The text every compact place shows for the school's `raw`: the codes
     /// of its rooms, or `raw` itself unless all of it is read.
-    pub(crate) fn label(&self, raw: &str) -> String {
+    pub fn label(&self, raw: &str) -> String {
         self.table
             .resolve(raw)
             .map_or_else(|| raw.to_owned(), |rooms| self.join(&rooms))
     }
 
     /// How a room the school printed shows.
-    pub(crate) fn printed(&self, raw: &str) -> RoomText {
+    pub fn printed(&self, raw: &str) -> RoomText {
         let Some(rooms) = self.table.resolve(raw) else {
             return RoomText::typed(raw);
         };
@@ -404,7 +404,7 @@ impl Rooms {
 
     /// How a room of `course` shows: the person typed those of their own
     /// courses, the school printed every other.
-    pub(crate) fn of_course(&self, course: &Value, raw: &str) -> RoomText {
+    pub fn of_course(&self, course: &Value, raw: &str) -> RoomText {
         if course["source"]["provider"] == "manual" {
             RoomText::typed(raw)
         } else {
@@ -414,7 +414,7 @@ impl Rooms {
 
     /// Whether any room of `held` is none of `usual`'s. Without a room on
     /// either side there is nothing to compare.
-    pub(crate) fn elsewhere(&self, held: &str, usual: &[&str]) -> bool {
+    pub fn elsewhere(&self, held: &str, usual: &[&str]) -> bool {
         let mut held = self.table.named(held);
         let usual: BTreeSet<_> = usual.iter().flat_map(|raw| self.table.named(raw)).collect();
         !usual.is_empty() && held.any(|room| !usual.contains(&room))
@@ -422,7 +422,7 @@ impl Rooms {
 
     /// Every way to write the rooms `raw` may name, as [`key`]s, with its own
     /// text and their buildings: what a search for a room is matched against.
-    pub(crate) fn spellings(&self, raw: &str) -> Vec<String> {
+    pub fn spellings(&self, raw: &str) -> Vec<String> {
         let mut found = vec![key(raw)];
         for part in self.table.read(raw) {
             let (Meaning::Room(rooms) | Meaning::List(rooms)) =

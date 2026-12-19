@@ -2,8 +2,8 @@
 //! addresses alone: reading the Wi-Fi name would need location permission.
 //! The campus Wi-Fi sign-in and the campus VPN both rest on this one answer.
 
+use core::net::IpAddr;
 use ipnet::IpNet;
-use std::net::IpAddr;
 
 /// ScienceTokyo (WPA2-PSK, then the web sign-in) hands out 10.2.0.0/16.
 const SCIENCE_TOKYO_NET: &str = "10.2.0.0/16";
@@ -48,5 +48,5 @@ pub fn on_campus(addresses: impl IntoIterator<Item = IpAddr>, tunnel: Option<IpA
 }
 
 #[cfg(test)]
-#[path = "tests/campus_network.rs"]
+#[path = "../tests/school__network.rs"]
 mod tests;

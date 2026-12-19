@@ -158,7 +158,7 @@ fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::err
             Item::Macro(item) if item.mac.path.is_ident("codes") => Some(item.mac.tokens),
             _ => None,
         })
-        .ok_or("error_code.rs has no `codes!` table")?;
+        .ok_or("error.rs has no `codes!` table")?;
     let variants = table.into_iter().filter_map(|token| match token {
         proc_macro2::TokenTree::Ident(variant) => Some(variant),
         _ => None,
@@ -212,14 +212,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "school_browser/mod.rs",
         "school_browser/port.rs",
         "school_browser/otp_types.rs",
-        "lifecycle.rs",
+        "../../app-rules/src/school/site.rs",
         "cloud_sync/mod.rs",
         "cloud_credentials.rs",
         "data/restore_preview.rs",
         "plan/mod.rs",
         "app_updates/model.rs",
         "course_materials.rs",
-        "file_preview/mod.rs",
+        "../../app-rules/src/files/viewer.rs",
         "storage.rs",
         "../../adpt-isct/src/lms.rs",
     ];
@@ -230,7 +230,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use std::collections::{HashMap, HashMap as BTreeMap};
         use crate::error::CoreFailure;
     };
-    output.extend(error_codes(&core.join("error_code.rs"))?);
+    output.extend(error_codes(&core.join("../../app-rules/src/error.rs"))?);
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
     for name in files.into_iter().chain(campus_map) {

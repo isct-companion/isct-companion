@@ -1,3 +1,4 @@
+use app_rules::error::{RuleError, StudyProfileError};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -14,19 +15,21 @@ pub enum DataError {
     Storage(String),
     /// The study stages a person entered do not fit together.
     #[error(transparent)]
-    StudyProfile(#[from] crate::study_profile::StudyProfileError),
+    StudyProfile(#[from] StudyProfileError),
     /// The data folder could not be taken or its stores read.
     #[error(transparent)]
     Open(#[from] super::StoreOpenError),
 }
 
-impl From<crate::schedule::ScheduleError> for DataError {
-    fn from(error: crate::schedule::ScheduleError) -> Self {
-        use crate::schedule::ScheduleError;
+impl From<RuleError> for DataError {
+    fn from(error: RuleError) -> Self {
         match error {
-            ScheduleError::ExamUnavailable => Self::ExamUnavailable,
-            ScheduleError::InvalidInput(message) => Self::InvalidInput(message),
-            ScheduleError::Compatibility(message) => Self::Compatibility(message),
+            RuleError::ExamUnavailable => Self::ExamUnavailable,
+            RuleError::InvalidInput(message) => Self::InvalidInput(message),
+            RuleError::Conflict(message) => Self::Conflict(message),
+            RuleError::Compatibility(message) => Self::Compatibility(message),
+            RuleError::Corrupt(message) => Self::Storage(message),
+            RuleError::StudyProfile(error) => Self::StudyProfile(error),
         }
     }
 }

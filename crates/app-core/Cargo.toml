@@ -13,14 +13,14 @@ desktop-workspaces = []
 mobile-reminders = []
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
-operations = ["dep:schemars"]
+operations = ["dep:schemars", "app-rules/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["operations", "desktop-workspaces"]
-ts = ["dep:ts-rs", "adpt-isct/ts"]
+agent = ["operations", "desktop-workspaces", "app-rules/agent"]
+ts = ["dep:ts-rs", "adpt-isct/ts", "app-rules/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
-demo = ["url/serde"]
+demo = ["url/serde", "app-rules/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["dep:adpt-printer", "dep:ipp", "tokio/net"]
@@ -32,7 +32,7 @@ volatile-web-sessions = []
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac"]
+campus-map = ["dep:flate2", "dep:hmac", "app-rules/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
 cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]

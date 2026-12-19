@@ -4,7 +4,7 @@
 
 /// How `mine` and `theirs` left `base`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Changed {
+pub enum Changed {
     /// Nowhere, or to the same value on both sides.
     Alike,
     Mine,
@@ -13,7 +13,7 @@ pub(crate) enum Changed {
     Conflict,
 }
 
-pub(crate) fn three_way<T: PartialEq + ?Sized>(base: &T, mine: &T, theirs: &T) -> Changed {
+pub fn three_way<T: PartialEq + ?Sized>(base: &T, mine: &T, theirs: &T) -> Changed {
     if mine == theirs {
         Changed::Alike
     } else if base == theirs {
@@ -26,15 +26,15 @@ pub(crate) fn three_way<T: PartialEq + ?Sized>(base: &T, mine: &T, theirs: &T) -
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct MergedText {
-    pub(crate) text: String,
+pub struct MergedText {
+    pub text: String,
     /// The places both sides changed, which are as `mine` has them.
-    pub(crate) conflicts: usize,
+    pub conflicts: usize,
 }
 
 /// `text` with LF line breaks, as texts are compared and kept: one written on
 /// another system (CRLF) differs only where its lines do.
-pub(crate) fn lf(text: &str) -> String {
+pub fn lf(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
@@ -86,5 +86,5 @@ pub(crate) fn merge_text(base: &str, mine: &str, theirs: &str) -> MergedText {
 }
 
 #[cfg(test)]
-#[path = "tests/merge.rs"]
+#[path = "../tests/text__merge.rs"]
 mod tests;

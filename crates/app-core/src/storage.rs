@@ -12,6 +12,7 @@
 //! ```
 
 use crate::file_preview::Viewer;
+pub(crate) use app_rules::files::names::folder_name;
 use serde::Serialize;
 use std::{
     fs,
@@ -79,26 +80,6 @@ pub struct LocalFile {
     pub text: Option<String>,
     /// How the shells show it (`file_preview`).
     pub viewer: Viewer,
-}
-
-/// A safe folder name for a course or term, matching the folders earlier
-/// desktop releases created: every other UTF-16 unit becomes `_`, at most
-/// 120 characters.
-pub(crate) fn folder_name(value: &str) -> String {
-    let mut name = String::new();
-    for character in value.chars() {
-        if character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-') {
-            name.push(character);
-        } else {
-            name.extend(std::iter::repeat_n('_', character.len_utf16()));
-        }
-    }
-    name.truncate(120);
-    if name.is_empty() || name == "." || name == ".." {
-        "course".into()
-    } else {
-        name
-    }
 }
 
 pub fn component(value: &str) -> Result<&str, StorageError> {

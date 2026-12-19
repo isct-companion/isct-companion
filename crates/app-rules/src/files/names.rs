@@ -1,9 +1,9 @@
-//! File names for completed downloads, independent of how bytes arrive.
+//! Names files and folders are safe under, independent of how bytes arrive.
 
 // Leave room for the extension and collision number on desktop filesystems.
 const NAME_LIMIT: usize = 200;
 
-pub(crate) fn split_extension(name: &str) -> (&str, &str) {
+pub fn split_extension(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(index) if index > 0 && name.len() - index <= 16 => name.split_at(index),
         _ => (name, ""),
@@ -76,6 +76,26 @@ pub fn name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
         .chain((1..1000).map(move |number| format!("{stem} ({number}){extension}")))
 }
 
+/// A safe folder name for a course or term, matching the folders earlier
+/// desktop releases created: every other UTF-16 unit becomes `_`, at most
+/// 120 characters.
+pub fn folder_name(value: &str) -> String {
+    let mut name = String::new();
+    for character in value.chars() {
+        if character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-') {
+            name.push(character);
+        } else {
+            name.extend(std::iter::repeat_n('_', character.len_utf16()));
+        }
+    }
+    name.truncate(120);
+    if name.is_empty() || name == "." || name == ".." {
+        "course".into()
+    } else {
+        name
+    }
+}
+
 #[cfg(test)]
-#[path = "tests/download_names.rs"]
+#[path = "../tests/files__names.rs"]
 mod tests;

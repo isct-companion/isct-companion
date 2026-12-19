@@ -5,6 +5,7 @@
 //! without `studyEnrollments` therefore stay unknown instead of becoming
 //! undergraduate profiles by accident.
 
+pub use app_rules::error::StudyProfileError;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -116,16 +117,6 @@ pub struct CourseEligibility {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub rule: Option<CourseEligibilityRuleEvidence>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-pub enum StudyProfileError {
-    #[error("study-stage admission term must look like 2026-1Q, got {term}")]
-    InvalidAdmissionTerm { term: String },
-    #[error("study-stage entry grade must be between 1 and 9")]
-    InvalidEntryGrade,
-    #[error("study stages cannot share admission term {term}")]
-    DuplicateAdmissionTerm { term: String },
 }
 
 impl CourseEligibility {

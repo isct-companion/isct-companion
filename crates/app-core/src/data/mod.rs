@@ -24,6 +24,7 @@ mod school_projection;
 mod settings;
 mod views;
 
+pub(crate) use app_rules::school::syllabus::lms_course_code;
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::known_course_files;
@@ -32,7 +33,7 @@ pub(crate) use defaults::current_term_for;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
-pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
+pub(crate) use records::{offering_course_id, resolve_course_id};
 pub(crate) use room_table_store::{put_room_table, room_table_rooms};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};

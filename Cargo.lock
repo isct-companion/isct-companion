@@ -229,6 +229,22 @@ dependencies = [
 [[package]]
 name = "app-rules"
 version = "1.0.0-rc.1"
+dependencies = [
+ "adpt-isct",
+ "capture-gate",
+ "ipnet",
+ "log",
+ "merge3",
+ "regex",
+ "schemars 1.2.3",
+ "scraper",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ts-rs",
+ "unicode-normalization",
+ "url",
+]
 
 [[package]]
 name = "apple-native-keyring-store"

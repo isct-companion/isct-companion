@@ -265,7 +265,7 @@ fn finder_query_grammar() {
         current_quarter: 3,
         departments: SyllabusDepartment::all()
             .iter()
-            .map(|d| d.shown(ContentLanguage::En))
+            .map(|d| FinderDepartment::shown(d, ContentLanguage::En))
             .collect(),
         ..Default::default()
     };

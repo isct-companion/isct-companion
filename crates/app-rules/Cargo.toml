@@ -7,8 +7,33 @@ description = "IsctCompanion's pure rules: types, decisions and read models comp
 
 [features]
 default = []
+# Each is the half of app-core's feature of the same name that these rules
+# hold; app-core's switches it on.
+operations = ["dep:schemars"]
+agent = ["operations"]
+ts = ["dep:ts-rs", "adpt-isct/ts"]
+demo = []
+campus-map = []
 
 [dependencies]
+adpt-isct = { path = "../adpt-isct" }
+log = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+url = "2.5"
+ipnet = "2"
+merge3 = { version = "0.2", default-features = false }
+regex = "1"
+scraper = "0.29"
+schemars = { version = "1.2", optional = true, features = ["chrono04"] }
+ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+unicode-normalization = "0.1"
+
+[build-dependencies]
+# Switches on the tests over the published room table, kept outside the
+# repository.
+capture-gate = { path = "../capture-gate" }
 
 [lints]
 workspace = true
