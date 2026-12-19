@@ -26,13 +26,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "adpt-printer"
-version = "1.0.0-rc.1"
-dependencies = [
- "socket2",
-]
-
-[[package]]
 name = "aes"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -105,7 +98,6 @@ name = "app-core"
 version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
- "adpt-printer",
  "app-infra",
  "app-rules",
  "base64 0.23.1",
@@ -154,11 +146,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "tool-matrix",
+ "tool-printer",
+ "tool-vpn",
  "ts-rs",
  "unicode-normalization",
  "url",
  "uuid",
- "vpn-protocol",
  "zip",
 ]
 
@@ -168,8 +162,6 @@ version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
  "app-core",
- "app-ocr",
- "app-ocr-adapter",
  "async-trait",
  "chrono",
  "futures-util",
@@ -183,6 +175,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "tool-matrix",
  "uniffi",
  "url",
 ]
@@ -192,38 +185,6 @@ name = "app-infra"
 version = "1.0.0-rc.1"
 dependencies = [
  "app-rules",
-]
-
-[[package]]
-name = "app-ocr"
-version = "1.0.0-rc.1"
-dependencies = [
- "block2",
- "capture-gate",
- "fast_image_resize",
- "image",
- "imageproc",
- "libloading 0.9.0",
- "nalgebra",
- "objc2",
- "objc2-core-ml",
- "objc2-foundation",
- "optical-flow-lk",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "thiserror 2.0.21",
- "ureq",
-]
-
-[[package]]
-name = "app-ocr-adapter"
-version = "1.0.0-rc.1"
-dependencies = [
- "app-core",
- "app-ocr",
- "image",
- "serde_json",
 ]
 
 [[package]]
@@ -3035,8 +2996,6 @@ version = "1.4.2"
 dependencies = [
  "adpt-isct",
  "app-core",
- "app-ocr",
- "app-ocr-adapter",
  "arboard",
  "axum",
  "base64 0.23.1",
@@ -3078,9 +3037,10 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml_edit 0.25.17+spec-1.1.0",
+ "tool-matrix",
+ "tool-vpn",
  "url",
  "uuid",
- "vpn-protocol",
  "webview2-com",
  "windows",
  "windows-collections",
@@ -6691,6 +6651,62 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
+name = "tool-matrix"
+version = "1.0.0-rc.1"
+dependencies = [
+ "block2",
+ "capture-gate",
+ "fast_image_resize",
+ "image",
+ "imageproc",
+ "libloading 0.9.0",
+ "nalgebra",
+ "objc2",
+ "objc2-core-ml",
+ "objc2-foundation",
+ "optical-flow-lk",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "ts-rs",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "tool-printer"
+version = "1.0.0-rc.1"
+dependencies = [
+ "socket2",
+]
+
+[[package]]
+name = "tool-vpn"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tool-vpn-helper"
+version = "0.1.0"
+dependencies = [
+ "ipstack",
+ "libc",
+ "serde_json",
+ "socket2",
+ "tokio",
+ "tool-vpn",
+ "tun",
+ "windows",
+ "windows-registry",
+ "windows-service",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7135,31 +7151,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vpn-helper"
-version = "0.1.0"
-dependencies = [
- "ipstack",
- "libc",
- "serde_json",
- "socket2",
- "tokio",
- "tun",
- "vpn-protocol",
- "windows",
- "windows-registry",
- "windows-service",
-]
-
-[[package]]
-name = "vpn-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "vswhom"

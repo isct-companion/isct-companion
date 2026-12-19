@@ -110,7 +110,7 @@ packaged (native libraries are stored uncompressed):
   table; now 33 KB).
 
 The model choice for LiteRT (float16 weights, not INT8) is in
-`crates/app-ocr/models/alphabet/README.md`. On a physical phone the photo
+`crates/tool-matrix/models/alphabet/README.md`. On a physical phone the photo
 import read the card and a live scan returned to the account page with the
 grid filled. (The live scan's completion used to be dropped: the analyzer
 stopped the session before the dialog received COMPLETE; the change from
@@ -125,7 +125,7 @@ no cores under translation), so the emulator cannot check OCR any more.
 Windows now runs the same float16 `.tflite` model as Android on LiteRT:
 Google's prebuilt `libLiteRt.dll` 2.3.1 (12.2 MB, C runtime linked
 statically, so no Visual C++ redistributable), fetched by
-`crates/app-ocr/build.rs` against a pinned SHA-256 and installed beside the
+`crates/tool-matrix/build.rs` against a pinned SHA-256 and installed beside the
 executable (`tauri.windows.conf.json`). The TFLite C API does not add
 XNNPACK by itself, unlike the Java and Python interpreters; without it a
 ten-cell batch took 92-146 ms, with it 12 ms. Android gets the same delegate.
@@ -171,7 +171,7 @@ model is `alphabet-printed-fp16.mlmodel` (5.2 MB): float16 weights expanded
 to float32 at load, float32 arithmetic on the CPU, weights inline so Core
 loads it from memory, a fixed batch of ten. Why each of those, and the
 rejected float16-arithmetic export, are in
-`crates/app-ocr/models/alphabet/README.md`. Measured on one M-series Mac.
+`crates/tool-matrix/models/alphabet/README.md`. Measured on one M-series Mac.
 
 Size, release builds on the same host from dev `9c2c9b9a` (ONNX Runtime) and
 this change:
@@ -192,7 +192,7 @@ Gate rows run on the Mac, Core ML against the ONNX Runtime build of
 | 2026-10-20 video evaluation, 1190 + 1540 observations | 304 / 361 correct, 15 / 3 qualified wrong | identical letters, identical labelled counts |
 | Lighting replay, 12 sequences | per sequence as above (glare stripe 63, its four wrong cells) | identical recognition, cell for cell |
 | L/Z/I boundary replay, 3 offsets (Times New Roman Italic) | 70 / 70 each, none wrong | 70 / 70 each, none wrong |
-| `app-ocr` tests, aarch64 and x86_64 (Rosetta) | pass | pass |
+| `tool-matrix` tests, aarch64 and x86_64 (Rosetta) | pass | pass |
 
 The iOS SDK (device and arm64 simulator XCFramework, `app-ffi --features
 ocr` tests) and the iOS app (`xcodebuild`, generic iOS device, unsigned)
@@ -204,7 +204,7 @@ no iPhone simulator device.
 Not run on the Mac, because their data stays on the Windows host: the
 held-out third card (`dataset-v6`, 1014 cells) and the session replay of the
 four recordings. Run them there before a release
-(`matrix_video.py evaluate --model crates/app-ocr/models/alphabet/alphabet-printed-fp16.mlmodel`
+(`matrix_video.py evaluate --model crates/tool-matrix/models/alphabet/alphabet-printed-fp16.mlmodel`
 needs macOS for coremltools, so the third card's cells are evaluated on a Mac
 or the Core ML replay binary is run on one).
 
@@ -229,7 +229,7 @@ the held-out third card and the session replay, whose data stays on the Windows 
 ## Model promotion gate
 
 The float16 LiteRT model is a new default on Android and Windows, so it
-passed the gate in `crates/app-ocr/models/alphabet/README.md` against
+passed the gate in `crates/tool-matrix/models/alphabet/README.md` against
 `origin/main` (`0d492efd`, ONNX Runtime with the float source), both built as
 `matrix_capture --release` on the same Windows host and run over the same
 generated frames:

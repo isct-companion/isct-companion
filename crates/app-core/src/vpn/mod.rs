@@ -16,7 +16,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use thiserror::Error;
-use vpn_protocol::{HelperState, SessionCookie, HELPER_REVISION};
+use tool_vpn::{HelperState, SessionCookie, HELPER_REVISION};
 
 /// Failures the person can act on. `code` is the stable name the UI keys its
 /// guidance on, e.g. "helper_not_installed" leads to the install step.

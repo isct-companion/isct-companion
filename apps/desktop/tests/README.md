@@ -222,7 +222,7 @@ Rust is the same shape, with one folder per crate:
 ```
 crates/app-core/src/tests/        one folder for the whole crate
 crates/app-ffi/src/tests/
-crates/app-ocr/src/tests/
+crates/tool-matrix/src/tests/
 apps/desktop/src-tauri/src/tests/
 ```
 

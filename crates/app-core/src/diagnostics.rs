@@ -155,7 +155,7 @@ pub fn info(scope: &str, message: &str) {
 const OWN_CRATES: [&str; 5] = [
     env!("CARGO_CRATE_NAME"),
     "app_ffi",
-    "app_ocr",
+    "tool_matrix",
     "adpt_isct",
     "isct_companion_lib",
 ];

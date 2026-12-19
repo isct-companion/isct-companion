@@ -1,6 +1,6 @@
 //! The Windows campus VPN helper: a LocalSystem service on a named pipe,
 //! installed once through the UAC prompt. The helper binary is its own
-//! installer (`isct-vpn-helper.exe install`, crates/vpn-helper/src/windows.rs).
+//! installer (`isct-vpn-helper.exe install`, crates/tool-vpn-helper/src/windows.rs).
 use super::helper::{converse, io_error, Install};
 use app_core::vpn::{HelperReport, VpnError};
 use std::{
@@ -12,7 +12,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vpn_protocol::{Request, PIPE_PATH, SERVICE_NAME};
+use tool_vpn::{Request, PIPE_PATH, SERVICE_NAME};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY, ERROR_SEM_TIMEOUT,

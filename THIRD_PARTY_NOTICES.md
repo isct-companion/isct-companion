@@ -6,7 +6,7 @@ distributions.
 
 ## OpenCV 4.10.0 (ported code)
 
-`crates/app-ocr/src/engine/vendor/opencv_homography.rs` is a Rust
+`crates/tool-matrix/src/engine/backend/vendor/opencv_homography.rs` is a Rust
 translation of parts of OpenCV 4.10.0 (commit
 71d3237a093b60a27601c20e9ee6c3e52154e8b1, <https://github.com/opencv/opencv>):
 `modules/calib3d/src/fundam.cpp`, `ptsetreg.cpp`, `levmarq.cpp`,
@@ -482,7 +482,7 @@ Apache License
 
 ## Kyocera ECOSYS P8060cdn PPD (bundled, unaltered)
 
-`crates/adpt-printer/assets/Kyocera ECOSYS P8060cdn.PPD` is the PPD from
+`crates/tool-printer/assets/Kyocera ECOSYS P8060cdn.PPD` is the PPD from
 Kyocera's macOS driver package (`com.kyocera.kyoceraMacintosh.OSX10.pkg`
 4.0.7420, `*FileVersion: "8.4506"`). The macOS build embeds it
 and writes a copy without its three Kyocera driver lines into the
