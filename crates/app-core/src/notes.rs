@@ -27,7 +27,7 @@ pub struct CourseFolder {
 
 /// Where the pages keep the notes of a lesson: its LMS section id, or its
 /// number in a course whose sections carry no ids.
-#[cfg(feature = "agent")]
+#[cfg(feature = "operations")]
 pub(crate) fn section_folder(section: u64) -> String {
     format!("section-{section}")
 }

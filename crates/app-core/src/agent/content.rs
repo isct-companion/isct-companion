@@ -5,11 +5,10 @@ use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use crate::html_text::plain_text;
 use crate::schedule::{self, WorkspaceQuery, WorkspaceQueryResult};
-use crate::workspace::EditedRow;
 use crate::workspace_changes::WorkspaceChange as W;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn unexpected() -> AgentError {
     AgentError::Compatibility("Core answered another query".into())
@@ -307,8 +306,8 @@ pub(super) struct YearArgs {
     year: i32,
 }
 
-#[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
 pub(super) struct YearAnswer {
     year: i32,
     /// Whether the school's calendar for the year is stored.
@@ -319,15 +318,16 @@ pub(super) struct YearAnswer {
     important_dates: Vec<dto::ImportantDate>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[serde(default)]
 struct YearQuarter {
     quarter: String,
     from: String,
     to: String,
 }
 
-#[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Deserialize, Serialize, JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
 struct YearDay {
     date: String,
     /// no-class, holiday, break or replacement.
@@ -344,9 +344,9 @@ struct YearDay {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 struct Exception {
     id: String,
+    #[serde(rename(deserialize = "editVersion"))]
     version: String,
 }
 
@@ -365,42 +365,6 @@ impl Tool for AcademicYear {
         else {
             return Err(unexpected());
         };
-        Ok(YearAnswer {
-            year: calendar.year,
-            published: calendar.published,
-            quarters: calendar
-                .quarters
-                .into_iter()
-                .map(|quarter| YearQuarter {
-                    quarter: quarter.quarter,
-                    from: quarter.from,
-                    to: quarter.to,
-                })
-                .collect(),
-            days: calendar
-                .days
-                .into_iter()
-                .map(|day| {
-                    let exception = day
-                        .exception
-                        .as_ref()
-                        .map(EditedRow::current)
-                        .transpose()?
-                        .map(|EditedRow { id, version }| Exception { id, version });
-                    Ok(YearDay {
-                        date: day.date,
-                        kind: day.day_type,
-                        replacement_day: day.replacement_day,
-                        label: day.label,
-                        exception,
-                    })
-                })
-                .collect::<Result<_, AgentError>>()?,
-            important_dates: calendar
-                .important_dates
-                .iter()
-                .map(pick)
-                .collect::<Result<_, _>>()?,
-        })
+        pick(&json!(calendar))
     }
 }

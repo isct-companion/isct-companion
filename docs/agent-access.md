@@ -83,12 +83,13 @@ same database views as the app, including the person's own changes.
   text, files and announcements, and every class day with the lesson it is.
 - `lecture_search(query, term)` finds the person's own courses, assignments
   and exams; `academic_year(year)` is the calendar with their changes applied.
-- `materials_open(courseId, url)` gets a course file by the `url` of an item,
-  an attachment, or a folder's or a ZIP's file. It answers with the path on
-  this computer, and downloads the file from the LMS first when it is not
-  there, with the app's own session and into the course folder. A file over
+- `materials_open(courseId, source)` gets a course file; `source` is the `url`
+  of an item, an attachment, or a folder's or a ZIP's file. It answers with the
+  path on this computer, and downloads the file from the LMS first when it is
+  not there, with the app's own session and into the course folder. A file over
   the person's limit for automatic downloads is fetched only with `large`.
-- `notes_list` and `notes_read` give the person's notes of one lesson.
+- `notes_list` gives the person's notes of some lessons, `notes_read` one with
+  its text.
 - `sync_status` says how fresh each source is and what keeps it from being
   read. `sync_refresh` reads the school data again, like the app's button.
 
@@ -118,8 +119,9 @@ takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
 `link_exam`, `remove_exam`, `record_lesson`, `remove_lesson_mark`,
 `set_assignment_mark`, `save_course`, `delete_course_batch`,
 `set_course_on_timetable`, `save_calendar_exception`,
-`delete_calendar_exception`, `save_intensive_schedule` and `copy_events`. A
-change to a row names it by the `id` and version a read gave, and is refused
+`delete_calendar_exception`, `save_intensive_schedule` and `copy_events`. So
+are `materials_open` and the notes tools, with the arguments `isctcomp
+materials` and `isctcomp notes` take. A change to a row names it by the `id` and version a read gave, and is refused
 once the row changed. The others speak of offerings, events and files by id:
 the plan (`plan_add`, `plan_remove`), weekly personal events
 (`weekly_event_create`, `weekly_event_update`, `weekly_event_delete`),

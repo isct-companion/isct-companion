@@ -1,17 +1,19 @@
 //! The operations Core offers its entries, in one list: what each is called,
 //! what it takes, how far it reaches and how it runs
-//! (`approach/agent-tool-registry`). The command line and the MCP tools that
-//! change something are made from this list; `tests/operations.rs` holds every
-//! desktop command and phone SDK method against it.
+//! (`approach/agent-tool-registry`). The command line is made from this list,
+//! and so are the MCP tools for changes, notes and course files;
+//! `tests/operations.rs` holds every desktop command and phone SDK method
+//! against it.
 //!
 //! A query or change added to [`WorkspaceQuery`] or [`WorkspaceIntent`] is an
 //! operation here by itself: its name, arguments and their descriptions come
 //! from the type.
 use crate::{
     backup::BackupService,
+    course_files::CourseFiles,
     course_query::FinderRequest,
     error_code::{Coded, CoreFailure, ErrorCode},
-    notes::CourseFolder,
+    notes::{section_folder, CourseFolder},
     operation_schema::input_schema,
     plan::ResetScope,
     schedule::WorkspaceQuery,
@@ -27,6 +29,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::future::Future;
 
 /// How far an operation reaches (slotledger `j3cqr0`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -94,6 +97,15 @@ pub trait Person: Send + Sync {
 
 type Answer = Result<Value, CoreFailure>;
 type Run = for<'a> fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>;
+type RunInFolder =
+    Box<dyn Fn(CourseFiles, Map<String, Value>) -> BoxFuture<'static, Answer> + Send + Sync>;
+
+enum Runs {
+    OnCore(Run),
+    /// Needs the person's course folder and nothing else of Core, so the
+    /// agent's tools run it as it is.
+    InFolder(RunInFolder),
+}
 
 #[derive(Serialize)]
 pub struct Operation {
@@ -108,7 +120,7 @@ pub struct Operation {
     #[serde(skip)]
     kind: Option<String>,
     #[serde(skip)]
-    run: Run,
+    run: Runs,
 }
 
 impl Operation {
@@ -136,7 +148,27 @@ impl Operation {
                 ));
             }
         }
-        (self.run)(core, person, arguments).await
+        match &self.run {
+            Runs::OnCore(run) => run(core, person, arguments).await,
+            Runs::InFolder(run) => run(core.course_files.clone(), arguments).await,
+        }
+    }
+
+    /// Runs an operation on the course folder for an entry that holds no
+    /// whole Core (an agent's tools).
+    #[cfg(feature = "agent")]
+    pub(crate) async fn call_in_folder(
+        &self,
+        files: &CourseFiles,
+        arguments: Map<String, Value>,
+    ) -> Answer {
+        match &self.run {
+            Runs::InFolder(run) => run(files.clone(), self.taken(arguments)?).await,
+            Runs::OnCore(_) => Err(CoreFailure::new(
+                ErrorCode::Internal,
+                format!("{} needs all of Core", self.name()),
+            )),
+        }
     }
 
     /// The change a `commit` operation makes with these arguments, for an
@@ -220,113 +252,81 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, _| async move { answer(&core.sync_snapshot().await) }.boxed(),
     ));
-    list.push(single::<NoArguments>(
+    list.push(in_folder(
         "materials",
         "folder",
         "The folder course files and notes are kept in",
         Level::Read,
-        |core, _, _| async move { answer(&core.course_files.info().map_err(coded)?) }.boxed(),
+        |files, NoArguments {}| async move { files.info().map_err(coded) },
     ));
-    list.push(single::<MaterialSource>(
+    list.push(in_folder(
         "materials",
         "open",
         "Where a course file is on this device, downloaded first when it is not there, or the files of an LMS folder or a ZIP",
         Level::Network,
-        |core, _, arguments| {
-            async move {
-                let MaterialSource {
-                    course_id,
-                    source,
-                    download,
-                } = parse(arguments)?;
-                let materials = core.course_files.materials().map_err(coded)?;
-                answer(
-                    &materials
-                        .open(course_id, source, download, false, None)
-                        .await
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
+        |files, wanted: MaterialSource| async move {
+            let materials = files.materials().map_err(coded)?;
+            let limit = (!wanted.large).then(|| materials.automatic_download_limit());
+            materials
+                .open(wanted.course_id, wanted.source, wanted.download, true, limit)
+                .await
+                .map_err(coded)
         },
     ));
-    list.push(single::<NoteList>(
+    list.push(in_folder(
         "notes",
         "list",
-        "A course's notes in the given sections",
+        "The person's notes of some lessons of a course",
         Level::Read,
-        |core, _, arguments| {
-            async move {
-                let NoteList {
-                    course_id,
-                    sections,
-                } = parse(arguments)?;
-                let notes = core.course_files.notes().map_err(coded)?;
-                answer(
-                    &notes
-                        .list(&core.store, &course_id, sections)
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
+        |files, wanted: NoteList| async move {
+            let sections = wanted.section_ids.into_iter().map(section_folder).collect();
+            let notes = files.notes().map_err(coded)?;
+            notes
+                .list(&files.store, &wanted.course_id, sections)
+                .map_err(coded)
         },
     ));
-    list.push(single::<NoteKey>(
+    list.push(in_folder(
         "notes",
         "read",
         "One note with its text",
         Level::Read,
-        |core, _, arguments| {
-            async move {
-                let (folder, id) = parse::<NoteKey>(arguments)?.place();
-                let notes = core.course_files.notes().map_err(coded)?;
-                answer(&notes.read(&core.store, folder, id).map_err(coded)?)
-            }
-            .boxed()
+        |files, note: NoteKey| async move {
+            let folder = lesson(note.course_id, note.section_id);
+            let notes = files.notes().map_err(coded)?;
+            notes.read(&files.store, folder, note.id).map_err(coded)
         },
     ));
-    list.push(single::<NoteText>(
+    list.push(in_folder(
         "notes",
         "save",
-        "Writes a note, a new one when no id is given",
+        "Writes a note: the whole text of the one `id` names, or a new one without it",
         Level::Local,
-        |core, _, arguments| {
-            async move {
-                let NoteText {
-                    course_id,
-                    section,
-                    id,
-                    text,
-                } = parse(arguments)?;
-                let folder = CourseFolder { course_id, section };
-                let notes = core.course_files.notes().map_err(coded)?;
-                answer(&notes.save(&core.store, folder, id, text).map_err(coded)?)
+        |files, note: NoteText| async move {
+            let folder = lesson(note.course_id, note.section_id);
+            let notes = files.notes().map_err(coded)?;
+            if let Some(id) = &note.id {
+                // A made-up id would become a note nobody asked for.
+                notes
+                    .read(&files.store, folder.clone(), id.clone())
+                    .map_err(coded)?;
             }
-            .boxed()
+            notes
+                .save(&files.store, folder, note.id.unwrap_or_default(), note.text)
+                .map_err(coded)
         },
     ));
-    list.push(single::<NoteMove>(
+    list.push(in_folder(
         "notes",
         "move",
         "Moves a note to the deleted notes, or back with `restore`",
         Level::Local,
-        |core, _, arguments| {
-            async move {
-                let NoteMove {
-                    course_id,
-                    section,
-                    id,
-                    restore,
-                } = parse(arguments)?;
-                let folder = CourseFolder { course_id, section };
-                let notes = core.course_files.notes().map_err(coded)?;
-                answer(
-                    &notes
-                        .move_note(&core.store, folder, id, restore)
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
+        |files, note: NoteMove| async move {
+            let folder = lesson(note.course_id, note.section_id);
+            let notes = files.notes().map_err(coded)?;
+            notes
+                .move_note(&files.store, folder, note.id, note.restore)
+                .map_err(coded)
         },
     ));
     list.push(single::<NoArguments>(
@@ -396,18 +396,23 @@ pub fn operations() -> Vec<Operation> {
     list
 }
 
-#[derive(JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 struct NoArguments {}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct MaterialSource {
+    /// The course whose folder keeps the file.
     course_id: String,
     /// The address of an item, or of a folder's or a ZIP's file.
     source: String,
     /// Whether to download a file that is not on this device.
     #[serde(default = "yes")]
     download: bool,
+    /// Whether to download it even over the size limit the person set for
+    /// automatic downloads (20 MB unless they changed it).
+    #[serde(default = "yes")]
+    large: bool,
 }
 
 const fn yes() -> bool {
@@ -502,34 +507,25 @@ fn matrix(person: &dyn Person) -> Result<String, CoreFailure> {
 #[serde(rename_all = "camelCase")]
 struct NoteList {
     course_id: String,
-    sections: Vec<String>,
+    /// Lessons by the id of their LMS section, or its number when it has none.
+    section_ids: Vec<u64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct NoteKey {
     course_id: String,
-    section: String,
+    section_id: u64,
     id: String,
-}
-
-impl NoteKey {
-    fn place(self) -> (CourseFolder, String) {
-        let folder = CourseFolder {
-            course_id: self.course_id,
-            section: self.section,
-        };
-        (folder, self.id)
-    }
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct NoteText {
     course_id: String,
-    section: String,
-    #[serde(default)]
-    id: String,
+    section_id: u64,
+    id: Option<String>,
+    /// Markdown, at most 1 MB.
     text: String,
 }
 
@@ -537,10 +533,17 @@ struct NoteText {
 #[serde(rename_all = "camelCase")]
 struct NoteMove {
     course_id: String,
-    section: String,
+    section_id: u64,
     id: String,
     #[serde(default)]
     restore: bool,
+}
+
+fn lesson(course_id: String, section_id: u64) -> CourseFolder {
+    CourseFolder {
+        course_id,
+        section: section_folder(section_id),
+    }
 }
 
 /// One operation per variant of a type tagged by `kind`.
@@ -551,7 +554,7 @@ fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<
     variants
         .iter()
         .filter_map(|variant| {
-            let mut operation = described(domain, level, variant, run);
+            let mut operation = described(domain, level, variant, Runs::OnCore(run));
             let kind = operation.arguments.remove("kind")?;
             let kind = kind.get("const")?.as_str()?.to_owned();
             operation.required.retain(|name| name != "kind");
@@ -572,11 +575,45 @@ fn single<T: JsonSchema>(
     Operation {
         action: action.into(),
         about: about.into(),
-        ..described(domain, level, &Value::Object(input_schema::<T>()), run)
+        ..described(
+            domain,
+            level,
+            &Value::Object(input_schema::<T>()),
+            Runs::OnCore(run),
+        )
     }
 }
 
-fn described(domain: &'static str, level: Level, schema: &Value, run: Run) -> Operation {
+/// An operation that needs the course folder alone.
+fn in_folder<T, R, F>(
+    domain: &'static str,
+    action: &str,
+    about: &str,
+    level: Level,
+    run: fn(CourseFiles, T) -> F,
+) -> Operation
+where
+    T: DeserializeOwned + JsonSchema + Send + 'static,
+    R: Serialize,
+    F: Future<Output = Result<R, CoreFailure>> + Send + 'static,
+{
+    let run: RunInFolder = Box::new(move |files, arguments| {
+        let work = parse(arguments).map(|arguments| run(files, arguments));
+        async move { answer(&work?.await?) }.boxed()
+    });
+    Operation {
+        action: action.into(),
+        about: about.into(),
+        ..described(
+            domain,
+            level,
+            &Value::Object(input_schema::<T>()),
+            Runs::InFolder(run),
+        )
+    }
+}
+
+fn described(domain: &'static str, level: Level, schema: &Value, run: Runs) -> Operation {
     let names = |key: &str| {
         schema
             .get(key)

@@ -7,9 +7,8 @@
 mod assignments;
 mod content;
 mod dto;
+mod files;
 mod logs;
-mod materials;
-mod notes;
 mod reads;
 mod registry;
 #[cfg(debug_assertions)]
@@ -86,11 +85,12 @@ impl From<crate::schedule::ScheduleError> for AgentError {
         }
     }
 }
-/// An operation refuses arguments under Core's own codes.
+/// An operation fails under Core's own codes.
 impl From<CoreFailure> for AgentError {
     fn from(failure: CoreFailure) -> Self {
         match failure.code {
-            ErrorCode::InvalidInput => Self::InvalidInput(failure.detail),
+            ErrorCode::InvalidInput | ErrorCode::NoteTooLarge => Self::InvalidInput(failure.detail),
+            ErrorCode::Storage | ErrorCode::WriteDenied => Self::Storage(failure.detail),
             _ => Self::Compatibility(failure.detail),
         }
     }

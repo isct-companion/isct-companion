@@ -1162,6 +1162,8 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
         )
         .unwrap()["courseId"]
         .clone();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
     let note = |more: Value| {
         let mut args = json!({"courseId": course, "sectionId": 7});
         args.as_object_mut()
@@ -1176,7 +1178,12 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
     service
         .call("notes_save", note(json!({"id": id, "text": "# Week one"})))
         .unwrap();
-    let listed = service.call("notes_list", note(json!({}))).unwrap();
+    let list = || {
+        service
+            .call("notes_list", json!({"courseId": course, "sectionIds": [7]}))
+            .unwrap()
+    };
+    let listed = list();
     assert_eq!(listed["notes"].as_array().unwrap().len(), 1);
     assert_eq!(
         service.call("notes_read", note(json!({"id": id}))).unwrap()["text"],
@@ -1186,7 +1193,7 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
     service
         .call("notes_save", note(json!({"id": unknown, "text": "x"})))
         .unwrap_err();
-    assert_eq!(service.call("notes_list", note(json!({}))).unwrap(), listed);
+    assert_eq!(list(), listed);
 }
 
 // The data's age and what holds a source reach an agent; with no account
@@ -1242,18 +1249,25 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
 
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let _entered = runtime.enter();
-    let open = |url: String| {
+    let open = |source: String| {
         service
-            .call("materials_open", json!({"courseId": course, "url": url}))
+            .call(
+                "materials_open",
+                json!({"courseId": course, "source": source}),
+            )
             .unwrap()
     };
     let ready = open(file("notes.txt"));
     assert_eq!(
-        (&ready["state"], &ready["text"], &ready["bytes"]),
+        (
+            &ready["state"],
+            &ready["file"]["text"],
+            &ready["file"]["bytes"]
+        ),
         (&json!("ready"), &json!("week one"), &json!(8))
     );
     assert_eq!(
-        PathBuf::from(ready["path"].as_str().unwrap())
+        PathBuf::from(ready["file"]["path"].as_str().unwrap())
             .canonicalize()
             .unwrap(),
         kept.canonicalize().unwrap()
@@ -1263,4 +1277,25 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
     assert!(absent["reason"].is_string(), "{absent}");
     let page = open("https://lms.s.isct.ac.jp/2026/mod/forum/view.php?id=9".into());
     assert_eq!(page["state"], "page");
+    let looked = service
+        .call(
+            "materials_open",
+            json!({"courseId": course, "source": file("slides.pdf"), "download": false}),
+        )
+        .unwrap();
+    assert_eq!(looked, json!({"state": "missing"}));
+
+    // A person asks for the file they name; an agent stays under their limit
+    // until it says otherwise.
+    let large = |arguments: &serde_json::Map<String, Value>| arguments["large"]["default"].clone();
+    let tool = registry::find("materials_open").unwrap();
+    assert_eq!(
+        large(tool.input_schema["properties"].as_object().unwrap()),
+        false
+    );
+    let operation = crate::operations::operations()
+        .into_iter()
+        .find(|operation| operation.name() == "materials.open")
+        .unwrap();
+    assert_eq!(large(&operation.arguments), true);
 }
