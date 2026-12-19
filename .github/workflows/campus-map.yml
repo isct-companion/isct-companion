@@ -44,4 +44,4 @@ jobs:
           ISCT_CAMPUS_MAP_EXPORT: ${{ runner.temp }}/campus-map.json.gz
           ISCT_ROOMS_EXPORT: ${{ runner.temp }}/rooms.json
         # `rooms` also names the tests of the rooms of courses.
-        run: cargo test -p app-core -p app-rules --features app-core/campus-map --locked --lib -- campus_map rooms
+        run: cargo test -p app-core -p app-school -p app-rules --features app-core/campus-map --locked --lib -- campus_map rooms

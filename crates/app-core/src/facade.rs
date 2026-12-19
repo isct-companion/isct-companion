@@ -1,12 +1,6 @@
 //! One application service owner, shared by native shells and agent adapters.
 #[cfg(feature = "agent")]
 use crate::agent::AgentService;
-use crate::school_browser::{
-    SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents,
-};
-use crate::school_session::{
-    SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, WebCookieSeed,
-};
 use crate::{
     data::{CommitObserver, DataStore, WorkspaceChangeSource},
     jobs::public::AnnouncementBoundary,
@@ -14,11 +8,17 @@ use crate::{
     ports::EventSink,
     runtime::{CoreRuntime, RuntimeError},
     scheduler::{ScheduledExporter, SchedulerError},
-    school_auth::{
-        SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials, SchoolOtpCode,
-    },
     workspace::WorkspaceService,
     workspace_changes::{self, Coalescer, WorkspaceChange, COALESCE_WINDOW},
+};
+use app_school::browser::{
+    SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents,
+};
+use app_school::session::auth::{
+    SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials, SchoolOtpCode,
+};
+use app_school::session::{
+    SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, WebCookieSeed,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -285,7 +285,7 @@ impl Core {
         #[cfg(feature = "demo")]
         let school_http = None;
         #[cfg(not(feature = "demo"))]
-        let school_http = crate::net::Http::new().ok();
+        let school_http = app_school::hosts::Http::new().ok();
         let sessions = SchoolSessions::new(school_http, auth.clone());
         if let Some(events) = events.clone() {
             sessions.listen(Arc::new(move |snapshot| {
@@ -296,7 +296,7 @@ impl Core {
         // instead of fetching.
         #[cfg(not(feature = "demo"))]
         runtime.downloads.attach_sessions(sessions.clone());
-        let moodle = Arc::new(crate::net::moodle::MoodleClient::new(
+        let moodle = Arc::new(app_school::moodle::MoodleClient::new(
             auth.clone(),
             sessions.credential_signal(),
         ));
@@ -348,7 +348,7 @@ impl Core {
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
         let (lms_submissions, write_grant) =
-            crate::net::moodle::LmsSubmissions::new(moodle, sessions.clone());
+            app_school::moodle::LmsSubmissions::new(moodle, sessions.clone());
         #[cfg(feature = "agent")]
         let submissions = Arc::new(
             crate::submissions::SubmissionService::open(
@@ -805,7 +805,7 @@ impl Core {
         let Ok(browser) = self.school_browser() else {
             return;
         };
-        for site in crate::school_browser::presets::SITES {
+        for site in app_school::browser::presets::SITES {
             let applied = self
                 .store
                 .school_page_customization(site)

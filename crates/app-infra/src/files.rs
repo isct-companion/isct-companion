@@ -1,9 +1,10 @@
-//! Canonicalize paths and make writes durable without choosing a storage layout.
+//! Canonicalize paths, read file headers and make writes durable without choosing a storage layout.
 
 use app_rules::error::{Coded, ErrorCode};
+use app_rules::files::viewer::{viewer, Viewer};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -140,3 +141,32 @@ pub fn sync_directory(directory: &Path) -> std::io::Result<()> {
 pub fn sync_directory(_directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used)] // Shared test directories for dependent crates.
+#[path = "tests/folders.rs"]
+pub mod test_support;
+
+/// How much of a file is read to tell text from binary.
+const SNIFF_BYTES: usize = 1024;
+
+/// [`viewer`] of the file at `path`, reading its first bytes; a file that
+/// cannot be read opens in another app.
+pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
+    let mut head = Vec::with_capacity(SNIFF_BYTES);
+    let bytes = fs::File::open(path)
+        .and_then(|file| {
+            let bytes = file.metadata()?.len();
+            file.take(SNIFF_BYTES as u64).read_to_end(&mut head)?;
+            Ok(bytes)
+        })
+        .ok();
+    match bytes {
+        Some(bytes) => viewer(name, mime, bytes, &head),
+        None => Viewer::External,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/viewer.rs"]
+mod viewer_tests;

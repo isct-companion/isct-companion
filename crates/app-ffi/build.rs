@@ -134,7 +134,7 @@ fn sync_name(ident: &syn::Ident) -> Option<syn::Ident> {
 }
 /// Where the sync's wire types are, whose names get the prefix.
 const SYNC_FILES: [&str; 6] = [
-    "school/session/reach.rs",
+    "../../app-school/src/session/reach.rs",
     "jobs/engine/mod.rs",
     "jobs/engine/wake.rs",
     "jobs/school/intents.rs",
@@ -220,14 +220,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-rules/src/views/ics.rs",
         "../../app-rules/src/finder/mod.rs",
         "../../app-rules/src/finder/contracts.rs",
-        "school/session/auth/mod.rs",
+        "../../app-school/src/session/auth/mod.rs",
         "saved_secrets.rs",
         "school_service.rs",
-        "school/session/mod.rs",
-        "school/session/reach.rs",
-        "school/browser/mod.rs",
-        "school/browser/port.rs",
-        "school/browser/otp_types.rs",
+        "../../app-school/src/session/mod.rs",
+        "../../app-school/src/session/reach.rs",
+        "../../app-school/src/browser/mod.rs",
+        "../../app-school/src/browser/port.rs",
+        "../../app-school/src/browser/otp_types.rs",
         "../../app-rules/src/school/site.rs",
         "jobs/cloud/mod.rs",
         "jobs/cloud/credentials.rs",
@@ -268,8 +268,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "../../app-rules/src/finder/mod.rs",
                             "catalog" | "clash" | "conditions"
                         )
-                        | ("school/session/auth/mod.rs", "matrix")
-                        | ("school/session/mod.rs", "presentation" | "snapshot")
+                        | ("../../app-school/src/session/auth/mod.rs", "matrix")
+                        | (
+                            "../../app-school/src/session/mod.rs",
+                            "presentation" | "snapshot"
+                        )
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;

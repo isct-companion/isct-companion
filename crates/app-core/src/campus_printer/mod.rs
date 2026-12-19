@@ -1,6 +1,6 @@
 //! What the person asks of the campus printer: its status, its installation
 //! and a print. The printer itself, whose ID a job bills and how a send ends
-//! are the school gateway's (`school::printer`).
+//! are the school gateway's (`app_school::printer`).
 //!
 //! On macOS the shell writes the PPD and runs the system's `lpadmin`
 //! with the arguments Core supplies, behind the system's admin prompt.
@@ -12,9 +12,9 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
-use crate::school::printer;
-pub use crate::school::printer::*;
 use crate::Core;
+use app_school::printer;
+pub use app_school::printer::*;
 
 #[cfg(windows)]
 pub mod ipp;

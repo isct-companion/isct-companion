@@ -64,6 +64,9 @@ pub use jobs::{
 pub(crate) mod kyomu_ingest;
 pub use app_rules::school::site as lifecycle;
 pub mod lms_ingest;
+#[cfg(all(test, moodle_ws_captures, moodle_course_id))]
+#[path = "tests/lms_ingest_capture.rs"]
+mod lms_ingest_capture;
 pub use app_rules::text::locale;
 pub use tool_matrix as matrix_scan;
 pub mod net;
@@ -84,15 +87,15 @@ pub mod runtime;
 pub use app_infra::tasks as runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
-mod school;
+use app_school as school;
 pub mod school_service;
-// The old paths of what moved into `school`.
-pub use school::browser as school_browser;
-pub use school::browser::kyomu_guide;
-pub use school::files::downloads;
-pub use school::files::handed_over as school_files;
-pub use school::session as school_session;
-pub use school::session::auth as school_auth;
+// The old paths of what moved into `app_school`.
+pub use app_school::browser as school_browser;
+pub use app_school::browser::kyomu_guide;
+pub use app_school::files::downloads;
+pub use app_school::files::handed_over as school_files;
+pub use app_school::session as school_session;
+pub use app_school::session::auth as school_auth;
 
 pub mod storage;
 pub use app_rules::workspace::study_profile;
@@ -109,6 +112,6 @@ pub mod workspace;
 pub mod workspace_changes;
 
 #[cfg(feature = "campus-vpn")]
-pub use school::vpn;
+pub use app_school::vpn;
 #[cfg(feature = "desktop-workspaces")]
 pub mod workspaces;

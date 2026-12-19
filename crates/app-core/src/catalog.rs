@@ -13,6 +13,7 @@ pub enum CatalogError {
 }
 
 pub(crate) use adpt_isct::urls::syllabus_url;
+#[allow(unused_imports)] // Old path until the layer cutover.
 pub(crate) use adpt_isct::urls::KYOMU_SEARCH_PATH;
 
 /// Stored offerings for one year.

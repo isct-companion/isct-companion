@@ -1,6 +1,6 @@
 //! The capture test reads the course list a real account's token read gets,
 //! saved into the directory in `MOODLE_WS_CAPTURES` as
-//! `crates/app-core/src/tests/school__moodle__mapping.rs` describes
+//! `crates/app-school/src/tests/school__moodle__mapping.rs` describes
 //! (`core_course_get_enrolled_courses_by_timeline_classification.json`), and
 //! is compiled only when that variable names a directory
 //! (`moodle_ws_captures`, `build.rs`); a missing file fails the test.

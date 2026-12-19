@@ -11,7 +11,6 @@ fn main() {
     file("kyomu_search_en_capture", "KYOMU_SEARCH_EN_HTML");
     dir("moodle_ws_captures", "MOODLE_WS_CAPTURES");
     value("moodle_course_id", "MOODLE_COURSE_ID");
-    dir("moodle_envelope_captures", "MOODLE_ENVELOPE_CAPTURES");
     file("campus_map_export", "ISCT_CAMPUS_MAP_EXPORT");
     file("rooms_export", "ISCT_ROOMS_EXPORT");
 
