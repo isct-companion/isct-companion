@@ -11,20 +11,20 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 // Our crates each layer may name. A crate missing here is not layered yet.
 const allowed = {
-  "core-domain": ["adpt-isct"],
-  "core-runtime": ["core-domain"],
-  "core-data": ["core-domain", "core-runtime"],
-  "core-remote": ["core-domain", "core-runtime", "adpt-isct", "adpt-printer", "vpn-protocol"],
-  "core-sync": ["core-domain", "core-runtime", "core-data", "core-remote", "adpt-isct"],
+  "app-domain": ["adpt-isct"],
+  "app-runtime": ["app-domain"],
+  "app-local": ["app-domain", "app-runtime"],
+  "app-remote": ["app-domain", "app-runtime", "adpt-isct", "adpt-printer", "vpn-protocol"],
+  "app-sync": ["app-domain", "app-runtime", "app-local", "app-remote", "adpt-isct"],
 };
 
 // Outside crates a layer must not carry: they are how it would do the IO
 // that belongs to another layer.
 const refused = {
-  "core-domain": ["tokio", "tokio-util", "rusqlite", "reqwest", "rustls", "keyring"],
-  "core-runtime": ["rusqlite", "reqwest", "rustls"],
-  "core-data": ["reqwest", "rustls"],
-  "core-remote": ["rusqlite"],
+  "app-domain": ["tokio", "tokio-util", "rusqlite", "reqwest", "rustls", "keyring"],
+  "app-runtime": ["rusqlite", "reqwest", "rustls"],
+  "app-local": ["reqwest", "rustls"],
+  "app-remote": ["rusqlite"],
 };
 
 // What the pure rules may not call. Types such as `Instant` may pass through
@@ -70,7 +70,7 @@ function sources(dir) {
   });
 }
 
-for (const file of sources(join(root, "crates/core-domain/src"))) {
+for (const file of sources(join(root, "crates/app-domain/src"))) {
   readFileSync(file, "utf8")
     .split("\n")
     .forEach((line, index) => {

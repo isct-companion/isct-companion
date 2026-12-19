@@ -1,5 +1,5 @@
 [package]
-name = "core-domain"
+name = "app-domain"
 version = "1.0.0-rc.1"
 edition = "2021"
 rust-version = "1.90"

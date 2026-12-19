@@ -68,7 +68,33 @@
     "approach/desktop-no-plugin-scripts-in-school-views",
     "d/depnhq"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "feature",
+     "def": "桌面前端 features 目录下的一个功能模块"
+    },
+    {
+     "kind": "object",
+     "name": "页面",
+     "def": "桌面前端 pages 目录下的路由页面"
+    },
+    {
+     "kind": "object",
+     "name": "前端模块",
+     "def": "桌面前端的任意源码模块"
+    },
+    {
+     "kind": "cond",
+     "name": "拆分理由",
+     "def": "一个模块想单独成为 crate 时给出的理由"
+    },
+    {
+     "kind": "object",
+     "name": "分层之外的 crate",
+     "def": "不属于 Core 分层 crate 的其他新 crate"
+    }
+   ],
    "title": "桌面端前端结构",
    "kind": "structure",
    "desc": "桌面端前端的组件库、依赖选型与页面结构"
@@ -185,9 +211,57 @@
     "approach/desktop-only-features-compiled-out",
     "approach/single-commit-path-events",
     "approach/core-deadline-plan",
-    "approach/agent-tool-registry"
+    "approach/agent-tool-registry",
+    "d/9ghrzq",
+    "d/ygjage"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "本地数据库与外部网关",
+     "def": "同处数据与外部网关层的本地 SQLite 存储和学校、云端网关"
+    },
+    {
+     "kind": "object",
+     "name": "纯规则层",
+     "def": "Core 最底层，只含规则、类型和读模型"
+    },
+    {
+     "kind": "object",
+     "name": "本地数据层",
+     "def": "保存本地状态的 SQLite 存储层"
+    },
+    {
+     "kind": "object",
+     "name": "调度机制",
+     "def": "不含业务的通用调度引擎"
+    },
+    {
+     "kind": "object",
+     "name": "core-domain",
+     "def": "纯规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "core-runtime",
+     "def": "运行机制的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "core-remote",
+     "def": "外部状态网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "入口 crate",
+     "def": "app-ffi、桌面壳层、命令行等入口"
+    },
+    {
+     "kind": "object",
+     "name": "app-ocr-adapter",
+     "def": "把 app-ocr 接到 Matrix 扫描的适配 crate"
+    }
+   ]
   },
   {
    "id": "t24",

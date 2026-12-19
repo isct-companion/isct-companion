@@ -4,7 +4,7 @@
 //!
 //! Nothing here names a school protocol, a store table or a cloud service,
 //! and the crate carries no HTTP client and no database. It depends on
-//! `core-domain` only. `yarn core:layers` checks that.
+//! `app-domain` only. `yarn core:layers` checks that.
 #![cfg_attr(
     not(test),
     deny(

@@ -106,14 +106,14 @@ version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
  "adpt-printer",
+ "app-domain",
+ "app-runtime",
  "base64 0.23.1",
  "bytes",
  "capture-gate",
  "chrono",
  "clap",
  "cookie_store",
- "core-domain",
- "core-runtime",
  "data-encoding",
  "dirs",
  "dunce",
@@ -161,6 +161,10 @@ dependencies = [
  "vpn-protocol",
  "zip",
 ]
+
+[[package]]
+name = "app-domain"
+version = "1.0.0-rc.1"
 
 [[package]]
 name = "app-ffi"
@@ -217,6 +221,13 @@ dependencies = [
  "app-ocr",
  "image",
  "serde_json",
+]
+
+[[package]]
+name = "app-runtime"
+version = "1.0.0-rc.1"
+dependencies = [
+ "app-domain",
 ]
 
 [[package]]
@@ -1032,10 +1043,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "core-domain"
-version = "1.0.0-rc.1"
-
-[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1083,13 +1090,6 @@ dependencies = [
  "bitflags 2.13.2",
  "core-foundation 0.10.1",
  "libc",
-]
-
-[[package]]
-name = "core-runtime"
-version = "1.0.0-rc.1"
-dependencies = [
- "core-domain",
 ]
 
 [[package]]
