@@ -2065,6 +2065,24 @@ fn class_room(snapshot: &ReadBack, key: &str) -> app_rules::schedule::class_room
     }
 }
 
+/// Whether the block of the class `key` in its week flags a change of its
+/// source.
+fn source_changed(snapshot: &ReadBack, key: &str) -> bool {
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+    let week = WorkspaceQuery::TimetableWeeks {
+        monday: "2026-12-07".into(),
+        reach: 0,
+    };
+    let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
+        crate::read_models::schedule::query(&snapshot.workspace, &snapshot.school, week)
+    else {
+        panic!("timetable week expected")
+    };
+    let mut blocks = weeks[0].agendas.iter().flat_map(|day| &day.occurrences);
+    let block = blocks.find(|block| block.key == key).unwrap();
+    block.source_changed == Some(true)
+}
+
 /// Each class of the course on its page, with the room it shows.
 fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
     course_detail::course_detail(&snapshot.workspace, &snapshot.school, id)
@@ -2212,6 +2230,8 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
             let detail = course_detail::course_detail(&snapshot.workspace, &snapshot.school, id);
             let form = class_room(snapshot, &key).conflict;
             assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
+            // The class's block in the timetable says so too.
+            assert_eq!(source_changed(snapshot, &key), form.is_some());
             form.map(|conflict| (conflict.room, conflict.school_room))
         };
         assert_eq!(
