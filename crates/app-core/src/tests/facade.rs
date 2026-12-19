@@ -177,6 +177,42 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     core.shutdown().await;
 }
 
+/// The plan is made from the settings and the followed data too, so a commit
+/// to them is planned from at once: until then a dataset turned off kept its
+/// old row, and a read that cellular had held went on waiting, until
+/// something unrelated evaluated the plan.
+#[tokio::test]
+async fn a_followed_dataset_turned_off_leaves_the_plan_at_once() {
+    use crate::plan::DataState;
+    let core = Core::new(store("plan-settings"), auth());
+    start_offline(&core);
+    assert!(core.sync.wait_quiet(Duration::from_secs(5)).await);
+    let calendar = || {
+        let status = core.sync.snapshot().references;
+        status
+            .into_iter()
+            .find(|dataset| dataset.kind == "calendar")
+            .map(|dataset| dataset.status.state)
+            .unwrap()
+    };
+    assert_ne!(calendar(), DataState::Off);
+    core.workspace
+        .commit(WorkspaceIntent::SetSubscription {
+            subscription_kind: "calendar".into(),
+            enabled: Some(false),
+            url: None,
+        })
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while calendar() != DataState::Off {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the plan is made again");
+    core.shutdown().await;
+}
+
 #[tokio::test]
 async fn shutdown_releases_the_native_event_port() {
     let dropped = Arc::new(AtomicBool::new(false));

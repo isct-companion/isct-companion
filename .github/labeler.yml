@@ -155,8 +155,8 @@ area:school-web:
 area:cloud-sync:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/cloud_sync/**
-          - crates/app-core/src/{cloud_credentials,data/cloud_merge}.rs
+          - crates/app-core/src/jobs/cloud/**
+          - crates/app-core/src/data/cloud_merge.rs
           - apps/desktop/src-tauri/src/{cloud,cloud_sync,icloud,commands/cloud}.rs
           - apps/ios/IsctCompanion/Core/{AppModelCloud,CloudKitStore}.swift
           - apps/android/app/src/main/java/app/isctcompanion/core/{AppModelCloud,DriveTokens}.kt
@@ -267,7 +267,7 @@ area:release:
           - resources/app-store/**
           - docs/{releases,distribution}/**
           - docs/{desktop-release,mobile-release}.md
-          - crates/app-core/src/app_updates.rs
+          - crates/app-core/src/jobs/public/updates/**
           - apps/desktop/src-tauri/src/desktop_updates.rs
           - apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt
 

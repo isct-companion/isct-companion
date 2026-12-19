@@ -132,6 +132,15 @@ fn sync_name(ident: &syn::Ident) -> Option<syn::Ident> {
         .find(|(from, _)| ident == from)
         .map(|(_, to)| syn::Ident::new(to, ident.span()))
 }
+/// Where the sync's wire types are, whose names get the prefix.
+const SYNC_FILES: [&str; 6] = [
+    "school/session/reach.rs",
+    "jobs/engine/mod.rs",
+    "jobs/engine/wake.rs",
+    "jobs/school/intents.rs",
+    "jobs/school/holds.rs",
+    "jobs/status/mod.rs",
+];
 struct SyncRenames;
 impl VisitMut for SyncRenames {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -214,11 +223,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "school/browser/port.rs",
         "school/browser/otp_types.rs",
         "lifecycle.rs",
-        "cloud_sync/mod.rs",
-        "cloud_credentials.rs",
+        "jobs/cloud/mod.rs",
+        "jobs/cloud/credentials.rs",
         "data/restore_preview.rs",
-        "plan/mod.rs",
-        "app_updates/model.rs",
+        "jobs/engine/mod.rs",
+        "jobs/engine/wake.rs",
+        "jobs/school/intents.rs",
+        "jobs/school/holds.rs",
+        "jobs/status/mod.rs",
+        "reset.rs",
+        "jobs/public/updates/model.rs",
         "course_materials.rs",
         "file_preview/mod.rs",
         "storage.rs",
@@ -285,7 +299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -323,7 +337,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name.starts_with("../../adpt-isct/") {
                         continue;
                     }
-                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }

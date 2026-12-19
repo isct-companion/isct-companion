@@ -29,11 +29,12 @@ use crate::{
     course_files::CourseFiles,
     course_materials::purge_downloads,
     data::{DataError, DataStore, WorkspaceChangeSource},
-    plan::{PlanEngine, ResetReport, ResetScope},
+    plan::PlanEngine,
     school_session::SchoolSessions,
     Core,
 };
 use futures_util::future::{FutureExt, Shared};
+use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -44,6 +45,27 @@ use std::{
 /// running afterwards belongs to the old generation and is refused by the
 /// commit gate, so waiting longer would only delay the reset.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ResetScope {
+    /// The data read from the school, to read it again. Can also end the school
+    /// pages' sign-in and remove downloaded course files.
+    SchoolCaches {
+        sign_out_web: bool,
+        delete_downloads: bool,
+    },
+    /// Everything on this device, back to the first launch.
+    Everything,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetReport {
+    pub removed_rows: u64,
+    pub freed_bytes: u64,
+}
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum ResetError {

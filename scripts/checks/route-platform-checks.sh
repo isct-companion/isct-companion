@@ -74,7 +74,7 @@ else
         select_jobs "${areas[@]}" ;;
       .github/workflows/isct-data.yml)
         select_jobs isct-data ;;
-      crates/app-core/src/subscriptions/*|crates/app-core/src/data/*|crates/app-core/src/course_query/*)
+      crates/app-core/src/jobs/public/subscriptions/*|crates/app-core/src/data/*|crates/app-core/src/course_query/*)
         select_jobs "${quick_areas[@]}" core-contracts isct-data ;;
       crates/*|Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*)
         select_jobs "${quick_areas[@]}" core-contracts

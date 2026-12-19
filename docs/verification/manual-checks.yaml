@@ -699,8 +699,10 @@ checks:
       - crates/app-core/src/school/session/auth/mod.rs
       - crates/app-core/src/school/session/auth/matrix.rs
       - crates/app-core/src/school/session/auth/otp_setup.rs
-      - crates/app-core/src/plan/school.rs
-      - crates/app-core/src/plan/planner.rs
+      - crates/app-core/src/jobs/school/lms.rs
+      - crates/app-core/src/jobs/school/sessions.rs
+      - crates/app-core/src/jobs/school/planner.rs
+      - crates/app-core/src/jobs/school/holds.rs
       - docs/lms-api/README.md
     verified: null
 
@@ -777,10 +779,14 @@ checks:
       covered by the plan unit tests; this check proves the facts the
       real school produces lead there.
     covers:
-      - crates/app-core/src/plan/planner.rs
-      - crates/app-core/src/plan/runner/**
-      - crates/app-core/src/plan/school.rs
-      - crates/app-core/src/plan/snapshot.rs
+      - crates/app-core/src/jobs/school/planner.rs
+      - crates/app-core/src/jobs/school/holds.rs
+      - crates/app-core/src/jobs/engine/**
+      - crates/app-core/src/jobs/sync/**
+      - crates/app-core/src/jobs/school/lms.rs
+      - crates/app-core/src/jobs/school/kyomu.rs
+      - crates/app-core/src/jobs/school/sessions.rs
+      - crates/app-core/src/jobs/status/snapshot.rs
       - crates/app-core/src/school/session/**
       - crates/app-core/src/school/moodle/mod.rs
       - crates/app-core/src/school/moodle/reader.rs
@@ -988,7 +994,7 @@ checks:
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/adpt-isct/src/kyomu.rs
       - crates/app-core/src/kyomu_ingest.rs
-      - crates/app-core/src/plan/school.rs
+      - crates/app-core/src/jobs/school/kyomu.rs
       - crates/app-core/src/school/browser/engine/mod.rs
     verified: null
 
@@ -1051,7 +1057,7 @@ checks:
       Requires a real Google account and an interactive OAuth consent screen
       that cannot be automated without live credentials.
     covers:
-      - crates/app-core/src/cloud_sync/**
+      - crates/app-core/src/jobs/cloud/**
       - apps/desktop/src-tauri/src/cloud.rs
     verified: null
 
@@ -1201,7 +1207,7 @@ checks:
     covers:
       - apps/desktop/src/pages/settings/BackupSettings.tsx
       - apps/desktop/src-tauri/src/commands/cloud.rs
-      - crates/app-core/src/cloud_credentials.rs
+      - crates/app-core/src/jobs/cloud/credentials.rs
       - crates/app-ffi/src/services.rs
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt
@@ -1236,7 +1242,7 @@ checks:
     why_manual: |
       Needs OS-level power transitions and a real provider session.
     covers:
-      - crates/app-core/src/cloud_sync/**
+      - crates/app-core/src/jobs/cloud/**
     verified: null
 
   - id: OCR-CAMPUS-CARD
@@ -3582,8 +3588,12 @@ checks:
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - crates/app-infra/src/http/breaker.rs
-      - crates/app-core/src/plan/runner/lease.rs
-      - crates/app-core/src/plan/runner/mod.rs
+      - crates/app-core/src/jobs/engine/lease.rs
+      - crates/app-core/src/jobs/engine/gate.rs
+      - crates/app-core/src/jobs/school/reads.rs
+      - crates/app-core/src/jobs/engine/driver.rs
+      - crates/app-core/src/jobs/engine/runs.rs
+      - crates/app-core/src/jobs/sync/mod.rs
     verified: null
 
   - id: DESKTOP-PLANNING-PANEL
@@ -3689,7 +3699,7 @@ checks:
       - apps/desktop/src/pages/courses/useFinder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - crates/app-core/src/catalog.rs
-      - crates/app-core/src/reference_refresh.rs
+      - crates/app-core/src/jobs/public/references.rs
       - crates/app-core/src/facade.rs
     verified: null
 
@@ -4471,7 +4481,7 @@ checks:
       - apps/desktop/src/app/useWorkspaceRuntime.ts
       - scripts/desktop/tauri.mjs
       - crates/app-core/src/schedule/reminders/mod.rs
-      - crates/app-core/src/deadlines.rs
+      - crates/app-core/src/jobs/reminders.rs
       - apps/desktop/src-tauri/src/core_ports.rs
     verified: null
 
@@ -4570,8 +4580,8 @@ checks:
       the live university postback state and authenticated content destinations.
       Headless tests exercise the parser, shared projections and UI paging only.
     covers:
-      - crates/app-core/src/plan/school.rs
-      - crates/app-core/src/subscriptions/courses.rs
+      - crates/app-core/src/jobs/school/lms.rs
+      - crates/app-core/src/jobs/public/subscriptions/courses.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/app-core/src/school/kyomu.rs
       - crates/app-core/src/catalog.rs
@@ -4670,7 +4680,7 @@ checks:
       - apps/desktop/src/app/useDesktopUpdates.ts
       - apps/desktop/src/store/app-update.ts
       - apps/desktop/src/pages/about/AboutPage.tsx
-      - crates/app-core/src/app_updates.rs
+      - crates/app-core/src/jobs/public/updates/**
     verified: null
 
   - id: DESKTOP-DEV-BUILD-UPDATES
@@ -4772,7 +4782,8 @@ checks:
     covers:
       - crates/app-core/src/school/session/site.rs
       - crates/app-core/src/school/files/downloads.rs
-      - crates/app-core/src/plan/school.rs
+      - crates/app-core/src/jobs/school/lms.rs
+      - crates/app-core/src/jobs/school/sessions.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
     verified: null
 
@@ -5443,7 +5454,8 @@ checks:
       - crates/app-core/src/facade.rs
       - crates/app-core/src/runtime.rs
       - crates/app-core/src/notes.rs
-      - crates/app-core/src/plan/school.rs
+      - crates/app-core/src/jobs/school/lms.rs
+      - crates/app-core/src/jobs/school/kyomu.rs
       - crates/app-core/src/workspace_changes.rs
       - apps/desktop/src/store/workspace.ts
       - apps/desktop/src/platform/view-query.ts
@@ -7899,8 +7911,9 @@ checks:
       `copies_started_separately_merge_across_providers_and_every_device_converges`
       and `a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit`.
     covers:
-      - crates/app-core/src/cloud_sync/mod.rs
-      - crates/app-core/src/cloud_sync/restore.rs
+      - crates/app-core/src/jobs/cloud/mod.rs
+      - crates/app-core/src/jobs/cloud/duty.rs
+      - crates/app-core/src/jobs/cloud/restore.rs
       - crates/app-core/src/data/cloud_merge.rs
       - crates/app-core/src/data/backup_store.rs
     verified: null
@@ -8853,9 +8866,11 @@ checks:
       enrolment read. The planner order and the not-enrolled outcome are
       covered by Core's plan and lms_ingest tests.
     covers:
-      - crates/app-core/src/plan/planner.rs
-      - crates/app-core/src/plan/runner/**
-      - crates/app-core/src/plan/school.rs
+      - crates/app-core/src/jobs/school/planner.rs
+      - crates/app-core/src/jobs/school/keys.rs
+      - crates/app-core/src/jobs/engine/**
+      - crates/app-core/src/jobs/sync/**
+      - crates/app-core/src/jobs/school/lms.rs
       - apps/desktop/src/lib/sync-text.ts
     verified: null
 
