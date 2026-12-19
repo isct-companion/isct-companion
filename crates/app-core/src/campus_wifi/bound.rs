@@ -11,28 +11,32 @@ use hickory_resolver::{
 /// The client `client` builds, for ports to name.
 pub use reqwest::Client;
 use std::{
-    net::{Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
     time::Duration,
 };
 use url::Url;
 
-/// The network `interface` is on: a BSD name on Apple platforms, the adapter's
+/// The addresses of `interface`: a BSD name on Apple platforms, the adapter's
 /// GUID in braces on Windows.
+pub fn addresses(interface: &str) -> Vec<IpAddr> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| {
+            #[cfg(target_os = "windows")]
+            let name = &entry.adapter_name;
+            #[cfg(not(target_os = "windows"))]
+            let name = &entry.name;
+            name == interface
+        })
+        .map(|entry| entry.ip())
+        .collect()
+}
+
+/// The network `interface` is on.
 pub fn network(interface: &str) -> Network {
-    Network::from_addresses(
-        if_addrs::get_if_addrs()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|entry| {
-                #[cfg(target_os = "windows")]
-                let name = &entry.adapter_name;
-                #[cfg(not(target_os = "windows"))]
-                let name = &entry.name;
-                name == interface
-            })
-            .map(|entry| entry.ip()),
-    )
+    Network::from_addresses(addresses(interface))
 }
 
 impl WifiHttp for Client {
@@ -57,19 +61,6 @@ impl WifiHttp for Client {
             body: response.text().await.map_err(failed)?,
         })
     }
-}
-
-/// After a join, the ScienceTokyo address the interface leases, within 30 s.
-/// The desktop app watches address changes instead.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub async fn wait_for_portal(interface: &str) -> Result<Ipv4Addr, WifiError> {
-    for _ in 0..60 {
-        if let Network::Portal(address) = network(interface) {
-            return Ok(address);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-    Err(WifiError::NoAddress)
 }
 
 /// Use the lease's resolver when supplied. ScienceTokyo also permits public DNS before sign-in.

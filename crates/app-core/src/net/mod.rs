@@ -11,6 +11,7 @@ pub(crate) mod moodle;
 pub(crate) mod redact;
 mod tls;
 
+#[cfg(all(feature = "campus-wifi", any(target_os = "macos", target_os = "ios", target_os = "windows")))]
 pub(crate) use http::chain;
 pub(crate) use http::classify;
 pub(crate) use http::Http;

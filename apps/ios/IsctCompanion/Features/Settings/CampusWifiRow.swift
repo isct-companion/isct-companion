@@ -6,31 +6,43 @@ import SwiftUI
 struct CampusWifiRow: View {
     @Environment(AppModel.self) private var model
     @State private var busy = false
+    /// The copy key of the stage Core reports while a sign-in runs.
+    @State private var stage: String?
 
     var body: some View {
         Button {
             guard let session = model.session else { return }
             busy = true
             Task {
-                defer { busy = false }
+                defer { busy = false; stage = nil }
                 do {
                     let interface = await wifiInterface(within: .zero)
-                    if case let .campusWifi(outcome) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin()).value() {
+                    let progress = WifiProgress { key in Task { @MainActor in stage = key } }
+                    if case let .campusWifi(outcome) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin(), progress: progress).value() {
                         model.notices.show(t(campusWifiCopyKey(outcome: outcome)))
                     }
+                } catch let error as SdkError where error.code == .cancelled {
+                    // Declining the system's prompt is no failure to report.
                 } catch {
                     model.notices.show(AppModel.describe(error))
                 }
             }
         } label: {
             Label {
-                Text(t(busy ? "common.signingIn" : "tools.campusWifi.signIn")).foregroundStyle(Theme.ink)
+                Text(t(busy ? stage ?? "common.signingIn" : "tools.campusWifi.signIn")).foregroundStyle(Theme.ink)
             } icon: {
                 SettingsIcon(symbol: "wifi", tint: Theme.accent)
             }
         }
         .disabled(busy || model.session == nil || model.credentials?.tokyoTech.saved != true)
     }
+}
+
+/// Hands each stage Core reports to the row.
+private final class WifiProgress: NativeWifiProgress, Sendable {
+    private let report: @Sendable (String) -> Void
+    init(_ report: @escaping @Sendable (String) -> Void) { self.report = report }
+    func show(copyKey: String) { report(copyKey) }
 }
 
 /// Core asks this to join ScienceTokyo when the phone is on another Wi-Fi or
@@ -41,6 +53,9 @@ private final class HotspotJoin: NativeWifiJoin, Sendable {
             try await NEHotspotConfigurationManager.shared.apply(NEHotspotConfiguration(ssid: ssid, passphrase: passphrase, isWEP: false))
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain
             && error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
+        } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain
+            && error.code == NEHotspotConfigurationError.userDenied.rawValue {
+            throw SdkError(.cancelled, "The person declined to join \(ssid).")
         } catch {
             throw SdkError(.wifiJoinFailed, error.localizedDescription)
         }

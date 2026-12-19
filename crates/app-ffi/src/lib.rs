@@ -24,7 +24,7 @@ mod android_tls;
 mod campus_print;
 mod campus_wifi;
 pub use campus_wifi::{
-    campus_wifi_copy_key, CampusWifiOutcome, NativeWifiHttp, NativeWifiJoin, NativeWifiSave,
+    campus_wifi_copy_key, CampusWifiOutcome, NativeAndroidWifi, NativeWifiJoin, NativeWifiProgress,
     WifiReply,
 };
 mod clock;

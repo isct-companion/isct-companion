@@ -55,11 +55,9 @@ pub enum CampusWifiOutcome {
     Rejected,
     /// On ScienceTokyoX and leaving it was not asked for; nothing changed.
     ScienceTokyoX,
-    /// The person kept ScienceTokyo among their networks; the device joins it
-    /// by itself, and a second tap signs in.
+    /// ScienceTokyo is kept among the person's networks, but the device did
+    /// not move onto it in time; a tap once it has signs in.
     Saved,
-    /// The person declined to keep ScienceTokyo.
-    NotSaved,
 }
 
 impl CampusWifiOutcome {
@@ -72,7 +70,6 @@ impl CampusWifiOutcome {
             Self::Rejected => "tools.campusWifi.thePortalRefusedTheTokyo",
             Self::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
             Self::Saved => "tools.campusWifi.savedTapOnceConnected",
-            Self::NotSaved => "tools.campusWifi.notSaved",
         }
     }
 }
@@ -86,6 +83,18 @@ pub enum Step {
     OpeningPortal,
     SigningIn,
     Verifying,
+}
+
+impl Step {
+    /// The key of the stage's copy in the shared locale catalogs.
+    pub fn copy_key(self) -> &'static str {
+        match self {
+            Self::Joining => "tools.campusWifi.joiningScienceTokyo",
+            Self::OpeningPortal => "tools.campusWifi.openingTheSignInPage",
+            Self::SigningIn => "common.signingIn",
+            Self::Verifying => "tools.campusWifi.waitingForTheNetworkTo",
+        }
+    }
 }
 
 /// Mapped to codes in `error_code`.
@@ -131,13 +140,38 @@ pub trait WifiHttp: Sync {
     ) -> impl Future<Output = Result<WifiReply, WifiError>> + Send;
 }
 
-/// How the platform brought the device toward ScienceTokyo.
+/// How the platform brought the device toward ScienceTokyo. A person who
+/// declines the system's prompt ends the tap with `ErrorCode::Cancelled`.
 pub enum Joined {
     /// On ScienceTokyo, with this leased address.
     Address(Ipv4Addr),
-    /// The platform only keeps the network; the device joins it later.
+    /// The network is kept, but the device has not moved onto it yet.
     Saved,
-    NotSaved,
+}
+
+/// What tells a waiting join that the Wi-Fi's addresses may have changed.
+pub trait AddressChanges {
+    fn next(&mut self) -> impl Future<Output = Result<(), WifiError>> + Send;
+}
+
+/// Waits for the Wi-Fi's ScienceTokyo lease after a join: reads `addresses`,
+/// and again after each change, for up to 30 s. `None` when it never came.
+pub async fn lease(
+    addresses: impl Fn() -> Vec<std::net::IpAddr>,
+    changes: &mut impl AddressChanges,
+) -> Result<Option<Ipv4Addr>, WifiError> {
+    let lease = async {
+        loop {
+            if let Network::Portal(address) = Network::from_addresses(addresses()) {
+                return Ok(address);
+            }
+            changes.next().await?;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), lease)
+        .await
+        .ok()
+        .transpose()
 }
 
 /// The platform half of one sign-in.
@@ -188,7 +222,6 @@ pub async fn connect(
             match ports.join().await? {
                 Joined::Address(address) => address,
                 Joined::Saved => return Ok(CampusWifiOutcome::Saved),
-                Joined::NotSaved => return Ok(CampusWifiOutcome::NotSaved),
             }
         }
     };

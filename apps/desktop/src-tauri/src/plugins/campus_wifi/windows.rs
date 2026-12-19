@@ -281,8 +281,10 @@ impl AddressChanges {
         .map_err(system)?;
         Ok(changes)
     }
+}
 
-    pub(super) async fn next(&mut self) -> Result<(), WifiError> {
+impl app_core::campus_wifi::AddressChanges for AddressChanges {
+    async fn next(&mut self) -> Result<(), WifiError> {
         self.changed.notified().await;
         Ok(())
     }

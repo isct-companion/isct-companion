@@ -59,8 +59,10 @@ impl AddressChanges {
             .map(Self)
             .map_err(system)
     }
+}
 
-    pub(super) async fn next(&mut self) -> Result<(), WifiError> {
+impl app_core::campus_wifi::AddressChanges for AddressChanges {
+    async fn next(&mut self) -> Result<(), WifiError> {
         // Every Darwin route message starts with length, version and type.
         let mut header = [0; 4];
         loop {

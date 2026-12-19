@@ -14,8 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.SystemWifiSave
+import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.campusWifiCopyKey
+import app.isctcompanion.core.sdkCode
 import app.isctcompanion.core.signInOnCampusWifi
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
@@ -28,33 +29,35 @@ internal fun CampusWifiRow() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    // The system's dialog that saves ScienceTokyo answers here.
+    // The copy key of the stage Core reports while a sign-in runs.
+    var stage by remember { mutableStateOf<String?>(null) }
+    // The system's dialog that keeps ScienceTokyo answers here.
     var answer by remember { mutableStateOf<CompletableDeferred<ActivityResult>?>(null) }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         answer?.complete(result)
         answer = null
     }
-    val save = remember {
-        SystemWifiSave { intent ->
-            CompletableDeferred<ActivityResult>().also {
-                answer = it
-                dialog.launch(intent)
-            }.await()
-        }
-    }
-    ActionRow(t(if (busy) "common.signingIn" else "tools.campusWifi.signIn"), Icons.Rounded.Wifi,
+    ActionRow(t(if (busy) stage ?: "common.signingIn" else "tools.campusWifi.signIn"), Icons.Rounded.Wifi,
         enabled = !busy && model.session != null && model.credentials?.tokyoTech?.saved == true) {
         val session = model.session ?: return@ActionRow
         busy = true
         scope.launch {
             try {
-                model.notices.show(t(campusWifiCopyKey(session.signInOnCampusWifi(context, save))))
+                val outcome = session.signInOnCampusWifi(context, ask = { intent ->
+                    CompletableDeferred<ActivityResult>().also {
+                        answer = it
+                        dialog.launch(intent)
+                    }.await()
+                }, progress = { stage = it })
+                model.notices.show(t(campusWifiCopyKey(outcome)))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                model.notices.show(AppModel.describe(error))
+                // Declining the system's dialog is no failure to report.
+                if (error.sdkCode != ErrorCode.CANCELLED) model.notices.show(AppModel.describe(error))
             } finally {
                 busy = false
+                stage = null
             }
         }
     }

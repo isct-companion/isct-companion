@@ -23,7 +23,7 @@ use app_core::{
     school_auth::SchoolAuthService,
 };
 use serde::Serialize;
-use std::{net::Ipv4Addr, sync::Arc, time::Duration};
+use std::{net::Ipv4Addr, sync::Arc};
 use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "macos")]
@@ -141,15 +141,7 @@ impl WifiPorts for Wifi {
 async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, WifiError> {
     // Subscribe before the first check: DHCP can complete during the join.
     let mut changes = system::AddressChanges::new()?;
-    let address = async {
-        loop {
-            if let Network::Portal(address) = bound::network(interface) {
-                return Ok(address);
-            }
-            changes.next().await?;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(30), address)
-        .await
-        .map_err(|_| WifiError::NoAddress)?
+    campus_wifi::lease(|| bound::addresses(interface), &mut changes)
+        .await?
+        .ok_or(WifiError::NoAddress)
 }
