@@ -1,13 +1,14 @@
 //! A term's timetable as a template: its week, and what clashes in it.
+use super::conflicts::{mark_conflicts, overlap};
+use super::contracts::{Occurrence, OccurrenceKind};
+use super::courses::{meeting_occurrence, scheduled_courses};
+use super::events::personal_occurrence;
+use super::times::meets_on;
 use crate::error::RuleError;
 use crate::rooms::Rooms;
 use crate::schedule::agenda_layout::place_on_grid;
 use crate::schedule::alternation;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::schedule::occurrence::{
-    course_occurrence, mark_conflicts, meeting_clock, occurs_on_weekday, overlap,
-    personal_occurrence, scheduled_courses, Occurrence, OccurrenceKind,
-};
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, text, visible};
@@ -117,43 +118,23 @@ pub(crate) fn planning_week(
         let mut blocks = Vec::new();
         for course in &courses {
             let id = text(course, "id").unwrap_or_default();
-            for (index, meeting) in course
-                .get("meetings")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
-                if !meeting
-                    .get("days")
-                    .and_then(Value::as_array)
-                    .is_some_and(|values| {
-                        values
-                            .iter()
-                            .any(|value| value.as_u64() == Some(u64::from(day)))
-                    })
-                {
+            for (index, meeting) in array(course, "meetings").iter().enumerate() {
+                if !meets_on(meeting, day) {
                     continue;
                 }
-                let Ok((start, end)) = meeting_clock(meeting, &teaching_periods) else {
+                let key = format!("{id}-{index}-{day}");
+                let Some(mut block) =
+                    meeting_occurrence(course, meeting, key, &date, rooms, &teaching_periods)
+                else {
                     continue;
                 };
-                let mut block = course_occurrence(
-                    course,
-                    format!("{id}-{index}-{day}"),
-                    &date,
-                    rooms.of_course(course, text(meeting, "room").unwrap_or_default()),
-                    &start,
-                    &end,
-                    None,
-                );
                 block.alternation = alternation::template(workspace, course, term);
                 blocks.push(block);
             }
         }
         alternation::pair_blocks(&mut blocks)?;
         for event in &events {
-            if occurs_on_weekday(event, day) {
+            if meets_on(event, day) {
                 blocks.extend(personal_occurrence(event, &date, day));
             }
         }
