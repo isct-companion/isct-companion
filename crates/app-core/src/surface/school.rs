@@ -16,9 +16,9 @@ pub use app_school::session::auth::{
 
 // How each account's sign-in stands.
 pub use app_school::session::{
-    is_school_domain, SchoolConnectOutcome, SchoolProfileSession, SchoolSessionProfiles,
-    SchoolSessionSnapshot, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind,
-    SignInPresentation, SignInRecovery,
+    SchoolConnectOutcome, SchoolProfileSession, SchoolSessionProfiles, SchoolSessionSnapshot,
+    SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind, SignInPresentation,
+    SignInRecovery,
 };
 
 // The pages: opening one, what the person sees of it, and where links lead.
@@ -30,7 +30,7 @@ pub use app_school::{
         SchoolBrowserEngine, SchoolBrowserError, SchoolOtpIntent, SchoolWebEntry, SchoolWebPage,
         SchoolWebResult, SchoolWebTarget,
     },
-    session::address::browsing_url,
+    session::address::{browsing_url, is_school_domain},
 };
 
 // A file a page hands over, for a shell whose web view cannot download it.

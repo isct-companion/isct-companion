@@ -382,7 +382,7 @@ impl Inner {
             .into_iter()
             .filter(|site| site_profile(*site) == Some(profile))
             .collect();
-        if let Err(error) = self.browser.ensure_apart(id, start, over) {
+        if let Err(error) = self.browser.ensure_isolated(id, start, over) {
             log::warn!(target: "app_school::browser", "no view to sign in by hand in: {error}");
             self.end_hand(id, false);
             return false;
@@ -496,7 +496,7 @@ impl SchoolBrowserEngine {
         let Some(profile) = site_profile(id.site) else {
             return;
         };
-        let reads = tokio::time::timeout(READ_WAIT, self.0.browser.apart_cookies(id)).await;
+        let reads = tokio::time::timeout(READ_WAIT, self.0.browser.isolated_cookies(id)).await;
         let accepted = match reads {
             Ok(Ok(reads)) => self.0.sessions.accept_web_sign_in(profile, &reads).await,
             failed => {

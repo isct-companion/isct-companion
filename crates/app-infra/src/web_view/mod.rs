@@ -5,7 +5,14 @@
 //! those are the caller's, and so is the type `S` that names a site.
 
 mod port;
+mod stores;
 mod views;
 
 pub use port::*;
+#[cfg(any(test, feature = "test-support"))]
+pub use stores::test_support;
+pub use stores::{
+    SharedStore, StoreError, StoreQueue, Valid, WebCookie, WebCookieRead, HTTP_DATE,
+    WEB_STORE_LIMIT,
+};
 pub use views::{PageState, View, Views, Window};

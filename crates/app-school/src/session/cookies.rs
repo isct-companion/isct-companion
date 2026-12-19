@@ -2,8 +2,9 @@
 //! account's identity, and when two identities are one. Core reads them from
 //! the store a person signed in by hand in.
 
-use super::WebCookie;
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::web_view::WebCookie;
+#[cfg(any(test, not(feature = "volatile-web-sessions")))]
 use app_infra::web_view::WebCookieRead;
 use std::collections::BTreeMap;
 use url::Url;
@@ -32,38 +33,6 @@ pub fn read_cookie_info(line: &str) -> Option<WebCookieRead> {
             .expires_datetime()
             .map(|expires| expires.unix_timestamp()),
     })
-}
-
-/// `read` as the `Set-Cookie` line a browser would have received.
-pub(super) fn written(read: &WebCookieRead) -> WebCookie {
-    let mut parts = vec![format!("{}={}", read.name, read.value)];
-    if read.domain.starts_with('.') {
-        parts.push(format!("Domain={}", read.domain));
-    }
-    parts.push(format!("Path={}", read.path));
-    if read.secure {
-        parts.push("Secure".to_owned());
-    }
-    if read.http_only {
-        parts.push("HttpOnly".to_owned());
-    }
-    if let Some(same_site) = &read.same_site {
-        parts.push(format!("SameSite={same_site}"));
-    }
-    if let Some(at) = read
-        .expires
-        .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
-    {
-        parts.push(format!("Expires={}", at.format(super::HTTP_DATE)));
-    }
-    WebCookie {
-        url: format!(
-            "https://{}{}",
-            read.domain.trim_start_matches('.'),
-            read.path
-        ),
-        set_cookie: parts.join("; "),
-    }
 }
 
 /// A cookie as the identity of a value: its name, domain and path.

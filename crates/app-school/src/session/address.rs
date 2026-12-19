@@ -15,6 +15,13 @@ pub(crate) fn school_domains() -> impl Iterator<Item = &'static str> {
         .copied()
 }
 
+/// Whether a cookie's or a website data record's domain
+/// (`.lms.s.isct.ac.jp`, `isct.ac.jp`) is a school website's, which a clear
+/// of the views' shared store removes.
+pub fn is_school_domain(domain: &str) -> bool {
+    school_domains().any(|registrable| domain_under(domain, registrable))
+}
+
 /// A web page whose host is neither under the school domains nor a school
 /// sign-in host: a page the person reached out of a school site, or an
 /// outside course link the reader shows.

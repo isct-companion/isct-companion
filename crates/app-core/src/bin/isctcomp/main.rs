@@ -17,7 +17,7 @@ use app_core::{
     files,
     operations::{kebab, operations, Operation, Person, Question},
     os_vault::{OsVault, APP_SERVICE},
-    ports::{BoxFuture, WebCookie, WebCookieSeed, VAULT_SERVICE},
+    ports::{BoxFuture, SharedStore, WebCookie, VAULT_SERVICE},
     school::{SchoolAuthService, STATUS_FILE},
     store::DataStore,
     Core,
@@ -93,7 +93,7 @@ impl Login {
 /// cleared them, and the app says so.
 struct AppWebsites;
 
-impl WebCookieSeed for AppWebsites {
+impl SharedStore for AppWebsites {
     fn write(&self, _: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         self.clear()
     }

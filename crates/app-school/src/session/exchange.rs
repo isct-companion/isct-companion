@@ -68,7 +68,7 @@ impl Inner {
         reads: &[WebCookieRead],
     ) -> bool {
         let generation = self.account(profile).owner.generation();
-        let cookies: Vec<WebCookie> = reads.iter().map(cookies::written).collect();
+        let cookies: Vec<WebCookie> = reads.iter().map(WebCookieRead::cookie).collect();
         let cookies = cookies::identity(profile, &cookies);
         if cookies.is_empty() {
             return false;

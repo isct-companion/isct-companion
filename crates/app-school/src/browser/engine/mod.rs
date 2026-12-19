@@ -20,6 +20,7 @@ use crate::{
     session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
 use app_infra::{
+    lock::Guarded,
     tasks::RuntimeTasks,
     web_view::{PageState, Views},
 };
@@ -30,7 +31,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, MutexGuard, PoisonError, Weak,
+        Arc, Mutex, Weak,
     },
 };
 use url::Url;
@@ -61,22 +62,6 @@ use toolbar::interactive_url;
 
 #[derive(Clone)]
 pub struct SchoolBrowserEngine(Arc<Inner>);
-
-/// Engine state is plain data that every critical section leaves consistent,
-/// so a panic elsewhere while a lock was held must not turn into a permanent
-/// "stopped" browser. Every lock in the engine recovers the guard instead.
-trait Guarded<T> {
-    fn guard(&self) -> MutexGuard<'_, T>;
-    fn with<R>(&self, work: impl FnOnce(&mut T) -> R) -> R {
-        work(&mut self.guard())
-    }
-}
-
-impl<T> Guarded<T> for Mutex<T> {
-    fn guard(&self) -> MutexGuard<'_, T> {
-        self.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
 
 struct Inner {
     events: SchoolWebEvents,

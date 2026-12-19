@@ -1,6 +1,7 @@
 //! The port a shell implements over its platform's web engine, and the values
 //! that cross it.
 
+use super::WebCookieRead;
 use serde::{Deserialize, Serialize};
 use std::{future::Future, pin::Pin, sync::Weak};
 use url::Url;
@@ -251,24 +252,6 @@ pub struct Surface<S> {
     pub id: String,
 }
 
-/// One cookie as a shell read it from its web store, with every attribute
-/// the platform keeps.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WebCookieRead {
-    pub name: String,
-    pub value: String,
-    /// A domain cookie's has a leading dot; without one it is host-only.
-    pub domain: String,
-    pub path: String,
-    pub secure: bool,
-    pub http_only: bool,
-    /// The `SameSite` value (`None`, `Lax`, `Strict`); `None` when the
-    /// platform reports none.
-    pub same_site: Option<String>,
-    /// The expiry in Unix seconds; `None` for a session cookie.
-    pub expires: Option<i64>,
-}
-
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum BrowserError {
     #[error("{0}")]
@@ -298,22 +281,31 @@ pub trait Browser<S>: Send + Sync {
     fn attach(&self, listener: Weak<dyn BrowserListener<S>>) -> Result<(), BrowserError>;
     /// Enqueue a presentation on the UI transport, without calling the listener back.
     fn present(&self, front: Option<Surface<S>>) -> Result<(), BrowserError>;
+    /// Creates `browser` at `initial` over the shared store.
     fn ensure(&self, browser: BrowserId<S>, initial: Url) -> Result<(), BrowserError>;
-    /// Creates `browser` at `initial` with a store of its own, empty, for
-    /// the person to sign in by hand in. Until it is disposed, and what its
-    /// store holds with it, it is shown in the place of the views of the
-    /// sites `over`, popups included; covered, none of them shows. An engine
-    /// that cannot keep a second store answers with an error, and the person
-    /// signs in on the page itself.
-    fn ensure_apart(
+    /// Creates `browser` at `initial` over an isolated store: empty when the
+    /// first page loads, used by this view alone, and gone with everything in
+    /// it once the view is disposed. Until then the view is shown in the place
+    /// of the views of the sites `over`, popups included; covered, none of
+    /// them shows.
+    ///
+    /// - WebKit: a non-persistent `WKWebsiteDataStore`, in memory.
+    /// - WebView2: an InPrivate profile, in memory. InPrivate views of one
+    ///   data directory share their store, so the host gives each such view a
+    ///   directory of its own.
+    /// - Android: a WebView profile, which is on disk and cannot be deleted
+    ///   once used, so the host empties it before the first page and as the
+    ///   view goes. A WebView without `MULTI_PROFILE` has no second store and
+    ///   answers with an error.
+    fn ensure_isolated(
         &self,
         browser: BrowserId<S>,
         initial: Url,
         over: Vec<S>,
     ) -> Result<(), BrowserError>;
-    /// The cookies in the store `ensure_apart` made, those of an account's
-    /// identity at least.
-    fn apart_cookies(&self, browser: BrowserId<S>) -> BrowserFuture<'_, Vec<WebCookieRead>>;
+    /// The cookies in the isolated store of `browser`. A platform that reads
+    /// its store one address at a time answers for the addresses it knows.
+    fn isolated_cookies(&self, browser: BrowserId<S>) -> BrowserFuture<'_, Vec<WebCookieRead>>;
     fn dispatch(&self, command: BrowserCommand<S>) -> Result<(), BrowserError>;
     fn dispose(&self, browser: BrowserId<S>) -> Result<(), BrowserError>;
     /// Takes a view, with the popups over it, out of sight and out of the

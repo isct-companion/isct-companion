@@ -428,7 +428,7 @@ impl core::Browser<app_core::school::SchoolSite> for Browser {
             .ensure(project(id).map_err(dispatch_error)?, initial.into())
             .map_err(dispatch_error)
     }
-    fn ensure_apart(
+    fn ensure_isolated(
         &self,
         id: core::BrowserId,
         initial: Url,
@@ -442,7 +442,7 @@ impl core::Browser<app_core::school::SchoolSite> for Browser {
             )
             .map_err(dispatch_error)
     }
-    fn apart_cookies(
+    fn isolated_cookies(
         &self,
         id: core::BrowserId,
     ) -> core::BrowserFuture<'_, Vec<app_core::ports::WebCookieRead>> {
@@ -624,7 +624,7 @@ pub trait NativeWebCookies: Send + Sync {
 
 pub(crate) struct WebCookies(pub Arc<dyn NativeWebCookies>);
 
-impl app_core::ports::WebCookieSeed for WebCookies {
+impl app_core::ports::SharedStore for WebCookies {
     fn write(
         &self,
         cookies: Vec<app_core::ports::WebCookie>,

@@ -1,9 +1,13 @@
 use super::*;
 use crate::{
     session::auth::{SchoolAuthProfile, SchoolAuthService},
-    session::{SchoolSessions, WebCookie, WebCookieSeed},
+    session::SchoolSessions,
 };
-use app_infra::{http::BoxFuture, vault::test_support::NoVault, web_view::WebCookieRead};
+use app_infra::{
+    http::BoxFuture,
+    vault::test_support::NoVault,
+    web_view::{SharedStore, WebCookie, WebCookieRead, WEB_STORE_LIMIT},
+};
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use std::{
     collections::HashMap,
@@ -106,7 +110,7 @@ impl Browser<SchoolSite> for FakeBrowser {
         Ok(())
     }
 
-    fn ensure_apart(
+    fn ensure_isolated(
         &self,
         browser: BrowserId,
         initial: Url,
@@ -119,7 +123,7 @@ impl Browser<SchoolSite> for FakeBrowser {
         Ok(())
     }
 
-    fn apart_cookies(&self, _browser: BrowserId) -> BrowserFuture<'_, Vec<WebCookieRead>> {
+    fn isolated_cookies(&self, _browser: BrowserId) -> BrowserFuture<'_, Vec<WebCookieRead>> {
         let held = self.apart_cookies.lock().unwrap().clone();
         Box::pin(async move { Ok(held) })
     }
@@ -747,7 +751,7 @@ impl GatedWebStore {
     }
 }
 
-impl WebCookieSeed for GatedWebStore {
+impl SharedStore for GatedWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         let mut gate = self.gate.subscribe();
@@ -818,7 +822,7 @@ async fn a_native_write_that_never_answers_blocks_neither_the_page_nor_core_exit
         .unwrap();
     store.handed(1).await;
     assert!(navigations(&browser).is_empty());
-    tokio::time::sleep(crate::session::WEB_STORE_LIMIT).await;
+    tokio::time::sleep(WEB_STORE_LIMIT).await;
     assert_eq!(
         browser.navigation(0).await.command,
         BrowserAction::Navigate(Url::parse(HOME).unwrap())

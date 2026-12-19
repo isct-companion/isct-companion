@@ -113,7 +113,7 @@ struct PopupRecord {
     page: AtomicU64,
 }
 /// A view with a store of its own for signing in by hand
-/// (`Browser::ensure_apart`), from when Core asks for it.
+/// (`Browser::ensure_isolated`), from when Core asks for it.
 struct Apart {
     /// The sites it stands in for.
     over: Vec<SchoolSite>,
@@ -880,7 +880,7 @@ impl Browser<SchoolSite> for NativeBrowser {
         self.send(Operation::Ensure(id, url))
     }
     /// The sites it stands in for leave the screen first, not once it exists.
-    fn ensure_apart(
+    fn ensure_isolated(
         &self,
         id: BrowserId,
         url: Url,
@@ -894,7 +894,7 @@ impl Browser<SchoolSite> for NativeBrowser {
         self.send(Operation::Present)?;
         self.send(Operation::Ensure(id, url))
     }
-    fn apart_cookies(
+    fn isolated_cookies(
         &self,
         id: BrowserId,
     ) -> BrowserFuture<'_, Vec<app_core::ports::WebCookieRead>> {

@@ -24,10 +24,9 @@ pub use app_school::browser::{
 };
 
 // The web view's cookie store.
-pub use app_infra::web_view::WebCookieRead;
+pub use app_infra::web_view::{SharedStore, WebCookie, WebCookieRead};
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use app_school::session::read_cookie_info;
-pub use app_school::session::{WebCookie, WebCookieSeed};
 
 // The system browser an OAuth sign-in runs in, and the client it signs in for.
 #[cfg(not(target_os = "ios"))]

@@ -5,7 +5,7 @@ use crate::{
     events::EventSink,
     workspace::{WorkspaceCommit, WorkspaceIntent},
 };
-use app_infra::diagnostics;
+use app_infra::{diagnostics, web_view::SharedStore};
 use app_local::store::DataError;
 use app_rules::{
     error::{Coded, ErrorCode},
@@ -16,7 +16,7 @@ use app_school::{
     browser::{Browser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents},
     session::{
         auth::{SchoolAuthError, SchoolAuthProfile, SchoolCredentials, SchoolOtpCode},
-        SchoolConnectOutcome, SchoolSessionSnapshot, WebCookieSeed,
+        SchoolConnectOutcome, SchoolSessionSnapshot,
     },
 };
 use std::sync::Arc;
@@ -60,7 +60,7 @@ impl Core {
     /// The shell's port into the web view's cookie store, where Core writes
     /// an account's identity before a web operation opens a school page, and
     /// clears the school websites on a sign-out.
-    pub fn attach_web_cookies(&self, seed: Arc<dyn WebCookieSeed>) {
+    pub fn attach_web_cookies(&self, seed: Arc<dyn SharedStore>) {
         self.sessions.attach_web(seed);
     }
 

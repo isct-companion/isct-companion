@@ -3,9 +3,9 @@
 use super::*;
 use crate::{
     session::auth::SchoolAuthService,
-    session::tests::WebStore,
     session::{Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind},
 };
+use app_infra::web_view::test_support::WebStore;
 
 const PROFILE: SchoolAuthProfile = SchoolAuthProfile::Science;
 
@@ -30,7 +30,7 @@ fn holds(idp: &str) -> Vec<WebCookie> {
         read("other", "o", "example.com"),
     ]
     .iter()
-    .map(cookies::written)
+    .map(WebCookieRead::cookie)
     .collect()
 }
 
@@ -127,7 +127,7 @@ async fn the_identity_of_a_sign_in_by_hand_opens_the_first_page_of_the_next_proc
 #[test]
 fn a_cookie_android_reports_keeps_its_host_or_its_domain() {
     let written = |line: &str| {
-        let cookie = cookies::written(&cookies::read_cookie_info(line).unwrap());
+        let cookie = cookies::read_cookie_info(line).unwrap().cookie();
         (cookie.url, cookie.set_cookie)
     };
     assert_eq!(

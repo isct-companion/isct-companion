@@ -1,10 +1,11 @@
 //! The session rules that need no school: the jar, the identity snapshot,
-//! the account barrier and the web cookie queue. Sign-ins, verification and
+//! and the account barrier. Sign-ins, verification and
 //! reads are not simulated beyond a bare HTTP status
 //! (`approach/ios-device-verification`): they
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;
+use crate::session::address::is_school_domain;
 use app_infra::vault::test_support::{MemoryVault, NoVault};
 use std::time::Duration;
 
@@ -36,7 +37,7 @@ fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
         "AUTH_SESSION_ID=a; domain=.titech.ac.jp; path=/; secure; httponly",
     )
     .unwrap();
-    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[cookies::written(&read)]);
+    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[read.cookie()]);
     let jar = Snapshot { cookies: identity }.jar();
     assert_eq!(jar.header(&url).as_deref(), Some("AUTH_SESSION_ID=a"));
 }
@@ -111,148 +112,6 @@ pub(super) fn extic(value: &str) -> Snapshot {
             set_cookie: format!("_idp={value}; Path=/; Secure"),
         }],
     }
-}
-
-/// A web view's cookie store that records what Core asked of it. A write
-/// waits at its gate while the gate is shut.
-pub(super) struct WebStore {
-    calls: Mutex<Vec<String>>,
-    pub(super) writes: Mutex<Vec<Vec<WebCookie>>>,
-    /// Clears of every school website.
-    clears: Mutex<usize>,
-    gate: tokio::sync::Semaphore,
-}
-
-impl WebStore {
-    pub(super) fn open() -> Arc<Self> {
-        let store = Self::shut();
-        store.release();
-        store
-    }
-
-    pub(super) fn shut() -> Arc<Self> {
-        Arc::new(Self {
-            calls: Mutex::default(),
-            writes: Mutex::default(),
-            clears: Mutex::default(),
-            gate: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    /// Lets every write through from now on.
-    pub(super) fn release(&self) {
-        self.gate
-            .add_permits(tokio::sync::Semaphore::MAX_PERMITS / 2);
-    }
-}
-
-impl WebCookieSeed for WebStore {
-    fn write(&self, cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            let _pass = self
-                .gate
-                .acquire()
-                .await
-                .map_err(|error| error.to_string())?;
-            self.calls.lock().unwrap().push("write".into());
-            self.writes.lock().unwrap().push(cookies);
-            Ok(())
-        })
-    }
-
-    fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            self.calls.lock().unwrap().push("clear".into());
-            *self.clears.lock().unwrap() += 1;
-            Ok(())
-        })
-    }
-}
-
-// The queue never moves past a call the platform has not answered: the
-// caller stops waiting at its own limit, the store becomes unusable after
-// WEB_STORE_LIMIT, and the clear queued behind runs only once the write
-// answers. A write queued before an account's admission closed is dropped.
-#[tokio::test(start_paused = true)]
-async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
-    let store = WebStore::shut();
-    let queue = WebQueue::default();
-    assert!(queue.attach(store.clone()));
-    let tasks = RuntimeTasks::default();
-    let write = |profile, current: bool| {
-        let cookies = extic("t1").cookies;
-        queue.write(&tasks, profile, cookies, Box::new(move || current))
-    };
-    let mut first = write(SchoolAuthProfile::Science, true);
-    assert!(
-        tokio::time::timeout(WEB_STORE_LIMIT / 2, &mut first)
-            .await
-            .is_err(),
-        "the caller stops waiting; the write stays queued"
-    );
-    queue.close_admission(&[SchoolAuthProfile::Science]);
-    let mut clear = queue.clear(&tasks);
-    tokio::time::sleep(WEB_STORE_LIMIT).await;
-    assert!(!queue.usable(), "past its limit the store takes no write");
-    let refused = write(SchoolAuthProfile::TokyoTech, true);
-    assert_eq!(refused.await.unwrap(), Err(WebError::Unavailable));
-    assert!(
-        tokio::time::timeout(Duration::from_secs(60), &mut clear)
-            .await
-            .is_err(),
-        "the clear waits behind the unanswered write"
-    );
-    assert_eq!(*store.clears.lock().unwrap(), 0);
-    store.release();
-    assert_eq!(first.await.unwrap(), Ok(()));
-    assert_eq!(clear.await.unwrap(), Ok(()));
-    assert_eq!(*store.calls.lock().unwrap(), ["write", "clear"]);
-    assert_eq!(queue.storage(), 1, "a confirmed clear moves the store on");
-    assert!(queue.usable());
-
-    // Queued under the old admission, or no longer the identity to write:
-    // answered without reaching the platform.
-    let stale = write(SchoolAuthProfile::Science, true);
-    queue.close_admission(&[SchoolAuthProfile::Science]);
-    assert_eq!(stale.await.unwrap(), Err(WebError::Stale));
-    let replaced = write(SchoolAuthProfile::Science, false);
-    assert_eq!(replaced.await.unwrap(), Err(WebError::Stale));
-    assert_eq!(store.writes.lock().unwrap().len(), 1);
-}
-
-// Core's shutdown ends the queue at once when it is idle, and waits for a
-// call the platform was handed only until that call's limit.
-#[tokio::test(start_paused = true)]
-async fn the_web_queue_ends_with_core() {
-    let idle = WebQueue::default();
-    idle.attach(WebStore::open());
-    let tasks = RuntimeTasks::default();
-    let written = idle.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        Vec::new(),
-        Box::new(|| true),
-    );
-    assert_eq!(written.await.unwrap(), Ok(()));
-    let started = tokio::time::Instant::now();
-    tasks.close();
-    tasks.wait().await;
-    assert_eq!(started.elapsed(), Duration::ZERO);
-
-    let busy = WebQueue::default();
-    busy.attach(WebStore::shut());
-    let tasks = RuntimeTasks::default();
-    let _pending = busy.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        Vec::new(),
-        Box::new(|| true),
-    );
-    tokio::task::yield_now().await;
-    let started = tokio::time::Instant::now();
-    tasks.close();
-    tasks.wait().await;
-    assert_eq!(started.elapsed(), WEB_STORE_LIMIT);
 }
 
 // A clear covers both accounts' websites (adpt-isct's table), and no

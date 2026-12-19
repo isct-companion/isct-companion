@@ -23,6 +23,8 @@
 // rustfmt from sorting them.
 pub mod clock;
 
+pub mod lock;
+
 pub mod tasks;
 
 pub mod files;
