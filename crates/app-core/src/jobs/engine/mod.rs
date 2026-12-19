@@ -35,10 +35,8 @@ pub(crate) use presses::INTENT_LIFETIME;
 pub(crate) use runs::{Batch, FailedKey};
 pub use wake::{BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective};
 
-use crate::{
-    runtime_tasks::{RuntimeTaskError, RuntimeTasks},
-    sync_state::Key,
-};
+use crate::sync_state::Key;
+use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use chrono::{DateTime, Utc};
 use duties::Slot;
 use gate::Gate;
@@ -415,7 +413,7 @@ impl<J: ReadJob> PlanEngine<J> {
         let live = self.0.job.live();
         let duties = {
             let state = guard(&self.0.state);
-            let now = crate::clock::now();
+            let now = app_infra::clock::now();
             let reads_quiet = !state.evaluate
                 && state.last_evaluated.is_some_and(|at| at >= since)
                 && state.leases.is_empty()
@@ -435,9 +433,10 @@ impl<J: ReadJob> PlanEngine<J> {
                 .map(|slot| slot.duty.clone())
                 .collect::<Vec<_>>()
         };
-        !duties
-            .iter()
-            .any(|duty| duty.next_due().is_some_and(|at| at <= crate::clock::now()))
+        !duties.iter().any(|duty| {
+            duty.next_due()
+                .is_some_and(|at| at <= app_infra::clock::now())
+        })
     }
 
     /// Waits until no commit is in progress, at most `limit`.

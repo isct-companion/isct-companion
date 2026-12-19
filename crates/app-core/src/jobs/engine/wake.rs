@@ -56,7 +56,7 @@ impl<J: ReadJob> PlanEngine<J> {
         self.ensure_started();
         {
             let mut state = guard(&self.0.state);
-            let now = crate::clock::now();
+            let now = app_infra::clock::now();
             if self.0.directive.borrow().at.is_none_or(|at| at > now) {
                 return false;
             }
@@ -137,7 +137,7 @@ impl<J: ReadJob> PlanEngine<J> {
     /// The earliest deadline of the plan and every duty, and what an OS
     /// background opportunity would find due; `Some` when it changed.
     pub(super) fn next_directive(&self) -> Option<WakeDirective> {
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let (plan, background_plan, waiting, duties, failures, foreground, fired) = {
             let mut state = guard(&self.0.state);
             state.last_deadline_wake = state.last_deadline_wake.filter(|fired| *fired <= now);

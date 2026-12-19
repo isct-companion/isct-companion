@@ -5,7 +5,8 @@
 
 use super::engine::{BackgroundWork, Duty};
 use crate::data::{DataError, DataStore, WorkspaceChangeSource};
-use crate::{backup::BackupError, error_code::Coded, net::BoxFuture};
+use crate::{backup::BackupError, error_code::Coded};
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Duration, Utc};
 use rrule::{RRuleSet, Tz};
 use serde_json::Value;
@@ -67,7 +68,7 @@ pub(crate) struct Scheduler {
 impl Default for Scheduler {
     fn default() -> Self {
         Self {
-            started_at: crate::clock::now(),
+            started_at: app_infra::clock::now(),
             running: tokio::sync::Mutex::new(()),
             invalid_schedules: Mutex::new(HashSet::new()),
             next: Mutex::new(None),
@@ -225,7 +226,7 @@ impl Scheduler {
     /// first pass and after the tasks changed, else the next occurrence.
     pub(crate) fn next_due(&self) -> Option<DateTime<Utc>> {
         match self.next.lock().ok().and_then(|next| *next) {
-            None => Some(crate::clock::now()),
+            None => Some(app_infra::clock::now()),
             Some(next) => next,
         }
     }
@@ -256,7 +257,7 @@ impl Scheduler {
             *slot = Some(if ran.is_ok() {
                 next
             } else {
-                Some(crate::clock::now() + Duration::minutes(1))
+                Some(app_infra::clock::now() + Duration::minutes(1))
             });
         }
         ran
@@ -264,7 +265,7 @@ impl Scheduler {
 
     async fn pass(&self, services: &SchedulerServices) -> Result<(), SchedulerError> {
         let tasks = services.store.user_rows("scheduled_tasks")?;
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         // A task of a retired built-in action never fires on its own.
         for task in tasks
             .into_iter()
@@ -338,8 +339,13 @@ impl Scheduler {
         services: &SchedulerServices,
         id: &str,
     ) -> Result<String, SchedulerError> {
-        self.run(services, id, Some(crate::clock::now().to_rfc3339()), true)
-            .await
+        self.run(
+            services,
+            id,
+            Some(app_infra::clock::now().to_rfc3339()),
+            true,
+        )
+        .await
     }
 
     async fn run(
@@ -373,18 +379,19 @@ impl Scheduler {
         }
 
         let occurrence = if force {
-            occurrence.unwrap_or_else(|| crate::clock::now().to_rfc3339())
+            occurrence.unwrap_or_else(|| app_infra::clock::now().to_rfc3339())
         } else {
             // The tick snapshot may be stale by the time it reaches the queue.
             // Re-read and re-evaluate immediately before the durable claim.
-            let Some(fresh) = due_occurrence(&task, crate::clock::now(), self.started_at)? else {
+            let Some(fresh) = due_occurrence(&task, app_infra::clock::now(), self.started_at)?
+            else {
                 return Ok("Skipped: scheduled task is no longer due".into());
             };
             fresh
         };
         let expected = task.get("rev").and_then(Value::as_u64).unwrap_or(0);
         task["lastOccurrenceAt"] = Value::String(occurrence);
-        task["lastRunAt"] = Value::String(crate::clock::now().to_rfc3339());
+        task["lastRunAt"] = Value::String(app_infra::clock::now().to_rfc3339());
         task["lastResult"] = Value::String("Running".into());
         let mut task = services.store.put_user_record_checked(
             "scheduled_tasks",
@@ -395,7 +402,7 @@ impl Scheduler {
 
         let ran = execute(services, ScheduledAction::of(&task)).await;
         let expected = task.get("rev").and_then(Value::as_u64).unwrap_or(0);
-        task["lastRunAt"] = Value::String(crate::clock::now().to_rfc3339());
+        task["lastRunAt"] = Value::String(app_infra::clock::now().to_rfc3339());
         task["lastResult"] = Value::String(match &ran {
             Ok(message) => message.clone(),
             Err(error) => failed_result(error),

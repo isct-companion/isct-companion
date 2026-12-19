@@ -1,22 +1,22 @@
-//! Desktop camera transport. `MatrixCameraDriver` (Core) runs the session,
+//! Desktop camera transport. `MatrixCameraDriver` runs the session,
 //! the tracker hand-off and the OCR consumer for every shell; this file only
 //! moves bytes. The webview sends every new video frame as two raw 960 px
 //! planes (luma, R-G) over binary IPC and, when Core asks, the
 //! full-resolution luma of that same frame for the 70 cells.
 use crate::CommandError;
-use app_core::matrix_scan::{
+use std::sync::Arc;
+use tauri::{Manager, State};
+use tool_matrix::{
     MatrixCameraDriver, MatrixCameraSnapshot, MatrixCaptureMetrics, MatrixLuma, MatrixPlanes,
     MatrixScanError,
 };
-use std::sync::Arc;
-use tauri::{Manager, State};
 
 /// The one Matrix driver of the app: camera sessions and photo scans.
 #[derive(Clone)]
 pub(crate) struct MatrixScan(pub(crate) Arc<MatrixCameraDriver>);
 impl Default for MatrixScan {
     fn default() -> Self {
-        let driver = MatrixCameraDriver::new(app_ocr_adapter::matrix_vision());
+        let driver = MatrixCameraDriver::new(tool_matrix::matrix_vision());
         #[cfg(debug_assertions)]
         let driver = driver.with_inspector(log_frame_quality);
         Self(Arc::new(driver))
@@ -69,9 +69,9 @@ fn frame_request<'a>(
     Ok((parsed, body))
 }
 #[cfg(debug_assertions)]
-fn log_frame_quality(cut: &app_core::matrix_scan::MatrixCut) {
+fn log_frame_quality(cut: &tool_matrix::MatrixCut) {
     // Numeric measurements only: no photographs, glyph pixels or letters.
-    let range = |measure: fn(&app_core::matrix_scan::MatrixCaptureGlyph) -> f64| {
+    let range = |measure: fn(&tool_matrix::MatrixCaptureGlyph) -> f64| {
         let mut values: Vec<_> = cut.glyphs.iter().map(measure).collect();
         values.sort_by(f64::total_cmp);
         (
@@ -173,9 +173,7 @@ pub(crate) async fn track_matrix_camera_frame(
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(debug_assertions)]
-        if driver.poll(&frame.session_id)?.phase
-            == app_core::matrix_scan::MatrixCameraPhase::Capturing
-        {
+        if driver.poll(&frame.session_id)?.phase == tool_matrix::MatrixCameraPhase::Capturing {
             record_frame(&frame, "planes", &body);
         }
         let (luma, chroma) = body.split_at(body.len() / 2);

@@ -24,7 +24,7 @@ fn apply_row(
         )
         .optional()
         .map_err(SubscriptionError::from)?;
-    let timestamp = crate::clock::now().to_rfc3339();
+    let timestamp = app_infra::clock::now().to_rfc3339();
     if let Some((stored, _, gone)) = &old {
         if stored == &hash {
             return crate::data::versioned::keep_unchanged(tx, table, id, *gone, &timestamp)
@@ -225,7 +225,7 @@ fn mark_missing(
         .map_err(SubscriptionError::from)?;
     drop(statement);
     crate::data::versioned::mark_missing_rows(tx, table, old, live, || {
-        crate::clock::now().to_rfc3339()
+        app_infra::clock::now().to_rfc3339()
     })
     .map_err(SubscriptionError::from)
 }
@@ -413,7 +413,7 @@ pub(crate) fn apply_courses(
     }
     changed +=
         crate::data::versioned::mark_missing_rows(tx, "offerings", candidates, &live, || {
-            crate::clock::now().to_rfc3339()
+            app_infra::clock::now().to_rfc3339()
         })
         .map_err(SubscriptionError::from)?;
     crate::data::course_rooms::record_changes(tx, &before)?;

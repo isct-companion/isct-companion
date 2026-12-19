@@ -378,7 +378,7 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs
-      - crates/app-core/src/secret_parts.rs
+      - crates/app-infra/src/vault/secret_parts.rs
       - crates/app-core/src/school_session/store.rs
     verified: null
 
@@ -1385,11 +1385,8 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
       - apps/android/app/src/main/AndroidManifest.xml
       - apps/desktop/src-tauri/src/commands/platform.rs
-      - crates/app-ocr/**
-      - crates/app-ocr-adapter/**
+      - crates/tool-matrix/**
       - apps/desktop/src/lib/matrix-ocr.ts
-      - crates/app-core/src/matrix_scan/mod.rs
-      - crates/app-core/src/matrix_scan/**
       - apps/desktop/src/platform/matrix-camera.ts
       - apps/desktop/src/components/MatrixCamera.tsx
       - apps/desktop/src/components/matrix-camera.css
@@ -1564,7 +1561,7 @@ checks:
       - action: |
           Launch a debug build with ISCT_MATRIX_RECORD_DIR set to the empty
           directory, scan once, then run
-          `cargo run -p app-ocr --release --features training-tools --example matrix_track_replay -- DIR/SESSION`
+          `cargo run -p tool-matrix --release --features training-tools --example matrix_track_replay -- DIR/SESSION`
           and `python scripts/ocr/matrix_track_report.py --frames DIR/SESSION --trace app=trace.jsonl --live LATEST_JSON --out REPORT`.
         reason: |
           The recorded planes replay through the same tracker offline, so a
@@ -1583,10 +1580,10 @@ checks:
     why_manual: |
       Camera latency, WebView canvas compositing and how the outline looks on a
       moving physical card need a camera and the native app; the geometry and
-      tracker themselves are covered by the app-ocr tests and replays.
+      tracker themselves are covered by the tool-matrix tests and replays.
     covers:
-      - crates/app-ocr/src/engine/grid/**
-      - crates/app-ocr/src/engine/vendor/**
+      - crates/tool-matrix/src/engine/backend/grid/**
+      - crates/tool-matrix/src/engine/backend/vendor/**
       - apps/desktop/src/platform/matrix-camera.ts
       - apps/desktop/src/components/MatrixCamera.tsx
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
@@ -2349,9 +2346,9 @@ checks:
     why_manual: |
       Needs root, the system's admin prompt, the campus network and the real
       printer's billing; the student-ID, device URI, PPD and probe logic is
-      in crates/adpt-printer/src/tests and crates/app-core/src/tests.
+      in crates/tool-printer/src/tests and crates/app-core/src/tests.
     covers:
-      - crates/adpt-printer/src/cups.rs
+      - crates/tool-printer/src/cups.rs
       - crates/app-core/src/campus_printer/mod.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs
@@ -2693,11 +2690,11 @@ checks:
       bundle and the person's approval in System Settings. None of that is
       reachable from automated suites.
     covers:
-      - crates/vpn-helper/src/main.rs
-      - crates/vpn-helper/src/tests/helper.rs
-      - crates/vpn-helper/assets/vpnc-script
-      - crates/vpn-protocol/src/lib.rs
-      - crates/vpn-protocol/src/tests/protocol.rs
+      - crates/tool-vpn-helper/src/main.rs
+      - crates/tool-vpn-helper/src/tests/helper.rs
+      - crates/tool-vpn-helper/assets/vpnc-script
+      - crates/tool-vpn/src/lib.rs
+      - crates/tool-vpn/src/tests/protocol.rs
       - crates/app-core/src/tests/vpn.rs
       - crates/app-core/src/tests/vpn__f5.rs
       - crates/app-core/src/vpn/mod.rs
@@ -2705,10 +2702,10 @@ checks:
       - crates/app-core/src/school_session/vpn.rs
       - crates/app-core/src/tests/school_session__vpn.rs
       - crates/adpt-isct/src/login.rs
-      - crates/vpn-helper/src/unix.rs
+      - crates/tool-vpn-helper/src/unix.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs
-      - crates/vpn-helper/assets/app.isctcompanion.vpn.plist
+      - crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - apps/desktop/src/pages/tools/CampusVpn.tsx
       - scripts/desktop/bundle-vpn.mjs
@@ -2796,14 +2793,14 @@ checks:
       Needs root or a service to own the standby interface and routes, the
       school's F5 login and a real tunnel; none is reachable from the suites.
     covers:
-      - crates/vpn-helper/src/ondemand.rs
-      - crates/vpn-helper/src/unix.rs
-      - crates/vpn-helper/src/windows.rs
-      - crates/vpn-helper/src/windows_net.rs
+      - crates/tool-vpn-helper/src/ondemand.rs
+      - crates/tool-vpn-helper/src/unix.rs
+      - crates/tool-vpn-helper/src/windows.rs
+      - crates/tool-vpn-helper/src/windows_net.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - crates/app-core/src/campus_network.rs
-      - crates/vpn-helper/src/publisher_routes.rs
+      - crates/tool-vpn-helper/src/publisher_routes.rs
       - apps/desktop/src/pages/tools/VpnPublishers.tsx
       - apps/desktop/src/pages/tools/CampusVpn.tsx
     verified: null
@@ -2903,15 +2900,15 @@ checks:
       Needs the school's F5 login, a real Wintun tunnel, a UAC approval and a
       LocalSystem service. None of that is reachable from automated suites;
       the pure parts (openconnect's lines, the hook's inputs, address byte
-      order, the service command line) are covered by the vpn-helper tests.
+      order, the service command line) are covered by the tool-vpn-helper tests.
     covers:
-      - crates/vpn-helper/src/main.rs
-      - crates/vpn-helper/src/windows.rs
-      - crates/vpn-helper/src/windows_net.rs
-      - crates/vpn-helper/src/tests/windows.rs
-      - crates/vpn-helper/src/tests/windows_net.rs
-      - crates/vpn-helper/assets/isct-vpn-script.js
-      - crates/vpn-protocol/src/lib.rs
+      - crates/tool-vpn-helper/src/main.rs
+      - crates/tool-vpn-helper/src/windows.rs
+      - crates/tool-vpn-helper/src/windows_net.rs
+      - crates/tool-vpn-helper/src/tests/windows.rs
+      - crates/tool-vpn-helper/src/tests/windows_net.rs
+      - crates/tool-vpn-helper/assets/isct-vpn-script.js
+      - crates/tool-vpn/src/lib.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
@@ -3587,7 +3584,7 @@ checks:
       - apps/desktop/src/platform/native-menu.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
-      - crates/app-core/src/net/breaker.rs
+      - crates/app-infra/src/http/breaker.rs
       - crates/app-core/src/jobs/engine/lease.rs
       - crates/app-core/src/jobs/engine/gate.rs
       - crates/app-core/src/jobs/school/reads.rs
@@ -4732,7 +4729,7 @@ checks:
       Windows certificate verifier, which no headless suite has.
     covers:
       - crates/app-core/src/school_session/site.rs
-      - crates/app-core/src/net/tls.rs
+      - crates/app-infra/src/http/tls.rs
       - crates/app-core/src/net/moodle/mod.rs
       - crates/app-core/src/net/kyomu.rs
     verified: null
@@ -6332,13 +6329,13 @@ checks:
     why_manual: |
       Needs the system print spooler and real apps' print dialogs on a
       device, the campus network and the printer's billing. The LPD and PJL
-      bytes are tested in crates/adpt-printer/src/tests.
+      bytes are tested in crates/tool-printer/src/tests.
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintService.kt
       - crates/app-ffi/src/campus_print.rs
       - crates/app-core/src/campus_printer/mod.rs
-      - crates/adpt-printer/src/document.rs
-      - crates/adpt-printer/src/lpd.rs
+      - crates/tool-printer/src/document.rs
+      - crates/tool-printer/src/lpd.rs
     verified: null
 
   - id: IOS-SETTINGS-PAGES
@@ -6596,7 +6593,7 @@ checks:
       - apps/android/app/src/main/res/xml/file_paths.xml
       - apps/android/app/src/main/AndroidManifest.xml
       - apps/android/app/build.gradle.kts
-      - crates/app-ocr/src/engine/letters/litert.rs
+      - crates/tool-matrix/src/engine/backend/letters/litert.rs
     verified: null
 
   - id: SYNC-FAILED-PAGE-REASON
@@ -8320,7 +8317,7 @@ checks:
       Needs a real Tokyo Tech account and the real kyomu0 certificate chain on
       each OS verifier; no test can reach the school server.
     covers:
-      - crates/app-core/src/net/tls.rs
+      - crates/app-infra/src/http/tls.rs
       - crates/app-core/src/net/mod.rs
       - crates/app-core/src/school_session/site.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
@@ -9272,7 +9269,7 @@ checks:
       - crates/app-core/src/school_auth/mod.rs
       - crates/app-core/src/school_auth/matrix.rs
       - crates/app-core/src/school_auth/otp_setup.rs
-      - crates/app-core/src/ports.rs
+      - crates/app-infra/src/vault/mod.rs
       - apps/ios/IsctCompanion/Core/KeychainVault.swift
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs

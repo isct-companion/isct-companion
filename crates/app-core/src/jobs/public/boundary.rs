@@ -3,8 +3,8 @@
 use crate::{
     data::DataStore,
     jobs::engine::{BackgroundWork, Duty},
-    net::BoxFuture,
 };
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +28,7 @@ impl AnnouncementBoundary {
         Self {
             store,
             times: Mutex::new(Times {
-                next: Some(crate::clock::now()),
+                next: Some(app_infra::clock::now()),
                 ahead: None,
             }),
         }
@@ -37,7 +37,7 @@ impl AnnouncementBoundary {
     /// The stored announcements changed: look again now.
     pub(crate) fn changed(&self) {
         if let Ok(mut times) = self.times.lock() {
-            times.next = Some(crate::clock::now());
+            times.next = Some(app_infra::clock::now());
         }
     }
 }
@@ -59,7 +59,7 @@ impl Duty for AnnouncementBoundary {
             }
             let store = self.store.clone();
             let looked = tokio::task::spawn_blocking(move || {
-                let now = crate::clock::now();
+                let now = app_infra::clock::now();
                 (store.next_announcement_boundary(now), now)
             })
             .await;

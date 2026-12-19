@@ -23,7 +23,7 @@ pub mod campus_network;
 #[cfg(feature = "campus-printer")]
 pub mod campus_printer;
 pub mod catalog;
-pub mod clock;
+pub use app_infra::clock;
 pub mod facade;
 pub mod file_preview;
 pub use facade::Core;
@@ -65,12 +65,12 @@ pub(crate) mod kyomu_ingest;
 pub mod lifecycle;
 pub mod lms_ingest;
 pub mod locale;
-pub mod matrix_scan;
+pub use tool_matrix as matrix_scan;
 pub(crate) mod merge;
 pub mod net;
 pub mod notes;
 pub mod notification;
-pub mod oauth;
+pub use app_infra::oauth;
 #[cfg(feature = "operations")]
 mod operation_schema;
 #[cfg(feature = "operations")]
@@ -83,7 +83,7 @@ pub(crate) mod read_failure;
 pub mod reset;
 pub(crate) mod rooms;
 pub mod runtime;
-pub mod runtime_tasks;
+pub use app_infra::tasks as runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
 pub mod school_auth;
@@ -91,7 +91,7 @@ pub mod school_browser;
 pub mod school_files;
 pub mod school_service;
 pub mod school_session;
-mod secret_parts;
+use app_infra::vault::secret_parts;
 pub mod storage;
 pub mod study_profile;
 #[cfg(feature = "agent")]

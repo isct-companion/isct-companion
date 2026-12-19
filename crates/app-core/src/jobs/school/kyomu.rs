@@ -161,7 +161,7 @@ pub(crate) async fn read_kyomu_page(
                             run: &run,
                             key: &registrations,
                             started_at: started,
-                            finished_at: crate::clock::now(),
+                            finished_at: app_infra::clock::now(),
                             outcome: if registered_unavailable {
                                 RunOutcome::Unavailable
                             } else {
@@ -191,7 +191,7 @@ pub(crate) async fn read_kyomu_page(
                     run: &run,
                     key: &key,
                     started_at: started,
-                    finished_at: crate::clock::now(),
+                    finished_at: app_infra::clock::now(),
                     outcome: if unavailable {
                         RunOutcome::Unavailable
                     } else {

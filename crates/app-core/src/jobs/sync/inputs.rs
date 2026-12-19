@@ -21,12 +21,12 @@ impl SyncJob {
             if !shown.is_empty() {
                 // Only gc reads `last_used`; a lost touch costs nothing now.
                 if let Err(error) = store.write(None, |transaction| {
-                    sync_state::touch(transaction, &shown, crate::clock::now())
+                    sync_state::touch(transaction, &shown, app_infra::clock::now())
                 }) {
                     crate::diagnostics::report("sync", &error);
                 }
             }
-            load_inputs(&store, &auth, crate::clock::now())
+            load_inputs(&store, &auth, app_infra::clock::now())
         })
         .await;
         match loaded {

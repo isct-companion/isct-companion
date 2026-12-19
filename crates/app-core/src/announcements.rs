@@ -11,8 +11,6 @@
 //! reads its notices as closable alerts.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[cfg(feature = "demo")]
-pub(crate) use crate::jobs::public::announcements::HOST;
 #[cfg(test)]
 pub(crate) use crate::jobs::public::announcements::URL;
 use crate::{

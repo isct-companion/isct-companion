@@ -54,7 +54,7 @@ mod native_text;
 #[cfg(target_os = "macos")]
 mod notifications_macos;
 mod plugins;
-use app_ocr as matrix_ocr;
+use tool_matrix as matrix_ocr;
 mod core_ports;
 pub(crate) use app_core::school_auth;
 mod owner_check;

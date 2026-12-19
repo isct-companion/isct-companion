@@ -553,7 +553,7 @@ async fn read_file(
         |connection: &Transaction<'_>, outcome: RunOutcome, changed: usize, source: &str| {
             sync_state::record_run(
                 connection,
-                &lease.run_record(outcome, changed, source, crate::clock::now()),
+                &lease.run_record(outcome, changed, source, app_infra::clock::now()),
             )
         };
     let index_hash = probes.hash(index_url).await?;
@@ -565,7 +565,7 @@ async fn read_file(
         .as_ref()
         .is_some_and(|validator| validator.index_hash == index_hash)
     {
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         return write(
             None,
             &mut |transaction: &Transaction<'_>| -> Result<usize, ReferenceError> {
@@ -605,7 +605,7 @@ async fn read_file(
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
     }
-    let now = crate::clock::now();
+    let now = app_infra::clock::now();
     let mut next = Validator {
         index_url: index_url.to_string(),
         index_hash,

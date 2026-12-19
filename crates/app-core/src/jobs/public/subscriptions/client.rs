@@ -159,7 +159,7 @@ pub(crate) struct SubscriptionClient {
 
 impl SubscriptionClient {
     pub(crate) fn new() -> Result<Self, SubscriptionError> {
-        let client = crate::net::client_builder()
+        let client = app_infra::http::client_builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()

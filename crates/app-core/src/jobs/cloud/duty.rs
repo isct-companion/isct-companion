@@ -1,9 +1,7 @@
 //! When cloud sync runs on its own.
 use super::CloudSync;
-use crate::{
-    jobs::engine::{BackgroundWork, Duty},
-    net::BoxFuture,
-};
+use crate::jobs::engine::{BackgroundWork, Duty};
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, OnceLock};
 

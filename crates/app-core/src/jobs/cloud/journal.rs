@@ -96,7 +96,7 @@ impl Journal {
                     id: uuid::Uuid::now_v7().to_string(),
                     direction,
                     version,
-                    created_at: crate::clock::now().to_rfc3339(),
+                    created_at: app_infra::clock::now().to_rfc3339(),
                     deliveries,
                 },
             });
@@ -281,7 +281,7 @@ impl Journal {
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
-        state.history = super::history(&state.versions, crate::clock::now());
+        state.history = super::history(&state.versions, app_infra::clock::now());
         let pending = state.tasks.iter().any(|task| {
             task.deliveries
                 .iter()

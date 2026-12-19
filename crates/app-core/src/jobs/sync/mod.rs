@@ -439,7 +439,7 @@ impl PlanEngine {
                 plan: progress.plan,
                 sessions: &guard(&self.job().accounts).shown,
                 inputs: &progress.job.inputs,
-                now: crate::clock::now(),
+                now: app_infra::clock::now(),
             })
         })
     }

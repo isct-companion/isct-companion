@@ -3,9 +3,9 @@ use crate::{
     data::DataStore,
     events::CoreEvent,
     jobs::engine::{BackgroundWork, Duty},
-    net::BoxFuture,
     ports::EventSink,
 };
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -208,7 +208,7 @@ impl UpdateChecks {
             return Ok(());
         }
         let found = fetch(&running, source).await;
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let failure = {
             let mut state = self.state();
             let asked = std::mem::take(&mut state.asked);
@@ -282,7 +282,7 @@ impl Duty for UpdateChecks {
                     let mut state = self.state();
                     state.failures += 1;
                     state.retry_at =
-                        Some(crate::clock::now() + crate::sync_state::backoff(state.failures));
+                        Some(app_infra::clock::now() + crate::sync_state::backoff(state.failures));
                     return;
                 }
             }
@@ -423,9 +423,9 @@ async fn fetch_release_notes(version: &str) -> Vec<String> {
         return Vec::new();
     };
     let read = async {
-        let response = crate::net::client_builder()
+        let response = app_infra::http::client_builder()
             .timeout(std::time::Duration::from_secs(20))
-            .user_agent(crate::net::USER_AGENT)
+            .user_agent(app_infra::http::USER_AGENT)
             .build()
             .ok()?
             .get(&url)
@@ -449,9 +449,9 @@ async fn fetch_release_notes(version: &str) -> Vec<String> {
 #[cfg(not(feature = "demo"))]
 async fn read_json(url: &str) -> Result<Value, AppUpdateError> {
     let network = |error: reqwest::Error| AppUpdateError::Network(error.to_string());
-    let response = crate::net::client_builder()
+    let response = app_infra::http::client_builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent(crate::net::USER_AGENT)
+        .user_agent(app_infra::http::USER_AGENT)
         .build()
         .map_err(network)?
         .get(url)

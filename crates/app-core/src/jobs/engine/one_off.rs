@@ -1,7 +1,8 @@
 //! One-off reads: admitted or refused at once, run in a lane's slot, never
 //! queued behind a fact and never tried again.
 use super::{guard, PlanEngine, ReadJob, State};
-use crate::{net::BoxFuture, read_failure::ReadFailure};
+use crate::read_failure::ReadFailure;
+use app_infra::http::BoxFuture;
 use std::{any::Any, sync::Arc, time::Duration};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;

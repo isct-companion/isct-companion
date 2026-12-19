@@ -191,7 +191,7 @@ async fn lms_commit(lease: &Lease, read: LmsRead) -> KeyEnd {
     let (key, run, started) = (lease.key.clone(), lease.run.clone(), lease.started);
     let applied = tokio::task::spawn_blocking(move || {
         writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-            let now = crate::clock::now();
+            let now = app_infra::clock::now();
             let changed = match &read {
                 LmsRead::Enrolment(read) => apply_lms_enrolment(transaction, read, now),
                 LmsRead::Deadlines(read) => apply_lms_deadlines(transaction, read, now),

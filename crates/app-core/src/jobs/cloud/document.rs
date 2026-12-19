@@ -65,14 +65,14 @@ impl From<crate::net::NetError> for DocumentError {
     }
 }
 
-impl From<crate::ports::SecretError> for DocumentError {
-    fn from(error: crate::ports::SecretError) -> Self {
+impl From<app_infra::vault::SecretError> for DocumentError {
+    fn from(error: app_infra::vault::SecretError) -> Self {
         Self::Failed(CoreFailure::of(&error))
     }
 }
 
-impl From<crate::oauth::OAuthError> for DocumentError {
-    fn from(error: crate::oauth::OAuthError) -> Self {
+impl From<app_infra::oauth::OAuthError> for DocumentError {
+    fn from(error: app_infra::oauth::OAuthError) -> Self {
         Self::Failed(CoreFailure::of(&error))
     }
 }
@@ -547,7 +547,7 @@ fn make_workspace_file(
         format_version: CLOUD_FORMAT_VERSION,
         revision,
         version: cloud_merge::version(&document).unwrap_or_default(),
-        updated_at: crate::clock::now().to_rfc3339(),
+        updated_at: app_infra::clock::now().to_rfc3339(),
         updated_by: device.into(),
         device_name: device_name.map(str::to_owned),
         siblings: Vec::new(),
@@ -579,7 +579,7 @@ fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFi
         .filter(|old| seen.insert(old.revision))
         .map(flatten_history)
         .collect::<Vec<_>>();
-    let now = crate::clock::now();
+    let now = app_infra::clock::now();
     let new_backup = now.to_rfc3339();
     // The new current document and this retained history are one atomic write.
     let expired = crate::backup::retention::expired(

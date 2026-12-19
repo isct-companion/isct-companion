@@ -12,7 +12,8 @@ use super::{
     },
     PlanEngine,
 };
-use crate::{net::BoxFuture, school_auth::SchoolAuthProfile, sync_state::Key};
+use crate::{school_auth::SchoolAuthProfile, sync_state::Key};
+use app_infra::http::BoxFuture;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -54,7 +55,7 @@ impl PlanEngine {
                 account,
                 &state.facts,
                 Some(&credentials),
-                crate::clock::now(),
+                app_infra::clock::now(),
             )
         })
         .await
@@ -88,7 +89,7 @@ impl PlanEngine {
                     account,
                     &state.facts,
                     credentials.as_ref(),
-                    crate::clock::now(),
+                    app_infra::clock::now(),
                 )
             },
             work,

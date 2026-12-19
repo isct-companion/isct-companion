@@ -185,7 +185,7 @@ impl<S> Lease<S> {
             run: uuid::Uuid::new_v4().to_string(),
             locator: None,
             depth: Depth::Full,
-            started: crate::clock::now(),
+            started: app_infra::clock::now(),
             cancel: CancellationToken::new(),
             store,
             pass: Pass {

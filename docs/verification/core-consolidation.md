@@ -14,7 +14,7 @@ the whole-workspace snapshot has been replaced by per-view queries on SQLite
 | Phase | Result |
 |---|---|
 | 0 | Root Rust workspace, platform boundaries, compact build profiles and validation baseline |
-| 1 | Shared domain modules in `app-core`; independent optional `app-ocr` |
+| 1 | Shared domain modules in `app-core`; independent optional `tool-matrix` |
 | 2 | One Core owner for persistence, references, scheduling, files, notes, backups, cloud, credentials and agent operations; local HTTP MCP |
 | 3 | Core-owned school login/session/browser extraction over native ports; correlated callbacks and owned cancellation |
 | 4 | Typed domain/runtime failures, no-panic lint boundaries, worker recovery and draining shutdown |

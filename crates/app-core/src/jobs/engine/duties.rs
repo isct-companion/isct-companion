@@ -6,7 +6,7 @@
 //! drains it. A service whose inputs changed brings its own `next_due`
 //! forward and calls `PlanEngine::duties_changed`; none keeps a timer.
 use super::{guard, BackgroundWork, PlanEngine, ReadJob, State};
-use crate::net::BoxFuture;
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 
@@ -93,7 +93,10 @@ impl<J: ReadJob> PlanEngine<J> {
                 .collect::<Vec<_>>()
         };
         for (index, duty) in idle {
-            if !duty.next_due().is_some_and(|at| at <= crate::clock::now()) {
+            if !duty
+                .next_due()
+                .is_some_and(|at| at <= app_infra::clock::now())
+            {
                 continue;
             }
             {

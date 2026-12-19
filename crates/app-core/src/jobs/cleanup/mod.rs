@@ -3,7 +3,8 @@
 mod school_cache;
 
 use super::engine::{BackgroundWork, Duty};
-use crate::{data::DataStore, net::BoxFuture};
+use crate::data::DataStore;
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Duration, Utc};
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +37,7 @@ pub(crate) struct Maintenance {
 
 impl Maintenance {
     pub(crate) fn new(store: DataStore, cleaners: Vec<Cleaner>) -> Self {
-        let earliest = crate::clock::now() + MAINTENANCE_START;
+        let earliest = app_infra::clock::now() + MAINTENANCE_START;
         let next = store
             .root()
             .maintenance_due(MAINTENANCE_KEY)
@@ -86,7 +87,7 @@ impl Duty for Maintenance {
         Box::pin(async move {
             let duty = self.clone();
             let ran = tokio::task::spawn_blocking(move || {
-                let now = crate::clock::now();
+                let now = app_infra::clock::now();
                 let passed = duty.pass(now);
                 let next = match &passed {
                     Ok(()) => now + MAINTENANCE_EVERY,

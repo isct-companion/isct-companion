@@ -180,8 +180,7 @@ apps/desktop/
   public/                  desktop web assets
 crates/app-core/           authoritative domain state, services and storage
 crates/adpt-isct/          stateless school parsers, page scripts and URLs
-crates/app-ocr/            independent optional OCR engine and model
-crates/app-ocr-adapter/    shared Core vision adapter and session replay tools
+crates/tool-matrix/        Matrix scan, optional OCR engine, model and replay tools
 crates/app-ffi/            native Core facade and generated contract bridge
 apps/ios/                  SwiftUI app over the native SDK
 apps/android/              Compose app over the native SDK
@@ -267,13 +266,13 @@ hosting remain release configuration.
 Rust CI uses two caches through the shared `rust-caches` action:
 `Swatinem/rust-cache` retains external dependencies, and jobs that opt in also
 use sccache for workspace libraries. The latter keys compiled output by content, so checkout timestamps do not force
-unchanged OCR algorithms through code generation. Core owns Matrix sessions;
-`app-ocr-adapter` connects its vision port to the independent `app-ocr` engine.
+unchanged OCR algorithms through code generation.
+`tool-matrix` owns Matrix scan sessions, the vision port and its optional recognition engine.
 Core business code and unrelated Core feature changes therefore do not invalidate
 that engine.
 Compiler, target, profile, engine source/model and shared dependency changes
 still select different compiled output. Final linking and build scripts still
-run. Cargo may print `Compiling app-ocr` on a hit; the action's post-job sccache
+run. Cargo may print `Compiling tool-matrix` on a hit; the action's post-job sccache
 statistics show whether the compiler output was reused. `cargo clippy` replaces
 `RUSTC_WORKSPACE_WRAPPER` with clippy-driver, so lint steps do not use the
 compiler cache; the reuse is in `cargo test` and `cargo check` steps.

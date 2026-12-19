@@ -86,7 +86,7 @@ impl<J: ReadJob> PlanEngine<J> {
                     let key = pending.request.key.clone();
                     // The facts may have moved while it queued (the app
                     // went out of front, the network dropped).
-                    if let Some(held) = J::lane_hold(lane, &state.job, crate::clock::now()) {
+                    if let Some(held) = J::lane_hold(lane, &state.job, app_infra::clock::now()) {
                         if let Some(sender) = state.answers.remove(&key) {
                             sender.send_replace(Some(Err(ReadRefused::Held(held))));
                         }
@@ -138,7 +138,7 @@ impl<J: ReadJob> PlanEngine<J> {
         slots: usize,
         live: &J::Live,
     ) -> Vec<Lease<J::Store>> {
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let mut leased = Vec::new();
         while state.busy(lane) < slots {
             let waiting = ready_index(state, lane, live, now).map(|index| rank(&state.plan[index]));
@@ -176,7 +176,7 @@ impl<J: ReadJob> PlanEngine<J> {
         if state.closed > 0 || state.stopped {
             return None;
         }
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let index = ready_index(state, lane, live, now)?;
         let candidate = state.plan.remove(index);
         let batch = state

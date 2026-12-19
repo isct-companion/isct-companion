@@ -35,7 +35,7 @@ impl<J: ReadJob> PlanEngine<J> {
             return;
         };
         let live = self.0.job.live();
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let instant = Instant::now();
         let mut state = guard(&self.0.state);
         state.last_evaluated = Some(instant);

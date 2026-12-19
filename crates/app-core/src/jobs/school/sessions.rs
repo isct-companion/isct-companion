@@ -79,7 +79,7 @@ pub(crate) fn denied_read(
 }
 
 pub(super) fn paused_at(until_unix: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(until_unix, 0).unwrap_or_else(crate::clock::now)
+    DateTime::from_timestamp(until_unix, 0).unwrap_or_else(app_infra::clock::now)
 }
 
 /// The ending of a key whose session step failed.

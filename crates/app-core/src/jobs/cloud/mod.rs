@@ -14,10 +14,10 @@ use crate::{
     data::{cloud_merge, WorkspaceChangeSource},
     error_code::CoreFailure,
     events::CoreEvent,
-    oauth::OAuthError,
     ports::EventSink,
-    runtime_tasks::{RuntimeTaskError, RuntimeTasks},
 };
+use app_infra::oauth::OAuthError;
+use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use document::DocumentError;
 use journal::{version, Job, Journal, JournalStore};
 use serde::{Deserialize, Serialize};
@@ -347,7 +347,7 @@ impl CloudSync {
             tasks: RuntimeTasks::default(),
             pass: Arc::new(tokio::sync::Semaphore::new(1)),
             services: Mutex::new(None),
-            capture_at: Mutex::new(Some(crate::clock::now())),
+            capture_at: Mutex::new(Some(app_infra::clock::now())),
             interrupted: std::sync::atomic::AtomicBool::new(false),
             remote_check: Mutex::new(RemoteCheck::default()),
             on_change: std::sync::OnceLock::new(),
@@ -392,7 +392,7 @@ impl CloudSync {
             return None;
         }
         self.services()?;
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         if let Some(at) = self.0.capture_at.lock().ok().and_then(|at| *at) {
             return Some(at);
         }
@@ -439,7 +439,7 @@ impl CloudSync {
                 if let Err(error) = service.resume_inner(&services).await {
                     crate::diagnostics::report("cloud-sync", &error);
                 }
-                let now = crate::clock::now();
+                let now = app_infra::clock::now();
                 let due = service
                     .0
                     .capture_at
@@ -476,7 +476,7 @@ impl CloudSync {
     /// Local content changed: a pass a few seconds on captures it, so a
     /// burst of commits makes one capture.
     pub(crate) fn request_capture(&self) {
-        let soon = crate::clock::now() + CAPTURE_DELAY;
+        let soon = app_infra::clock::now() + CAPTURE_DELAY;
         if let Ok(mut at) = self.0.capture_at.lock() {
             *at = Some(at.map_or(soon, |at| at.min(soon)));
         }
@@ -801,7 +801,7 @@ impl CloudSync {
             .remote_check
             .lock()
             .map_err(|_| CloudSyncError::Storage("Sync clock unavailable".into()))?;
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         let due = check.last.is_none_or(|last| {
             let elapsed = now.signed_duration_since(last);
             elapsed >= REMOTE_CHECK_INTERVAL
@@ -818,7 +818,7 @@ impl CloudSync {
         self.finish_apply(services).await?;
         self.0.journal.change(Journal::coalesce_uploads)?;
         let jobs = self.0.journal.read(|journal| journal.jobs.clone())?;
-        let now = crate::clock::now().timestamp();
+        let now = app_infra::clock::now().timestamp();
         let mut cooling = jobs
             .iter()
             .flat_map(|job| &job.task.deliveries)
@@ -838,7 +838,7 @@ impl CloudSync {
             {
                 return Err(CloudSyncError::Stopped);
             }
-            let now = crate::clock::now().timestamp();
+            let now = app_infra::clock::now().timestamp();
             let mut due = Vec::new();
             for delivery in &job.task.deliveries {
                 if self.delivery_due(&job, delivery, &cooling, now)? {
@@ -1008,7 +1008,7 @@ impl CloudSync {
                 || job.manual
                 || delivery.attempts > 0
                 || (provider.synced_version.as_ref() != Some(&job.task.version)
-                    && journal.upload_due(delivery.provider, crate::clock::now()))
+                    && journal.upload_due(delivery.provider, app_infra::clock::now()))
         })
     }
 
@@ -1055,7 +1055,7 @@ impl CloudSync {
                     delivery.failure = Some(CoreFailure::of(error));
                     let delay =
                         crate::backoff::delay(30, 2, 240, delivery.attempts.saturating_sub(1));
-                    delivery.retry_at = crate::clock::now().timestamp() + delay;
+                    delivery.retry_at = app_infra::clock::now().timestamp() + delay;
                 }
             }
             let provider_state = journal
@@ -1067,7 +1067,7 @@ impl CloudSync {
             match result {
                 Ok(None) => {}
                 Ok(Some((document, versions))) => {
-                    let now = crate::clock::now().to_rfc3339();
+                    let now = app_infra::clock::now().to_rfc3339();
                     if direction == Direction::Upload {
                         journal.uploaded_at.insert(provider, now.clone());
                     }

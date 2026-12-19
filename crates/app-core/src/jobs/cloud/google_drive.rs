@@ -10,10 +10,10 @@ use super::CloudProvider;
 use crate::error_code::ErrorCode;
 use crate::net::read_response_limited;
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "windows"))]
-use crate::oauth::code_exchange::Options;
-use crate::oauth::code_exchange::{self, CodeExchange, OAuthClient};
-use crate::oauth::OAuthError;
-use crate::ports::SecretVault;
+use app_infra::oauth::code_exchange::Options;
+use app_infra::oauth::code_exchange::{self, CodeExchange, OAuthClient};
+use app_infra::oauth::OAuthError;
+use app_infra::vault::SecretVault;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -73,7 +73,7 @@ pub struct GoogleDrive<A> {
 
 impl<A: DriveAuthorization> GoogleDrive<A> {
     pub fn new(auth: A) -> Result<Self, DocumentError> {
-        let client = crate::net::client_builder()
+        let client = app_infra::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(45))
             .build()
@@ -410,12 +410,12 @@ impl<V: SecretVault> Pkce<V> {
     #[cfg(target_os = "ios")]
     pub async fn connect(
         &self,
-        browser: &dyn crate::oauth::NativeBrowserAuth,
+        browser: &dyn app_infra::oauth::NativeBrowserAuth,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<(), super::CloudSyncError> {
         let _interactive = self.interactive.try_lock().map_err(|_| OAuthError::Busy)?;
         let (pending, callback) =
-            crate::oauth::authorize(&self.oauth, DRIVE_OPTIONS, browser, cancel).await?;
+            app_infra::oauth::authorize(&self.oauth, DRIVE_OPTIONS, browser, cancel).await?;
         let result = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(OAuthError::Cancelled),
@@ -428,12 +428,12 @@ impl<V: SecretVault> Pkce<V> {
     pub async fn connect(
         &self,
         override_id: Option<&str>,
-        browser: &dyn crate::oauth::NativeBrowserAuth,
+        browser: &dyn app_infra::oauth::NativeBrowserAuth,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<(), super::CloudSyncError> {
         let client_id = override_id.unwrap_or(&self.oauth.id);
         let (pending, callback) =
-            crate::oauth::authorize(client_id, 42813, DRIVE_OPTIONS, browser, cancel).await?;
+            app_infra::oauth::authorize(client_id, 42813, DRIVE_OPTIONS, browser, cancel).await?;
         let token = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(OAuthError::Cancelled),

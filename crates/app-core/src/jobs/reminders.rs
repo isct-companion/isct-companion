@@ -1,6 +1,7 @@
 //! When reminders are delivered; which and how is `crate::schedule`'s.
 use super::engine::{BackgroundWork, Duty};
-use crate::{net::BoxFuture, schedule::ReminderService};
+use crate::schedule::ReminderService;
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 
@@ -31,7 +32,7 @@ impl Duty for Reminders {
             };
             if let Err(error) = self
                 .0
-                .deliver_due(sink, crate::clock::now().fixed_offset())
+                .deliver_due(sink, app_infra::clock::now().fixed_offset())
                 .await
             {
                 crate::diagnostics::report("reminders", &error);

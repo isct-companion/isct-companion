@@ -18,8 +18,8 @@ use crate::{
 };
 use adpt_isct::login::{self as pages, TokyoPage, VpnPage};
 use std::sync::{Mutex, PoisonError};
+use tool_vpn::SessionCookie;
 use url::Url;
-use vpn_protocol::SessionCookie;
 
 /// The SSL-VPN entry the portal's resource menu links to.
 pub(crate) const APM_ENTRY: &str = "https://apm.nap.gsic.titech.ac.jp/";

@@ -51,7 +51,7 @@ impl Ending {
     /// Blocking: writes the record and returns the key's state after it.
     pub(crate) fn write(self) -> Option<KeyState> {
         if let Some((outcome, kind, backoff)) = &self.record {
-            let now = crate::clock::now();
+            let now = app_infra::clock::now();
             let written = self.writer.write(None, |transaction| {
                 if *backoff {
                     sync_state::fail(transaction, &self.key, kind, now)?;

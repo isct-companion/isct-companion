@@ -3,10 +3,10 @@
 //! keys exist, why one is due or waits, and how it is read are the job's.
 use super::{Lease, PlanEngine, Priority, WakeDirective};
 use crate::{
-    net::BoxFuture,
     read_failure::ReadFailure,
     sync_state::{Key, KeyState},
 };
+use app_infra::http::BoxFuture;
 use chrono::{DateTime, Utc};
 use std::{
     collections::{HashMap, HashSet},

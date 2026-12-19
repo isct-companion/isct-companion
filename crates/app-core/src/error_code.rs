@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use tool_matrix::MatrixScanError;
 
 macro_rules! codes {
     ($($variant:ident => $name:literal,)*) => {
@@ -258,7 +259,6 @@ use crate::{
     facade::{CredentialMutationError, ReadModelError},
     kyomu_guide::GuideError,
     lms_ingest::IngestError,
-    matrix_scan::MatrixScanError,
     net::NetError,
     notes::NoteError,
     notification::NotificationContentError,

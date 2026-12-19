@@ -1,5 +1,5 @@
 //! Bounded, read-only application diagnostics; never part of workspace backups.
-use crate::net::redact::redact_text;
+use app_infra::http::redact::redact_text;
 use serde::Serialize;
 use std::{
     collections::VecDeque,
@@ -152,10 +152,17 @@ pub fn info(scope: &str, message: &str) {
 
 /// Crates whose records the log keeps; dependencies stay out. Core names
 /// itself, so only the other crates need updating when one is renamed.
-const OWN_CRATES: [&str; 5] = [
+const OWN_CRATES: [&str; 12] = [
     env!("CARGO_CRATE_NAME"),
+    "app_rules",
+    "app_infra",
+    "app_local",
+    "app_school",
+    "app_jobs",
+    "tool_matrix",
+    "tool_vpn",
+    "tool_printer",
     "app_ffi",
-    "app_ocr",
     "adpt_isct",
     "isct_companion_lib",
 ];
