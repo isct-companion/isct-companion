@@ -47,7 +47,11 @@ use app_jobs::{
 };
 use app_local::{
     files::workspaces::{HandInError, WorkspaceError},
-    store::{self, root, DataStore, StoreKind},
+    store::{
+        self,
+        ledger_store::{self, LedgerStore, Refresh},
+        root, DataStore, StoreKind,
+    },
 };
 use app_rules::{
     error::{Coded, ErrorCode},
@@ -60,7 +64,7 @@ use app_school::{
     },
     session::auth::SchoolAuthProfile,
 };
-use ledger::{Claim, Ledger, Refresh};
+use ledger::{Claim, Ledger};
 use preparation::{
     confirm, reversibility, supported, within_limits, SnapshotFile, PREPARATION_TTL,
 };
@@ -462,12 +466,6 @@ impl Coded for SubmissionError {
     }
 }
 
-impl From<rusqlite::Error> for SubmissionError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Storage(error.to_string())
-    }
-}
-
 impl From<std::io::Error> for SubmissionError {
     fn from(error: std::io::Error) -> Self {
         Self::Storage(app_infra::files::failure_text(&error))
@@ -553,20 +551,21 @@ impl SubmissionService {
             .active(StoreKind::Submissions)
             .map_err(|error| SubmissionError::Storage(error.to_string()))?;
         let generation = match active {
-            Some(active) if active.format == ledger::FORMAT => {
+            Some(active) if active.format == ledger_store::FORMAT => {
                 root.paths().generation(StoreKind::Submissions, &active.id)
             }
             Some(active) => {
                 return Err(SubmissionError::UnsupportedLedger {
                     found: active.format,
-                    expected: ledger::FORMAT,
+                    expected: ledger_store::FORMAT,
                 })
             }
             None => {
                 let (id, directory) = root
                     .new_generation(StoreKind::Submissions)
                     .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-                let built = Ledger::create(&directory.join(ledger::FILE))
+                let built = LedgerStore::create(&directory.join(ledger_store::FILE))
+                    .map_err(SubmissionError::from)
                     .and_then(|()| Snapshots::open(&directory, root.clone()).map(|_| ()))
                     .map_err(|error| store::StoreOpenError::Io(error.to_string()));
                 root::finish_candidate(&directory, built)
@@ -575,7 +574,7 @@ impl SubmissionService {
                             kind: StoreKind::Submissions,
                             generation: root::Generation {
                                 id,
-                                format: ledger::FORMAT,
+                                format: ledger_store::FORMAT,
                             },
                         }])
                     })
@@ -588,7 +587,7 @@ impl SubmissionService {
             workspaces,
             transport,
             grant: Arc::new(grant),
-            ledger: Arc::new(Ledger::open(&generation.join(ledger::FILE))?),
+            ledger: Arc::new(Ledger::open(&generation.join(ledger_store::FILE))?),
             snapshots: Arc::new(Snapshots::open(&generation, root.clone())?),
             plan,
             tasks,

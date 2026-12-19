@@ -13,6 +13,8 @@ mod course_rooms;
 pub(crate) use course_rooms::{own_offerings, record_changes};
 mod defaults;
 mod error;
+#[cfg(feature = "agent")]
+pub mod ledger_store;
 mod lms_store;
 pub mod migrations;
 mod overlays;

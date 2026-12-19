@@ -901,6 +901,18 @@ async fn restart_settles_interrupted_writes_by_reading_only() {
 async fn a_ledger_of_another_format_is_refused() {
     let fixture = Fixture::new();
     drop(fixture.service());
+    // The file's own format counts too, not only what the index says of it.
+    let file = rusqlite::Connection::open(fixture.generation().join(ledger_store::FILE)).unwrap();
+    let file_format = |format: i64| file.pragma_update(None, "user_version", format).unwrap();
+    file_format(ledger_store::FORMAT + 1);
+    assert!(matches!(
+        fixture.open(),
+        Err(SubmissionError::UnsupportedLedger { found, expected })
+            if found == ledger_store::FORMAT + 1 && expected == ledger_store::FORMAT
+    ));
+    file_format(ledger_store::FORMAT);
+    drop(fixture.service());
+
     let root = fixture.store.root();
     let (id, newer) = root.new_generation(StoreKind::Submissions).unwrap();
     std::fs::write(newer.join("marker"), b"kept").unwrap();
@@ -908,7 +920,7 @@ async fn a_ledger_of_another_format_is_refused() {
         kind: StoreKind::Submissions,
         generation: root::Generation {
             id,
-            format: ledger::FORMAT + 1,
+            format: ledger_store::FORMAT + 1,
         },
     }])
     .unwrap();
