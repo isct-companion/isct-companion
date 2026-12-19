@@ -1,4 +1,8 @@
 //! Own task admission and shutdown, leaving the choice of work to the caller.
+
+pub mod keyed;
+pub mod lanes;
+
 use app_rules::error::{Coded, ErrorCode};
 use std::{
     future::Future,
@@ -123,5 +127,5 @@ impl RuntimeTasks {
 }
 
 #[cfg(test)]
-#[path = "tests/runtime_tasks.rs"]
+#[path = "../tests/runtime_tasks.rs"]
 mod tests;

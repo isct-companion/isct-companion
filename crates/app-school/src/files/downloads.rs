@@ -17,7 +17,11 @@ use crate::{
 use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
 use app_infra::files::partial::{self, PartialFiles, TempPath};
 use app_infra::http::{BoxFuture, USER_AGENT};
-use app_infra::tasks::RuntimeTasks;
+use app_infra::tasks::{
+    keyed::{Flights, Turns},
+    lanes::Lanes,
+    RuntimeTaskError, RuntimeTasks,
+};
 use app_infra::web_view::browsing_url;
 use reqwest::header::{
     CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION, RANGE,
@@ -28,17 +32,12 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::{
-    fs::File,
-    io::AsyncWriteExt,
-    sync::{watch, Notify, Semaphore},
-};
+use tokio::{fs::File, io::AsyncWriteExt};
 use url::Url;
 
-const SMALL_FILE: u64 = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 /// A download's deadline, from its start: a sign-in, then the file.
@@ -122,6 +121,18 @@ fn write_error(error: std::io::Error) -> FetchError {
         FetchError::WriteDenied
     } else {
         FetchError::Network
+    }
+}
+
+/// What a wait or a run of the downloader's tasks that failed means for a
+/// download: a panic is a failed request the user can retry, anything else
+/// the downloader closing.
+fn task_error(error: RuntimeTaskError) -> FetchError {
+    match error {
+        RuntimeTaskError::Panicked => FetchError::Network,
+        RuntimeTaskError::Stopped
+        | RuntimeTaskError::Unavailable
+        | RuntimeTaskError::Interrupted => FetchError::Cancelled,
     }
 }
 
@@ -511,97 +522,13 @@ struct FlightKey {
     limit: Option<u64>,
 }
 
-struct Flight {
-    result: watch::Sender<Option<Result<Fetched, FetchError>>>,
-}
-
-#[derive(Default)]
-struct SmallPoolState {
-    active: usize,
-    foreground_waiters: usize,
-}
-
-#[derive(Default)]
-struct SmallPool {
-    state: Mutex<SmallPoolState>,
-    changed: Notify,
-}
-
-struct SmallPermit(Arc<SmallPool>);
-
-impl Drop for SmallPermit {
-    fn drop(&mut self) {
-        if let Ok(mut state) = self.0.state.lock() {
-            state.active = state.active.saturating_sub(1);
-        }
-        self.0.changed.notify_waiters();
-    }
-}
-
-struct ForegroundWaiter {
-    pool: Arc<SmallPool>,
-    registered: bool,
-}
-
-impl Drop for ForegroundWaiter {
-    fn drop(&mut self) {
-        if !self.registered {
-            return;
-        }
-        if let Ok(mut state) = self.pool.state.lock() {
-            state.foreground_waiters = state.foreground_waiters.saturating_sub(1);
-        }
-        self.pool.changed.notify_waiters();
-    }
-}
-
-impl SmallPool {
-    async fn acquire(
-        self: &Arc<Self>,
-        foreground: bool,
-        tasks: &RuntimeTasks,
-    ) -> Result<SmallPermit, FetchError> {
-        let mut waiter = ForegroundWaiter {
-            pool: self.clone(),
-            registered: false,
-        };
-        loop {
-            let changed = self.changed.notified();
-            tokio::pin!(changed);
-            // `notified()` alone is lazy. Enable it before inspecting state so
-            // notify_waiters cannot be lost between the check and the await.
-            changed.as_mut().enable();
-            {
-                let mut state = self.state.lock().map_err(|_| FetchError::Network)?;
-                if state.active < 4 && (foreground || state.foreground_waiters == 0) {
-                    state.active += 1;
-                    if waiter.registered {
-                        state.foreground_waiters = state.foreground_waiters.saturating_sub(1);
-                        waiter.registered = false;
-                    }
-                    return Ok(SmallPermit(self.clone()));
-                }
-                if foreground && !waiter.registered {
-                    state.foreground_waiters += 1;
-                    waiter.registered = true;
-                }
-            }
-            tokio::select! {
-                _ = tasks.closed() => return Err(FetchError::Cancelled),
-                _ = &mut changed => {}
-            }
-        }
-    }
-}
-
 struct DownloaderInner {
     transport: Arc<dyn DownloadTransport>,
     sessions: OnceLock<SchoolSessions>,
-    flights: tokio::sync::Mutex<HashMap<FlightKey, Arc<Flight>>>,
-    target_locks: Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
-    source_locks: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
-    small: Arc<SmallPool>,
-    large: Arc<Semaphore>,
+    flights: Flights<FlightKey, Result<Fetched, FetchError>>,
+    target_turns: Turns<PathBuf>,
+    source_turns: Turns<String>,
+    lanes: Lanes,
     tasks: RuntimeTasks,
     partials: PartialFiles,
 }
@@ -620,11 +547,10 @@ impl Downloader {
         Self(Arc::new(DownloaderInner {
             transport,
             sessions: OnceLock::new(),
-            flights: tokio::sync::Mutex::new(HashMap::new()),
-            target_locks: Mutex::new(HashMap::new()),
-            source_locks: Mutex::new(HashMap::new()),
-            small: Arc::new(SmallPool::default()),
-            large: Arc::new(Semaphore::new(1)),
+            flights: Flights::default(),
+            target_turns: Turns::default(),
+            source_turns: Turns::default(),
+            lanes: Lanes::default(),
             tasks: RuntimeTasks::default(),
             partials: PartialFiles::default(),
         }))
@@ -681,68 +607,25 @@ impl Downloader {
             target: target.clone(),
             limit,
         };
-        let (flight, leader) = {
-            let mut flights = self.0.flights.lock().await;
-            if let Some(flight) = flights.get(&key) {
-                (flight.clone(), false)
-            } else {
-                let (result, _) = watch::channel(None);
-                let flight = Arc::new(Flight { result });
-                flights.insert(key.clone(), flight.clone());
-                (flight, true)
-            }
+        let downloader = self.clone();
+        let url = url.clone();
+        let work = async move {
+            let permit = downloader.permit(Site::Lms)?;
+            let mut operation = FetchFile {
+                downloader: &downloader,
+                permit: &permit,
+                url: &url,
+                target: &target,
+                limit,
+                foreground,
+            };
+            downloader.run(Site::Lms, &mut operation, &permit).await
         };
-        let mut result = flight.result.subscribe();
-        if leader {
-            let downloader = self.clone();
-            let worker_url = url.clone();
-            let worker_flight = flight.clone();
-            let worker_key = key.clone();
-            if !self.0.tasks.spawn(async move {
-                let work_downloader = downloader.clone();
-                let outcome = match tokio::spawn(async move {
-                    let permit = work_downloader.permit(Site::Lms)?;
-                    let mut operation = FetchFile {
-                        downloader: &work_downloader,
-                        permit: &permit,
-                        url: &worker_url,
-                        target: &target,
-                        limit,
-                        foreground,
-                    };
-                    work_downloader
-                        .run(Site::Lms, &mut operation, &permit)
-                        .await
-                })
-                .await
-                {
-                    Ok(outcome) => outcome,
-                    Err(error) if error.is_panic() => Err(FetchError::Network),
-                    Err(_) => Err(FetchError::Cancelled),
-                };
-                downloader.0.flights.lock().await.remove(&worker_key);
-                // Remove the completed flight before publishing its result so
-                // a retry begun by a woken caller always starts fresh work.
-                let _ = worker_flight.result.send_replace(Some(outcome));
-            }) {
-                self.0.flights.lock().await.remove(&key);
-                return Err(FetchError::Cancelled);
-            }
-        }
-        loop {
-            if let Some(value) = result.borrow().clone() {
-                return value;
-            }
-            tokio::select! {
-                _ = self.0.tasks.closed() => {
-                    if let Some(value) = result.borrow().clone() { return value; }
-                    return Err(FetchError::Cancelled);
-                }
-                changed = result.changed() => {
-                    if changed.is_err() { return Err(FetchError::Cancelled); }
-                }
-            }
-        }
+        self.0
+            .flights
+            .join(key, &self.0.tasks, work)
+            .await
+            .map_err(task_error)?
     }
 
     /// One attempt at a file: a new temporary file each time, renamed to
@@ -756,13 +639,21 @@ impl Downloader {
         limit: Option<u64>,
         foreground: bool,
     ) -> Result<Fetched, FetchError> {
-        let target_lock = keyed_lock(&self.0.target_locks, target.to_path_buf())?;
-        let _target_turn = cancellable_lock(target_lock, &self.0.tasks).await?;
+        let _target_turn = self
+            .0
+            .target_turns
+            .take(target.to_path_buf(), &self.0.tasks)
+            .await
+            .map_err(task_error)?;
         if target.is_file() {
             return Ok(Fetched::Saved);
         }
-        let source_lock = keyed_lock(&self.0.source_locks, url.to_string())?;
-        let _source_turn = cancellable_lock(source_lock, &self.0.tasks).await?;
+        let _source_turn = self
+            .0
+            .source_turns
+            .take(url.to_string(), &self.0.tasks)
+            .await
+            .map_err(task_error)?;
         if target.is_file() {
             return Ok(Fetched::Saved);
         }
@@ -773,20 +664,12 @@ impl Downloader {
         if limit.is_some_and(|limit| size > limit) {
             return Ok(Fetched::TooLarge(size));
         }
-        let (_small, _large) = if uses_small_lane(size) {
-            (
-                Some(self.0.small.acquire(foreground, &self.0.tasks).await?),
-                None,
-            )
-        } else {
-            let permit = tokio::select! {
-                _ = self.0.tasks.closed() => return Err(FetchError::Cancelled),
-                permit = self.0.large.clone().acquire_owned() => {
-                    permit.map_err(|_| FetchError::Cancelled)?
-                }
-            };
-            (None, Some(permit))
-        };
+        let _lane = self
+            .0
+            .lanes
+            .enter(size, foreground, &self.0.tasks)
+            .await
+            .map_err(task_error)?;
         let (mut file, temp) = self.0.partials.create(target).await.map_err(write_error)?;
         let outcome = tokio::select! {
             _ = self.0.tasks.closed() => Err(FetchError::Cancelled),
@@ -1061,35 +944,6 @@ impl Operation for SaveSchoolFile<'_> {
             .await
             .map_err(|_| FetchError::Timeout)?
         })
-    }
-}
-
-fn uses_small_lane(size: u64) -> bool {
-    size > 0 && size <= SMALL_FILE
-}
-
-fn keyed_lock<K: Eq + std::hash::Hash + Clone>(
-    locks: &Mutex<HashMap<K, Weak<tokio::sync::Mutex<()>>>>,
-    key: K,
-) -> Result<Arc<tokio::sync::Mutex<()>>, FetchError> {
-    let mut locks = locks.lock().map_err(|_| FetchError::Network)?;
-    locks.retain(|_, lock| lock.strong_count() > 0);
-    if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
-        Ok(lock)
-    } else {
-        let lock = Arc::new(tokio::sync::Mutex::new(()));
-        locks.insert(key, Arc::downgrade(&lock));
-        Ok(lock)
-    }
-}
-
-async fn cancellable_lock(
-    lock: Arc<tokio::sync::Mutex<()>>,
-    tasks: &RuntimeTasks,
-) -> Result<tokio::sync::OwnedMutexGuard<()>, FetchError> {
-    tokio::select! {
-        _ = tasks.closed() => Err(FetchError::Cancelled),
-        guard = lock.lock_owned() => Ok(guard),
     }
 }
 
