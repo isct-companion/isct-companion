@@ -20,11 +20,12 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use app_core::error_code::ErrorCode;
+use app_core::os_vault::OsVault;
 use cloud::DesktopCloudService;
 use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
-use secrets::OsSecretVault;
 
+mod agent_clients;
 mod agent_server;
 mod cloud;
 mod cloud_sync;
@@ -322,7 +323,6 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
-        .plugin(tauri_plugin_secure_storage::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(core_ports::DesktopRuntime::default())
         .manage(commands::matrix_camera::MatrixScan::default())
@@ -383,11 +383,10 @@ pub fn run() {
             lms_files::read_course_note,
             lms_files::move_course_note,
             lms_files::list_course_notes,
-            lms_files::open_course_material,
+            lms_files::open_material,
             lms_files::open_course_file,
             file_share::copy_course_file,
             file_share::share_course_file,
-            lms_files::clean_course_materials,
             workspaces::assignment_workspace,
             workspaces::create_assignment_workspace,
             workspaces::open_workspace,
@@ -425,7 +424,7 @@ pub fn run() {
             commands::school_auth::school_credential_status,
             commands::school_auth::connect_school,
             commands::school_auth::retry_school,
-            commands::school_auth::delete_school_credentials,
+            commands::school_auth::delete_credentials,
             commands::school_auth::school_otp_code,
             commands::saved_secrets::read_saved_secret,
             commands::saved_secrets::copy_saved_secret,
@@ -445,28 +444,31 @@ pub fn run() {
             exam_files::exam_retain_file,
             exam_files::exam_save_copy,
             commands::cloud::cloud_lifecycle,
-            commands::cloud::cloud_sync_state,
-            commands::cloud::set_cloud_sync_provider,
-            commands::cloud::sync_cloud_now,
-            commands::cloud::set_cloud_sync_automatic,
+            commands::cloud::cloud_state,
+            commands::cloud::set_cloud_enabled,
+            commands::cloud::sync_cloud,
+            commands::cloud::set_cloud_automatic,
             commands::cloud::preview_cloud_restore,
-            commands::cloud::restore_cloud_version,
-            commands::cloud::cloud_credential_sync_state,
-            commands::cloud::enable_cloud_credential_sync,
-            commands::cloud::change_cloud_credential_sync_password,
-            commands::cloud::clear_cloud_credential_sync_password,
-            commands::cloud::delete_cloud_credential_sync,
+            commands::cloud::restore_cloud,
+            commands::cloud::credential_backup_state,
+            commands::cloud::enable_credential_backup,
+            commands::cloud::change_credential_backup_password,
+            commands::cloud::disable_credential_backup,
+            commands::cloud::delete_credential_backup,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::prepare_finder,
-            commands::workspace::mutate_workspace,
+            commands::workspace::commit,
             commands::workspace::run_scheduled_task,
-            commands::reset::reset_caches,
-            commands::reset::reset_caches_preview,
-            commands::backup::export_data,
+            commands::reset::reset,
+            commands::reset::reset_preview,
+            commands::backup::export_backup,
             commands::backup::save_file,
-            commands::backup::import_data,
+            commands::backup::import_backup,
             commands::agent::agent_connection,
+            commands::agent::agent_clients,
+            commands::agent::install_agent_client,
+            commands::agent::remove_agent_client,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -485,7 +487,7 @@ pub fn run() {
                 }
             };
             app.manage(data_store);
-            let vault = OsSecretVault::new(app.handle().clone());
+            let vault = secrets::vault(app.handle()).map_err(std::io::Error::other)?;
             app.manage(DesktopCloudService::new(vault.clone()).map_err(std::io::Error::other)?);
             // The demo scene's school accounts live in memory only.
             #[cfg(feature = "demo")]
@@ -493,7 +495,9 @@ pub fn run() {
             #[cfg(not(feature = "demo"))]
             let school_auth = SchoolAuthService::with_status_cache(
                 vault.clone(),
-                app.path().app_data_dir()?.join(secrets::SCHOOL_STATUS_FILE),
+                app.path()
+                    .app_data_dir()?
+                    .join(app_core::school_auth::STATUS_FILE),
             );
             app.manage(std::sync::Arc::new(school_auth));
             app_core::announcements::set_app_version(&app.package_info().version.to_string());
@@ -526,21 +530,19 @@ pub fn run() {
                 ))
             })?;
             app.manage(school_controller);
-            let runtime = core_ports::runtime(app.handle());
-            runtime.notes.at(lms_files::root(app.handle())?.0);
+            core_ports::core(app.handle())
+                .course_files
+                .start(lms_files::default_root(app.handle())?)?;
             // Before the runtime starts syncing: the scene is in place by the
             // first read.
             #[cfg(feature = "demo")]
-            if let Err(error) = app_core::demo::seed(
-                &core_ports::core(app.handle()),
-                &lms_files::root(app.handle())?.0,
-            ) {
+            if let Err(error) = app_core::demo::seed(&core_ports::core(app.handle())) {
                 log::error!("[demo] {error}");
                 native_dialog::fatal(&format!("The demo scene could not be written: {error}"));
                 std::process::exit(1);
             }
             let authorized = app
-                .state::<DesktopCloudService<OsSecretVault>>()
+                .state::<DesktopCloudService<OsVault>>()
                 .authorized_providers()
                 .unwrap_or_default();
             app.manage(
@@ -626,7 +628,7 @@ pub fn run() {
                 if !runtime.stopped() {
                     api.prevent_exit();
                     if runtime.begin_exit() {
-                        app.state::<DesktopCloudService<OsSecretVault>>().shutdown();
+                        app.state::<DesktopCloudService<OsVault>>().shutdown();
                         #[cfg(all(windows, tool = "campus-printer"))]
                         plugins::campus_printer::queue::stop(app);
                         // Draining owned work can take up to EXIT_TIMEOUT. A

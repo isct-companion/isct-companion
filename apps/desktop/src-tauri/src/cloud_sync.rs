@@ -1,11 +1,12 @@
 //! Native cloud ports; queue, restore and retry policy live in Core.
+use crate::cloud::DesktopCloudService;
 use crate::CommandError;
-use crate::{cloud::DesktopCloudService, secrets::OsSecretVault};
 use app_core::cloud_sync::document::{
     BoxFuture, CloudWorkspaceFile, DocumentCloud, DocumentError, WorkspaceTransport,
 };
 pub(crate) use app_core::cloud_sync::{CloudProvider, Direction, SyncState};
 use app_core::cloud_sync::{CloudServices, CloudSignIn, RestorePreview};
+use app_core::os_vault::OsVault;
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager};
@@ -29,8 +30,8 @@ impl WorkspaceTransport for NativeCloud {
     }
 }
 impl NativeCloud {
-    fn service(&self) -> &DesktopCloudService<OsSecretVault> {
-        self.0.state::<DesktopCloudService<OsSecretVault>>().inner()
+    fn service(&self) -> &DesktopCloudService<OsVault> {
+        self.0.state::<DesktopCloudService<OsVault>>().inner()
     }
 }
 pub(crate) fn services(app: &AppHandle) -> CloudServices {
@@ -126,12 +127,6 @@ impl CloudSync {
     pub(crate) async fn resume(&self, app: &AppHandle) -> Result<SyncState, CommandError> {
         self.0
             .resume(services(app))
-            .await
-            .map_err(CommandError::from)
-    }
-    pub(crate) async fn prepare_reset(&self, app: &AppHandle) -> Result<(), CommandError> {
-        self.0
-            .prepare_reset(services(app))
             .await
             .map_err(CommandError::from)
     }

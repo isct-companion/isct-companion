@@ -1,5 +1,6 @@
 //! Authenticated MCP Streamable HTTP endpoint owned by the desktop process.
 
+use crate::{agent_clients::AgentClients, CommandError};
 use app_core::{
     agent::{AgentError, ToolSpec},
     error_code::{Coded, CoreFailure, ErrorCode},
@@ -42,7 +43,8 @@ use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 const PORT: u16 = if cfg!(isolated_dev) { 47_833 } else { 47_832 };
-const MAX_REQUEST: usize = 64 * 1024;
+/// Room for the longest course note (1 MB) and its message.
+const MAX_REQUEST: usize = 1536 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(65);
 const MAX_CONCURRENT_REQUESTS: usize = 8;
 
@@ -182,6 +184,23 @@ impl AgentAccess {
             AccessState::Failed(failure) => AgentConnection::Failed {
                 failure: failure.clone(),
             },
+        }
+    }
+
+    /// The setup of the assistants on this computer, while the server listens.
+    pub(crate) async fn clients(
+        &self,
+        app: tauri::AppHandle,
+    ) -> Result<AgentClients, CommandError> {
+        match self.reconcile().await {
+            AgentConnection::Listening { url, token } => {
+                AgentClients::new(app, ConnectionInfo { url, token }, self.token_path.clone())
+            }
+            AgentConnection::Off => Err(CommandError::new(
+                ErrorCode::AgentDisabled,
+                "agent access is off",
+            )),
+            AgentConnection::Failed { failure } => Err(failure.into()),
         }
     }
 
@@ -538,7 +557,7 @@ fn tool_result(value: Value) -> CallToolResult {
 
 /// A Core tool contract as MCP lists it. Core's registry decides every hint
 /// and the `_meta`; this only spells them in rmcp's types.
-fn tool(spec: &ToolSpec) -> Tool {
+fn tool(spec: &'static ToolSpec) -> Tool {
     let mut annotations = ToolAnnotations::new()
         .read_only(spec.read_only)
         .idempotent(spec.idempotent)
@@ -547,8 +566,8 @@ fn tool(spec: &ToolSpec) -> Tool {
         annotations = annotations.destructive(spec.destructive);
     }
     let tool = Tool::new(
-        spec.name,
-        spec.description,
+        spec.name.as_str(),
+        spec.description.as_str(),
         Arc::new(spec.input_schema.clone()),
     )
     .with_raw_output_schema(Arc::new(spec.output_schema.clone()))

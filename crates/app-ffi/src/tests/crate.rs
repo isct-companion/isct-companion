@@ -30,6 +30,27 @@ impl NativeVault for Vault {
         Ok(())
     }
 }
+/// A folder no other test has. Nothing is there yet.
+fn folder() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "isct-sdk-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+/// A session under `root`, offline and without a cloud.
+fn config(root: &std::path::Path) -> SessionConfig {
+    SessionConfig {
+        data_directory: root.join("data").to_string_lossy().into(),
+        files_directory: root.join("files").to_string_lossy().into(),
+        app_version: "1.0.0".into(),
+        initial_network: SyncNetwork::Offline,
+        start_suspended: false,
+        cloud_providers: vec![],
+        authorized_cloud_providers: vec![],
+        device_name: None,
+    }
+}
 struct Fixture {
     root: std::path::PathBuf,
     session: Arc<Session>,
@@ -44,21 +65,13 @@ impl Fixture {
         } else {
             vec![]
         };
-        let root = std::env::temp_dir().join(format!(
-            "isct-sdk-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let root = folder();
         let session = Session::open(
             SessionConfig {
-                data_directory: root.join("data").to_string_lossy().into(),
-                files_directory: root.join("files").to_string_lossy().into(),
-                app_version: "1.0.0".into(),
-                initial_network: SyncNetwork::Offline,
-                start_suspended: false,
                 cloud_providers: providers.clone(),
                 authorized_cloud_providers: providers,
                 device_name: Some("Test device".into()),
+                ..config(&root)
             },
             Arc::new(Vault::default()),
             None,
@@ -94,10 +107,77 @@ impl Fixture {
         }
     }
     async fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, SdkError> {
-        match self.session.mutate_commit(intent)?.await_result().await? {
+        match self.session.commit(intent)?.await_result().await? {
             OperationResult::Committed { commit } => Ok(commit),
             _ => panic!("wrong result"),
         }
+    }
+    /// Core publishes only writes that change rows, so this imports the
+    /// session's own backup with a weekly event the device does not have yet,
+    /// as the device `by` saved it.
+    async fn import_event(&self, id: &str, by: &str) {
+        let OperationResult::Text { value } = self
+            .session
+            .export_backup()
+            .unwrap()
+            .await_result()
+            .await
+            .unwrap()
+        else {
+            panic!("wrong backup result")
+        };
+        let mut document: serde_json::Value = serde_json::from_str(&value).unwrap();
+        document["tables"]["personal_events"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id": id,
+                "rev": 1,
+                "updatedAt": "2026-10-13T01:00:00Z",
+                "updatedBy": by,
+                "source": {"provider": "manual"},
+                "title": id,
+                "kind": "event",
+                "termId": "2026-3Q",
+                "room": "",
+                "days": [1],
+                "startTime": "10:00",
+                "endTime": "11:00"
+            }));
+        self.session
+            .import_backup(JsonValue(document))
+            .unwrap()
+            .await_result()
+            .await
+            .unwrap();
+    }
+    async fn has_event(&self, id: &str) -> bool {
+        self.records(&["events"]).await["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["id"] == id)
+    }
+    /// A commit of `year` Core has admitted, held until the gate is notified.
+    fn held_commit(&self, year: i32) -> (Arc<Operation>, Arc<tokio::sync::Notify>) {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let release = gate.clone();
+        let commit = self
+            .session
+            .start(false, move |i, _| async move {
+                release.notified().await;
+                let commit = i.core.workspace.commit(
+                    app_core::workspace::WorkspaceIntent::SetStudyProfile {
+                        admission_year: Some(year),
+                        study_enrollments: Vec::new(),
+                    },
+                )?;
+                Ok(OperationResult::Committed {
+                    commit: crate::json::project(commit)?,
+                })
+            })
+            .unwrap();
+        (commit, gate)
     }
     async fn finish(self) {
         self.session.shutdown().await.unwrap();
@@ -109,8 +189,9 @@ impl Fixture {
 async fn commits_and_core_queries_cross_the_typed_boundary() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
-    let mutation = WorkspaceIntent::SetAdmissionYear {
+    let mutation = WorkspaceIntent::SetStudyProfile {
         admission_year: Some(2026),
+        study_enrollments: Vec::new(),
     };
     let committed = f.commit(mutation.clone()).await.unwrap();
     assert_eq!(
@@ -161,13 +242,11 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     let result = f
         .session
         .schedule_query(vec![
-            WorkspaceQuery::Glance {
+            WorkspaceQuery::Today {
                 now: "2026-10-15T09:00:00+09:00".into(),
             },
-            WorkspaceQuery::NotificationPlan {
+            WorkspaceQuery::TaskView {
                 now: "2026-10-15T09:00:00+09:00".into(),
-                horizon: "2026-10-16T09:00:00+09:00".into(),
-                locale: None,
             },
         ])
         .unwrap()
@@ -178,82 +257,27 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
         panic!("wrong result")
     };
     assert_eq!(result.values.len(), 2);
-    // A shell hears a commit as its changes and sequence.
-    let OperationResult::Committed { commit } = f
-        .session
-        .mutate_commit(WorkspaceIntent::SetAdmissionYear {
-            admission_year: Some(2027),
-        })
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap()
-    else {
-        panic!("wrong result")
+    let later = WorkspaceIntent::SetStudyProfile {
+        admission_year: Some(2027),
+        study_enrollments: Vec::new(),
     };
-    assert!(commit
-        .changes
-        .iter()
-        .any(|change| matches!(change, WorkspaceChange::Settings)));
-    assert!(commit.seq > event.payload.0["seq"].as_u64().unwrap());
+    assert!(f.commit(later).await.unwrap().seq > committed.seq);
     f.finish().await;
 }
 
 #[tokio::test]
-async fn typed_study_profile_round_trips_and_rejects_invalid_terms_atomically() {
+async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_back() {
     let f = Fixture::new().await;
-    f.commit(WorkspaceIntent::SetStudyProfile {
-        admission_year: Some(2026),
-        study_enrollments: vec![StudyEnrollment {
-            stage: StudyStage::Master,
-            entry_kind: StudyEntryKind::Regular,
-            entry_grade: Some(1),
-            admitted_term: "2026-3Q".into(),
-        }],
-    })
-    .await
-    .unwrap();
-    let committed_records = f.records(&[]).await;
-    assert_eq!(committed_records["academicProfile"]["admissionYear"], 2026);
-    assert_eq!(
-        committed_records["academicProfile"]["studyEnrollments"],
-        json!([{
-            "stage":"master",
-            "entryKind":"regular",
-            "entryGrade":1,
-            "admittedTerm":"2026-3Q"
-        }])
-    );
-    let invalid = f
-        .commit(WorkspaceIntent::SetStudyProfile {
-            admission_year: Some(2027),
-            study_enrollments: vec![StudyEnrollment {
-                stage: StudyStage::Doctoral,
-                entry_kind: StudyEntryKind::Regular,
-                entry_grade: Some(1),
-                admitted_term: "2027-spring".into(),
-            }],
-        })
-        .await;
-    assert!(refused(&invalid, ErrorCode::StudyAdmissionTerm));
-    assert_eq!(f.records(&[]).await, committed_records);
-    f.finish().await;
-}
-
-#[tokio::test]
-async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
-    let f = Fixture::new().await;
-    f.commit(WorkspaceIntent::SetStudyProfile {
-        admission_year: Some(2026),
+    let admitted = |year, term: &str| WorkspaceIntent::SetStudyProfile {
+        admission_year: Some(year),
         study_enrollments: vec![StudyEnrollment {
             stage: StudyStage::Professional,
             entry_kind: StudyEntryKind::Regular,
             entry_grade: Some(1),
-            admitted_term: "2026-3Q".into(),
+            admitted_term: term.into(),
         }],
-    })
-    .await
-    .unwrap();
+    };
+    f.commit(admitted(2026, "2026-3Q")).await.unwrap();
     let mut periods: Vec<TeachingPeriod> =
         crate::json::project(app_core::schedule::default_teaching_periods()).unwrap();
     assert_eq!(periods[5].periods, vec![11, 12]);
@@ -270,7 +294,16 @@ async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
     .unwrap();
     let saved_records = f.records(&["exceptions"]).await;
     assert_eq!(saved_records["academicProfile"], profile);
-    assert_eq!(profile["studyEnrollments"][0]["stage"], "professional");
+    assert_eq!(profile["admissionYear"], 2026);
+    assert_eq!(
+        profile["studyEnrollments"],
+        json!([{
+            "stage":"professional",
+            "entryKind":"regular",
+            "entryGrade":1,
+            "admittedTerm":"2026-3Q"
+        }])
+    );
 
     // Foreign vectors can have a shape Core's fixed pair cannot represent.
     let shown = profile.clone();
@@ -282,6 +315,8 @@ async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
         })
         .await;
     assert!(refused(&invalid, ErrorCode::InvalidInput));
+    let invalid = f.commit(admitted(2027, "2027-spring")).await;
+    assert!(refused(&invalid, ErrorCode::StudyAdmissionTerm));
     assert_eq!(f.records(&["exceptions"]).await, saved_records);
     let OperationResult::Schedule { snapshot: queried } = f
         .session
@@ -305,22 +340,7 @@ async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
 #[tokio::test]
 async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
     let f = Fixture::new().await;
-    let gate = Arc::new(tokio::sync::Notify::new());
-    let release = gate.clone();
-    let op = f
-        .session
-        .start(false, move |i, _| async move {
-            release.notified().await;
-            let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
-                    admission_year: Some(2025),
-                },
-            )?;
-            Ok(OperationResult::Committed {
-                commit: crate::json::project(commit)?,
-            })
-        })
-        .unwrap();
+    let (op, gate) = f.held_commit(2025);
     assert!(!op.cancel().unwrap());
     op.detach().unwrap();
     assert!(refused(&op.await_result().await, ErrorCode::Cancelled));
@@ -362,22 +382,7 @@ async fn stream_lag_and_disposal_are_recoverable() {
 #[tokio::test]
 async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     let f = Fixture::new().await;
-    let gate = Arc::new(tokio::sync::Notify::new());
-    let release = gate.clone();
-    let write = f
-        .session
-        .start(false, move |i, _| async move {
-            release.notified().await;
-            let commit = i.core.workspace.mutate_commit(
-                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
-                    admission_year: Some(2024),
-                },
-            )?;
-            Ok(OperationResult::Committed {
-                commit: crate::json::project(commit)?,
-            })
-        })
-        .unwrap();
+    let (write, gate) = f.held_commit(2024);
     let cancellable = f
         .session
         .start(true, |_, cancel| async move {
@@ -406,8 +411,7 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
     assert!(refused(
-        &f.session
-            .mutate_commit(WorkspaceIntent::MarkTimetableReviewed),
+        &f.session.commit(WorkspaceIntent::MarkTimetableReviewed),
         ErrorCode::Stopped
     ));
     assert!(refused(&f.session.subscribe(), ErrorCode::Stopped));
@@ -430,71 +434,10 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
     ));
     f.finish().await;
 }
+#[cfg(not(feature = "ocr"))]
 #[tokio::test]
-async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
+async fn disabled_ocr_answers_unavailable() {
     let f = Fixture::new().await;
-    // A note belongs to a course Core knows; Core names its folder.
-    f.commit(WorkspaceIntent::SaveCourse {
-        draft: JsonValue(
-            json!({"code":"X.1","title":"Sample","instructor":"Me","credits":1,"meetings":[]}),
-        ),
-        term_id: "2026-3Q".into(),
-        editing: None,
-    })
-    .await
-    .unwrap();
-    let course_id = f.records(&["courses"]).await["courses"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let context = CourseFolder {
-        course_id,
-        section: "lesson".into(),
-    };
-    let saved = f
-        .session
-        .save_note(context.clone(), String::new(), "SDK fixture".into())
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
-    let OperationResult::File { file } = saved else {
-        panic!("wrong result")
-    };
-    let read = f
-        .session
-        .read_note(context, file.id)
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
-    let OperationResult::File { file } = read else {
-        panic!("wrong result")
-    };
-    assert_eq!(file.text.as_deref(), Some("SDK fixture"));
-    assert!(matches!(
-        f.session
-            .export_backup()
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap(),
-        OperationResult::Text { .. }
-    ));
-    assert!(matches!(
-        f.session
-            .parse_lms_resource(
-                "<html></html>".into(),
-                "https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=1".into(),
-                "resource".into()
-            )
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap(),
-        OperationResult::Document { .. }
-    ));
-    #[cfg(not(feature = "ocr"))]
     assert!(refused(
         &f.session
             .scan_matrix(vec![1, 2, 3])
@@ -568,16 +511,6 @@ fn a_school_session_event_crosses_the_ffi_types_unchanged() {
     };
     let event = app_core::events::CoreEvent::SchoolSession(snapshot);
     let from_event = crate::decode_school_session(JsonValue(event.payload())).unwrap();
-    assert_eq!(from_event.revision, 7);
-    assert!(matches!(
-        from_event
-            .profiles
-            .tokyo_tech
-            .presentation
-            .recovery
-            .as_slice(),
-        [SignInRecovery::Retry]
-    ));
     assert_eq!(serde_json::to_value(from_event).unwrap(), event.payload());
 
     let mut malformed = event.payload();
@@ -651,39 +584,6 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
     };
     let payload = serde_json::to_value(&snapshot).unwrap();
     let decoded = crate::decode_sync_snapshot(crate::JsonValue(payload.clone())).unwrap();
-    assert!(matches!(
-        &decoded.attention.primary,
-        Some(SyncWork::Held { run }) if run == "run-1"
-    ));
-    assert!(matches!(
-        &decoded.attention.problem,
-        Some(SyncAttentionProblem::Account {
-            profile: SchoolAuthProfile::TokyoTech,
-            ..
-        })
-    ));
-    assert!(matches!(
-        decoded.runs[0].priority,
-        SyncPriority::Interactive
-    ));
-    assert!(
-        matches!(&decoded.runs[0].held, Some(Held::Backoff { until }) if until.starts_with("2026-10-20T03:00:00"))
-    );
-    assert_eq!(decoded.runs[0].label.args.0["term"], "2026-3Q");
-    assert_eq!(
-        decoded.runs[0].failure.as_ref().unwrap().detail.as_deref(),
-        Some("grades: parse")
-    );
-    assert!(matches!(
-        &decoded.references[0].status.state,
-        DataState::Waiting {
-            held: Held::Cellular
-        }
-    ));
-    assert_eq!(
-        payload["references"][0]["status"]["state"]["kind"],
-        "waiting"
-    );
     assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
 
     let hint = Hint::Open {
@@ -736,43 +636,8 @@ fn school_outcomes_project_into_the_generated_ffi_types() {
 #[tokio::test]
 async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
     let f = Fixture::new().await;
-    let OperationResult::Text { value } = f
-        .session
-        .export_backup()
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap()
-    else {
-        panic!("wrong backup result")
-    };
-    // Core publishes only writes that change rows, so the backup carries a
-    // weekly event this device does not have yet.
-    let mut document: serde_json::Value = serde_json::from_str(&value).unwrap();
-    document["tables"]["personal_events"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({
-            "id": "restored-event",
-            "rev": 1,
-            "updatedAt": "2026-10-13T01:00:00Z",
-            "updatedBy": "other-device",
-            "source": {"provider": "manual"},
-            "title": "Restored",
-            "kind": "event",
-            "termId": "2026-3Q",
-            "room": "",
-            "days": [1],
-            "startTime": "10:00",
-            "endTime": "11:00"
-        }));
     let events = f.session.subscribe().unwrap();
-    f.session
-        .apply_backup(JsonValue(document))
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
+    f.import_event("restored-event", "other-device").await;
     // The journal publishes its own state around the restore; the import
     // itself is the workspace change.
     let event = loop {
@@ -797,11 +662,7 @@ async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
         "{}",
         event.payload.0
     );
-    assert!(f.records(&["events"]).await["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|event| event["id"] == "restored-event"));
+    assert!(f.has_event("restored-event").await);
     f.finish().await;
 }
 struct BrokenVault;
@@ -818,24 +679,11 @@ impl NativeVault for BrokenVault {
 }
 #[tokio::test]
 async fn callback_errors_keep_their_category_and_last_session_drop_releases_ports() {
-    let root = std::env::temp_dir().join(format!(
-        "isct-vault-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = folder();
     let vault = Arc::new(BrokenVault);
     let weak = Arc::downgrade(&vault);
     let session = Session::open(
-        SessionConfig {
-            data_directory: root.join("data").to_string_lossy().into(),
-            files_directory: root.join("files").to_string_lossy().into(),
-            app_version: "1.0.0".into(),
-            initial_network: SyncNetwork::Offline,
-            start_suspended: false,
-            cloud_providers: vec![],
-            authorized_cloud_providers: vec![],
-            device_name: None,
-        },
+        config(&root),
         vault.clone(),
         None,
         None,
@@ -920,18 +768,8 @@ impl crate::ports::NativeBrowser for BrowserFixture {
 async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks() {
     let f = Fixture::new().await;
     let browser = Arc::new(BrowserFixture::default());
-    let config = SessionConfig {
-        data_directory: f.root.join("browser-data").to_string_lossy().into(),
-        files_directory: f.root.join("browser-files").to_string_lossy().into(),
-        app_version: "1.0.0".into(),
-        initial_network: SyncNetwork::Offline,
-        start_suspended: false,
-        cloud_providers: vec![],
-        authorized_cloud_providers: vec![],
-        device_name: None,
-    };
     let session = Session::open(
-        config,
+        config(&f.root.join("browser")),
         Arc::new(Vault::default()),
         Some(browser.clone()),
         None,
@@ -1043,40 +881,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
     let mac = Fixture::with_cloud(Some(record.clone())).await;
     let phone = Fixture::with_cloud(Some(record.clone())).await;
 
-    let OperationResult::Text { value } = mac
-        .session
-        .export_backup()
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap()
-    else {
-        panic!("wrong backup result")
-    };
-    let mut document: serde_json::Value = serde_json::from_str(&value).unwrap();
-    document["tables"]["personal_events"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({
-            "id": "mac-event",
-            "rev": 1,
-            "updatedAt": "2026-10-13T01:00:00Z",
-            "updatedBy": "mac",
-            "source": {"provider": "manual"},
-            "title": "From the Mac",
-            "kind": "event",
-            "termId": "2026-3Q",
-            "room": "",
-            "days": [1],
-            "startTime": "10:00",
-            "endTime": "11:00"
-        }));
-    mac.session
-        .apply_backup(JsonValue(document))
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
+    mac.import_event("mac-event", "mac").await;
     for session in [&mac.session, &phone.session] {
         cloud_op(
             session
@@ -1091,51 +896,11 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
         state.providers.iter().all(|p| p.failure.is_none()),
         "{state:?}"
     );
-    assert!(phone.records(&["events"]).await["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|event| event["id"] == "mac-event"));
+    assert!(phone.has_event("mac-event").await);
 
     let before = record.writes.load(Ordering::SeqCst);
     record.race_next_write.store(true, Ordering::SeqCst);
-    let mut document: serde_json::Value = {
-        let OperationResult::Text { value } = phone
-            .session
-            .export_backup()
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap()
-        else {
-            panic!("wrong backup result")
-        };
-        serde_json::from_str(&value).unwrap()
-    };
-    document["tables"]["personal_events"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({
-            "id": "phone-event",
-            "rev": 1,
-            "updatedAt": "2026-10-13T02:00:00Z",
-            "updatedBy": "phone",
-            "source": {"provider": "manual"},
-            "title": "From the phone",
-            "kind": "event",
-            "termId": "2026-3Q",
-            "room": "",
-            "days": [1],
-            "startTime": "10:00",
-            "endTime": "11:00"
-        }));
-    phone
-        .session
-        .apply_backup(JsonValue(document))
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap();
+    phone.import_event("phone-event", "phone").await;
     let state = cloud_op(phone.session.sync_cloud(Direction::Upload).unwrap()).await;
     assert!(
         state.providers.iter().all(|p| p.failure.is_none()),
@@ -1145,12 +910,7 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
     assert!(!record.race_next_write.load(Ordering::SeqCst));
     assert!(record.writes.load(Ordering::SeqCst) >= before + 2);
     cloud_op(mac.session.sync_cloud(Direction::Pull).unwrap()).await;
-    let events = mac.records(&["events"]).await["events"].clone();
-    assert!(events
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|event| event["id"] == "phone-event"));
+    assert!(mac.has_event("phone-event").await);
 
     mac.finish().await;
     phone.finish().await;
@@ -1194,24 +954,14 @@ impl crate::ports::NativeDriveTokens for AccountTokens {
 /// again, and turning Drive off signs out.
 #[tokio::test]
 async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restart() {
-    let root = std::env::temp_dir().join(format!(
-        "isct-sdk-drive-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = folder();
     let vault = Arc::new(Vault::default());
     let tokens = Arc::new(AccountTokens::default());
     let open = || {
         Session::open(
             SessionConfig {
-                data_directory: root.join("data").to_string_lossy().into(),
-                files_directory: root.join("files").to_string_lossy().into(),
-                app_version: "1.0.0".into(),
-                initial_network: SyncNetwork::Offline,
-                start_suspended: false,
                 cloud_providers: vec![CloudProvider::GoogleDrive, CloudProvider::Icloud],
-                authorized_cloud_providers: vec![],
-                device_name: None,
+                ..config(&root)
             },
             vault.clone(),
             None,

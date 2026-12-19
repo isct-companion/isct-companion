@@ -125,21 +125,11 @@ fn a_tunnel_whose_openconnect_exited_is_reported_ended() {
 fn an_openconnect_that_never_came_up_leaves_its_failure() {
     let mut st = inner_with_exited_child(false);
     assert!(reap(&mut st));
+    // With no openconnect left there is nothing to report again.
+    assert!(!reap(&mut st));
     assert!(st
         .error
         .is_some_and(|error| error.contains("openconnect exited")));
-    let mut idle = Inner {
-        child: None,
-        address: None,
-        ifname: None,
-        tun_index: None,
-        routed: false,
-        error: None,
-        expires: None,
-        publishers_v4: Vec::new(),
-        publishers_v6: Vec::new(),
-    };
-    assert!(!reap(&mut idle));
 }
 
 /// The route hook run for real over stub `route`, `netstat`, `scutil`,

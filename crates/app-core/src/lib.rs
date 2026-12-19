@@ -33,6 +33,7 @@ pub mod file_preview;
 pub use facade::Core;
 pub mod cloud_sync;
 pub mod contracts;
+pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
 pub mod data;
@@ -66,6 +67,12 @@ pub mod net;
 pub mod notes;
 pub mod notification;
 pub mod oauth;
+#[cfg(feature = "operations")]
+mod operation_schema;
+#[cfg(feature = "operations")]
+pub mod operations;
+#[cfg(feature = "os-vault")]
+pub mod os_vault;
 pub mod plan;
 pub mod ports;
 pub(crate) mod read_failure;
@@ -90,6 +97,9 @@ pub(crate) mod submissions;
 pub(crate) mod subscriptions;
 pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
+#[cfg(test)]
+#[path = "tests/support.rs"]
+pub(crate) mod test_support;
 #[cfg(feature = "ts")]
 pub mod ts_export;
 pub mod widgets;

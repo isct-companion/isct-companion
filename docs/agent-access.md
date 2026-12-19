@@ -1,25 +1,46 @@
 # Agent access
 
 IsctCompanion includes a local Streamable HTTP MCP server. Open Settings →
-AI agent access and enable Allow local agents. Under Connect an agent, pick
-Claude Code, Codex, Claude Desktop or Cursor and copy the ready-made setup
-(the token is masked on screen and copied whole). Any other client registers
-the URL shown there as an HTTP MCP server:
+AI assistants and turn on Let AI assistants on this computer connect. The
+assistants found on the computer are listed below it; **Install** sets one up
+(`apps/desktop/src-tauri/src/agent_clients`):
+
+| Assistant      | What Install does                                                                                              | Then                |
+| -------------- | -------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Claude Code    | runs its own `claude mcp add --scope user`                                                                     | start a new session |
+| Codex          | adds the server to `~/.codex/config.toml`, which the command line, the ChatGPT app and the IDE extension share | restart it          |
+| Claude Desktop | opens an extension (`.mcpb`) Claude asks the person about                                                      | confirm in Claude   |
+| Cursor         | adds the server to `~/.cursor/mcp.json`                                                                        | restart it          |
+
+Only the server's own entry is written. A file that cannot be read as what it
+should be (a JSON file with comments, say) is left as it is, and Settings says
+so. Installing again replaces an entry with an older address or token, and
+**Remove** takes the entry out; Claude Desktop removes extensions in its own
+settings. Claude Desktop starts local servers only as programs, so its
+extension passes messages between it and the HTTP server; it runs on the
+Node.js Claude ships and reads the token from the app's own file. A
+development build installs itself as `isct-companion-dev`, beside the
+installed app's entry.
+
+Any other client registers the URL under Other assistants as an HTTP MCP
+server:
 
 ```text
 http://127.0.0.1:47832/mcp
 ```
 
-Use **Copy token** to configure Bearer authentication in your MCP client. Clients
-that accept HTTP headers should send `Authorization: Bearer <access token>`.
+Use **Copy token** there to configure Bearer authentication. Clients that
+accept HTTP headers should send `Authorization: Bearer <access token>`.
 The token stays on this device, outside exported data, and persists across app
 restarts. Keep it private. Keep IsctCompanion open while using the server.
 
 Calls use the desktop's existing Core service, with permission checked on every
 call. The server listens only while Allow local agents is on: the token is
 created the first time it is turned on, and turning it off stops the listener
-(within a few seconds, or immediately from Settings). There is no CLI command,
-stdio adapter, bridge file or direct database mode to configure. The server
+(within a few seconds, or immediately from Settings). The server itself
+speaks only HTTP, with no direct database mode; the command line `isctcomp`
+([development guide](development.md#the-command-line)) is an entry of its own
+and does not go through it. The server
 binds only to loopback; authentication and Host/Origin checks protect the
 endpoint. If the port is unavailable, Settings shows the error and the app
 retries every few seconds, so the server starts once the port frees.
@@ -55,9 +76,22 @@ same database views as the app, including the person's own changes.
   their meetings (and the dates and quarters each meeting is valid for) and
   weekly personal events. A template does not say what is held on a date;
   `schedule` does.
-- `course` (one course with its LMS items and assignments), `search_catalog`,
-  and the imported registration, grade, GPA, requirement and
+- `course` (one course with its LMS items, assignments and intensive dates),
+  `search_catalog`, and the imported registration, grade, GPA, requirement and
   recommended-course records.
+- `course_content(courseId)` is the course page: each LMS section with its
+  text, files and announcements, and every class day with the lesson it is.
+- `lecture_search(query, term)` finds the person's own courses, assignments
+  and exams; `academic_year(year)` is the calendar with their changes applied.
+- `materials_open(courseId, source)` gets a course file; `source` is the `url`
+  of an item, an attachment, or a folder's or a ZIP's file. It answers with the
+  path on this computer, and downloads the file from the LMS first when it is
+  not there, with the app's own session and into the course folder. A file over
+  the person's limit for automatic downloads is fetched only with `large`.
+- `notes_list` gives the person's notes of some lessons, `notes_read` one with
+  its text.
+- `sync_status` says how fresh each source is and what keeps it from being
+  read. `sync_refresh` reads the school data again, like the app's button.
 
 A stored plan or override Core cannot apply is left out of the computation
 and listed under `problems` in `schedule` and `today`, so an answer is never
@@ -78,14 +112,28 @@ returns the absolute path, or the existing workspace as it is; and
 `workspace_status(assignmentId)` lists what `submit/` holds with each file's
 size and SHA-256. The agent writes the files to hand in into `submit/` itself.
 
-Write tools change only the person's own data on this device: the plan
-(`plan_add`, `plan_remove`), weekly personal events (`weekly_event_create`,
-`weekly_event_update`, `weekly_event_delete`) and locally hidden assignments
-(`hide_assignment`, `restore_assignment`), plus `workspace_create` and
-`submission_prepare`. Tools that remove or overwrite carry
-`destructiveHint`; those safe to repeat carry `idempotentHint`. `plan_remove`
-removes the named draft from one quarter. School timetable and enrollment
-records are read independently of the plan.
+Write tools change only the person's own data on this device. Most are the
+app's own changes under their names in Core's list of operations
+(`crates/app-core/src/operations.rs`), with the arguments `isctcomp commit`
+takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
+`link_exam`, `remove_exam`, `record_lesson`, `remove_lesson_mark`,
+`set_assignment_mark`, `save_course`, `delete_course_batch`,
+`set_course_on_timetable`, `save_calendar_exception`,
+`delete_calendar_exception`, `save_intensive_schedule` and `copy_events`. So
+are `materials_open` and the notes tools, with the arguments `isctcomp
+materials` and `isctcomp notes` take. A change to a row names it by the `id` and version a read gave, and is refused
+once the row changed. The others speak of offerings, events and files by id:
+the plan (`plan_add`, `plan_remove`), weekly personal events
+(`weekly_event_create`, `weekly_event_update`, `weekly_event_delete`),
+`notes_save`, `workspace_create` and `submission_prepare`. Tools that remove or
+overwrite carry `destructiveHint`; those safe to repeat carry
+`idempotentHint`. `plan_remove` removes the named draft from one quarter.
+School timetable and enrollment records are read independently of the plan.
+
+The app's settings, study profile, accounts, cloud sync, backup and reset are
+not tools, and neither is deleting a note. A test holds every operation to a
+tool or to a reason it is none (`crates/app-core/src/tests/agent.rs`), so one
+the app gains is decided on, not forgotten.
 
 Writes pass through the same validation and versioned store as the
 application. Each write commits in one transaction, with access checked

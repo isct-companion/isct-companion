@@ -1,38 +1,20 @@
 use super::*;
+use crate::test_support::MemoryVault;
 use crate::{
-    ports::{SecretError, SecretVault},
+    cloud_sync::{CloudFuture, CloudProvider, CloudVersion},
+    events::CoreEvent,
     school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
     sync_state::{self, Commit, Dataset, Due, Key, Outcome},
 };
 use rusqlite::params;
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs};
+use std::fs;
 
-#[derive(Clone, Default)]
-struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
+struct Quiet;
 
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
+impl crate::ports::EventSink for Quiet {
+    fn emit(&self, _: CoreEvent) -> Result<(), crate::ports::EventError> {
         Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
-
-/// The shell's course folder.
-struct Device {
-    root: PathBuf,
-}
-
-impl ResetDevice for Device {
-    fn course_files_root(&self) -> Option<PathBuf> {
-        Some(self.root.clone())
     }
 }
 
@@ -43,13 +25,18 @@ struct Fixture {
 }
 
 fn fixture(name: &str) -> Fixture {
-    let path = std::env::temp_dir().join(format!("isct-reset-{name}-{}", uuid::Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
+    let store = crate::test_support::data(&format!("isct-reset-{name}"));
     let vault = MemoryVault::default();
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     let core = Core::new(store, auth.clone());
     Fixture { core, auth, vault }
 }
+
+/// The school's caches alone, with neither option.
+const CACHES: ResetScope = ResetScope::SchoolCaches {
+    sign_out_web: false,
+    delete_downloads: false,
+};
 
 const KEYS: [(Dataset, &str); 4] = [
     (Dataset::LmsCourse, "7"),
@@ -236,14 +223,10 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
         .unwrap();
     let preferences = setting(store, "preference.theme");
     assert!(preferences.is_some());
-    let scope = ResetScope::SchoolCaches {
-        sign_out_web: false,
-        delete_downloads: false,
-    };
-    let preview = core.reset_preview(scope, None).await.unwrap();
+    let preview = core.reset_preview(CACHES).await.unwrap();
     let generation = core.sync.generation();
 
-    let report = core.reset(scope).await.unwrap();
+    let report = core.reset(CACHES).await.unwrap();
 
     assert_eq!(report.removed_rows, preview.removed_rows);
     // 6 record rows, FTS, 4 keys, 1 run, 2 settings.
@@ -295,13 +278,12 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
     assert!(!commit_leased_at(core, generation, &key));
     assert_eq!(count(store, "dataset_state"), 0);
     assert!(commit_leased_at(core, core.sync.generation(), &key));
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 /// The two options remove what the panel promises and nothing else:
 /// downloaded files go and their bytes are counted, the notes folder is
-/// untouched. A shell that lends no device is refused before anything
-/// closes.
+/// untouched. Before a shell named the course folder it is refused,
+/// and nothing closes.
 #[tokio::test]
 async fn school_cache_options_remove_downloads_and_web_session_but_never_notes() {
     let fixture = fixture("options");
@@ -319,7 +301,7 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
     assert_eq!(core.sync.generation(), generation);
     assert_eq!(count(&core.store, "lms_courses"), 1);
 
-    let root = std::env::temp_dir().join(format!("isct-reset-files-{}", uuid::Uuid::new_v4()));
+    let root = crate::test_support::folder("isct-reset-files");
     let course = root.join("material").join("2026-3Q").join("MTH.A201");
     fs::create_dir_all(course.join("materials")).unwrap();
     fs::create_dir_all(course.join("notes")).unwrap();
@@ -327,24 +309,16 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
     fs::write(&material, vec![0u8; 4096]).unwrap();
     let note = course.join("notes").join("week-1-0123abcd.md");
     fs::write(&note, "my notes").unwrap();
-    let device = Arc::new(Device { root: root.clone() });
+    core.course_files.start(root.clone()).unwrap();
 
-    let preview = core
-        .reset_preview(scope, Some(device.clone() as Arc<dyn ResetDevice>))
-        .await
-        .unwrap();
-    let report = core
-        .reset_with(scope, Some(device.clone() as Arc<dyn ResetDevice>))
-        .await
-        .unwrap();
+    let preview = core.reset_preview(scope).await.unwrap();
+    let report = core.reset(scope).await.unwrap();
 
     assert!(!material.exists());
     assert_eq!(fs::read_to_string(&note).unwrap(), "my notes");
     assert!(report.freed_bytes >= 4096);
     assert!(preview.freed_bytes >= 4096);
     assert_eq!(count(&core.store, "lms_courses"), 0);
-    let _ = fs::remove_dir_all(root);
-    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 /// A second request for the same reset joins the running one: one clear,
@@ -355,15 +329,11 @@ async fn concurrent_resets_join_the_running_one() {
     let fixture = fixture("join");
     seed(&fixture);
     let core = &fixture.core;
-    let scope = ResetScope::SchoolCaches {
-        sign_out_web: false,
-        delete_downloads: false,
-    };
     let generation = core.sync.generation();
 
     let (first, second, other) = tokio::join!(
-        core.reset(scope),
-        core.reset(scope),
+        core.reset(CACHES),
+        core.reset(CACHES),
         core.reset(ResetScope::Everything)
     );
 
@@ -373,12 +343,12 @@ async fn concurrent_resets_join_the_running_one() {
     assert_eq!(core.sync.generation(), generation + 1);
     assert_eq!(store_events(core), 1);
     // The lease is released: the next reset runs on its own.
-    assert_eq!(core.reset(scope).await.unwrap().removed_rows, 0);
+    assert_eq!(core.reset(CACHES).await.unwrap().removed_rows, 0);
     assert_eq!(core.sync.generation(), generation + 2);
 
     // A caller may leave before polling the shared result. The owned task
     // still finishes, and a different reset must then be admitted.
-    drop(core.reset_flight(scope, None).unwrap());
+    drop(core.reset_flight(CACHES).unwrap());
     tokio::time::timeout(Duration::from_secs(5), async {
         while core.sync.generation() == generation + 2 || core.sync.snapshot().resetting {
             tokio::task::yield_now().await;
@@ -389,11 +359,68 @@ async fn concurrent_resets_join_the_running_one() {
     core.reset(ResetScope::Everything).await.unwrap();
     assert_eq!(core.sync.generation(), generation + 4);
     assert_eq!(store_events(core), 0);
-    let _ = fs::remove_dir_all(core.store.directory());
 }
 
 fn store_events(core: &Core) -> usize {
     core.store.user_rows("personal_events").unwrap().len()
+}
+
+/// A cloud a reset may turn off but never reads or writes.
+struct UntouchedCloud;
+
+impl crate::cloud_sync::CloudTransport for UntouchedCloud {
+    fn disconnect(&self, _: CloudProvider) -> Result<(), CloudSyncError> {
+        Ok(())
+    }
+    fn read_workspace<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Option<Value>> {
+        unreachable!("a reset reads no cloud")
+    }
+    fn merge_and_push<'a>(
+        &'a self,
+        _: CloudProvider,
+        _: &'a Value,
+        _: &'a str,
+    ) -> CloudFuture<'a, Value> {
+        unreachable!("a reset writes no cloud")
+    }
+    fn versions<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
+        unreachable!("a reset reads no cloud")
+    }
+    fn restore_documents<'a>(
+        &'a self,
+        _: CloudProvider,
+        _: u64,
+    ) -> CloudFuture<'a, (Value, Value)> {
+        unreachable!("a reset reads no cloud")
+    }
+}
+
+/// A full reset turns every cloud off itself, so the next pass cannot pull
+/// the cleared data back, whichever entry asked for it; clearing the school's
+/// caches leaves sync on.
+#[tokio::test]
+async fn only_a_full_reset_turns_cloud_sync_off() {
+    let fixture = fixture("cloud");
+    let core = &fixture.core;
+    let drive = [CloudProvider::GoogleDrive];
+    let cloud = CloudSync::new(
+        core.store.directory().join("cloud-sync.sqlite"),
+        &drive,
+        &drive,
+    )
+    .unwrap();
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(CloudServices {
+        backup: crate::backup::BackupService::new(core.store.clone()),
+        transport: Arc::new(UntouchedCloud),
+        events: Arc::new(Quiet),
+    });
+    let on = || cloud.state().unwrap().providers[0].enabled;
+    assert!(on());
+    core.reset(CACHES).await.unwrap();
+    assert!(on());
+    core.reset(ResetScope::Everything).await.unwrap();
+    assert!(!on());
 }
 
 /// A full reset is the first-launch state: user data, settings, device
@@ -431,5 +458,4 @@ async fn full_reset_returns_to_first_launch() {
         .lock()
         .unwrap()
         .contains_key("lms-token-science"));
-    let _ = fs::remove_dir_all(core.store.directory());
 }

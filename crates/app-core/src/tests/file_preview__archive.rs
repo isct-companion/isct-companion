@@ -4,18 +4,10 @@ use std::{io::Write, path::PathBuf};
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("core-archive-{name}-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&path).unwrap();
+        let path = crate::test_support::made_folder(&format!("core-archive-{name}"));
         Self(path)
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 pub(crate) fn archive(path: &Path, files: &[(&str, &str)]) {
     let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let options = zip::write::SimpleFileOptions::default();

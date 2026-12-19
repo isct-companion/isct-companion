@@ -180,7 +180,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "study_profile.rs",
         "schedule/mod.rs",
         "schedule/timing.rs",
-        "schedule/requests.rs",
         "schedule/course_detail.rs",
         "schedule/preferences.rs",
         "schedule/course_content.rs",
@@ -222,7 +221,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "course_materials.rs",
         "file_preview/mod.rs",
         "storage.rs",
-        "notes.rs",
         "../../adpt-isct/src/lms.rs",
     ];
     // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.

@@ -58,6 +58,8 @@ jobs:
           # with the feature. Its data is checked in the map's own repository.
           cargo clippy -p app-core -p app-ffi --all-targets --locked -j 2 -- -D warnings
           cargo clippy -p app-core -p app-ffi --features campus-map,volatile-web-sessions --all-targets --locked -j 2 -- -D warnings
+          # The command line, which no app's build compiles.
+          cargo clippy -p app-core --features cli --all-targets --locked -j 2 -- -D warnings
 
   ios:
     name: ${{ inputs.warm-only && 'Warm iOS SDK cache' || 'Swift SDK and iOS Simulator' }}

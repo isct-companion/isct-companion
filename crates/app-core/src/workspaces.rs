@@ -2,11 +2,9 @@
 //! by the app and the MCP tools.
 
 use crate::{
-    course_materials::{course_folder, CourseKey, CourseMaterials, Material},
-    data::DataStore,
-    downloads::Downloader,
+    course_files::CourseFiles,
+    course_materials::{course_folder, CourseKey, Material},
     file_preview::archive::is_junk,
-    notes::NoteStore,
     schedule::{AssignmentDetail, HandInAvailability},
     school_browser::{assignment_detail_in, draft_page},
     storage::{self, StorageError},
@@ -325,7 +323,7 @@ impl Workspaces {
         if !tree.exists() {
             return Ok(0);
         }
-        let tree = tree.canonicalize().map_err(storage_error)?;
+        let tree = storage::canonical(&tree).map_err(storage_error)?;
         let now = SystemTime::now();
         let mut removed = 0;
         for term in child_directories(&tree) {
@@ -355,10 +353,9 @@ impl Workspaces {
     }
 
     fn workspace_dir(&self, path: &str) -> Result<(PathBuf, Meta), WorkspaceError> {
-        let root = storage::workspace_root(&self.root)
-            .canonicalize()
-            .map_err(lookup_error)?;
-        let raw = PathBuf::from(path);
+        let root =
+            storage::canonical(&storage::workspace_root(&self.root)).map_err(lookup_error)?;
+        let raw = storage::plain(Path::new(path));
         let relative = raw.strip_prefix(&root).map_err(|_| not_workspace())?;
         let mut checked = root.clone();
         for component in relative.components() {
@@ -374,7 +371,7 @@ impl Workspaces {
                 return Err(not_workspace());
             }
         }
-        let dir = raw.canonicalize().map_err(lookup_error)?;
+        let dir = storage::canonical(raw).map_err(lookup_error)?;
         let inside = dir
             .strip_prefix(&root)
             .ok()
@@ -433,9 +430,7 @@ fn info(dir: &Path, meta: &Meta) -> WorkspaceInfo {
 /// as Core last selected it, fixed for the whole of each operation.
 #[derive(Clone)]
 pub struct AssignmentWorkspaces {
-    store: DataStore,
-    notes: NoteStore,
-    downloads: Downloader,
+    files: CourseFiles,
 }
 
 /// An attachment `create` could not save into the new workspace.
@@ -466,25 +461,17 @@ pub(crate) struct SubmitFile {
 }
 
 impl AssignmentWorkspaces {
-    pub fn new(store: DataStore, notes: NoteStore, downloads: Downloader) -> Self {
-        Self {
-            store,
-            notes,
-            downloads,
-        }
+    pub(crate) fn new(files: CourseFiles) -> Self {
+        Self { files }
     }
 
-    /// Workspaces under the selected root, for one operation.
     pub fn at(&self) -> Result<Workspaces, WorkspaceError> {
-        self.notes
-            .selected_root()
-            .map(Workspaces::new)
-            .ok_or_else(|| WorkspaceError::Storage("Course storage is not selected yet".into()))
+        Ok(Workspaces::new(self.files.root()?))
     }
 
     /// The assignment as its page shows it, with its course's title.
     pub fn detail(&self, assignment: &str) -> Result<(AssignmentDetail, String), WorkspaceError> {
-        let (workspace, detail) = assignment_detail_in(&self.store, assignment)
+        let (workspace, detail) = assignment_detail_in(&self.files.store, assignment)
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         let detail =
             detail.ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
@@ -510,18 +497,11 @@ impl AssignmentWorkspaces {
         assignment: &str,
     ) -> Result<crate::submissions::LmsModule, WorkspaceError> {
         let workspace = self
+            .files
             .store
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        let row = workspace
-            .get("assignments")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|row| {
-                crate::schedule::visible(row)
-                    && row.get("id").and_then(serde_json::Value::as_str) == Some(assignment)
-            })
+        let row = crate::schedule::visible_by_id(&workspace, "assignments", assignment)
             .ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
         let cmid = row
             .get("lmsCmid")
@@ -540,6 +520,7 @@ impl AssignmentWorkspaces {
     /// deleted, so its workspace stays reachable.
     fn course_folder_of(&self, assignment: &str) -> Result<Option<CourseKey>, WorkspaceError> {
         let workspace = self
+            .files
             .store
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
@@ -550,7 +531,7 @@ impl AssignmentWorkspaces {
                     && crate::schedule::text(row, "id") == Some(assignment)
             })
             .and_then(|row| crate::schedule::text(row, "courseId"))
-            .and_then(|course| course_folder(&self.store, course)))
+            .and_then(|course| course_folder(&self.files.store, course)))
     }
 
     fn known_folder(&self, assignment: &str) -> Result<CourseKey, WorkspaceError> {
@@ -609,11 +590,7 @@ impl AssignmentWorkspaces {
                 missing: Vec::new(),
             });
         }
-        let materials = CourseMaterials::new(
-            self.store.clone(),
-            workspaces.root.clone(),
-            self.downloads.clone(),
-        );
+        let materials = self.files.materials_at(workspaces.root.clone());
         let mut saved = Vec::new();
         let mut missing = Vec::new();
         for attachment in &detail.attachments {

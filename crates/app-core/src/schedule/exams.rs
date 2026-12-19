@@ -252,7 +252,7 @@ fn corrected_session_override(
     let view = existing_override(workspace, key)
         .and_then(|change| {
             let term = session_term(workspace, change)?;
-            let sessions = CourseSessions::new(workspace, &school.rooms, &term, None).ok()?;
+            let sessions = CourseSessions::new(workspace, &school.rooms, &term).ok()?;
             session_exam_view(&sessions, &term, key, change)
         })
         .ok_or(ScheduleError::ExamUnavailable)?;
@@ -483,7 +483,7 @@ fn linked_source_override(
 
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
-pub(super) fn exam_terms(
+pub(crate) fn exam_terms(
     workspace: &Value,
     school: &SchoolReads,
 ) -> std::collections::BTreeSet<String> {
@@ -623,7 +623,7 @@ fn session_exam_views(
     term: &str,
     published: &[ExamView],
 ) -> Vec<ExamView> {
-    let Ok(sessions) = CourseSessions::new(workspace, rooms, term, None) else {
+    let Ok(sessions) = CourseSessions::new(workspace, rooms, term) else {
         return Vec::new();
     };
     array(workspace, "scheduleOverrides")

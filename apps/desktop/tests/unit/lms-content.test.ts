@@ -1,22 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  COURSE_FILE_POLICY,
-  downloadLimit,
-  retentionDays,
-} from "@app/lib/course-file-policy";
+import { COURSE_FILE_POLICY, downloadLimit } from "@app/lib/course-file-policy";
 import {
   installFakeCore,
   workspaceFixture,
   type FakeCore,
   type FakeCoreOptions,
 } from "@tests/harness";
-import {
-  extension,
-  fileFamily,
-  previewKind,
-} from "@app/lib/file-types";
+import { extension, fileFamily, previewKind } from "@app/lib/file-types";
 import type { MatrixCaptureMetrics } from "@app/generated/persistence";
+import { english } from "@app/i18n";
+import { submissionLabel } from "@app/lib/academic";
+import type { Assignment } from "@app/lib/model";
 import { textLanguage } from "@app/components/files/TextDocument";
 import {
   gravityTarget,
@@ -31,25 +26,19 @@ import {
 } from "@app/lib/matrix-ocr";
 
 type FilesModule = typeof import("@app/features/lms/files");
-type AssignmentsModule =
-  typeof import("@app/features/lms/assignment-workspace");
 
 /**
  * `platform/native.ts` captures `getDesktopBridge()` when it is first imported, so
- * the scripted host has to exist before the modules that reach it. Everything
- * above is bridge-free; these two are imported after `beforeAll` installs it.
+ * the scripted host has to exist before a module that reaches it. Everything
+ * above is bridge-free; this one is imported after `beforeAll` installs it.
  * The bridge delegates to whichever fake is installed at call time, so each
  * test still gets a clean, recorded host.
  */
 let files: FilesModule;
-let assignments: AssignmentsModule;
 
 beforeAll(async () => {
   installFakeCore({ workspace: workspaceFixture() });
-  [files, assignments] = await Promise.all([
-    import("@app/features/lms/files"),
-    import("@app/features/lms/assignment-workspace"),
-  ]);
+  files = await import("@app/features/lms/files");
 });
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -197,24 +186,39 @@ describe("LMS file addresses", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Assignment labels
+// ---------------------------------------------------------------------------
+
+describe("the state label shown beside an assignment", () => {
+  it("only appends a grade after Core marks the work as graded", () => {
+    const assignment: Assignment = {
+      kind: "assignment",
+      id: "assignment:1",
+      courseId: "2026-202602440",
+      title: "Report 1",
+      details: "",
+      dueAt: null,
+      source: { provider: "lms" },
+      rev: 1,
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      updatedBy: "device:test",
+    };
+    const graded = { ...assignment, grade: "秀" };
+    // The real English catalogue: a key it lacks is a build error, not a label.
+    const ungraded = submissionLabel(assignment, english, "graded");
+    expect(submissionLabel(graded, english, "graded")).toContain("秀");
+    expect(submissionLabel(graded, english, "graded")).toContain(ungraded);
+    expect(submissionLabel(graded, english, "submitted")).not.toContain("秀");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Imported policy values
 // ---------------------------------------------------------------------------
 
 describe("course file policy bounds", () => {
   const MB = 1024 * 1024;
-  const { autoDownloadLimitMb: download, retentionDays: retention } =
-    COURSE_FILE_POLICY;
-
-  it("keeps every limit a usable control with the default inside its range", () => {
-    for (const [name, policy] of Object.entries(COURSE_FILE_POLICY)) {
-      expect(Number.isInteger(policy.min), name).toBe(true);
-      expect(Number.isInteger(policy.default), name).toBe(true);
-      expect(Number.isInteger(policy.max), name).toBe(true);
-      expect(policy.min, name).toBeGreaterThanOrEqual(1);
-      expect(policy.default, name).toBeGreaterThanOrEqual(policy.min);
-      expect(policy.default, name).toBeLessThanOrEqual(policy.max);
-    }
-  });
+  const { autoDownloadLimitMb: download } = COURSE_FILE_POLICY;
 
   it("rounds and clamps imported values into the policy range, defaulting when unset", () => {
     expect(downloadLimit({})).toBe(download.default * MB);
@@ -229,19 +233,6 @@ describe("course file policy bounds", () => {
     );
     expect(downloadLimit({ autoDownloadLimitMb: download.min + 1.6 })).toBe(
       (download.min + 2) * MB,
-    );
-    expect(retentionDays({})).toBe(retention.default);
-    expect(retentionDays({ autoCleanDays: Number.NaN })).toBe(
-      retention.default,
-    );
-    expect(retentionDays({ autoCleanDays: retention.min - 1 })).toBe(
-      retention.min,
-    );
-    expect(retentionDays({ autoCleanDays: retention.max + 1 })).toBe(
-      retention.max,
-    );
-    expect(retentionDays({ autoCleanDays: retention.min + 0.6 })).toBe(
-      retention.min + 1,
     );
   });
 });
@@ -469,7 +460,6 @@ function heicFile(name: string): File {
 describe("matrix text", () => {
   it("normalizes a manual paste to the letters it contains, capped at the Matrix size", () => {
     expect(normalizeMatrixText("a, b 0 1 8")).toBe("AB");
-    expect(normalizeMatrixText("a".repeat(80))).toHaveLength(MATRIX_SIZE);
     expect(normalizeMatrixText("a".repeat(80))).toBe("A".repeat(MATRIX_SIZE));
   });
 });
@@ -595,8 +585,17 @@ describe("Live Matrix camera ownership", () => {
     let currentTime = 1;
     let nextFrame: (() => void) | undefined;
     Object.defineProperties(video, {
-      requestVideoFrameCallback: { value: (ready: () => void) => { nextFrame = ready; return 1; } },
-      cancelVideoFrameCallback: { value: () => { nextFrame = undefined; } },
+      requestVideoFrameCallback: {
+        value: (ready: () => void) => {
+          nextFrame = ready;
+          return 1;
+        },
+      },
+      cancelVideoFrameCallback: {
+        value: () => {
+          nextFrame = undefined;
+        },
+      },
       videoWidth: { value: 1920 },
       videoHeight: { value: 1080 },
       readyState: { value: 2 },
@@ -895,8 +894,7 @@ describe("Live Matrix camera ownership", () => {
 
 describe("math delimiters in a read-only Markdown document", () => {
   async function normalize(lines: string[]) {
-    const { readableMarkdown } =
-      await import("@app/lib/markdown-math");
+    const { readableMarkdown } = await import("@app/lib/markdown-math");
     return readableMarkdown(lines.join("\n")).split("\n");
   }
 

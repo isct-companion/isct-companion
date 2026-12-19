@@ -120,12 +120,9 @@ export async function scheduleAnswers<T extends unknown[]>(
     response.values.some(
       (result, index) =>
         result.kind !==
-        ((
-          {
-            validateAcademicProfile: "academicProfile",
-            academicTermForDate: "academicTerm",
-          } as Record<string, string>
-        )[queries[index].kind] ?? queries[index].kind),
+        (queries[index].kind === "validateAcademicProfile"
+          ? "academicProfile"
+          : queries[index].kind),
     )
   )
     throw new Error("Core returned an invalid schedule snapshot.");

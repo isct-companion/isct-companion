@@ -18,6 +18,7 @@ pub(crate) const ADMISSION_YEARS: std::ops::RangeInclusive<i64> = 2000..=9999;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum StudyStage {
     Undergraduate,
@@ -30,6 +31,7 @@ pub enum StudyStage {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum StudyEntryKind {
     Regular,
@@ -40,6 +42,7 @@ pub enum StudyEntryKind {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct StudyEnrollment {
     #[serde(default)]

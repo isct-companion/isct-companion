@@ -1,39 +1,5 @@
 use super::*;
-use crate::{
-    data::DataStore, error_code::Coded, ports::SecretVault, school_auth::SchoolCredentials,
-};
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Mutex,
-    },
-};
-
-/// Counts its reads, so a test sees that a refused check never got that far.
-#[derive(Clone, Default)]
-struct CountingVault {
-    items: Arc<Mutex<HashMap<String, String>>>,
-    loads: Arc<AtomicUsize>,
-}
-
-impl SecretVault for CountingVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.items
-            .lock()
-            .unwrap()
-            .insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        self.loads.fetch_add(1, Ordering::SeqCst);
-        Ok(self.items.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.items.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
+use crate::{error_code::Coded, ports::SecretVault, school_auth::SchoolCredentials};
 
 struct Answer(Mutex<Result<(), OwnerCheckError>>);
 
@@ -57,9 +23,8 @@ const ALL: [SavedSecret; 7] = [
 // device check passed; a shell that installed no check gets nothing.
 #[tokio::test]
 async fn every_saved_secret_waits_for_the_device_check() {
-    let root = std::env::temp_dir().join(format!("app-core-secrets-{}", uuid::Uuid::new_v4()));
-    let (store, _) = DataStore::initialize_dir(root).unwrap();
-    let vault = CountingVault::default();
+    let store = crate::test_support::data("app-core-secrets");
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     for (profile, password, otp, matrix) in [
         (
@@ -88,7 +53,7 @@ async fn every_saved_secret_waits_for_the_device_check() {
         .unwrap();
     let core = Core::new(store, auth);
 
-    let before = vault.loads.load(Ordering::SeqCst);
+    let before = vault.touched.lock().unwrap().len();
     for secret in ALL {
         let error = core.read_saved_secret(secret).await.unwrap_err();
         assert_eq!(error.code().name(), "device-check-failed");
@@ -105,7 +70,7 @@ async fn every_saved_secret_waits_for_the_device_check() {
             assert_eq!(error.code().name(), code);
         }
     }
-    assert_eq!(vault.loads.load(Ordering::SeqCst), before);
+    assert_eq!(vault.touched.lock().unwrap().len(), before);
 
     *check.0.lock().unwrap() = Ok(());
     let mut read = Vec::new();

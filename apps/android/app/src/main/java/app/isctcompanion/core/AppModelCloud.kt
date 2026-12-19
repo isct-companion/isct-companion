@@ -55,7 +55,7 @@ internal class CloudBackup(
      * the import like any restore. Core rejects anything that is not a backup. */
     suspend fun importBackup(text: String) {
         val session = session() ?: return
-        session.applyBackup(text).value()
+        session.importBackup(text).value()
         refresh()
         refreshWorkspace()
     }

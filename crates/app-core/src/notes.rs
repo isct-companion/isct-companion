@@ -25,6 +25,13 @@ pub struct CourseFolder {
     pub section: String,
 }
 
+/// Where the pages keep the notes of a lesson: its LMS section id, or its
+/// number in a course whose sections carry no ids.
+#[cfg(feature = "operations")]
+pub(crate) fn section_folder(section: u64) -> String {
+    format!("section-{section}")
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum NoteError {
     #[error("{0}")]
@@ -39,7 +46,7 @@ pub enum NoteError {
 
 /// One process-wide note store shared across storage-root selections.
 #[derive(Clone, Default)]
-pub struct NoteStore(Arc<NoteStoreInner>);
+pub(crate) struct NoteStore(Arc<NoteStoreInner>);
 
 #[derive(Default)]
 struct NoteStoreInner {
@@ -50,7 +57,7 @@ struct NoteStoreInner {
 }
 
 impl NoteStore {
-    pub fn at(&self, root: PathBuf) -> Notes {
+    pub(crate) fn at(&self, root: PathBuf) -> Notes {
         if let Ok(mut selected) = self.0.selected.lock() {
             if selected.is_none() {
                 *selected = Some(root.clone());
@@ -62,9 +69,8 @@ impl NoteStore {
         }
     }
 
-    #[cfg(feature = "desktop-workspaces")]
-    /// The storage root shells selected last, which every course-file
-    /// service uses; `None` before any shell reported one.
+    /// The folder selected last, which every course-file service uses; `None`
+    /// before a shell named one (`CourseFiles::start`).
     pub(crate) fn selected_root(&self) -> Option<PathBuf> {
         self.0
             .selected
@@ -75,7 +81,7 @@ impl NoteStore {
 
     /// Persist a new storage selection while note operations are stopped, then
     /// publish it to future handles. The callback must not call back into notes.
-    pub fn select_root<E>(
+    pub(crate) fn select_root<E>(
         &self,
         root: PathBuf,
         persist: impl FnOnce() -> Result<(), E>,
@@ -286,7 +292,9 @@ fn reject_symlink(path: &Path, message: &str) -> Result<(), NoteError> {
 
 fn canonical_root_if_present(root: &Path) -> Result<Option<PathBuf>, NoteError> {
     if root.exists() {
-        root.canonicalize().map(Some).map_err(storage_error)
+        crate::storage::canonical(root)
+            .map(Some)
+            .map_err(storage_error)
     } else {
         Ok(None)
     }
@@ -299,8 +307,7 @@ fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
         ));
     }
     if let Some(root) = root {
-        if !path
-            .canonicalize()
+        if !crate::storage::canonical(path)
             .map_err(storage_error)?
             .starts_with(root)
         {

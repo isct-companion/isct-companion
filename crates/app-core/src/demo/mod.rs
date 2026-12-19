@@ -27,7 +27,6 @@ use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 /// The moment the scene shows: 2026-07-23 10:20 JST.
@@ -155,12 +154,11 @@ impl MemoryVault {
 /// Written into the store's folder once the whole scene is in place.
 const SEEDED_MARKER: &str = "demo-scene-seeded";
 
-/// Writes the scene into an empty store; the course files and notes go
-/// under `course_root`. A launch after a complete seed leaves everything as
+/// Writes the scene into an empty store. Later launches leave everything as
 /// the last session left it. A seed that stopped halfway (the app quit, the
 /// disk filled) is refused, not resumed: start over by deleting the demo's
 /// data folder.
-pub fn seed(core: &Core, course_root: &Path) -> Result<(), String> {
+pub fn seed(core: &Core) -> Result<(), String> {
     let scene = scene()?;
     let store = &core.store;
     let marker = store.paths().root().join(SEEDED_MARKER);
@@ -223,13 +221,14 @@ pub fn seed(core: &Core, course_root: &Path) -> Result<(), String> {
         }
         Ok(())
     })?;
+    let course_root = core.course_files.root().map_err(text)?;
     for material in &scene.materials {
         let course = course_id(store, material.lms_course)?;
         let folder = course_folder(store, &course).ok_or("demo course has no folder")?;
-        let path = material_path(course_root, &folder, &material.url).map_err(text)?;
+        let path = material_path(&course_root, &folder, &material.url).map_err(text)?;
         std::fs::write(&path, SAMPLE_PDF).map_err(text)?;
     }
-    let notes = core.runtime.notes.at(course_root.to_path_buf());
+    let notes = core.course_files.notes().map_err(text)?;
     for note in &scene.notes {
         let folder = CourseFolder {
             course_id: course_id(store, note.lms_course)?,
@@ -253,10 +252,7 @@ fn school_pull(
 }
 
 fn mutate(core: &Core, intent: WorkspaceIntent) -> Result<(), String> {
-    core.workspace
-        .mutate_commit(intent)
-        .map(|_| ())
-        .map_err(text)
+    core.workspace.commit(intent).map(|_| ()).map_err(text)
 }
 
 /// The internal id of the course the LMS lists as `lms_course`.

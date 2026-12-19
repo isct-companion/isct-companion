@@ -4,51 +4,12 @@ use crate::session::unavailable;
 use crate::{
     json::{project, project_input},
     types::*,
-    JsonValue, Operation, OperationResult, SdkError, Session,
+    Operation, OperationResult, SdkError, Session,
 };
 use app_core::cloud_credentials::CredentialBackup;
 use std::sync::Arc;
 #[uniffi::export]
 impl Session {
-    pub fn save_note(
-        &self,
-        context: CourseFolder,
-        id: String,
-        text: String,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            let notes = i.core.runtime.notes.at(i.files.clone());
-            Ok(OperationResult::File {
-                file: project(notes.save(&i.core.store, project_input(context)?, id, text)?)?,
-            })
-        })
-    }
-    pub fn read_note(&self, context: CourseFolder, id: String) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::File {
-                file: project(i.core.runtime.notes.at(i.files.clone()).read(
-                    &i.core.store,
-                    project_input(context)?,
-                    id,
-                )?)?,
-            })
-        })
-    }
-    pub fn list_notes(
-        &self,
-        course_id: String,
-        sections: Vec<String>,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::Files {
-                files: project(i.core.runtime.notes.at(i.files.clone()).list(
-                    &i.core.store,
-                    &course_id,
-                    sections,
-                )?)?,
-            })
-        })
-    }
     /// What `source` opens as, for the course `course_id`.
     pub fn open_material(
         &self,
@@ -59,11 +20,7 @@ impl Session {
         limit: Option<u64>,
     ) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
-            let service = app_core::course_materials::CourseMaterials::new(
-                i.core.store.clone(),
-                i.files.clone(),
-                i.core.runtime.downloads.clone(),
-            );
+            let service = i.core.course_files.materials()?;
             Ok(OperationResult::Material {
                 material: project(
                     service
@@ -117,19 +74,6 @@ impl Session {
                         SchoolFile::External { url }
                     }
                 },
-            })
-        })
-    }
-    pub fn clean_materials(&self, days: u64) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let service = app_core::course_materials::CourseMaterials::new(
-                i.core.store.clone(),
-                i.files.clone(),
-                i.core.runtime.downloads.clone(),
-            );
-            let count = service.clean(days).await?;
-            Ok(OperationResult::Text {
-                value: count.to_string(),
             })
         })
     }
@@ -188,24 +132,6 @@ impl Session {
             let (sync, services) = i.cloud()?;
             Ok(OperationResult::Cloud {
                 state: project(sync.restore(services.clone(), id).await?)?,
-            })
-        })
-    }
-    /// Parser access also allows SDK consumers to validate public fixtures without network.
-    pub fn parse_lms_resource(
-        &self,
-        html: String,
-        response_url: String,
-        module: String,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |_| {
-            let url = crate::ports::parse_url(&response_url)?;
-            let value = adpt_isct::lms::parse_resource_page(&html, &url, &module);
-            Ok(OperationResult::Document {
-                value: JsonValue(
-                    serde_json::to_value(value)
-                        .map_err(|e| SdkError::new(ErrorCode::Internal, e))?,
-                ),
             })
         })
     }

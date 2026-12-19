@@ -5,6 +5,7 @@
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;
+use crate::test_support::{MemoryVault, NoVault};
 use std::time::Duration;
 
 pub(super) const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
@@ -178,18 +179,11 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
     let queue = WebQueue::default();
     assert!(queue.attach(store.clone()));
     let tasks = RuntimeTasks::default();
-    let cookie = || {
-        vec![WebCookie {
-            url: EXTIC_SESSION.into(),
-            set_cookie: "_idp=t1; path=/".into(),
-        }]
+    let write = |profile, current: bool| {
+        let cookies = extic("t1").cookies;
+        queue.write(&tasks, profile, cookies, Box::new(move || current))
     };
-    let mut first = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| true),
-    );
+    let mut first = write(SchoolAuthProfile::Science, true);
     assert!(
         tokio::time::timeout(WEB_STORE_LIMIT / 2, &mut first)
             .await
@@ -200,12 +194,7 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
     let mut clear = queue.clear(&tasks);
     tokio::time::sleep(WEB_STORE_LIMIT).await;
     assert!(!queue.usable(), "past its limit the store takes no write");
-    let refused = queue.write(
-        &tasks,
-        SchoolAuthProfile::TokyoTech,
-        cookie(),
-        Box::new(|| true),
-    );
+    let refused = write(SchoolAuthProfile::TokyoTech, true);
     assert_eq!(refused.await.unwrap(), Err(WebError::Unavailable));
     assert!(
         tokio::time::timeout(Duration::from_secs(60), &mut clear)
@@ -223,20 +212,10 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
 
     // Queued under the old admission, or no longer the identity to write:
     // answered without reaching the platform.
-    let stale = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| true),
-    );
+    let stale = write(SchoolAuthProfile::Science, true);
     queue.close_admission(&[SchoolAuthProfile::Science]);
     assert_eq!(stale.await.unwrap(), Err(WebError::Stale));
-    let replaced = queue.write(
-        &tasks,
-        SchoolAuthProfile::Science,
-        cookie(),
-        Box::new(|| false),
-    );
+    let replaced = write(SchoolAuthProfile::Science, false);
     assert_eq!(replaced.await.unwrap(), Err(WebError::Stale));
     assert_eq!(store.writes.lock().unwrap().len(), 1);
 }
@@ -293,43 +272,6 @@ fn a_clear_covers_every_school_website_and_no_other() {
     }
     for domain in ["notisct.ac.jp", "example.com", "ac.jp"] {
         assert!(!is_school_domain(domain), "{domain}");
-    }
-}
-
-/// A vault that keeps what it is given.
-#[derive(Clone, Default)]
-pub(crate) struct MemoryVault(Arc<Mutex<std::collections::HashMap<String, String>>>);
-
-impl crate::ports::SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
-
-/// A vault that holds nothing: an account never set up.
-pub(crate) struct NoVault;
-
-impl crate::ports::SecretVault for NoVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
-    }
-
-    fn load(&self, _account: &str) -> Result<Option<String>, crate::ports::SecretError> {
-        Ok(None)
-    }
-
-    fn delete(&self, _account: &str) -> Result<(), crate::ports::SecretError> {
-        Ok(())
     }
 }
 
@@ -629,7 +571,7 @@ struct HeldVault(Arc<HeldVaultState>);
 
 #[derive(Default)]
 struct HeldVaultState {
-    items: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    items: MemoryVault,
     held: std::sync::Mutex<bool>,
     released: std::sync::Condvar,
     reading: std::sync::atomic::AtomicBool,
@@ -645,12 +587,7 @@ impl HeldVault {
 
 impl crate::ports::SecretVault for HeldVault {
     fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
-        self.0
-            .items
-            .lock()
-            .unwrap()
-            .insert(account.into(), secret.into());
-        Ok(())
+        self.0.items.store(account, secret)
     }
     fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
         if account == "school-accounts" {
@@ -663,11 +600,10 @@ impl crate::ports::SecretVault for HeldVault {
                 return Err(crate::ports::SecretError::Access("denied".into()));
             }
         }
-        Ok(self.0.items.lock().unwrap().get(account).cloned())
+        self.0.items.load(account)
     }
     fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
-        self.0.items.lock().unwrap().remove(account);
-        Ok(())
+        self.0.items.delete(account)
     }
 }
 
@@ -906,7 +842,7 @@ impl crate::ports::SecretVault for RefusingVault {
 #[tokio::test]
 async fn a_reset_finishes_each_account_whose_credentials_went() {
     let (science, tokyo) = (SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech);
-    let dir = std::env::temp_dir().join(format!("school-sign-out-{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::folder("school-sign-out");
     let status = dir.join("school-credential-status.json");
     let vault = RefusingVault::default();
     let auth = || {
@@ -954,7 +890,6 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
     assert!(PROFILES
         .iter()
         .all(|profile| !relaunched.sign_out_pending(*profile)));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // A revision always carries the view it was numbered with: shells keep the

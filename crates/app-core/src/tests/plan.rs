@@ -4,6 +4,7 @@ use super::planner::{
 use super::runner::{ReadRefused, ReadRequest};
 use super::*;
 use crate::read_failure::ReadFailure;
+use crate::test_support::{MemoryVault, NoVault};
 use crate::{
     data::DataStore,
     lifecycle::SchoolSite,
@@ -12,7 +13,6 @@ use crate::{
         moodle::{MoodleClient, MoodleFunction, TokenFact, Via},
         Host, Http,
     },
-    ports::{SecretError, SecretVault},
     school_auth::SchoolAuthService,
     school_session::{AccountFacts, SchoolSessions, SignInAdmission, Site},
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome},
@@ -22,38 +22,6 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-#[derive(Default)]
-struct EmptyVault;
-
-impl SecretVault for EmptyVault {
-    fn store(&self, _account: &str, _secret: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-    fn load(&self, _account: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _account: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct MemoryVault(std::sync::Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
 
 /// 12:00 in Japan on a weekday of the third quarter.
 fn now() -> DateTime<Utc> {
@@ -191,6 +159,71 @@ fn plan_with(
         &HashSet::new(),
         now(),
     )
+}
+
+/// Commits `key` the way a read that landed complete does.
+fn complete(
+    transaction: &rusqlite::Transaction<'_>,
+    key: &Key,
+) -> Result<(), crate::data::DataError> {
+    sync_state::commit(
+        transaction,
+        key,
+        Commit {
+            validator: None,
+            outcome: Outcome::Complete,
+            message: None,
+        },
+        crate::clock::now(),
+    )
+}
+
+/// A run over `dataset` that has read nothing yet.
+fn batch(dataset: Dataset, scope: Option<&str>, priority: Priority) -> runner::Batch {
+    runner::Batch {
+        run: "run".into(),
+        group: planner::Group {
+            dataset,
+            scope: scope.map(str::to_owned),
+            term: None,
+        },
+        priority,
+        pending: Default::default(),
+        running: Default::default(),
+        done: Default::default(),
+        failed: Default::default(),
+        held: None,
+        finished_at: None,
+    }
+}
+
+/// What the shells are shown with nothing leased or planned.
+fn snapshot_of(
+    batches: &[runner::Batch],
+    resetting: bool,
+    sessions: &HashMap<SchoolAuthProfile, snapshot::Shown>,
+    inputs: &Inputs,
+) -> SyncSnapshot {
+    snapshot::build(snapshot::Parts {
+        generation: 0,
+        resetting,
+        batches,
+        leased: &HashSet::new(),
+        plan: &[],
+        sessions,
+        inputs,
+        now: now(),
+    })
+}
+
+/// The copy every shell ships, one per language.
+fn catalogs() -> [serde_json::Value; 3] {
+    [
+        include_str!("../../../../resources/locales/en.json"),
+        include_str!("../../../../resources/locales/ja.json"),
+        include_str!("../../../../resources/locales/zh.json"),
+    ]
+    .map(|catalog| serde_json::from_str(catalog).unwrap())
 }
 
 fn find<'a>(plan: &'a [Candidate], wanted: &Key) -> Option<&'a Candidate> {
@@ -564,21 +597,10 @@ async fn a_course_page_opened_before_the_enrolment_list_waits_for_it() {
             },
         )
         .await;
-    let (state, run): (Option<KeyState>, (String, Option<String>)) = store
-        .write(None, |transaction| {
-            let state = sync_state::get(transaction, &outline)?;
-            let run = transaction
-                .query_row("SELECT outcome, error_kind FROM sync_runs", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })
-                .map_err(crate::data::DataError::from)?;
-            Ok::<_, crate::data::DataError>((state, run))
-        })
-        .unwrap();
-    assert_eq!(state.map_or(0, |state| state.failures), 0);
+    assert_eq!(failures(&store, &outline), 0);
     assert_eq!(
-        (run.0.as_str(), run.1.as_deref()),
-        ("waiting", Some("not-enrolled"))
+        last_run(&store),
+        ("waiting".to_string(), Some("not-enrolled".to_string()))
     );
     assert!(engine.snapshot().sources[0].failure.is_none());
 }
@@ -916,12 +938,11 @@ fn a_function_the_token_cannot_serve_moves_only_its_keys_to_the_cookie() {
 }
 
 fn engine(name: &str) -> (PlanEngine, DataStore) {
-    engine_with(name, Arc::new(SchoolAuthService::new(EmptyVault)))
+    engine_with(name, Arc::new(SchoolAuthService::new(NoVault)))
 }
 
 fn engine_with(name: &str, auth: Arc<SchoolAuthService>) -> (PlanEngine, DataStore) {
-    let path = std::env::temp_dir().join(format!("isct-sync-{name}-{}", uuid::Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
+    let store = crate::test_support::data(&format!("isct-sync-{name}"));
     store
         .put_workspace_setting("selectedTerm", serde_json::json!("2026-3Q"))
         .unwrap();
@@ -1089,16 +1110,7 @@ async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
         }
         lease.writer().write(None, |tx| {
             for page in pages {
-                sync_state::commit(
-                    tx,
-                    page,
-                    Commit {
-                        validator: None,
-                        outcome: Outcome::Complete,
-                        message: None,
-                    },
-                    crate::clock::now(),
-                )?;
+                complete(tx, page)?;
             }
             Ok::<_, crate::data::DataError>(())
         })
@@ -1308,18 +1320,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
     assert!(engine.snapshot().resetting);
 
     // The old lease's commit is refused inside the gate and writes nothing.
-    let refused = writer.write(None, |transaction| {
-        sync_state::commit(
-            transaction,
-            &lease.key,
-            Commit {
-                validator: None,
-                outcome: Outcome::Complete,
-                message: None,
-            },
-            crate::clock::now(),
-        )
-    });
+    let refused = writer.write(None, |transaction| complete(transaction, &lease.key));
     assert!(matches!(refused, Err(Gated::Stale)));
     assert!(lease
         .ending(&KeyEnd::failed(ReadFailure::Network, "", "unreachable"))
@@ -1334,18 +1335,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
     let fresh = engine.lease_for_test(Lane::IsctData).unwrap();
     assert!(fresh
         .writer()
-        .write(None, |transaction| {
-            sync_state::commit(
-                transaction,
-                &fresh.key,
-                Commit {
-                    validator: None,
-                    outcome: Outcome::Complete,
-                    message: None,
-                },
-                crate::clock::now(),
-            )
-        })
+        .write(None, |transaction| complete(transaction, &fresh.key))
         .is_ok());
 }
 
@@ -1771,7 +1761,7 @@ async fn a_late_session_event_does_not_take_a_source_back() {
     use crate::school_session::{SchoolSessionSnapshot, SchoolSessionState, SchoolSessions};
     let (engine, _store) = engine("late-session-event");
     let session = |revision: u64, state: SchoolSessionState| {
-        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
         let mut snapshot: SchoolSessionSnapshot = sessions.snapshot();
         snapshot.revision = revision;
         snapshot.profiles.science.state = state;
@@ -1829,27 +1819,17 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         retry: None,
         reason: reason.into(),
     };
-    let batch = |dataset| runner::Batch {
-        run: "r".into(),
-        group: planner::Group {
-            dataset,
-            scope: None,
-            term: None,
-        },
-        priority: Priority::Interactive,
-        pending: Default::default(),
+    let partly_failed = |dataset| runner::Batch {
         running: [(page("profile"), None)].into_iter().collect(),
-        done: Default::default(),
         failed: [
             (page("gpa"), failed(ReadFailure::Http(500), &gpa)),
             (page("grades"), failed(ReadFailure::Parse, &grades)),
         ]
         .into_iter()
         .collect(),
-        held: None,
-        finished_at: None,
+        ..batch(dataset, None, Priority::Interactive)
     };
-    let run = snapshot::run_view(&batch(Dataset::KyomuPage));
+    let run = snapshot::run_view(&partly_failed(Dataset::KyomuPage));
     let detail = run.failure.unwrap().detail.unwrap();
     for quoted in ["gpa: http-500", "grades", grades.as_str()] {
         assert!(detail.contains(quoted), "{quoted} missing from {detail:?}");
@@ -1860,7 +1840,7 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
     assert_eq!(run.current.unwrap().key, "syncStatus.kyomuPage.profile");
     // Other datasets' keys are ids a person cannot read: no detail, and no
     // current item rather than the key standing in for a title.
-    let run = snapshot::run_view(&batch(Dataset::LmsCourse));
+    let run = snapshot::run_view(&partly_failed(Dataset::LmsCourse));
     assert_eq!(run.failure.unwrap().detail, None);
     assert_eq!(run.current, None);
 }
@@ -1875,16 +1855,7 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
         stored(Dataset::LmsEnrolment, "all", None, retry_at),
         stored(Dataset::LmsDeadlines, "all", None, retry_at),
     ]);
-    let snapshot = snapshot::build(snapshot::Parts {
-        generation: 0,
-        resetting: false,
-        batches: &[],
-        leased: &HashSet::new(),
-        plan: &[],
-        sessions: &HashMap::new(),
-        inputs: &inputs,
-        now: now(),
-    });
+    let snapshot = snapshot_of(&[], false, &HashMap::new(), &inputs);
     let scopes_for = |name| {
         &snapshot
             .sources
@@ -1910,29 +1881,14 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
     );
 
     let run = |target: Key, scope: Option<&str>| {
+        let failed = runner::FailedKey {
+            kind: ReadFailure::Timeout,
+            retry: retry_at,
+            reason: "deadline exceeded".into(),
+        };
         snapshot::run_view(&runner::Batch {
-            run: "retry".into(),
-            group: planner::Group {
-                dataset: target.dataset,
-                scope: scope.map(str::to_owned),
-                term: None,
-            },
-            priority: Priority::Visible,
-            pending: Default::default(),
-            running: Default::default(),
-            done: Default::default(),
-            failed: [(
-                target,
-                runner::FailedKey {
-                    kind: ReadFailure::Timeout,
-                    retry: retry_at,
-                    reason: "deadline exceeded".into(),
-                },
-            )]
-            .into_iter()
-            .collect(),
-            held: None,
-            finished_at: None,
+            failed: [(target.clone(), failed)].into_iter().collect(),
+            ..batch(target.dataset, scope, Priority::Visible)
         })
         .retry
         .map(|plan| plan.scopes)
@@ -1978,12 +1934,7 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
 /// A label no catalog has is shown as the raw key on iOS and Android.
 #[test]
 fn every_visible_dataset_has_its_sync_labels_in_every_catalog() {
-    for catalog in [
-        include_str!("../../../../resources/locales/en.json"),
-        include_str!("../../../../resources/locales/ja.json"),
-        include_str!("../../../../resources/locales/zh.json"),
-    ] {
-        let catalog: serde_json::Value = serde_json::from_str(catalog).unwrap();
+    for catalog in catalogs() {
         for dataset in Dataset::ALL
             .into_iter()
             .filter(|dataset| snapshot::shows_run(*dataset))
@@ -2019,18 +1970,9 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     )]);
     let batch = |run: &str, dataset, priority, held| runner::Batch {
         run: run.into(),
-        group: planner::Group {
-            dataset,
-            scope: None,
-            term: None,
-        },
-        priority,
-        pending: Default::default(),
         running: [(key(dataset, "all"), None)].into_iter().collect(),
-        done: Default::default(),
-        failed: Default::default(),
         held,
-        finished_at: None,
+        ..batch(dataset, None, priority)
     };
     let batches = [
         batch("background", Dataset::Reference, Priority::Background, None),
@@ -2045,18 +1987,8 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         ),
         batch("visible", Dataset::LmsCourse, Priority::Visible, None),
     ];
-    let build = |batches, resetting| {
-        snapshot::build(snapshot::Parts {
-            generation: 0,
-            resetting,
-            batches,
-            leased: &HashSet::new(),
-            plan: &[],
-            sessions: &HashMap::new(),
-            inputs: &inputs,
-            now: now(),
-        })
-        .attention
+    let build = |batches: &[runner::Batch], resetting| {
+        snapshot_of(batches, resetting, &HashMap::new(), &inputs).attention
     };
     let primary = build(&batches, false);
     assert_eq!(
@@ -2126,19 +2058,8 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         },
     )]
     .into();
-    let closed = |batches| {
-        snapshot::build(snapshot::Parts {
-            generation: 0,
-            resetting: false,
-            batches,
-            leased: &HashSet::new(),
-            plan: &[],
-            sessions: &sessions,
-            inputs: &inputs,
-            now: now(),
-        })
-        .attention
-    };
+    let closed =
+        |batches: &[runner::Batch]| snapshot_of(batches, false, &sessions, &inputs).attention;
     let paused = [batch(
         "paused",
         Dataset::KyomuPage,
@@ -2166,12 +2087,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
 /// generic reason.
 #[test]
 fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
-    let catalogs = [
-        include_str!("../../../../resources/locales/en.json"),
-        include_str!("../../../../resources/locales/ja.json"),
-        include_str!("../../../../resources/locales/zh.json"),
-    ]
-    .map(|catalog| serde_json::from_str::<serde_json::Value>(catalog).unwrap());
+    let catalogs = catalogs();
     let reason = |kind: &str| {
         let mut state = stored(
             Dataset::Reference,
@@ -2181,17 +2097,7 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
         );
         state.1.last_error = Some(ReadFailure::from_stored(kind));
         let inputs = inputs(vec![state]);
-        let projected = snapshot::build(snapshot::Parts {
-            generation: 0,
-            resetting: false,
-            batches: &[],
-            leased: &HashSet::new(),
-            plan: &[],
-            sessions: &HashMap::new(),
-            inputs: &inputs,
-            now: now(),
-        });
-        projected
+        snapshot_of(&[], false, &HashMap::new(), &inputs)
             .sources
             .into_iter()
             .find(|source| source.source == "references")

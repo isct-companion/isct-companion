@@ -176,7 +176,7 @@ pub struct CourseMaterials {
 }
 
 impl CourseMaterials {
-    pub fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
+    pub(crate) fn new(store: DataStore, root: PathBuf, downloads: Downloader) -> Self {
         Self {
             store,
             root,
@@ -496,7 +496,7 @@ impl CourseMaterials {
         .await;
     }
 
-    fn automatic_download_limit(&self) -> u64 {
+    pub(crate) fn automatic_download_limit(&self) -> u64 {
         self.store
             .load_fields(&[])
             .ok()
@@ -507,15 +507,6 @@ impl CourseMaterials {
             })
             .map(|mb| mb.clamp(1, 1024) * 1024 * 1024)
             .unwrap_or(DEFAULT_AUTO_DOWNLOAD_BYTES)
-    }
-
-    /// Remove stale cache files from the current and legacy material layouts,
-    /// and partial downloads orphaned by another (crashed or killed) process.
-    /// User notes, workspace files, symlinks and this process's partial
-    /// downloads are never traversed or removed.
-    pub async fn clean(&self, days: u64) -> Result<usize, MaterialError> {
-        let root = self.root.clone();
-        blocking(move || clean_materials(&root, days)).await
     }
 }
 
@@ -736,7 +727,11 @@ fn storage_error(error: impl std::fmt::Display + 'static) -> MaterialError {
     }
 }
 
-fn clean_materials(root: &Path, days: u64) -> Result<usize, MaterialError> {
+/// Removes stale cache files from the current and legacy material layouts,
+/// and partial downloads orphaned by another (crashed or killed) process.
+/// User notes, workspace files, symlinks and this process's partial downloads
+/// are never traversed or removed.
+pub(crate) fn clean_materials(root: &Path, days: u64) -> Result<usize, MaterialError> {
     let age = Duration::from_secs(days.clamp(1, MAX_RETENTION_DAYS) * 24 * 60 * 60);
     let mut removed = 0;
     for directory in material_directories(root)? {
@@ -775,7 +770,7 @@ fn material_directories(root: &Path) -> Result<Vec<PathBuf>, MaterialError> {
     if !root.exists() {
         return Ok(Vec::new());
     }
-    let root = root.canonicalize().map_err(storage_error)?;
+    let root = crate::storage::canonical(&root).map_err(storage_error)?;
     let mut directories = Vec::new();
     for term in child_directories(&root)? {
         for course in child_directories(&term)? {

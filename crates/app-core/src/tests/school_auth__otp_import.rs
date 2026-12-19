@@ -29,26 +29,23 @@ fn school() -> Parameters {
     }
 }
 
+/// The code an import gives at second 59, RFC 6238's first time.
+fn code(imported: &OtpImportAccount) -> String {
+    super::super::current_otp_at(&imported.setup, 59)
+        .unwrap()
+        .otp
+}
+
 #[test]
 fn standard_and_google_imports_preserve_accounts_and_real_totp_parameters() {
     let raw="otpauth://totp/Science%20Tokyo%3Astudent?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Science%20Tokyo";
     let imported = import_otp(raw).unwrap();
     assert_eq!(imported[0].label, "Science Tokyo:student");
     assert_eq!(imported[0].issuer, "Science Tokyo");
-    assert_eq!(
-        super::super::current_otp_at(&imported[0].setup, 59)
-            .unwrap()
-            .otp,
-        "287082"
-    );
+    assert_eq!(code(&imported[0]), "287082");
     // A bare secret (TitechApp's export), grouped as some apps display it.
     let bare = import_otp(" GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ\n").unwrap();
-    assert_eq!(
-        super::super::current_otp_at(&bare[0].setup, 59)
-            .unwrap()
-            .otp,
-        "287082"
-    );
+    assert_eq!(code(&bare[0]), "287082");
     let mut second = school();
     second.name = "Other:student".into();
     second.issuer = "Other".into();
@@ -56,25 +53,11 @@ fn standard_and_google_imports_preserve_accounts_and_real_totp_parameters() {
     let imported = import_otp(&google(vec![school(), second], 1)).unwrap();
     assert_eq!(imported.len(), 2);
     assert_eq!(imported[0].label, "Science Tokyo:student");
-    assert_eq!(
-        super::super::current_otp_at(&imported[0].setup, 59)
-            .unwrap()
-            .otp,
-        "287082"
-    );
-    assert_eq!(
-        super::super::current_otp_at(&imported[1].setup, 59)
-            .unwrap()
-            .otp,
-        "94287082"
-    ); // Current Google Authenticator exports are version 2 with the same fields.
+    assert_eq!(code(&imported[0]), "287082");
+    assert_eq!(code(&imported[1]), "94287082");
+    // Current Google Authenticator exports are version 2 with the same fields.
     let current = import_otp(&export(vec![school()], 1, 2)).unwrap();
-    assert_eq!(
-        super::super::current_otp_at(&current[0].setup, 59)
-            .unwrap()
-            .otp,
-        "287082"
-    );
+    assert_eq!(code(&current[0]), "287082");
     assert!(import_otp(&export(vec![school()], 1, 3)).is_err());
 }
 

@@ -110,6 +110,13 @@ synchronizable Keychain access in the distributed desktop app.
 
 macOS bundles require Xcode and XcodeGen for the WidgetKit extension.
 The extension is signed before Tauri places it in `Contents/PlugIns`.
+A bundle signed with the release identity also carries the command line, as
+`Contents/Helpers/isctcomp.app` (`scripts/desktop/macos-cli.mjs`). It reuses
+the app's provisioning profile and is signed under the identifier
+`app.isctcompanion`, so it needs no App ID, profile or secret of its own. Its
+bundle identifier stays `app.isctcompanion.cli`. The release workflow starts it
+once, because macOS kills a program whose profile does not allow its keychain
+group and `codesign` does not check that.
 Campus VPN is built for both Macs and Windows x64. Each Mac target builds on
 a runner of its own architecture (`macos-15`, `macos-15-intel`), and
 `yarn desktop:vpn` there bundles that host's Homebrew openconnect; Homebrew

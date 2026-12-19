@@ -319,15 +319,9 @@ fn the_snapshot_decides_each_dataset_and_source() {
         .collect();
     let failed = DataState::Failed {
         failure: SyncFailure {
-            kind: "timeout".into(),
-            reason: Label {
-                key: "syncStatus.failure.timedOut".into(),
-                args: serde_json::json!({}),
-            },
-            keys_failed: 1,
             retry_at: Some(retry_at),
             explanation: Some("schoolSession.problem.unanswered".into()),
-            detail: None,
+            ..timeout()
         },
     };
     assert_eq!(

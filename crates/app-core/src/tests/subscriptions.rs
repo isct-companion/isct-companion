@@ -46,6 +46,17 @@ fn guide(year: i32) -> Departments {
     serde_json::from_str(&isct_data(&format!("departments-v2/{year}.json"))).unwrap()
 }
 
+/// Commits a published calendar or guide; how many rows changed.
+fn applied(
+    connection: &mut Connection,
+    calendar: Option<&AcademicCalendar>,
+    departments: Option<&Departments>,
+) -> usize {
+    commit_on(connection, |tx| apply_reference(tx, calendar, departments))
+        .unwrap()
+        .0
+}
+
 #[test]
 #[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
 fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohort() {
@@ -53,16 +64,8 @@ fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohor
     let departments_2025 = guide(2025);
     let departments_2026 = guide(2026);
     let mut connection = migrations::open_in_memory().expect("both schemas");
-    commit_on(&mut connection, |tx| {
-        apply_reference(tx, Some(&calendar), Some(&departments_2025))
-    })
-    .map(|(changed, _)| changed)
-    .unwrap();
-    commit_on(&mut connection, |tx| {
-        apply_reference(tx, Some(&calendar), Some(&departments_2026))
-    })
-    .map(|(changed, _)| changed)
-    .unwrap();
+    applied(&mut connection, Some(&calendar), Some(&departments_2025));
+    applied(&mut connection, Some(&calendar), Some(&departments_2026));
 
     let mut statement = connection
         .prepare(
@@ -97,11 +100,7 @@ fn isct_data_independent_calendar_refresh_does_not_remove_guide_recommendations(
     let calendar = serde_json::from_str(&isct_data("academic-calendar/2026.json")).unwrap();
     let departments = guide(2026);
     let mut connection = migrations::open_in_memory().unwrap();
-    commit_on(&mut connection, |tx| {
-        apply_reference(tx, Some(&calendar), Some(&departments))
-    })
-    .map(|(changed, _)| changed)
-    .unwrap();
+    applied(&mut connection, Some(&calendar), Some(&departments));
     let count = |db: &Connection| {
         db.query_row(
             "SELECT COUNT(*) FROM recommended_courses WHERE deleted_at IS NULL",
@@ -112,20 +111,7 @@ fn isct_data_independent_calendar_refresh_does_not_remove_guide_recommendations(
     };
     let before = count(&connection);
     assert!(before > 0);
-    commit_on(&mut connection, |tx| {
-        apply_reference(tx, Some(&calendar), None)
-    })
-    .map(|(changed, _)| changed)
-    .unwrap();
+    applied(&mut connection, Some(&calendar), None);
     assert_eq!(count(&connection), before);
-    assert_eq!(
-        commit_on(&mut connection, |tx| apply_reference(
-            tx,
-            None,
-            Some(&departments)
-        ))
-        .map(|(changed, _)| changed)
-        .unwrap(),
-        0
-    );
+    assert_eq!(applied(&mut connection, None, Some(&departments)), 0);
 }

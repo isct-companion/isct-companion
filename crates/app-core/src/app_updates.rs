@@ -23,7 +23,7 @@ pub enum AppUpdateError {
 }
 
 /// Where each platform's newest installable version is listed. Each listing
-/// has one writer and is complete when it appears (decision `k24p46`).
+/// has one writer and is complete when it appears (decision `approach/mobile-updates-and-sideload`).
 #[cfg(any(test, all(not(feature = "demo"), target_os = "android")))]
 const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releases/download/";
 

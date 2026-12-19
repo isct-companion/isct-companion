@@ -30,7 +30,6 @@ pub struct CoreRuntime {
     /// The engine `Core` owns; the runtime forwards lifecycle facts.
     /// Weak: the engine's store observer owns this runtime.
     plan: PlanHints,
-    pub notes: crate::notes::NoteStore,
     cloud: OnceLock<crate::cloud_sync::CloudSync>,
     pub downloads: crate::downloads::Downloader,
     scheduler: Scheduler,
@@ -44,7 +43,6 @@ impl CoreRuntime {
     pub(crate) fn new(plan: PlanHints) -> Self {
         Self {
             plan,
-            notes: crate::notes::NoteStore::default(),
             cloud: OnceLock::new(),
             downloads: crate::downloads::Downloader::default(),
             scheduler: Scheduler::default(),

@@ -979,8 +979,9 @@
    "termId": "2026-2Q"
   },
   {
-   "kind": "setAdmissionYear",
-   "admissionYear": 2025
+   "kind": "setStudyProfile",
+   "admissionYear": 2025,
+   "studyEnrollments": []
   },
   {
    "kind": "saveEvent",

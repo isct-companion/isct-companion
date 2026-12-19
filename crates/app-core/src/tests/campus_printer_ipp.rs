@@ -1,9 +1,6 @@
 use super::*;
-use crate::{
-    data::DataStore,
-    ports::{SecretError, SecretVault},
-    school_auth::SchoolAuthService,
-};
+use crate::school_auth::SchoolAuthService;
+use crate::test_support::NoVault;
 
 const KEYWORD: u8 = 0x44;
 const MIME: u8 = 0x49;
@@ -127,20 +124,6 @@ fn only_uncompressed_pdf_documents_are_accepted() {
     ));
 }
 
-struct NoAccounts;
-
-impl SecretVault for NoAccounts {
-    fn store(&self, _: &str, _: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
-
 fn job_attribute<'a>(reply: &'a IppRequestResponse, name: &str) -> Option<&'a IppValue> {
     reply
         .attributes()
@@ -154,12 +137,8 @@ fn job_attribute<'a>(reply: &'a IppRequestResponse, name: &str) -> Option<&'a Ip
 // handed back for the person's notification.
 #[tokio::test]
 async fn a_failed_send_aborts_the_job_with_cores_message() {
-    let path = std::env::temp_dir().join(format!("campus-ipp-{}", uuid::Uuid::new_v4()));
-    let store = DataStore::initialize_dir(path).unwrap().0;
-    let core = Arc::new(Core::new(
-        store,
-        Arc::new(SchoolAuthService::new(NoAccounts)),
-    ));
+    let store = crate::test_support::data("campus-ipp");
+    let core = Arc::new(Core::new(store, Arc::new(SchoolAuthService::new(NoVault))));
     let queue = CampusPrintQueue::new(
         core,
         "ipp://127.0.0.1:21000/ipp/test".into(),

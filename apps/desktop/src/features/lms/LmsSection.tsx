@@ -1,0 +1,283 @@
+import type { ReactNode } from "react";
+import { Tooltip } from "../../components/ui";
+import { t } from "../../i18n";
+import { extension, fileFamily } from "../../lib/file-types";
+import type { Material, Workspace } from "../../lib/model";
+import { safeUrl } from "./content";
+import type { LocalFile } from "./files";
+import { FolderRow } from "./FolderRow";
+import { ForumActivity } from "./ForumActivity";
+import { FileTile, LmsIcon } from "./LmsIcon";
+import { RichContent, type LinkedFolders } from "./RichContent";
+import type { useCourseNotes } from "./useCourseNotes";
+import type { CourseView } from "./useCourseView";
+import { resourceFile, type useLmsReader } from "./useLmsReader";
+import type { Section } from "./useOutlineReading";
+
+type Reader = ReturnType<typeof useLmsReader>;
+
+function MaterialRow({
+  material: m,
+  isArchive,
+  open,
+  onToggle,
+  selected,
+  courseId,
+  limit,
+  reader: { openLink, openPage, openMaterial },
+}: {
+  material: Material;
+  /** Core answered it as a ZIP though its address did not say so. */
+  isArchive: boolean;
+  /** Whether its files are listed under it, for a folder or a ZIP. */
+  open: boolean;
+  onToggle: () => void;
+  selected: boolean;
+  courseId: string;
+  limit: number;
+  reader: Pick<Reader, "openLink" | "openPage" | "openMaterial">;
+}) {
+  const family = fileFamily(m.resourceUrl || "", m.module);
+  const ext = extension(m.resourceUrl || "");
+  // A folder or a ZIP opens in place: its files list under its row.
+  const archive = (family === "archive" && !!resourceFile(m)) || isArchive;
+  const listed =
+    m.module === "folder"
+      ? safeUrl(m.url)
+      : archive
+        ? safeUrl(m.resourceUrl || m.url)
+        : undefined;
+  if (listed)
+    return (
+      <FolderRow
+        title={m.title}
+        url={listed}
+        archive={archive}
+        courseId={courseId}
+        limit={limit}
+        openFile={(fileUrl, name, anchor) => openLink(fileUrl, name, anchor)}
+        openPage={(page) => openPage(page, m.title)}
+        open={open}
+        onToggle={onToggle}
+      />
+    );
+  return (
+    <button
+      type="button"
+      className={`lmsItemRow${selected ? " selected" : ""}`}
+      onClick={(event) => openMaterial(m, event.currentTarget)}
+    >
+      <FileTile family={family} />
+      <span>
+        <b>{m.title}</b>
+        <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
+      </span>
+      <LmsIcon name="chevron" className="lmsRowAction" />
+    </button>
+  );
+}
+
+function SectionNotes({
+  section,
+  notes,
+  open,
+}: {
+  section: Section;
+  notes: LocalFile[];
+  open: Reader["open"];
+}) {
+  const sectionNotes = notes.filter(
+    (note) => note.section === `section-${section.id}`,
+  );
+  const row = (note: LocalFile) => (
+    <button
+      type="button"
+      className="lmsItemRow"
+      key={note.id}
+      onClick={() =>
+        open({
+          id: note.id,
+          title: note.name.trim() || `${section.title} · ${t("lms.note")}`,
+          kind: "note",
+          section: note.section,
+        })
+      }
+    >
+      <FileTile family="note" />
+      {/* The name is the note's first line; that it stays on
+          this device is said once, in the note itself. */}
+      <span>
+        <b>{note.name.trim() || `${section.title} · ${t("lms.note")}`}</b>
+      </span>
+      <LmsIcon name="chevron" className="lmsRowAction" />
+    </button>
+  );
+  return (
+    <>
+      {sectionNotes[0] && row(sectionNotes[0])}
+      {sectionNotes.length > 1 && (
+        <details className="lmsPreviousNotes">
+          <summary>
+            {t("lms.previousNotes")} · {sectionNotes.length - 1}
+          </summary>
+          {sectionNotes.slice(1).map(row)}
+        </details>
+      )}
+    </>
+  );
+}
+
+/** One outline section; in a lesson course, lessons are its pages. */
+export function LmsSection({
+  section,
+  isOpen,
+  toggle,
+  paged,
+  reading,
+  hits,
+  materials,
+  searchText,
+  selected,
+  archiveItems,
+  openFolders,
+  toggleFolder,
+  courseId,
+  limit,
+  locale,
+  notes,
+  reader,
+  folders,
+  children,
+}: {
+  section: Section;
+  isOpen: boolean;
+  toggle: () => void;
+  paged: boolean;
+  reading: boolean;
+  selected?: string;
+  archiveItems: string[];
+  openFolders: string[];
+  toggleFolder: (id: string) => void;
+  courseId: string;
+  limit: number;
+  locale: Workspace["settings"]["locale"];
+  notes: Pick<
+    ReturnType<typeof useCourseNotes>,
+    "notes" | "creatingNote" | "newNote"
+  >;
+  reader: Reader;
+  folders: LinkedFolders;
+  /** The section's assignments. */
+  children: ReactNode;
+} & Pick<CourseView, "hits" | "materials" | "searchText">) {
+  const { open, openLink } = reader;
+  const id = `section:${section.id}`;
+  const items = section.items;
+  const lesson = section.number != null ? section : undefined;
+  return (
+    <section
+      className={`lmsSection${reading ? " reading" : ""}${paged && lesson ? " lmsLessonPage" : ""}`}
+      data-reading-section={id}
+      data-lesson={lesson ? section.id : undefined}
+      data-page={paged ? section.id : undefined}
+    >
+      <div className="lmsSectionHeading">
+        <h3>
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            aria-controls={`lms-panel-${section.id}`}
+            onClick={() => (paged ? undefined : toggle())}
+          >
+            <LmsIcon name="chevron" className="lmsSectionChevron" />
+            {paged && lesson ? (
+              <span className="lmsLessonHead" title={section.title}>
+                <span className="lmsLessonNo">
+                  {lesson.label.padStart(2, "0")}
+                </span>
+                <span>{section.summary || section.title}</span>
+              </span>
+            ) : (
+              <span>{section.title}</span>
+            )}
+            {items.length > 0 && <small>{items.length}</small>}
+          </button>
+        </h3>
+        <Tooltip label={t("lms.newNote")}>
+          <button
+            type="button"
+            className="lmsAddNote"
+            disabled={notes.creatingNote}
+            aria-label={`${t("lms.newNote")} · ${section.title}`}
+            onClick={() => void notes.newNote(section)}
+          >
+            <LmsIcon name="plus" />
+          </button>
+        </Tooltip>
+      </div>
+      {isOpen && (
+        <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
+          {section.summaryHtml && (
+            <RichContent
+              html={section.summaryHtml}
+              openLink={openLink}
+              folders={folders}
+            />
+          )}
+          {items
+            .filter((item) => !hits || hits.materials.has(item.materialId))
+            .map((item) => {
+              const m = materials.get(item.materialId);
+              if (item.kind === "forum")
+                return m ? (
+                  <ForumActivity
+                    key={m.id}
+                    material={m}
+                    item={item}
+                    selected={selected}
+                    locale={locale}
+                    searchText={searchText}
+                    open={open}
+                    openLink={openLink}
+                    folders={folders}
+                  />
+                ) : null;
+              if (
+                item.bodyHtml &&
+                (item.kind === "page" || item.kind === "label")
+              )
+                return (
+                  <article className="lmsInlineActivity" key={item.materialId}>
+                    {/* Moodle names a label after its own text, so only pages get a heading. */}
+                    {item.kind === "page" && <h4>{item.title}</h4>}
+                    <RichContent
+                      html={item.bodyHtml}
+                      openLink={openLink}
+                      folders={folders}
+                    />
+                  </article>
+                );
+              return m ? (
+                <MaterialRow
+                  key={m.id}
+                  material={m}
+                  isArchive={archiveItems.includes(m.id)}
+                  open={openFolders.includes(m.id)}
+                  onToggle={() => toggleFolder(m.id)}
+                  selected={selected === m.id}
+                  courseId={courseId}
+                  limit={limit}
+                  reader={reader}
+                />
+              ) : null;
+            })}
+          {children}
+          <SectionNotes section={section} notes={notes.notes} open={open} />
+          {!section.summaryHtml && !items.length && (
+            <p className="lmsQuiet">{t("lms.noContentInThisSection")}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

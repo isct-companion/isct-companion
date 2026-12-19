@@ -4,10 +4,16 @@ import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import type { AgentConnection } from "../../platform/desktop-bridge";
-import { SegmentedControl, EmptyState } from "../../components/ui";
-import { UiButton } from "../../components/ui";
+import type {
+  AgentClient,
+  AgentClientStatus,
+  AgentConnection,
+} from "../../platform/desktop-bridge";
+import { useToolStatus } from "../../platform/use-tool-status";
+import { errorText } from "../../lib/error-text";
+import { EmptyState, UiButton } from "../../components/ui";
 import {
+  MoreOptions,
   Row,
   SettingsGroup,
   SettingsHeader,
@@ -100,34 +106,35 @@ export function AgentSettings({
           title="settings.agent.connectAnAgent"
           description={
             connection?.state === "listening"
-              ? t("settings.agent.pickYourAssistantBelowAnd")
+              ? t("settings.agent.keepTheAppOpen")
               : undefined
           }
         >
           {connection?.state === "listening" ? (
             <>
-              <div className="commandLine">
-                <code>{connection.url}</code>
-                <UiButton
-                  className="button small"
-                  onClick={() => copy(connection.url)}
-                >
-                  {t("settings.agent.copyURL")}
-                </UiButton>
-              </div>
-              <Row title="settings.agent.accessToken">
-                <UiButton
-                  className="button small"
-                  onClick={() => copy(connection.token)}
-                >
-                  {t("settings.agent.copyToken")}
-                </UiButton>
-              </Row>
-              <AgentSetup
-                url={connection.url}
-                token={connection.token}
-                copy={copy}
-              />
+              <AssistantList notify={notify} />
+              <MoreOptions label="settings.agent.otherAssistants">
+                <p className="groupDescription">
+                  {t("settings.agent.otherAssistantsHint")}
+                </p>
+                <div className="commandLine">
+                  <code>{connection.url}</code>
+                  <UiButton
+                    className="button small"
+                    onClick={() => copy(connection.url)}
+                  >
+                    {t("settings.agent.copyURL")}
+                  </UiButton>
+                </div>
+                <Row title="settings.agent.accessToken">
+                  <UiButton
+                    className="button small"
+                    onClick={() => copy(connection.token)}
+                  >
+                    {t("settings.agent.copyToken")}
+                  </UiButton>
+                </Row>
+              </MoreOptions>
             </>
           ) : (
             <EmptyState
@@ -146,104 +153,67 @@ export function AgentSettings({
   );
 }
 
-type AgentClient = "claude-code" | "codex" | "claude-desktop" | "cursor";
+const ASSISTANTS: Record<AgentClient, { name: string; done: MessageKey }> = {
+  "claude-code": { name: "Claude Code", done: "settings.agent.newSession" },
+  codex: { name: "Codex", done: "settings.agent.restart" },
+  "claude-desktop": {
+    name: "Claude Desktop",
+    done: "settings.agent.confirmInClaude",
+  },
+  cursor: { name: "Cursor", done: "settings.agent.restart" },
+};
 
-const SERVER = "isct-companion";
-
-/**
- * What to paste into each common MCP client. Each client spells a Streamable
- * HTTP server with a Bearer token differently; Claude Desktop has no HTTP
- * transport for local servers, so it goes through `mcp-remote`.
- */
-export function agentSetup(
-  client: AgentClient,
-  url: string,
-  token: string,
-): { where: MessageKey; text: string } {
-  const bearer = `Bearer ${token}`;
-  switch (client) {
-    case "claude-code":
-      return {
-        where: "settings.agent.runInATerminal",
-        text: `claude mcp add --transport http ${SERVER} ${url} --header "Authorization: ${bearer}"`,
-      };
-    case "codex":
-      return {
-        where: "settings.agent.addToCodexConfigToml",
-        text: `[mcp_servers.${SERVER}]\nurl = "${url}"\nhttp_headers = { Authorization = "${bearer}" }`,
-      };
-    case "claude-desktop":
-      return {
-        where: "settings.agent.addToClaudeDesktopConfig",
-        text: JSON.stringify(
-          {
-            mcpServers: {
-              [SERVER]: {
-                command: "npx",
-                args: [
-                  "-y",
-                  "mcp-remote",
-                  url,
-                  "--header",
-                  "Authorization:${AUTH}",
-                ],
-                env: { AUTH: bearer },
-              },
-            },
-          },
-          null,
-          2,
-        ),
-      };
-    case "cursor":
-      return {
-        where: "settings.agent.addToCursorMcpJson",
-        text: JSON.stringify(
-          {
-            mcpServers: {
-              [SERVER]: { url, headers: { Authorization: bearer } },
-            },
-          },
-          null,
-          2,
-        ),
-      };
-  }
-}
-
-/** Ready-to-paste setup per client; the token shows masked but copies whole. */
-function AgentSetup({
-  url,
-  token,
-  copy,
-}: {
-  url: string;
-  token: string;
-  copy: (value: string) => void;
-}) {
-  const [client, setClient] = useState<AgentClient>("claude-code");
-  const setup = agentSetup(client, url, token);
-  const shown = agentSetup(client, url, "•".repeat(8));
-  return (
-    <div className="agentSetup">
-      <SegmentedControl
-        size="xs"
-        value={client}
-        onChange={(value) => setClient(value as AgentClient)}
-        data={[
-          { value: "claude-code", label: "Claude Code" },
-          { value: "codex", label: "Codex" },
-          { value: "claude-desktop", label: "Claude Desktop" },
-          { value: "cursor", label: "Cursor" },
-        ]}
-      />
-      <p>{t(setup.where)}</p>
-      <div className="agentSnippet">
-        <pre>{shown.text}</pre>
-        <UiButton className="button small" onClick={() => copy(setup.text)}>
-          {t("settings.schoolAccounts.copy")}
-        </UiButton>
-      </div>
-    </div>
+/** The assistants on this computer, each connected or removed in one click.
+ * Read again when the window regains focus: Claude Desktop finishes its
+ * install, and removes it, in its own window. */
+function AssistantList({ notify }: { notify: (message: string) => void }) {
+  const { status, checking, check } = useToolStatus<AgentClientStatus[]>(
+    async () => desktopBridge?.agentClients?.(),
   );
+  const [busy, setBusy] = useState<AgentClient>();
+  const change = async (client: AgentClient, install: boolean) => {
+    const { name, done } = ASSISTANTS[client];
+    setBusy(client);
+    try {
+      if (install) await desktopBridge?.installAgentClient?.(client);
+      else await desktopBridge?.removeAgentClient?.(client);
+      notify(t(install ? done : "settings.agent.removed", { name }));
+    } catch (error) {
+      notify(errorText(error));
+    }
+    await check();
+    setBusy(undefined);
+  };
+  if (!status?.length)
+    return (
+      <EmptyState compact icon={Server} role="status">
+        {checking ? t("common.loading") : t("settings.agent.noneFound")}
+      </EmptyState>
+    );
+  return status.map(({ client, installed }) => {
+    // Only Claude takes an extension out again.
+    const fixed = installed && client === "claude-desktop";
+    return (
+      <Row
+        key={client}
+        group
+        titleText={ASSISTANTS[client].name}
+        hint={
+          fixed
+            ? t("settings.agent.removeInClaude")
+            : installed && t("settings.agent.installed")
+        }
+      >
+        {!fixed && (
+          <UiButton
+            className="button small"
+            disabled={busy !== undefined}
+            onClick={() => void change(client, !installed)}
+          >
+            {installed ? t("common.remove") : t("settings.agent.install")}
+          </UiButton>
+        )}
+      </Row>
+    );
+  });
 }

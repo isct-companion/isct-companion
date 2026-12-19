@@ -9,18 +9,15 @@ import {
   flush,
   advance,
   mountApp,
-  overviewFor,
-  planningWeekFor,
-  lectureListFor,
+  applySettings,
+  shellQueries,
   until,
   workspaceFixture,
   YEAR,
-  type FakeCore,
   type FakeCoreOptions,
   type MountedApp,
   readRepoFile,
   schoolProfiles,
-  settingsAfter,
 } from "@tests/harness";
 import type {
   CredentialBackupState,
@@ -118,11 +115,6 @@ async function answerDialog(label: string): Promise<void> {
   await clickButton(dialog, label);
 }
 
-/** Sends a native event to the shell under test. */
-function emitNative(core: FakeCore, event: string, payload: unknown): void {
-  core.emit(event, payload);
-}
-
 function mountSettings(
   route: string,
   options: {
@@ -142,9 +134,7 @@ function mountSettings(
       finder: options.finder,
       capabilities: options.capabilities ?? {},
       queries: {
-        workspaceOverview: (_query, core) => overviewFor(core.workspace),
-        planningWeek: (_query, core) => planningWeekFor(core.workspace),
-        lectureList: (_query, core) => lectureListFor(core.workspace),
+        ...shellQueries,
         academicYears: { currentYear: YEAR },
         ...options.queries,
       },
@@ -181,16 +171,24 @@ const noSession = {
   profiles: schoolProfiles("not-configured", "not-configured"),
 };
 
+/** How Core asks the page to show a state, with no retry time running. */
+const shown = (
+  stateKey: string,
+  reasonKey: string | null = null,
+  recovery: string[] = [],
+) =>
+  ({
+    stateKey,
+    reasonKey,
+    recovery,
+    time: null,
+    retryWaits: false,
+  }) as SchoolProfileSession["presentation"];
+
 /** Core's answer to a Connect that signed in and saved the credentials. */
 const connected = {
   kind: "connected",
-  presentation: {
-    stateKey: "schoolSession.connect.connected",
-    reasonKey: null,
-    recovery: [],
-    time: null,
-    retryWaits: false,
-  },
+  presentation: shown("schoolSession.connect.connected"),
 };
 
 function account(
@@ -204,13 +202,17 @@ function account(
   return card;
 }
 
+/** The accounts page over the credentials `status` says are saved. */
 async function mountAccounts(
-  options: {
-    capabilities?: Record<string, unknown>;
-    handle?: Handler;
-  } = {},
+  options: { status?: SchoolCredentialStatus; handle?: Handler } = {},
 ): Promise<MountedApp> {
-  const mounted = await mountSettings(paths.settings("accounts"), options);
+  const mounted = await mountSettings(paths.settings("accounts"), {
+    handle: (command, args, core) => {
+      if (command === "school_credential_status") return options.status;
+      if (command === "school_session_snapshot") return noSession;
+      return options.handle?.(command, args, core);
+    },
+  });
   app = mounted;
   await wait(() => account(mounted, "science"));
   return mounted;
@@ -259,13 +261,11 @@ describe("School accounts", () => {
         },
       );
       const mounted = await mountAccounts({
+        status: {
+          science: saved({ hasOtp: true }),
+          tokyoTech: notConfigured(),
+        },
         handle: (command) => {
-          if (command === "school_credential_status")
-            return {
-              science: saved({ hasOtp: true }),
-              tokyoTech: notConfigured(),
-            };
-          if (command === "school_session_snapshot") return noSession;
           if (command === "copy_otp_draft" || command === "copy_saved_secret")
             return null;
           if (command === "import_school_otp")
@@ -357,30 +357,20 @@ describe("School accounts", () => {
           kind: "refused",
           reason: "invalid-otp",
           refusalUnsaved: false,
-          presentation: {
-            stateKey: "schoolSession.state.refused",
-            reasonKey: "schoolSession.problem.invalidOtp",
-            recovery: [],
-            time: null,
-            retryWaits: false,
-          },
+          presentation: shown(
+            "schoolSession.state.refused",
+            "schoolSession.problem.invalidOtp",
+          ),
         },
         {
           kind: "not-saved",
-          presentation: {
-            stateKey: "schoolSession.connect.saveFailed",
-            reasonKey: null,
-            recovery: [],
-            time: null,
-            retryWaits: false,
-          },
+          presentation: shown("schoolSession.connect.saveFailed"),
         },
         connected,
       ];
       const mounted = await mountAccounts({
+        status,
         handle: (command) => {
-          if (command === "school_credential_status") return status;
-          if (command === "school_session_snapshot") return noSession;
           if (command === "connect_school") return answers.shift();
           return undefined;
         },
@@ -445,9 +435,8 @@ describe("School accounts", () => {
         };
       };
       const mounted = await mountAccounts({
+        status,
         handle: (command) => {
-          if (command === "school_credential_status") return status;
-          if (command === "school_session_snapshot") return noSession;
           if (command === "retry_school")
             return snapshot(4, { state: "normal" });
           return undefined;
@@ -461,18 +450,15 @@ describe("School accounts", () => {
       // Core offers Retry for a refusal: one call that keeps the saved
       // credentials instead of sending them again.
       await act(async () =>
-        emitNative(
-          mounted.core,
+        mounted.core.emit(
           "school-session",
           snapshot(2, {
             state: "refused",
-            presentation: {
-              stateKey: "schoolSession.state.refused",
-              reasonKey: "failure.theIDOrPasswordWas",
-              recovery: ["retry"],
-              time: null,
-              retryWaits: false,
-            },
+            presentation: shown(
+              "schoolSession.state.refused",
+              "failure.theIDOrPasswordWas",
+              ["retry"],
+            ),
             problem: { kind: "invalid-credentials", message: "HTTP 401" },
           }),
         ),
@@ -489,18 +475,15 @@ describe("School accounts", () => {
       // The emailed-code page means the account has no school OTP: the way
       // on is the portal as it is, unsigned, where the person sets one up.
       await act(async () =>
-        emitNative(
-          mounted.core,
+        mounted.core.emit(
           "school-session",
           snapshot(5, {
             state: "needs-web",
-            presentation: {
-              stateKey: "schoolSession.state.otpNotSetUp",
-              reasonKey: "schoolSession.problem.emailOtp",
-              recovery: ["set-up-otp-on-portal"],
-              time: null,
-              retryWaits: false,
-            },
+            presentation: shown(
+              "schoolSession.state.otpNotSetUp",
+              "schoolSession.problem.emailOtp",
+              ["set-up-otp-on-portal"],
+            ),
             problem: { kind: "email-otp", message: "email" },
           }),
         ),
@@ -516,18 +499,15 @@ describe("School accounts", () => {
       // The LMS stopped at its site policies: the way on is the LMS itself,
       // signed in as usual, where the person agrees.
       await act(async () =>
-        emitNative(
-          mounted.core,
+        mounted.core.emit(
           "school-session",
           snapshot(6, {
             state: "needs-web",
-            presentation: {
-              stateKey: "schoolSession.state.needsWeb",
-              reasonKey: "schoolSession.problem.lmsPolicy",
-              recovery: ["open-lms", "retry"],
-              time: null,
-              retryWaits: false,
-            },
+            presentation: shown(
+              "schoolSession.state.needsWeb",
+              "schoolSession.problem.lmsPolicy",
+              ["open-lms", "retry"],
+            ),
             problem: { kind: "lms-policy", message: "policies" },
           }),
         ),
@@ -549,10 +529,9 @@ describe("School accounts", () => {
         tokyoTech: notConfigured(),
       };
       const mounted = await mountAccounts({
+        status,
         handle: (command) => {
-          if (command === "school_credential_status") return status;
-          if (command === "school_session_snapshot") return noSession;
-          if (command === "delete_school_credentials") {
+          if (command === "delete_credentials") {
             status.science = notConfigured();
             return true;
           }
@@ -563,19 +542,13 @@ describe("School accounts", () => {
       await clickButton(account(mounted, "science"), "Remove");
       const confirm = await wait(() => openDialog());
       // Asking is not doing.
-      expect(mounted.core.commands("delete_school_credentials")).toHaveLength(
-        0,
-      );
+      expect(mounted.core.commands("delete_credentials")).toHaveLength(0);
 
       await clickButton(confirm, "Remove");
       await wait(() =>
-        expect(mounted.core.commands("delete_school_credentials")).toHaveLength(
-          1,
-        ),
+        expect(mounted.core.commands("delete_credentials")).toHaveLength(1),
       );
-      expect(
-        mounted.core.commands("delete_school_credentials")[0].args,
-      ).toEqual({
+      expect(mounted.core.commands("delete_credentials")[0].args).toEqual({
         profile: "science",
       });
     },
@@ -599,14 +572,6 @@ async function pasteInto(input: HTMLInputElement, text: string): Promise<void> {
   await act(async () => input.dispatchEvent(event));
 }
 
-/** A saved Tokyo Tech portal whose Matrix stays hidden until a replacement. */
-const matrixStatus = (
-  overrides: Partial<Portal> = {},
-): SchoolCredentialStatus => ({
-  science: saved({ username: "saved-id", hasOtp: true }),
-  tokyoTech: saved({ username: "id", hasMatrix: true, ...overrides }),
-});
-
 describe("Matrix input", () => {
   it(
     "refuses an incomplete Matrix, keeps a pasted one through a failed save and drops it from the page once saved",
@@ -623,9 +588,8 @@ describe("Matrix input", () => {
       };
       let vaultUp = false;
       const mounted = await mountAccounts({
+        status,
         handle: (command) => {
-          if (command === "school_credential_status") return status;
-          if (command === "school_session_snapshot") return noSession;
           if (command === "parse_school_matrix")
             return { cells, order: "rows" };
           if (command === "connect_school") {
@@ -698,9 +662,8 @@ describe("Matrix input", () => {
         tokyoTech: saved({ hasMatrix: true }),
       };
       const mounted = await mountAccounts({
+        status,
         handle: (command, args) => {
-          if (command === "school_credential_status") return status;
-          if (command === "school_session_snapshot") return noSession;
           if (command === "school_otp_code")
             return {
               otp: "012345",
@@ -769,18 +732,14 @@ describe("Matrix input", () => {
         ),
       );
       // Closing the window to the Dock or the tray hides it.
-      await act(async () =>
-        emitNative(mounted.core, "saved-secrets-hidden", null),
-      );
+      await act(async () => mounted.core.emit("saved-secrets-hidden", null));
       await wait(() => expect(password().value).toBe(""));
       // So does a prompt still open when the window goes: passed afterwards,
       // it shows nothing.
       let pass = () => {};
       prompt = new Promise((resolve) => (pass = resolve));
       await click(labelled(science, "Show password"));
-      await act(async () =>
-        emitNative(mounted.core, "saved-secrets-hidden", null),
-      );
+      await act(async () => mounted.core.emit("saved-secrets-hidden", null));
       await act(async () => pass());
       await wait(() =>
         expect(labelled(science, "Show password").disabled).toBe(false),
@@ -965,8 +924,8 @@ describe("Backup", () => {
       let credentials: CredentialBackupState = "off";
       const mounted = await mountBackup({
         handle: (command, args) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "set_cloud_sync_provider") {
+          if (command === "cloud_state") return cloudState();
+          if (command === "set_cloud_enabled") {
             const enabled = args.enabled === true;
             return cloudState({
               providers: [
@@ -979,13 +938,13 @@ describe("Backup", () => {
               ],
             });
           }
-          if (command === "cloud_credential_sync_state") return credentials;
-          if (command === "enable_cloud_credential_sync") {
+          if (command === "credential_backup_state") return credentials;
+          if (command === "enable_credential_backup") {
             credentials = "on";
             return true;
           }
-          if (command === "change_cloud_credential_sync_password") return true;
-          if (command === "delete_cloud_credential_sync") {
+          if (command === "change_credential_backup_password") return true;
+          if (command === "delete_credential_backup") {
             credentials = "off";
             return true;
           }
@@ -1000,13 +959,9 @@ describe("Backup", () => {
 
       await click(driveToggle(pane));
       await wait(() =>
-        expect(mounted.core.commands("set_cloud_sync_provider")).toHaveLength(
-          1,
-        ),
+        expect(mounted.core.commands("set_cloud_enabled")).toHaveLength(1),
       );
-      expect(
-        mounted.core.commands("set_cloud_sync_provider")[0].args,
-      ).toMatchObject({
+      expect(mounted.core.commands("set_cloud_enabled")[0].args).toMatchObject({
         provider: "google-drive",
         enabled: true,
       });
@@ -1034,7 +989,7 @@ describe("Backup", () => {
       await wait(() =>
         expect(
           mounted.core
-            .commands("change_cloud_credential_sync_password")
+            .commands("change_credential_backup_password")
             .map((call) => call.args),
         ).toEqual([{ current: first, password: next }]),
       );
@@ -1046,9 +1001,7 @@ describe("Backup", () => {
       });
       await click(remove);
       const confirm = await wait(() => openDialog());
-      expect(
-        mounted.core.commands("delete_cloud_credential_sync"),
-      ).toHaveLength(0);
+      expect(mounted.core.commands("delete_credential_backup")).toHaveLength(0);
       await clickButton(confirm, "Delete");
       await wait(() => buttonIn(credentialSync()!, "Set up"));
     },
@@ -1060,8 +1013,8 @@ describe("Backup", () => {
     async () => {
       const mounted = await mountBackup({
         handle: (command) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "sync_cloud_now") return cloudState();
+          if (command === "cloud_state") return cloudState();
+          if (command === "sync_cloud") return cloudState();
           if (command === "preview_cloud_restore")
             return {
               changes: {
@@ -1110,7 +1063,7 @@ describe("Backup", () => {
               },
               unsaved: false,
             };
-          if (command === "restore_cloud_version") return cloudState();
+          if (command === "restore_cloud") return cloudState();
           return undefined;
         },
       });
@@ -1118,18 +1071,18 @@ describe("Backup", () => {
 
       await clickButton(pane, "Upload");
       await wait(() =>
-        expect(mounted.core.commands("sync_cloud_now")).toHaveLength(1),
+        expect(mounted.core.commands("sync_cloud")).toHaveLength(1),
       );
-      expect(mounted.core.commands("sync_cloud_now")[0].args).toMatchObject({
+      expect(mounted.core.commands("sync_cloud")[0].args).toMatchObject({
         direction: "upload",
       });
 
       await wait(() => expect(buttonIn(pane, "Download").disabled).toBe(false));
       await clickButton(pane, "Download");
       await wait(() =>
-        expect(mounted.core.commands("sync_cloud_now")).toHaveLength(2),
+        expect(mounted.core.commands("sync_cloud")).toHaveLength(2),
       );
-      expect(mounted.core.commands("sync_cloud_now")[1].args).toMatchObject({
+      expect(mounted.core.commands("sync_cloud")[1].args).toMatchObject({
         direction: "pull",
       });
 
@@ -1139,13 +1092,13 @@ describe("Backup", () => {
       expect(confirm.textContent).toContain("Gym");
       expect(confirm.querySelector("del")?.textContent).toBe("Mist");
       expect(confirm.querySelector("ins")?.textContent).toBe("Warm");
-      expect(mounted.core.commands("restore_cloud_version")).toHaveLength(0);
+      expect(mounted.core.commands("restore_cloud")).toHaveLength(0);
 
       await clickButton(confirm, "Restore");
       await wait(() =>
-        expect(mounted.core.commands("restore_cloud_version")).toHaveLength(1),
+        expect(mounted.core.commands("restore_cloud")).toHaveLength(1),
       );
-      expect(mounted.core.commands("restore_cloud_version")[0].args).toEqual({
+      expect(mounted.core.commands("restore_cloud")[0].args).toEqual({
         id: "v1",
       });
     },
@@ -1157,8 +1110,8 @@ describe("Backup", () => {
     async () => {
       const mounted = await mountBackup({
         handle: (command, args) => {
-          if (command === "cloud_sync_state") return cloudState();
-          if (command === "set_cloud_sync_automatic")
+          if (command === "cloud_state") return cloudState();
+          if (command === "set_cloud_automatic")
             return cloudState({ automatic: args.automatic === true });
           return undefined;
         },
@@ -1167,23 +1120,18 @@ describe("Backup", () => {
 
       await click(autoToggle(pane));
       await wait(() =>
-        expect(mounted.core.commands("set_cloud_sync_automatic")).toHaveLength(
-          1,
-        ),
+        expect(mounted.core.commands("set_cloud_automatic")).toHaveLength(1),
       );
-      expect(mounted.core.commands("set_cloud_sync_automatic")[0].args).toEqual(
-        {
-          automatic: true,
-        },
-      );
+      expect(mounted.core.commands("set_cloud_automatic")[0].args).toEqual({
+        automatic: true,
+      });
 
       await clickButton(pane, "View ›");
       const restore = () => buttonIn(settingsPane(mounted), "Restore");
       await wait(() => expect(restore().disabled).toBe(false));
       // A transfer Core reports as running holds Restore.
       await act(async () =>
-        emitNative(
-          mounted.core,
+        mounted.core.emit(
           "cloud-sync-state",
           cloudState({ automatic: true, syncing: true }),
         ),
@@ -1193,8 +1141,7 @@ describe("Backup", () => {
       // A restore is an ordinary newest edit: a provider still retrying an
       // upload does not block it.
       await act(async () =>
-        emitNative(
-          mounted.core,
+        mounted.core.emit(
           "cloud-sync-state",
           cloudState({
             automatic: true,
@@ -1273,13 +1220,11 @@ const finderDepartments = () =>
 
 /** Commits the study profile and the settings the way Core stores them. */
 const publishEdits: Apply = (intent, core) => {
+  applySettings(intent, core);
+  if (intent.kind !== "setStudyProfile") return;
   const next = structuredClone(core.workspace);
-  if (intent.kind === "setStudyProfile") {
-    next.academicProfile.admissionYear = intent.admissionYear ?? undefined;
-    next.academicProfile.studyEnrollments = intent.studyEnrollments;
-  } else if (intent.kind === "updateSettings") {
-    next.settings = settingsAfter(next.settings, intent);
-  } else return;
+  next.academicProfile.admissionYear = intent.admissionYear ?? undefined;
+  next.academicProfile.studyEnrollments = intent.studyEnrollments;
   core.publish(next);
 };
 
@@ -1314,7 +1259,7 @@ function studyIntents(mounted: MountedApp) {
 /** Every study-profile write the page sent to Core, accepted or not. */
 const writes = (mounted: MountedApp) =>
   mounted.core
-    .commands("mutate_workspace")
+    .commands("commit")
     .filter(
       ({ args }) =>
         (args.intent as { kind: string }).kind === "setStudyProfile",
@@ -1348,7 +1293,7 @@ async function changeElsewhere(
       ).length;
   const before = reads();
   await act(async () =>
-    emitNative(mounted.core, "workspace-changed", {
+    mounted.core.emit("workspace-changed", {
       seq: mounted.core.commit().seq,
       source: "cloud-sync",
       changes: ["settings"],
@@ -1370,7 +1315,11 @@ describe("Study profile", () => {
         apply: publishEdits,
         handle: (command) =>
           command === "school_credential_status"
-            ? { ...matrixStatus(), suggestedAdmissionYear: 2025 }
+            ? {
+                science: saved(),
+                tokyoTech: notConfigured(),
+                suggestedAdmissionYear: 2025,
+              }
             : undefined,
       });
       const pane = settingsPane(mounted);
@@ -1432,7 +1381,7 @@ describe("Study profile", () => {
         // is the only way to observe a real mutation in flight, and then
         // refuses it. Later saves commit.
         handle: (command) => {
-          if (command !== "mutate_workspace" || !held) return undefined;
+          if (command !== "commit" || !held) return undefined;
           held = false;
           return new Promise((_, reject) => {
             refuse = () => reject(new Error("duplicate term"));
@@ -1549,7 +1498,7 @@ describe("Study profile", () => {
 
 describe("Agent access", () => {
   it(
-    "keeps the token out of the page and copies it, alone or in each client's setup, only on click",
+    "installs and removes an assistant in one click and keeps the token out of the page",
     async () => {
       const url = "http://127.0.0.1:47832/mcp";
       const token = "private-test-token";
@@ -1561,41 +1510,64 @@ describe("Agent access", () => {
       });
       const workspace = workspaceFixture();
       workspace.settings.agentAccess = { enabled: true };
+      // What the computer has; the host changes it as the commands ask.
+      const installed = new Map([
+        ["claude-code", false],
+        ["claude-desktop", true],
+      ]);
+      let refuse = false;
       const mounted = await mountSettings(paths.settings("agent"), {
         workspace,
-        handle: (command) =>
-          command === "agent_connection"
-            ? { state: "listening", url, token }
-            : undefined,
+        handle: (command, args) => {
+          const { client } = (args ?? {}) as { client: string };
+          if (command === "agent_connection")
+            return { state: "listening", url, token };
+          if (command === "agent_clients")
+            return [...installed].map(([client, installed]) => ({
+              client,
+              installed,
+            }));
+          if (
+            command === "install_agent_client" ||
+            command === "remove_agent_client"
+          ) {
+            if (refuse) throw { code: "agent-client-setup", detail: "" };
+            installed.set(client, command === "install_agent_client");
+            return null;
+          }
+          return undefined;
+        },
       });
       app = mounted;
-      const pane = settingsPane(mounted);
+      const pane = await wait(() => settingsPane(mounted));
+      const row = (name: string) =>
+        [...pane.querySelectorAll<HTMLElement>('.row[role="group"]')].find(
+          (row) => row.querySelector("b")?.textContent === name,
+        )!;
 
-      const copyToken = await wait(() => buttonIn(pane, "Copy token"));
-      expect(document.body.innerHTML).not.toContain(token);
-      expect(copy).not.toHaveBeenCalled();
-      await click(copyToken);
-      await wait(() => expect(copy).toHaveBeenCalledTimes(1));
-      expect(copy).toHaveBeenCalledWith(token);
+      await click(await wait(() => buttonIn(row("Claude Code"), "Install")));
+      const remove = await wait(() => buttonIn(row("Claude Code"), "Remove"));
+      // Only Claude can take its extension out, and it says where.
+      expect(row("Claude Desktop").querySelector("button")).toBeNull();
+      expect(row("Claude Desktop").textContent).toContain("Extensions");
+      // An assistant this computer does not have is not offered.
+      expect(pane.textContent).not.toContain("Cursor");
 
-      // Each client's setup carries the address and the whole token.
-      const snippet = () => pane.querySelector<HTMLElement>(".agentSnippet")!;
-      await click(buttonIn(snippet(), "Copy"));
-      await wait(() => expect(copy).toHaveBeenCalledTimes(2));
-      const claude = copy.mock.calls[1][0];
-      expect(claude).toContain(url);
-      expect(claude).toContain(token);
-      await click(
-        [...pane.querySelectorAll("button")].find(
-          (label) => label.textContent === "Codex",
-        )!,
+      // A refused change says so and leaves the row as it is.
+      refuse = true;
+      await click(remove);
+      await wait(() =>
+        expect(document.body.textContent).toContain(
+          "setup could not be changed",
+        ),
       );
-      await click(buttonIn(snippet(), "Copy"));
-      await wait(() => expect(copy).toHaveBeenCalledTimes(3));
-      const codex = copy.mock.calls[2][0];
-      expect(codex).not.toBe(claude);
-      expect(codex).toContain(url);
-      expect(codex).toContain(token);
+      refuse = false;
+      await click(await wait(() => buttonIn(row("Claude Code"), "Remove")));
+      await wait(() => buttonIn(row("Claude Code"), "Install"));
+
+      // Any other assistant takes the address and the whole token.
+      await click(buttonIn(pane, "Copy token"));
+      await wait(() => expect(copy).toHaveBeenCalledWith(token));
       expect(document.body.innerHTML).not.toContain(token);
     },
     TIMEOUT,
@@ -1620,7 +1592,7 @@ describe("Academic calendar profile", () => {
             (query as { profile: Workspace["academicProfile"] }).profile,
         },
         handle: (command) => {
-          if (command === "mutate_workspace" && rejectSave)
+          if (command === "commit" && rejectSave)
             throw new Error("Cannot save profile");
           return undefined;
         },
@@ -1695,7 +1667,7 @@ describe("Page redesign", () => {
           }),
         },
         handle: (command) => {
-          if (command === "mutate_workspace" && rejectSave)
+          if (command === "commit" && rejectSave)
             throw new Error("Cannot save styles");
           return undefined;
         },
@@ -1798,13 +1770,7 @@ describe("Notification preferences", () => {
           return notificationPermission;
         if (command === "notify") return (sent.push(args), true);
       },
-      apply: (intent, core) => {
-        if (intent.kind === "updateSettings")
-          core.publish({
-            ...core.workspace,
-            settings: settingsAfter(core.workspace.settings, intent),
-          });
-      },
+      apply: applySettings,
     });
     const pane = await wait(() => settingsPane(app!));
     // A persisted refusal must not disable reminders after the OS allows them.

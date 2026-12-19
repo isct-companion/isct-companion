@@ -19,6 +19,7 @@ use ts_rs::TS;
 /// Which classes a room is set for.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum RoomScope {
     /// Every weekly class of the course.

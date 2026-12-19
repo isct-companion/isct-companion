@@ -4,7 +4,6 @@ pub(crate) use planning::{planning_week, week_length};
 #[cfg(feature = "ts")]
 pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
-use super::SchoolReads;
 use crate::rooms::{RoomText, Rooms};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -40,6 +39,7 @@ pub enum OccurrenceKind {
 /// quiz (小テスト) or cancelled (休講).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum SessionMark {
     Class,
@@ -204,23 +204,20 @@ pub(crate) struct ScheduleProblem {
     pub(crate) message: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct AgendaOptions {
     pub include_personal: bool,
     pub(crate) include_cancelled_courses: bool,
-    pub courses: Option<Arc<[Value]>>,
-    pub events: Option<Vec<Value>>,
 }
 
 mod planning;
 
+#[cfg(test)]
 impl Default for AgendaOptions {
     fn default() -> Self {
         Self {
             include_personal: true,
             include_cancelled_courses: false,
-            courses: None,
-            events: None,
         }
     }
 }
@@ -298,7 +295,6 @@ impl<'a> CourseSessions<'a> {
         workspace: &'a Value,
         rooms: &'a Rooms,
         term: &'a str,
-        courses: Option<Arc<[Value]>>,
     ) -> Result<Self, ScheduleError> {
         let changes: HashMap<_, _> = array(workspace, "scheduleOverrides")
             .iter()
@@ -315,7 +311,7 @@ impl<'a> CourseSessions<'a> {
             workspace,
             rooms,
             term,
-            courses: courses.unwrap_or_else(|| scheduled_courses(workspace, term).into()),
+            courses: scheduled_courses(workspace, term).into(),
             range: quarter_range(workspace, term)?,
             periods: teaching_periods(workspace)?,
             changes,
@@ -632,13 +628,11 @@ impl<'a> CourseSessions<'a> {
     ) -> Result<Vec<Occurrence>, ScheduleError> {
         let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
         if options.include_personal {
-            let events = options.events.unwrap_or_else(|| {
-                array(self.workspace, "events")
-                    .iter()
-                    .filter(|row| text(row, "termId") == Some(self.term))
-                    .cloned()
-                    .collect()
-            });
+            let events: Vec<Value> = array(self.workspace, "events")
+                .iter()
+                .filter(|row| text(row, "termId") == Some(self.term))
+                .cloned()
+                .collect();
             blocks.extend(personal_occurrences(date, &events)?);
         }
         finalize_agenda(blocks, &self.periods)
@@ -685,7 +679,7 @@ fn session_source<'a>(
     key: &str,
 ) -> Result<Option<(CourseSessions<'a>, Occurrence)>, ScheduleError> {
     for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
-        let sessions = CourseSessions::new(workspace, rooms, term, None)?;
+        let sessions = CourseSessions::new(workspace, rooms, term)?;
         if let Some(session) = sessions.original(key)? {
             return Ok(Some((sessions, session)));
         }
@@ -732,7 +726,7 @@ pub(crate) fn occurrences_on_date(
     options: AgendaOptions,
 ) -> Result<Vec<Occurrence>, ScheduleError> {
     let rooms = Rooms::default();
-    let sessions = CourseSessions::new(workspace, &rooms, term, options.courses.clone())?;
+    let sessions = CourseSessions::new(workspace, &rooms, term)?;
     sessions.agenda_on(date, &[], options)
 }
 
@@ -959,18 +953,6 @@ pub(crate) fn overlap(a: &Occurrence, b: &Occurrence) -> Result<bool, ScheduleEr
     );
     Ok(format!("{}T{}", a.date, a.start_time) < end_b
         && format!("{}T{}", b.date, b.start_time) < end_a)
-}
-
-pub(crate) fn resolve_day_agenda(
-    workspace: &Value,
-    school: &SchoolReads,
-    term: &str,
-    date: &str,
-    options: AgendaOptions,
-) -> Result<Vec<Occurrence>, ScheduleError> {
-    let sessions = CourseSessions::new(workspace, &school.rooms, term, options.courses.clone())?;
-    let published = super::exams::published_exam_views(workspace, school, term);
-    sessions.agenda_on(date, &published, options)
 }
 
 fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Occurrence> {

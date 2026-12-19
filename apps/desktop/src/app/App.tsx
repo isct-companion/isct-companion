@@ -1,24 +1,10 @@
 import { clearZoom } from "../components/timetable/course-zoom";
-import {
-  BookOpen,
-  CalendarDays,
-  Files,
-  Globe,
-  House,
-  Info,
-  SlidersHorizontal,
-  Wrench,
-} from "lucide-react";
-import { CalendarView } from "../pages/today/CalendarView";
-import {
-  ResizableWorkspace,
-  WorkspaceSidebarToggle,
-} from "../components/ResizableWorkspace";
-import { TitlebarNav } from "../components/TitleRow";
-import { usePanelRef } from "react-resizable-panels";
 import { refresh, syncAvailable } from "../platform/sync-intents";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
+import { AppRail, railPagesFor } from "./AppRail";
 import { useOpenHint } from "./useOpenHint";
+import { useShellRoutes } from "./useShellRoutes";
+import { useWidgetRoutes } from "./useWidgetRoutes";
 import { useSync } from "../store/sync";
 import { useAnimatedNavigate } from "./navigation";
 import { SchoolStatusDot } from "./SchoolStatus";
@@ -30,36 +16,17 @@ import {
   type WorkspaceOverview,
 } from "../platform/core-query";
 import { Notifications } from "../components/notifications/notifications";
-import {
-  createHashRouter,
-  RouterProvider,
-  useBlocker,
-  useLocation,
-  useMatch,
-  useParams,
-} from "react-router";
-import {
-  paths,
-  routePatterns,
-  parseRoute,
-  routeRedirect,
-  workspaceRoutes,
-} from "./routes";
+import { createHashRouter, RouterProvider } from "react-router";
+import { paths, workspaceRoutes } from "./routes";
 import { notify } from "../components/notifications/notify";
-import {
-  ErrorBanner,
-  Tooltip,
-  TooltipProvider,
-  UiButton,
-} from "../components/ui";
-import { t, type MessageKey } from "../i18n";
+import { ErrorBanner, TooltipProvider } from "../components/ui";
+import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
 import { nativeOs } from "../platform/desktop-bridge";
-import { railPageOrder, shortcutHint, shortcutPage } from "../lib/shortcuts";
-import { hideNativeSchoolWeb } from "../platform/school-web-exit";
-import { type Page, type Section } from "../lib/route-contract";
-import { Today } from "../pages/today/TodayPage";
+import { shortcutPage } from "../lib/shortcuts";
+import { type Page } from "../lib/route-contract";
+import { HomePage } from "../pages/today/HomePage";
 import type { CourseEntry } from "../features/lms";
 import {
   LectureWorkspacePage,
@@ -68,7 +35,6 @@ import {
 import { useCoursePlanningTerm } from "../pages/courses/useCoursePlanningTerm";
 import { CoursePlanningPage } from "../pages/courses/CoursePlanningPage";
 import { CourseEditors } from "../pages/courses/CourseEditors";
-import { courseEditors } from "../store/course-editors";
 import { Web } from "../pages/web/WebPage";
 import { Settings } from "../pages/settings/SettingsPage";
 import { saveVpnOnDemand } from "../store/vpn-settings";
@@ -76,65 +42,28 @@ import { vpnNoticeText } from "../lib/vpn-text";
 import { About } from "../pages/about/AboutPage";
 import { Tools } from "../pages/tools/ToolsPage";
 import { PastExams } from "../pages/past-exams/PastExamsPage";
-import { availableTools } from "../platform/available-tools";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { useWorkspace } from "../store/useWorkspace";
-import {
-  detectPlatform,
-  resolveCapabilities,
-  type Platform,
-} from "../platform/capabilities";
+import { detectPlatform, resolveCapabilities } from "../platform/capabilities";
 import { useSchoolSession } from "../platform/school-session";
 import type {
   AnnouncementsView,
   SchoolProfileSession,
 } from "../generated/persistence";
-import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import type { AcademicProfile, TermId, Workspace } from "../lib/model";
+import type { AcademicProfile, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
 /** Credentials are saved and the school has not turned them down. */
-/** The rail pages this build shows. */
-const railPagesFor = (platform: Platform) =>
-  pages.filter(
-    (p) =>
-      (p !== "tools" || availableTools(platform).length > 0) &&
-      (p !== "pastExams" || desktopBridge !== undefined),
-  );
-
 const connectedSession = (session: SchoolProfileSession | undefined) =>
   session !== undefined &&
   session.state !== "not-configured" &&
   session.state !== "refused";
-
-const pages = railPageOrder;
-/** What the Undo toast says after a session's mark changed. */
-const SESSION_MARKED: Record<
-  "exam" | "quiz" | "cancelled" | "class",
-  MessageKey
-> = {
-  exam: "app.markedExam",
-  quiz: "app.markedQuiz",
-  cancelled: "app.markedCancelled",
-  class: "app.markedClass",
-};
-// Home orients (today and the week); Lectures is where a course is studied.
-const icons: Record<Page, React.ReactElement> = {
-  timetable: <CalendarDays aria-hidden strokeWidth={1.75} />,
-  home: <House aria-hidden strokeWidth={1.75} />,
-  lectures: <BookOpen aria-hidden strokeWidth={1.75} />,
-  web: <Globe aria-hidden strokeWidth={1.75} />,
-  tools: <Wrench aria-hidden strokeWidth={1.75} />,
-  pastExams: <Files aria-hidden strokeWidth={1.75} />,
-  settings: <SlidersHorizontal aria-hidden strokeWidth={1.75} />,
-  about: <Info aria-hidden strokeWidth={1.75} />,
-};
 
 /** What the shell itself renders: course names and colours, the editors it
  * opens, sync and import state, and the school records its status line
@@ -154,9 +83,6 @@ const SHELL_RECORDS = [
 
 export function WorkspaceApp() {
   useTranslation();
-  // Today folds away beside the calendar as the lecture list does.
-  const todayPanel = usePanelRef();
-  const [todayFolded, setTodayFolded] = useState(false);
   const scienceSession = useSchoolSession(desktopBridge, "science");
   const tokyoTechSession = useSchoolSession(desktopBridge, "tokyo-tech");
   // The shell reads only the records it renders itself; each page asks
@@ -178,69 +104,9 @@ export function WorkspaceApp() {
   const [assignmentsRequest, setAssignmentsRequest] = useState<number>();
   const navigate = useAnimatedNavigate();
   const openAccounts = () => void navigate(paths.settings("accounts"));
-  const widgetNavigate = useRef(navigate);
-  useEffect(() => {
-    widgetNavigate.current = navigate;
-  }, [navigate]);
-  useEffect(() => {
-    if (!storeReady) return;
-    return onWidgetRoute((route) => {
-      switch (route.kind) {
-        case "course":
-          void widgetNavigate.current(paths.lectures(route.courseId));
-          break;
-        case "exam":
-          void widgetNavigate.current(paths.exam(route.key, route.term));
-          break;
-        case "assignment":
-          if (route.courseId) {
-            void widgetNavigate.current(
-              paths.lectures(route.courseId, route.id),
-            );
-            break;
-          }
-          setAssignmentsRequest(Date.now());
-          void widgetNavigate.current(paths.lectures());
-          break;
-        case "assignments":
-        case "unavailableAssignment":
-          setAssignmentsRequest(Date.now());
-          void widgetNavigate.current(paths.lectures());
-          break;
-        case "sync":
-          void widgetNavigate.current(paths.settings("accounts"));
-          break;
-        case "unavailableCourse":
-        case "timetable":
-          void widgetNavigate.current(paths.timetable());
-          break;
-      }
-    });
-  }, [storeReady]);
-  const location = useLocation();
-  const params = useParams();
-  const timetableMatch = useMatch(routePatterns.timetable);
-  const lecturesMatch = useMatch(`${routePatterns.lectures}/*`);
-  const webMatch = useMatch(`${routePatterns.web}/*`);
-  const toolsMatch = useMatch(routePatterns.tools);
-  const pastExamsMatch = useMatch(`${routePatterns.pastExams}/*`);
-  const settingsMatch = useMatch(`${routePatterns.settings}/*`);
-  const aboutMatch = useMatch(routePatterns.about);
-  const page: Page = timetableMatch
-    ? "timetable"
-    : lecturesMatch
-      ? "lectures"
-      : webMatch
-        ? "web"
-        : toolsMatch
-          ? "tools"
-          : pastExamsMatch
-            ? "pastExams"
-            : settingsMatch
-              ? "settings"
-              : aboutMatch
-                ? "about"
-                : "home";
+  useWidgetRoutes(storeReady, navigate, setAssignmentsRequest);
+  const routes = useShellRoutes(navigate, sourceData?.courses);
+  const { page, location, lectureEntry, kept, pagePath } = routes;
   const planningTerm = useCoursePlanningTerm(
     overview.value,
     page === "timetable",
@@ -258,122 +124,12 @@ export function WorkspaceApp() {
       }),
     [],
   );
-  const section = (params.section ?? "general") as Section;
-  const [mountedPages, setMountedPages] = useState<Page[]>([page]);
-  if (!mountedPages.includes(page)) setMountedPages([...mountedPages, page]);
-  const pageRef = useRef<Page>(page);
-  pageRef.current = page;
-  // Switching pages returns to where each page was left (open lecture,
-  // settings section); the course drawer query is not carried.
-  const pageLocations = useRef<Partial<Record<Page, string>>>({});
-  pageLocations.current[page] = location.pathname;
-  // A course zoom stays paired while the course is shown, so back reverses
-  // it; once a page other than the course has played its transition, it ends.
-  useEffect(() => {
-    if (page === "lectures") return;
-    const timer = setTimeout(clearZoom, 400);
-    return () => clearTimeout(timer);
-  }, [page]);
-  const pagePath = (next: Page) =>
-    pageLocations.current[next] ?? paths.page(next);
   const [webContext, setWebContext] = useState<{
     page: "home" | "lectures";
     label: string;
     url: string;
     request: number;
   } | null>(null);
-  // Hidden Activities keep their last route props so another page's params
-  // cannot replace retained subpages. Visible navigation always reads the URL.
-  const renderedRoutes = useRef({
-    section,
-    lectureEntry: null as CourseEntry | null,
-    examEntry: null as { key: string; term: TermId; request: number } | null,
-    pastExamCourse: null as { courseId: string; key: string } | null,
-  });
-  // Timing context and repeated entrances stay in history state, outside the URL.
-  // Returning through the page's remembered URL carries no state; it resumes
-  // the retained entrance rather than starting a new one.
-  const lectureEntry = useMemo<CourseEntry | null>(() => {
-    if (!params.courseId) return null;
-    const retained = renderedRoutes.current.lectureEntry;
-    return {
-      ...location.state?.lectureContext,
-      courseId: params.courseId,
-      assignmentId: params.aid,
-      request:
-        location.state?.lectureRequest ??
-        (retained?.courseId === params.courseId &&
-        retained.assignmentId === params.aid
-          ? retained.request
-          : Date.now()),
-    };
-  }, [params.courseId, params.aid, location.state?.lectureRequest]);
-  const examEntry = useMemo(() => {
-    if (!params.examKey || !params.examTerm) return null;
-    const retained = renderedRoutes.current.examEntry;
-    return {
-      key: params.examKey,
-      term: params.examTerm as TermId,
-      request:
-        location.state?.lectureRequest ??
-        (retained?.key === params.examKey && retained.term === params.examTerm
-          ? retained.request
-          : Date.now()),
-    };
-  }, [params.examKey, params.examTerm, location.state?.lectureRequest]);
-  if (page === "settings") renderedRoutes.current.section = section;
-  if (page === "lectures") {
-    renderedRoutes.current.lectureEntry = lectureEntry;
-    renderedRoutes.current.examEntry = examEntry;
-  }
-  if (page === "pastExams") {
-    const courseId = params.examCourseId;
-    const retained = renderedRoutes.current.pastExamCourse;
-    renderedRoutes.current.pastExamCourse = courseId
-      ? {
-          courseId,
-          key:
-            retained?.courseId === courseId &&
-            !location.state?.pastExamsShortcut
-              ? retained.key
-              : location.key,
-        }
-      : null;
-  }
-  const retainedLecture = renderedRoutes.current.lectureEntry;
-  const pastExamCourse = renderedRoutes.current.pastExamCourse;
-  const blocker = useBlocker(
-    ({ nextLocation }) =>
-      (page === "web" || (page === "lectures" && Boolean(params.courseId))) &&
-      parseRoute(nextLocation.pathname).page !== page,
-  );
-  useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    let cancelled = false;
-    void hideNativeSchoolWeb()
-      .then(() => {
-        if (cancelled) return;
-        if (page === "web") {
-          void desktopBridge?.setKyomuGuide?.([]).catch(() => undefined);
-        }
-        blocker.proceed();
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        notify.error(error);
-        blocker.reset();
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [blocker, page]);
-  useEffect(() => {
-    if (!sourceData) return;
-    const target = routeRedirect(location.pathname + location.search, {
-      courses: sourceData.courses,
-    });
-    if (target) void navigate(target, { replace: true });
-  }, [location.pathname, location.search, sourceData?.courses, navigate]);
   const sync = useSync();
   useCoreLifecycle();
   const { schedulerState, nativeCapabilities, nativeCapabilitiesReady } =
@@ -383,10 +139,6 @@ export function WorkspaceApp() {
     if (storeError && sourceData)
       notify.error(storeError, () => void workspaceStore.reload());
   }, [storeError, Boolean(sourceData)]);
-  useEffect(() => {
-    if (pageRef.current !== "web" && !params.courseId)
-      void hideNativeSchoolWeb().catch(notify.error);
-  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const next = shortcutPage(e, nativeOs(), railPagesFor(detectPlatform()));
@@ -508,7 +260,7 @@ export function WorkspaceApp() {
   };
 
   const keep = (name: Page, node: React.ReactNode) =>
-    mountedPages.includes(name) && (
+    routes.mountedPages.includes(name) && (
       <KeptPage visible={page === name} key={name}>
         <PageErrorBoundary name={name}>{node}</PageErrorBoundary>
       </KeptPage>
@@ -536,9 +288,9 @@ export function WorkspaceApp() {
       placements={workspaceView.placements}
       lectureRailHovered={lectureRailHovered}
       todayTerm={todayTerm}
-      examEntry={renderedRoutes.current.examEntry}
+      examEntry={kept.examEntry}
       openExam={openExam}
-      retainedLecture={retainedLecture}
+      retainedLecture={kept.lectureEntry}
       active={page === "lectures"}
       assignmentsRequest={assignmentsRequest}
       readOnly={readOnly}
@@ -556,141 +308,24 @@ export function WorkspaceApp() {
   const showSchoolSetup =
     !readOnly &&
     !data.importStatus.timetableReviewedAt &&
-    !data.courses.some((course) => !course.deletedAt) &&
+    !data.courses.length &&
     !connectedSession(tokyoTechSession);
-  const todayToggle = (
-    <WorkspaceSidebarToggle
-      panel={todayPanel}
-      collapsed={todayFolded}
-      controls="home-today"
-    />
-  );
   const homePage = (
-    <div
-      className={`homePage${showSchoolSetup ? " needsSetup" : ""}`}
-      data-sidebar-collapsed={todayFolded}
-    >
-      {showSchoolSetup && (
-        // One line: the welcome sheet already offered this, so after
-        // "Later" the page only keeps the way back to it.
-        <aside
-          className="homeSetup"
-          aria-label={t("app.schoolAccountSetup")}
-          title={t("app.connectTokyoTechForYour")}
-        >
-          <span>{t("app.connectYourSchoolAccounts")}</span>
-          <UiButton
-            className="textButton"
-            onClick={() => void navigate(paths.settings("accounts"))}
-          >
-            {t("common.connectSchoolAccounts")} ›
-          </UiButton>
-        </aside>
-      )}
-      <ResizableWorkspace
-        id="home"
-        enabled
-        firstSize={360}
-        firstCollapsible
-        firstPanelRef={todayPanel}
-        onFirstCollapse={setTodayFolded}
-        firstMin={240}
-        firstMax="50%"
-        secondMin="45%"
-      >
-        <div className="homeDay" id="home-today" inert={todayFolded}>
-          <Today
-            data={data}
-            sidebar={todayFolded ? undefined : todayToggle}
-            active={page === "home" && !todayFolded}
-            announcements={announcements?.items}
-            openExam={openExam}
-            open={(courseId, _tab, context) => openLecture(courseId, context)}
-            openEvent={
-              readOnly
-                ? undefined
-                : (event) =>
-                    courseEditors.editEvent({ event, term: event.termId })
-            }
-            openTask={(assignmentId) => {
-              const assignment = data.assignments.find(
-                (item) => item.id === assignmentId,
-              );
-              if (assignment)
-                openLecture(assignment.courseId, { assignmentId });
-            }}
-            hideAssignment={(assignmentId) =>
-              void academicIntentOrThrow({
-                kind: "setAssignmentMark",
-                assignmentId,
-                hidden: true,
-              }).then(
-                () =>
-                  notify.undoable(
-                    t("today.assignmentHidden"),
-                    () =>
-                      void academicIntent({
-                        kind: "setAssignmentMark",
-                        assignmentId,
-                        hidden: false,
-                      }),
-                  ),
-                notify.error,
-              )
-            }
-            openAssignments={() => {
-              setAssignmentsRequest(Date.now());
-              void navigate(paths.lectures());
-            }}
-          />
-        </div>
-        <div className="homeWeek">
-          <CalendarView
-            data={data}
-            titleStart={
-              todayFolded ? <TitlebarNav sidebar={todayToggle} /> : undefined
-            }
-            mark={
-              readOnly
-                ? undefined
-                : (block, as) =>
-                    void workspaceActions
-                      .mutate({ kind: "markSession", key: block.key, mark: as })
-                      .then(
-                        () =>
-                          notify.undoable(
-                            t(SESSION_MARKED[as]),
-                            () =>
-                              void workspaceActions
-                                .mutate({
-                                  kind: "undoMarkSession",
-                                  key: block.key,
-                                })
-                                .catch(notify.error),
-                          ),
-                        notify.error,
-                      )
-            }
-            open={(block) => {
-              if (block.kind === "exam" && block.termId)
-                openExam(block.key, block.termId);
-              else if (block.kind === "course")
-                openLecture(block.id, {
-                  term: block.termId,
-                  date: block.date,
-                  startTime: block.startTime,
-                  endTime: block.endTime,
-                });
-              else {
-                const event = data.events.find((row) => row.id === block.id);
-                if (event && !readOnly)
-                  courseEditors.editEvent({ event, term: event.termId });
-              }
-            }}
-          />
-        </div>
-      </ResizableWorkspace>
-    </div>
+    <HomePage
+      data={data}
+      active={page === "home"}
+      readOnly={readOnly}
+      needsSetup={showSchoolSetup}
+      announcements={announcements?.items}
+      openAccounts={openAccounts}
+      openLecture={openLecture}
+      openExam={openExam}
+      openAssignments={() => {
+        setAssignmentsRequest(Date.now());
+        void navigate(paths.lectures());
+      }}
+      academicIntentOrThrow={academicIntentOrThrow}
+    />
   );
   const webPage = (
     <Web
@@ -726,7 +361,7 @@ export function WorkspaceApp() {
       capabilitiesReady={
         platform !== "native-desktop" || nativeCapabilitiesReady
       }
-      section={renderedRoutes.current.section}
+      section={kept.section}
       setSection={(next) =>
         void navigate(paths.settings(next), { replace: true })
       }
@@ -779,78 +414,23 @@ export function WorkspaceApp() {
       />
     </>
   );
-  const railPages = railPagesFor(platform);
   return (
     <div className="app" data-density={data.settings.density}>
-      <aside className="rail">
-        <nav aria-label={t("app.pages")}>
-          {railPages.map((p) => (
-            <Tooltip
-              key={p}
-              side="right"
-              label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
-            >
-              <UiButton
-                className={page === p ? "active" : ""}
-                onClick={() => navigatePage(p)}
-                onPointerEnter={
-                  p === "lectures"
-                    ? () => setLectureRailHovered(true)
-                    : undefined
-                }
-                onPointerLeave={
-                  p === "lectures"
-                    ? () => setLectureRailHovered(false)
-                    : undefined
-                }
-                onFocus={
-                  p === "lectures"
-                    ? () => setLectureRailHovered(true)
-                    : undefined
-                }
-                onBlur={
-                  p === "lectures"
-                    ? () => setLectureRailHovered(false)
-                    : undefined
-                }
-              >
-                {icons[p]}
-                <span>{navigation[p]}</span>
-              </UiButton>
-            </Tooltip>
-          ))}
-        </nav>
-        <div className="railUtilities">
-          {(["settings", "about"] as const).map((p) => (
-            <Tooltip
-              key={p}
-              side="right"
-              label={
-                shortcutHint(p, nativeOs())
-                  ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
-                  : navigation[p]
-              }
-            >
-              <UiButton
-                className={`railUtility${page === p ? " active" : ""}`}
-                onClick={() => void navigate(pagePath(p))}
-              >
-                {icons[p]}
-                <span>{navigation[p]}</span>
-              </UiButton>
-            </Tooltip>
-          ))}
-          <SchoolStatusDot
-            scienceSession={scienceSession}
-            tokyoTechSession={tokyoTechSession}
-            snapshot={sync}
-            locale={data.settings.locale}
-            refresh={
-              canSync ? () => refresh({ kind: "everything" }) : undefined
-            }
-          />
-        </div>
-      </aside>
+      <AppRail
+        page={page}
+        platform={platform}
+        navigation={navigation}
+        open={navigatePage}
+        setLecturesHovered={setLectureRailHovered}
+      >
+        <SchoolStatusDot
+          scienceSession={scienceSession}
+          tokyoTechSession={tokyoTechSession}
+          snapshot={sync}
+          locale={data.settings.locale}
+          refresh={canSync ? () => refresh({ kind: "everything" }) : undefined}
+        />
+      </AppRail>
       <main
         className={`workspaceMain${page === "home" ? " homeMain" : page === "timetable" ? " timetableMain" : page === "lectures" ? " lecturesMain" : page === "web" ? " webMain" : page === "settings" ? " settingsMain" : page === "about" ? " aboutMain" : ""}`}
       >
@@ -862,8 +442,8 @@ export function WorkspaceApp() {
         {keep(
           "pastExams",
           <PastExams
-            key={pastExamCourse?.key}
-            courseId={pastExamCourse?.courseId}
+            key={kept.pastExamCourse?.key}
+            courseId={kept.pastExamCourse?.courseId}
             active={page === "pastExams"}
           />,
         )}

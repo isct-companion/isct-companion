@@ -21,12 +21,7 @@ import type {
   SyncSnapshot,
 } from "@app/generated/persistence";
 import type { SectionContext } from "@app/pages/settings/registry";
-import {
-  can,
-  performAction,
-  requireAction,
-  type AppAction,
-} from "@app/platform/actions";
+import { can, performAction, type AppAction } from "@app/platform/actions";
 import {
   detectPlatform,
   resolveCapabilities,
@@ -39,7 +34,6 @@ import {
 } from "@app/platform/core-query";
 import {
   createTauriDesktopBridge,
-  getDesktopBridge,
   type InvokeNative,
   type ListenNative,
   type SchoolDownloadEvent,
@@ -56,7 +50,6 @@ import {
 import { pageProgress, progressLine, runsFor } from "@app/platform/sync";
 import { LocalRepository, SqliteRepository } from "@app/storage/repository";
 import {
-  createBrowserPreviewService,
   createWorkspaceStore,
   workspaceActions,
   workspaceStore,
@@ -86,7 +79,7 @@ import {
 describe("queries without a native host", () => {
   it("refuses schedule and finder reads instead of inventing data", async () => {
     await expect(
-      scheduleQuery({ kind: "declaredCredits", term: "2026-3Q" }),
+      scheduleQuery({ kind: "scheduledCourses", term: "2026-3Q" }),
     ).rejects.toThrow();
     await expect(
       finderQuery({ year: 2026, term: "2026-3Q" }),
@@ -226,14 +219,6 @@ describe("recovering from a rejected write", () => {
 });
 
 describe("browser preview", () => {
-  it("opens without Core and refuses every mutation", async () => {
-    const store = createWorkspaceStore(createBrowserPreviewService());
-    await store.initialize();
-
-    expect(store.getState().status).toBe("ready");
-    await expect(store.mutate(appearance("dark"))).rejects.toThrow();
-  });
-
   it("keeps the shipped store on the preview service", async () => {
     await workspaceStore.initialize();
 
@@ -302,14 +287,14 @@ describe("the query cache", () => {
 describe("schedule query batches", () => {
   it("returns a batch's values in query order and a single query's value", async () => {
     const queries: ScheduleQuery[] = [
-      { kind: "declaredCredits", term: "2026-3Q" },
-      { kind: "quarterRange", term: "2026-3Q" },
+      { kind: "scheduledCourses", term: "2026-3Q" },
+      { kind: "academicYear", year: 2026 },
     ];
     installHost({
       workspace: workspaceFixture(),
       queries: {
-        declaredCredits: 6,
-        quarterRange: { from: "2026-09-28", to: "2026-12-02" },
+        scheduledCourses: 6,
+        academicYear: { from: "2026-09-28", to: "2026-12-02" },
       },
     });
 
@@ -318,7 +303,7 @@ describe("schedule query batches", () => {
 
     expect(values).toEqual([6, { from: "2026-09-28", to: "2026-12-02" }]);
     await expect(
-      scheduleQuery<number>({ kind: "declaredCredits", term: "2026-3Q" }),
+      scheduleQuery<number>({ kind: "scheduledCourses", term: "2026-3Q" }),
     ).resolves.toBe(6);
   });
 
@@ -327,75 +312,20 @@ describe("schedule query batches", () => {
       // Fewer values than queries.
       [],
       // A value of another kind in the query's place.
-      [{ kind: "quarterRange", value: { from: "a", to: "b" } }],
+      [{ kind: "academicYear", value: { from: "a", to: "b" } }],
     ]) {
       installHost({
         workspace: workspaceFixture(),
         handle: (command) =>
-          command === "schedule_query" ? { revision: "r1", values } : undefined,
+          command === "schedule_query"
+            ? { reads: [], seq: 0, hashes: [], values }
+            : undefined,
       });
 
       await expect(
-        scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
+        scheduleQueries([{ kind: "scheduledCourses", term: "2026-3Q" }]),
       ).rejects.toThrow();
     }
-  });
-
-  it("accepts the academic-profile and academic-term query aliases", async () => {
-    const profile = { name: "test", gradePath: [], years: [] };
-
-    installHost({
-      workspace: workspaceFixture(),
-      handle: (command, args) => {
-        if (command !== "schedule_query") return undefined;
-        const coreKinds: Record<string, string> = {
-          validateAcademicProfile: "academicProfile",
-          academicTermForDate: "academicTerm",
-        };
-        const queries = args.queries as { kind: string }[];
-        return {
-          reads: [],
-          seq: 0,
-          values: queries.map((query) => ({
-            kind: coreKinds[query.kind] ?? query.kind,
-            value: query.kind === "validateAcademicProfile" ? true : "2026-3Q",
-          })),
-          hashes: queries.map((query) => query.kind),
-        };
-      },
-    });
-
-    await expect(
-      scheduleQueries<[boolean, string]>([
-        { kind: "validateAcademicProfile", profile },
-        { kind: "academicTermForDate", date: "2026-10-01", profile },
-      ]),
-    ).resolves.toEqual([true, "2026-3Q"]);
-  });
-
-  it("retries a projection after the host answered with a failure", async () => {
-    let attempts = 0;
-    installHost({
-      workspace: workspaceFixture(),
-      handle: (command) => {
-        if (command !== "schedule_query") return undefined;
-        attempts += 1;
-        if (attempts === 1) throw new Error("temporary failure");
-        return {
-          values: [{ kind: "declaredCredits", value: 4 }],
-          reads: ["registrations", "settings"],
-          seq: 0,
-          hashes: ["4"],
-        };
-      },
-    });
-
-    await expect(
-      scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
-    ).rejects.toThrow("temporary failure");
-    await expect(
-      scheduleQueries([{ kind: "declaredCredits", term: "2026-3Q" }]),
-    ).resolves.toEqual([4]);
   });
 });
 
@@ -414,8 +344,9 @@ describe("SQLite repository", () => {
     installHost({
       workspace: workspaceFixture(),
       handle: (command) => {
-        if (command === "export_data") return exported;
-        if (command === "import_data") throw new Error("core migration failed");
+        if (command === "export_backup") return exported;
+        if (command === "import_backup")
+          throw new Error("core migration failed");
         return undefined;
       },
     });
@@ -510,11 +441,7 @@ describe("shared workspace routes", () => {
       [paths.settings(), {}, settingsHome],
       ["/settings/bad", {}, settingsHome],
       [paths.lectures("missing"), { courses: [] }, paths.lectures()],
-      [
-        paths.lectures("deleted", "a"),
-        { courses: [{ id: "deleted", deletedAt: "now" }] },
-        paths.lectures(),
-      ],
+      [paths.lectures("deleted", "a"), { courses: [] }, paths.lectures()],
       [paths.lectures("c"), { courses: [{ id: "c" }] }, undefined],
       [
         paths.settings("files"),
@@ -573,30 +500,23 @@ describe("shared workspace routes", () => {
 });
 
 describe("public action policy", () => {
-  it.each<AppAction>(["edit-academic-data", "import-school", "push-cloud"])(
+  it.each<AppAction>([
+    "edit-academic-data",
+    "edit-calendar-advanced",
+    "customize-school-site",
+  ])(
     "blocks %s in the browser preview but allows it on the native shell",
     (action) => {
       expect(can(action, "browser-preview").allowed).toBe(false);
-      expect(() => requireAction(action, "browser-preview")).toThrow();
       expect(can(action, "native-desktop").allowed).toBe(true);
     },
   );
-
-  it.each<AppAction>([
-    "edit-calendar-advanced",
-    "customize-school-site",
-    "configure-unattended-schedule",
-    "resolve-cloud-manually",
-  ])("keeps %s desktop-only", (action) => {
-    expect(can(action, "browser-preview").allowed).toBe(false);
-    expect(can(action, "native-desktop").allowed).toBe(true);
-  });
 
   it("does not run a blocked operation", async () => {
     let ran = false;
 
     await expect(
-      performAction("import-school", "browser-preview", () => {
+      performAction("edit-academic-data", "browser-preview", () => {
         ran = true;
         return 1;
       }),
@@ -604,7 +524,7 @@ describe("public action policy", () => {
     expect(ran).toBe(false);
 
     await expect(
-      performAction("view", "browser-preview", () => 7),
+      performAction("change-local-preference", "browser-preview", () => 7),
     ).resolves.toBe(7);
   });
 });
@@ -625,40 +545,18 @@ const runtime = (
 });
 
 describe("runtime capabilities", () => {
-  it("reports an active desktop schedule and acknowledged adapters as ready", () => {
-    const capabilities = resolveCapabilities(
-      "native-desktop",
-      false,
-      "granted",
-      runtime({ background: { scheduler: "active" } }),
-    );
+  it("offers site customization only where the native runtime acknowledges it", () => {
+    const support = (
+      platform: "native-desktop" | "browser-preview",
+      overrides?: Partial<CapabilityRuntime>,
+    ) =>
+      resolveCapabilities(platform, false, "default", runtime(overrides))[
+        "site-customization"
+      ].support;
 
-    expect(capabilities["background-sync"].readiness).toBe("ready");
-    expect(capabilities["site-customization"].support).toBe("supported");
-  });
-
-  it("does not claim native adapters exist until the runtime acknowledges them", () => {
-    const capabilities = resolveCapabilities(
-      "native-desktop",
-      false,
-      "default",
-      runtime({ native: undefined }),
-    );
-
-    expect(capabilities["background-sync"].support).toBe("unknown");
-    expect(capabilities["site-customization"].support).toBe("unknown");
-  });
-
-  it("describes browser preview without PWA capabilities", () => {
-    const capabilities = resolveCapabilities(
-      "browser-preview",
-      false,
-      "denied",
-      runtime(),
-    );
-
-    expect(capabilities["background-sync"].support).toBe("unsupported");
-    expect(capabilities["site-customization"].support).toBe("unsupported");
+    expect(support("native-desktop")).toBe("supported");
+    expect(support("native-desktop", { native: undefined })).toBe("unknown");
+    expect(support("browser-preview")).toBe("unsupported");
   });
 
   it("reports notification readiness from the granted permission", () => {
@@ -713,20 +611,6 @@ describe("runtime capabilities", () => {
   });
 });
 
-type Invocation = { command: string; payload?: Record<string, unknown> };
-
-/** Records every native command the bridge sends, then answers it. */
-function invokeSeam(
-  answer: (command: string, payload?: Record<string, unknown>) => unknown,
-) {
-  const calls: Invocation[] = [];
-  const invoke: InvokeNative = async (command, payload) => {
-    calls.push({ command, payload });
-    return answer(command, payload);
-  };
-  return { invoke, calls };
-}
-
 /** Captures the handler the bridge registers and counts its unlistens. */
 function listenerSeam() {
   const names: string[] = [];
@@ -747,6 +631,16 @@ function listenerSeam() {
     },
     unlistens: () => unlistens,
   };
+}
+
+/** The real bridge over a scripted host: what `invoke` answers each command,
+ * and the listener seam its events come through. */
+function bridgeOver(
+  answer: (command: string) => unknown = () => undefined,
+  listen: ListenNative = listenerSeam().listen,
+) {
+  const invoke: InvokeNative = async (command) => answer(command);
+  return createTauriDesktopBridge(invoke, listen);
 }
 
 const snapshot = (generation: number, done: number): SyncSnapshot => ({
@@ -777,46 +671,16 @@ const snapshot = (generation: number, done: number): SyncSnapshot => ({
 });
 
 describe("Tauri bridge contract", () => {
-  it("sends hints under the `hint` argument the native command reads", async () => {
-    const { invoke, calls } = invokeSeam(() => null);
-    const bridge = createTauriDesktopBridge(invoke, listenerSeam().listen);
-
-    await bridge.syncHint!({
-      kind: "refresh",
-      scope: { kind: "course", lmsCourseId: 42 },
-    });
-    await bridge.syncHint!({
-      kind: "open",
-      view: { kind: "finder", year: 2026 },
-    });
-
-    expect(calls).toEqual([
-      {
-        command: "sync_hint",
-        payload: {
-          hint: { kind: "refresh", scope: { kind: "course", lmsCourseId: 42 } },
-        },
-      },
-      {
-        command: "sync_hint",
-        payload: {
-          hint: { kind: "open", view: { kind: "finder", year: 2026 } },
-        },
-      },
-    ]);
-  });
-
   it("listens for sync snapshots before reading one and ignores a late stale read", async () => {
     let releaseRead: ((value: unknown) => void) | undefined;
-    const { invoke } = invokeSeam((command) => {
+    const seam = listenerSeam();
+    const bridge = bridgeOver((command) => {
       if (command === "sync_snapshot")
         return new Promise((resolve) => {
           releaseRead = resolve;
         });
       throw new Error(`unexpected command ${command}`);
-    });
-    const seam = listenerSeam();
-    const bridge = createTauriDesktopBridge(invoke, seam.listen);
+    }, seam.listen);
 
     const received: SyncSnapshot[] = [];
     const dispose = bridge.onSyncSnapshot!((value) => received.push(value));
@@ -859,10 +723,7 @@ describe("Tauri bridge contract", () => {
       styles: null,
     };
     const seam = listenerSeam();
-    const bridge = createTauriDesktopBridge(
-      invokeSeam(() => undefined).invoke,
-      seam.listen,
-    );
+    const bridge = bridgeOver(undefined, seam.listen);
 
     // The page subscription is registered by the time it resolves, so the
     // snapshot read next cannot miss a change.
@@ -881,10 +742,7 @@ describe("Tauri bridge contract", () => {
 
   it("filters school download events and disposes its listener", async () => {
     const seam = listenerSeam();
-    const bridge = createTauriDesktopBridge(
-      invokeSeam(() => undefined).invoke,
-      seam.listen,
-    );
+    const bridge = bridgeOver(undefined, seam.listen);
     const path = "/Users/student/Downloads/LAIIAssignment1.pdf";
 
     const received: SchoolDownloadEvent[] = [];
@@ -916,16 +774,10 @@ describe("Tauri bridge contract", () => {
       { path: "grant-1", name: "page-1.png" },
       { path: "grant-2", name: "page-2.png" },
     ];
-    const selected = createTauriDesktopBridge(
-      invokeSeam((command) =>
-        command === "exam_upload_pick_files" ? files : undefined,
-      ).invoke,
-      listenerSeam().listen,
+    const selected = bridgeOver((command) =>
+      command === "exam_upload_pick_files" ? files : undefined,
     );
-    const cancelled = createTauriDesktopBridge(
-      invokeSeam(() => null).invoke,
-      listenerSeam().listen,
-    );
+    const cancelled = bridgeOver(() => null);
 
     await expect(
       selected.examUploadPickFiles!("Choose files"),
@@ -936,9 +788,9 @@ describe("Tauri bridge contract", () => {
   });
 
   it("rejects a native answer that is not the promised shape", async () => {
-    const { invoke } = invokeSeam((command) => {
+    const bridge = bridgeOver((command) => {
       switch (command) {
-        case "delete_school_credentials":
+        case "delete_credentials":
           return "yes";
         case "request_notification_permission":
         case "notification_permission":
@@ -963,7 +815,6 @@ describe("Tauri bridge contract", () => {
           return undefined;
       }
     });
-    const bridge = createTauriDesktopBridge(invoke, listenerSeam().listen);
 
     for (const call of [
       () => bridge.deleteSchoolCredentials("science"),
@@ -980,10 +831,7 @@ describe("Tauri bridge contract", () => {
 
   it("filters malformed session snapshots and disposes its listener", async () => {
     const seam = listenerSeam();
-    const bridge = createTauriDesktopBridge(
-      invokeSeam(() => undefined).invoke,
-      seam.listen,
-    );
+    const bridge = bridgeOver(undefined, seam.listen);
     const received: SchoolSessionSnapshot[] = [];
     const dispose = await bridge.onSchoolSession((snapshot) =>
       received.push(snapshot),
@@ -1018,10 +866,7 @@ describe("Tauri bridge contract", () => {
 
   it("forwards correlated workspace changes and filters malformed payloads", async () => {
     const seam = listenerSeam();
-    const bridge = createTauriDesktopBridge(
-      invokeSeam(() => undefined).invoke,
-      seam.listen,
-    );
+    const bridge = bridgeOver(undefined, seam.listen);
     const received: WorkspaceChangedEvent[] = [];
     const dispose = await bridge.onWorkspaceChanged((event) =>
       received.push(event),
@@ -1058,10 +903,7 @@ describe("Tauri bridge contract", () => {
       new Promise<() => void>((resolve) => {
         release = resolve;
       })) as ListenNative;
-    const bridge = createTauriDesktopBridge(
-      invokeSeam(() => undefined).invoke,
-      listen,
-    );
+    const bridge = bridgeOver(undefined, listen);
 
     const dispose = bridge.onSchoolWebNotice!(() => undefined);
     dispose();

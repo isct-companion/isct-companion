@@ -5,18 +5,24 @@
 //! this module (the `agent` feature).
 
 mod assignments;
+mod content;
 mod dto;
+mod files;
 mod logs;
 mod reads;
 mod registry;
 #[cfg(debug_assertions)]
 mod school;
 mod submissions;
+mod sync;
 mod writes;
 
 pub use registry::{tools, Effect, ToolSpec};
 
+use crate::course_files::CourseFiles;
 use crate::data::{AgentWriteError, DataError, DataStore};
+use crate::error_code::{CoreFailure, ErrorCode};
+use crate::plan::PlanHints;
 use crate::submissions::{SubmissionError, SubmissionService};
 use crate::workspace_changes::WorkspaceChange;
 use crate::workspaces::AssignmentWorkspaces;
@@ -79,6 +85,16 @@ impl From<crate::schedule::ScheduleError> for AgentError {
         }
     }
 }
+/// An operation fails under Core's own codes.
+impl From<CoreFailure> for AgentError {
+    fn from(failure: CoreFailure) -> Self {
+        match failure.code {
+            ErrorCode::InvalidInput | ErrorCode::NoteTooLarge => Self::InvalidInput(failure.detail),
+            ErrorCode::Storage | ErrorCode::WriteDenied => Self::Storage(failure.detail),
+            _ => Self::Compatibility(failure.detail),
+        }
+    }
+}
 impl From<AgentWriteError> for AgentError {
     fn from(error: AgentWriteError) -> Self {
         match error {
@@ -95,6 +111,8 @@ pub(crate) type Submissions = Arc<Result<SubmissionService, String>>;
 #[derive(Clone)]
 pub struct AgentService {
     store: DataStore,
+    files: CourseFiles,
+    sync: PlanHints,
     workspaces: AssignmentWorkspaces,
     /// Core's submission service, or why it could not open.
     submissions: Submissions,
@@ -108,12 +126,16 @@ pub struct AgentService {
 impl AgentService {
     pub(crate) fn new(
         store: DataStore,
+        files: CourseFiles,
+        sync: PlanHints,
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
         #[cfg(debug_assertions)] sessions: crate::school_session::SchoolSessions,
     ) -> Self {
         Self {
             store,
+            files,
+            sync,
             workspaces,
             submissions,
             now: crate::clock::now,
@@ -144,6 +166,8 @@ impl AgentService {
         tool.run(
             &Context {
                 store: &self.store,
+                files: &self.files,
+                sync: &self.sync,
                 workspaces: &self.workspaces,
                 submissions: self.submissions.as_ref().as_ref().map_err(String::as_str),
                 view: &view,
@@ -162,6 +186,8 @@ type View = (Arc<Value>, Arc<crate::schedule::SchoolReads>);
 /// load (tests swap in a view over every field).
 pub(crate) struct Context<'a> {
     store: &'a DataStore,
+    files: &'a CourseFiles,
+    sync: &'a PlanHints,
     workspaces: &'a AssignmentWorkspaces,
     submissions: Result<&'a SubmissionService, &'a str>,
     view: &'a dyn Fn() -> Result<View, AgentError>,
@@ -186,6 +212,13 @@ fn load_view(store: &DataStore, reads: &[WorkspaceChange]) -> Result<View, Agent
 
 use crate::schedule::text;
 
+/// School requests are async; a tool runs on a blocking thread of the shell's
+/// runtime, so it waits for them there.
+fn runtime() -> Result<tokio::runtime::Handle, AgentError> {
+    tokio::runtime::Handle::try_current()
+        .map_err(|_| AgentError::Compatibility("no async runtime for school requests".into()))
+}
+
 /// `value`, or an error naming the empty argument.
 fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
     if value.trim().is_empty() {
@@ -195,12 +228,9 @@ fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
 }
 
 fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
-    workspace
-        .get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|row| row.get("deletedAt").is_none() && row.get("missingSince").is_none())
+    crate::schedule::array(workspace, key)
+        .iter()
+        .filter(|row| crate::schedule::visible(row))
         .cloned()
         .collect()
 }

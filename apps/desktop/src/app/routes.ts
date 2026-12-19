@@ -123,7 +123,7 @@ export function routeRedirect(
   location: string,
   options: {
     context?: SectionContext;
-    courses?: Pick<Course, "id" | "deletedAt">[];
+    courses?: Pick<Course, "id">[];
   } = {},
 ) {
   const route = parseRoute(location);
@@ -141,9 +141,7 @@ export function routeRedirect(
     (route.courseId || route.examCourseId) &&
     options.courses &&
     !options.courses.some(
-      (course) =>
-        course.id === (route.courseId ?? route.examCourseId) &&
-        !course.deletedAt,
+      (course) => course.id === (route.courseId ?? route.examCourseId),
     )
   )
     target = route.examCourseId ? paths.pastExams() : paths.lectures();

@@ -84,7 +84,7 @@ export function schoolSessionCommands(
     connectSchool: (profile, credentials) =>
       result("connect_school", { profile, credentials }),
     deleteSchoolCredentials: (profile) =>
-      booleanCommand("delete_school_credentials", { profile }),
+      booleanCommand("delete_credentials", { profile }),
     readSavedSecret: async (secret) => {
       const shown = await result<{ secret: unknown }>("read_saved_secret", {
         secret,

@@ -2,6 +2,7 @@
 use super::dto::{self, pick, pick_all};
 use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
+use crate::schedule::{deadline_passed, due_at, missed_lately};
 use crate::workspace_changes::WorkspaceChange as W;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,7 @@ pub(super) struct TodayAnswer {
     events: Vec<dto::Occurrence>,
     /// Open assignments not yet due, soonest first.
     assignments: Vec<dto::Assignment>,
-    /// Open assignments overdue in the last 14 days.
+    /// Open assignments overdue in the last 7 days.
     overdue: Vec<dto::Assignment>,
     academic_summary: Vec<dto::GpaSummary>,
     /// Stored plans or overrides Core could not apply anywhere.
@@ -66,7 +67,7 @@ pub(super) struct TodayAnswer {
 
 impl Tool for Today {
     const NAME: &'static str = "today";
-    const DESCRIPTION: &'static str = "Today in Japan time, with every personal change applied: the calendar state (holiday, replacement day), the classes, exams and quizzes actually held, weekly personal events falling today, open assignments not yet due, open assignments overdue in the last 14 days, and the GPA summary.";
+    const DESCRIPTION: &'static str = "Today in Japan time, with every personal change applied: the calendar state (holiday, replacement day), the classes, exams and quizzes actually held, weekly personal events falling today, open assignments not yet due, open assignments overdue in the last 7 days, and the GPA summary.";
     const EFFECT: Effect = Effect::Read;
     const READS: &'static [W] = &[
         W::Courses,
@@ -92,9 +93,6 @@ impl Tool for Today {
         let term = text(&workspace, "currentTerm")
             .map(str::to_string)
             .unwrap_or_else(|| fallback_term(date));
-        let due = |row: &Value| {
-            text(row, "dueAt").and_then(|due| chrono::DateTime::parse_from_rfc3339(due).ok())
-        };
         let mut open = visible_rows(&workspace, "assignments")
             .into_iter()
             .filter(|row| {
@@ -102,14 +100,13 @@ impl Tool for Today {
                     && !crate::schedule::assignment_submitted(row)
             })
             .collect::<Vec<_>>();
-        open.sort_by_key(|row| due(row));
+        open.sort_by_key(due_at);
         let (upcoming, overdue): (Vec<_>, Vec<_>) = open
             .into_iter()
-            .partition(|row| due(row).is_none_or(|due| due >= now));
-        let recent = now - chrono::Duration::days(14);
+            .partition(|row| due_at(row).is_none_or(|due| !deadline_passed(due, now)));
         let overdue = overdue
             .into_iter()
-            .filter(|row| due(row).is_some_and(|due| due >= recent))
+            .filter(|row| due_at(row).is_some_and(|due| missed_lately(due, now)))
             .collect::<Vec<_>>();
         let agenda = crate::schedule::calendar_between(&workspace, &school, &iso, &iso)?
             .into_iter()
@@ -319,6 +316,9 @@ pub(super) struct CourseAnswer {
     assignments: Vec<dto::Assignment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     syllabus_url: Option<String>,
+    /// The dates set for an intensive course.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intensive: Option<dto::Intensive>,
 }
 
 impl Tool for Course {
@@ -364,6 +364,11 @@ impl Tool for Course {
                 .map(dto::Assignment::from_row)
                 .collect::<Result<_, _>>()?,
             syllabus_url: crate::schedule::course_detail(&workspace, &school, id).syllabus_url,
+            intensive: visible_rows(&workspace, "intensiveSchedules")
+                .iter()
+                .find(of_course)
+                .map(pick)
+                .transpose()?,
         })
     }
 }

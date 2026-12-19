@@ -5,7 +5,7 @@ import { openExternalUrl } from "../../platform/external-url";
 import { examWhen } from "../../components/exams/ExamCards";
 import { dayShort } from "../../components/timetable/timetable";
 import { t } from "../../i18n";
-import type { ClassGroupChoice, Course, Workspace } from "../../lib/model";
+import type { ClassGroupChoice, Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
 import { clashText, DAYS, type FinderCourse } from "../../lib/course-query";
@@ -20,7 +20,6 @@ import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
-import { withRecords } from "../../platform/records";
 
 /**
  * The Timetable's planning panel. A timetable course and a search result open
@@ -113,9 +112,8 @@ function OfficialLink({
  * A timetable course. Removing lives only here, at the bottom, so it always
  * takes two clicks.
  */
-function CoursePanelBody({
+export function CoursePanel({
   course,
-  data,
   readOnly,
   close,
   timetable,
@@ -132,7 +130,6 @@ function CoursePanelBody({
   findOtherTimes,
 }: {
   course: Course;
-  data: Workspace;
   readOnly: boolean;
   close: () => void;
   timetable?: CourseTimetableControl | null;
@@ -406,16 +403,3 @@ export function OfferingPanel({
     </PlanningPanel>
   );
 }
-
-/** CoursePanel with the records it shows (`platform/records`). */
-export const CoursePanel = withRecords(
-  [
-    "assignments",
-    "courses",
-    "materials",
-    "events",
-    "intensiveSchedules",
-    "academicProfile",
-  ],
-  CoursePanelBody,
-);

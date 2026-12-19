@@ -138,7 +138,7 @@ function CoursesBody({
     (planningQuery.pending ? undefined : planningQuery.value?.[0]);
   // Courses of this quarter, a 3Q–4Q course in each of its quarters.
   const courseCount = overview?.termCourseIds.length ?? 0;
-  const events = data.events.filter((e) => e.termId === term && !e.deletedAt);
+  const events = data.events.filter((e) => e.termId === term);
   const scheduled = planning?.courses ?? [];
   // Intensive or unpublished times have no grid cell; they get their own lane.
   const unscheduled = scheduled.filter((course) => !course.meetings.length);
@@ -164,7 +164,7 @@ function CoursesBody({
   const select = (block: Block) => {
     if (block.kind === "course") open(block.id);
     else {
-      const event = data.events.find((e) => !e.deletedAt && e.id === block.id);
+      const event = data.events.find((e) => e.id === block.id);
       if (event) openEvent(event, event.termId);
     }
   };

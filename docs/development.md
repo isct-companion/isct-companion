@@ -43,6 +43,90 @@ If port 4173 is occupied, Vite selects another port. The native development
 configuration expects port 4173, so stop the old process before restarting the
 desktop app.
 
+### The command line
+
+`isctcomp` runs Core without a window: `isctcomp <domain> <action>`, with
+JSON answers on stdout and failures, under Core's error codes, on stderr. It
+is a program of its own, never part of an app's. The signed Mac app brings one
+along ([below](#in-the-mac-app)); on Windows you compile it. Every build gives
+the app's version with `--version`: the repository's, or the one the desktop
+scripts build with.
+
+```sh
+cargo run -p app-core --features cli --bin isctcomp -- --help
+cargo run -p app-core --features cli --bin isctcomp -- query today --data <folder>
+```
+
+Its commands are the operations of `crates/app-core/src/operations.rs`. A
+`WorkspaceQuery` or `WorkspaceIntent` added to Core is one by itself. A new
+desktop command or phone SDK method has to be placed in
+`crates/app-core/src/tests/operations.rs`: as an operation, or with the reason
+it is none. `isctcomp operations` lists every operation with its arguments and
+`isctcomp types` the answers' types.
+
+Only one process opens a data folder, so quit the app first; opening one
+upgrades it as the app does. Without `--data` a debug build uses the
+development app's folder and a release build the installed app's.
+
+#### School accounts
+
+`materials open` gives a course file's path and downloads a file that is not
+on this device, which needs the Science Tokyo account. An `isctcomp` you
+compile has a login of its own, apart from the app's: its credentials are in
+the system vault under `isctcomp`, and what they are in
+`app.isctcompanion.cli` in the system's application data folder. Sign in once:
+
+```sh
+cargo run -p app-core --features cli --bin isctcomp -- accounts connect
+cargo run -p app-core --features cli --bin isctcomp -- materials open --course-id <id> --source <address>
+```
+
+`accounts connect` signs in to the Science Tokyo account, for the LMS: it asks
+for the username, the password and the OTP setup link or secret at the
+terminal. `--profile tokyo-tech` signs in to the Tokyo Tech account, for
+教務Web, and asks for the Matrix instead, row by row or pasted whole. Secrets are no arguments, do not show while typed,
+and are in no answer or failure. Only the answer `"kind": "connected"` saved
+the account: `refused`, `needs-web` and the others are answers too, so check
+`kind`, not the exit code. Without an account, or with a refused one,
+`materials open` answers `login`. `accounts status` says what is saved and how
+each account stands, and `accounts delete --profile <account>` asks before it
+signs one out. An operation that asks needs a person at a terminal: with its
+input piped or from nowhere, as a script or an agent runs it, it answers
+`unavailable` at once instead of asking. File paths in answers are plain
+paths, on Windows without `\\?\`.
+
+On macOS the keychain knows a program by its signature, so after a rebuild it
+asks whether the new `isctcomp` may read what the last one saved. To keep one
+signature, sign each build with your development identity:
+
+```sh
+codesign --force --sign "$ISCT_MACOS_DEV_SIGNING_IDENTITY" --identifier app.isctcompanion.cli target/debug/isctcomp
+```
+
+#### In the Mac app
+
+The signed app holds an `isctcomp` of its own version at
+`Contents/Helpers/isctcomp.app`. It uses the installed app's data and school
+accounts, so it needs no `accounts connect`. Link it into a folder on your
+`PATH` once; app updates keep the link working:
+
+```sh
+ln -s /Applications/IsctCompanion.app/Contents/Helpers/isctcomp.app/Contents/MacOS/isctcomp ~/.local/bin/isctcomp
+```
+
+Deleting such an account finishes in the app, which alone can clear its school
+websites: `accounts delete` answers `sign-out-incomplete` and the app offers to
+finish.
+
+It is compiled with the feature `cli-app-login`. Only a program with the app's
+signature and keychain group can read the app's accounts; any other answers
+`vault-unavailable`. `scripts/desktop/macos-cli.mjs` builds and signs it with
+every bundle that has the release identity: a signed release, or a debug
+bundle with `ISCT_MACOS_PROVISIONING_PROFILE` set. An unsigned or development
+bundle has none.
+
+Refreshing and handing in are still to come.
+
 ### The development app
 
 `yarn desktop:dev` and a regular `yarn desktop:build --debug` build a separate app, `app.isctcompanion.dev`
@@ -211,6 +295,9 @@ phase.
 
 Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
 one `<job>=true|false` line per job for the changed paths and suite mode.
+Every change to Core or a shell type-checks the iOS app against Core's
+bindings (`yarn sdk:check-ios`, the same on a Mac) and runs Core's tests with
+the desktop's features and the command line.
 A successful push records its verified plan. A same-repository PR can reuse
 the source checks when its merge tree matches that push's tree and its own
 plan matches the verified plan. Frontend checks run against the PR's Git
