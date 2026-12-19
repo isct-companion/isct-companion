@@ -24,7 +24,7 @@ pub const REFERENCE_KINDS: [&str; 5] = [
 /// The campus map's kind. It is no subscription: Core always follows it
 /// from the public index, and it is not among [`REFERENCE_KINDS`].
 #[cfg(feature = "campus-map")]
-pub const CAMPUS_MAP_KIND: &str = "campus-map";
+pub(crate) const CAMPUS_MAP_KIND: &str = "campus-map";
 
 /// The year's course catalog (`courses/{year}`), the finder's offerings.
 /// Like the campus map it is no subscription: Core follows it from the
@@ -35,7 +35,7 @@ pub const COURSES_KIND: &str = "courses";
 /// (`d/ty6xqz`).
 pub const SUBJECTS_KIND: &str = "subjects";
 
-pub const ROOMS_KIND: &str = "rooms";
+pub(crate) const ROOMS_KIND: &str = "rooms";
 
 /// What a reference file is chosen by: the second part of its key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -200,7 +200,7 @@ impl Validator {
 
 /// The file a reference key was last read from, for the Settings view's
 /// link (`DataStore::freshness_from`).
-pub fn source_of(state: &KeyState) -> Option<String> {
+pub(crate) fn source_of(state: &KeyState) -> Option<String> {
     (state.dataset == Dataset::Reference.name())
         .then(|| state.validator.as_deref().and_then(Validator::parse))
         .flatten()
@@ -215,7 +215,7 @@ pub fn reference_key(kind: &str, scope: FileScope) -> Key {
 /// guide (`departments`), never falling back to another cohort's
 /// (`approach/subscription-polling`); the academic year of the term
 /// being viewed for everything else.
-pub fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
+pub(crate) fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
     if kind == "departments" {
         return workspace
             .pointer("/academicProfile/admissionYear")

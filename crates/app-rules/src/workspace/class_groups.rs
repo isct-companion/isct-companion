@@ -17,7 +17,7 @@ pub enum ClassGroup {
 }
 
 /// The two quarter ids ("2026-3Q", "2026-4Q") of a semester key.
-pub fn semester_terms(semester: &str) -> Option<[String; 2]> {
+pub(crate) fn semester_terms(semester: &str) -> Option<[String; 2]> {
     let (year, quarters) = semester.split_once('-')?;
     if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -36,7 +36,7 @@ pub fn validate_semester(semester: &str) -> Result<(), RuleError> {
 }
 
 /// `classGroups` maps semesters to "red" or "white".
-pub fn validate_class_groups(value: &Value) -> Result<(), RuleError> {
+pub(crate) fn validate_class_groups(value: &Value) -> Result<(), RuleError> {
     let groups = value
         .as_object()
         .ok_or_else(|| RuleError::InvalidInput("class groups are invalid".into()))?;

@@ -35,7 +35,7 @@ pub fn default_teaching_periods() -> Vec<TeachingPeriod> {
     .collect()
 }
 
-pub fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<(), RuleError> {
+pub(crate) fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<(), RuleError> {
     if periods.len() != 6 {
         return Err(RuleError::InvalidInput(
             "Teaching periods must define all pairs from 1–2 through 11–12.".into(),
@@ -88,13 +88,13 @@ pub fn teaching_periods(workspace: &Value) -> Result<Vec<TeachingPeriod>, RuleEr
     Ok(periods)
 }
 
-pub fn canonical_clock(raw: &str) -> Option<String> {
+pub(crate) fn canonical_clock(raw: &str) -> Option<String> {
     NaiveTime::parse_from_str(raw, "%H:%M")
         .ok()
         .map(|time| time.format("%H:%M").to_string())
 }
 
-pub fn clock_for_periods(
+pub(crate) fn clock_for_periods(
     teaching_periods: &[TeachingPeriod],
     periods: [u8; 2],
 ) -> Result<(&str, &str), RuleError> {
@@ -117,6 +117,6 @@ pub fn clock_for_periods(
     }
 }
 
-pub fn validate_period_range(periods: [u8; 2]) -> Result<(), RuleError> {
+pub(crate) fn validate_period_range(periods: [u8; 2]) -> Result<(), RuleError> {
     clock_for_periods(&default_teaching_periods(), periods).map(|_| ())
 }

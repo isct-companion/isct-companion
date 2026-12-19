@@ -21,7 +21,7 @@ pub enum CalendarExportScope {
     CoursesAndEvents,
 }
 
-pub fn export_quarter_ics(
+pub(crate) fn export_quarter_ics(
     workspace: &Value,
     school: &SchoolReads,
     term: &str,

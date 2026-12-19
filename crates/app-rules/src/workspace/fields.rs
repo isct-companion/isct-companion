@@ -5,7 +5,7 @@
 /// Fields that only mean something together: merged as one, and shown as one
 /// part of a restore preview. The names are the merge history's, kept in
 /// stored records: renaming one forgets when its fields were written.
-pub const GROUPS: &[(&str, &str, &[&str])] = &[
+pub(crate) const GROUPS: &[(&str, &str, &[&str])] = &[
     (
         "schedule_overrides",
         "when",
@@ -23,7 +23,7 @@ pub const GROUPS: &[(&str, &str, &[&str])] = &[
 /// Lists merged item by item: the field, and what names an item (the item
 /// itself when empty; such a list is in its items' order, another in the order
 /// they were written).
-pub const LISTS: &[(&str, &str, &str)] = &[
+pub(crate) const LISTS: &[(&str, &str, &str)] = &[
     ("course_overrides", "lessonLog", "occurrence"),
     ("course_overrides", "extraClasses", ""),
     ("course_overrides", "rooms", "slot"),
@@ -31,7 +31,7 @@ pub const LISTS: &[(&str, &str, &str)] = &[
 ];
 /// Switches that are off until someone turns them on: a new record writing
 /// `false` is no edit of them.
-pub const SWITCHES: &[(&str, &str)] = &[
+pub(crate) const SWITCHES: &[(&str, &str)] = &[
     ("assignment_marks", "hidden"),
     ("assignment_marks", "pinned"),
     ("schedule_overrides", "hidden"),

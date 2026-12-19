@@ -146,7 +146,7 @@ pub fn deadline_passed(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -
     due <= now
 }
 
-pub fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> AssignmentState {
+pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> AssignmentState {
     if let Some(state) = assignment_completion(row) {
         return state;
     }
@@ -301,7 +301,10 @@ pub(crate) fn shows_when_pinned(
     !submitted || due.is_none_or(|due| !deadline_passed(due, now))
 }
 
-pub fn task_view(workspace: &Value, now: DateTime<FixedOffset>) -> Result<TaskView, RuleError> {
+pub(crate) fn task_view(
+    workspace: &Value,
+    now: DateTime<FixedOffset>,
+) -> Result<TaskView, RuleError> {
     let mut parsed = BTreeMap::new();
     let mut deadlines = BTreeMap::new();
     let mut states = BTreeMap::new();
@@ -449,7 +452,10 @@ pub fn task_view(workspace: &Value, now: DateTime<FixedOffset>) -> Result<TaskVi
     })
 }
 
-pub fn deadline_view(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> TaskDeadlineView {
+pub(crate) fn deadline_view(
+    due: DateTime<FixedOffset>,
+    now: DateTime<FixedOffset>,
+) -> TaskDeadlineView {
     const UNITS: [(CountdownUnit, i64); 4] = [
         (CountdownUnit::Days, 86_400),
         (CountdownUnit::Hours, 3_600),

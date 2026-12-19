@@ -40,7 +40,7 @@ pub struct EventCheck {
     pub problem: Option<EventProblem>,
 }
 
-pub fn event_problem(
+pub(crate) fn event_problem(
     title: &str,
     days: &[u8],
     start_time: &str,

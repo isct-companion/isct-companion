@@ -13,7 +13,7 @@ pub enum Changed {
     Conflict,
 }
 
-pub fn three_way<T: PartialEq + ?Sized>(base: &T, mine: &T, theirs: &T) -> Changed {
+pub(crate) fn three_way<T: PartialEq + ?Sized>(base: &T, mine: &T, theirs: &T) -> Changed {
     if mine == theirs {
         Changed::Alike
     } else if base == theirs {

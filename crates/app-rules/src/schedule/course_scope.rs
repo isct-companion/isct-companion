@@ -165,7 +165,7 @@ pub(crate) fn lecture_courses<'a>(workspace: &'a Value, term: Option<&str>) -> V
 }
 
 /// Every quarter a course belongs to, including its active placements and LMS quarters.
-pub fn course_terms(workspace: &Value, course: &Value) -> Vec<String> {
+pub(crate) fn course_terms(workspace: &Value, course: &Value) -> Vec<String> {
     let active = ActiveTerms::new(workspace);
     let mut terms: Vec<_> = active.including_saved(course).map(str::to_owned).collect();
     terms.sort_unstable();
@@ -188,7 +188,7 @@ pub(crate) fn course_ids_by_term(workspace: &Value) -> BTreeMap<String, HashSet<
 }
 
 /// The quarter's courses, including independently saved courses off the timetable.
-pub fn term_courses<'a>(workspace: &'a Value, term: &str) -> Vec<&'a Value> {
+pub(crate) fn term_courses<'a>(workspace: &'a Value, term: &str) -> Vec<&'a Value> {
     let active = ActiveTerms::new(workspace);
     visible_courses(workspace)
         .filter(|course| active.including_saved(course).any(|t| t == term))
@@ -201,7 +201,7 @@ pub(crate) fn has_courses(workspace: &Value) -> bool {
 }
 
 /// Quarters with placements or independently saved courses.
-pub fn placement_terms(workspace: &Value) -> impl Iterator<Item = &str> {
+pub(crate) fn placement_terms(workspace: &Value) -> impl Iterator<Item = &str> {
     visible_courses(workspace)
         .filter_map(saved_term)
         .chain(placements(workspace).filter_map(|row| text(row, "termId")))

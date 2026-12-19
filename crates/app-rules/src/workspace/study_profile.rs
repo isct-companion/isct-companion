@@ -429,7 +429,7 @@ pub fn catalog_course_eligibility(
 
 /// The study enrollment that governs one planned term, read once from the
 /// workspace so a whole catalog can be judged against it.
-pub struct PlannedTerm {
+pub(crate) struct PlannedTerm {
     /// The governing enrollment, or the result every offering gets when the
     /// history cannot decide.
     basis: Result<Basis, CourseEligibility>,
@@ -442,7 +442,7 @@ struct Basis {
 }
 
 impl PlannedTerm {
-    pub fn new(workspace: &Value, term_id: &str) -> Self {
+    pub(crate) fn new(workspace: &Value, term_id: &str) -> Self {
         Self {
             basis: Self::basis(workspace, term_id),
         }
@@ -474,12 +474,12 @@ impl PlannedTerm {
         })
     }
 
-    pub fn eligibility(&self, offering: &Value) -> CourseEligibility {
+    pub(crate) fn eligibility(&self, offering: &Value) -> CourseEligibility {
         self.eligibility_of_code(offering.get("code").and_then(Value::as_str))
     }
 
     /// The same decision from the offering's `code` field alone.
-    pub fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
+    pub(crate) fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
         let Basis {
             enrollment,
             admitted_term,

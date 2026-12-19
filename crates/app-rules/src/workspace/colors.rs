@@ -6,7 +6,7 @@ include!("course_palette.rs");
 
 const IMPORT_DEFAULTS: [&str; 2] = ["#526e91", "#556b8d"];
 
-pub fn display_color(course: &Value) -> String {
+pub(crate) fn display_color(course: &Value) -> String {
     if let Some(color) = course.pointer("/overrides/color").and_then(Value::as_str) {
         if !color.is_empty() {
             return color.into();

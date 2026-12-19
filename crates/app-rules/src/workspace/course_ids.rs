@@ -49,7 +49,7 @@ pub fn is_formal(id: &str) -> bool {
 }
 
 /// The subject a formal course id names; `None` for any other id.
-pub fn subject_of(id: &str) -> Option<&str> {
+pub(crate) fn subject_of(id: &str) -> Option<&str> {
     is_formal(id).then(|| &id[..8])
 }
 

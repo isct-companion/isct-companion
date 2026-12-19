@@ -4,7 +4,7 @@ use crate::workspace::dates::Term;
 use crate::workspace::records::text;
 use serde_json::Value;
 
-pub fn declared_term_credits(rows: &[Value], term: &str) -> Result<Option<f64>, RuleError> {
+pub(crate) fn declared_term_credits(rows: &[Value], term: &str) -> Result<Option<f64>, RuleError> {
     let term = Term::parse(term)?;
     let year = term.year.to_string();
     let declared: Vec<_> = rows

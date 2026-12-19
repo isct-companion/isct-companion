@@ -95,14 +95,14 @@ pub fn parse_civil_date(raw: &str) -> Result<NaiveDate, RuleError> {
     Ok(date)
 }
 
-pub fn add_days(raw: &str, days: i64) -> Result<String, RuleError> {
+pub(crate) fn add_days(raw: &str, days: i64) -> Result<String, RuleError> {
     parse_civil_date(raw)?
         .checked_add_signed(Duration::days(days))
         .map(|date| date.to_string())
         .ok_or_else(|| RuleError::InvalidInput("Date is out of range.".into()))
 }
 
-pub fn tokyo_date(value: DateTime<FixedOffset>) -> String {
+pub(crate) fn tokyo_date(value: DateTime<FixedOffset>) -> String {
     FixedOffset::east_opt(9 * 60 * 60)
         .map(|jst| value.with_timezone(&jst).date_naive().to_string())
         .unwrap_or_else(|| value.date_naive().to_string())
@@ -112,7 +112,7 @@ pub fn weekday(raw: &str) -> Result<u8, RuleError> {
     Ok(parse_civil_date(raw)?.weekday().number_from_monday() as u8)
 }
 
-pub fn parse_timestamp(raw: &str) -> Result<DateTime<FixedOffset>, RuleError> {
+pub(crate) fn parse_timestamp(raw: &str) -> Result<DateTime<FixedOffset>, RuleError> {
     static RFC3339: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
         std::sync::LazyLock::new(|| {
             regex::Regex::new(
@@ -144,7 +144,7 @@ pub fn at(date: &str, time: &str) -> Result<DateTime<FixedOffset>, RuleError> {
         .ok_or_else(invalid)
 }
 
-pub fn start_of_next_day(date: &str) -> Result<DateTime<FixedOffset>, RuleError> {
+pub(crate) fn start_of_next_day(date: &str) -> Result<DateTime<FixedOffset>, RuleError> {
     let next = parse_civil_date(date)? + Duration::days(1);
     at(&next.to_string(), "00:00")
 }

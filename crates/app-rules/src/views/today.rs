@@ -408,7 +408,7 @@ pub(crate) fn today_agenda_between(
     calendar_between_with_options(workspace, school, from, to, true, false)
 }
 
-pub fn today_view(
+pub(crate) fn today_view(
     workspace: &Value,
     school: &SchoolReads,
     now: DateTime<FixedOffset>,

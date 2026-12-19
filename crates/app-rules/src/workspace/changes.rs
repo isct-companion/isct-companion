@@ -191,7 +191,7 @@ pub fn loaded_fields(changes: impl IntoIterator<Item = WorkspaceChange>) -> BTre
 /// The field `name` names among those a view can load, including those no
 /// query computes from (`Fields::listed`), for a `Records` query that loads
 /// only what it names.
-pub fn loadable(name: &str) -> Option<&'static str> {
+pub(crate) fn loadable(name: &str) -> Option<&'static str> {
     loaded_fields(WorkspaceChange::ALL)
         .into_iter()
         .chain(
@@ -215,7 +215,7 @@ pub fn feeding(fields: &[String]) -> Vec<WorkspaceChange> {
 }
 
 /// The workspace fields `change` feeds, or `None` for all of them.
-pub fn fed_fields(change: WorkspaceChange) -> Option<Vec<&'static str>> {
+pub(crate) fn fed_fields(change: WorkspaceChange) -> Option<Vec<&'static str>> {
     change.fields().map(|fields| {
         let mut fed = fields.workspace.to_vec();
         fed.extend(fields.records);

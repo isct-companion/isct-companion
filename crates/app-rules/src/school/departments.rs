@@ -29,7 +29,7 @@ impl SyllabusDepartment {
     }
     /// The department a stored `settings.departmentId` names. Ids are the
     /// table's own; nothing else is ever stored (`validate_department`).
-    pub fn by_id(id: &str) -> Option<&'static Self> {
+    pub(crate) fn by_id(id: &str) -> Option<&'static Self> {
         Self::all().iter().find(|department| department.id == id)
     }
 }
@@ -37,6 +37,6 @@ impl SyllabusDepartment {
 /// The finder key for the department `id`: the id itself, the same in
 /// every language, so a key never shows one language's name in another
 /// (`conditions::word`).
-pub fn department_key(id: &str) -> Option<String> {
+pub(crate) fn department_key(id: &str) -> Option<String> {
     SyllabusDepartment::by_id(id).map(|department| department.id.clone())
 }

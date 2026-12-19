@@ -97,7 +97,7 @@ pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
         .map_or(5, |day| day as u8)
 }
 
-pub fn planning_week(
+pub(crate) fn planning_week(
     workspace: &Value,
     rooms: &Rooms,
     term: &str,

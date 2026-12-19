@@ -265,7 +265,7 @@ fn exercise_first(a: &Occurrence, b: &Occurrence) -> Option<bool> {
 
 /// Whether the course `code` is the other half of this block's class, so it
 /// would meet in turns with it.
-pub fn takes_turns(block: &Occurrence, code: &str) -> bool {
+pub(crate) fn takes_turns(block: &Occurrence, code: &str) -> bool {
     matches!((turn(block), half(code)), (Some((a, x)), Some((b, y))) if a != b && x == y)
 }
 
@@ -386,7 +386,7 @@ pub struct ClassGroupChoice {
 }
 
 /// Every semester with an alternating course, newest first.
-pub fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGroupChoice> {
+pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGroupChoice> {
     let current = text(workspace, "currentTerm").and_then(semester_of);
     let mut choices: Vec<ClassGroupChoice> = Vec::new();
     for course in array(workspace, "courses")

@@ -6,11 +6,11 @@ use serde_json::{json, Value};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-pub const DEFAULT_ASSIGNMENT_LEADS: [i64; 2] = [1440, 60];
+pub(crate) const DEFAULT_ASSIGNMENT_LEADS: [i64; 2] = [1440, 60];
 
-pub const DEFAULT_CLASS_LEAD_MINUTES: i64 = 10;
+pub(crate) const DEFAULT_CLASS_LEAD_MINUTES: i64 = 10;
 
-pub const DEFAULT_EXAM_LEAD_MINUTES: i64 = 60;
+pub(crate) const DEFAULT_EXAM_LEAD_MINUTES: i64 = 60;
 
 const CLASS_LEAD_PRESETS: [u32; 4] = [5, 10, 15, 30];
 
@@ -70,7 +70,7 @@ pub fn reminder_lead_options(settings: &Value) -> Result<ReminderLeadOptions, Ru
 /// The reminder switches and times in `settings.notifications`, each with its
 /// one default. The workspace projection writes these back, so every shell
 /// reads plain values.
-pub struct NotificationPreferences {
+pub(crate) struct NotificationPreferences {
     pub classes: bool,
     pub class_lead_minutes: i64,
     pub exams: bool,
@@ -80,7 +80,7 @@ pub struct NotificationPreferences {
     pub assignments: bool,
 }
 
-pub fn notification_preferences(notifications: &Value) -> NotificationPreferences {
+pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPreferences {
     let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
     let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
     // Every reminder is on by default (`data::defaults`).

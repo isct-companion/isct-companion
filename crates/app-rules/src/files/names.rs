@@ -79,7 +79,7 @@ pub fn name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
 /// A safe folder name for a course or term, matching the folders earlier
 /// desktop releases created: every other UTF-16 unit becomes `_`, at most
 /// 120 characters.
-pub fn folder_name(value: &str) -> String {
+pub(crate) fn folder_name(value: &str) -> String {
     let mut name = String::new();
     for character in value.chars() {
         if character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-') {

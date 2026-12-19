@@ -12,7 +12,7 @@ use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
-pub fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
+pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
     let input = profile
         .as_object()
         .ok_or_else(|| RuleError::InvalidInput("Academic profile must be an object".into()))?;

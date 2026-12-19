@@ -1,8 +1,7 @@
 //! What takes place on a date: the classes, exams and weekly events of a term,
 //! with the person's edits of single sessions.
-pub use planning::planning_week;
-pub(crate) use planning::week_length;
 pub use planning::PlanningWeek;
+pub(crate) use planning::{planning_week, week_length};
 #[cfg(feature = "ts")]
 pub(crate) use planning::{CourseConflict, EventCarryOver, PlanningDay};
 
@@ -191,7 +190,7 @@ impl Occurrence {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct AgendaOptions {
+pub(crate) struct AgendaOptions {
     pub include_personal: bool,
     pub(crate) include_cancelled_courses: bool,
 }
@@ -1079,7 +1078,7 @@ fn meeting_clock(
     Ok((start.into(), end.into()))
 }
 
-pub fn intensive_days(
+pub(crate) fn intensive_days(
     teaching_periods: &[TeachingPeriod],
     from: &str,
     to: &str,

@@ -5,7 +5,6 @@ use app_rules::schedule::reminders::delivery::{self, due_at, DeliveryLogs, Recon
 pub use app_rules::schedule::reminders::delivery::{
     ReminderDeliveryPlan, ReminderPortFacts, ReminderReceipt,
 };
-use app_rules::schedule::reminders::NotificationItem;
 #[cfg(feature = "mobile-reminders")]
 use app_rules::schedule::reminders::REMINDER_FIELDS;
 use app_rules::schedule::school_reads::SchoolReads;
