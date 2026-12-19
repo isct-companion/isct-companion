@@ -23,8 +23,8 @@ reads its rows; inference keeps the rows independent. The output is
 `logits`, [10, 27].
 
 The output is a candidate only: it must pass `matrix_video.py evaluate` and the
-model promotion gate (`crates/app-ocr/models/alphabet/README.md`) before it
-replaces `crates/app-ocr/models/alphabet/alphabet-printed-fp16.mlmodel`.
+model promotion gate (`crates/tool-matrix/models/alphabet/README.md`) before it
+replaces `crates/tool-matrix/models/alphabet/alphabet-printed-fp16.mlmodel`.
 Converting needs macOS (coremltools only predicts there):
 
     python scripts/ocr/alphabet_coreml.py --model FP32.onnx --output CANDIDATE.mlmodel

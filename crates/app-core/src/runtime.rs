@@ -1,15 +1,13 @@
 //! Shared background lifetime. Shells supply facts and adapters; the
-//! `PlanEngine` decides when the services here run (`crate::deadlines`), and
+//! `PlanEngine` decides when the services here run (`crate::jobs`), and
 //! school and reference reads belong to it too.
 use crate::{
+    jobs::cloud::CloudSlot,
     plan::{Hint, PlanHints},
     runtime_tasks::{RuntimeTaskError, RuntimeTasks},
-    scheduler::{ScheduledExporter, Scheduler, SchedulerError, SchedulerServices},
+    scheduler::{ScheduledExporter, Scheduler, SchedulerError},
 };
-use std::{
-    future::Future,
-    sync::{Arc, Mutex, OnceLock},
-};
+use std::{future::Future, sync::Arc};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -30,11 +28,9 @@ pub struct CoreRuntime {
     /// The engine `Core` owns; the runtime forwards lifecycle facts.
     /// Weak: the engine's store observer owns this runtime.
     plan: PlanHints,
-    cloud: OnceLock<crate::cloud_sync::CloudSync>,
+    cloud: CloudSlot,
     pub downloads: crate::downloads::Downloader,
-    scheduler: Scheduler,
-    /// The shell's scheduled-export port, attached once.
-    exporter: Mutex<Option<Arc<dyn ScheduledExporter>>>,
+    scheduler: Arc<Scheduler>,
     tasks: RuntimeTasks,
     lifecycle: tokio::sync::Mutex<()>,
 }
@@ -43,10 +39,9 @@ impl CoreRuntime {
     pub(crate) fn new(plan: PlanHints) -> Self {
         Self {
             plan,
-            cloud: OnceLock::new(),
+            cloud: CloudSlot::default(),
             downloads: crate::downloads::Downloader::default(),
-            scheduler: Scheduler::default(),
-            exporter: Mutex::new(None),
+            scheduler: Arc::default(),
             tasks: RuntimeTasks::default(),
             lifecycle: tokio::sync::Mutex::new(()),
         }
@@ -66,27 +61,18 @@ impl CoreRuntime {
         self.cloud.get()
     }
 
+    pub(crate) fn cloud_slot(&self) -> CloudSlot {
+        self.cloud.clone()
+    }
+
     /// The shell's scheduled-export port, for every scheduled task.
     pub(crate) fn attach_exporter(&self, exporter: Arc<dyn ScheduledExporter>) {
-        if let Ok(mut slot) = self.exporter.lock() {
-            *slot = Some(exporter);
-        }
+        self.scheduler.attach(exporter);
         self.plan.duties_changed();
     }
 
-    pub(crate) fn scheduler(&self) -> &Scheduler {
-        &self.scheduler
-    }
-
-    pub(crate) fn scheduler_services(
-        &self,
-        store: &crate::data::DataStore,
-    ) -> Option<SchedulerServices> {
-        let exporter = self.exporter.lock().ok()?.clone()?;
-        Some(SchedulerServices {
-            store: store.clone(),
-            exporter,
-        })
+    pub(crate) fn scheduler(&self) -> Arc<Scheduler> {
+        self.scheduler.clone()
     }
 
     /// Local content changed: the next cloud pass captures it, a few
@@ -133,7 +119,8 @@ impl CoreRuntime {
         id: String,
     ) -> Result<Result<String, SchedulerError>, RuntimeError> {
         let services = self
-            .scheduler_services(store)
+            .scheduler
+            .services(store)
             .ok_or(RuntimeError::NoExporter)?;
         let runtime = self.clone();
         let ran = self
@@ -174,8 +161,6 @@ impl CoreRuntime {
         };
         tokio::join!(plan, self.downloads.shutdown(), cloud);
         self.tasks.wait().await;
-        if let Ok(mut exporter) = self.exporter.lock() {
-            *exporter = None;
-        }
+        self.scheduler.detach();
     }
 }

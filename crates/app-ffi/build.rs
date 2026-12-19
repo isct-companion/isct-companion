@@ -132,6 +132,15 @@ fn sync_name(ident: &syn::Ident) -> Option<syn::Ident> {
         .find(|(from, _)| ident == from)
         .map(|(_, to)| syn::Ident::new(to, ident.span()))
 }
+/// Where the sync's wire types are, whose names get the prefix.
+const SYNC_FILES: [&str; 6] = [
+    "school/session/reach.rs",
+    "jobs/engine/mod.rs",
+    "jobs/engine/wake.rs",
+    "jobs/school/intents.rs",
+    "jobs/school/holds.rs",
+    "jobs/status/mod.rs",
+];
 struct SyncRenames;
 impl VisitMut for SyncRenames {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -211,19 +220,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-rules/src/views/ics.rs",
         "../../app-rules/src/finder/mod.rs",
         "../../app-rules/src/finder/contracts.rs",
-        "school_auth/mod.rs",
+        "school/session/auth/mod.rs",
         "saved_secrets.rs",
         "school_service.rs",
-        "school_session/mod.rs",
-        "school_browser/mod.rs",
-        "school_browser/port.rs",
-        "school_browser/otp_types.rs",
+        "school/session/mod.rs",
+        "school/session/reach.rs",
+        "school/browser/mod.rs",
+        "school/browser/port.rs",
+        "school/browser/otp_types.rs",
         "../../app-rules/src/school/site.rs",
-        "cloud_sync/mod.rs",
-        "cloud_credentials.rs",
+        "jobs/cloud/mod.rs",
+        "jobs/cloud/credentials.rs",
         "data/restore_preview.rs",
-        "plan/mod.rs",
-        "app_updates/model.rs",
+        "jobs/engine/mod.rs",
+        "jobs/engine/wake.rs",
+        "jobs/school/intents.rs",
+        "jobs/school/holds.rs",
+        "jobs/status/mod.rs",
+        "reset.rs",
+        "jobs/public/updates/model.rs",
         "course_materials.rs",
         "../../app-rules/src/files/viewer.rs",
         "storage.rs",
@@ -253,8 +268,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "../../app-rules/src/finder/mod.rs",
                             "catalog" | "clash" | "conditions"
                         )
-                        | ("school_auth/mod.rs", "matrix")
-                        | ("school_session/mod.rs", "presentation" | "snapshot")
+                        | ("school/session/auth/mod.rs", "matrix")
+                        | ("school/session/mod.rs", "presentation" | "snapshot")
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;
@@ -295,7 +310,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -335,7 +350,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name.starts_with("../../adpt-isct/") {
                         continue;
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }

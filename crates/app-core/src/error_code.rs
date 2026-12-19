@@ -28,22 +28,17 @@ use crate::{
     facade::{CredentialMutationError, ReadModelError},
     kyomu_guide::GuideError,
     lms_ingest::IngestError,
-    matrix_scan::MatrixScanError,
-    net::NetError,
     notes::NoteError,
     notification::NotificationContentError,
-    oauth::OAuthError,
-    ports::{EventError, SecretError},
+    ports::EventError,
     reference_refresh::ReferenceError,
     reset::ResetError,
     runtime::RuntimeError,
-    runtime_tasks::RuntimeTaskError,
     saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError},
     scheduler::SchedulerError,
     school_auth::{OtpImportError, SchoolAuthError},
     school_browser::{BrowserError, SchoolBrowserError, SubmissionError},
-    storage::StorageError,
     subscriptions::SubscriptionError,
 };
 use ErrorCode as C;
@@ -189,11 +184,6 @@ coded!(ReadModelError, |e| match e {
     ReadModelError::Catalog(e) => e.code(),
     ReadModelError::InvalidInput(_) => C::InvalidInput,
 });
-coded!(RuntimeTaskError, |e| match e {
-    RuntimeTaskError::Stopped => C::Stopped,
-    RuntimeTaskError::Unavailable | RuntimeTaskError::Panicked => C::Internal,
-    RuntimeTaskError::Interrupted => C::Cancelled,
-});
 coded!(RuntimeError, |e| match e {
     RuntimeError::Task(e) => e.code(),
     RuntimeError::CloudAlreadyAttached => C::Internal,
@@ -242,17 +232,6 @@ impl Coded for DocumentError {
         }
     }
 }
-coded!(OAuthError, |e| match e {
-    OAuthError::Cancelled => C::Cancelled,
-    OAuthError::Timeout => C::Timeout,
-    OAuthError::Busy => C::Busy,
-    OAuthError::Request => C::Network,
-    OAuthError::Browser => C::Callback,
-    OAuthError::Configuration | OAuthError::Response | OAuthError::Rejected { .. } =>
-        C::Unavailable,
-    OAuthError::Random | OAuthError::Callback | OAuthError::State | OAuthError::Loopback =>
-        C::Internal,
-});
 impl Coded for CredentialEncryptionError {
     fn code(&self) -> ErrorCode {
         match self {
@@ -299,11 +278,6 @@ impl CredentialBackupError {
         })
     }
 }
-coded!(SecretError, |e| match e {
-    SecretError::Callback(_) => C::Callback,
-    SecretError::InvalidAccount | SecretError::InvalidPayload => C::Internal,
-    SecretError::Access(_) => C::VaultUnavailable,
-});
 coded!(EventError, |_e| C::Callback);
 coded!(NotificationSinkError, |_e| C::Callback);
 coded!(SchoolAuthError, |e| match e {
@@ -357,16 +331,6 @@ coded!(CredentialMutationError, |e| match e {
     CredentialMutationError::Auth(e) => e.code(),
     CredentialMutationError::Browser(e) => e.code(),
 });
-coded!(NetError, |e| match e {
-    NetError::Offline => C::Offline,
-    NetError::Dns | NetError::Tls(_) | NetError::Connect(_) | NetError::Http(_) => C::Network,
-    NetError::Stalled | NetError::Deadline => C::Timeout,
-    NetError::TooLarge => C::TooLarge,
-    NetError::HostPaused { .. } => C::HostPaused,
-    NetError::SignInRequired => C::SignInRequired,
-    NetError::Cancelled => C::Cancelled,
-    NetError::Invalid(_) => C::InvalidInput,
-});
 coded!(FetchError, |e| match e {
     FetchError::Login => C::SignInRequired,
     FetchError::Invalid => C::InvalidInput,
@@ -379,11 +343,6 @@ coded!(MaterialError, |e| match e {
     MaterialError::Input(_) => C::InvalidInput,
     MaterialError::Storage(_) => C::Storage,
     MaterialError::Denied(_) => C::WriteDenied,
-});
-coded!(StorageError, |e| match e {
-    StorageError::Input(_) => C::InvalidInput,
-    StorageError::Storage(_) => C::Storage,
-    StorageError::Denied(_) => C::WriteDenied,
 });
 coded!(NoteError, |e| match e {
     NoteError::Input(_) => C::InvalidInput,
@@ -453,12 +412,20 @@ coded!(GuideError, |e| match e {
     GuideError::TooManyCourses => C::GuideTooManyCourses,
     GuideError::InvalidItem => C::InvalidInput,
 });
-coded!(MatrixScanError, |e| match e {
-    MatrixScanError::Ended => C::MatrixScanEnded,
-    MatrixScanError::InvalidFrame(_) => C::InvalidInput,
-    MatrixScanError::Unreadable(_) => C::MatrixUnreadable,
-    MatrixScanError::Unavailable => C::Unavailable,
-    MatrixScanError::Backend(_) => C::Internal,
+/// A Matrix scan's failure with its code: the scanner knows no codes, as the
+/// tools stand apart from Core.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct MatrixFailure(#[from] pub tool_matrix::MatrixScanError);
+coded!(MatrixFailure, |e| {
+    use tool_matrix::MatrixScanError as E;
+    match &e.0 {
+        E::Ended => C::MatrixScanEnded,
+        E::InvalidFrame(_) => C::InvalidInput,
+        E::Unreadable(_) => C::MatrixUnreadable,
+        E::Unavailable => C::Unavailable,
+        E::Backend(_) => C::Internal,
+    }
 });
 #[cfg(feature = "agent")]
 coded!(AgentError, |e| match e {

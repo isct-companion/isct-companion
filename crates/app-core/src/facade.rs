@@ -1,12 +1,15 @@
 //! One application service owner, shared by native shells and agent adapters.
 #[cfg(feature = "agent")]
 use crate::agent::AgentService;
-use crate::school_browser::{SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError};
+use crate::school_browser::{
+    SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents,
+};
 use crate::school_session::{
     SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, WebCookieSeed,
 };
 use crate::{
     data::{CommitObserver, DataStore, WorkspaceChangeSource},
+    jobs::public::AnnouncementBoundary,
     plan::{Hint, Network, OpportunityEnd, PlanEngine, PlanHints, SyncSnapshot, WakeDirective},
     ports::EventSink,
     runtime::{CoreRuntime, RuntimeError},
@@ -71,8 +74,10 @@ struct CoreEvents {
     widgets: std::sync::Weak<crate::widgets::Publisher>,
 }
 
+#[cfg(not(feature = "demo"))]
 struct NoopEvents;
 
+#[cfg(not(feature = "demo"))]
 impl EventSink for NoopEvents {
     fn emit(&self, _event: crate::events::CoreEvent) -> Result<(), crate::ports::EventError> {
         Ok(())
@@ -120,6 +125,7 @@ struct StoreChanges {
     plan: PlanHints,
     widgets: std::sync::Weak<crate::widgets::Publisher>,
     app_updates: std::sync::Weak<crate::app_updates::UpdateChecks>,
+    announcements: std::sync::Weak<AnnouncementBoundary>,
     #[cfg(feature = "agent")]
     agent_access: std::sync::Weak<crate::deadlines::AgentAccess>,
 }
@@ -155,9 +161,18 @@ impl CommitObserver for StoreChanges {
             }
         }
         if tables.contains("announcements") && source != WorkspaceChangeSource::Scheduler {
-            self.plan.announcements_changed();
+            if let Some(announcements) = self.announcements.upgrade() {
+                announcements.changed();
+                self.plan.duties_changed();
+            }
         }
         let changes = workspace_changes::changes_for(tables);
+        if changes
+            .iter()
+            .any(|change| crate::jobs::school::inputs::READS.contains(change))
+        {
+            self.plan.reevaluate();
+        }
         if changes
             .iter()
             .any(|change| self.reminder_reads.contains(change))
@@ -261,6 +276,8 @@ impl Core {
                 .map(|events| events.clone() as Arc<dyn EventSink>),
         ));
         sync.register(app_updates.clone());
+        let announcements = Arc::new(AnnouncementBoundary::new(store.clone()));
+        sync.register(announcements.clone());
         #[cfg(feature = "agent")]
         let agent_access = Arc::new(crate::deadlines::AgentAccess::new(store.clone()));
         // The demo scene has no school network at all: every sign-in ends
@@ -270,12 +287,11 @@ impl Core {
         #[cfg(not(feature = "demo"))]
         let school_http = crate::net::Http::new().ok();
         let sessions = SchoolSessions::new(school_http, auth.clone());
-        sessions.set_events(
-            events
-                .as_ref()
-                .map(|events| events.clone() as Arc<dyn EventSink>)
-                .unwrap_or_else(|| Arc::new(NoopEvents)),
-        );
+        if let Some(events) = events.clone() {
+            sessions.listen(Arc::new(move |snapshot| {
+                let _ = events.emit(crate::events::CoreEvent::SchoolSession(snapshot));
+            }));
+        }
         // Without sessions a course file not already on disk fails to load
         // instead of fetching.
         #[cfg(not(feature = "demo"))]
@@ -319,6 +335,7 @@ impl Core {
             plan: plan_hints.clone(),
             widgets: Arc::downgrade(&widgets),
             app_updates: Arc::downgrade(&app_updates),
+            announcements: Arc::downgrade(&announcements),
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
@@ -330,14 +347,15 @@ impl Core {
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
+        let (lms_submissions, write_grant) =
+            crate::net::moodle::LmsSubmissions::new(moodle, sessions.clone());
+        #[cfg(feature = "agent")]
         let submissions = Arc::new(
             crate::submissions::SubmissionService::open(
                 &store,
                 assignment_workspaces.clone(),
-                Arc::new(crate::net::moodle::LmsSubmissions::new(
-                    moodle,
-                    sessions.clone(),
-                )),
+                Arc::new(lms_submissions),
+                write_grant,
                 plan_hints.clone(),
                 runtime.tasks().clone(),
             )
@@ -352,19 +370,45 @@ impl Core {
         sync.register(Arc::new(crate::deadlines::SessionPauses(sessions.clone())));
         sync.register(Arc::new(crate::deadlines::Reminders(reminders.clone())));
         sync.register(Arc::new(crate::deadlines::Scheduled {
-            runtime: runtime.clone(),
+            scheduler: runtime.scheduler(),
             store: store.clone(),
         }));
-        sync.register(Arc::new(crate::deadlines::Cloud(runtime.clone())));
+        sync.register(Arc::new(crate::deadlines::Cloud(runtime.cloud_slot())));
         #[cfg(not(feature = "demo"))]
         let exam_share = crate::deadlines::ExamShareSlot::default();
+        let downloads = course_files.clone();
+        let cleaners: Vec<crate::deadlines::Cleaner> = vec![
+            Box::new(move |_| {
+                downloads
+                    .clean()
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }),
+            #[cfg(feature = "agent")]
+            {
+                let submissions = submissions.clone();
+                Box::new(move |now| match submissions.as_ref() {
+                    Ok(submissions) => submissions
+                        .maintain(now.timestamp())
+                        .map_err(|error| error.to_string()),
+                    Err(_) => Ok(()),
+                })
+            },
+            #[cfg(not(feature = "demo"))]
+            {
+                let exam_share = exam_share.clone();
+                Box::new(move |now| {
+                    exam_share.get().map_or(Ok(()), |cache| {
+                        cache
+                            .clean_cached_materials(now.into())
+                            .map_err(|error| error.to_string())
+                    })
+                })
+            },
+        ];
         sync.register(Arc::new(crate::deadlines::Maintenance::new(
             store.clone(),
-            course_files.clone(),
-            #[cfg(not(feature = "demo"))]
-            exam_share.clone(),
-            #[cfg(feature = "agent")]
-            submissions.as_ref().as_ref().ok().cloned(),
+            cleaners,
         )));
         #[cfg(feature = "agent")]
         {
@@ -599,8 +643,10 @@ impl Core {
     ) {
         let hints = self.sync.hints();
         service.on_change(Box::new(move || hints.duties_changed()));
-        self.sync
-            .register(Arc::new(crate::vpn::VpnDeadlines { service, listener }));
+        self.sync.register(Arc::new(crate::deadlines::VpnDeadlines {
+            service,
+            listener,
+        }));
         self.sync.duties_changed();
     }
 
@@ -718,11 +764,12 @@ impl Core {
                 "School browser is already attached.".into(),
             ));
         }
-        let events = self
-            .events
-            .as_ref()
-            .map(|events| events.clone() as Arc<dyn EventSink>)
-            .unwrap_or_else(|| Arc::new(NoopEvents));
+        let events = self.events.clone();
+        let events: SchoolWebEvents = Arc::new(move |event| {
+            if let Some(events) = &events {
+                let _ = events.emit(event.into());
+            }
+        });
         let engine = SchoolBrowserEngine::new(self.sessions.clone(), events, browser)?;
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));

@@ -37,6 +37,7 @@ pub fn typescript() -> Result<String, TsExportError> {
         crate::study_profile::declarations(&cfg),
         crate::school_service::declarations(&cfg),
         crate::school_auth::declarations(&cfg),
+        vec![crate::cloud_credentials::CredentialBackupState::decl(&cfg)],
         crate::school_session::declarations(&cfg),
         crate::plan::declarations(&cfg),
         crate::exam_share::declarations(&cfg),
@@ -44,7 +45,7 @@ pub fn typescript() -> Result<String, TsExportError> {
         crate::workspace::declarations(&cfg),
         crate::course_query::declarations(&cfg),
         crate::file_preview::declarations(&cfg),
-        crate::matrix_scan::declarations(&cfg),
+        tool_matrix::declarations(&cfg),
         vec![
             crate::error_code::ErrorCode::decl(&cfg),
             crate::error_code::CoreFailure::decl(&cfg),

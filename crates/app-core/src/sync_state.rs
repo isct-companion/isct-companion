@@ -14,12 +14,11 @@
 //! changed rows stamps `changed_at` and marks what depends on the key
 //! ([`dependents`]). Ingest only says whether its key changed; the planner
 //! only reads these facts. `sync_runs` is diagnostics.
-use crate::{data::DataError, read_failure::ReadFailure};
-use app_rules::freshness::dependents;
+use crate::data::DataError;
 pub(crate) use app_rules::freshness::{
-    backoff, due, expires_at, source_of_url, ttl, Dataset, Due, Key, KeyState, Outcome, RunOutcome,
-    Term,
+    backoff, due, expires_at, source_of_url, ttl, Dataset, Key, KeyState, Outcome, RunOutcome,
 };
+use app_rules::freshness::{dependents, failure::ReadFailure};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 

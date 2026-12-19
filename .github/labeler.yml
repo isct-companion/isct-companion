@@ -22,7 +22,7 @@ platform:macos:
           - apps/desktop/src-tauri/{Entitlements,Info}.plist
           - apps/apple-widgets/macOS/**
           - scripts/desktop/macos-*.mjs
-          - crates/vpn-helper/src/unix.rs
+          - crates/tool-vpn-helper/src/unix.rs
 
 platform:windows:
   - changed-files:
@@ -32,7 +32,7 @@ platform:windows:
           - apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs
           - apps/desktop/src-tauri/tauri.windows.conf.json
           - scripts/desktop/*-windows.mjs
-          - crates/vpn-helper/src/windows*.rs
+          - crates/tool-vpn-helper/src/windows*.rs
 
 area:core:
   - changed-files:
@@ -102,6 +102,8 @@ area:submission:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/submissions/**
+          - crates/app-core/src/school/moodle/submission/**
+          - crates/app-core/src/hand_in.rs
           - crates/adpt-isct/assets/assignment-upload.js
           - crates/app-ffi/src/hand_in.rs
           - apps/desktop/src/features/lms/assignment-workspace.ts
@@ -113,7 +115,8 @@ area:submission:
 area:course-files:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{course_materials,school_files,workspaces,workspace_changes}.rs
+          - crates/app-core/src/{course_materials,workspaces,workspace_changes}.rs
+          - crates/app-core/src/school/files/**
           - apps/desktop/src-tauri/src/{lms_files,workspaces}.rs
           - apps/ios/IsctCompanion/Features/Course/CourseFileScreens.swift
           - apps/android/app/src/main/java/app/isctcompanion/features/course/CourseFileScreens.kt
@@ -133,7 +136,7 @@ area:file-preview:
 area:school-auth:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{school_auth,school_session}/**
+          - crates/app-core/src/school/session/**
           - crates/adpt-isct/src/login.rs
           - apps/desktop/src-tauri/src/commands/school_auth.rs
           - apps/desktop/src/pages/settings/SchoolAccounts.tsx
@@ -144,7 +147,7 @@ area:school-auth:
 area:school-web:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/school_browser/**
+          - crates/app-core/src/school/browser/**
           - apps/desktop/src/{features/school-web,pages/web}/**
           - apps/desktop/src-tauri/src/school_webkit/**
           - apps/desktop/src-tauri/src/{school_browser_native,school_web}.rs
@@ -157,8 +160,7 @@ area:school-web:
 area:cloud-sync:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/cloud_sync/**
-          - crates/app-core/src/cloud_credentials.rs
+          - crates/app-core/src/jobs/cloud/**
           - 'crates/app-rules/src/merge/{cloud,edit_history,order}.rs'
           - apps/desktop/src-tauri/src/{cloud,cloud_sync,icloud,commands/cloud}.rs
           - apps/ios/IsctCompanion/Core/{AppModelCloud,CloudKitStore}.swift
@@ -177,9 +179,9 @@ area:backup:
 area:vpn:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/vpn-{helper,protocol}/**
-          - crates/app-core/src/vpn/**
-          - crates/app-core/src/school_session/vpn.rs
+          - crates/tool-vpn{,-helper}/**
+          - crates/app-core/src/school/vpn.rs
+          - crates/app-core/src/school/session/{f5,vpn}.rs
           - apps/desktop/src/pages/tools/{CampusVpn,VpnPublishers}.tsx
           - apps/desktop/src-tauri/src/plugins/campus_vpn/**
           - scripts/desktop/bundle-vpn*.mjs
@@ -187,8 +189,9 @@ area:vpn:
 area:campus-printer:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/adpt-printer/**
+          - crates/tool-printer/**
           - crates/app-core/src/campus_printer/**
+          - crates/app-core/src/school/printer.rs
           - crates/app-ffi/src/campus_print.rs
           - apps/desktop/src-tauri/src/plugins/campus_printer/**
           - apps/desktop/src/features/campus-print/**
@@ -208,8 +211,7 @@ area:campus-map:
 area:matrix-ocr:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-ocr{,-adapter}/**
-          - crates/app-core/src/matrix_scan/**
+          - crates/tool-matrix/**
           - crates/app-ffi/src/matrix.rs
           - scripts/ocr/**
           - apps/desktop/src/components/MatrixCamera.tsx
@@ -271,7 +273,7 @@ area:release:
           - resources/app-store/**
           - docs/{releases,distribution}/**
           - docs/{desktop-release,mobile-release}.md
-          - crates/app-core/src/app_updates.rs
+          - crates/app-core/src/jobs/public/updates/**
           - apps/desktop/src-tauri/src/desktop_updates.rs
           - apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt
 

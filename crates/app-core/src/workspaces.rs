@@ -5,8 +5,8 @@ use crate::{
     course_files::CourseFiles,
     course_materials::{course_folder, CourseKey, Material},
     file_preview::archive::is_junk,
+    hand_in::{assignment_detail_in, draft_page},
     schedule::{AssignmentDetail, HandInAvailability},
-    school_browser::{assignment_detail_in, draft_page},
     storage::{self, StorageError},
 };
 use serde::{Deserialize, Serialize};

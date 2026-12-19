@@ -15,7 +15,6 @@ pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
-pub mod app_updates;
 use app_rules::freshness::backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
@@ -24,13 +23,11 @@ pub use app_rules::school::network as campus_network;
 #[cfg(feature = "campus-printer")]
 pub mod campus_printer;
 pub mod catalog;
-pub mod clock;
-pub mod cloud_credentials;
+pub use app_infra::clock;
 pub mod facade;
 pub mod file_preview;
-pub use facade::Core;
-pub mod cloud_sync;
 pub use app_rules::workspace::contracts;
+pub use facade::Core;
 pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
@@ -48,27 +45,31 @@ pub mod demo;
 pub const DEMO: bool = cfg!(feature = "demo");
 pub mod diagnostics;
 pub use app_rules::files::names as download_names;
-pub mod downloads;
 pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
+pub mod hand_in;
 #[cfg(any(feature = "agent", feature = "desktop-workspaces"))]
 pub(crate) use app_rules::text::html as html_text;
-pub mod kyomu_guide;
+pub(crate) mod jobs;
+// The jobs' old paths.
+pub(crate) use jobs::public::subscriptions;
+pub use jobs::{
+    cloud as cloud_sync,
+    cloud::credentials as cloud_credentials,
+    exports as scheduler,
+    public::{references as reference_refresh, updates as app_updates},
+};
 pub(crate) mod kyomu_ingest;
 pub use app_rules::school::site as lifecycle;
 pub mod lms_ingest;
 pub use app_rules::text::locale;
-// The school browser's looks are being moved apart from this change and may
-// still name it.
-#[allow(unused_imports)]
-pub(crate) use app_rules::text::merge;
-pub mod matrix_scan;
+pub use tool_matrix as matrix_scan;
 pub mod net;
 pub mod notes;
 pub mod notification;
-pub mod oauth;
+pub use app_infra::oauth;
 #[cfg(feature = "operations")]
 mod operation_schema;
 #[cfg(feature = "operations")]
@@ -77,27 +78,26 @@ pub mod operations;
 pub mod os_vault;
 pub mod plan;
 pub mod ports;
-pub(crate) mod read_failure;
-pub mod reference_refresh;
 pub mod reset;
 pub(crate) use app_rules::rooms;
 pub mod runtime;
-pub mod runtime_tasks;
+pub use app_infra::tasks as runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
-pub mod scheduler;
-pub mod school_auth;
-pub mod school_browser;
-pub mod school_files;
+mod school;
 pub mod school_service;
-pub mod school_session;
-mod secret_parts;
+// The old paths of what moved into `school`.
+pub use school::browser as school_browser;
+pub use school::browser::kyomu_guide;
+pub use school::files::downloads;
+pub use school::files::handed_over as school_files;
+pub use school::session as school_session;
+pub use school::session::auth as school_auth;
+
 pub mod storage;
 pub use app_rules::workspace::study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
-pub(crate) mod subscriptions;
-pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
 #[cfg(test)]
 #[path = "tests/support.rs"]
@@ -109,6 +109,6 @@ pub mod workspace;
 pub mod workspace_changes;
 
 #[cfg(feature = "campus-vpn")]
-pub mod vpn;
+pub use school::vpn;
 #[cfg(feature = "desktop-workspaces")]
 pub mod workspaces;

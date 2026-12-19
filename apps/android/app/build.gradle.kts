@@ -171,7 +171,7 @@ dependencies {
         }
     }
     // The Matrix letter model's runtime. Core opens its native library through
-    // the TFLite C API (crates/app-ocr/src/engine/letters/litert.rs); bundled,
+    // the TFLite C API (crates/tool-matrix/src/engine/backend/letters/litert.rs); bundled,
     // not the Play services build, so phones without Google services read the
     // card too.
     // Only its native library is used: the Kotlin API it brings is built

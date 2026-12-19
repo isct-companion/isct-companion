@@ -11,6 +11,11 @@ pub const CAMPUS_MAP_FORMAT: u32 = 3;
 
 /// The public Isct-Data index every reference subscription starts from.
 pub const PUBLIC_INDEX: &str = "https://data.isctcomp.app/index.json";
+/// Where builds up to 1.4.2 read it, and what they stored with a
+/// subscription. It is read as [`PUBLIC_INDEX`] each time, not rewritten once:
+/// a synced device still on such a build can store it again.
+const FORMER_PUBLIC_INDEX: &str =
+    "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json";
 
 /// Every reference dataset kind a subscription can follow.
 pub const REFERENCE_KINDS: [&str; 5] = [
@@ -131,6 +136,7 @@ pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
             let (_, scope) = parse_key(&key.key)?;
             let index_url = subscription_row(workspace, subscription.kind)
                 .and_then(|row| row["url"].as_str())
+                .map(current_index)
                 .and_then(normalized_index)
                 .unwrap_or_else(|| PUBLIC_INDEX.to_string());
             Some((subscription.kind.to_string(), scope, index_url))
@@ -148,6 +154,14 @@ pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
     #[cfg(feature = "campus-map")]
     let followed = followed.chain(std::iter::once(public(CAMPUS_MAP_KIND, FileScope::Campus)));
     followed.collect()
+}
+
+fn current_index(stored: &str) -> &str {
+    if stored == FORMER_PUBLIC_INDEX {
+        PUBLIC_INDEX
+    } else {
+        stored
+    }
 }
 
 /// An HTTPS index URL without credentials or fragment.
@@ -279,6 +293,7 @@ pub fn subscription_views(workspace: &Value) -> Value {
         });
         let url = row
             .and_then(|row| row["url"].as_str())
+            .map(current_index)
             .filter(|url| url.starts_with("https://"))
             .unwrap_or(PUBLIC_INDEX);
         let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();

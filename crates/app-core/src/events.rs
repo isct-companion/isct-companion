@@ -7,7 +7,7 @@ use crate::{
     data::WorkspaceChangeSource,
     lifecycle::SchoolSite,
     plan::{SyncSnapshot, WakeDirective},
-    school_browser::{SchoolWebNotice, SchoolWebPage},
+    school_browser::{SchoolWebEvent, SchoolWebNotice, SchoolWebPage},
     school_service::IngestOutcome,
     school_session::SchoolSessionSnapshot,
     workspace_changes::WorkspaceChange,
@@ -138,6 +138,15 @@ impl CoreEvent {
             Self::WakeDirective(directive) => json!(directive),
             Self::ExamAccount(account) => json!(account),
             Self::AppUpdate(update) => json!(update),
+        }
+    }
+}
+
+impl From<SchoolWebEvent> for CoreEvent {
+    fn from(event: SchoolWebEvent) -> Self {
+        match event {
+            SchoolWebEvent::Page(page) => Self::SchoolWebPage(page),
+            SchoolWebEvent::Notice { site, notice } => Self::SchoolWebNotice { site, notice },
         }
     }
 }

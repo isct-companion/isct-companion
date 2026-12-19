@@ -4,9 +4,9 @@
 //! Only a `demo` build (`yarn desktop:demo` or the iOS `Demo`
 //! configuration, the separate debug app `app.isctcompanion.demo`) compiles
 //! this. Its clock starts at
-//! [`scene_start`] (`crate::clock`), its school accounts read as signed in
-//! (`SchoolAuthService::demo`), its HTTP clients reach only public Isct-Data
-//! ([`network_gate`]), and [`seed`] writes `scene.json` once, through the
+//! [`scene_start`] (`app_infra::clock`), its school accounts read as signed in
+//! (`SchoolAuthService::demo`), its HTTP clients reach only public data and announcements
+//! (`app_infra::http`), and [`seed`] writes `scene.json` once, through the
 //! same ingest functions and intents a real sync and real edits use. Course
 //! codes, the calendar and exams are public; everything personal (names,
 //! notes, past-exam files) is made up.
@@ -18,23 +18,17 @@ use crate::lms_ingest::{
     apply_lms_assign, apply_lms_course, apply_lms_deadlines, apply_lms_enrolment,
 };
 use crate::notes::CourseFolder;
-use crate::ports::{SecretError, SecretVault};
 use crate::sync_state::{self, Key};
 use crate::workspace::{EditedRow, WorkspaceIntent};
 use crate::Core;
 use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
-use chrono::{DateTime, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-/// The moment the scene shows: 2026-07-23 10:20 JST.
-pub(crate) fn scene_start() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 7, 23, 1, 20, 0)
-        .single()
-        .unwrap_or_default()
-}
+#[allow(unused_imports)] // Old paths until the layer cutover.
+pub(crate) use app_infra::{clock::scene_start, http::network_gate};
 
 /// The search-algorithms slides the scene's lecture 11 opens.
 pub(crate) const SAMPLE_PDF: &[u8] = include_bytes!("search-algorithms.pdf");
@@ -87,70 +81,6 @@ pub(crate) fn scene() -> Result<&'static Scene, String> {
         .map_err(Clone::clone)
 }
 
-/// Hosts the demo's HTTP clients may resolve: public Isct-Data and the
-/// announcements. The demo never checks for updates, so it reads no release
-/// listing or notes.
-const PUBLIC_HOSTS: [&str; 2] = [
-    crate::net::Host::IsctData.name(),
-    crate::announcements::HOST,
-];
-
-/// Every client `crate::net::client_builder` makes in a demo build gets a
-/// resolver that refuses every name but [`PUBLIC_HOSTS`]. The demo never
-/// starts a school or cloud request on its own; this is the backstop. The
-/// system proxy stays, so public Isct-Data downloads where it needs one.
-pub(crate) fn network_gate(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    builder.dns_resolver(std::sync::Arc::new(PublicOnly))
-}
-
-struct PublicOnly;
-
-impl reqwest::dns::Resolve for PublicOnly {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_owned();
-        Box::pin(async move {
-            if !PUBLIC_HOSTS.contains(&host.as_str()) {
-                return Err(format!("the demo does not reach {host}").into());
-            }
-            let addrs = tokio::task::spawn_blocking(move || {
-                std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), 0))
-                    .map(|addrs| addrs.collect::<Vec<_>>())
-            })
-            .await??;
-            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
-
-/// A vault that lives as long as the process: the demo's school accounts
-/// and their status markers (`SchoolAuthService::demo`).
-#[derive(Default)]
-pub(crate) struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.items()?.insert(account.to_owned(), secret.to_owned());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.items()?.get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.items()?.remove(account);
-        Ok(())
-    }
-}
-
-impl MemoryVault {
-    fn items(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, String>>, SecretError> {
-        self.0
-            .lock()
-            .map_err(|_| SecretError::Access("demo vault poisoned".into()))
-    }
-}
-
 /// Written into the store's folder once the whole scene is in place.
 const SEEDED_MARKER: &str = "demo-scene-seeded";
 
@@ -179,7 +109,7 @@ pub fn seed(core: &Core) -> Result<(), String> {
         .catalog_upsert_offerings(&scene.offerings)
         .map_err(text)?;
     school_pull(store, |tx| {
-        let now = crate::clock::now();
+        let now = app_infra::clock::now();
         apply_lms_enrolment(tx, &scene.enrolment, now)?;
         for content in &scene.contents {
             apply_lms_course(tx, content, now)?;
@@ -217,7 +147,7 @@ pub fn seed(core: &Core) -> Result<(), String> {
     mutate(core, WorkspaceIntent::MarkAllRecentSeen)?;
     school_pull(store, |tx| {
         for content in &scene.fresh {
-            apply_lms_course(tx, content, crate::clock::now())?;
+            apply_lms_course(tx, content, app_infra::clock::now())?;
         }
         Ok(())
     })?;

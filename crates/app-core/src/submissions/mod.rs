@@ -40,10 +40,13 @@ pub(crate) use {
 };
 mod snapshots;
 
+pub(crate) use crate::school::moodle::submission::{
+    LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission, SubmissionRules,
+    SubmissionTransport, TransportError, UploadFile, WriteGrant, WritePermit,
+};
 use crate::{
     data::{DataStore, StoreKind},
     error_code::{Coded, ErrorCode},
-    net::BoxFuture,
     plan::{Credential, Held, Lane, PlanHints, ReadRefused, ReadRequest},
     runtime_tasks::RuntimeTasks,
     school_auth::SchoolAuthProfile,
@@ -53,7 +56,7 @@ use crate::{
 use ledger::{Claim, Ledger, Refresh};
 use serde::{Deserialize, Serialize};
 use snapshots::Snapshots;
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 /// An unknown outcome is read again after this, three times longer after
 /// each read that could not tell, at most `CHECK_MAX`.
@@ -72,191 +75,6 @@ const TOKEN_PATH: &[Credential] = &[Credential::Token];
 /// be executed, so a repeated execute finds the write it repeats; the ledger
 /// keeps no history beyond that.
 const RECEIPT_RETENTION: i64 = PREPARATION_TTL;
-
-/// The site and user the transport reads and writes as.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct LmsIdentity {
-    /// The Moodle site root.
-    pub site: String,
-    /// The Moodle user id the site reports.
-    pub(crate) user_id: u64,
-}
-
-/// An assignment's LMS module as its stored row names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct LmsModule {
-    pub(crate) cmid: u64,
-    /// The LMS course id, when the row carries it.
-    pub course: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum RemoteStatus {
-    New,
-    Draft,
-    Submitted,
-    Reopened,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RemoteFile {
-    pub name: String,
-    pub bytes: u64,
-}
-
-/// A file of the submission as the LMS served it, by its content.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RemoteContent {
-    pub name: String,
-    pub(crate) sha256: String,
-}
-
-/// The student's submission of the current attempt, as the LMS reports it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RemoteState {
-    pub attempt: u32,
-    pub status: RemoteStatus,
-    /// The file area; Core keeps it by name.
-    pub files: Vec<RemoteFile>,
-    /// Unix seconds. A save moves it; a removal does not.
-    pub(crate) time_modified: i64,
-}
-
-impl RemoteState {
-    /// Whether this attempt holds a submission a save would replace.
-    fn holds_content(&self) -> bool {
-        !self.files.is_empty()
-            || matches!(self.status, RemoteStatus::Draft | RemoteStatus::Submitted)
-    }
-}
-
-/// The assignment settings a write depends on, read with the state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SubmissionRules {
-    /// `lastattempt.canedit`: the LMS takes a save or removal now.
-    pub(crate) can_edit: bool,
-    pub(crate) locked: bool,
-    /// `submissiondrafts`: a save stays a draft until submitted for grading.
-    pub drafts: bool,
-    pub(crate) statement: bool,
-    pub team: bool,
-    pub(crate) time_limit: bool,
-    pub(crate) files_enabled: bool,
-    pub(crate) online_text: bool,
-    /// 0 when the assignment sets none.
-    pub(crate) max_files: u32,
-    /// Per file; 0 when the assignment sets none.
-    pub(crate) max_file_bytes: u64,
-    /// `filetypeslist` entries; empty accepts any.
-    pub(crate) file_types: Vec<String>,
-    /// Unix seconds. After it the submission is final.
-    pub(crate) cutoff: Option<i64>,
-}
-
-/// One assignment as the transport reads it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RemoteSubmission {
-    pub identity: LmsIdentity,
-    pub(crate) assign_id: u64,
-    pub(crate) cmid: u64,
-    pub state: RemoteState,
-    pub rules: SubmissionRules,
-    /// The files' content, when the read was asked for it and could get
-    /// every file; sorted by name.
-    pub content: Option<Vec<RemoteContent>>,
-}
-
-/// The right to act on the LMS account for one account generation. A write
-/// holds one from its preflight read through its upload and save, so the
-/// account cannot change between them unnoticed.
-pub(crate) struct WritePermit {
-    /// The account generation it was taken at.
-    pub generation: u64,
-    /// The school sessions' permit; absent in a test transport.
-    pub(crate) inner: Option<crate::school_session::Permit>,
-}
-
-/// A snapshot file the transport uploads, read from the app data directory.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct UploadFile {
-    pub name: String,
-    pub path: PathBuf,
-    pub bytes: u64,
-}
-
-/// Why one transport call did not complete.
-#[derive(Clone, Debug, thiserror::Error)]
-pub enum TransportError {
-    /// The request never reached the LMS: offline, a refused connection.
-    #[error("The LMS was not reached: {0}")]
-    NotSent(String),
-    /// The LMS answered that it did not do it, with its warning codes.
-    #[error("The LMS refused: {0}")]
-    Rejected(String),
-    /// The request may have reached the LMS and no answer says what it did:
-    /// a timeout, a dropped connection, an unreadable reply.
-    #[error("The LMS did not answer: {0}")]
-    Uncertain(String),
-    /// The token was refused before anything was done.
-    #[error("Signing in to the LMS again is needed")]
-    SignInRequired,
-}
-
-/// Proof that the caller is the submission service. Only this module makes
-/// one, so code that can reach a transport still cannot drive its writes.
-pub(crate) struct WriteGrant {
-    _sealed: (),
-}
-
-static GRANT: WriteGrant = WriteGrant { _sealed: () };
-
-/// What the submission service needs from the LMS and nothing more. It is
-/// apart from `net::moodle::MoodleFunction`, whose closed list stays
-/// read-only, and each write takes a [`WriteGrant`], which only
-/// [`SubmissionService`] holds.
-pub(crate) trait SubmissionTransport: Send + Sync {
-    /// A permit for the LMS account now.
-    fn permit(&self) -> Result<WritePermit, TransportError>;
-    /// One assignment's submission, as the LMS holds it now, with the
-    /// content of its files when `content` asks for it.
-    fn read(
-        self: Arc<Self>,
-        permit: Arc<WritePermit>,
-        module: LmsModule,
-        content: bool,
-    ) -> BoxFuture<'static, Result<RemoteSubmission, TransportError>>;
-    /// Uploads `files` into one new draft area and returns its item id.
-    fn upload<'a>(
-        &'a self,
-        grant: &'a WriteGrant,
-        permit: &'a WritePermit,
-        files: &'a [UploadFile],
-    ) -> BoxFuture<'a, Result<u64, TransportError>>;
-    /// Saves the submission from draft area `draft`, which replaces the
-    /// whole file area. With drafts off, this is the submission.
-    fn save<'a>(
-        &'a self,
-        grant: &'a WriteGrant,
-        permit: &'a WritePermit,
-        assign_id: u64,
-        draft: u64,
-    ) -> BoxFuture<'a, Result<(), TransportError>>;
-    /// Removes the submission's content.
-    fn remove<'a>(
-        &'a self,
-        grant: &'a WriteGrant,
-        permit: &'a WritePermit,
-        assign_id: u64,
-    ) -> BoxFuture<'a, Result<(), TransportError>>;
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
@@ -643,6 +461,8 @@ pub(crate) struct SubmissionService {
     store: DataStore,
     workspaces: AssignmentWorkspaces,
     transport: Arc<dyn SubmissionTransport>,
+    /// What this service alone holds, so only it can write.
+    grant: Arc<WriteGrant>,
     ledger: Arc<Ledger>,
     snapshots: Arc<Snapshots>,
     /// The engine every read goes through. Weak: the engine owns this
@@ -664,6 +484,7 @@ impl SubmissionService {
         store: &DataStore,
         workspaces: AssignmentWorkspaces,
         transport: Arc<dyn SubmissionTransport>,
+        grant: WriteGrant,
         plan: PlanHints,
         tasks: RuntimeTasks,
     ) -> Result<Self, SubmissionError> {
@@ -671,6 +492,7 @@ impl SubmissionService {
             store,
             workspaces,
             transport,
+            grant,
             plan,
             tasks,
             Arc::new(|| crate::clock::now().timestamp()),
@@ -681,6 +503,7 @@ impl SubmissionService {
         store: &DataStore,
         workspaces: AssignmentWorkspaces,
         transport: Arc<dyn SubmissionTransport>,
+        grant: WriteGrant,
         plan: PlanHints,
         tasks: RuntimeTasks,
         now: Clock,
@@ -724,6 +547,7 @@ impl SubmissionService {
             store: store.clone(),
             workspaces,
             transport,
+            grant: Arc::new(grant),
             ledger: Arc::new(Ledger::open(&generation.join(ledger::FILE))?),
             snapshots: Arc::new(Snapshots::open(&generation, root.clone())?),
             plan,
@@ -1001,7 +825,7 @@ impl SubmissionService {
                     return Ok(self.known(&operation.id)?.public());
                 }
                 let files = self.snapshots.uploads(&preparation.files);
-                match self.transport.upload(&GRANT, &permit, &files).await {
+                match self.transport.upload(&self.grant, &permit, &files).await {
                     Ok(draft) => Some(draft),
                     // A draft area alone changes nothing on the submission.
                     Err(error) => {
@@ -1037,12 +861,12 @@ impl SubmissionService {
         let sent = match draft {
             Some(draft) => {
                 self.transport
-                    .save(&GRANT, &permit, preparation.assign_id, draft)
+                    .save(&self.grant, &permit, preparation.assign_id, draft)
                     .await
             }
             None => {
                 self.transport
-                    .remove(&GRANT, &permit, preparation.assign_id)
+                    .remove(&self.grant, &permit, preparation.assign_id)
                     .await
             }
         };
