@@ -51,6 +51,12 @@ const LOGIN: Login = if cfg!(feature = "cli-app-login") {
     Login::Own
 };
 
+/// The app's version in the build that ships inside it.
+const VERSION: &str = match option_env!("ISCT_APP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 impl Login {
     fn vault(self) -> OsVault {
         match self {
@@ -178,7 +184,7 @@ fn json(value: &impl Serialize) -> Result<String, CoreFailure> {
 /// The commands, made from Core's operations.
 fn command(operations: &[Operation]) -> Command {
     let root = Command::new("isctcomp")
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(VERSION)
         .about("IsctCompanion on the command line. Answers are JSON.")
         .subcommand_required(true)
         .arg_required_else_help(true)

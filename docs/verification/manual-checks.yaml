@@ -4008,6 +4008,40 @@ checks:
       - .github/workflows/apple-signing-check.yml
     verified: null
 
+  - id: RELEASE-MAC-COMMAND-LINE
+    area: release
+    title: The command line in the signed Mac app opens the app's school accounts
+    persona: narrow-window-keyboard
+    preconditions: |
+      A signed and notarized release installed in /Applications, with a school
+      account saved in the app and a course file that is not on this Mac.
+    steps:
+      - action: |
+          Quit the app. Run
+          `/Applications/IsctCompanion.app/Contents/Helpers/isctcomp.app/Contents/MacOS/isctcomp`
+          with `materials open` for that course file.
+        reason: |
+          The download needs the password from the shared keychain group and
+          the session from the login keychain, which macOS guards separately.
+      - action: |
+          Open the app and open a page that needs the school account.
+        reason: |
+          Items the command line wrote must stay readable to the app.
+    observe: |
+      The command's answer, any keychain prompt, and the app's school account.
+    expected: |
+      The command answers with the file's path. Neither program asks for
+      keychain access, and the app is still signed in.
+    why_manual: |
+      Needs a school login and a Developer ID signature with its profile. The
+      release workflow only proves that the program starts.
+    covers:
+      - scripts/desktop/macos-cli.mjs
+      - apps/desktop/src-tauri/isctcomp/**
+      - crates/app-core/src/bin/isctcomp/**
+      - crates/app-core/src/os_vault.rs
+    verified: null
+
   - id: IOS-TESTFLIGHT-RELEASE
     area: release
     title: Existing iOS distribution signing and TestFlight delivery

@@ -291,6 +291,10 @@ jobs:
           if [[ "$RUNNER_OS" == macOS && "$SIGN_MACOS" == true ]]; then
             app="target/${{ matrix.target }}/release/bundle/macos/IsctCompanion.app"
             codesign --verify --deep --strict "$app"
+            # macOS kills a program whose keychain group its provisioning
+            # profile does not allow, which codesign does not check.
+            cli=$("$app/Contents/Helpers/isctcomp.app/Contents/MacOS/isctcomp" --version)
+            test "$cli" = "isctcomp $(node -p 'require("./package.json").version')"
             for dmg in target/${{ matrix.target }}/release/bundle/dmg/*.dmg; do
               report="$RUNNER_TEMP/notarization-${{ matrix.target }}.json"
               xcrun notarytool submit "$dmg" --key "$key_file" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json > "$report"

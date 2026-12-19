@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 175 checks must be re-run before the next release.**
+**5 of 176 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**170 checks have never been run or could not be run:**
+**171 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -84,6 +84,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-SYLLABUS-IN-APP` — never verified
 - `NATIVE-DEVICE-FLOWS` — unreached: The SwiftUI and Compose shells do not exist yet.
 - `RELEASE-SIGNING` — never verified
+- `RELEASE-MAC-COMMAND-LINE` — never verified
 - `IOS-TESTFLIGHT-RELEASE` — never verified
 - `RELEASE-DRAFT-ASSEMBLY` — never verified
 - `RELEASE-INSTALL` — never verified
@@ -263,6 +264,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SYLLABUS-IN-APP` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/courses/syllabus-frame.tsx<br>apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/features/lms/useLmsReader.ts<br>crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/urls.rs |
 | `NATIVE-DEVICE-FLOWS` | native | 理工学系 1年生・初学期 | **unreached**<br>2026-10-16 · human · `b598ae6` | apps/android/**<br>apps/ios/**<br>bindings/**<br>crates/app-ffi/** |
 | `RELEASE-SIGNING` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-signing.mjs<br>.github/workflows/desktop-release.yml<br>.github/workflows/apple-signing-check.yml |
+| `RELEASE-MAC-COMMAND-LINE` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-cli.mjs<br>apps/desktop/src-tauri/isctcomp/**<br>crates/app-core/src/bin/isctcomp/**<br>crates/app-core/src/os_vault.rs |
 | `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-release.yml<br>docs/mobile-release.md |
 | `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/desktop-release.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-release.yml |
 | `RELEASE-INSTALL` | release | Two devices, interrupted work | —<br>not run | crates/app-core/src/data/migrations.rs<br>apps/desktop/src-tauri/src/lib.rs<br>scripts/desktop/desktop-release.mjs<br>.github/workflows/desktop-release.yml<br>apps/desktop/src-tauri/src/main.rs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/src/lms_protocol.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
@@ -4627,6 +4629,50 @@ Needs Apple credentials and the notarization service.
 - `scripts/desktop/macos-signing.mjs`
 - `.github/workflows/desktop-release.yml`
 - `.github/workflows/apple-signing-check.yml`
+
+**Last recorded** never run
+
+### The command line in the signed Mac app opens the app's school accounts (`RELEASE-MAC-COMMAND-LINE`)
+
+**Area** release · **Persona** Narrow window, keyboard only · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A signed and notarized release installed in /Applications, with a school
+account saved in the app and a course file that is not on this Mac.
+
+**Steps**
+
+1. Quit the app. Run
+   `/Applications/IsctCompanion.app/Contents/Helpers/isctcomp.app/Contents/MacOS/isctcomp`
+   with `materials open` for that course file.
+   - *Why:* The download needs the password from the shared keychain group and
+     the session from the login keychain, which macOS guards separately.
+2. Open the app and open a page that needs the school account.
+   - *Why:* Items the command line wrote must stay readable to the app.
+
+**Where to look**
+
+The command's answer, any keychain prompt, and the app's school account.
+
+**Expected**
+
+The command answers with the file's path. Neither program asks for
+keychain access, and the app is still signed in.
+
+**Why this is manual**
+
+Needs a school login and a Developer ID signature with its profile. The
+release workflow only proves that the program starts.
+
+**Covers**
+
+- `scripts/desktop/macos-cli.mjs`
+- `apps/desktop/src-tauri/isctcomp/**`
+- `crates/app-core/src/bin/isctcomp/**`
+- `crates/app-core/src/os_vault.rs`
 
 **Last recorded** never run
 

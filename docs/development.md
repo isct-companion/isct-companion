@@ -46,8 +46,9 @@ desktop app.
 ### The command line
 
 `isctcomp` runs Core without a window: `isctcomp <domain> <action>`, with
-JSON answers on stdout and failures, under Core's error codes, on stderr. No
-app's build compiles it.
+JSON answers on stdout and failures, under Core's error codes, on stderr. It
+is a program of its own, never part of an app's. The signed Mac app brings one
+along ([below](#in-the-mac-app)); on Windows you compile it.
 
 ```sh
 cargo run -p app-core --features cli --bin isctcomp -- --help
@@ -97,12 +98,27 @@ signature, sign each build with your development identity:
 codesign --force --sign "$ISCT_MACOS_DEV_SIGNING_IDENTITY" --identifier app.isctcompanion.cli target/debug/isctcomp
 ```
 
-The feature `cli-app-login` builds the `isctcomp` that uses the accounts and
-data of the installed app instead. On macOS only a program with the app's
-signature and keychain group can read those; any other answers
-`vault-unavailable`. Deleting such an account finishes in the app, which alone
-can clear its school websites: `accounts delete` answers `sign-out-incomplete`
-and the app offers to finish. No release carries this build yet.
+#### In the Mac app
+
+The signed app holds an `isctcomp` of its own version at
+`Contents/Helpers/isctcomp.app`. It uses the installed app's data and school
+accounts, so it needs no `accounts connect`. Link it into a folder on your
+`PATH` once; app updates keep the link working:
+
+```sh
+ln -s /Applications/IsctCompanion.app/Contents/Helpers/isctcomp.app/Contents/MacOS/isctcomp ~/.local/bin/isctcomp
+```
+
+Deleting such an account finishes in the app, which alone can clear its school
+websites: `accounts delete` answers `sign-out-incomplete` and the app offers to
+finish.
+
+It is compiled with the feature `cli-app-login`. Only a program with the app's
+signature and keychain group can read the app's accounts; any other answers
+`vault-unavailable`. `scripts/desktop/macos-cli.mjs` builds and signs it with
+every bundle that has the release identity: a signed release, or a debug
+bundle with `ISCT_MACOS_PROVISIONING_PROFILE` set. An unsigned or development
+bundle has none.
 
 Refreshing and handing in are still to come.
 
