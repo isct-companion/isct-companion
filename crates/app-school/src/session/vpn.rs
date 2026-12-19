@@ -14,9 +14,10 @@ use super::{
 };
 use crate::{
     hosts::{Host, NetError},
+    pages::login::{self as pages, TokyoPage, VpnPage},
     session::auth::SchoolAuthProfile,
 };
-use adpt_isct::login::{self as pages, TokyoPage, VpnPage};
+use app_rules::school::site::SchoolSite;
 use std::sync::{Mutex, PoisonError};
 use tool_vpn::SessionCookie;
 use url::Url;
@@ -120,7 +121,7 @@ impl SchoolSessions {
         // The APM refuses any agent but a browser's.
         let walk = Walk::new(self.0.transport.as_ref(), &jar).browser();
         let entry = Url::parse(APM_ENTRY).map_err(|_| WalkError::Off("bad APM address"))?;
-        let menu = Url::parse(adpt_isct::urls::entry::TOKYO_PORTAL)
+        let menu = Url::parse(SchoolSite::TokyoPortal.start_url())
             .map_err(|_| WalkError::Off("bad portal address"))?;
         // The APM lets in only a browser coming from the portal's menu.
         let mut page = walk.get(entry.clone(), Some(menu)).await?;

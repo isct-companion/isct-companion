@@ -110,7 +110,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     assert!(!has_warnings(&blocks));
     let grid = dashboard_timetable(&blocks).expect("the dashboard shows the timetable block");
     let courses = course_rows();
-    let enrolment = adpt_isct::lms::validate_enrolment(
+    let enrolment = crate::moodle::validate::validate_enrolment(
         json!({"language": "ja", "courses": courses, "timetables": [grid]}),
     )
     .unwrap();
@@ -137,7 +137,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
             );
         }
     }
-    adpt_isct::lms::validate_course(1, state).unwrap();
+    crate::moodle::validate::validate_course(1, state).unwrap();
 
     let deadlines = month_deadlines(&capture("core_calendar_get_calendar_monthly_view"));
     assert!(!deadlines.is_empty(), "the captured month has a deadline");
@@ -145,7 +145,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
         .iter()
         .all(|event| matches!(event["modulename"].as_str(), Some("assign" | "quiz"))));
     // None is dropped at the boundary as a site or personal event.
-    let month = adpt_isct::lms::validate_history("2026-01", deadlines.clone()).unwrap();
+    let month = crate::moodle::validate::validate_history("2026-01", deadlines.clone()).unwrap();
     assert_eq!(month.events.len(), deadlines.len());
 
     let assign = assign_state(7, &capture("mod_assign_get_submission_status"))

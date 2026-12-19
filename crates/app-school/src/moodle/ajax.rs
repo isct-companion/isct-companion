@@ -9,13 +9,18 @@ use super::{
     required_list, sign_in_redirect, Dashboard, KeyError, MoodleClient, MoodleError,
     MoodleFunction,
 };
-use crate::{hosts::NetError, session::Attempt};
-use adpt_isct::lms::{
-    course_page_bodies, forum_discussion_links, forum_posts, id_of, is_lms_origin, module_body,
-    module_page_matches, page_assign_state, parse_resource_page, ResolvedResource, StoredModule,
-    LMS_PATH,
+use crate::{
+    hosts::NetError,
+    pages::lms::{
+        course_page_bodies, forum_discussion_links, forum_posts, module_body, module_page_matches,
+        page_assign_state, parse_resource_page,
+    },
+    session::Attempt,
 };
 use app_infra::http::{Body, Limits};
+use app_rules::school::lms::{
+    id_of, is_lms_origin, ForumPost, ResolvedResource, StoredModule, LMS_PATH,
+};
 use futures_util::stream::{self, StreamExt};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -176,7 +181,7 @@ fn cms(state: &Value) -> Vec<Value> {
 /// What one activity page gave.
 #[derive(Default)]
 struct PageDetail {
-    posts: Option<Vec<adpt_isct::lms::ForumPost>>,
+    posts: Option<Vec<ForumPost>>,
     body: Option<String>,
     resource: Option<String>,
 }

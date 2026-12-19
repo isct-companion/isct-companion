@@ -158,7 +158,7 @@ pub fn info(scope: &str, message: &str) {
 }
 
 /// Crates whose records the log keeps; dependencies stay out.
-const OWN_CRATES: [&str; 12] = [
+const OWN_CRATES: [&str; 11] = [
     "app_core",
     "app_rules",
     "app_infra",
@@ -169,7 +169,6 @@ const OWN_CRATES: [&str; 12] = [
     "tool_vpn",
     "tool_printer",
     "app_ffi",
-    "adpt_isct",
     "isct_companion_lib",
 ];
 

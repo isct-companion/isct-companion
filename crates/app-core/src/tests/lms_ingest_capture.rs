@@ -1,7 +1,8 @@
 //! The captured Moodle answers (app-school's mapping tests) through to the store.
-use adpt_isct::lms::id_of;
 use app_local::store::migrations;
+use app_rules::school::lms::{id_of, LmsCourseContent};
 use app_school::moodle::capture::{course_rows, course_state};
+use app_school::test_support::{validate_course, validate_enrolment};
 use serde_json::{json, Value};
 
 fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
@@ -35,10 +36,10 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
         .expect("MOODLE_COURSE_ID is a course id");
     let courses = course_rows();
     let enrolment = |courses: Vec<Value>| {
-        adpt_isct::lms::validate_enrolment(json!({"language": "ja", "courses": courses})).unwrap()
+        validate_enrolment(json!({"language": "ja", "courses": courses})).unwrap()
     };
     let state = course_state();
-    let content = adpt_isct::lms::validate_course(course_id, state).unwrap();
+    let content = validate_course(course_id, state).unwrap();
     assert!(
         content.modules.len() >= 2,
         "the captured course lists modules"
@@ -68,7 +69,7 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
     assert!(missing(&connection, "lms_items", &gone));
     assert!(!missing(&connection, "lms_items", &kept));
 
-    let other = adpt_isct::lms::LmsCourseContent {
+    let other = LmsCourseContent {
         course_id: courses
             .iter()
             .filter_map(|course| id_of(course.get("id")))

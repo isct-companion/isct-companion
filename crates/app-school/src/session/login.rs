@@ -23,12 +23,15 @@ use super::{
 };
 use crate::{
     hosts::{Host, NetError},
+    pages::{
+        login::{self, Form, ResourceList, SciencePage, TokyoPage},
+        maintenance_notice,
+    },
     session::auth::{
         upcoming_otps, OtpWindow, SchoolAuthError, SchoolAuthProfile, SchoolCredentials,
     },
     session::SchoolSignInProblemKind as Kind,
 };
-use adpt_isct::login::{self, Form, ResourceList, SciencePage, TokyoPage};
 use app_infra::web_view::WebCookie;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -454,13 +457,13 @@ async fn tokyo_flow(
     // GetAccess decides (approach/getaccess-cert-page-redirect): the sign-in is done once its resource
     // list shows the portal menu. 教務Web is a site of its own, whose
     // session its own instance builds from the identity.
-    let mut verdict = adpt_isct::login::resource_list(&page.html, page.url.as_str());
+    let mut verdict = login::resource_list(&page.html, page.url.as_str());
     if verdict != ResourceList::SignedIn {
         let list = walk
             .get(url(GETACCESS_START)?, Some(page.url.clone()))
             .await?;
         maintenance(&list)?;
-        verdict = adpt_isct::login::resource_list(&list.html, list.url.as_str());
+        verdict = login::resource_list(&list.html, list.url.as_str());
     }
     match verdict {
         ResourceList::SignedIn => Ok(()),
@@ -478,7 +481,7 @@ async fn tokyo_flow(
 /// A maintenance page of the target site ends the sign-in with its notice,
 /// whatever cookies it set: it proves nothing.
 fn maintenance(page: &Page) -> Result<(), Fail> {
-    match adpt_isct::maintenance_notice(&page.url, &page.html) {
+    match maintenance_notice(&page.url, &page.html) {
         Some(notice) => Err(Fail::Maintenance(notice)),
         None => Ok(()),
     }

@@ -5,16 +5,17 @@ use super::{
     error::{body_error, session_error},
     FetchError, Fetched,
 };
+use crate::pages::lms::parse_resource_page;
 use crate::session::{
     address::{automation_target, is_login_url, school_file_url},
     auth::SchoolAuthProfile,
     Attempt,
 };
-use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
 use app_infra::{
     http::{write_body, BodyError, BodyWritten, USER_AGENT},
     tasks::RuntimeTasks,
 };
+use app_rules::school::lms::{is_lms_origin, is_plugin_file_url, ResolvedResource};
 use reqwest::header::{
     CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION, RANGE,
     REFERER, SET_COOKIE,

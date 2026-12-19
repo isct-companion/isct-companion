@@ -16,7 +16,7 @@ mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
 agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
-ts = ["app-jobs/ts", "dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
+ts = ["app-jobs/ts", "dep:ts-rs", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
@@ -48,7 +48,6 @@ os-vault = ["dep:keyring", "dep:security-framework"]
 app-jobs = { path = "../app-jobs" }
 app-local = { path = "../app-local" }
 app-school = { path = "../app-school" }
-adpt-isct = { path = "../adpt-isct" }
 app-rules = { path = "../app-rules" }
 app-infra = { path = "../app-infra" }
 tool-matrix = { path = "../tool-matrix", default-features = false }

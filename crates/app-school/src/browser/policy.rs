@@ -4,6 +4,7 @@
 
 use crate::session::address::automation_target;
 use app_infra::web_view::{browsing_url, without_parameters};
+use app_rules::school::kyomu::KYOMU_SEARCH_PATH;
 use url::Url;
 
 /// An automation target in the form that may be written to disk or compared
@@ -20,7 +21,7 @@ pub(crate) fn restore_record(raw: &str) -> Option<String> {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
             (url.host_str() == Some("kyomu0.gakumu.titech.ac.jp")
-                && url.path().eq_ignore_ascii_case(adpt_isct::urls::KYOMU_SEARCH_PATH)
+                && url.path().eq_ignore_ascii_case(KYOMU_SEARCH_PATH)
                 && match key.as_ref() {
                     "Quarters" | "Youbi" | "KaisiJigenS" | "KamokuCodeSeries" | "HisshuKbn" => value.len()<=128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b','),
                     "Lang_kj" | "Lang_ke" => value == "True",

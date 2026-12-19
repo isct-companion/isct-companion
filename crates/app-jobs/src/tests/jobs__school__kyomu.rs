@@ -1,21 +1,24 @@
 //! 教務Web's student pages carry a person's grades and records, so none is
-//! committed. This test reads the pages `adpt-isct`'s
+//! committed. This test reads the pages `app-school`'s
 //! `captured_student_pages_read_through_the_menu_and_the_trust_boundary`
 //! reads, from the same `KYOMU_CAPTURES` directory: `student-top.html` and
 //! `<kind>.html` for each kind in `app_rules::school::kyomu::PAGES`, saved as
-//! `crates/adpt-isct/src/tests/kyomu.rs` describes. It is compiled only when
+//! `crates/app-school/src/tests/school__pages__kyomu.rs` describes. It is compiled only when
 //! the directory exists, and a file
 //! missing from it fails its test (`kyomu_captures`, `build.rs`).
 //!
-//! `KYOMU_CAPTURES=/path/to/dir cargo test -p app-local --lib ingest::kyomu::tests`
+//! `KYOMU_CAPTURES=/path/to/dir cargo test -p app-jobs --lib school::kyomu::tests`
 use super::*;
-use app_rules::school::kyomu::{extract_page, parse_payload, KyomuStage, Menu, PAGES, STUDENT_TOP};
+use app_local::store::DataStore;
+use app_rules::{
+    freshness::{KeyState, Outcome},
+    school::kyomu::{declared_credits, PAGES},
+};
+use app_school::test_support::student_page;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
-fn page_state(
-    store: &crate::store::DataStore,
-    kind: &str,
-) -> Option<app_rules::freshness::KeyState> {
+fn page_state(store: &DataStore, kind: &str) -> Option<KeyState> {
     let connection = store.test_connection();
     sync_state::get(&connection, &Key::new(Dataset::KyomuPage, kind)).unwrap()
 }
@@ -79,25 +82,18 @@ fn assert_declared_categories_add_up(data: &Value) {
 /// fills a fresh profile without overwriting what the person saved.
 #[test]
 fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
-    let root = crate::test_support::folder("isct-kyomu-captures");
-    let store = crate::store::DataStore::initialize_dir(root.clone())
-        .unwrap()
-        .0;
-    let menu = Menu::read(STUDENT_TOP, &capture("student-top.html")).unwrap();
+    let root = app_local::test_support::folder("isct-kyomu-captures");
+    let store = DataStore::initialize_dir(root.clone()).unwrap().0;
+    let student_top = capture("student-top.html");
     let mut profile = None;
     for page in &PAGES {
         let kind = page.kind;
-        let url = menu
-            .url(kind)
+        let payload = student_page(&student_top, kind, &capture(&format!("{kind}.html")))
             .unwrap_or_else(|error| panic!("{kind}: {error}"));
-        let read = extract_page(&url, &capture(&format!("{kind}.html")));
-        let (stage, payload) = parse_payload(&serde_json::to_string(&read).unwrap())
-            .unwrap_or_else(|error| panic!("{kind}: {error}"));
-        let payload = payload.unwrap_or_else(|| panic!("{kind}: no payload"));
         let apply =
             |payload: &KyomuPayload| store.write(None, |tx| apply_kyomu_payload(tx, payload));
 
-        if stage == KyomuStage::Unavailable {
+        if payload.status == "unavailable" {
             assert!(apply(&payload).is_err(), "{kind}");
             store
                 .write(None, |tx| record_kyomu_unavailable(tx, &payload))

@@ -622,7 +622,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
             "format":{"kinds":["lecture"]},"media":{},
             "credits":{"lecture":2,"exercise":0,"lab":0},"schedule":[],
             "academicUnit":{},"intensive":false,
-            "syllabusUrl":adpt_isct::urls::syllabus_url(id, "ja"),"fetchedAt":{}})
+            "syllabusUrl":app_rules::school::syllabus::syllabus_url(id, "ja"),"fetchedAt":{}})
     };
     // As the sync engine commits one department of a year.
     let land = |year: u16, rows: &[serde_json::Value]| {
@@ -913,7 +913,8 @@ fn lms_course(store: &DataStore) -> serde_json::Value {
 /// and deadlines, a catalog download, the quarter's calendar, and the
 /// person's plans, events, exceptions, a placed course and a session mark.
 fn seeded_store(name: &str) -> DataStore {
-    use adpt_isct::lms::{validate_course, validate_deadlines, validate_enrolment, LmsDeadlines};
+    use app_rules::school::lms::LmsDeadlines;
+    use app_school::test_support::{validate_course, validate_deadlines, validate_enrolment};
     let store = store(name);
     let enrolment = validate_enrolment(json!({
         "language":"en",

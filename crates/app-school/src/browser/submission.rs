@@ -10,6 +10,11 @@ use tokio::{sync::watch, time::Instant};
 use url::Url;
 
 use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
+use app_rules::school::lms::is_lms_origin;
+
+/// Fills the draft area of an assignment's page; run with one request, or with
+/// the id of one to stop.
+const ASSIGNMENT_UPLOAD: &str = include_str!("../../assets/assignment-upload.js");
 const REQUEST_PARAM: &str = "isctDraftRequest";
 
 #[derive(Debug, thiserror::Error, Serialize)]
@@ -224,22 +229,19 @@ impl PendingSubmission {
     pub(super) fn script(&self) -> Result<String, SubmissionError> {
         let request = serde_json::to_string(self)
             .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-        Ok(format!(
-            "{}({request});",
-            adpt_isct::scripts::ASSIGNMENT_UPLOAD
-        ))
+        Ok(format!("{}({request});", ASSIGNMENT_UPLOAD))
     }
 }
 
 pub(crate) fn cancel_script(id: &str) -> String {
     let request = serde_json::json!({ "cancelRequest": id });
-    format!("{}({request});", adpt_isct::scripts::ASSIGNMENT_UPLOAD)
+    format!("{}({request});", ASSIGNMENT_UPLOAD)
 }
 
 /// The LMS activity (cmid) `url` hands work in to: an assignment's edit page
 /// or its question before a submission or a removal, a quiz being answered.
 pub(super) fn handing_in(url: &Url) -> Option<u64> {
-    if !adpt_isct::lms::is_lms_origin(url) {
+    if !is_lms_origin(url) {
         return None;
     }
     let query = |name: &str| {
@@ -274,7 +276,7 @@ pub fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
         )
     };
     let mut url = Url::parse(raw).map_err(|_| invalid())?;
-    if !adpt_isct::lms::is_lms_origin(&url) || !url.path().ends_with("/mod/assign/view.php") {
+    if !is_lms_origin(&url) || !url.path().ends_with("/mod/assign/view.php") {
         return Err(invalid());
     }
     if url.query_pairs().filter(|(key, _)| key == "id").count() != 1 {

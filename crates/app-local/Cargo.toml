@@ -33,12 +33,8 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # zip uses flate2 without a backend of its own.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
-[build-dependencies]
-capture-gate = { path = "../capture-gate" }
-
 [dev-dependencies]
 app-infra = { path = "../app-infra", features = ["test-support"] }
-app-rules = { path = "../app-rules", features = ["test-support"] }
 base64 = "0.23"
 
 [lints]

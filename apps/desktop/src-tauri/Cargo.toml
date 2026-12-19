@@ -151,7 +151,6 @@ webview2-com = "0.39"
 # The tray icon that keeps a closed window's app running (window_close_windows.rs).
 tauri = { version = "2.12", features = ["protocol-asset", "tray-icon"] }
 [dev-dependencies]
-adpt-isct = { path = "../../../crates/adpt-isct" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 [lints]

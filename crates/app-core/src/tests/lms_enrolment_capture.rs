@@ -4,8 +4,9 @@
 //! (`core_course_get_enrolled_courses_by_timeline_classification.json`), and
 //! compiled only when that variable names a directory (`moodle_ws_captures`,
 //! `build.rs`); a missing file fails the test.
-use adpt_isct::lms::{decode_entities, validate_enrolment, LmsCourse, LmsEnrolment};
 use app_local::{ingest::lms::apply_lms_enrolment, store::migrations};
+use app_rules::school::lms::{decode_entities, LmsCourse, LmsEnrolment};
+use app_school::test_support::validate_enrolment;
 use serde_json::{json, Value};
 
 fn course(enrolment: &LmsEnrolment, id: u64) -> &LmsCourse {

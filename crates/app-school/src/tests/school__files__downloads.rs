@@ -2,8 +2,8 @@ use super::{
     transport::{download_redirect, FetchFuture, SchoolResponse, Scope, Session},
     *,
 };
-use adpt_isct::lms::is_plugin_file_url;
 use app_infra::vault::test_support::NoVault;
+use app_rules::school::lms::is_plugin_file_url;
 use std::{
     collections::VecDeque,
     path::Path,

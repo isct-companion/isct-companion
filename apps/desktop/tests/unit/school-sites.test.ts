@@ -21,11 +21,11 @@ import { readRepoFile, schoolProfiles } from "@tests/harness";
  * a transcription of it. Which pages a view may load, open or save from is
  * Core's rule table, tested where it runs
  * (`crates/app-school/src/tests/school__browser*.rs`); how Core reads the school's
- * sign-in pages is tested in `crates/adpt-isct/src/tests/login.rs`.
+ * sign-in pages is tested in `crates/app-school/src/tests/school__pages__login.rs`.
  */
 
 const readScript = (name: string) =>
-  readRepoFile(`crates/adpt-isct/assets/${name}`);
+  readRepoFile(`crates/app-school/assets/${name}`);
 
 /* ------------------------------------------------------------------ *
  * School webview bounds

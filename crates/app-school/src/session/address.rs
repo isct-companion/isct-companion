@@ -4,16 +4,13 @@
 
 use super::auth::SchoolAuthProfile;
 use app_infra::web_view::bare_path;
-use app_rules::school::site::SchoolSite;
+use app_rules::school::site::{SchoolSite, SCIENCE_DOMAINS, TOKYO_TECH_DOMAINS};
 use url::Url;
 
 /// The registrable domains of both accounts' school websites
-/// (`adpt_isct::urls`). Every cookie under them belongs to a school session.
+/// (`app_rules::school::site`). Every cookie under them belongs to a school session.
 pub(crate) fn school_domains() -> impl Iterator<Item = &'static str> {
-    adpt_isct::urls::SCIENCE_DOMAINS
-        .iter()
-        .chain(adpt_isct::urls::TOKYO_TECH_DOMAINS)
-        .copied()
+    SCIENCE_DOMAINS.iter().chain(TOKYO_TECH_DOMAINS).copied()
 }
 
 /// Whether a cookie's or a website data record's domain

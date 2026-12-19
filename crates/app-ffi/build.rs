@@ -271,7 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "course_files/materials.rs",
         "../../app-rules/src/files/viewer.rs",
         "../../app-local/src/files/storage.rs",
-        "../../adpt-isct/src/lms.rs",
+        "../../app-rules/src/school/lms.rs",
     ];
     // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.
     let mut output = quote! {
@@ -332,7 +332,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     {
                         continue;
                     }
-                    if name == "../../adpt-isct/src/lms.rs" && item.ident != "ResolvedFile" {
+                    if name == "../../app-rules/src/school/lms.rs" && item.ident != "ResolvedFile" {
                         continue;
                     }
                     // Service handles and private implementation state never enter metadata.
@@ -385,7 +385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     {
                         continue;
                     }
-                    if name.starts_with("../../adpt-isct/") {
+                    if name == "../../app-rules/src/school/lms.rs" {
                         continue;
                     }
                     if SYNC_FILES.contains(&name) {

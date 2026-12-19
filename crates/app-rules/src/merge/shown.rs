@@ -25,7 +25,7 @@ pub fn complete(workspace: &mut Value, today: NaiveDate) -> Result<(), RuleError
     for course in workspace["courses"].as_array_mut().into_iter().flatten() {
         for field in ["title", "instructor"] {
             let text = shown(course.pointer(&format!("/names/{field}")), &course[field]);
-            course[field] = adpt_isct::lms::decode_entities(&text).into();
+            course[field] = crate::school::lms::decode_entities(&text).into();
             // The person's own name for it wins; every shell shows this.
             if let Some(renamed) = course
                 .pointer(&format!("/overrides/{field}"))

@@ -426,7 +426,7 @@ pub(crate) fn course_layout<'a>(
             .unwrap_or_default();
         let mut posts = Vec::new();
         if let Some(value) = row.get("forumPosts") {
-            let records = Vec::<adpt_isct::lms::ForumPost>::deserialize(value)
+            let records = Vec::<crate::school::lms::ForumPost>::deserialize(value)
                 .map_err(|e| RuleError::InvalidInput(format!("forum posts in {id}: {e}")))?;
             posts.extend(records.into_iter().map(|post| CoursePost {
                 id: post.id,

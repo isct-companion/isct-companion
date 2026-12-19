@@ -7,12 +7,11 @@ description = "IsctCompanion's pure rules: types, decisions and read models comp
 
 [features]
 default = []
-test-support = []
 # Each is the half of app-core's feature of the same name that these rules
 # hold; app-core's switches it on.
 operations = ["dep:schemars"]
 agent = ["operations", "desktop-workspaces"]
-ts = ["dep:ts-rs", "adpt-isct/ts"]
+ts = ["dep:ts-rs"]
 demo = []
 campus-map = ["dep:flate2"]
 desktop-workspaces = []
@@ -22,7 +21,6 @@ mobile-reminders = []
 # The campus map file is gzip (`campus_map`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 base64 = "0.23"
-adpt-isct = { path = "../adpt-isct" }
 # Without `clock`: the time arrives as a parameter.
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 data-encoding = "2"

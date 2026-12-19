@@ -9,23 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "adpt-isct"
-version = "1.0.0-rc.1"
-dependencies = [
- "capture-gate",
- "chrono",
- "ego-tree",
- "regex",
- "scraper",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ts-rs",
- "unicode-normalization",
- "url",
-]
-
-[[package]]
 name = "aes"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -97,7 +80,6 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "app-core"
 version = "1.0.0-rc.1"
 dependencies = [
- "adpt-isct",
  "app-infra",
  "app-jobs",
  "app-local",
@@ -195,12 +177,12 @@ dependencies = [
 name = "app-jobs"
 version = "1.0.0-rc.1"
 dependencies = [
- "adpt-isct",
  "app-infra",
  "app-local",
  "app-rules",
  "app-school",
  "base64 0.23.1",
+ "capture-gate",
  "chrono",
  "data-encoding",
  "futures-util",
@@ -228,7 +210,6 @@ dependencies = [
  "app-infra",
  "app-rules",
  "base64 0.23.1",
- "capture-gate",
  "chrono",
  "data-encoding",
  "encoding_rs",
@@ -249,7 +230,6 @@ dependencies = [
 name = "app-rules"
 version = "1.0.0-rc.1"
 dependencies = [
- "adpt-isct",
  "base64 0.23.1",
  "capture-gate",
  "chrono",
@@ -277,7 +257,6 @@ dependencies = [
 name = "app-school"
 version = "1.0.0-rc.1"
 dependencies = [
- "adpt-isct",
  "app-infra",
  "app-rules",
  "base64 0.23.1",
@@ -286,6 +265,7 @@ dependencies = [
  "chrono",
  "cookie_store",
  "data-encoding",
+ "ego-tree",
  "encoding_rs",
  "futures-util",
  "log",
@@ -293,6 +273,7 @@ dependencies = [
  "percent-encoding",
  "prost",
  "qrcode",
+ "regex",
  "reqwest",
  "ring",
  "schemars 1.2.3",
@@ -306,6 +287,7 @@ dependencies = [
  "tool-printer",
  "tool-vpn",
  "ts-rs",
+ "unicode-normalization",
  "url",
  "uuid",
 ]
@@ -3113,7 +3095,6 @@ dependencies = [
 name = "isct-companion"
 version = "1.4.2"
 dependencies = [
- "adpt-isct",
  "app-core",
  "arboard",
  "axum",

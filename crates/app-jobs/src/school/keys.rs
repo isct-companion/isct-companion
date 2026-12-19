@@ -62,7 +62,7 @@ pub(crate) fn profile_of(dataset: Dataset) -> Option<SchoolAuthProfile> {
 
 /// The six 教務Web pages, in menu order.
 pub(crate) fn kyomu_keys() -> Vec<Key> {
-    adpt_isct::kyomu::PAGES
+    app_rules::school::kyomu::PAGES
         .iter()
         .map(|page| Key::new(Dataset::KyomuPage, page.kind))
         .collect()

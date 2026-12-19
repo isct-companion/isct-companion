@@ -370,7 +370,7 @@ fn safe_url(raw: Option<&str>) -> Option<url::Url> {
 
 /// Moodle's expand/collapse controls inside cached section markup.
 fn collapse_control(url: &url::Url, raw: &str) -> bool {
-    adpt_isct::lms::is_lms_origin(url)
+    crate::school::lms::is_lms_origin(url)
         && url.path().ends_with("/course/view.php")
         && (raw.ends_with('#')
             || url
@@ -385,7 +385,7 @@ fn link_to(url: &url::Url, out: &mut String) {
     out.push_str(" href=\"");
     escape(url.as_str(), true, out);
     out.push('"');
-    if adpt_isct::lms::is_plugin_file_url(url) {
+    if crate::school::lms::is_plugin_file_url(url) {
         out.push_str(" class=\"lmsFile\"");
     }
 }

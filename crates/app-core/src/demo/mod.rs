@@ -12,7 +12,6 @@
 //! public; everything personal (names, notes, past-exam files) is made up.
 
 use crate::{workspace::WorkspaceIntent, Core};
-use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
 use app_infra::clock;
 use app_local::{
     files::{
@@ -22,6 +21,7 @@ use app_local::{
     ingest::lms::{apply_lms_assign, apply_lms_course, apply_lms_deadlines, apply_lms_enrolment},
     store::{sync_state, DataError, DataStore, WorkspaceChangeSource},
 };
+use app_rules::school::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
 use app_rules::{freshness::Key, workspace::records::EditedRow};
 use serde::Deserialize;
 use serde_json::{json, Value};

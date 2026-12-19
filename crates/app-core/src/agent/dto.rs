@@ -164,7 +164,7 @@ impl LmsItem {
             .map(plain_text)
             .filter(|body| !body.is_empty());
         if let Some(value) = row.get("forumPosts") {
-            let posts: Vec<adpt_isct::lms::ForumPost> = pick(value)?;
+            let posts: Vec<app_rules::school::lms::ForumPost> = pick(value)?;
             let mut parts: Vec<String> = item.body.take().into_iter().collect();
             for post in posts {
                 parts.extend(

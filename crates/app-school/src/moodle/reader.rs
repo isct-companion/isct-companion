@@ -1,6 +1,6 @@
 //! Per-key LMS reads, each over the transport its key names. A key read
 //! returns the whole key or an error naming the part that failed; there is no
-//! partial key. Each result passes the `adpt_isct::lms` trust boundary
+//! partial key. Each result passes the `validate` trust boundary
 //! for its key. Every read runs on one attempt of the LMS site session.
 use super::{
     ajax::{self, CookieTransport},
@@ -11,13 +11,15 @@ use super::{
     },
     required_list,
     rest::{self, TokenTransport},
+    validate::{
+        validate_assign, validate_course, validate_deadlines, validate_enrolment, validate_history,
+    },
     Dashboard, KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::session::Attempt;
-use adpt_isct::lms::{
-    id_of, validate_assign, validate_course, validate_deadlines, validate_enrolment,
-    validate_history, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment,
-    LmsHistoryMonth, StoredModule,
+use app_rules::school::lms::{
+    id_of, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
+    StoredModule,
 };
 use serde_json::{json, Value};
 use std::{

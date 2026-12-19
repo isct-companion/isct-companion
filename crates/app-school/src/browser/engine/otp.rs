@@ -16,6 +16,9 @@ const ORIGIN: &str = "https://isct.ex-tic.com";
 const SETTINGS: &str = "/idm/user/mfa_setting";
 const ADD: &str = "/idm/user/totp_setting/add";
 pub(super) const ENTRY: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+/// Reads and fills the portal's one-time password pages; its configuration
+/// replaces the placeholder.
+const ENROLLMENT_SCRIPT: &str = include_str!("../../../assets/otp-enrollment.js");
 const DEADLINE: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -306,8 +309,7 @@ impl Inner {
             return;
         }
         self.publish_page(SITE);
-        let script = adpt_isct::scripts::OTP_ENROLLMENT
-            .replace("__OTP_ENROLLMENT_CONFIG__", &config.to_string());
+        let script = ENROLLMENT_SCRIPT.replace("__OTP_ENROLLMENT_CONFIG__", &config.to_string());
         if self
             .browser
             .dispatch(BrowserCommand {

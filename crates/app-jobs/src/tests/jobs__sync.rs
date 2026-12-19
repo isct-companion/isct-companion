@@ -2049,7 +2049,7 @@ fn every_visible_dataset_has_its_sync_labels_in_every_catalog() {
         }
         // Each 教務Web page has a name in the catalogs, so a page in
         // progress never shows its identifier.
-        for page in adpt_isct::kyomu::PAGES.map(|page| page.kind) {
+        for page in app_rules::school::kyomu::PAGES.map(|page| page.kind) {
             assert!(
                 catalog[format!("syncStatus.kyomuPage.{page}")].is_string(),
                 "{page}"

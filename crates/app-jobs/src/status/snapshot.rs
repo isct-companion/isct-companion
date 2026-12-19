@@ -117,7 +117,9 @@ fn current_label(dataset: Dataset, key: &str, title: Option<&str>) -> Option<Lab
             args: json!({ "title": title, "key": key }),
         }),
         None if dataset == Dataset::KyomuPage
-            && adpt_isct::kyomu::PAGES.iter().any(|page| page.kind == key) =>
+            && app_rules::school::kyomu::PAGES
+                .iter()
+                .any(|page| page.kind == key) =>
         {
             Some(Label {
                 key: format!("syncStatus.kyomuPage.{key}"),
@@ -219,7 +221,7 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
         }
         Dataset::KyomuPage
             if run_scope.is_none()
-                && adpt_isct::kyomu::PAGES
+                && app_rules::school::kyomu::PAGES
                     .iter()
                     .any(|page| page.kind == key.key) =>
         {

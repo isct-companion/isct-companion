@@ -27,10 +27,15 @@ use super::{
 };
 use crate::{
     hosts::{Host, NetError, NetRequest, Response},
+    pages::{
+        kyomu::form,
+        login::{self as pages, ResourceList, SciencePage, TokyoPage},
+        maintenance_notice,
+    },
     session::auth::SchoolAuthProfile,
 };
-use adpt_isct::login::SciencePage;
 use app_infra::http::BoxFuture;
+use app_rules::school::kyomu::KYOMU_SEARCH_PATH;
 use reqwest::header::COOKIE;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -790,10 +795,10 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
     let home = Url::parse(LMS_HOME).map_err(|_| WalkError::Off("bad LMS address"))?;
     let mut page = walk.get(home, None).await?;
     for _ in 0..4 {
-        if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+        if let Some(notice) = maintenance_notice(&page.url, &page.html) {
             return Ok(Some(notice));
         }
-        match adpt_isct::login::science(&page.html, page.url.as_str()) {
+        match pages::science(&page.html, page.url.as_str()) {
             SciencePage::Saml(form) => page = login::saml(walk, &form, &page).await?,
             SciencePage::Credentials(_) | SciencePage::Totp(_) | SciencePage::EmailOtp => {
                 return Err(SsoError::SignIn)
@@ -801,7 +806,7 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
             SciencePage::Other => break,
         }
     }
-    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+    if let Some(notice) = maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
     // The session holds, and a new sign-in would stop at the same page:
@@ -825,13 +830,13 @@ pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, Sso
     let list =
         Url::parse(login::GETACCESS_START).map_err(|_| WalkError::Off("bad GetAccess address"))?;
     let page = walk.get(list, None).await?;
-    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+    if let Some(notice) = maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
-    match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
-        adpt_isct::login::ResourceList::SignedIn => Ok(None),
-        adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
-        adpt_isct::login::ResourceList::Unknown => {
+    match pages::resource_list(&page.html, page.url.as_str()) {
+        ResourceList::SignedIn => Ok(None),
+        ResourceList::SignedOut => Err(SsoError::SignIn),
+        ResourceList::Unknown => {
             Err(WalkError::Off("GetAccess did not show the portal menu").into())
         }
     }
@@ -844,30 +849,28 @@ pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, Sso
 async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
     let entry = Url::parse(KYOMU_ENTRY).map_err(|_| WalkError::Off("bad 教務Web address"))?;
     let page = walk.get(entry, None).await?;
-    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+    if let Some(notice) = maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
     if Host::of(&page.url) != Some(Host::Kyomu) || !page.url.path().starts_with(KYOMU_STUDENT) {
-        return match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
-            adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
+        return match pages::resource_list(&page.html, page.url.as_str()) {
+            ResourceList::SignedOut => Err(SsoError::SignIn),
             // The portal menu: the identity holds and 教務Web did not take
             // it, which is 教務Web's failure, not the account's (approach/getaccess-cert-page-redirect).
-            adpt_isct::login::ResourceList::SignedIn => {
+            ResourceList::SignedIn => {
                 Err(WalkError::Off("教務Web sent the sign-in to the portal menu").into())
             }
-            adpt_isct::login::ResourceList::Unknown => {
-                match adpt_isct::login::tokyo(&page.html, page.url.as_str()) {
-                    adpt_isct::login::TokyoPage::Other
-                        if matches!(
-                            Host::of(&page.url),
-                            Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
-                        ) =>
-                    {
-                        Err(WalkError::Off("教務Web did not open the student top").into())
-                    }
-                    _ => Err(SsoError::SignIn),
+            ResourceList::Unknown => match pages::tokyo(&page.html, page.url.as_str()) {
+                TokyoPage::Other
+                    if matches!(
+                        Host::of(&page.url),
+                        Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
+                    ) =>
+                {
+                    Err(WalkError::Off("教務Web did not open the student top").into())
                 }
-            }
+                _ => Err(SsoError::SignIn),
+            },
         };
     }
     if english {
@@ -883,22 +886,21 @@ async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, Sso
 async fn to_english(walk: &Walk<'_>, page: &Page) -> Result<Option<String>, SsoError> {
     let search = page
         .url
-        .join(adpt_isct::urls::KYOMU_SEARCH_PATH)
+        .join(KYOMU_SEARCH_PATH)
         .map_err(|_| WalkError::Off("bad 教務Web search address"))?;
     let page = walk.get(search, Some(page.url.clone())).await?;
-    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+    if let Some(notice) = maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
     let (url, html) = (page.url, page.html);
-    let fields =
-        adpt_isct::kyomu::form::language_postback(&html, adpt_isct::kyomu::form::TO_ENGLISH)
-            .ok_or(WalkError::Off("the 教務Web language links changed"))?;
+    let fields = form::language_postback(&html, form::TO_ENGLISH)
+        .ok_or(WalkError::Off("the 教務Web language links changed"))?;
     log::info!(target: "app_school::session", "step: 教務Web in English");
     match walk.post(&url, &fields, &url, false).await? {
-        super::walk::Step::Page(page) => Ok(adpt_isct::maintenance_notice(&page.url, &page.html)),
+        super::walk::Step::Page(page) => Ok(maintenance_notice(&page.url, &page.html)),
         super::walk::Step::Redirect(to) if Host::of(&to) == Some(Host::Kyomu) => {
             let page = walk.get(to, Some(url)).await?;
-            Ok(adpt_isct::maintenance_notice(&page.url, &page.html))
+            Ok(maintenance_notice(&page.url, &page.html))
         }
         super::walk::Step::Redirect(_) => Err(SsoError::SignIn),
     }

@@ -13,8 +13,8 @@ use super::{
 use crate::hosts::{Host, NetError, NetRequest};
 use crate::session::auth::MoodleToken;
 use crate::session::Attempt;
-use adpt_isct::lms::{id_of, StoredModule};
 use app_infra::http::{Body, Limits};
+use app_rules::school::lms::{id_of, StoredModule};
 use futures_util::stream::{self, StreamExt};
 use reqwest::Method;
 use serde_json::{json, Value};

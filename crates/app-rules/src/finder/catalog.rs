@@ -4,11 +4,11 @@ use crate::finder::matching::IndexedCourse;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
+#[cfg(not(feature = "demo"))]
+use crate::school::syllabus::syllabus_url;
 use crate::text::locale::{ContentLanguage, Localized};
 #[cfg(not(feature = "demo"))]
 use crate::workspace::records::text_or_empty as text;
-#[cfg(not(feature = "demo"))]
-use adpt_isct::urls::syllabus_url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

@@ -1,5 +1,16 @@
+//! The school's websites: which one an address belongs to, where each opens
+//! and the domains they keep their data under.
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+/// The registrable domains the Science Tokyo account's websites keep their
+/// data under (cookies, storage, caches), by the cookie domains measured on
+/// Extic, the LMS and the portal.
+pub const SCIENCE_DOMAINS: &[&str] = &["isct.ac.jp", "ex-tic.com"];
+
+/// The registrable domain of the Tokyo Tech account's websites (GetAccess,
+/// 教務Web, the portal, mail, the library, TSUBAME).
+pub const TOKYO_TECH_DOMAINS: &[&str] = &["titech.ac.jp"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -90,20 +101,27 @@ impl SchoolSite {
         }
     }
 
-    /// The site's entry page (`adpt_isct::urls::entry`): a GET that sends
-    /// no form and changes nothing, so it is always safe to open again.
+    /// The site's entry page: a GET that sends no form and changes nothing,
+    /// so opening it again is always safe. A site opens here when it has no
+    /// page to show, and a sign-in recovery opens it when the visit kept no
+    /// safe page of its own.
     pub const fn start_url(self) -> &'static str {
-        use adpt_isct::urls::entry;
         match self {
-            Self::SciencePortal => entry::SCIENCE_PORTAL,
-            Self::ScienceLms => entry::SCIENCE_LMS,
-            Self::TokyoPortal => entry::TOKYO_PORTAL,
-            Self::TokyoMail => entry::TOKYO_MAIL,
-            Self::Kyomu => entry::KYOMU,
-            Self::Library => entry::LIBRARY,
-            Self::Tsubame => entry::TSUBAME,
-            Self::Syllabus => entry::SYLLABUS,
-            Self::StudyGuide => entry::STUDY_GUIDE,
+            Self::SciencePortal => "https://isct.ex-tic.com/idm/user/portal/",
+            Self::ScienceLms => "https://lms.s.isct.ac.jp/2025/",
+            Self::TokyoPortal => {
+                "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja"
+            }
+            Self::TokyoMail => "https://mailv4.m.titech.ac.jp/cgi-bin/loginweb",
+            Self::Kyomu => "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
+            Self::Library => "https://request.libra.titech.ac.jp/portal/user.php?plang=jpn",
+            // The Tokyo Tech portal SSO entry; it signs in with the same
+            // GetAccess login as 教務Web instead of a mailed one-time code.
+            Self::Tsubame => "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
+            Self::Syllabus => "https://syllabus.s.isct.ac.jp/",
+            // 学修案内等一覧, where the student site's 学修案内 (理工学系) links;
+            // the guide PDFs live under www.titech.ac.jp/guide/.
+            Self::StudyGuide => "https://www.titech.ac.jp/student/students/life/resources",
         }
     }
 }

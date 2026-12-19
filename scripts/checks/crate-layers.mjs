@@ -11,19 +11,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const ordered = ["app-rules", "app-infra", "app-local", "app-school", "app-jobs", "app-core"];
 const genericModuleNames = new Set(["utils", "helpers", "common"]);
 // Our crates beside the rules and the infrastructure: the plan engine knows no business.
-const engineMayNotName = /\b(?:app_(?!rules\b|infra\b)|tool_|adpt_)\w+/g;
+const engineMayNotName = /\b(?:app_(?!rules\b|infra\b)|tool_)\w+/g;
 
 // Our crates each layer may name. A crate missing here is not layered yet.
 const allowed = {
-  "app-rules": ["adpt-isct"],
+  "app-rules": [],
   "app-infra": ["app-rules"],
   "app-local": ["app-rules", "app-infra"],
-  "app-school": ["app-rules", "app-infra", "adpt-isct", "tool-printer", "tool-vpn"],
-  "app-jobs": ["app-rules", "app-infra", "app-local", "app-school", "adpt-isct"],
-  "app-core": ["app-rules", "app-infra", "app-local", "app-school", "app-jobs", "adpt-isct", "tool-matrix"],
+  "app-school": ["app-rules", "app-infra", "tool-printer", "tool-vpn"],
+  "app-jobs": ["app-rules", "app-infra", "app-local", "app-school"],
+  "app-core": ["app-rules", "app-infra", "app-local", "app-school", "app-jobs", "tool-matrix"],
   // The entry points: Core through app-core alone, and the tools they carry.
   "app-ffi": ["app-core", "tool-matrix"],
-  "isct-companion": ["app-core", "adpt-isct", "tool-matrix", "tool-vpn"],
+  "isct-companion": ["app-core", "tool-matrix", "tool-vpn"],
   // The tools stand apart from Core's layers.
   "tool-matrix": [],
   "tool-vpn": [],
