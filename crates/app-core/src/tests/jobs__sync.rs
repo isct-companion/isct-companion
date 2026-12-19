@@ -9,7 +9,8 @@ use super::super::{
         Gated, Hint, KeyEnd, Lease, SchoolReaders, Scope, View,
     },
     status::{
-        snapshot, RetryPlan, RunView, SyncAttention, SyncAttentionProblem, SyncSnapshot, SyncWork,
+        snapshot, DataState, RetryPlan, RunView, SyncAttention, SyncAttentionProblem, SyncSnapshot,
+        SyncWork,
     },
 };
 use super::{PlanEngine, ReadRefused, ReadRequest};
@@ -1073,6 +1074,52 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
     engine.refresh_for_test(Scope::References);
     let plan = engine.evaluate_now().await;
     assert!(plan.iter().all(|candidate| candidate.key != leased));
+}
+
+/// The plan follows what the person follows: a dataset they turned off is not
+/// read and its row says so, and one with an address of its own is read from
+/// there. The rows once were not loaded, so every dataset was followed at the
+/// public index whatever Settings said.
+#[tokio::test]
+async fn the_plan_follows_the_stored_subscriptions() {
+    let (engine, store) = engine("subscriptions");
+    let followed = |plan: &[Candidate], kind: &str| {
+        let wanted = key(Dataset::Reference, &format!("{kind}/2026"));
+        find(plan, &wanted).map(|candidate| candidate.locator.clone().unwrap())
+    };
+    let plan = engine.evaluate_now().await;
+    for kind in ["calendar", "exams"] {
+        assert_eq!(
+            followed(&plan, kind).as_deref(),
+            Some(crate::reference_refresh::PUBLIC_INDEX)
+        );
+    }
+    for (kind, url, enabled) in [
+        ("calendar", crate::reference_refresh::PUBLIC_INDEX, false),
+        ("exams", "https://example.test/index.json", true),
+    ] {
+        store
+            .put_user_record(
+                "subscriptions",
+                serde_json::json!({
+                    "id": format!("subscription:public:{kind}"),
+                    "kind": kind, "url": url, "enabled": enabled
+                }),
+            )
+            .unwrap();
+    }
+    let plan = engine.evaluate_now().await;
+    assert_eq!(followed(&plan, "calendar"), None);
+    assert_eq!(
+        followed(&plan, "exams").as_deref(),
+        Some("https://example.test/index.json")
+    );
+    let calendar = engine
+        .snapshot()
+        .references
+        .into_iter()
+        .find(|dataset| dataset.kind == "calendar");
+    assert_eq!(calendar.unwrap().status.state, DataState::Off);
 }
 
 /// The `sync_runs` row of the last ending: outcome and error kind.

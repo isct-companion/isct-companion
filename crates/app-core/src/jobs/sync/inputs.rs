@@ -49,7 +49,7 @@ fn load_inputs(
     auth: &SchoolAuthService,
     now: DateTime<Utc>,
 ) -> Result<Inputs, DataError> {
-    let workspace = store.load_fields(&[])?;
+    let workspace = store.load_fields(&["subscriptions"])?;
     let allow_cellular = workspace
         .pointer("/settings/subscriptionRefresh/allowCellular")
         .and_then(Value::as_bool)
