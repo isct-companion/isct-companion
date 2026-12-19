@@ -3,8 +3,10 @@
 
 #[cfg(not(feature = "demo"))]
 pub(crate) use crate::school::hosts::Http;
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use crate::school::hosts::{Host, NetError, NetRequest, Response};
 pub(crate) use crate::school::{kyomu, moodle};
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_infra::http::{classify, host_failing, Limits, USER_AGENT};
 pub use app_infra::http::{client_builder, Body, BoxFuture};
 
