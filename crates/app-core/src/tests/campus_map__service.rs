@@ -2,6 +2,7 @@
 //! boundaries used by the mobile shells.
 use super::*;
 use app_local::store;
+use app_rules::campus_map::CampusMapFile;
 use sha2::{Digest, Sha256};
 
 fn publish(store: &DataStore, gz: Vec<u8>) {

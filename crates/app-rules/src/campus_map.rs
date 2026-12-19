@@ -4,8 +4,6 @@ use crate::text::locale::Localized;
 use serde::Deserialize;
 use std::{collections::BTreeMap, io::Read};
 
-/// The format this app reads, and its `index.json` key (`campusMap["3"]`).
-pub use crate::freshness::reference::CAMPUS_MAP_FORMAT as FORMAT_VERSION;
 /// The `.gz` download is refused beyond this; the export aims at 0.5 MB.
 pub const MAX_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
 /// The decompressed JSON is refused beyond this (contract v3).

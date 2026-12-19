@@ -345,7 +345,7 @@ impl SubscriptionClient {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
         let source = index
             .campus_map
-            .get(&app_rules::campus_map::FORMAT_VERSION.to_string())
+            .get(&app_rules::freshness::reference::CAMPUS_MAP_FORMAT.to_string())
             .ok_or("the required campus map format is not published in this index")?;
         let url = source_url(&base, source)?;
         if known_hash == Some(source.hash.as_str()) {
