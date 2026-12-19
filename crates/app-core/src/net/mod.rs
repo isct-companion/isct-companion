@@ -6,8 +6,7 @@
 mod breaker;
 pub mod cookies;
 mod http;
-pub(crate) mod kyomu;
-pub(crate) mod moodle;
+pub(crate) use crate::school::{kyomu, moodle};
 pub(crate) mod redact;
 mod tls;
 

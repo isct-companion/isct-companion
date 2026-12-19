@@ -205,13 +205,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "course_query/mod.rs",
         "catalog.rs",
         "course_query/contracts.rs",
-        "school_auth/mod.rs",
+        "school/session/auth/mod.rs",
         "saved_secrets.rs",
         "school_service.rs",
-        "school_session/mod.rs",
-        "school_browser/mod.rs",
-        "school_browser/port.rs",
-        "school_browser/otp_types.rs",
+        "school/session/mod.rs",
+        "school/browser/mod.rs",
+        "school/browser/port.rs",
+        "school/browser/otp_types.rs",
         "lifecycle.rs",
         "cloud_sync/mod.rs",
         "cloud_credentials.rs",
@@ -244,8 +244,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     (name, child.as_str()),
                     ("schedule/occurrence/mod.rs", "planning")
                         | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
-                        | ("school_auth/mod.rs", "matrix")
-                        | ("school_session/mod.rs", "presentation" | "snapshot")
+                        | ("school/session/auth/mod.rs", "matrix")
+                        | ("school/session/mod.rs", "presentation" | "snapshot")
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;

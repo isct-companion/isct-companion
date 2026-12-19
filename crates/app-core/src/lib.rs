@@ -48,13 +48,11 @@ pub mod demo;
 pub const DEMO: bool = cfg!(feature = "demo");
 pub mod diagnostics;
 pub mod download_names;
-pub mod downloads;
 pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
 pub(crate) mod html_text;
-pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
 pub mod lifecycle;
 pub mod lms_ingest;
@@ -82,11 +80,15 @@ pub mod runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
 pub mod scheduler;
-pub mod school_auth;
-pub mod school_browser;
-pub mod school_files;
+mod school;
 pub mod school_service;
-pub mod school_session;
+// The old paths of what moved into `school`.
+pub use school::browser as school_browser;
+pub use school::browser::kyomu_guide;
+pub use school::files::downloads;
+pub use school::files::handed_over as school_files;
+pub use school::session as school_session;
+pub use school::session::auth as school_auth;
 mod secret_parts;
 pub mod storage;
 pub mod study_profile;
@@ -105,6 +107,6 @@ pub mod workspace;
 pub mod workspace_changes;
 
 #[cfg(feature = "campus-vpn")]
-pub mod vpn;
+pub use school::vpn;
 #[cfg(feature = "desktop-workspaces")]
 pub mod workspaces;
