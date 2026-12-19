@@ -1,0 +1,45 @@
+[package]
+name = "app-local"
+version = "1.0.0-rc.1"
+edition = "2021"
+rust-version = "1.90"
+description = "IsctCompanion's SQLite store, ingest transactions, backups and local files"
+
+[features]
+default = []
+operations = ["app-rules/operations"]
+agent = ["operations", "desktop-workspaces", "app-rules/agent"]
+ts = ["app-rules/ts"]
+demo = ["app-infra/demo", "app-rules/demo"]
+campus-map = ["app-rules/campus-map"]
+desktop-workspaces = ["app-rules/desktop-workspaces"]
+test-support = []
+
+[dependencies]
+log = "0.4"
+encoding_rs = "0.8"
+app-infra = { path = "../app-infra" }
+app-rules = { path = "../app-rules" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+url = "2.5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", "backup"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+sha2 = "0.11"
+percent-encoding = "2"
+data-encoding = "2"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# zip uses flate2 without a backend of its own.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[build-dependencies]
+capture-gate = { path = "../capture-gate" }
+
+[dev-dependencies]
+app-rules = { path = "../app-rules", features = ["test-support"] }
+base64 = "0.23"
+
+[lints]
+workspace = true

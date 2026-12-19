@@ -13,22 +13,17 @@ pub use app_rules::error::{Coded, CoreFailure, ErrorCode};
 use crate::agent::AgentError;
 use crate::{
     app_updates::AppUpdateError,
-    backup::BackupError,
     catalog::CatalogError,
     cloud_credentials::{
         CredentialBackupError, CredentialDecryptionError, CredentialEncryptionError,
         PASSWORD_LENGTH,
     },
     cloud_sync::{document::DocumentError, CloudSyncError},
-    course_materials::MaterialError,
     course_query::FinderError,
-    data::DataError,
     diagnostics::DiagnosticsError,
     downloads::FetchError,
     facade::{CredentialMutationError, ReadModelError},
     kyomu_guide::GuideError,
-    lms_ingest::IngestError,
-    notes::NoteError,
     notification::NotificationContentError,
     ports::EventError,
     reference_refresh::ReferenceError,
@@ -39,7 +34,6 @@ use crate::{
     scheduler::SchedulerError,
     school_auth::{OtpImportError, SchoolAuthError},
     school_browser::{BrowserError, SchoolBrowserError, SubmissionError},
-    subscriptions::SubscriptionError,
 };
 use ErrorCode as C;
 
@@ -117,55 +111,6 @@ coded!(crate::campus_map::CampusMapError, |e| {
     }
 });
 
-impl Coded for DataError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::ExamUnavailable => C::ExamUnavailable,
-            Self::InvalidInput(_) => C::InvalidInput,
-            Self::Conflict(_) => C::Conflict,
-            Self::Compatibility(_) => C::Compatibility,
-            Self::Storage(_) => C::Storage,
-            Self::StudyProfile(error) => error.code(),
-            Self::Open(error) => error.code(),
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        match self {
-            Self::StudyProfile(error) => error.params(),
-            _ => HashMap::new(),
-        }
-    }
-}
-coded!(crate::data::StoreOpenError, |e| {
-    use crate::data::StoreOpenError as E;
-    match e {
-        E::DirectoryInUse => C::DataFolderInUse,
-        E::UnsupportedFormat { .. } => C::Compatibility,
-        E::RecoveryRequired { .. } | E::Io(_) => C::Storage,
-    }
-});
-#[cfg(feature = "desktop-workspaces")]
-coded!(crate::workspaces::WorkspaceError, |e| {
-    use crate::workspaces::WorkspaceError as E;
-    match e {
-        E::Input(_) => C::InvalidInput,
-        E::Storage(_) | E::Archive(_) => C::Storage,
-        E::Missing => C::WorkspaceFolderMissing,
-    }
-});
-#[cfg(feature = "desktop-workspaces")]
-coded!(crate::workspaces::HandInError, |e| {
-    use crate::workspaces::HandInError as E;
-    match e {
-        E::Workspace(e) => e.code(),
-        E::Unavailable => C::HandInUnavailable,
-        E::FilesOnly => C::HandInFilesOnly,
-        E::Empty => C::HandInEmpty,
-        E::NeedsZip => C::HandInNeedsZip,
-        E::TooLarge => C::HandInTooLarge,
-    }
-});
 coded!(FinderError, |e| match e {
     FinderError::InvalidInput(_) => C::InvalidInput,
     FinderError::Schedule(e) => e.code(),
@@ -339,38 +284,10 @@ coded!(FetchError, |e| match e {
     FetchError::Cancelled => C::Cancelled,
     FetchError::WriteDenied => C::WriteDenied,
 });
-coded!(MaterialError, |e| match e {
-    MaterialError::Input(_) => C::InvalidInput,
-    MaterialError::Storage(_) => C::Storage,
-    MaterialError::Denied(_) => C::WriteDenied,
-});
-coded!(NoteError, |e| match e {
-    NoteError::Input(_) => C::InvalidInput,
-    NoteError::TooLarge => C::NoteTooLarge,
-    NoteError::Storage(_) | NoteError::Lock => C::Storage,
-});
-coded!(BackupError, |e| match e {
-    BackupError::Data(e) => e.code(),
-    BackupError::Invalid(_) | BackupError::Json(_) => C::Compatibility,
-    BackupError::TooLarge => C::TooLarge,
-    BackupError::Storage(_) => C::Storage,
-});
-coded!(IngestError, |e| match e {
-    IngestError::InvalidPayload(_) => C::SchoolSiteChanged,
-    IngestError::Storage(_) => C::Storage,
-    IngestError::NotEnrolled(_) => C::LmsNotEnrolled,
-});
 coded!(NotificationContentError, |_e| C::TooLarge);
 coded!(DiagnosticsError, |e| match e {
     DiagnosticsError::Unavailable => C::LogsUnavailable,
     DiagnosticsError::AlreadyConfigured => C::Internal,
-});
-coded!(SubscriptionError, |e| match e {
-    SubscriptionError::Validation(_) | SubscriptionError::NotPublished(_) => {
-        C::SubscriptionInvalid
-    }
-    SubscriptionError::Network(_) => C::Network,
-    SubscriptionError::Storage(_) => C::Storage,
 });
 coded!(ResetError, |e| match e {
     ResetError::Busy => C::ResetBusy,

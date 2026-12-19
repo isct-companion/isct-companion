@@ -8,6 +8,7 @@ pub use app_rules::finder::declarations;
 pub(crate) use app_rules::finder::FINDER_READS;
 use app_rules::finder::{page, validate, FinderCatalog, FinderPersonal};
 pub use app_rules::finder::{FinderPage, FinderRequest};
+#[cfg(test)]
 pub(crate) use app_rules::school::departments::SyllabusDepartment;
 
 use app_rules::error::RuleError;

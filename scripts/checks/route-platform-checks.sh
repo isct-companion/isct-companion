@@ -68,13 +68,13 @@ else
         select_jobs apple ios ;;
       crates/app-core/src/campus_map/*|crates/app-core/src/tests/campus_map__*.rs|.github/workflows/campus-map.yml)
         select_jobs rust core-contracts ios android-config campus-map ;;
-      crates/app-rules/src/rooms.rs|crates/app-rules/src/schedule/course_rooms.rs|crates/app-core/src/data/course_rooms.rs|crates/app-rules/src/tests/rooms.rs|crates/app-core/src/tests/data__course_rooms.rs)
+      crates/app-rules/src/rooms.rs|crates/app-rules/src/schedule/course_rooms.rs|crates/app-local/src/store/course_rooms.rs|crates/app-rules/src/tests/rooms.rs|crates/app-core/src/tests/data__course_rooms.rs|crates/app-local/src/tests/data__course_rooms.rs)
         select_jobs "${quick_areas[@]}" core-contracts isct-data campus-map ;;
       crates/app-ffi/*|scripts/bindings/*|.github/workflows/native-sdk.yml|.github/workflows/platform-checks.yml|scripts/checks/route-platform-checks.sh)
         select_jobs "${areas[@]}" ;;
       .github/workflows/isct-data.yml)
         select_jobs isct-data ;;
-      crates/app-core/src/jobs/public/subscriptions/*|crates/app-core/src/data/*|crates/app-core/src/course_query/*|crates/app-rules/src/finder/*|crates/app-rules/src/merge/*)
+      crates/app-core/src/jobs/public/subscriptions/*|crates/app-local/src/store/*|crates/app-local/src/ingest/subscriptions/*|crates/app-local/src/tests/data.rs|crates/app-local/src/tests/jobs__public__subscriptions.rs|crates/app-core/src/course_query/*|crates/app-rules/src/finder/*|crates/app-rules/src/merge/*)
         select_jobs "${quick_areas[@]}" core-contracts isct-data ;;
       crates/*|Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*)
         select_jobs "${quick_areas[@]}" core-contracts

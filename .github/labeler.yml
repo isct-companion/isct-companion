@@ -36,7 +36,9 @@ platform:windows:
 
 area:core:
   - changed-files:
-      - any-glob-to-any-file: crates/app-core/**
+      - any-glob-to-any-file:
+          - crates/app-core/**
+          - crates/app-local/**
 
 area:native-sdk:
   - changed-files:
@@ -52,7 +54,7 @@ area:schedule:
           - 'crates/app-rules/src/schedule/{agenda_layout,alternation,axis,calendar,school_reads}.rs'
           - crates/app-rules/src/schedule/occurrence/**
           - 'crates/app-rules/src/views/{ics,timetable,today,today_agenda}.rs'
-          - crates/app-core/src/data/schedule_overrides.rs
+          - crates/app-local/src/store/schedule_overrides.rs
           - apps/desktop/src/components/timetable/**
           - apps/desktop/src/pages/today/{CalendarView,TodayAgenda,TodayPage}.tsx
           - apps/ios/IsctCompanion/Features/{Timetable,Today}/**
@@ -65,8 +67,8 @@ area:course-catalog:
           - crates/app-core/src/{catalog,workspace/catalog}.rs
           - crates/app-rules/src/finder/**
           - 'crates/app-rules/src/{merge/catalog,merge/drafts,workspace/study_profile}.rs'
-          - crates/app-core/src/data/{catalog_store,catalog_drafts}.rs
-          - crates/app-core/src/data/catalog_drafts/**
+          - crates/app-local/src/store/{catalog_store,catalog_drafts}.rs
+          - crates/app-local/src/store/catalog_drafts/**
           - apps/desktop/src/pages/courses/**
           - apps/ios/IsctCompanion/Features/Settings/StudyProfileScreen.swift
           - apps/android/app/src/main/java/app/isctcompanion/features/settings/StudyProfileScreen.kt
@@ -91,7 +93,9 @@ area:past-exams:
 area:assignments:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{deadlines,lms_ingest}.rs
+          - crates/app-core/src/deadlines.rs
+          - crates/app-local/src/ingest/lms.rs
+          - crates/app-rules/src/school/lms.rs
           - crates/app-rules/src/schedule/tasks.rs
           - apps/desktop/src/pages/today/TodayAssignments.tsx
           - apps/desktop/src/pages/lectures/LectureAssignments.tsx
@@ -115,7 +119,9 @@ area:submission:
 area:course-files:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{course_materials,workspaces,workspace_changes}.rs
+          - crates/app-core/src/{course_materials,workspaces,course_files}.rs
+          - crates/app-local/src/files/**
+          - crates/app-local/src/store/workspace_changes.rs
           - crates/app-core/src/school/files/**
           - apps/desktop/src-tauri/src/{lms_files,workspaces}.rs
           - apps/ios/IsctCompanion/Features/Course/CourseFileScreens.swift
@@ -124,7 +130,7 @@ area:course-files:
 area:file-preview:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/file_preview/**
+          - crates/app-local/src/files/file_preview/**
           - crates/app-rules/src/files/viewer.rs
           - apps/desktop/src/{components/files,features/markdown-viewer}/**
           - apps/desktop/src/features/lms/FilePreview.tsx
@@ -169,8 +175,9 @@ area:cloud-sync:
 area:backup:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/backup/**
-          - crates/app-core/src/data/backup_store.rs
+          - crates/app-local/src/backup/**
+          - crates/app-rules/src/workspace/retention.rs
+          - crates/app-local/src/store/backup_store.rs
           - apps/desktop/src-tauri/src/commands/backup.rs
           - apps/desktop/src/pages/settings/BackupSettings.tsx
           - apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift
@@ -203,7 +210,7 @@ area:campus-map:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/campus_map/**
-          - crates/app-core/src/data/campus_map_store.rs
+          - crates/app-local/src/store/campus_map_store.rs
           - apps/ios/IsctCompanion/Features/Map/**
           - apps/android/app/src/main/java/app/isctcompanion/features/map/**
           - .github/workflows/campus-map.yml

@@ -7,6 +7,7 @@ description = "IsctCompanion's pure rules: types, decisions and read models comp
 
 [features]
 default = []
+test-support = []
 # Each is the half of app-core's feature of the same name that these rules
 # hold; app-core's switches it on.
 operations = ["dep:schemars"]
@@ -18,6 +19,7 @@ desktop-workspaces = []
 mobile-reminders = []
 
 [dependencies]
+base64 = "0.23"
 adpt-isct = { path = "../adpt-isct" }
 # Without `clock`: the time arrives as a parameter.
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }

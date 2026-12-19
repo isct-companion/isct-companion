@@ -51,7 +51,7 @@ pub use app_rules::views::course_content::{ClassDaysView, CourseContent};
 #[cfg(feature = "agent")]
 pub(crate) use app_rules::views::course_detail::course_detail;
 pub use app_rules::views::course_detail::CourseDetail;
-pub(crate) use app_rules::views::course_detail::{assignment_detail, files_of, AssignmentDetail};
+pub(crate) use app_rules::views::course_detail::{assignment_detail, AssignmentDetail};
 pub use app_rules::views::event_form::{EventDraft, NewEventDraft};
 pub use app_rules::views::overview::{AcademicYearIndex, WorkspaceOverview};
 #[cfg(test)]
@@ -84,7 +84,9 @@ pub use app_rules::workspace::notifications::{reminder_lead_options, ReminderLea
 pub use app_rules::workspace::periods::{default_teaching_periods, TeachingPeriod};
 #[cfg(feature = "agent")]
 pub(crate) use app_rules::workspace::records::visible;
-pub(crate) use app_rules::workspace::records::{array, not_deleted, text, visible_by_id};
+#[cfg(feature = "desktop-workspaces")]
+pub(crate) use app_rules::workspace::records::{array, not_deleted};
+pub(crate) use app_rules::workspace::records::{text, visible_by_id};
 pub use reminders::{NotificationSink, NotificationSinkError, ReminderError};
 pub(crate) use reminders::{ReminderChanges, ReminderService};
 #[cfg(any(test, feature = "mobile-reminders"))]

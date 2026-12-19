@@ -99,6 +99,7 @@ version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
  "app-infra",
+ "app-local",
  "app-rules",
  "base64 0.23.1",
  "bytes",
@@ -145,7 +146,6 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
- "zip",
 ]
 
 [[package]]
@@ -200,10 +200,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-local"
+version = "1.0.0-rc.1"
+dependencies = [
+ "app-infra",
+ "app-rules",
+ "base64 0.23.1",
+ "capture-gate",
+ "chrono",
+ "data-encoding",
+ "encoding_rs",
+ "flate2",
+ "log",
+ "percent-encoding",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "url",
+ "uuid",
+ "zip",
+]
+
+[[package]]
 name = "app-rules"
 version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
+ "base64 0.23.1",
  "capture-gate",
  "chrono",
  "data-encoding",

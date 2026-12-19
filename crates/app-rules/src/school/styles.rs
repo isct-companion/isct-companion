@@ -91,3 +91,17 @@ pub fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
     }
     merged
 }
+
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchoolPageCustomization {
+    /// The person's own in the place of the app's (`presets`); empty while
+    /// they keep the app's or this device's switch for the site is off.
+    pub css: String,
+    pub javascript: String,
+    /// The switch the site's pages show (`SchoolWebPage::styles`): `None`
+    /// when the app has no look for the site.
+    #[serde(default)]
+    pub styles: Option<bool>,
+}

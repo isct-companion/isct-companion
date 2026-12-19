@@ -40,3 +40,5 @@ pub fn lms_course_code(shortname: &str) -> String {
         .unwrap_or(shortname)
         .to_ascii_uppercase()
 }
+
+pub use adpt_isct::urls::syllabus_url;

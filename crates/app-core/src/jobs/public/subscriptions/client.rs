@@ -91,6 +91,10 @@ impl<T> ReferenceFetch<T> {
     }
 }
 
+fn network_error(error: reqwest::Error) -> SubscriptionError {
+    SubscriptionError::Network(error.to_string())
+}
+
 fn source_url(base: &Url, source: &IndexedSource) -> Result<Url, SubscriptionError> {
     https_url(
         base.join(&source.source)
@@ -161,7 +165,7 @@ impl SubscriptionClient {
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()
-            .map_err(SubscriptionError::from)?;
+            .map_err(network_error)?;
         Ok(Self { client })
     }
     /// Reads the single repository entry point. Its raw hash is
@@ -191,7 +195,7 @@ impl SubscriptionClient {
             .header("Accept", accept)
             .send()
             .await
-            .map_err(SubscriptionError::from)?;
+            .map_err(network_error)?;
         if !response.status().is_success() {
             return Err(SubscriptionError::Network(format!(
                 "subscription GET failed: {}",
@@ -207,7 +211,7 @@ impl SubscriptionClient {
             }
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(SubscriptionError::from)? {
+        while let Some(chunk) = response.chunk().await.map_err(network_error)? {
             if bytes.len().saturating_add(chunk.len()) > limit {
                 return Err("subscription response exceeds the size limit".into());
             }

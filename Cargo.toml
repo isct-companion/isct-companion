@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/desktop/src-tauri", "crates/adpt-isct", "crates/tool-printer", "crates/app-core", "crates/tool-matrix", "crates/app-ffi", "crates/capture-gate", "crates/app-rules", "crates/app-infra", "crates/tool-vpn-helper", "crates/tool-vpn"]
+members = ["apps/desktop/src-tauri", "crates/adpt-isct", "crates/tool-printer", "crates/app-core", "crates/app-local", "crates/tool-matrix", "crates/app-ffi", "crates/capture-gate", "crates/app-rules", "crates/app-infra", "crates/tool-vpn-helper", "crates/tool-vpn"]
 default-members = ["apps/desktop/src-tauri"]
 
 # pub is for API another crate really uses; everything else is pub(crate) or
