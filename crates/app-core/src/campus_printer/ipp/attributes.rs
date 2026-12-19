@@ -1,6 +1,6 @@
 //! The printer's IPP description, built from `CAPABILITIES`.
 use super::*;
-use crate::campus_printer::Media;
+use app_school::printer::Media;
 use std::collections::BTreeMap;
 
 const MARGIN: i32 = CAPABILITIES.margin;

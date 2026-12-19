@@ -1,7 +1,7 @@
 use crate::matrix_ocr;
 use crate::require_local_main;
 use crate::{failed, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 
@@ -23,7 +23,7 @@ pub(crate) async fn recognize_matrix_image(
     scan: tauri::State<'_, crate::commands::matrix_camera::MatrixScan>,
     image: String,
     on_progress: tauri::ipc::Channel<matrix_ocr::OcrProgress>,
-) -> Result<Vec<app_core::matrix_scan::MatrixVote>, CommandError> {
+) -> Result<Vec<tool_matrix::MatrixVote>, CommandError> {
     require_local_main(&webview)?;
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -32,11 +32,13 @@ pub(crate) async fn recognize_matrix_image(
         let image = STANDARD
             .decode(image)
             .map_err(failed(ErrorCode::InvalidInput))?;
-        let scan = driver.scan_photo(&image, |completed, total| {
-            on_progress
-                .send(matrix_ocr::OcrProgress { completed, total })
-                .is_ok()
-        })?;
+        let scan = driver
+            .scan_photo(&image, |completed, total| {
+                on_progress
+                    .send(matrix_ocr::OcrProgress { completed, total })
+                    .is_ok()
+            })
+            .map_err(super::matrix_camera::scan_failed)?;
         Ok(scan.cells)
     })
     .await

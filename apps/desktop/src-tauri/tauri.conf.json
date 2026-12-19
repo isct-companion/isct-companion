@@ -35,8 +35,8 @@
       "bundleVersion": "1.4.2"
     },
     "resources": [
-      "../../../crates/app-ocr/models/alphabet/README.md",
-      "../../../crates/app-ocr/models/alphabet/MIT-LICENSE",
+      "../../../crates/tool-matrix/models/alphabet/README.md",
+      "../../../crates/tool-matrix/models/alphabet/MIT-LICENSE",
       "../../../LICENSE",
       "../../../docs/legal/NOTICE.md",
       "../../../docs/legal/NOTICE.ja.md"

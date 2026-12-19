@@ -1,3 +1,4 @@
+import IsctCore
 import SwiftUI
 import UIKit
 
@@ -6,7 +7,8 @@ import UIKit
 /// and Dynamic Type apply. A web link opens as Core decides for the course
 /// (`MaterialOpening`): a file in Quick Look, a school page in its in-app
 /// view, anything else in the browser; other links (mail, phone) go to the
-/// system.
+/// system. Core cuts the text at its pictures (`lmsBlocks`), which stand
+/// between its pieces (`LMSPicture`).
 ///
 /// The text is there on first layout, so a card never grows under an
 /// animation: screens warm `HTMLCache` ahead of showing it. A miss renders
@@ -21,7 +23,7 @@ struct HTMLText: View {
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
     @Environment(\.openURL) private var openURL
-    @State private var rendered: AttributedString?
+    @State private var rendered: [HTMLPiece]?
     @State private var opening = MaterialOpening()
 
     var body: some View {
@@ -31,26 +33,33 @@ struct HTMLText: View {
                 Button(t(original ? "lms.usePreferredLanguage" : "lms.showOriginal")) { original.toggle() }
                     .font(.subheadline.weight(.semibold))
             }
-            Text(rendered ?? HTMLCache.cached(html) ?? AttributedString())
-                .font(.body)
-                .foregroundStyle(Theme.ink)
-                .tint(Theme.accent)
-                .textSelection(.enabled)
-                .environment(\.openURL, OpenURLAction { url in
-                    guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .systemAction }
-                    let place = MaterialPlace(model: model, push: push, openURL: openURL)
-                    Task { await opening.open(courseId, url.absoluteString, title: "", at: place) }
-                    return .handled
-                })
-                .task(id: html) {
-                    rendered = nil
-                    guard HTMLCache.cached(html) == nil else { return }
-                    // Out of the update that showed the view, then render.
-                    await Task.yield()
-                    rendered = HTMLCache.text(html)
+            ForEach(Array((rendered ?? HTMLCache.cached(html) ?? []).enumerated()), id: \.offset) { _, piece in
+                switch piece {
+                case let .text(text):
+                    Text(text)
+                        .font(.body)
+                        .foregroundStyle(Theme.ink)
+                        .tint(Theme.accent)
+                        .textSelection(.enabled)
+                case let .picture(picture):
+                    LMSPicture(picture: picture, courseId: courseId).id(picture.source)
                 }
-                .materialOpening(opening)
+            }
         }
+        .environment(\.openURL, OpenURLAction { url in
+            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .systemAction }
+            let place = MaterialPlace(model: model, push: push, openURL: openURL)
+            Task { await opening.open(courseId, url.absoluteString, title: "", at: place) }
+            return .handled
+        })
+        .task(id: html) {
+            rendered = nil
+            guard HTMLCache.cached(html) == nil else { return }
+            // Out of the update that showed the view, then render.
+            await Task.yield()
+            rendered = HTMLCache.pieces(html)
+        }
+        .materialOpening(opening)
     }
 
     /// WebKit's HTML import runs on the main thread; the body's own colours
@@ -82,13 +91,19 @@ struct HTMLText: View {
     }
 }
 
+/// LMS text as it is drawn: rendered text and the pictures between.
+enum HTMLPiece {
+    case text(AttributedString)
+    case picture(LMSPicture.Source)
+}
+
 /// Rendered LMS text by its HTML. `NSCache` drops entries under memory
 /// pressure; a dropped one renders again when next shown.
 @MainActor
 enum HTMLCache {
     private final class Entry {
-        let text: AttributedString
-        init(_ text: AttributedString) { self.text = text }
+        let pieces: [HTMLPiece]
+        init(_ pieces: [HTMLPiece]) { self.pieces = pieces }
     }
 
     private static let entries: NSCache<NSString, Entry> = {
@@ -98,20 +113,28 @@ enum HTMLCache {
     }()
 
     /// The rendered text if it is already cached; never renders.
-    static func cached(_ html: String) -> AttributedString? {
-        entries.object(forKey: html as NSString)?.text
+    static func cached(_ html: String) -> [HTMLPiece]? {
+        entries.object(forKey: html as NSString)?.pieces
     }
 
     /// Renders on a miss, so call it outside a view update (a task, an action).
-    static func text(_ html: String) -> AttributedString {
-        if let hit = entries.object(forKey: html as NSString) { return hit.text }
-        let text = HTMLText.render(html)
-        entries.setObject(Entry(text), forKey: html as NSString)
-        return text
+    static func pieces(_ html: String) -> [HTMLPiece] {
+        if let hit = cached(html) { return hit }
+        let blocks = (try? lmsBlocks(html: html)) ?? []
+        let pieces = blocks.map { block -> HTMLPiece in
+            switch block {
+            case let .text(html):
+                .text(HTMLText.render(html))
+            case let .picture(source, opens, name, width, height):
+                .picture(.init(source: source, opens: opens, name: name, width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }))
+            }
+        }
+        entries.setObject(Entry(pieces), forKey: html as NSString)
+        return pieces
     }
 
     /// Renders ahead of display, outside any view update.
     static func warm(_ htmls: some Sequence<String>) {
-        for html in htmls where !html.isEmpty { _ = text(html) }
+        for html in htmls where !html.isEmpty { _ = pieces(html) }
     }
 }

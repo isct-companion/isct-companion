@@ -1,5 +1,5 @@
 use super::{dialog_window, SchoolUiDelegate};
-use app_core::school_browser::BrowserId;
+use app_core::ports::BrowserId;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly};

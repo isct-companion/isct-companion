@@ -12,7 +12,7 @@ use crate::campus_map::{
     geometry::Rect,
     map::{FOCUS_ENTER_SHARE, FOCUS_EXIT_SHARE},
 };
-use crate::locale::ContentLanguage;
+use app_rules::text::locale::ContentLanguage;
 
 /// 大岡山西9号館.
 const W9: &str = "a10026fc-4e59-55a7-9d89-0193f1749620";
@@ -32,7 +32,9 @@ fn map() -> Arc<Map> {
     let path = env!("ISCT_CAMPUS_MAP_EXPORT");
     let gz = std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {path}: {error}"));
     let export = export::read(&gz).expect("format 3");
-    let rooms = Arc::new(crate::rooms::published());
+    let rooms = Arc::new(
+        app_rules::rooms::RoomTable::parse(include_str!(env!("ISCT_ROOMS_EXPORT"))).unwrap(),
+    );
     Arc::new(Map::new(export, rooms, String::new()))
 }
 

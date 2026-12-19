@@ -2,9 +2,14 @@
 //! provider. The workspace is a CKAsset so the same format and size limit can
 //! be shared with Drive without exposing it in iCloud Drive.
 
-use app_core::cloud_sync::document::{BoxFuture, DocumentError, ObjectStore, StoredObject};
-use app_core::cloud_sync::CloudProvider;
-use app_core::error_code::ErrorCode;
+use app_core::{
+    cloud::{
+        CloudProvider, CLOUDKIT_ASSET_KEY as ASSET_KEY, CLOUDKIT_CONTAINER as CONTAINER_ID,
+        CLOUDKIT_RECORD_TYPE as RECORD_TYPE,
+    },
+    error::ErrorCode,
+    ports::{DocumentError, DocumentFuture, ObjectStore, StoredObject},
+};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -16,11 +21,6 @@ use objc2_foundation::{NSError, NSString, NSURL};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
-
-use app_core::cloud_sync::document::{
-    CLOUDKIT_ASSET_KEY as ASSET_KEY, CLOUDKIT_CONTAINER as CONTAINER_ID,
-    CLOUDKIT_RECORD_TYPE as RECORD_TYPE,
-};
 
 fn cloud_database() -> Retained<CKDatabase> {
     unsafe {
@@ -250,8 +250,8 @@ fn temp_asset_path() -> PathBuf {
 pub(crate) struct Store;
 
 impl ObjectStore for Store {
-    fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<StoredObject>> {
-        Box::pin(read_tagged(app_core::cloud_sync::document::CLOUD_FILE_NAME))
+    fn read<'a>(&'a self, _provider: CloudProvider) -> DocumentFuture<'a, Option<StoredObject>> {
+        Box::pin(read_tagged(app_core::cloud::CLOUD_FILE_NAME))
     }
 
     fn write<'a>(
@@ -259,19 +259,15 @@ impl ObjectStore for Store {
         _provider: CloudProvider,
         bytes: Vec<u8>,
         expected: Option<String>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             account_available().await?;
             let temp = temp_asset_path();
             std::fs::write(&temp, bytes)
                 .map_err(|error| DocumentError::failed(ErrorCode::Storage, error.to_string()))?;
-            write_request(
-                app_core::cloud_sync::document::CLOUD_FILE_NAME.to_string(),
-                temp,
-                expected,
-            )
-            .await
-            .map_err(unanswered)?
+            write_request(app_core::cloud::CLOUD_FILE_NAME.to_string(), temp, expected)
+                .await
+                .map_err(unanswered)?
         })
     }
 

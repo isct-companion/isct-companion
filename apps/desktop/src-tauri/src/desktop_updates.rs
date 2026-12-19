@@ -1,7 +1,9 @@
 //! Desktop download, signature verification and installation of releases selected by Core.
 use crate::{core_ports, failed, CommandError};
-use app_core::app_updates::{AppUpdate, InstallPhase, InstallRecord, LastInstall};
-use app_core::error_code::{CoreFailure, ErrorCode};
+use app_core::{
+    error::{CoreFailure, ErrorCode},
+    updates::{AppUpdate, InstallPhase, InstallRecord, LastInstall},
+};
 use serde::Serialize;
 use std::sync::Mutex;
 #[cfg(not(feature = "demo"))]
@@ -40,7 +42,7 @@ impl UpdateSource {
                 fixture_origin: Some(url),
             },
             None => Self {
-                manifest: app_core::app_updates::DESKTOP_LISTING.into(),
+                manifest: app_core::updates::DESKTOP_LISTING.into(),
                 fixture_origin: None,
             },
         })
@@ -294,7 +296,7 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     if core_ports::core(app)
         .store
         .load_fields(&[])
-        .is_ok_and(|workspace| app_core::app_updates::automatic_updates(&workspace))
+        .is_ok_and(|workspace| app_core::updates::automatic_updates(&workspace))
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -421,7 +423,7 @@ pub(crate) fn install_on_exit(app: &AppHandle) {
     let automatic = core_ports::core(app)
         .store
         .load_fields(&[])
-        .map(|w| app_core::app_updates::automatic_updates(&w))
+        .map(|w| app_core::updates::automatic_updates(&w))
         .unwrap_or(false);
     let updates = app.state::<DesktopUpdates>();
     let pending = updates.state.lock().ok().and_then(|mut s| {
@@ -447,7 +449,7 @@ fn record_install(app: &AppHandle, phase: InstallPhase, version: &str) {
     let record = InstallRecord {
         phase,
         version: version.into(),
-        at: app_core::clock::now().to_rfc3339(),
+        at: app_core::process::clock::now().to_rfc3339(),
     };
     let written = app
         .path()
@@ -478,7 +480,7 @@ pub(crate) fn load_last_install(app: &AppHandle) {
     let last = serde_json::from_str::<InstallRecord>(&raw)
         .map_err(|e| e.to_string())
         .and_then(|record| {
-            app_core::app_updates::last_install(&record, &running).map_err(|e| e.to_string())
+            app_core::updates::last_install(&record, &running).map_err(|e| e.to_string())
         });
     match last {
         Ok(last) => {

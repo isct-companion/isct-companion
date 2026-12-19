@@ -1,10 +1,7 @@
 //! The system's check that the device's owner is there, in front of every
 //! saved secret (`app_core::saved_secrets`): Touch ID or the Mac's password,
 //! and Windows Hello.
-use app_core::{
-    net::BoxFuture,
-    saved_secrets::{OwnerCheck, OwnerCheckError},
-};
+use app_core::ports::{BoxFuture, OwnerCheck, OwnerCheckError};
 use tauri::AppHandle;
 
 #[cfg(target_os = "macos")]

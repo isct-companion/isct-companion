@@ -1,13 +1,13 @@
 //! The helper retains campus routes only while its standby connection stays open.
 use super::helper::{self, standby_stream};
-use app_core::vpn::{VpnError, VpnService};
+use app_core::campus_vpn::{VpnError, VpnService};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use tauri::Manager;
 use tokio::sync::watch;
-use vpn_protocol::{Request, StandbyEvent};
+use tool_vpn::{Request, StandbyEvent};
 
 /// How long a helper that cannot hold standby is left before trying again.
 const RETRY: std::time::Duration = std::time::Duration::from_secs(30);
@@ -152,7 +152,7 @@ fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>, mut seen: u64) -> Res
 /// Something used the campus network with no tunnel up: Core decides
 /// whether to sign in, and how the outcome counts.
 async fn demand(app: tauri::AppHandle, service: Arc<VpnService>) {
-    if !service.demanded(app_core::clock::now()) {
+    if !service.demanded(app_core::process::clock::now()) {
         return;
     }
     // A press or a reconnect in progress is bringing the tunnel up already.
@@ -177,6 +177,6 @@ async fn demand(app: tauri::AppHandle, service: Arc<VpnService>) {
         }
         Err(error) => service.failed(VpnError::Login(error)),
     };
-    let notice = service.demand_finished(&outcome, app_core::clock::now());
+    let notice = service.demand_finished(&outcome, app_core::process::clock::now());
     helper::tell(&app, &service, outcome, notice);
 }

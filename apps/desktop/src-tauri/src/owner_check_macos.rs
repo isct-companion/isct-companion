@@ -1,6 +1,6 @@
 //! macOS half of `owner_check`: LocalAuthentication, which asks for Touch ID
 //! or Apple Watch and offers the account password instead.
-use app_core::saved_secrets::OwnerCheckError;
+use app_core::ports::OwnerCheckError;
 use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_foundation::{NSError, NSString};

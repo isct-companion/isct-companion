@@ -634,6 +634,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Material)?.material
     }
 
+    /** A picture in the course's text, from the course folder or downloaded
+     * within Core's automatic download limit. */
+    suspend fun loadPicture(courseId: String, source: String): Material? {
+        val session = session ?: return null
+        val result = runCatching { session.loadPicture(courseId, source).value() }.getOrNull()
+        return (result as? OperationResult.Material)?.material
+    }
+
     suspend fun checkForUpdate() {
         val session = session ?: return
         updater.check(session)

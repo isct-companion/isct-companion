@@ -1,47 +1,11 @@
-use super::*;
-use crate::data::WorkspaceChangeSource;
-use serde_json::json;
-
-struct Fixture {
-    root: PathBuf,
-    backup: BackupService,
-    store: DataStore,
-}
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::test_support::made_folder("core-backup");
-        let store = DataStore::initialize_dir(root.clone()).unwrap().0;
-        let backup = BackupService::new(store.clone());
-        Self {
-            root,
-            backup,
-            store,
-        }
-    }
-    fn add_event(&self, title: &str) -> String {
-        let saved = self.store.put_user_record("personal_events", json!({"title": title, "kind": "event", "termId": "2026-3Q", "room": "", "days": [1], "startTime": "10:00", "endTime": "11:00"})).unwrap();
-        saved["id"].as_str().unwrap().to_owned()
-    }
-    /// A copy arriving from another device.
-    fn sync_in(&self, document: &Value) {
-        self.backup
-            .apply(document, WorkspaceChangeSource::CloudSync)
-            .unwrap();
-    }
-    /// Titles of the events that are not deleted.
-    fn events(&self) -> Vec<String> {
-        let mut titles = self
-            .store
-            .user_rows("personal_events")
-            .unwrap()
-            .into_iter()
-            .filter(|row| row["deletedAt"].is_null())
-            .map(|row| row["title"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>();
-        titles.sort();
-        titles
-    }
-}
+use app_jobs::cleanup;
+use app_local::{
+    backup::BackupService,
+    store::{DataStore, WorkspaceChangeSource},
+    test_support::backup::Fixture,
+};
+use app_rules::merge::cloud;
+use serde_json::{json, Value};
 
 /// A settings edit without a form.
 fn change_settings(store: &DataStore, edited: Value) {
@@ -51,22 +15,6 @@ fn change_settings(store: &DataStore, edited: Value) {
             edited,
         })
         .unwrap();
-}
-
-#[test]
-fn backup_roundtrip_preserves_records_identity_and_later_edits() {
-    let source = Fixture::new();
-    source.add_event("original");
-    let document = source.backup.snapshot().unwrap();
-    BackupService::validate(&document).unwrap();
-    let target = Fixture::new();
-    let identity = target.backup.device_id().unwrap();
-    target.sync_in(&document);
-    assert_eq!(target.events(), ["original"]);
-    assert_eq!(target.backup.device_id().unwrap(), identity);
-    target.add_event("edited while remote request was running");
-    target.sync_in(&document);
-    assert_eq!(target.events().len(), 2);
 }
 
 #[test]
@@ -153,7 +101,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
 /// own offline edit to another record survives.
 #[test]
 fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
-    let laptop = Fixture::new();
+    let laptop = Fixture::default();
     let kept = laptop.add_event("kept");
     let deleted = laptop.add_event("deleted by mistake");
     // A correction to an exam, of which a later edit renames it only.
@@ -199,7 +147,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     let exam_reminders = |fixture: &Fixture| {
         fixture.store.load_workspace().unwrap()["settings"]["notifications"]["exams"].clone()
     };
-    let phone = Fixture::new();
+    let phone = Fixture::default();
     phone.sync_in(&laptop.backup.snapshot().unwrap());
     phone.add_event("offline on the phone");
 
@@ -331,7 +279,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .unwrap();
     assert_eq!(
         preview(),
-        crate::data::RestoreChanges::default(),
+        app_local::store::RestoreChanges::default(),
         "it did what it said"
     );
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
@@ -343,8 +291,8 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert_eq!(
-        crate::data::cloud_merge::version(&laptop.backup.snapshot().unwrap()).unwrap(),
-        crate::data::cloud_merge::version(&restored).unwrap()
+        cloud::version(&laptop.backup.snapshot().unwrap()).unwrap(),
+        cloud::version(&restored).unwrap()
     );
 
     phone.sync_in(&restored);
@@ -361,84 +309,11 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     );
 }
 
-#[test]
-fn history_restore_overrides_unseen_edits_to_the_same_class() {
-    let origin = Fixture::new();
-    let restoring = Fixture::new();
-    let session = |fixture: &Fixture| {
-        let mut connection = fixture.store.test_connection();
-        let tx = connection.transaction().unwrap();
-        let id = data::resolve_course_id(&tx, "lms", "42", 2026, Some("202602440"), None).unwrap();
-        tx.commit().unwrap();
-        format!("{id}-weekly-0-2026-10-05")
-    };
-    let origin_key = session(&origin);
-    let restoring_key = session(&restoring);
-    assert_ne!(origin_key, restoring_key);
-    let mark = |id, kind| {
-        origin.store.put_user_record("schedule_overrides", json!({
-            "id":id, "targetKey":origin_key, "targetKind":"course", "mark":kind, "hidden":false
-        })).unwrap();
-    };
-    let check_mark = |fixture: &Fixture, target: &str| {
-        let workspace = fixture.store.load_workspace().unwrap();
-        let rows = workspace["scheduleOverrides"].as_array().unwrap();
-        assert_eq!(rows.len(), 1);
-        let row = &rows[0];
-        assert_eq!(row["targetKey"], target);
-        assert_eq!(row["id"], "original");
-        assert_eq!(row["mark"], "exam");
-        assert!(row["deletedAt"].is_null());
-        assert!(fixture.events().is_empty());
-    };
-    mark("original", "exam");
-    let selected = origin.backup.snapshot().unwrap();
-    restoring.sync_in(&selected);
-
-    // The other device deleted the original and edited the same class again.
-    origin
-        .store
-        .delete_user_record("schedule_overrides", "original")
-        .unwrap();
-    mark("later", "class");
-    mark("later", "quiz");
-    origin.add_event("added after the selected version");
-    let head = origin.backup.snapshot().unwrap();
-    check_mark(&restoring, &restoring_key);
-    restoring
-        .backup
-        .restore_from_head(&selected, &head, WorkspaceChangeSource::CloudRestore)
-        .unwrap();
-
-    check_mark(&restoring, &restoring_key);
-    origin.sync_in(&restoring.backup.snapshot().unwrap());
-    check_mark(&origin, &origin_key);
-}
-
-#[test]
-fn invalid_records_are_rejected_before_any_local_changes() {
-    let fixture = Fixture::new();
-    fixture.add_event("kept");
-    let before = fixture.backup.snapshot().unwrap();
-    let mut invalid = before.clone();
-    invalid["tables"]["personal_events"][0]["rev"] = json!("not a revision");
-    assert!(BackupService::validate(&invalid).is_err());
-    assert!(fixture
-        .backup
-        .apply(&invalid, WorkspaceChangeSource::CloudSync)
-        .is_err());
-    assert!(fixture
-        .backup
-        .restore(&invalid, WorkspaceChangeSource::CloudRestore)
-        .is_err());
-    assert_eq!(fixture.events(), ["kept"]);
-}
-
 /// A pass of daily maintenance leaves a copy of the user tables outside the
 /// store, in the format Settings imports, without the school caches.
 #[test]
 fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::default();
     fixture.add_event("kept outside the store");
     fixture
         .store
@@ -448,52 +323,20 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
                VALUES('lms-course:42','{}','hash','2026-10-01T00:00:00Z','school',1);",
         )
         .unwrap();
-    crate::deadlines::Maintenance::new(
-        fixture.store.clone(),
-        crate::course_files::CourseFiles::new(fixture.store.clone(), Default::default()),
-        #[cfg(not(feature = "demo"))]
-        Default::default(),
-        #[cfg(feature = "agent")]
-        None,
-    )
-    .pass(crate::clock::now())
-    .unwrap();
+    cleanup::Maintenance::new(fixture.store.clone(), Vec::new())
+        .pass(app_infra::clock::now())
+        .unwrap();
     let path = fixture
         .store
         .paths()
-        .local(crate::deadlines::USER_SNAPSHOT_DIR)
+        .local(cleanup::USER_SNAPSHOT_DIR)
         .join("workspace-latest.json");
-    let document = data::parse_import(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let document =
+        app_rules::workspace::backup::parse_import(&std::fs::read_to_string(path).unwrap())
+            .unwrap();
     assert_eq!(
         document["tables"]["personal_events"][0]["title"],
         "kept outside the store"
     );
     assert!(document["tables"].get("lms_courses").is_none());
-}
-
-#[test]
-fn scheduled_export_replaces_a_complete_document_in_the_same_format() {
-    let fixture = Fixture::new();
-    let directory = fixture.root.join("scheduled");
-    let path = fixture.backup.write_scheduled(&directory).unwrap();
-    fixture.add_event("second snapshot");
-    assert_eq!(fixture.backup.write_scheduled(&directory).unwrap(), path);
-    let document: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    BackupService::validate(&document).unwrap();
-    assert_eq!(
-        document["tables"]["personal_events"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(std::fs::read_dir(directory).unwrap().count(), 1);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
 }

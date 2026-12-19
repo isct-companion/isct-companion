@@ -1,8 +1,8 @@
 //! The campus map: Isct-Data's export (format 3, `campus-map/v3`), where the
-//! rooms and buildings the room table names are (`crate::rooms`), and the map
-//! page itself.
-//! Core downloads and stores the file (`reference_refresh`, the `campus_map`
-//! cache table). Browse offers the reference download before the first file arrives.
+//! rooms and buildings the room table names are (`app_rules::rooms`), and the
+//! map page itself. Downloading the file is `app_jobs::public::references`'s
+//! and storing it the store's (the `campus_map` cache table). Browse offers
+//! the reference download before the first file arrives.
 //!
 //! The page is Core's: shells open it, on a room string or on none, forward what the
 //! person does as [`CampusMapIntent`]s and draw the [`CampusMapScene`] each
@@ -12,7 +12,12 @@
 //!
 //! Every `pub` serde type in this file crosses the FFI as a record
 //! (`app-ffi/build.rs`); the export's own shape stays in `export`.
-mod export;
+use app_local::store::{DataError, DataStore};
+use app_rules::{
+    campus_map as export,
+    error::{Coded, ErrorCode},
+    text::locale::ContentLanguage,
+};
 mod geometry;
 mod map;
 mod page;
@@ -21,19 +26,10 @@ mod search;
 mod service;
 pub use service::CampusMapService;
 
-use crate::data::{DataError, DataStore};
-use crate::locale::ContentLanguage;
 use map::Map;
 use page::Page;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
-
-/// The format this app reads, and its `index.json` key (`campusMap["3"]`).
-pub(crate) const FORMAT_VERSION: u32 = 3;
-/// The `.gz` download is refused beyond this; the export aims at 0.5 MB.
-pub(crate) const MAX_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
-/// The decompressed JSON is refused beyond this (contract v3).
-pub(crate) const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 
 /// WGS84 degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -429,7 +425,7 @@ pub struct CampusMapScene {
 pub struct CampusMapSearchResult {
     /// What selecting it sends.
     pub place: CampusMapPlace,
-    /// What the room is called (`crate::rooms`), or the building's name.
+    /// What the room is called (`app_rules::rooms`), or the building's name.
     pub title: String,
     pub building_name: String,
     /// Campus name in the selected content language.
@@ -476,39 +472,27 @@ pub enum CampusMapError {
     Network(String),
 }
 
+impl Coded for CampusMapError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Invalid(_) | Self::Storage(_) => ErrorCode::Storage,
+            Self::Unavailable | Self::PhotoUnavailable => ErrorCode::Unavailable,
+            Self::PhotoInvalid(_) => ErrorCode::InvalidInput,
+            Self::PhotoTooLarge => ErrorCode::TooLarge,
+            Self::Network(_) => ErrorCode::Network,
+            // A retired key or a clock far off: this build needs an update.
+            Self::PhotoRefused(401 | 426) => ErrorCode::Compatibility,
+            Self::PhotoRefused(413) => ErrorCode::TooLarge,
+            Self::PhotoRefused(429) => ErrorCode::Busy,
+            // Outside Japan (the inbox answers only Japanese IPs), or the inbox
+            // is down.
+            Self::PhotoRefused(_) => ErrorCode::Unavailable,
+        }
+    }
+}
+
 impl From<DataError> for CampusMapError {
     fn from(error: DataError) -> Self {
         Self::Storage(error.to_string())
-    }
-}
-
-/// Downloaded gzip bytes, their index hash and the number of map units.
-#[derive(Clone)]
-pub(crate) struct CampusMapFile {
-    pub(crate) gz: Vec<u8>,
-    pub(crate) hash: String,
-    pub(crate) units: usize,
-}
-
-impl std::fmt::Debug for CampusMapFile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CampusMapFile")
-            .field("bytes", &self.gz.len())
-            .field("hash", &self.hash)
-            .field("units", &self.units)
-            .finish()
-    }
-}
-
-impl CampusMapFile {
-    /// Unpacks and checks the file as a read would use it; a file this app
-    /// cannot read is never stored.
-    pub(crate) fn read(gz: Vec<u8>, hash: String) -> Result<Self, CampusMapError> {
-        Ok(Self {
-            units: export::read(&gz)?.units.len(),
-            gz,
-            hash,
-        })
     }
 }

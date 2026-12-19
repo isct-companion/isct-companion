@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/desktop/src-tauri", "crates/adpt-isct", "crates/adpt-printer", "crates/app-core", "crates/app-ocr", "crates/app-ocr-adapter", "crates/app-ffi", "crates/capture-gate", "crates/vpn-helper", "crates/vpn-protocol"]
+members = ["apps/desktop/src-tauri", "crates/tool-printer", "crates/app-core", "crates/app-jobs", "crates/tool-matrix", "crates/app-ffi", "crates/capture-gate", "crates/app-rules", "crates/app-infra", "crates/app-local", "crates/app-school", "crates/tool-vpn-helper", "crates/tool-vpn"]
 default-members = ["apps/desktop/src-tauri"]
 
 # pub is for API another crate really uses; everything else is pub(crate) or
@@ -26,7 +26,7 @@ debug = false
 
 # Camera feedback must remain interactive in development too. Keep the shell
 # debuggable while optimizing the pixel loops and JPEG decoder used by OCR.
-[profile.dev.package.app-ocr]
+[profile.dev.package.tool-matrix]
 opt-level = 3
 
 [profile.dev.package.image]

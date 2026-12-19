@@ -1,6 +1,6 @@
 //! Windows half of `owner_check`: Windows Hello, which offers its PIN beside
 //! the face and fingerprint readers.
-use app_core::saved_secrets::OwnerCheckError;
+use app_core::ports::OwnerCheckError;
 use tauri::{AppHandle, Manager};
 use windows::{
     core::{factory, HSTRING},

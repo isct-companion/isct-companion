@@ -1,9 +1,8 @@
 //! Local profiling against a disposable copy of the data folder; never prints workspace contents.
-use app_core::{
-    data::DataStore,
-    schedule::WorkspaceQuery,
-    workspace::{WorkspaceIntent, WorkspaceService},
-};
+use app_core::workspace::{WorkspaceIntent, WorkspaceService};
+use app_infra::vault::test_support::NoVault;
+use app_local::store::DataStore;
+use app_rules::views::query::WorkspaceQuery;
 use std::time::Instant;
 
 /// The desktop calendar's read: the week shown with four weeks on either
@@ -12,20 +11,6 @@ fn schedule_view() -> WorkspaceQuery {
     WorkspaceQuery::TimetableWeeks {
         monday: "2026-06-15".into(),
         reach: 4,
-    }
-}
-
-/// No secrets: the probe never signs in.
-struct NoVault;
-impl app_core::ports::SecretVault for NoVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), app_core::ports::SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, app_core::ports::SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), app_core::ports::SecretError> {
-        Ok(())
     }
 }
 
@@ -238,7 +223,7 @@ fn desktop_mutations(
         .flatten()
         .filter_map(|term| term.as_str().map(str::to_owned))
         .collect();
-    let today = app_core::clock::now()
+    let today = app_infra::clock::now()
         .with_timezone(&chrono::FixedOffset::east_opt(9 * 3600).ok_or("offset")?);
     let monday = today.date_naive()
         - chrono::Duration::days(
@@ -300,10 +285,9 @@ fn desktop_mutations(
     }
     // The finder's first search builds the year's catalog; typing reuses it.
     let year: u16 = term[..4].parse()?;
-    let request =
-        |input: &str| -> Result<app_core::course_query::FinderRequest, serde_json::Error> {
-            serde_json::from_value(json!({ "year": year, "term": term, "input": input }))
-        };
+    let request = |input: &str| -> Result<app_rules::finder::FinderRequest, serde_json::Error> {
+        serde_json::from_value(json!({ "year": year, "term": term, "input": input }))
+    };
     for input in ["", "情報", "math"] {
         let start = Instant::now();
         let page = core.finder_query(request(input)?)?;
@@ -343,10 +327,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // one every field read together gives.
     let core = app_core::Core::new(
         store.clone(),
-        std::sync::Arc::new(app_core::school_auth::SchoolAuthService::with_status_cache(
-            NoVault,
-            std::path::Path::new(&path).join("probe-credential-status.json"),
-        )),
+        std::sync::Arc::new(
+            app_school::session::auth::SchoolAuthService::with_status_cache(
+                NoVault,
+                std::path::Path::new(&path).join("probe-credential-status.json"),
+            ),
+        ),
     );
     // `--desktop` measures only the desktop's commits and what it reads after.
     if args.next().as_deref() == Some("--desktop") {
@@ -370,10 +356,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default()
         .to_owned();
     for (kind, request) in page_queries(&course) {
-        let old = serde_json::to_vec(&app_core::schedule::query(
+        let old = serde_json::to_vec(&app_rules::views::query::query(
             &whole,
             &school,
             request.clone(),
+            app_infra::clock::now(),
+            app_local::store::announcements::running_app(),
         )?)?;
         let start = Instant::now();
         let cold = core.schedule_query(vec![request.clone()])?;

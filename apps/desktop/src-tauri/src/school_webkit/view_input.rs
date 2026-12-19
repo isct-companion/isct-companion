@@ -1,7 +1,7 @@
 #[cfg(feature = "dev-school-drag-diagnostics")]
 use super::{MAIN_VIEWS, POPUPS};
 #[cfg(feature = "dev-school-drag-diagnostics")]
-use app_core::school_browser::BrowserId;
+use app_core::ports::BrowserId;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};

@@ -11,7 +11,7 @@ use super::{
     CampusMapMarkKind, CampusMapPlace, CampusMapPoint, CampusMapPolygon, CampusMapScene,
     CampusMapSearchResult, CampusMapStackHit,
 };
-use crate::locale::ContentLanguage;
+use app_rules::text::locale::ContentLanguage;
 use std::sync::Arc;
 
 /// However far in, a framed room keeps some of its surroundings in view.

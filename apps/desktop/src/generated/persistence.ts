@@ -1300,7 +1300,12 @@ export type LessonItem = { materialId: string, kind: LessonItemKind, title: stri
  * The text shown in place, for pages, labels and announcements, with
  * schedule tables marked as in `LessonContent.summary_html`.
  */
-bodyHtml: string | null, originalBodyHtml: string | null, posts?: Array<CoursePost>, 
+bodyHtml: string | null, originalBodyHtml: string | null, 
+/**
+ * A label of pictures without words: a shell with room lays a run of
+ * them side by side.
+ */
+picturesOnly: boolean, posts?: Array<CoursePost>, 
 /**
  * The LMS page or file Core resolves and downloads.
  */

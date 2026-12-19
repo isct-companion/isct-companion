@@ -1,6 +1,6 @@
 use super::remote::RemoteDocument;
 use super::{ExamAccountStatus, ExamDocument, ExamError, ExamLocalDocument, ExamShare};
-use crate::locale::ContentLanguage;
+use app_rules::{files::names, text::locale::ContentLanguage};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -114,7 +114,7 @@ pub(super) async fn local(
     );
     let (path, viewer) = blocking(move || {
         touch(&path)?;
-        let viewer = crate::file_preview::viewer_of_file(&path, &name, Some(&mime));
+        let viewer = app_infra::files::viewer_of_file(&path, &name, Some(&mime));
         let path = path
             .into_os_string()
             .into_string()
@@ -176,8 +176,8 @@ async fn export_name(base: &Path, opened_path: &Path) -> Result<String, ExamErro
 /// shares the opened copy under it.
 pub(super) fn document_export_name(document: &RemoteDocument) -> Result<String, ExamError> {
     let allowed = extensions(&document.file_type)?;
-    let name = crate::download_names::safe_name(&document.file_name, &document.file_type);
-    let (_, extension) = crate::download_names::split_extension(&name);
+    let name = names::safe_name(&document.file_name, &document.file_type);
+    let (_, extension) = names::split_extension(&name);
     let extension = extension.trim_start_matches('.');
     if allowed
         .iter()

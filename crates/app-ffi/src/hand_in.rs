@@ -3,7 +3,7 @@ use crate::{Operation, OperationResult, SdkError, Session};
 use std::sync::Arc;
 
 #[derive(uniffi::Object)]
-pub struct UploadReceipt(app_core::school_browser::DraftUpload);
+pub struct UploadReceipt(app_core::hand_in::DraftUpload);
 
 impl std::fmt::Debug for UploadReceipt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -50,11 +50,13 @@ impl Session {
                 .into_iter()
                 .map(|file| (std::path::PathBuf::from(file.path), file.name))
                 .collect();
-            let upload = i.core.school_browser()?.prepare_assignment_submission(
+            let browser = i.core.school_browser()?;
+            let upload = app_core::hand_in::prepare_assignment_submission(
+                &browser,
                 &i.core.store,
                 &assignment_id,
                 paths,
-                app_core::school_browser::SubmissionMessages {
+                app_core::hand_in::SubmissionMessages {
                     waiting: messages.waiting,
                     queued: messages.queued,
                     failed: messages.failed,

@@ -3,36 +3,36 @@ name = "app-core"
 version = "1.0.0-rc.1"
 edition = "2021"
 rust-version = "1.90"
-description = "Shared IsctCompanion domain logic and state"
+description = "IsctCompanion application layer: the Core facade, commands, queries and the features kept whole"
 
 [features]
 default = []
 # Desktop assignment workspaces, including attachments and ZIP packing.
-desktop-workspaces = []
+desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspaces", "app-school/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
-mobile-reminders = []
+mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
-operations = ["dep:schemars"]
+operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["operations", "desktop-workspaces"]
-ts = ["dep:ts-rs", "adpt-isct/ts"]
+agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
+ts = ["app-jobs/ts", "dep:ts-rs", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
-demo = ["url/serde"]
+demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
-campus-printer = ["dep:adpt-printer", "dep:ipp", "tokio/net"]
-campus-vpn = ["dep:vpn-protocol", "adpt-isct/campus-vpn"]
+campus-printer = ["app-school/campus-printer", "dep:ipp"]
+campus-vpn = ["app-school/campus-vpn"]
 # The web view forgets session cookies when the process ends (WebKit,
 # WebView2), so an account's first view is given the saved identity before its
 # first page: the desktops and iOS. Android's `CookieManager` keeps its own.
-volatile-web-sessions = []
+volatile-web-sessions = ["app-school/volatile-web-sessions"]
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac"]
+campus-map = ["app-jobs/campus-map", "dep:hmac", "app-rules/campus-map", "app-local/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
 cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
@@ -45,17 +45,18 @@ cli-app-login = ["cli"]
 os-vault = ["dep:keyring", "dep:security-framework"]
 
 [dependencies]
-adpt-isct = { path = "../adpt-isct" }
-adpt-printer = { path = "../adpt-printer", optional = true }
-vpn-protocol = { path = "../vpn-protocol", optional = true }
+app-jobs = { path = "../app-jobs" }
+app-local = { path = "../app-local" }
+app-school = { path = "../app-school" }
+app-rules = { path = "../app-rules" }
+app-infra = { path = "../app-infra" }
+tool-matrix = { path = "../tool-matrix", default-features = false }
 log = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"
 url = "2.5"
-ipnet = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
@@ -67,51 +68,20 @@ dirs = { version = "7", optional = true }
 rpassword = { version = "7", optional = true }
 rprompt = { version = "2", optional = true }
 keyring = { version = "4.2", optional = true }
-rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", "backup"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
-# rustls with ring, not 0.13's default aws-lc-rs: ring is what the tree
-# already builds for every target, and aws-lc-rs needs a C/CMake toolchain per
-# target. `net::client_builder` installs ring as the process provider.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "system-proxy", "json", "form", "query", "stream", "cookies"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "stream"] }
 bytes = "1"
-encoding_rs = "0.8"
-md-5 = "0.11"
 sha2 = "0.11"
 hmac = { version = "0.13", optional = true }
-regex = "1"
-unicode-normalization = "0.1"
-strsim = "0.11"
-merge3 = { version = "0.2", default-features = false }
-scraper = "0.29"
-ego-tree = "0.11"
-ring = "0.17"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 pdf-writer = "0.15"
 percent-encoding = "2"
 base64 = "0.23"
-# Core's own school cookie jars (`school_session`): domain, path and expiry
-# rules, and saving session cookies with the jar.
-cookie_store = { version = "0.22", default-features = false, features = ["serde_json"] }
-prost = "0.14"
 data-encoding = "2"
-# The campus map file is gzip (`campus_map::export`).
-flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 futures-util = "0.3"
-# Deflate through flate2 on miniz_oxide, the backend image's png already
-# switches on. zip's `deflate` would add zopfli (used only for levels above 9;
-# workspaces pack at the default) and zlib-rs.
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
-# Settings shows the OTP setup as a QR code for other authenticators.
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-
-# The OAuth loopback listener; iOS returns through its URL scheme instead.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-httparse = "1"
-tokio = { version = "1", features = ["net"] }
 
 [build-dependencies]
 # Switches on the tests over captures kept outside the repository.
@@ -120,14 +90,19 @@ capture-gate = { path = "../capture-gate" }
 serde_json = "1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+app-jobs = { path = "../app-jobs", features = ["test-support"] }
+app-local = { path = "../app-local", features = ["test-support"] }
+app-school = { path = "../app-school", features = ["test-support"] }
+app-infra = { path = "../app-infra", features = ["test-support"] }
+regex = "1"
+# Tests look into the files the store keeps.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7", features = ["OSX_10_15"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-# Real paths without the `\\?\` prefix (`storage::canonical`).
-dunce = "1"
 ipp = { version = "8", default-features = false, optional = true }
 
 [[bin]]

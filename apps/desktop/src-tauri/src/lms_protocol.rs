@@ -1,5 +1,5 @@
 use crate::lms_files::{self, Material};
-use app_core::course_materials::{MaterialError, MaterialFailure};
+use app_core::files::{MaterialError, MaterialFailure};
 use serde_json::json;
 use std::{
     fs,

@@ -1,17 +1,18 @@
 use super::*;
-use crate::{
-    cloud_sync::SyncState,
-    events::{SchoolDownloadEvent, SchoolDownloadState},
-    lifecycle::SchoolSite,
-    plan::{
-        Label, RetryPlan, Scope, SyncAttention, SyncAttentionProblem, SyncFailure, SyncSnapshot,
-        SyncWork,
+use crate::events::{SchoolDownloadEvent, SchoolDownloadState};
+use app_jobs::{
+    cloud::SyncState,
+    events::IngestOutcome,
+    public::updates,
+    school::{IngestState, Scope},
+    status::{
+        Label, RetryPlan, SyncAttention, SyncAttentionProblem, SyncFailure, SyncSnapshot, SyncWork,
     },
-    school_browser::{
-        LoadFailure, SchoolWebAccess, SchoolWebAction, SchoolWebFailure, SchoolWebNotice,
-        SchoolWebPage, SchoolWebProblem,
-    },
-    school_service::{IngestOutcome, IngestState},
+};
+use app_rules::school::site::SchoolSite;
+use app_school::browser::{
+    LoadFailure, SchoolWebAccess, SchoolWebAction, SchoolWebFailure, SchoolWebNotice,
+    SchoolWebPage, SchoolWebProblem,
 };
 
 #[test]
@@ -176,7 +177,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
             json!({"/syncing": false, "/localVersion": "", "/providers": []}),
         ),
         (
-            CoreEvent::WakeDirective(crate::plan::WakeDirective {
+            CoreEvent::WakeDirective(app_jobs::engine::WakeDirective {
                 revision: 5,
                 at: Some(retry_at),
                 background: vec![],
@@ -206,10 +207,10 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
             }),
         ),
         (
-            CoreEvent::AppUpdate(crate::app_updates::AppUpdate {
+            CoreEvent::AppUpdate(updates::AppUpdate {
                 up_to_date: false,
                 check_failed: false,
-                release: Some(crate::app_updates::AppRelease {
+                release: Some(updates::AppRelease {
                     version: "1.3.2".into(),
                     url: "https://apps.apple.com/jp/app/id1".into(),
                     notes: vec!["Faster sync.".into()],

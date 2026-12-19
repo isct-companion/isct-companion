@@ -1,6 +1,6 @@
 use crate::types::ErrorCode;
-use app_core::error_code::Coded;
-pub use app_core::error_code::CoreFailure;
+pub use app_core::error::CoreFailure;
+use app_core::error::{Coded, MatrixFailure};
 use std::collections::HashMap;
 
 /// What every failure is on both sides of the SDK: a stable code, the values
@@ -63,36 +63,40 @@ macro_rules! from_coded {
 }
 
 from_coded!(
-    app_core::backup::BackupError,
-    app_core::cloud_credentials::CredentialBackupError,
-    app_core::cloud_sync::document::DocumentError,
-    app_core::course_materials::MaterialError,
-    app_core::diagnostics::DiagnosticsError,
+    app_core::store::BackupError,
+    app_core::cloud::CredentialBackupError,
+    app_core::ports::DocumentError,
+    app_core::files::MaterialError,
+    app_core::process::diagnostics::DiagnosticsError,
     app_core::exam_share::ExamError,
-    app_core::schedule::ReminderError,
-    app_core::schedule::ScheduleError,
-    app_core::facade::CredentialMutationError,
-    app_core::storage::StorageError,
-    app_core::runtime::RuntimeError,
-    app_core::app_updates::AppUpdateError,
-    app_core::data::DataError,
-    app_core::downloads::FetchError,
-    app_core::matrix_scan::MatrixScanError,
-    app_core::runtime_tasks::RuntimeTaskError,
-    app_core::facade::ReadModelError,
-    app_core::school_auth::SchoolAuthError,
-    app_core::school_auth::OtpImportError,
-    app_core::school_browser::SchoolBrowserError,
-    app_core::school_browser::SubmissionError,
+    app_core::ports::ReminderError,
+    app_core::views::RuleError,
+    app_core::school::CredentialMutationError,
+    app_core::files::StorageError,
+    app_core::process::RuntimeError,
+    app_core::updates::AppUpdateError,
+    app_core::store::DataError,
+    app_core::school::FetchError,
+    app_core::process::RuntimeTaskError,
+    app_core::views::ReadModelError,
+    app_core::school::SchoolAuthError,
+    app_core::school::OtpImportError,
+    app_core::school::SchoolBrowserError,
+    app_core::hand_in::SubmissionError,
     app_core::saved_secrets::SavedSecretError,
-    app_core::catalog::CatalogError,
-    app_core::reference_refresh::ReferenceError,
-    app_core::cloud_sync::CloudSyncError,
+    app_core::sync::ReferenceError,
+    app_core::cloud::CloudSyncError,
     app_core::reset::ResetError,
 );
 
 #[cfg(feature = "campus-map")]
 from_coded!(app_core::campus_map::CampusMapError);
+
+impl From<app_core::error::MatrixScanError> for SdkError {
+    fn from(e: app_core::error::MatrixScanError) -> Self {
+        coded(&MatrixFailure(e))
+    }
+}
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for SdkError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {

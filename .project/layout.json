@@ -68,7 +68,33 @@
     "approach/desktop-no-plugin-scripts-in-school-views",
     "d/depnhq"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "feature",
+     "def": "桌面前端 features 目录下的一个功能模块"
+    },
+    {
+     "kind": "object",
+     "name": "页面",
+     "def": "桌面前端 pages 目录下的路由页面"
+    },
+    {
+     "kind": "object",
+     "name": "前端模块",
+     "def": "桌面前端的任意源码模块"
+    },
+    {
+     "kind": "cond",
+     "name": "拆分理由",
+     "def": "一个模块想单独成为 crate 时给出的理由"
+    },
+    {
+     "kind": "object",
+     "name": "分层之外的 crate",
+     "def": "不属于 Core 分层 crate 的其他新 crate"
+    }
+   ],
    "title": "桌面端前端结构",
    "kind": "structure",
    "desc": "桌面端前端的组件库、依赖选型与页面结构"
@@ -185,9 +211,179 @@
     "approach/desktop-only-features-compiled-out",
     "approach/single-commit-path-events",
     "approach/core-deadline-plan",
-    "approach/agent-tool-registry"
+    "approach/agent-tool-registry",
+    "d/9ghrzq",
+    "d/p8pkm3",
+    "d/cb2zxj",
+    "d/ygjage"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "本地数据库与外部网关",
+     "def": "同处数据与外部网关层的本地 SQLite 存储和学校、云端网关"
+    },
+    {
+     "kind": "object",
+     "name": "纯规则层",
+     "def": "Core 最底层，只含规则、类型和读模型"
+    },
+    {
+     "kind": "object",
+     "name": "本地数据层",
+     "def": "保存本地状态的 SQLite 存储层"
+    },
+    {
+     "kind": "object",
+     "name": "调度机制",
+     "def": "不含业务的通用调度引擎"
+    },
+    {
+     "kind": "object",
+     "name": "core-domain",
+     "def": "纯规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "core-runtime",
+     "def": "运行机制的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "core-remote",
+     "def": "外部状态网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "入口 crate",
+     "def": "app-ffi、桌面壳层、命令行等入口"
+    },
+    {
+     "kind": "object",
+     "name": "app-ocr-adapter",
+     "def": "把 app-ocr 接到 Matrix 扫描的适配 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-domain",
+     "def": "纯规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-runtime",
+     "def": "运行机制的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-remote",
+     "def": "外部状态网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-local",
+     "def": "本地状态的 crate：数据库和用户文件"
+    },
+    {
+     "kind": "object",
+     "name": "app-school",
+     "def": "学校网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-cloud",
+     "def": "云端网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "L3 三个 crate",
+     "def": "app-school、app-cloud、app-local"
+    },
+    {
+     "kind": "object",
+     "name": "Matrix 扫描 crate",
+     "def": "从相机帧到读数的独立工具 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-rules",
+     "def": "规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-infra",
+     "def": "基础部件的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-local 与 app-school",
+     "def": "本地状态和学校网关两个 crate"
+    },
+    {
+     "kind": "object",
+     "name": "主线之外的功能",
+     "def": "云同步、公共数据、过去问、校园地图等不属于课程、作业、考试、日程主线的功能"
+    },
+    {
+     "kind": "cond",
+     "name": "拆出条件",
+     "def": "一个整块存放的功能是否有了第二个使用者或单独的构建目标"
+    },
+    {
+     "kind": "object",
+     "name": "VPN 的协议和辅助程序",
+     "def": "tool-vpn 与 tool-vpn-helper 两个 crate"
+    },
+    {
+     "kind": "object",
+     "name": "顶层模块",
+     "def": "一个 crate 的 src 下直接声明的模块"
+    },
+    {
+     "kind": "object",
+     "name": "lib.rs",
+     "def": "一个 crate 的入口文件"
+    },
+    {
+     "kind": "object",
+     "name": "顶层目录",
+     "def": "一个 crate 的 src 下的顶层目录"
+    },
+    {
+     "kind": "object",
+     "name": "源文件",
+     "def": "crate 内的一个 Rust 源文件"
+    },
+    {
+     "kind": "object",
+     "name": "兄弟模块",
+     "def": "同一父模块下的其他模块"
+    },
+    {
+     "kind": "object",
+     "name": "迁移期的转发",
+     "def": "搬走的代码在旧路径上留下的 pub use"
+    },
+    {
+     "kind": "object",
+     "name": "网页视图管理",
+     "def": "app-infra 里不含学校业务的网页视图部分：浏览器接口和视图、弹窗的状态管理"
+    },
+    {
+     "kind": "object",
+     "name": "隔离的 Cookie 存储",
+     "def": "只属于一个网页视图、和其他视图分开的 Cookie 存储"
+    },
+    {
+     "kind": "cond",
+     "name": "功能需要",
+     "def": "是否有功能需要可命名或长期保存的隔离存储"
+    },
+    {
+     "kind": "object",
+     "name": "app-local 之外的 crate",
+     "def": "除 app-local 以外的所有自有 crate，测试除外"
+    }
+   ]
   },
   {
    "id": "t24",
@@ -277,14 +473,75 @@
    "kind": "behavior",
    "desc": "LMS token 与 cookie 读取、学校页面的解析边界和入库规则",
    "members": [
-    "approach/school-provider-boundary",
     "constraint/lms-generic-structure",
     "d/sgfx8a",
     "approach/lms-timetable-read-depth",
     "approach/lms-token-rest-transport",
-    "assum/lms-token-lifetime"
+    "assum/lms-token-lifetime",
+    "approach/school-provider-boundary"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "app-school 的学校部分",
+     "def": "app-school 里登录本校、解析本校页面的代码"
+    },
+    {
+     "kind": "object",
+     "name": "学校解析器",
+     "def": "app-school 里读取学校页面内容的代码"
+    },
+    {
+     "kind": "object",
+     "name": "网页脚本的输出",
+     "def": "注入学校网页的脚本交回的内容"
+    },
+    {
+     "kind": "object",
+     "name": "页面匹配",
+     "def": "在学校页面里找元素的方式"
+    },
+    {
+     "kind": "object",
+     "name": "正则",
+     "def": "解析学校页面时用的正则表达式"
+    },
+    {
+     "kind": "object",
+     "name": "学校页面字段",
+     "def": "从学校页面读出并展示给用户的字段"
+    },
+    {
+     "kind": "object",
+     "name": "课程关联",
+     "def": "把 LMS、教务等来源的课程对应到同一门课"
+    },
+    {
+     "kind": "object",
+     "name": "日志和测试数据",
+     "def": "App 日志和仓库里的测试数据"
+    },
+    {
+     "kind": "object",
+     "name": "第二所学校的抽象",
+     "def": "为支持其他学校而设的接口、配置或注入点"
+    },
+    {
+     "kind": "object",
+     "name": "两个账号",
+     "def": "Science Tokyo 账号和 Tokyo Tech 账号"
+    },
+    {
+     "kind": "cond",
+     "name": "场景",
+     "def": "产品是否要换到另一所学校"
+    },
+    {
+     "kind": "cond",
+     "name": "脚本输出",
+     "def": "网页脚本的输出是否已被解析器接受"
+    }
+   ]
   },
   {
    "id": "t29",

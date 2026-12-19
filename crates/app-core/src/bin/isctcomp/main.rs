@@ -13,15 +13,13 @@
 )]
 
 use app_core::{
-    course_files,
-    data::DataStore,
-    error_code::{CoreFailure, ErrorCode},
-    net::BoxFuture,
+    error::{CoreFailure, ErrorCode},
+    files,
     operations::{kebab, operations, Operation, Person, Question},
     os_vault::{OsVault, APP_SERVICE},
-    ports::VAULT_SERVICE,
-    school_auth::{SchoolAuthService, STATUS_FILE},
-    school_session::{WebCookie, WebCookieSeed},
+    ports::{BoxFuture, SharedStore, WebCookie, VAULT_SERVICE},
+    school::{SchoolAuthService, STATUS_FILE},
+    store::DataStore,
     Core,
 };
 use clap::{Arg, ArgMatches, Command};
@@ -95,7 +93,7 @@ impl Login {
 /// cleared them, and the app says so.
 struct AppWebsites;
 
-impl WebCookieSeed for AppWebsites {
+impl SharedStore for AppWebsites {
     fn write(&self, _: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         self.clear()
     }
@@ -180,9 +178,9 @@ fn open(
     let documents = dirs::document_dir()
         .ok_or_else(|| invalid("this system names no documents folder"))?
         .join(if cfg!(debug_assertions) && LOGIN == Login::Own {
-            course_files::DEV_FOLDER
+            files::DEV_FOLDER
         } else {
-            course_files::FOLDER
+            files::FOLDER
         });
     core.course_files
         .start(documents)

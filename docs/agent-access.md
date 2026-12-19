@@ -52,7 +52,7 @@ The server contract is recorded in slotledger as `approach/mcp-local-server`.
 
 The server's `tools/list` is the reference. Every tool comes with its
 description, an input schema that refuses unknown arguments, an output schema
-and MCP hints, all from one registry in Core (`crates/app-core/src/agent`).
+and MCP hints, all from the agent tool registry in `app-core`.
 Every answer is a JSON object, returned as text and as structured content. A
 failure is an error result whose text is `{"code", "message"}`; `code` is one
 of Core's stable error codes, such as `agent-disabled` or `invalid-input`.
@@ -113,9 +113,8 @@ returns the absolute path, or the existing workspace as it is; and
 size and SHA-256. The agent writes the files to hand in into `submit/` itself.
 
 Write tools change only the person's own data on this device. Most are the
-app's own changes under their names in Core's list of operations
-(`crates/app-core/src/operations.rs`), with the arguments `isctcomp commit`
-takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
+app's own changes under their names in Core's operation registry, with the arguments
+`isctcomp commit` takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
 `link_exam`, `remove_exam`, `record_lesson`, `remove_lesson_mark`,
 `set_assignment_mark`, `save_course`, `delete_course_batch`,
 `set_course_on_timetable`, `save_calendar_exception`,
@@ -132,8 +131,7 @@ School timetable and enrollment records are read independently of the plan.
 
 The app's settings, study profile, accounts, cloud sync, backup and reset are
 not tools, and neither is deleting a note. A test holds every operation to a
-tool or to a reason it is none (`crates/app-core/src/tests/agent.rs`), so one
-the app gains is decided on, not forgotten.
+tool or to an explicit reason for omitting it.
 
 Writes pass through the same validation and versioned store as the
 application. Each write commits in one transaction, with access checked

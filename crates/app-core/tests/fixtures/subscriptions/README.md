@@ -1,6 +1,7 @@
 # Subscription fixtures
 
-Prepare the public Isct-Data inputs before running Cargo tests:
+Prepare the public Isct-Data inputs for the tests in `app-rules`, `app-local`,
+`app-jobs`, `app-school` and `app-core`.
 
 ```sh
 node crates/app-core/tests/fixtures/fetch-isct-data.mjs

@@ -1,7 +1,7 @@
 //! Subject lookup from local courses, free search and known subject codes.
 use super::remote::{RemoteSubject, SubjectRecords};
 use super::*;
-use crate::locale::ContentLanguage;
+use app_rules::text::locale::ContentLanguage;
 
 fn present_subject(
     records: SubjectRecords,

@@ -1,4 +1,4 @@
-use app_core::plan::Network;
+use app_core::sync::Network;
 
 unsafe extern "C" {
     fn isct_watch_system_events(

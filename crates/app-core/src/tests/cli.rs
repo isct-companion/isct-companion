@@ -1,44 +1,21 @@
 use super::*;
-use app_core::{
-    operations::Level,
-    ports::{SecretError, SecretVault},
-};
-use std::{collections::HashMap, sync::Mutex};
-
-/// In place of the system's vault, which a test never touches.
-#[derive(Clone, Default)]
-struct MemoryVault(Arc<Mutex<HashMap<String, String>>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
+use app_core::operations::Level;
+use app_infra::vault::{test_support::MemoryVault, SecretVault};
 
 const PASSWORD: &str = "hunter2-password";
 const OTP: &str = "JBSWY3DPEHPK3PXP";
 
-impl MemoryVault {
-    /// With both accounts saved, as a sign-in writes them.
-    fn saved() -> Self {
-        let vault = Self::default();
-        let accounts = serde_json::json!({"version": 1, "accounts": {
-            "science": {"username": "person", "password": PASSWORD, "otpSecret": OTP},
-            "tokyo-tech": {"username": "25B00000", "password": PASSWORD, "matrix": "Q".repeat(70)},
-        }});
-        vault
-            .store("school-accounts", &accounts.to_string())
-            .unwrap();
-        vault
-    }
+/// With both accounts saved, as a sign-in writes them.
+fn saved_vault() -> MemoryVault {
+    let vault = MemoryVault::default();
+    let accounts = serde_json::json!({"version": 1, "accounts": {
+        "science": {"username": "person", "password": PASSWORD, "otpSecret": OTP},
+        "tokyo-tech": {"username": "25B00000", "password": PASSWORD, "matrix": "Q".repeat(70)},
+    }});
+    vault
+        .store("school-accounts", &accounts.to_string())
+        .unwrap();
+    vault
 }
 
 /// Types the same text at every question, and agrees or not.
@@ -212,7 +189,7 @@ async fn no_secret_is_in_an_answer_or_a_failure() {
         agrees: false,
     };
     let run = |words: &'static [&'static str], text| {
-        data.run_as(words, Login::Own, MemoryVault::saved(), typed(text))
+        data.run_as(words, Login::Own, saved_vault(), typed(text))
     };
 
     let status = run(&["accounts", "status"], "").await.unwrap();
@@ -280,7 +257,7 @@ async fn deleting_an_account_asks_and_leaves_the_apps_to_finish_in_the_app() {
             accounts.contains("tokyo-tech"),
         )
     };
-    let vault = MemoryVault::saved();
+    let vault = saved_vault();
 
     let refused = delete(Login::Own, &vault, false).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::Cancelled);

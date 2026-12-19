@@ -48,7 +48,9 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("credential-backup.change-password"), &["change_credential_backup_password"], &["change_credential_backup_password"]),
     (Planned("credential-backup.disable"), &["disable_credential_backup"], &["disable_credential_backup"]),
     (Planned("credential-backup.delete"), &["delete_credential_backup"], &["delete_credential_backup"]),
-    (Is("materials.open"), &["open_material"], &["open_material"]),
+    // `load_picture` is the same for a picture in the text, within the
+    // automatic download limit.
+    (Is("materials.open"), &["open_material"], &["open_material", "load_picture"]),
     (Is("materials.folder"), &["course_storage_info"], &[]),
     (Planned("materials.choose-folder"), &["choose_course_storage"], &[]),
     (Is("notes.save"), &["save_course_note"], &[]),
@@ -84,6 +86,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
     (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
+    (Shell("cuts an answer's text for the platform's text view"), &[], &["lms_blocks"]),
     (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
 ];
 
@@ -133,7 +136,9 @@ fn phones() -> BTreeSet<String> {
     let export = r"#\[uniffi::export[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*";
     let mut text = String::new();
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src");
-    for file in std::fs::read_dir(root).unwrap() {
+    let ports = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src/ports");
+    let files = [root, ports].map(|folder| std::fs::read_dir(folder).unwrap());
+    for file in files.into_iter().flatten() {
         let path = file.unwrap().path();
         if path.extension().is_some_and(|kind| kind == "rs") {
             text += &std::fs::read_to_string(path).unwrap();
@@ -269,14 +274,16 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
 #[cfg(not(feature = "demo"))]
 #[tokio::test]
 async fn a_connect_without_an_answer_saves_nothing_and_shows_no_secret() {
-    use crate::{school_auth::SchoolAuthService, test_support};
+    use crate::test_support;
+    use app_school::session::auth::SchoolAuthService;
     let vault = test_support::MemoryVault::default();
     let core = Core::new(
         test_support::data("connect"),
         std::sync::Arc::new(SchoolAuthService::new(vault.clone())),
     );
     // Offline from the start: nothing typed here may leave for the school.
-    core.sessions().network(crate::plan::Network::Offline);
+    core.sessions()
+        .network(app_school::session::Network::Offline);
     let connect = operations()
         .into_iter()
         .find(|operation| operation.name() == "accounts.connect")

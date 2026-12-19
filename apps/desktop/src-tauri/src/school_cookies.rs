@@ -1,4 +1,4 @@
-//! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
+//! The school views' cookie store as Core's `SharedStore`: Core writes an
 //! account's identity before a web operation opens a school page, and clears
 //! every school website, both accounts', when an account goes. Only the store
 //! of a sign-in by hand is read (`read_view`).
@@ -34,10 +34,7 @@
 //!   completion handler. A read is `GetCookies` for every URL, through its
 //!   completion handler.
 
-use app_core::{
-    net::BoxFuture,
-    school_session::{WebCookie, WebCookieRead, WebCookieSeed},
-};
+use app_core::ports::{BoxFuture, SharedStore, WebCookie, WebCookieRead};
 #[cfg(windows)]
 use std::sync::Arc;
 use tauri::AppHandle;
@@ -82,7 +79,7 @@ impl DesktopWebCookies {
 }
 
 #[cfg(target_os = "macos")]
-impl WebCookieSeed for DesktopWebCookies {
+impl SharedStore for DesktopWebCookies {
     fn write(&self, cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -109,7 +106,7 @@ impl WebCookieSeed for DesktopWebCookies {
 }
 
 #[cfg(windows)]
-impl WebCookieSeed for DesktopWebCookies {
+impl SharedStore for DesktopWebCookies {
     fn write(&self, cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             // Core asks for the site's view before it writes, so a school
@@ -151,7 +148,7 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
-/// The school cookies in the store of one view (`SchoolBrowser::ensure_apart`).
+/// The school cookies in the store of one view (`Browser::ensure_isolated`).
 #[cfg(target_os = "macos")]
 pub(crate) fn read_view(
     platform: tauri::webview::PlatformWebview,
@@ -236,7 +233,7 @@ fn answer<T>(done: &Done<T>, result: Result<T, String>) {
 mod native {
     use super::{answer, Done, WebCookie, WebCookieRead};
     use crate::school_browser_native::SCHOOL_DATA_STORE;
-    use app_core::school_session::is_school_domain;
+    use app_core::school::is_school_domain;
     use block2::RcBlock;
     use objc2::{rc::Retained, MainThreadMarker};
     use objc2_foundation::{NSArray, NSDictionary, NSHTTPCookie, NSString, NSURL, NSUUID};
@@ -481,7 +478,7 @@ mod native {
                         get(&mut value).map(|()| take_pwstr(value))
                     };
                 let domain = text(&|out| cookie.Domain(out)).map_err(error)?;
-                if !app_core::school_session::is_school_domain(&domain) {
+                if !app_core::school::is_school_domain(&domain) {
                     continue;
                 }
                 let flag = |get: &dyn Fn(*mut windows::core::BOOL) -> windows::core::Result<()>| {

@@ -1,5 +1,5 @@
 use super::{ExamError, ExamSitePages};
-use crate::net::{client_builder, read_response_limited};
+use app_infra::http::{self, client_builder, read_response_limited};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::{path::Path, time::Duration};
@@ -13,7 +13,7 @@ const API_KEY: &str = "AIzaSyBKTbvs7OBhZB__eISYaznVp_R-QMLMFEM";
 pub(super) const FIREBASE_PROJECT: &str = "gen-lang-client-0463137884";
 
 /// The services the client talks to. They are not campus hosts, so they stay
-/// out of `net::Host`, whose list the school session, cookie and VPN rules
+/// out of `app_school::hosts::Host`, whose list the school session, cookie and VPN rules
 /// read as the school's own.
 #[derive(Clone, Copy)]
 pub(super) enum Endpoint {
@@ -179,7 +179,7 @@ impl Client {
             (_, Some("write_freeze" | "server.write_freeze" | "server.not_ready")) => {
                 Err(ExamError::Unavailable)
             }
-            (_, _) if crate::net::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
+            (_, _) if http::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
             _ => Err(ExamError::Rejected),
         }
     }
@@ -202,7 +202,7 @@ impl Client {
             Some(
                 "TOKEN_EXPIRED" | "USER_DISABLED" | "USER_NOT_FOUND" | "INVALID_REFRESH_TOKEN",
             ) => Err(ExamError::Expired),
-            _ if crate::net::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
+            _ if http::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
             Some(message)
                 if message.starts_with("TOO_MANY_ATTEMPTS_TRY_LATER")
                     || message.starts_with("QUOTA_EXCEEDED") =>
@@ -289,7 +289,7 @@ pub(super) fn network(error: reqwest::Error) -> ExamError {
 }
 
 pub(super) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, ExamError> {
-    let bytes = read_response_limited(response, MAX_JSON)
+    let bytes = read_response_limited::<()>(response, MAX_JSON)
         .await
         .map_err(|_| ExamError::Network)?;
     serde_json::from_slice(&bytes).map_err(|_| ExamError::Response)

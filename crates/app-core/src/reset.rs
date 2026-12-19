@@ -1,4 +1,6 @@
-//! Settings → "Clear school caches and resync" and "Full reset" (`docs/data-ownership.md`).
+//! Clearing this device's data: Settings → "Clear school caches and resync" and
+//! "Full reset" (`docs/data-ownership.md`). Cloud copies and other devices are
+//! not its to change.
 //!
 //! A reset is a Core operation with one lease: it closes the planner's
 //! admission (which cancels in-flight reads and moves the generation on, so
@@ -24,16 +26,19 @@
 //! revision-checked: an edit made against the data a full reset removed is
 //! refused as a conflict.
 
-use crate::{
-    cloud_sync::{CloudServices, CloudSync, CloudSyncError},
-    course_files::CourseFiles,
-    course_materials::purge_downloads,
-    data::{DataError, DataStore, WorkspaceChangeSource},
-    plan::{PlanEngine, ResetReport, ResetScope},
-    school_session::SchoolSessions,
-    Core,
+use crate::course_files::CourseFiles;
+use app_jobs::{
+    cloud::{CloudServices, CloudSync, CloudSyncError},
+    sync::PlanEngine,
 };
+use app_local::{
+    files::materials::purge_downloads,
+    store::{DataError, DataStore, WorkspaceChangeSource},
+};
+use app_rules::error::{Coded, ErrorCode};
+use app_school::session::SchoolSessions;
 use futures_util::future::{FutureExt, Shared};
+use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -44,6 +49,27 @@ use std::{
 /// running afterwards belongs to the old generation and is refused by the
 /// commit gate, so waiting longer would only delay the reset.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ResetScope {
+    /// The data read from the school, to read it again. Can also end the school
+    /// pages' sign-in and remove downloaded course files.
+    SchoolCaches {
+        sign_out_web: bool,
+        delete_downloads: bool,
+    },
+    /// Everything on this device, back to the first launch.
+    Everything,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetReport {
+    pub removed_rows: u64,
+    pub freed_bytes: u64,
+}
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum ResetError {
@@ -65,70 +91,42 @@ pub enum ResetError {
     Stopped,
 }
 
+impl Coded for ResetError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Busy => ErrorCode::ResetBusy,
+            Self::Cloud(error) => error.code(),
+            Self::Unsupported(_) => ErrorCode::ResetUnsupported,
+            Self::Storage(_) => ErrorCode::Storage,
+            Self::Credentials(_) => ErrorCode::ResetCredentials,
+            Self::Files(_) => ErrorCode::ResetFiles,
+            Self::Stopped => ErrorCode::ResetStopped,
+        }
+    }
+}
+
 impl From<DataError> for ResetError {
     fn from(error: DataError) -> Self {
         Self::Storage(error.to_string())
     }
 }
 
-type Flight = Shared<futures_util::future::BoxFuture<'static, Result<ResetReport, ResetError>>>;
+pub(crate) type Flight =
+    Shared<futures_util::future::BoxFuture<'static, Result<ResetReport, ResetError>>>;
 
 /// The one reset lease of a Core. A second call with the same scope joins
 /// the running reset and receives its result.
 #[derive(Default)]
 pub(crate) struct ResetLease(Mutex<Option<(ResetScope, Flight)>>);
 
-impl Core {
-    /// One reset at a time: a repeat with the same scope joins the running
-    /// reset; a different scope is refused with [`ResetError::Busy`]. The
-    /// reset runs as its own task, so a caller that stops waiting does not
-    /// abort it halfway. A scope that needs the course folder is refused with
-    /// [`ResetError::Unsupported`], before anything is cleared, while no
-    /// shell named one.
-    pub async fn reset(&self, scope: ResetScope) -> Result<ResetReport, ResetError> {
-        let flight = self.reset_flight(scope)?;
-        if matches!(scope, ResetScope::Everything) {
-            self.owner_gate.close();
-        }
-        let result = flight.clone().await;
-        if let Ok(mut slot) = self.reset_lease.0.lock() {
-            if slot
-                .as_ref()
-                .is_some_and(|(_, running)| running.ptr_eq(&flight))
-            {
-                *slot = None;
-            }
-        }
-        result
-    }
-
-    /// What a reset of `scope` would remove now, for the confirmation panel.
-    /// `freed_bytes` counts database pages and downloaded files; it is an
-    /// estimate, and a reset clears what exists when it runs.
-    pub async fn reset_preview(&self, scope: ResetScope) -> Result<ResetReport, ResetError> {
-        let store = self.store.clone();
-        let everything = matches!(scope, ResetScope::Everything);
-        let root = downloads_folder(scope, &self.course_files)?;
-        blocking(move || {
-            let cleared = store.reset_estimate(everything)?;
-            let files = match root {
-                Some(root) => {
-                    purge_downloads(&root, false)
-                        .map_err(|error| ResetError::Files(error.to_string()))?
-                        .bytes
-                }
-                None => 0,
-            };
-            Ok(ResetReport {
-                removed_rows: cleared.rows,
-                freed_bytes: cleared.bytes + files,
-            })
-        })
-        .await
-    }
-
-    fn reset_flight(&self, scope: ResetScope) -> Result<Flight, ResetError> {
-        let mut slot = self.reset_lease.0.lock().map_err(|_| ResetError::Stopped)?;
+impl ResetLease {
+    /// The running reset of `scope`, or a new one made from `prepare`.
+    pub(crate) fn start(
+        &self,
+        scope: ResetScope,
+        prepare: impl FnOnce() -> Result<ResetRun, ResetError>,
+    ) -> Result<Flight, ResetError> {
+        let mut slot = self.0.lock().map_err(|_| ResetError::Stopped)?;
         // Poll once: if every caller left, the owned task can be finished
         // while the shared future has never observed its result.
         if let Some((running, flight)) = slot
@@ -141,19 +139,7 @@ impl Core {
                 Err(ResetError::Busy)
             };
         }
-        let run = ResetRun {
-            scope,
-            store: self.store.clone(),
-            engine: self.reset_engine(),
-            widgets: self.widgets.clone(),
-            sessions: self.sessions().clone(),
-            downloads: downloads_folder(scope, &self.course_files)?,
-            cloud: matches!(scope, ResetScope::Everything)
-                .then(|| self.runtime.cloud())
-                .flatten()
-                .and_then(|cloud| Some((cloud.clone(), cloud.services()?))),
-        };
-        let task = tokio::spawn(run.execute());
+        let task = tokio::spawn(prepare()?.execute());
         let flight = async move { task.await.unwrap_or(Err(ResetError::Stopped)) }
             .boxed()
             .shared();
@@ -161,14 +147,52 @@ impl Core {
         Ok(flight)
     }
 
-    /// The planner whose admission a reset closes.
-    fn reset_engine(&self) -> Arc<PlanEngine> {
-        self.sync.clone()
+    /// Waits for `flight` and frees the lease it held.
+    pub(crate) async fn finish(&self, flight: Flight) -> Result<ResetReport, ResetError> {
+        let result = flight.clone().await;
+        if let Ok(mut slot) = self.0.lock() {
+            if slot
+                .as_ref()
+                .is_some_and(|(_, running)| running.ptr_eq(&flight))
+            {
+                *slot = None;
+            }
+        }
+        result
     }
 }
 
+/// What a reset of `scope` would remove now (`Core::reset_preview`).
+pub(crate) async fn preview(
+    store: DataStore,
+    files: &CourseFiles,
+    scope: ResetScope,
+) -> Result<ResetReport, ResetError> {
+    let everything = matches!(scope, ResetScope::Everything);
+    let root = downloads_folder(scope, files)?;
+    blocking(move || {
+        let cleared = store.reset_estimate(everything)?;
+        let files = match root {
+            Some(root) => {
+                purge_downloads(&root, false)
+                    .map_err(|error| ResetError::Files(error.to_string()))?
+                    .bytes
+            }
+            None => 0,
+        };
+        Ok(ResetReport {
+            removed_rows: cleared.rows,
+            freed_bytes: cleared.bytes + files,
+        })
+    })
+    .await
+}
+
 /// The course folder, when `scope` removes the files downloaded into it.
-fn downloads_folder(scope: ResetScope, files: &CourseFiles) -> Result<Option<PathBuf>, ResetError> {
+pub(crate) fn downloads_folder(
+    scope: ResetScope,
+    files: &CourseFiles,
+) -> Result<Option<PathBuf>, ResetError> {
     let ResetScope::SchoolCaches {
         delete_downloads: true,
         ..
@@ -182,16 +206,17 @@ fn downloads_folder(scope: ResetScope, files: &CourseFiles) -> Result<Option<Pat
         .map_err(|_| ResetError::Unsupported("Downloaded course files"))
 }
 
-struct ResetRun {
-    scope: ResetScope,
-    store: DataStore,
-    engine: Arc<PlanEngine>,
-    widgets: Arc<crate::widgets::Publisher>,
-    sessions: SchoolSessions,
+/// One reset with everything it clears.
+pub(crate) struct ResetRun {
+    pub(crate) scope: ResetScope,
+    pub(crate) store: DataStore,
+    pub(crate) engine: Arc<PlanEngine>,
+    pub(crate) widgets: Arc<crate::widgets::Publisher>,
+    pub(crate) sessions: SchoolSessions,
     /// The course folder whose downloaded files go.
-    downloads: Option<PathBuf>,
+    pub(crate) downloads: Option<PathBuf>,
     /// The cloud sync to stop first, when a shell attached one.
-    cloud: Option<(CloudSync, CloudServices)>,
+    pub(crate) cloud: Option<(CloudSync, CloudServices)>,
 }
 
 impl ResetRun {
@@ -208,7 +233,7 @@ impl ResetRun {
             );
         }
         if let Err(error) = self.widgets.pause_and_clear() {
-            crate::diagnostics::report("widgets", &error);
+            app_infra::diagnostics::report("widgets", &error);
             self.widgets.resume();
             return Err(ResetError::Files(error.to_string()));
         }

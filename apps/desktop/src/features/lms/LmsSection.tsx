@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
+import type { LessonItem } from "../../generated/persistence";
 import type { Material, Workspace } from "../../lib/model";
 import { safeUrl } from "./content";
+import { PictureTile } from "./CoursePicture";
 import type { LocalFile } from "./files";
 import { FolderRow } from "./FolderRow";
 import { ForumActivity } from "./ForumActivity";
@@ -47,6 +49,7 @@ function MaterialRow({
       : archive
         ? safeUrl(m.resourceUrl || m.url)
         : undefined;
+  const picture = family === "image" ? resourceFile(m) : undefined;
   if (listed)
     return (
       <FolderRow
@@ -67,7 +70,11 @@ function MaterialRow({
       className={`lmsItemRow${selected ? " selected" : ""}`}
       onClick={(event) => openMaterial(m, event.currentTarget)}
     >
-      <FileTile family={family} />
+      {picture ? (
+        <PictureTile source={picture} courseId={courseId} />
+      ) : (
+        <FileTile family={family} />
+      )}
       <span>
         <b>{m.title}</b>
         <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
@@ -125,6 +132,18 @@ function SectionNotes({
       )}
     </>
   );
+}
+
+/** Items in order, with labels of nothing but pictures that follow one
+ * another as one run, which lies side by side. */
+function pictureRuns(items: LessonItem[]): LessonItem[][] {
+  const runs: LessonItem[][] = [];
+  for (const item of items) {
+    const last = runs.at(-1);
+    if (item.picturesOnly && last?.[0].picturesOnly) last.push(item);
+    else runs.push([item]);
+  }
+  return runs;
 }
 
 /** One outline section; in a lesson course, lessons are its pages. */
@@ -220,57 +239,77 @@ export function LmsSection({
           {section.summaryHtml && (
             <RichContent
               html={section.summaryHtml}
+              courseId={courseId}
               openLink={openLink}
               folders={folders}
             />
           )}
-          {items
-            .filter((item) => !hits || hits.materials.has(item.materialId))
-            .map((item) => {
-              const m = materials.get(item.materialId);
-              if (item.kind === "forum")
-                return m ? (
-                  <ForumActivity
-                    key={m.id}
-                    material={m}
-                    item={item}
-                    selected={selected}
-                    locale={locale}
-                    searchText={searchText}
-                    open={open}
-                    openLink={openLink}
-                    folders={folders}
-                  />
-                ) : null;
-              if (
-                item.bodyHtml &&
-                (item.kind === "page" || item.kind === "label")
-              )
-                return (
-                  <article className="lmsInlineActivity" key={item.materialId}>
-                    {/* Moodle names a label after its own text, so only pages get a heading. */}
-                    {item.kind === "page" && <h4>{item.title}</h4>}
+          {pictureRuns(
+            items.filter(
+              (item) => !hits || hits.materials.has(item.materialId),
+            ),
+          ).map((run) => {
+            const [item] = run;
+            if (run.length > 1)
+              return (
+                <div className="lmsPictureRun" key={item.materialId}>
+                  {run.map((label) => (
                     <RichContent
-                      html={item.bodyHtml}
+                      key={label.materialId}
+                      html={label.bodyHtml ?? ""}
+                      courseId={courseId}
                       openLink={openLink}
                       folders={folders}
                     />
-                  </article>
-                );
+                  ))}
+                </div>
+              );
+            const m = materials.get(item.materialId);
+            if (item.kind === "forum")
               return m ? (
-                <MaterialRow
+                <ForumActivity
                   key={m.id}
                   material={m}
-                  isArchive={archiveItems.includes(m.id)}
-                  open={openFolders.includes(m.id)}
-                  onToggle={() => toggleFolder(m.id)}
-                  selected={selected === m.id}
+                  item={item}
+                  selected={selected}
+                  locale={locale}
+                  searchText={searchText}
+                  open={open}
                   courseId={courseId}
-                  limit={limit}
-                  reader={reader}
+                  openLink={openLink}
+                  folders={folders}
                 />
               ) : null;
-            })}
+            if (
+              item.bodyHtml &&
+              (item.kind === "page" || item.kind === "label")
+            )
+              return (
+                <article className="lmsInlineActivity" key={item.materialId}>
+                  {/* Moodle names a label after its own text, so only pages get a heading. */}
+                  {item.kind === "page" && <h4>{item.title}</h4>}
+                  <RichContent
+                    html={item.bodyHtml}
+                    courseId={courseId}
+                    openLink={openLink}
+                    folders={folders}
+                  />
+                </article>
+              );
+            return m ? (
+              <MaterialRow
+                key={m.id}
+                material={m}
+                isArchive={archiveItems.includes(m.id)}
+                open={openFolders.includes(m.id)}
+                onToggle={() => toggleFolder(m.id)}
+                selected={selected === m.id}
+                courseId={courseId}
+                limit={limit}
+                reader={reader}
+              />
+            ) : null;
+          })}
           {children}
           <SectionNotes section={section} notes={notes.notes} open={open} />
           {!section.summaryHtml && !items.length && (
