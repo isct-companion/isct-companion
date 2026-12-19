@@ -2,14 +2,14 @@
 //! asked for by hand.
 use super::{
     super::{
-        engine::Asked,
+        engine::{guard, Asked},
         school::{
             inputs::Inputs,
             keys::{current_course_keys, scope_keys},
             Hint, Scope, View,
         },
     },
-    guard, PlanEngine, PlanHints,
+    PlanEngine, PlanHints,
 };
 use crate::{
     events::CoreEvent,

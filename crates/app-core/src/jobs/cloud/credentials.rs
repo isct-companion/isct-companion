@@ -1,8 +1,8 @@
 //! The encrypted school-credential backup in Google Drive: its file
 //! contract and the one flow every shell drives through [`CredentialBackup`].
 
-use crate::cloud_sync::document::{BoxFuture, DocumentError};
-use crate::cloud_sync::google_drive::{DriveAuthorization, GoogleDrive};
+use super::document::{BoxFuture, DocumentError};
+use super::google_drive::{DriveAuthorization, GoogleDrive};
 use crate::ports::{SecretError, SecretVault};
 use crate::school_auth::SchoolAuthError;
 use crate::school_session::SchoolSessions;
@@ -367,5 +367,5 @@ impl<'a, V: SecretVault, F: CredentialFiles> CredentialBackup<'a, V, F> {
 }
 
 #[cfg(test)]
-#[path = "tests/cloud_credentials.rs"]
+#[path = "../../tests/jobs__cloud__credentials.rs"]
 mod tests;

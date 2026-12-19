@@ -448,16 +448,9 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
                VALUES('lms-course:42','{}','hash','2026-10-01T00:00:00Z','school',1);",
         )
         .unwrap();
-    crate::deadlines::Maintenance::new(
-        fixture.store.clone(),
-        crate::course_files::CourseFiles::new(fixture.store.clone(), Default::default()),
-        #[cfg(not(feature = "demo"))]
-        Default::default(),
-        #[cfg(feature = "agent")]
-        None,
-    )
-    .pass(crate::clock::now())
-    .unwrap();
+    crate::deadlines::Maintenance::new(fixture.store.clone(), Vec::new())
+        .pass(crate::clock::now())
+        .unwrap();
     let path = fixture
         .store
         .paths()

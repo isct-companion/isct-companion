@@ -3,18 +3,18 @@
 //! chosen by a year, `campus-map/v3` for the map, or `subjects/v1` for the
 //! subject registry.
 
+use super::subscriptions::{
+    self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
+    KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
+    SubscriptionError,
+};
 #[cfg(feature = "campus-map")]
 use crate::campus_map::CampusMapFile;
 use crate::rooms::RoomTableFile;
 use crate::{
     data::{DataError, WorkspaceChangeSource},
-    plan::{Gated, KeyEnd, Lease},
+    jobs::school::{Gated, KeyEnd, Lease},
     read_failure::ReadFailure,
-    subscriptions::{
-        self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
-        KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
-        SubscriptionError,
-    },
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome, RunOutcome, Term},
 };
 use chrono::{DateTime, Utc};
@@ -904,5 +904,5 @@ fn subscription_row<'a>(workspace: &'a Value, kind: &str) -> Option<&'a Value> {
 }
 
 #[cfg(test)]
-#[path = "tests/reference_refresh.rs"]
+#[path = "../../tests/jobs__public__references.rs"]
 mod tests;

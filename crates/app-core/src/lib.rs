@@ -15,7 +15,6 @@ pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
-pub mod app_updates;
 mod backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
@@ -25,11 +24,9 @@ pub mod campus_network;
 pub mod campus_printer;
 pub mod catalog;
 pub mod clock;
-pub mod cloud_credentials;
 pub mod facade;
 pub mod file_preview;
 pub use facade::Core;
-pub mod cloud_sync;
 pub mod contracts;
 pub mod course_files;
 pub mod course_materials;
@@ -55,6 +52,14 @@ pub mod exam_share;
 pub mod feedback;
 pub(crate) mod html_text;
 pub(crate) mod jobs;
+// The jobs' old paths.
+pub(crate) use jobs::public::subscriptions;
+pub use jobs::{
+    cloud as cloud_sync,
+    cloud::credentials as cloud_credentials,
+    exports as scheduler,
+    public::{references as reference_refresh, updates as app_updates},
+};
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
 pub mod lifecycle;
@@ -75,14 +80,12 @@ pub mod os_vault;
 pub mod plan;
 pub mod ports;
 pub(crate) mod read_failure;
-pub mod reference_refresh;
 pub mod reset;
 pub(crate) mod rooms;
 pub mod runtime;
 pub mod runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
-pub mod scheduler;
 pub mod school_auth;
 pub mod school_browser;
 pub mod school_files;
@@ -93,8 +96,6 @@ pub mod storage;
 pub mod study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
-pub(crate) mod subscriptions;
-pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
 #[cfg(test)]
 #[path = "tests/support.rs"]

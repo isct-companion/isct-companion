@@ -56,7 +56,7 @@ async fn scheduled_tasks_are_due_at_their_occurrence_and_after_a_change() {
     let runtime = runtime();
     add_launch_task(&store, "first");
     let duty = Arc::new(crate::deadlines::Scheduled {
-        runtime: runtime.clone(),
+        scheduler: runtime.scheduler(),
         store: store.clone(),
     });
     assert_eq!(duty.next_due(), None, "no export port, nothing due");

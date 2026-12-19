@@ -1,8 +1,12 @@
 //! Loads the stored facts one evaluation plans from.
-use super::{guard, SyncJob};
+use super::SyncJob;
 use crate::{
     data::{DataError, DataStore},
-    jobs::school::inputs::{Inputs, ReferenceWatch},
+    jobs::{
+        engine::guard,
+        public::references,
+        school::inputs::{Inputs, ReferenceWatch},
+    },
     school_auth::{SchoolAuthProfile, SchoolAuthService},
     sync_state::{self, Dataset, Key},
 };
@@ -52,8 +56,8 @@ fn load_inputs(
         .unwrap_or(false);
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
-    let followed = crate::reference_refresh::followed(&workspace);
-    let subscriptions = crate::reference_refresh::subscriptions(&workspace);
+    let followed = references::followed(&workspace);
+    let subscriptions = references::subscriptions(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -66,15 +70,9 @@ fn load_inputs(
             .map_err(|error| DataError::Storage(error.to_string()))?;
         let mut references = Vec::new();
         for (kind, scope, index_url) in followed {
-            let key = crate::reference_refresh::reference_key(&kind, scope);
-            let (due, stale_at) = crate::reference_refresh::reference_due(
-                transaction,
-                &key,
-                &kind,
-                scope,
-                &index_url,
-                now,
-            )?;
+            let key = references::reference_key(&kind, scope);
+            let (due, stale_at) =
+                references::reference_due(transaction, &key, &kind, scope, &index_url, now)?;
             references.push(ReferenceWatch {
                 key,
                 index_url,

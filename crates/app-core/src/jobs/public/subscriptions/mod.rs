@@ -68,5 +68,5 @@ impl From<reqwest::Error> for SubscriptionError {
 }
 
 #[cfg(test)]
-#[path = "../tests/subscriptions.rs"]
+#[path = "../../../tests/jobs__public__subscriptions.rs"]
 pub(crate) mod tests;

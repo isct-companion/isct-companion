@@ -412,7 +412,7 @@ impl<V: SecretVault> Pkce<V> {
         &self,
         browser: &dyn crate::oauth::NativeBrowserAuth,
         cancel: &tokio_util::sync::CancellationToken,
-    ) -> Result<(), crate::cloud_sync::CloudSyncError> {
+    ) -> Result<(), super::CloudSyncError> {
         let _interactive = self.interactive.try_lock().map_err(|_| OAuthError::Busy)?;
         let (pending, callback) =
             crate::oauth::authorize(&self.oauth, DRIVE_OPTIONS, browser, cancel).await?;
@@ -430,7 +430,7 @@ impl<V: SecretVault> Pkce<V> {
         override_id: Option<&str>,
         browser: &dyn crate::oauth::NativeBrowserAuth,
         cancel: &tokio_util::sync::CancellationToken,
-    ) -> Result<(), crate::cloud_sync::CloudSyncError> {
+    ) -> Result<(), super::CloudSyncError> {
         let client_id = override_id.unwrap_or(&self.oauth.id);
         let (pending, callback) =
             crate::oauth::authorize(client_id, 42813, DRIVE_OPTIONS, browser, cancel).await?;
@@ -447,7 +447,7 @@ impl<V: SecretVault> Pkce<V> {
         &self,
         client_id: &str,
         token: code_exchange::Tokens,
-    ) -> Result<(), crate::cloud_sync::CloudSyncError> {
+    ) -> Result<(), super::CloudSyncError> {
         Ok(self.save(&StoredToken {
             access_token: token.access_token,
             refresh_token: token.refresh_token,
@@ -547,5 +547,5 @@ fn expires_at(seconds: Option<u64>) -> u64 {
 }
 
 #[cfg(test)]
-#[path = "../tests/cloud_sync__google_drive.rs"]
+#[path = "../../tests/jobs__cloud__google_drive.rs"]
 mod tests;

@@ -2,8 +2,8 @@
 use crate::{
     data::DataStore,
     events::CoreEvent,
+    jobs::engine::{BackgroundWork, Duty},
     net::BoxFuture,
-    plan::{BackgroundWork, Duty},
     ports::EventSink,
 };
 use chrono::{DateTime, Duration, Utc};
@@ -552,5 +552,5 @@ pub fn last_install(record: &InstallRecord, running: &str) -> Result<LastInstall
 }
 
 #[cfg(test)]
-#[path = "tests/app_updates.rs"]
+#[path = "../../../tests/jobs__public__updates.rs"]
 mod tests;

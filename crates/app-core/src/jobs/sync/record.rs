@@ -2,6 +2,7 @@
 //! key's backoff and its run row.
 use super::super::{
     engine::Written,
+    public::announcements,
     school::{Gated, KeyEnd, Lease, LeaseWriter},
 };
 use crate::{
@@ -142,6 +143,6 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
             .map(|url| sync_state::source_of_url(&url))
             .unwrap_or_default(),
         Dataset::Reference => locator.unwrap_or_default().into(),
-        Dataset::Announcements => crate::announcements::URL.into(),
+        Dataset::Announcements => announcements::URL.into(),
     }
 }

@@ -1,8 +1,12 @@
 //! Durable cloud synchronization state and queue ownership.
+pub mod credentials;
 pub mod document;
+mod duty;
 pub mod google_drive;
 mod journal;
 mod restore;
+
+pub(crate) use duty::{Cloud, CloudSlot};
 
 use crate::data::RestoreChanges;
 use crate::{
@@ -1340,5 +1344,5 @@ fn queue_due(
 }
 
 #[cfg(test)]
-#[path = "../tests/cloud_sync.rs"]
+#[path = "../../tests/jobs__cloud.rs"]
 mod tests;

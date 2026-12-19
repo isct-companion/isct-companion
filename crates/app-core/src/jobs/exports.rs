@@ -1,10 +1,11 @@
 //! The person's own scheduled tasks (exports). Core decides what is due and
 //! tells the `PlanEngine` when the next occurrence comes ([`Scheduler::next_due`]).
 //! School and reference data are not scheduled here: each dataset's TTL in
-//! `crate::plan` decides when it is read.
+//! `super::school` decides when it is read.
 
+use super::engine::{BackgroundWork, Duty};
 use crate::data::{DataError, DataStore, WorkspaceChangeSource};
-use crate::{backup::BackupError, error_code::Coded};
+use crate::{backup::BackupError, error_code::Coded, net::BoxFuture};
 use chrono::{DateTime, Duration, Utc};
 use rrule::{RRuleSet, Tz};
 use serde_json::Value;
@@ -59,6 +60,8 @@ pub(crate) struct Scheduler {
     /// The next occurrence of any task, as the last pass found it; `None`
     /// until a pass ran or after the tasks changed: due at once.
     next: Mutex<Option<Option<DateTime<Utc>>>>,
+    /// The shell's scheduled-export port, attached once.
+    exporter: Mutex<Option<Arc<dyn ScheduledExporter>>>,
 }
 
 impl Default for Scheduler {
@@ -68,6 +71,7 @@ impl Default for Scheduler {
             running: tokio::sync::Mutex::new(()),
             invalid_schedules: Mutex::new(HashSet::new()),
             next: Mutex::new(None),
+            exporter: Mutex::new(None),
         }
     }
 }
@@ -195,6 +199,28 @@ async fn execute(
 }
 
 impl Scheduler {
+    pub(crate) fn attach(&self, exporter: Arc<dyn ScheduledExporter>) {
+        if let Ok(mut slot) = self.exporter.lock() {
+            *slot = Some(exporter);
+        }
+    }
+
+    /// Releases the shell's port, for shutdown.
+    pub(crate) fn detach(&self) {
+        if let Ok(mut exporter) = self.exporter.lock() {
+            *exporter = None;
+        }
+    }
+
+    /// What a task runs with; `None` without a shell's export port.
+    pub(crate) fn services(&self, store: &DataStore) -> Option<SchedulerServices> {
+        let exporter = self.exporter.lock().ok()?.clone()?;
+        Some(SchedulerServices {
+            store: store.clone(),
+            exporter,
+        })
+    }
+
     /// When a pass is next due (`PlanEngine` asks): at once before the
     /// first pass and after the tasks changed, else the next occurrence.
     pub(crate) fn next_due(&self) -> Option<DateTime<Utc>> {
@@ -390,6 +416,35 @@ fn failed_result(error: &SchedulerError) -> String {
     error.code().name().into()
 }
 
+/// The person's scheduled tasks, once a shell attached the export port.
+pub(crate) struct Scheduled {
+    pub(crate) scheduler: Arc<Scheduler>,
+    pub(crate) store: DataStore,
+}
+
+impl Duty for Scheduled {
+    fn name(&self) -> &'static str {
+        "scheduled-tasks"
+    }
+    fn work(&self) -> BackgroundWork {
+        BackgroundWork::Local
+    }
+    fn next_due(&self) -> Option<DateTime<Utc>> {
+        self.scheduler.services(&self.store)?;
+        self.scheduler.next_due()
+    }
+    fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let Some(services) = self.scheduler.services(&self.store) else {
+                return;
+            };
+            if let Err(error) = self.scheduler.run_due(&services).await {
+                crate::diagnostics::report("scheduler", &error);
+            }
+        })
+    }
+}
+
 #[cfg(test)]
-#[path = "tests/scheduler.rs"]
+#[path = "../tests/jobs__exports.rs"]
 mod tests;

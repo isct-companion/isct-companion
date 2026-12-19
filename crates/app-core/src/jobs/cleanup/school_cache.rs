@@ -250,5 +250,5 @@ fn rewrite(
 }
 
 #[cfg(test)]
-#[path = "tests/sync_gc.rs"]
+#[path = "../../tests/jobs__cleanup__school_cache.rs"]
 mod tests;

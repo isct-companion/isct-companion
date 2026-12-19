@@ -628,5 +628,5 @@ fn provider_key(provider: CloudProvider) -> &'static str {
 }
 
 #[cfg(test)]
-#[path = "../tests/cloud_sync__document.rs"]
+#[path = "../../tests/jobs__cloud__document.rs"]
 mod tests;

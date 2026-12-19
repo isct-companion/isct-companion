@@ -360,19 +360,45 @@ impl Core {
         sync.register(Arc::new(crate::deadlines::SessionPauses(sessions.clone())));
         sync.register(Arc::new(crate::deadlines::Reminders(reminders.clone())));
         sync.register(Arc::new(crate::deadlines::Scheduled {
-            runtime: runtime.clone(),
+            scheduler: runtime.scheduler(),
             store: store.clone(),
         }));
-        sync.register(Arc::new(crate::deadlines::Cloud(runtime.clone())));
+        sync.register(Arc::new(crate::deadlines::Cloud(runtime.cloud_slot())));
         #[cfg(not(feature = "demo"))]
         let exam_share = crate::deadlines::ExamShareSlot::default();
+        let downloads = course_files.clone();
+        let cleaners: Vec<crate::deadlines::Cleaner> = vec![
+            Box::new(move |_| {
+                downloads
+                    .clean()
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }),
+            #[cfg(feature = "agent")]
+            {
+                let submissions = submissions.clone();
+                Box::new(move |now| match submissions.as_ref() {
+                    Ok(submissions) => submissions
+                        .maintain(now.timestamp())
+                        .map_err(|error| error.to_string()),
+                    Err(_) => Ok(()),
+                })
+            },
+            #[cfg(not(feature = "demo"))]
+            {
+                let exam_share = exam_share.clone();
+                Box::new(move |now| {
+                    exam_share.get().map_or(Ok(()), |cache| {
+                        cache
+                            .clean_cached_materials(now.into())
+                            .map_err(|error| error.to_string())
+                    })
+                })
+            },
+        ];
         sync.register(Arc::new(crate::deadlines::Maintenance::new(
             store.clone(),
-            course_files.clone(),
-            #[cfg(not(feature = "demo"))]
-            exam_share.clone(),
-            #[cfg(feature = "agent")]
-            submissions.as_ref().as_ref().ok().cloned(),
+            cleaners,
         )));
         #[cfg(feature = "agent")]
         {

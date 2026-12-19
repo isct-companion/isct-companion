@@ -4,7 +4,7 @@
 pub use crate::jobs::status::declarations;
 pub(crate) use crate::jobs::{
     engine::Duty,
-    school::{Gated, KeyEnd, Lease, SchoolReaders},
+    school::SchoolReaders,
     sync::{PlanEngine, PlanHints},
 };
 #[cfg(feature = "agent")]

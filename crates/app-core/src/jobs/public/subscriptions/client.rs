@@ -502,5 +502,5 @@ impl SubscriptionClient {
 }
 
 #[cfg(test)]
-#[path = "../tests/subscriptions__client.rs"]
+#[path = "../../../tests/jobs__public__subscriptions__client.rs"]
 mod tests;

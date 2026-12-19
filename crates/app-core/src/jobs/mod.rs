@@ -9,6 +9,14 @@ pub(crate) mod school;
 
 pub(crate) mod public;
 
+pub mod cloud;
+
+pub(crate) mod reminders;
+
+pub mod exports;
+
+pub(crate) mod cleanup;
+
 pub(crate) mod status;
 
 pub(crate) mod sync;

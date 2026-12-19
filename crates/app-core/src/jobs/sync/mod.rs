@@ -7,10 +7,12 @@ mod inputs;
 mod one_off;
 mod record;
 
+#[cfg(any(test, feature = "agent"))]
 pub(crate) use one_off::{ReadRefused, ReadRequest};
 
 use super::{
-    engine::{self, Asked, Ended, Plan, Presence, ReadJob, WakeDirective, Written},
+    engine::{self, guard, Asked, Ended, Plan, Presence, ReadJob, WakeDirective, Written},
+    public::{announcements, references},
     school::{
         self,
         holds::{self, Credentials, Facts, Held, Waited},
@@ -38,16 +40,12 @@ use chrono::{DateTime, Utc};
 use hints::Target;
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
 
 pub(crate) type PlanEngine = engine::PlanEngine<SyncJob>;
 pub(crate) type PlanHints = engine::PlanHints<SyncJob>;
-
-fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// The accounts as their session snapshots last said, for the status line
 /// only: the planner never reads them.
@@ -66,7 +64,7 @@ pub(crate) struct SyncJob {
     events: OnceLock<Arc<dyn EventSink>>,
     school: Mutex<Option<SchoolReaders>>,
     accounts: Mutex<Accounts>,
-    probes: crate::reference_refresh::IndexProbes,
+    probes: references::IndexProbes,
     /// Keys a page showed since the last evaluation; touched for gc.
     shown: Mutex<Vec<Key>>,
     published: Mutex<Option<SyncSnapshot>>,
@@ -223,10 +221,8 @@ impl ReadJob for SyncJob {
                     }
                     None => unattached(SchoolAuthProfile::TokyoTech),
                 },
-                Dataset::Reference => {
-                    crate::reference_refresh::read_reference(lease, &self.probes).await
-                }
-                Dataset::Announcements => crate::announcements::read(lease).await,
+                Dataset::Reference => references::read_reference(lease, &self.probes).await,
+                Dataset::Announcements => announcements::read(lease).await,
             }
         })
     }
