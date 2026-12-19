@@ -1,5 +1,9 @@
-use super::{DenyReason, NavigationKind, NavigationRequest, NewWindowRequest};
-use crate::session::address::{automation_target, browsing_url};
+//! What of the rules for addresses knows the school: which of them may be
+//! written to disk or opened again, whose site one is, and which pages leave
+//! for the system browser. The rest is in `app_infra::web_view`.
+
+use crate::session::address::automation_target;
+use app_infra::web_view::{browsing_url, without_parameters};
 use url::Url;
 
 /// An automation target in the form that may be written to disk or compared
@@ -77,24 +81,7 @@ const NOT_REOPENED: &[&str] = &[
 /// filters) is the same and nothing acts or leaks. Held in memory only;
 /// what reaches the disk is `restore_record`.
 pub(crate) fn reopen_url(raw: &str) -> Option<Url> {
-    let mut url = automation_target(raw)?;
-    url.set_fragment(None);
-    let kept: Vec<(String, String)> = url
-        .query_pairs()
-        .filter(|(key, _)| {
-            !NOT_REOPENED
-                .iter()
-                .any(|denied| key.eq_ignore_ascii_case(denied))
-        })
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
-    if kept.len() != url.query_pairs().count() {
-        url.set_query(None);
-        if !kept.is_empty() {
-            url.query_pairs_mut().extend_pairs(kept);
-        }
-    }
-    Some(url)
+    Some(without_parameters(automation_target(raw)?, NOT_REOPENED))
 }
 
 pub fn browsing_target(
@@ -112,152 +99,16 @@ pub fn browsing_target(
     })
 }
 
-/// A page that signs the person out: the sign-in page it ends on is what they
-/// asked for. A school's logout route says so in its path.
-pub(crate) fn is_logout_url(url: &Url) -> bool {
-    let path = url.path().to_ascii_lowercase();
-    path.contains("logout") || path.contains("signout")
-}
-
-/// The rule table's answer before the engine applies it to a view.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Verdict {
-    Allow,
-    /// New windows only: a child of the opener.
-    Popup,
-    External,
-    Deny(DenyReason),
-    /// Cancel a back/forward resubmission and step past its history entry.
-    SkipEntry,
-    /// Cancel a reload resubmission and load the same URL with GET. Only a
-    /// page's own `location.reload()` or the engine's (iOS reloads a view
-    /// whose content process ended) gets here, never the App's Reload.
-    ReloadAsGet,
-}
-
-enum Target {
-    /// Documents that never reach the network and inherit their opener's
-    /// origin: `about:blank`, `about:srcdoc` (editor frames, `window.open('')`),
-    /// `blob:` and, below the main frame, `data:`. The one place such
-    /// exceptions are listed for every shell.
-    Local {
-        data: bool,
-    },
-    Https,
-    Cleartext,
-    Credentials,
-    Unsupported,
-}
-
-fn target(url: &url::Url) -> Target {
-    match url.scheme() {
-        "about" if matches!(url.path(), "blank" | "srcdoc") => Target::Local { data: false },
-        "blob" => Target::Local { data: false },
-        "data" => Target::Local { data: true },
-        "https" | "http" if !url.username().is_empty() || url.password().is_some() => {
-            Target::Credentials
-        }
-        "https" if url.host_str().is_some() => Target::Https,
-        "http" if url.host_str().is_some() => Target::Cleartext,
-        _ => Target::Unsupported,
-    }
-}
-
-/// Whether the person asked for this load: a gesture, or a link or form the
-/// engine attributes to them. `Unknown` (hosts that cannot tell) counts, so
-/// an HTTP file opens in the browser instead of doing nothing.
-fn user_action(kind: NavigationKind, gesture: bool) -> bool {
-    gesture
-        || matches!(
-            kind,
-            NavigationKind::Link | NavigationKind::FormSubmit | NavigationKind::Unknown
-        )
-}
-
 /// Google's own sign-in and Gmail. A school view has no Google session, so
 /// the portal's Gmail tile lands on Google's "enter your email" page there;
 /// the system browser is where the person is already signed in to Google.
 /// Frames stay in place (an embedded Form or Doc), only pages move out.
-fn google_account_page(url: &url::Url) -> bool {
+pub(super) fn google_account_page(url: &Url) -> bool {
     url.scheme() == "https"
         && matches!(
             url.host_str(),
             Some("accounts.google.com" | "mail.google.com")
         )
-}
-
-/// The rule table for a frame navigation. Every school view is the
-/// person's: Core never drives one on its own.
-pub(crate) fn navigation_rule(request: &NavigationRequest) -> Verdict {
-    if let NavigationKind::FormResubmit { from_history } = request.kind {
-        return match (request.main_frame, from_history) {
-            (true, true) => Verdict::SkipEntry,
-            (true, false) => Verdict::ReloadAsGet,
-            (false, _) => Verdict::Deny(DenyReason::Resubmission),
-        };
-    }
-    if request.main_frame && google_account_page(&request.url) {
-        return Verdict::External;
-    }
-    // What a browser opens in a new tab opens in the person's browser: the
-    // school views have no tabs. A page they could load here goes there too.
-    if request.elsewhere && matches!(target(&request.url), Target::Https | Target::Cleartext) {
-        return Verdict::External;
-    }
-    match target(&request.url) {
-        Target::Local { data: true } if request.main_frame => Verdict::Deny(DenyReason::Scheme),
-        Target::Local { .. } | Target::Https => Verdict::Allow,
-        Target::Credentials => Verdict::Deny(DenyReason::Credentials),
-        Target::Unsupported => Verdict::Deny(DenyReason::Scheme),
-        Target::Cleartext => {
-            if request.main_frame && user_action(request.kind, request.user_gesture) {
-                Verdict::External
-            } else {
-                Verdict::Deny(DenyReason::Cleartext)
-            }
-        }
-    }
-}
-
-/// The rule table for a window a page opens (`window.open`, `target=_blank`).
-pub(crate) fn new_window_rule(request: &NewWindowRequest) -> Verdict {
-    if google_account_page(&request.url) {
-        return Verdict::External;
-    }
-    match target(&request.url) {
-        Target::Local { data: true } => Verdict::Deny(DenyReason::Scheme),
-        Target::Local { .. } | Target::Https => Verdict::Popup,
-        Target::Credentials => Verdict::Deny(DenyReason::Credentials),
-        Target::Unsupported => Verdict::Deny(DenyReason::Scheme),
-        Target::Cleartext if user_action(request.kind, request.user_gesture) => Verdict::External,
-        Target::Cleartext => Verdict::Deny(DenyReason::Cleartext),
-    }
-}
-
-/// Whether a school view may save a file: anything the person can browse,
-/// files a page builds itself (`blob:`, `data:`) included.
-pub fn download_permitted(raw: &str) -> bool {
-    browsing_url(raw).is_some()
-        || Url::parse(raw).is_ok_and(|url| matches!(url.scheme(), "blob" | "data"))
-}
-
-/// Whether a school attachment (`Content-Disposition: attachment`) of
-/// `mime` is shown in its view instead of saved: a PDF, a raster image,
-/// audio or video, none of which runs script. Everything else is saved.
-/// HTML, SVG and XML shown in place would run as a page of the school's
-/// origin, which the attachment header exists to prevent; notebooks, JSON
-/// and text read badly as a page anyway.
-pub fn attachment_shown_in_place(mime: &str) -> bool {
-    let mime = mime
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
-    mime == "application/pdf"
-        || (mime.starts_with("image/") && !mime.contains("svg") && !mime.contains("xml"))
-        || mime.starts_with("audio/")
-        || mime.starts_with("video/")
 }
 
 #[cfg(test)]

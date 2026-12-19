@@ -22,15 +22,15 @@ pub use app_school::session::{
 };
 
 // The pages: opening one, what the person sees of it, and where links lead.
+pub use app_infra::web_view::{attachment_shown_in_place, browsing_url, download_permitted};
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use app_school::browser::identity_pages;
 pub use app_school::{
     browser::{
-        attachment_shown_in_place, browsing_target, download_permitted, kyomu_guide::GuideItem,
-        SchoolBrowserEngine, SchoolBrowserError, SchoolOtpIntent, SchoolWebEntry, SchoolWebPage,
-        SchoolWebResult, SchoolWebTarget,
+        browsing_target, kyomu_guide::GuideItem, SchoolBrowserEngine, SchoolBrowserError,
+        SchoolOtpIntent, SchoolWebEntry, SchoolWebPage, SchoolWebResult, SchoolWebTarget,
     },
-    session::address::{browsing_url, is_school_domain},
+    session::address::is_school_domain,
 };
 
 // A file a page hands over, for a shell whose web view cannot download it.

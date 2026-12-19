@@ -8,7 +8,7 @@ use crate::{
     files::handed_over,
     files::handed_over::{SchoolFile, SchoolFileRequest},
     hosts::NetError,
-    session::address::{automation_target, browsing_url, is_login_url, school_file_url},
+    session::address::{automation_target, is_login_url, school_file_url},
     session::auth::SchoolAuthProfile,
     session::{
         AccountWait, Attempt, Blocked, OpError, Operation, Permit, RunError, SchoolSessions, Site,
@@ -17,6 +17,7 @@ use crate::{
 use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
 use app_infra::http::{BoxFuture, USER_AGENT};
 use app_infra::tasks::RuntimeTasks;
+use app_infra::web_view::browsing_url;
 use reqwest::header::{
     CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION, RANGE,
     REFERER, SET_COOKIE,

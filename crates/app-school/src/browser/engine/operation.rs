@@ -29,8 +29,9 @@
 //! the sessions' queue keeps everything behind it in order.
 
 use super::*;
-use crate::browser::policy::{is_logout_url, reopen_url};
+use crate::browser::policy::reopen_url;
 use crate::session::{SchoolSessionState, WebStop, WEB_OPERATION_DEADLINE};
+use app_infra::web_view::signs_out;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -117,7 +118,7 @@ impl Visit {
             self.hold();
             return;
         }
-        if matches!(request.kind, NavigationKind::BackForward) || is_logout_url(url) {
+        if matches!(request.kind, NavigationKind::BackForward) || signs_out(url) {
             self.leave();
             return;
         }

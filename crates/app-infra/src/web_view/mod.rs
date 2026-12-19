@@ -5,10 +5,12 @@
 //! those are the caller's, and so is the type `S` that names a site.
 
 mod port;
+mod rules;
 mod stores;
 mod views;
 
 pub use port::*;
+pub use rules::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use stores::test_support;
 pub use stores::{

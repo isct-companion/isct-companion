@@ -3,6 +3,7 @@
 //! app does about one is the caller's to decide.
 
 use super::auth::SchoolAuthProfile;
+use app_infra::web_view::bare_path;
 use app_rules::school::site::SchoolSite;
 use url::Url;
 
@@ -74,24 +75,6 @@ pub(crate) fn school_file_url(raw: &str) -> Option<Url> {
                 && school_domains().any(|school| host.ends_with(&format!(".{school}")))
         }))
     .then_some(url)
-}
-
-/// `url`'s path without its parameters, which can hold a session
-/// (TSUBAME's `;jsessionid=`): what a log may say of it.
-pub(crate) fn bare_path(url: &Url) -> &str {
-    url.path().split(';').next().unwrap_or_default()
-}
-
-/// An address the person may type or open: HTTP or HTTPS without embedded
-/// credentials, query and fragment kept. This grants no automation authority
-/// (`automation_target`), and loading it still goes through the rule table.
-pub fn browsing_url(raw: &str) -> Option<String> {
-    let url = Url::parse(raw).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some()
-        && url.username().is_empty()
-        && url.password().is_none())
-    .then(|| url.to_string())
 }
 
 /// Whether a loaded or fetched URL is a school sign-in page: an identity

@@ -11,6 +11,7 @@ use super::{
 };
 use crate::hosts::{Host, NetError, NetRequest, Response};
 use app_infra::http::{Body, Limits};
+use app_infra::web_view::bare_path;
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
 use reqwest::header::{ACCEPT, COOKIE, ORIGIN, REFERER};
@@ -279,11 +280,7 @@ impl<'a> Walk<'a> {
 
 /// Host and path only, without the path's parameters (`;jsessionid=`).
 pub(super) fn loggable(url: &Url) -> String {
-    format!(
-        "{}{}",
-        url.host_str().unwrap_or("-"),
-        super::address::bare_path(url)
-    )
+    format!("{}{}", url.host_str().unwrap_or("-"), bare_path(url))
 }
 
 /// The few markers that say how a page continues, without logging its body.

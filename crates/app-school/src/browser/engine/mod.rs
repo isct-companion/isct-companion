@@ -13,8 +13,7 @@ use super::{
 use super::{SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
     session::address::{
-        bare_path, browsing_url, is_identity_login, is_login_url, is_sign_in_page, outside_school,
-        signed_out_site,
+        is_identity_login, is_login_url, is_sign_in_page, outside_school, signed_out_site,
     },
     session::auth::SchoolAuthProfile,
     session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
@@ -22,7 +21,7 @@ use crate::{
 use app_infra::{
     lock::Guarded,
     tasks::RuntimeTasks,
-    web_view::{PageState, Views},
+    web_view::{bare_path, browsing_url, PageState, Views},
 };
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use chrono::{DateTime, Utc};

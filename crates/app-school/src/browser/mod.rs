@@ -14,9 +14,9 @@ mod submission;
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
+pub use policy::browsing_target;
 pub use port::*;
 pub use submission::{selected_files, submission_url};
-pub use {policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted};
 pub use {submission::DraftUpload, submission::SubmissionError, submission::SubmissionMessages};
 
 use crate::session::auth::SchoolAuthProfile;
