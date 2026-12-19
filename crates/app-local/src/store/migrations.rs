@@ -17,7 +17,7 @@ use rusqlite::{Connection, Transaction};
 use std::path::Path;
 
 pub(super) const STORE_FILE: &str = "store.db";
-pub const USER_SCHEMA_VERSION: i64 = 3;
+pub(crate) const USER_SCHEMA_VERSION: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
 /// table more, `campus_map`, so its format is one more; every other build
 /// never creates that table. A store belongs to one build, and a store of
@@ -35,9 +35,9 @@ pub const USER_SCHEMA_VERSION: i64 = 3;
 /// `room_changes`.
 /// Versions 13/14 add `room_table`.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 13;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 13;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 14;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 14;
 /// From this format on, an upgrade changes no stored row: nothing is read again.
 const SAME_ROWS_FROM: i64 = 9;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);

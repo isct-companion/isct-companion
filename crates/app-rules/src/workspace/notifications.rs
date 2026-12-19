@@ -94,7 +94,7 @@ pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPre
     }
 }
 
-pub fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, RuleError> {
+pub(crate) fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, RuleError> {
     let Some(value) = settings
         .get("assignmentLeadMinutes")
         .filter(|value| !value.is_null())

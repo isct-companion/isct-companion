@@ -1,4 +1,6 @@
-//! Settings → "Clear school caches and resync" and "Full reset" (`docs/data-ownership.md`).
+//! Clearing this device's data: Settings → "Clear school caches and resync" and
+//! "Full reset" (`docs/data-ownership.md`). Cloud copies and other devices are
+//! not its to change.
 //!
 //! A reset is a Core operation with one lease: it closes the planner's
 //! admission (which cancels in-flight reads and moves the generation on, so

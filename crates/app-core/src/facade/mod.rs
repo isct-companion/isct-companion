@@ -56,13 +56,13 @@ pub struct Core {
     pub workspace: WorkspaceService,
     /// The folder of the person's course files, and what works in it.
     pub course_files: CourseFiles,
-    pub(crate) reminders: ReminderService,
+    reminders: ReminderService,
     /// The campus map's reads over the stored Isct-Data file.
     #[cfg(feature = "campus-map")]
     pub campus_map: crate::campus_map::CampusMapService,
     /// When all background work runs: every network read of school and
-    /// reference data, and the deadline duties (`facade::wiring` registers them);
-    /// `Core::reset` closes its admission.
+    /// reference data, and the deadline duties (`wiring`); `Core::reset`
+    /// closes its admission.
     pub(crate) sync: Arc<PlanEngine>,
     /// The LMS writes of assignment submissions, which only agents make.
     #[cfg(feature = "agent")]
@@ -78,11 +78,11 @@ pub struct Core {
     exam_share: ExamShareSlot,
     school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
     /// The shell's device check in front of saved secrets.
-    pub(crate) owner_gate: OwnerGate,
+    owner_gate: OwnerGate,
     events: Option<Arc<CoreEvents>>,
-    pub(crate) reset_lease: ResetLease,
+    reset_lease: ResetLease,
     finder: FinderCache,
-    pub(crate) widgets: Arc<widgets::Publisher>,
+    widgets: Arc<widgets::Publisher>,
     app_updates: Arc<UpdateChecks>,
     /// Campus print sends wait here for the one before them
     /// (`Core::campus_print`).

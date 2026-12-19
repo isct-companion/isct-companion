@@ -1260,7 +1260,7 @@ fn period_range(row: &Value, teaching: &[TeachingPeriod]) -> Option<[u8; 2]> {
     Some(range)
 }
 
-pub fn clock(teaching: &[TeachingPeriod], range: [u8; 2]) -> Option<(String, String)> {
+pub(crate) fn clock(teaching: &[TeachingPeriod], range: [u8; 2]) -> Option<(String, String)> {
     clock_for_periods(teaching, range)
         .ok()
         .map(|(start, end)| (start.to_owned(), end.to_owned()))

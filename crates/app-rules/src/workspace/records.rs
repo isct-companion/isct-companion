@@ -36,7 +36,7 @@ pub fn visible(value: &Value) -> bool {
 }
 
 /// A membership of a course the person takes: one they did not withdraw from.
-pub fn enrolled(membership: &Value) -> bool {
+pub(crate) fn enrolled(membership: &Value) -> bool {
     visible(membership) && text(membership, "status") != Some("withdrawn")
 }
 
@@ -64,7 +64,7 @@ pub fn string_field<'a>(value: &'a Value, key: &str) -> Result<&'a str, RuleErro
         .ok_or_else(|| RuleError::from(format!("record is missing {key}")))
 }
 
-pub fn updated_at(row: &Value) -> Result<DateTime<FixedOffset>, RuleError> {
+pub(crate) fn updated_at(row: &Value) -> Result<DateTime<FixedOffset>, RuleError> {
     DateTime::parse_from_rfc3339(string_field(row, "updatedAt")?)
         .map_err(|_| RuleError::from("overlay updatedAt must be RFC 3339"))
 }

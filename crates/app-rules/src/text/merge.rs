@@ -4,7 +4,7 @@
 
 /// How `mine` and `theirs` left `base`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Changed {
+pub(crate) enum Changed {
     /// Nowhere, or to the same value on both sides.
     Alike,
     Mine,

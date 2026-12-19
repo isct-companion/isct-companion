@@ -28,7 +28,7 @@ pub struct FinderClash {
 
 /// The weekly timetable of the quarter on screen and of the rest of its
 /// year, where a course added now may be planned too.
-pub struct Timetable<'a> {
+pub(crate) struct Timetable<'a> {
     term: &'a str,
     on_screen: PlanningWeek,
     others: Vec<(String, PlanningWeek)>,

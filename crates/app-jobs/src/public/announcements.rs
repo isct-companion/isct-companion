@@ -18,7 +18,7 @@ use rusqlite::OptionalExtension;
 use app_infra::http::API_HOST as HOST;
 /// The file: a few KB, and a conditional GET answers 304 when it is
 /// unchanged.
-pub const URL: &str = "https://api.isctcomp.app/announcements/v2.json";
+pub(crate) const URL: &str = "https://api.isctcomp.app/announcements/v2.json";
 /// The format 1 file, read only while format 2 is not published (404).
 pub(crate) const LEGACY_URL: &str = "https://api.isctcomp.app/announcements/v1.json";
 /// The longest file Core accepts.

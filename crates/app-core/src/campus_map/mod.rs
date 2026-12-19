@@ -1,8 +1,8 @@
 //! The campus map: Isct-Data's export (format 3, `campus-map/v3`), where the
-//! rooms and buildings the room table names are (`app_rules::rooms`), and the map
-//! page itself.
-//! Core downloads and stores the file (`app_jobs::public::references`, the `campus_map`
-//! cache table). Browse offers the reference download before the first file arrives.
+//! rooms and buildings the room table names are (`app_rules::rooms`), and the
+//! map page itself. Downloading the file is `app_jobs::public::references`'s
+//! and storing it the store's (the `campus_map` cache table). Browse offers
+//! the reference download before the first file arrives.
 //!
 //! The page is Core's: shells open it, on a room string or on none, forward what the
 //! person does as [`CampusMapIntent`]s and draw the [`CampusMapScene`] each

@@ -1,15 +1,15 @@
-//! The website screenshot scene, written into an empty store: a fictional second-year Computer Science
-//! student on Thursday 2026-07-23 at 10:20 JST, in 2026 2Q.
+//! The website screenshot scene, written into an empty store: a fictional
+//! second-year Computer Science student on Thursday 2026-07-23 at 10:20 JST,
+//! in 2026 2Q.
 //!
 //! Only a `demo` build (`yarn desktop:demo` or the iOS `Demo`
 //! configuration, the separate debug app `app.isctcompanion.demo`) compiles
-//! this. Its clock starts at
-//! `scene_start` (`app_infra::clock`), its school accounts read as signed in
-//! (`SchoolAuthService::demo`), its HTTP clients reach only public data and announcements
-//! (`app_infra::http`), and [`seed`] writes `scene.json` once, through the
-//! same ingest functions and intents a real sync and real edits use. Course
-//! codes, the calendar and exams are public; everything personal (names,
-//! notes, past-exam files) is made up.
+//! this. Its clock starts at `scene_start` (`app_infra::clock`), its school
+//! accounts read as signed in (`SchoolAuthService::demo`), its HTTP clients
+//! reach only public data and announcements (`app_infra::http`), and [`seed`]
+//! writes `scene.json` once, through the same ingest functions and intents a
+//! real sync and real edits use. Course codes, the calendar and exams are
+//! public; everything personal (names, notes, past-exam files) is made up.
 
 use crate::{workspace::WorkspaceIntent, Core};
 use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};

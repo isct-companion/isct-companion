@@ -470,7 +470,7 @@ pub(crate) fn parse_cloud_workspace(bytes: &[u8]) -> Result<CloudWorkspaceFile, 
     Ok(file)
 }
 
-pub fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
+pub(crate) fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
     let mut seen = std::collections::BTreeSet::new();
     file.history()
         .filter(|old| seen.insert(old.revision))
@@ -516,7 +516,7 @@ pub(crate) fn device_label(device: &str) -> String {
 
 /// Re-read before committing so a conditional-write conflict always merges
 /// the newest remote records before the next attempt.
-pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
+pub(crate) async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
     transport: &T,
     provider: CloudProvider,
     document: &Value,

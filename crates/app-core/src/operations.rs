@@ -3,7 +3,7 @@
 //! (`approach/agent-tool-registry`). The command line is made from this list,
 //! and so are the MCP tools for changes, notes and course files;
 //! `tests/operations.rs` holds every desktop command and phone SDK method
-//! against it.
+//! against it. What an operation does is `Core`'s; this is only the list.
 //!
 //! A query or change added to [`WorkspaceQuery`] or [`WorkspaceIntent`] is an
 //! operation here by itself: its name, arguments and their descriptions come
@@ -695,5 +695,5 @@ fn invalid(detail: String) -> CoreFailure {
 }
 
 #[cfg(test)]
-#[path = "../tests/operations.rs"]
+#[path = "tests/operations.rs"]
 mod tests;

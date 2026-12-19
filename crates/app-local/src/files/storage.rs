@@ -30,13 +30,13 @@ pub(crate) const MATERIAL_TREE: &str = "material";
 pub(crate) const WORKSPACE_TREE: &str = "workspace";
 
 /// `<root>/material`.
-pub fn material_root(root: &Path) -> PathBuf {
+pub(crate) fn material_root(root: &Path) -> PathBuf {
     root.join(MATERIAL_TREE)
 }
 
 /// `<root>/workspace`.
 #[cfg(feature = "desktop-workspaces")]
-pub fn workspace_root(root: &Path) -> PathBuf {
+pub(crate) fn workspace_root(root: &Path) -> PathBuf {
     root.join(WORKSPACE_TREE)
 }
 
