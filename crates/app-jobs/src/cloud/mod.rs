@@ -2,37 +2,35 @@
 pub mod credentials;
 pub mod document;
 mod duty;
+mod error;
 pub mod google_drive;
+mod history;
 mod journal;
+mod ports;
 mod restore;
+mod state;
 
 pub use duty::{Cloud, CloudSlot};
+pub use error::CloudSyncError;
+pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport};
+pub use state::{
+    CloudHistoryEntry, CloudProvider, CloudVersion, Delivery, DeliveryStatus, Direction,
+    FormatMismatch, ProviderState, RestorePreview, SyncState, Task,
+};
 
-use app_infra::oauth::OAuthError;
-use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
-use app_local::{
-    backup::{BackupError, BackupService},
-    store::{RestoreChanges, WorkspaceChangeSource},
-};
-use app_rules::{
-    error::{Coded, CoreFailure, ErrorCode},
-    merge::cloud,
-};
-use document::DocumentError;
+use app_infra::tasks::RuntimeTasks;
+use app_local::{backup::BackupService, store::WorkspaceChangeSource};
+use app_rules::{error::CoreFailure, merge::cloud};
+use error::{backup_compatibility, backup_storage};
 use journal::{version, Job, Journal, JournalStore};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::{
-    future::Future,
     path::PathBuf,
-    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(45);
-const SNAPSHOT_INTERVAL_SECONDS: i64 = 60 * 60;
 /// How long after a local change its capture waits for more.
 const CAPTURE_DELAY: chrono::Duration = chrono::Duration::seconds(5);
 /// Automatic mode asks every provider for other devices' changes at launch,
@@ -41,292 +39,8 @@ const CAPTURE_DELAY: chrono::Duration = chrono::Duration::seconds(5);
 const REMOTE_CHECK_INTERVAL: chrono::Duration = chrono::Duration::hours(1);
 const FOREGROUND_CHECK_SPACING: chrono::Duration = chrono::Duration::minutes(5);
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum CloudProvider {
-    GoogleDrive,
-    Icloud,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderState {
-    pub provider: CloudProvider,
-    pub enabled: bool,
-    pub last_synced_at: Option<String>,
-    #[serde(default)]
-    pub failure: Option<CoreFailure>,
-    #[serde(default)]
-    pub synced_version: Option<String>,
-    /// Set while the provider's copy is in a newer build's backup format: it
-    /// neither reads nor uploads until this app is updated, and its next
-    /// successful sync clears it.
-    #[serde(default)]
-    pub blocked: Option<FormatMismatch>,
-}
-
-/// A cloud copy's backup format and the one this build reads and writes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FormatMismatch {
-    pub found: u64,
-    pub supported: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CloudVersion {
-    pub id: String,
-    pub provider: CloudProvider,
-    pub saved_at: String,
-    pub device: String,
-    #[serde(default)]
-    pub version: String,
-}
-
-/// One row of the restore list: a version every cloud holding it shares, so
-/// the same copy on iCloud and Google Drive is listed once.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CloudHistoryEntry {
-    /// Restores this version (from the newest cloud copy that listed it).
-    pub id: String,
-    pub saved_at: String,
-    /// The device that saved it: its name, or its kind (`Mac`, `Windows`,
-    /// `iPhone`, `Android`) for a device that gave none.
-    pub device: String,
-    pub providers: Vec<CloudProvider>,
-}
-
-/// What restoring a version would do, for the person to decide on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RestorePreview {
-    pub changes: RestoreChanges,
-    /// This device holds edits no cloud backup has, so restoring over them
-    /// cannot be undone from the list.
-    pub unsaved: bool,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    Upload,
-    Pull,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Delivery {
-    pub provider: CloudProvider,
-    pub status: DeliveryStatus,
-    pub attempts: u32,
-    pub retry_at: i64,
-    #[serde(default)]
-    pub failure: Option<CoreFailure>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DeliveryStatus {
-    Pending,
-    Running,
-    Completed,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Task {
-    pub id: String,
-    pub direction: Direction,
-    pub version: String,
-    pub created_at: String,
-    pub deliveries: Vec<Delivery>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncState {
-    pub syncing: bool,
-    #[serde(default)]
-    pub automatic: bool,
-    #[serde(default)]
-    pub local_version: String,
-    pub providers: Vec<ProviderState>,
-    pub versions: Vec<CloudVersion>,
-    /// The restore list, newest first: `versions` merged across clouds and
-    /// thinned by the history retention rule. Derived for readers only.
-    #[serde(default)]
-    pub history: Vec<CloudHistoryEntry>,
-    #[serde(default)]
-    pub tasks: Vec<Task>,
-    /// A cloud is on, every one that is holds this device's content and no
-    /// transfer is unfinished: nothing here is missing from the restore list.
-    /// Derived for readers only.
-    #[serde(default)]
-    pub uploaded: bool,
-}
-
-/// Merges each version the clouds list into one entry, newest first, and
-/// leaves out what `backup::retention` would drop at `now`, so the list
-/// already matches what the next upload keeps.
-pub(crate) fn history(
-    versions: &[CloudVersion],
-    now: chrono::DateTime<chrono::Utc>,
-) -> Vec<CloudHistoryEntry> {
-    let saved =
-        |version: &CloudVersion| chrono::DateTime::parse_from_rfc3339(&version.saved_at).ok();
-    let mut sorted = versions.iter().collect::<Vec<_>>();
-    sorted.sort_by_key(|version| std::cmp::Reverse(saved(version)));
-    let mut entries: Vec<(&str, CloudHistoryEntry)> = Vec::new();
-    for version in sorted {
-        let key = if version.version.is_empty() {
-            version.id.as_str()
-        } else {
-            version.version.as_str()
-        };
-        match entries.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, entry)) => {
-                if !entry.providers.contains(&version.provider) {
-                    entry.providers.push(version.provider);
-                }
-            }
-            None => entries.push((
-                key,
-                CloudHistoryEntry {
-                    id: version.id.clone(),
-                    saved_at: version.saved_at.clone(),
-                    device: document::device_label(&version.device),
-                    providers: vec![version.provider],
-                },
-            )),
-        }
-    }
-    let expired = app_rules::workspace::retention::expired(
-        entries.iter().map(|(_, entry)| entry.saved_at.as_str()),
-        now,
-    );
-    entries
-        .into_iter()
-        .enumerate()
-        .filter(|(index, _)| expired.binary_search(index).is_err())
-        .map(|(_, (_, entry))| entry)
-        .collect()
-}
-
-#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
-pub enum CloudSyncError {
-    #[error("{0}")]
-    Storage(String),
-    #[error("{0}")]
-    Compatibility(String),
-    /// A newer build wrote the cloud copy. Retrying cannot help, so the
-    /// provider waits until this app is updated (`ProviderState::blocked`).
-    #[error("The cloud copy was saved by a newer version of the app (backup format {}; this one uses {}). Update the app to sync.", .0.found, .0.supported)]
-    NewerFormat(FormatMismatch),
-    /// An older build wrote the cloud copy; the sync replaces it at once
-    /// (`CloudWorkspaceFile::outdated`). Never left as a result.
-    #[error("The cloud copy was written by an older version of the app.")]
-    OlderFormat,
-    /// The provider's read or write failed.
-    #[error(transparent)]
-    Document(DocumentError),
-    /// A pull the person asked for found no copy on that cloud.
-    #[error("No cloud copy exists yet.")]
-    NoCopy,
-    #[error("This build does not sync with that cloud.")]
-    UnsupportedProvider,
-    #[error("Sync interrupted or timed out; the saved task will retry.")]
-    Interrupted,
-    #[error("Sign-in was cancelled.")]
-    Cancelled,
-    #[error("The cloud sync service has stopped.")]
-    Stopped,
-    #[error("Cloud sync worker failed; the saved task will retry.")]
-    Task(#[source] RuntimeTaskError),
-    #[error("Cloud storage worker failed; the saved task will retry.")]
-    StorageTask(#[source] RuntimeTaskError),
-}
-
-impl Coded for CloudSyncError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Storage(_) => ErrorCode::Storage,
-            Self::Compatibility(_) | Self::NewerFormat(_) | Self::OlderFormat => {
-                ErrorCode::CloudFormat
-            }
-            Self::Document(error) => error.code(),
-            Self::NoCopy => ErrorCode::CloudCopyMissing,
-            Self::UnsupportedProvider => ErrorCode::Unavailable,
-            Self::Interrupted | Self::Task(_) | Self::StorageTask(_) => ErrorCode::CloudRetrying,
-            Self::Stopped => ErrorCode::Stopped,
-            Self::Cancelled => ErrorCode::Cancelled,
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        match self {
-            Self::Document(error) => error.params(),
-            _ => HashMap::new(),
-        }
-    }
-}
-
-/// A sign-in the person closed is no failure of the provider.
-impl From<OAuthError> for CloudSyncError {
-    fn from(error: OAuthError) -> Self {
-        match error {
-            OAuthError::Cancelled => Self::Cancelled,
-            error => Self::Document(error.into()),
-        }
-    }
-}
-
-impl From<RuntimeTaskError> for CloudSyncError {
-    fn from(error: RuntimeTaskError) -> Self {
-        match error {
-            RuntimeTaskError::Stopped => Self::Stopped,
-            other => Self::Task(other),
-        }
-    }
-}
-
-pub type CloudFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, CloudSyncError>> + Send + 'a>>;
-
-pub trait CloudTransport: Send + Sync {
-    fn disconnect(&self, provider: CloudProvider) -> Result<(), CloudSyncError>;
-    fn read_workspace<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Option<Value>>;
-    fn merge_and_push<'a>(
-        &'a self,
-        provider: CloudProvider,
-        document: &'a Value,
-        device: &'a str,
-    ) -> CloudFuture<'a, Value>;
-    fn versions<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>>;
-    /// The selected version and current records from the same provider read.
-    fn restore_documents<'a>(
-        &'a self,
-        provider: CloudProvider,
-        revision: u64,
-    ) -> CloudFuture<'a, (Value, Value)>;
-}
-
-/// Signs this device in to a provider that needs it before it can be turned
-/// on. Each shell shows its own: the desktop's browser with a loopback
-/// redirect, iOS's web session, Android's account prompt.
-pub trait CloudSignIn: Send + Sync {
-    /// Whether a sign-in is saved; never shows UI.
-    fn signed_in(&self, provider: CloudProvider) -> Result<bool, CloudSyncError>;
-    /// Fails with [`CloudSyncError::Cancelled`] when the person closes it.
-    fn sign_in(&self, provider: CloudProvider) -> CloudFuture<'_, ()>;
-}
-
 #[derive(Clone)]
-pub struct CloudServices {
-    pub backup: BackupService,
-    pub transport: Arc<dyn CloudTransport>,
-    pub events: Arc<dyn Fn(SyncState) + Send + Sync>,
-}
+pub struct CloudSync(Arc<Inner>);
 
 struct Inner {
     journal: JournalStore,
@@ -355,9 +69,6 @@ struct RemoteCheck {
     last: Option<chrono::DateTime<chrono::Utc>>,
     foreground: bool,
 }
-
-#[derive(Clone)]
-pub struct CloudSync(Arc<Inner>);
 
 impl CloudSync {
     /// Opens the sync journal at `journal`, a SQLite file.
@@ -1300,14 +1011,6 @@ fn delivery_mut<'a>(
                 .find(|delivery| delivery.provider == provider)
         })
         .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
-}
-
-fn backup_storage(error: BackupError) -> CloudSyncError {
-    CloudSyncError::Storage(error.to_string())
-}
-
-fn backup_compatibility(error: BackupError) -> CloudSyncError {
-    CloudSyncError::Compatibility(error.to_string())
 }
 
 async fn snapshot(backup: &BackupService) -> Result<Value, CloudSyncError> {

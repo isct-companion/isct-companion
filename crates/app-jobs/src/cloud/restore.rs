@@ -1,8 +1,12 @@
+//! Restores a version a cloud keeps, or a backup file, and previews what that
+//! would change.
 use super::{
-    backup_compatibility, backup_storage, blocking, document::DocumentError, snapshot,
-    BackupService, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
+    blocking,
+    document::DocumentError,
+    error::{backup_compatibility, backup_storage},
+    snapshot, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };
-use app_local::store::WorkspaceChangeSource;
+use app_local::{backup::BackupService, store::WorkspaceChangeSource};
 use app_rules::error::ErrorCode;
 use serde_json::Value;
 

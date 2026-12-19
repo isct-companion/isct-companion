@@ -257,7 +257,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WEB_VIEW_PORT,
         "../../app-school/src/browser/otp_types.rs",
         "../../app-rules/src/school/site.rs",
-        "../../app-jobs/src/cloud/mod.rs",
+        "../../app-jobs/src/cloud/state.rs",
         "../../app-jobs/src/cloud/credentials.rs",
         "../../app-local/src/store/restore_preview.rs",
         "../../app-jobs/src/engine/mod.rs",

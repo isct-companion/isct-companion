@@ -1,8 +1,6 @@
 //! Cloud workspace envelope, history, and optimistic merge ownership.
 
-use super::{
-    CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion, FormatMismatch,
-};
+use super::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion};
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     merge::cloud,
@@ -261,18 +259,6 @@ impl<T: WorkspaceTransport> DocumentCloud<T> {
 
     pub fn transport(&self) -> &T {
         &self.transport
-    }
-}
-
-impl From<DocumentError> for CloudSyncError {
-    fn from(error: DocumentError) -> Self {
-        match error {
-            DocumentError::NewerFormat { found } => Self::NewerFormat(FormatMismatch {
-                found,
-                supported: BACKUP_SCHEMA_VERSION,
-            }),
-            error => Self::Document(error),
-        }
     }
 }
 

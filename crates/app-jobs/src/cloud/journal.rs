@@ -1,12 +1,16 @@
+//! The sync journal: the queue, the providers and what was last seen and sent,
+//! kept in one SQLite row.
 use super::{
-    CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus, Direction,
-    ProviderState, SyncState, Task,
+    history::history, CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus,
+    Direction, ProviderState, SyncState, Task,
 };
 use app_rules::merge::cloud;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+
+const SNAPSHOT_INTERVAL_SECONDS: i64 = 60 * 60;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Job {
@@ -225,7 +229,7 @@ impl Journal {
             .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
             .map(|last| {
                 last.with_timezone(&chrono::Utc)
-                    + chrono::Duration::seconds(super::SNAPSHOT_INTERVAL_SECONDS)
+                    + chrono::Duration::seconds(SNAPSHOT_INTERVAL_SECONDS)
             })
     }
 
@@ -281,7 +285,7 @@ impl Journal {
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
-        state.history = super::history(&state.versions, app_infra::clock::now());
+        state.history = history(&state.versions, app_infra::clock::now());
         let pending = state.tasks.iter().any(|task| {
             task.deliveries
                 .iter()
