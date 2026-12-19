@@ -770,7 +770,7 @@ fn material_directories(root: &Path) -> Result<Vec<PathBuf>, MaterialError> {
     if !root.exists() {
         return Ok(Vec::new());
     }
-    let root = root.canonicalize().map_err(storage_error)?;
+    let root = crate::storage::canonical(&root).map_err(storage_error)?;
     let mut directories = Vec::new();
     for term in child_directories(&root)? {
         for course in child_directories(&term)? {

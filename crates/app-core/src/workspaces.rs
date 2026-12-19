@@ -323,7 +323,7 @@ impl Workspaces {
         if !tree.exists() {
             return Ok(0);
         }
-        let tree = tree.canonicalize().map_err(storage_error)?;
+        let tree = storage::canonical(&tree).map_err(storage_error)?;
         let now = SystemTime::now();
         let mut removed = 0;
         for term in child_directories(&tree) {
@@ -353,10 +353,9 @@ impl Workspaces {
     }
 
     fn workspace_dir(&self, path: &str) -> Result<(PathBuf, Meta), WorkspaceError> {
-        let root = storage::workspace_root(&self.root)
-            .canonicalize()
-            .map_err(lookup_error)?;
-        let raw = PathBuf::from(path);
+        let root =
+            storage::canonical(&storage::workspace_root(&self.root)).map_err(lookup_error)?;
+        let raw = storage::plain(Path::new(path));
         let relative = raw.strip_prefix(&root).map_err(|_| not_workspace())?;
         let mut checked = root.clone();
         for component in relative.components() {
@@ -372,7 +371,7 @@ impl Workspaces {
                 return Err(not_workspace());
             }
         }
-        let dir = raw.canonicalize().map_err(lookup_error)?;
+        let dir = storage::canonical(raw).map_err(lookup_error)?;
         let inside = dir
             .strip_prefix(&root)
             .ok()

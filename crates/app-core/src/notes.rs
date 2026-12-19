@@ -292,7 +292,9 @@ fn reject_symlink(path: &Path, message: &str) -> Result<(), NoteError> {
 
 fn canonical_root_if_present(root: &Path) -> Result<Option<PathBuf>, NoteError> {
     if root.exists() {
-        root.canonicalize().map(Some).map_err(storage_error)
+        crate::storage::canonical(root)
+            .map(Some)
+            .map_err(storage_error)
     } else {
         Ok(None)
     }
@@ -305,8 +307,7 @@ fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
         ));
     }
     if let Some(root) = root {
-        if !path
-            .canonicalize()
+        if !crate::storage::canonical(path)
             .map_err(storage_error)?
             .starts_with(root)
         {

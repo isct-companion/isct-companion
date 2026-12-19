@@ -27,7 +27,12 @@ use app_core::{
 use clap::{Arg, ArgMatches, Command};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::{io::Write, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{
+    io::{IsTerminal, Write},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+};
 
 /// Lists the operations, and their answers' types, instead of running one.
 const OPERATIONS: &str = "operations";
@@ -51,11 +56,8 @@ const LOGIN: Login = if cfg!(feature = "cli-app-login") {
     Login::Own
 };
 
-/// The app's version in the build that ships inside it.
-const VERSION: &str = match option_env!("ISCT_APP_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+/// The app's version, which `build.rs` gives every build.
+const VERSION: &str = env!("ISCT_APP_VERSION");
 
 impl Login {
     fn vault(self) -> OsVault {
@@ -106,6 +108,7 @@ struct Terminal;
 
 impl Person for Terminal {
     fn ask(&self, question: Question) -> Result<String, CoreFailure> {
+        person_at_terminal()?;
         let prompt = format!("{question}: ");
         if question.hidden() {
             rpassword::prompt_password(prompt)
@@ -116,9 +119,24 @@ impl Person for Terminal {
     }
 
     fn confirm(&self, action: &str) -> Result<bool, CoreFailure> {
+        person_at_terminal()?;
         rprompt::prompt_reply(format!("{action}\nType yes to go on: "))
             .map(|reply| reply.trim() == "yes")
             .map_err(no_terminal)
+    }
+}
+
+/// Someone types at the terminal only when its input is ours. With input from
+/// a pipe or nowhere, as a script or an agent runs it, nobody answers: the
+/// prompt itself goes to the terminal, and on Windows a hidden console waits
+/// for keys forever, so this answers at once instead.
+fn person_at_terminal() -> Result<(), CoreFailure> {
+    if std::io::stdin().is_terminal() {
+        Ok(())
+    } else {
+        Err(no_terminal(std::io::Error::other(
+            "its input is not a terminal",
+        )))
     }
 }
 

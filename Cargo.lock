@@ -114,6 +114,7 @@ dependencies = [
  "cookie_store",
  "data-encoding",
  "dirs",
+ "dunce",
  "ego-tree",
  "encoding_rs",
  "flate2",

@@ -356,10 +356,18 @@ fn stored_file_accepts_only_a_file_under_the_course_folder() {
     fs::write(&secret, "secret").unwrap();
     let text = |path: &Path| path.to_string_lossy().into_owned();
 
-    assert_eq!(
-        stored_file(&root, &text(&handout)).unwrap(),
-        handout.canonicalize().unwrap()
-    );
+    let stored = stored_file(&root, &text(&handout)).unwrap();
+    assert_eq!(stored, crate::storage::canonical(&handout).unwrap());
+    // On Windows a path Core gives a shell or the command line opens in other
+    // programs, so it has no `\\?\`; the `\\?\` spelling releases before
+    // handed out still gets through.
+    #[cfg(windows)]
+    {
+        assert!(!text(&stored).starts_with(r"\\?\"), "{stored:?}");
+        let verbatim = handout.canonicalize().unwrap();
+        assert!(text(&verbatim).starts_with(r"\\?\"), "{verbatim:?}");
+        assert_eq!(stored_file(&root, &text(&verbatim)).unwrap(), stored);
+    }
     for refused in [
         text(&secret),
         text(

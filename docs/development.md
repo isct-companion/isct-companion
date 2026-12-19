@@ -48,7 +48,9 @@ desktop app.
 `isctcomp` runs Core without a window: `isctcomp <domain> <action>`, with
 JSON answers on stdout and failures, under Core's error codes, on stderr. It
 is a program of its own, never part of an app's. The signed Mac app brings one
-along ([below](#in-the-mac-app)); on Windows you compile it.
+along ([below](#in-the-mac-app)); on Windows you compile it. Every build gives
+the app's version with `--version`: the repository's, or the one the desktop
+scripts build with.
 
 ```sh
 cargo run -p app-core --features cli --bin isctcomp -- --help
@@ -88,8 +90,10 @@ the account: `refused`, `needs-web` and the others are answers too, so check
 `kind`, not the exit code. Without an account, or with a refused one,
 `materials open` answers `login`. `accounts status` says what is saved and how
 each account stands, and `accounts delete --profile <account>` asks before it
-signs one out. An operation that asks needs a terminal; piped input does not
-answer for you.
+signs one out. An operation that asks needs a person at a terminal: with its
+input piped or from nowhere, as a script or an agent runs it, it answers
+`unavailable` at once instead of asking. File paths in answers are plain
+paths, on Windows without `\\?\`.
 
 On macOS the keychain knows a program by its signature, so after a rebuild it
 asks whether the new `isctcomp` may read what the last one saved. To keep one

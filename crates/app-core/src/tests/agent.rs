@@ -684,7 +684,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let created = call("workspace_create");
     assert_eq!(created["missing"], json!([]));
     let path = PathBuf::from(created["path"].as_str().unwrap());
-    assert!(path.starts_with(fixture.root.join("files").canonicalize().unwrap()));
+    assert!(path.starts_with(crate::storage::canonical(&fixture.root.join("files")).unwrap()));
     let brief = std::fs::read_to_string(path.join("ASSIGNMENT.md")).unwrap();
     assert_eq!(read["notes"], assignment["details"]);
     assert!(brief.contains(read["notes"].as_str().unwrap()), "{brief}");
