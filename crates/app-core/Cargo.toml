@@ -8,19 +8,19 @@ description = "Shared IsctCompanion domain logic and state"
 [features]
 default = []
 # Desktop assignment workspaces, including attachments and ZIP packing.
-desktop-workspaces = ["app-rules/desktop-workspaces", "app-school/desktop-workspaces"]
+desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspaces", "app-school/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
 mobile-reminders = ["app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
-operations = ["dep:schemars", "app-rules/operations", "app-school/operations"]
+operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-school/agent"]
-ts = ["dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
+agent = ["operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
+ts = ["dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-local/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
-demo = ["url/serde", "app-infra/demo", "app-rules/demo", "app-school/demo"]
+demo = ["url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["app-school/campus-printer", "dep:ipp", "tokio/net"]
@@ -32,7 +32,7 @@ volatile-web-sessions = ["app-school/volatile-web-sessions"]
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac", "app-rules/campus-map"]
+campus-map = ["dep:flate2", "dep:hmac", "app-rules/campus-map", "app-local/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
 cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
@@ -45,6 +45,7 @@ cli-app-login = ["cli"]
 os-vault = ["dep:keyring", "dep:security-framework"]
 
 [dependencies]
+app-local = { path = "../app-local" }
 app-school = { path = "../app-school" }
 adpt-isct = { path = "../adpt-isct" }
 app-rules = { path = "../app-rules" }
@@ -85,10 +86,6 @@ data-encoding = "2"
 # The campus map file is gzip (`campus_map::export`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 futures-util = "0.3"
-# Deflate through flate2 on miniz_oxide, the backend image's png already
-# switches on. zip's `deflate` would add zopfli (used only for levels above 9;
-# workspaces pack at the default) and zlib-rs.
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
 
@@ -99,6 +96,7 @@ capture-gate = { path = "../capture-gate" }
 serde_json = "1"
 
 [dev-dependencies]
+app-local = { path = "../app-local", features = ["test-support"] }
 app-school = { path = "../app-school", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
 # The phones' reminder passes are tested on every build.

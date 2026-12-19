@@ -19,15 +19,13 @@ pub use engine::SchoolBrowserEngine;
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use submission::{selected_files, submission_url};
+#[cfg(feature = "desktop-workspaces")]
+pub use submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
 pub use {
     policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted,
     policy::DenyReason,
 };
 pub use {submission::DraftUpload, submission::SubmissionError, submission::SubmissionMessages};
-#[cfg(feature = "desktop-workspaces")]
-pub const MAX_SUBMISSION_BYTES: usize = submission::MAX_SUBMISSION_BYTES;
-#[cfg(feature = "desktop-workspaces")]
-pub const MAX_SUBMISSION_FILES: usize = submission::MAX_SUBMISSION_FILES;
 
 use crate::session::auth::SchoolAuthProfile;
 use app_rules::school::site::SchoolSite;
@@ -204,18 +202,7 @@ pub struct SchoolWebResult {
     pub phase: &'static str,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SchoolPageCustomization {
-    /// The person's own in the place of the app's (`presets`); empty while
-    /// they keep the app's or this device's switch for the site is off.
-    pub css: String,
-    pub javascript: String,
-    /// The switch the site's pages show (`SchoolWebPage::styles`): `None`
-    /// when the app has no look for the site.
-    #[serde(default)]
-    pub styles: Option<bool>,
-}
+pub use app_rules::school::styles::SchoolPageCustomization;
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum SchoolBrowserError {

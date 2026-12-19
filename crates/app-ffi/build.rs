@@ -226,12 +226,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-school/src/session/mod.rs",
         "../../app-school/src/session/reach.rs",
         "../../app-school/src/browser/mod.rs",
+        "../../app-rules/src/school/styles.rs",
         "../../app-school/src/browser/port.rs",
         "../../app-school/src/browser/otp_types.rs",
         "../../app-rules/src/school/site.rs",
         "jobs/cloud/mod.rs",
         "jobs/cloud/credentials.rs",
-        "data/restore_preview.rs",
+        "../../app-local/src/store/restore_preview.rs",
         "jobs/engine/mod.rs",
         "jobs/engine/wake.rs",
         "jobs/school/intents.rs",
@@ -241,7 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "jobs/public/updates/model.rs",
         "course_materials.rs",
         "../../app-rules/src/files/viewer.rs",
-        "storage.rs",
+        "../../app-local/src/files/storage.rs",
         "../../adpt-isct/src/lms.rs",
     ];
     // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.

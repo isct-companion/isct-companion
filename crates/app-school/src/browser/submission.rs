@@ -3,32 +3,14 @@
 //! phones from what was shared into the app.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use base64::Engine;
+pub use app_rules::files::submission::SubmissionFile;
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read, path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::Instant};
 use url::Url;
 
-pub(super) const MAX_SUBMISSION_FILES: usize = 32;
-pub(super) const MAX_SUBMISSION_BYTES: usize = 20 * 1024 * 1024;
+pub use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
 const REQUEST_PARAM: &str = "isctDraftRequest";
-
-/// One file for the draft area, base64 as the page's uploader takes it.
-#[derive(Clone, Debug, Serialize)]
-pub struct SubmissionFile {
-    pub name: String,
-    pub data: String,
-}
-
-impl SubmissionFile {
-    /// A file a shell read, under the name the draft area shows.
-    pub fn from_bytes(name: String, bytes: &[u8]) -> Self {
-        Self {
-            name,
-            data: base64::engine::general_purpose::STANDARD.encode(bytes),
-        }
-    }
-}
 
 #[derive(Debug, thiserror::Error, Serialize)]
 #[serde(tag = "kind", content = "message", rename_all = "camelCase")]

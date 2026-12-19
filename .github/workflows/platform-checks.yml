@@ -287,7 +287,7 @@ jobs:
       - name: Desktop Core and command line contracts
         if: "!inputs.full"
         run: >-
-          cargo test -p app-rules -p app-infra -p app-core -p app-school --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
+          cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-school --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
           --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
       - name: Desktop Rust contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
@@ -322,7 +322,7 @@ jobs:
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-rules -p app-infra -p app-core -p app-school -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-school -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-types:
     name: iOS app against Core

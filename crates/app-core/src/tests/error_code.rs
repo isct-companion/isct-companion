@@ -1,4 +1,5 @@
 use super::*;
+use app_local::store::DataError;
 use app_rules::error::StudyProfileError;
 
 /// The wire form is the code name, the values copy interpolates, and the

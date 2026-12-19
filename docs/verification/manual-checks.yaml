@@ -569,7 +569,8 @@ checks:
       read-only but account-scoped, so no fixture can stand in for a real
       enrolment.
     covers:
-      - crates/app-core/src/lms_ingest.rs
+      - crates/app-local/src/ingest/lms.rs
+      - crates/app-rules/src/school/lms.rs
       - crates/app-school/src/session/site.rs
       - crates/adpt-isct/src/lms.rs
       - crates/adpt-isct/src/lms/pages.rs
@@ -577,7 +578,7 @@ checks:
       - crates/app-school/src/moodle/ajax.rs
       - crates/app-core/src/catalog.rs
       - crates/app-rules/src/school/syllabus.rs
-      - crates/app-core/src/data/school_projection.rs
+      - crates/app-local/src/store/school_projection.rs
       - crates/app-rules/src/views/search.rs
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
@@ -874,7 +875,8 @@ checks:
       the current live DOM. No graduate account was available at the last
       checkpoint; a borrowed account is the intended verification.
     covers:
-      - crates/app-core/src/kyomu_ingest.rs
+      - crates/app-local/src/ingest/kyomu.rs
+      - crates/app-rules/src/school/kyomu.rs
       - crates/adpt-isct/src/kyomu.rs
       - crates/app-rules/src/workspace/study_profile.rs
     verified:
@@ -995,7 +997,8 @@ checks:
       - crates/app-school/src/kyomu.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/adpt-isct/src/kyomu.rs
-      - crates/app-core/src/kyomu_ingest.rs
+      - crates/app-local/src/ingest/kyomu.rs
+      - crates/app-rules/src/school/kyomu.rs
       - crates/app-core/src/jobs/school/kyomu.rs
       - crates/app-school/src/browser/engine/mod.rs
     verified: null
@@ -3131,9 +3134,9 @@ checks:
       It needs real hardware losing power: a killed process keeps the drive's
       cache, which is what `F_FULLFSYNC` is there for, so no test can reach it.
     covers:
-      - crates/app-core/src/data/connection.rs
-      - crates/app-core/src/data/migrations.rs
-      - crates/app-core/src/data/root.rs
+      - crates/app-local/src/store/connection.rs
+      - crates/app-local/src/store/migrations.rs
+      - crates/app-local/src/store/root.rs
     verified: null
 
   - id: STORE-READS-WHILE-SYNCING-ON-DEVICES
@@ -3168,8 +3171,8 @@ checks:
       the result is how the app feels on each, which the Mac-only benchmark and
       the headless suites cannot stand in for.
     covers:
-      - crates/app-core/src/data/connection.rs
-      - crates/app-core/src/data/views.rs
+      - crates/app-local/src/store/connection.rs
+      - crates/app-local/src/store/views.rs
     verified: null
 
   - id: DESKTOP-TODAY-LECTURE-ASSIGNMENTS
@@ -4166,7 +4169,7 @@ checks:
     why_manual: Clean machines, real OS installers and Windows security policy, signing
       credentials and a school account cannot be exercised by CI.
     covers:
-      - crates/app-core/src/data/migrations.rs
+      - crates/app-local/src/store/migrations.rs
       - apps/desktop/src-tauri/src/lib.rs
       - scripts/desktop/desktop-release.mjs
       - .github/workflows/desktop-release.yml
@@ -4336,6 +4339,7 @@ checks:
       - apps/desktop/src/features/lms/LmsAssignmentCard.tsx
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - crates/app-local/src/files/workspaces.rs
     verified: null
 
 
@@ -4587,12 +4591,12 @@ checks:
       Headless tests exercise the parser, shared projections and UI paging only.
     covers:
       - crates/app-core/src/jobs/school/lms.rs
-      - crates/app-core/src/jobs/public/subscriptions/courses.rs
+      - crates/app-local/src/ingest/subscriptions/courses.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/app-school/src/kyomu.rs
       - crates/app-core/src/catalog.rs
       - crates/app-rules/src/school/syllabus.rs
-      - crates/app-core/src/data/school_projection.rs
+      - crates/app-local/src/store/school_projection.rs
       - apps/desktop/src/pages/courses/CourseFinder.tsx
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
     verified: null
@@ -5457,13 +5461,14 @@ checks:
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - apps/desktop/src-tauri/src/lms_files.rs
       - apps/desktop/src-tauri/src/agent_server.rs
-      - crates/app-core/src/data/mod.rs
+      - crates/app-local/src/store/mod.rs
+      - crates/app-local/src/store/workspace_write.rs
       - crates/app-core/src/facade.rs
       - crates/app-core/src/runtime.rs
-      - crates/app-core/src/notes.rs
+      - crates/app-local/src/files/notes.rs
       - crates/app-core/src/jobs/school/lms.rs
       - crates/app-core/src/jobs/school/kyomu.rs
-      - crates/app-core/src/workspace_changes.rs
+      - crates/app-local/src/store/workspace_changes.rs
       - crates/app-rules/src/workspace/changes.rs
       - apps/desktop/src/store/workspace.ts
       - apps/desktop/src/platform/view-query.ts
@@ -5509,9 +5514,10 @@ checks:
     covers:
       - apps/desktop/src/store/workspace.ts
       - apps/desktop/src-tauri/src/commands/workspace.rs
-      - crates/app-core/src/data/views.rs
-      - crates/app-core/src/data/migrations.rs
-      - crates/app-core/src/lms_ingest.rs
+      - crates/app-local/src/store/views.rs
+      - crates/app-local/src/store/migrations.rs
+      - crates/app-local/src/ingest/lms.rs
+      - crates/app-rules/src/school/lms.rs
     verified: null
 
   - id: IOS-TIMETABLE-WEEK-AND-MARKS
@@ -5757,7 +5763,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt
       - apps/desktop/src/pages/settings/AppearanceSettings.tsx
-      - crates/app-core/src/data/settings.rs
+      - crates/app-local/src/store/settings.rs
       - crates/app-rules/src/workspace/settings.rs
     verified: null
 
@@ -7924,7 +7930,7 @@ checks:
       - crates/app-core/src/jobs/cloud/duty.rs
       - crates/app-core/src/jobs/cloud/restore.rs
       - crates/app-rules/src/merge/cloud.rs
-      - crates/app-core/src/data/backup_store.rs
+      - crates/app-local/src/store/backup_store.rs
     verified: null
 
   - id: IOS-EXAM-ACCOUNT-ISOLATION
@@ -9916,19 +9922,21 @@ checks:
       - apps/desktop/src/platform/view-query.ts
       - apps/desktop/src/platform/records.ts
       - apps/desktop/src/store/workspace.ts
-      - crates/app-core/src/data/views.rs
+      - crates/app-local/src/store/views.rs
       - crates/app-core/src/facade.rs
-      - crates/app-core/src/workspace_changes.rs
+      - crates/app-local/src/store/workspace_changes.rs
       - crates/app-rules/src/workspace/changes.rs
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - apps/desktop/src-tauri/src/lms_files.rs
       - apps/desktop/src-tauri/src/agent_server.rs
-      - crates/app-core/src/data/mod.rs
+      - crates/app-local/src/store/mod.rs
+      - crates/app-local/src/store/workspace_write.rs
       - crates/app-core/src/runtime.rs
-      - crates/app-core/src/notes.rs
+      - crates/app-local/src/files/notes.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
       - apps/desktop/src/storage/repository.ts
-      - crates/app-core/src/lms_ingest.rs
+      - crates/app-local/src/ingest/lms.rs
+      - crates/app-rules/src/school/lms.rs
     verified: null
 
 

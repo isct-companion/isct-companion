@@ -16,7 +16,8 @@ pub mod about;
 pub mod agent;
 pub mod announcements;
 use app_rules::freshness::backoff;
-pub mod backup;
+
+pub use app_local::backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;
 pub use app_rules::school::network as campus_network;
@@ -25,13 +26,13 @@ pub mod campus_printer;
 pub mod catalog;
 pub use app_infra::clock;
 pub mod facade;
-pub mod file_preview;
+pub use app_local::files::file_preview;
 pub use app_rules::workspace::contracts;
 pub use facade::Core;
 pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
-pub mod data;
+pub use app_local::store as data;
 pub mod deadlines;
 // The demo scene exists only in a debug build of the separate demo app; a
 // release build that asks for it does not compile.
@@ -54,6 +55,10 @@ pub mod hand_in;
 pub(crate) use app_rules::text::html as html_text;
 pub(crate) mod jobs;
 // The jobs' old paths.
+#[allow(
+    unused_imports,
+    reason = "Keep the old path until the parallel crate moves land"
+)]
 pub(crate) use jobs::public::subscriptions;
 pub use jobs::{
     cloud as cloud_sync,
@@ -61,16 +66,17 @@ pub use jobs::{
     exports as scheduler,
     public::{references as reference_refresh, updates as app_updates},
 };
-pub(crate) mod kyomu_ingest;
+
+pub(crate) use app_local::ingest::kyomu as kyomu_ingest;
+pub use app_local::ingest::lms as lms_ingest;
 pub use app_rules::school::site as lifecycle;
-pub mod lms_ingest;
 #[cfg(all(test, moodle_ws_captures, moodle_course_id))]
 #[path = "tests/lms_ingest_capture.rs"]
 mod lms_ingest_capture;
 pub use app_rules::text::locale;
 pub use tool_matrix as matrix_scan;
 pub mod net;
-pub mod notes;
+pub use app_local::files::notes;
 pub mod notification;
 pub use app_infra::oauth;
 #[cfg(feature = "operations")]
@@ -97,11 +103,11 @@ pub use app_school::files::handed_over as school_files;
 pub use app_school::session as school_session;
 pub use app_school::session::auth as school_auth;
 
-pub mod storage;
+pub use app_local::files::storage;
 pub use app_rules::workspace::study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
-pub(crate) mod sync_state;
+pub(crate) use app_local::store::sync_state;
 #[cfg(test)]
 #[path = "tests/support.rs"]
 pub(crate) mod test_support;
@@ -109,9 +115,19 @@ pub(crate) mod test_support;
 pub mod ts_export;
 pub mod widgets;
 pub mod workspace;
-pub mod workspace_changes;
+pub use app_local::store::workspace_changes;
 
 #[cfg(feature = "campus-vpn")]
 pub use app_school::vpn;
 #[cfg(feature = "desktop-workspaces")]
 pub mod workspaces;
+
+#[cfg(test)]
+#[path = "tests/backup.rs"]
+mod backup_tests;
+#[cfg(test)]
+#[path = "tests/data__course_rooms.rs"]
+mod course_room_tests;
+#[cfg(test)]
+#[path = "tests/data.rs"]
+mod data_tests;

@@ -597,15 +597,7 @@ impl SmallPool {
     }
 }
 
-/// The process that wrote a partial download temp file named
-/// `<target>.part-<pid>-<sequence>` (see `create_temp`). Partials of another
-/// process were orphaned by a crash or OS kill; cleanup reclaims them.
-pub fn partial_download_owner(name: &str) -> Option<u32> {
-    let (_, suffix) = name.rsplit_once(".part-")?;
-    let (pid, sequence) = suffix.split_once('-')?;
-    sequence.parse::<u64>().ok()?;
-    pid.parse().ok()
-}
+pub use app_rules::files::names::partial_download_owner;
 
 struct TempPath {
     path: PathBuf,

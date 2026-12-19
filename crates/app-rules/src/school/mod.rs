@@ -3,6 +3,8 @@
 //! names an offering, and its departments. Reading any of them is the school
 //! gateway's.
 pub mod departments;
+pub mod kyomu;
+pub mod lms;
 pub mod network;
 pub mod site;
 pub mod styles;

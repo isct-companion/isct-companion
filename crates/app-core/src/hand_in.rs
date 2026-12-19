@@ -12,20 +12,6 @@ use app_school::browser::{
 };
 use std::{path::PathBuf, sync::Arc};
 
-#[cfg(feature = "desktop-workspaces")]
-impl From<crate::workspaces::WorkspaceError> for SubmissionError {
-    fn from(error: crate::workspaces::WorkspaceError) -> Self {
-        use crate::workspaces::WorkspaceError;
-        match error {
-            WorkspaceError::Input(message) => Self::InvalidInput(message),
-            WorkspaceError::Storage(message) | WorkspaceError::Archive(message) => {
-                Self::Storage(message)
-            }
-            WorkspaceError::Missing => Self::WorkspaceMissing,
-        }
-    }
-}
-
 /// Queues the files for the assignment's LMS draft page. No workspace is
 /// needed for this selection.
 pub fn prepare_assignment_submission(
