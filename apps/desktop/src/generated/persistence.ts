@@ -1707,7 +1707,16 @@ examGroups: LectureExamGroups, allTerms: Array<string>, };
 
 export type TimetablePage = { monday: string, agendas: Array<DatedAgenda>, axis: TimetableAxis, };
 
-export type TodayAgenda = { date: string, today: string, week: Array<AgendaDate>, rows: Array<AgendaRow>, importantDates: unknown[], calendarNotice: string | null, dayKind: AgendaDayKind, nextClass: Occurrence | null, exams: Array<ExamView>, tasks: TaskView, nextBoundary: string, };
+export type TodayAgenda = { date: string, today: string, week: Array<AgendaDate>, rows: Array<AgendaRow>, importantDates: unknown[], calendarNotice: string | null, dayKind: AgendaDayKind, nextClass: Occurrence | null, exams: Array<ExamView>, tasks: TaskView, 
+/**
+ * Today's new grades and materials, still unopened, whatever date is
+ * browsed: the first few, as the phones' Today has them.
+ */
+recent: Array<RecentItem>, 
+/**
+ * The rest of them, in the same order, for the fold.
+ */
+moreRecent: Array<RecentItem>, nextBoundary: string, };
 
 export type AgendaDate = { date: string, hasItems: boolean, };
 

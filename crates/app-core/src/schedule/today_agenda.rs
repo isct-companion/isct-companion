@@ -9,7 +9,8 @@ use ts_rs::TS;
 
 use super::tasks::{next_assignment_boundary, task_view, TaskView};
 use super::today::{
-    at, class_moment, jst, start_of_next_day, timed_classes, today_agenda_between, LOOKAHEAD_DAYS,
+    at, class_moment, jst, recent_items, start_of_next_day, timed_classes, today_agenda_between,
+    RecentItem, LOOKAHEAD_DAYS,
 };
 use super::ExamView;
 use super::{
@@ -32,6 +33,11 @@ pub struct TodayAgenda {
     pub next_class: Option<Occurrence>,
     pub exams: Vec<ExamView>,
     pub tasks: TaskView,
+    /// Today's new grades and materials, still unopened, whatever date is
+    /// browsed: the first few, as the phones' Today has them.
+    pub recent: Vec<RecentItem>,
+    /// The rest of them, in the same order, for the fold.
+    pub more_recent: Vec<RecentItem>,
     pub next_boundary: String,
 }
 
@@ -153,6 +159,7 @@ pub(super) fn read(
         boundary = boundary.min(at);
     }
     let next_class = next.filter(|row| row.date.as_str() > date).cloned();
+    let (recent, more_recent) = recent_items(workspace, now, &today);
     Ok(TodayAgenda {
         date: date.into(),
         today,
@@ -177,6 +184,8 @@ pub(super) fn read(
         next_class,
         exams,
         tasks: task_view(workspace, now)?,
+        recent,
+        more_recent,
         next_boundary: boundary.to_rfc3339(),
     })
 }
