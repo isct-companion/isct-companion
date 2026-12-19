@@ -41,10 +41,12 @@ const STAMPS: &[&str] = &[
 ];
 
 /// When a write happened: the clock in milliseconds, the record revision of a
-/// write by a version without this clock (0 otherwise), and the device. The
-/// default is older than any write: what the app itself put there.
+/// write by a version without this clock (0 otherwise), and the device.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Stamp(i64, u64, String);
+
+/// The app's own value, older than any write.
+static UNWRITTEN: Stamp = Stamp(0, 0, String::new());
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct Deletion {
@@ -58,35 +60,29 @@ struct History {
     /// The record revision this belongs to. Earlier versions raise `rev` and
     /// leave the history as it was.
     rev: u64,
-    /// When every field not in `fields` was written, or left without a value.
-    #[serde(default, skip_serializing_if = "is_unwritten")]
-    rest: Stamp,
+    /// Cleared units included.
     fields: BTreeMap<String, Stamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     deletion: Option<Deletion>,
 }
 
-fn is_unwritten(stamp: &Stamp) -> bool {
-    *stamp == Stamp::default()
-}
-
 impl History {
     fn at(&self, unit: &str) -> &Stamp {
-        self.fields.get(unit).unwrap_or(&self.rest)
+        self.fields.get(unit).unwrap_or(&UNWRITTEN)
     }
 
     fn latest(&self) -> &Stamp {
         self.fields
             .values()
             .chain(self.deletion.iter().map(|deletion| &deletion.at))
-            .fold(&self.rest, |latest, stamp| latest.max(stamp))
+            .fold(&UNWRITTEN, |latest, stamp| latest.max(stamp))
     }
 
     /// A deletion holds until a field is written after it: the edit of a
     /// device that did not know of it keeps the record when it is the later.
     fn deleted_at(&self) -> Option<&str> {
         let deletion = self.deletion.as_ref()?;
-        let written = self.fields.values().chain([&self.rest]).max()?;
+        let written = self.fields.values().max().unwrap_or(&UNWRITTEN);
         deletion
             .deleted
             .as_deref()
@@ -216,7 +212,7 @@ fn history_of(kind: &str, row: &Value) -> History {
     }
     let deleted = row.get("deletedAt").and_then(Value::as_str);
     let at = if SEEDED.contains(&kind) && revision(row) <= 1 {
-        Stamp::default()
+        UNWRITTEN.clone()
     } else {
         let at = [Some(text(row, "updatedAt")), deleted];
         Stamp(
@@ -229,9 +225,8 @@ fn history_of(kind: &str, row: &Value) -> History {
             text(row, "updatedBy").to_owned(),
         )
     };
-    // What it writes out, a switch off or a null included; nothing else.
     let mut fields = BTreeMap::new();
-    if at != Stamp::default() {
+    if at != UNWRITTEN {
         fields.extend(split(kind, row).into_keys().map(|unit| (unit, at.clone())));
         for (field, value) in row.as_object().into_iter().flatten() {
             let empty =
@@ -255,7 +250,6 @@ fn history_of(kind: &str, row: &Value) -> History {
             at: at.clone(),
             deleted: Some(deleted.to_owned()),
         }),
-        rest: Stamp::default(),
         fields,
     }
 }
@@ -293,10 +287,7 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     let (mine, theirs) = (history_of(kind, a), history_of(kind, b));
     let (my_units, their_units) = (split(kind, a), split(kind, b));
     let mut units = Units::new();
-    let mut history = History {
-        rest: mine.rest.clone().max(theirs.rest.clone()),
-        ..History::default()
-    };
+    let mut history = History::default();
     let named: BTreeSet<&String> = my_units
         .keys()
         .chain(their_units.keys())
@@ -311,7 +302,7 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
         if let Some(value) = value {
             units.insert(unit.clone(), value.clone());
         }
-        if *at != history.rest {
+        if *at != UNWRITTEN {
             history.fields.insert(unit.clone(), at.clone());
         }
     }
@@ -361,6 +352,16 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     }
     row.insert(HISTORY.into(), json!(history));
     Value::Object(row)
+}
+
+/// The units `row`'s own history names, none when an earlier version left
+/// that history behind.
+pub(super) fn own_units(row: &Value) -> BTreeSet<String> {
+    row.get(HISTORY)
+        .and_then(|history| History::deserialize(history).ok())
+        .filter(|history| history.rev == revision(row))
+        .map(|history| history.fields.into_keys().collect())
+        .unwrap_or_default()
 }
 
 /// Records a local edit of `previous` into `next`, which already carries its

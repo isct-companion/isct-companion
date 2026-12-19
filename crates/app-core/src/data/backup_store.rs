@@ -110,11 +110,6 @@ fn restore_rows(
     let device = read_setting(transaction, "deviceId")?
         .and_then(|id| id.as_str().map(str::to_owned))
         .ok_or_else(|| DataError::storage("device id missing"))?;
-    let stamp = |row: &mut Value, rev: u64| {
-        row["rev"] = Value::from(rev + 1);
-        row["updatedAt"] = Value::String(timestamp.clone());
-        row["updatedBy"] = Value::String(device.clone());
-    };
     for table in USER_BACKUP_TABLES {
         let mut restored = Vec::new();
         for incoming in cloud_merge::document_rows(old, table) {
@@ -128,18 +123,10 @@ fn restore_rows(
         for incoming in &restored {
             let current = local.iter().find(|row| row["id"] == incoming["id"]);
             let mut stored = incoming.clone();
-            if let Some(current) = current {
-                keep_unknown_fields(table, current, &mut stored);
+            let rev = revision(incoming).max(current.map_or(0, revision)) + 1;
+            if local_edit::edit(table, current, &mut stored, rev, &timestamp, &device)? {
+                upsert_row(transaction, table, &stored, true)?;
             }
-            if current.is_some_and(|current| cloud_merge::same_content(current, &stored)) {
-                continue;
-            }
-            stamp(
-                &mut stored,
-                revision(incoming).max(current.map_or(0, revision)),
-            );
-            edit_history::record(table, current, &mut stored);
-            upsert_row(transaction, table, &stored, true)?;
         }
         for current in &local {
             if current.get("deletedAt").is_some_and(Value::is_string)
@@ -148,9 +135,9 @@ fn restore_rows(
                 continue;
             }
             let mut stored = current.clone();
-            stamp(&mut stored, revision(current));
             stored["deletedAt"] = Value::String(timestamp.clone());
-            edit_history::record(table, Some(current), &mut stored);
+            let rev = revision(current) + 1;
+            local_edit::edit(table, Some(current), &mut stored, rev, &timestamp, &device)?;
             upsert_row(transaction, table, &stored, true)?;
         }
         if matches!(
@@ -158,7 +145,7 @@ fn restore_rows(
             "schedule_overrides" | "course_overrides" | "assignment_marks"
         ) && !restored.is_empty()
         {
-            restore_winners(transaction, table, restored, stamp)?;
+            restore_winners(transaction, table, restored, &timestamp, &device)?;
         }
     }
     let local = read_settings_export(transaction)?;
@@ -178,21 +165,18 @@ fn restore_rows(
             continue;
         }
         let mut row = json!({"key": key, "value": default, "source": "user"});
-        stamp(&mut row, revision(current));
-        edit_history::record(key, Some(current), &mut row);
+        let rev = revision(current) + 1;
+        local_edit::edit(key, Some(current), &mut row, rev, &timestamp, &device)?;
         import_setting(transaction, &row)?;
     }
     // Any other setting the old copy lacks keeps its current value.
     for mut incoming in kept {
         let key = string_field(&incoming, "key")?.to_owned();
         let current = local.iter().find(|row| row["key"] == key.as_str());
-        if current.is_some_and(|current| current["hash"] == incoming["hash"]) {
-            continue;
+        let rev = revision(&incoming).max(current.map_or(0, revision)) + 1;
+        if local_edit::edit(&key, current, &mut incoming, rev, &timestamp, &device)? {
+            import_setting(transaction, &incoming)?;
         }
-        let rev = revision(&incoming).max(current.map_or(0, revision));
-        stamp(&mut incoming, rev);
-        edit_history::record(&key, current, &mut incoming);
-        import_setting(transaction, &incoming)?;
     }
     course_keys::settle(transaction)?;
     Ok(())
@@ -204,7 +188,8 @@ fn restore_winners(
     transaction: &Transaction<'_>,
     table: &str,
     restored: Vec<Value>,
-    stamp: impl Fn(&mut Value, u64),
+    timestamp: &str,
+    device: &str,
 ) -> Result<(), DataError> {
     let current = overlays::winners_by_target(table, read_rows(transaction, table)?)?;
     for (key, mut desired) in overlays::winners_by_target(table, restored)? {
@@ -217,18 +202,16 @@ fn restore_winners(
                 [string_field(&desired, "id")?],
                 |row| row.get(0),
             )?;
-            let rev = revision(actual).max(restored_rev);
-            stamp(&mut desired, rev);
-            if table != "schedule_overrides" {
-                desired["updatedAt"] = overlays::edited_after(actual)?.into();
-            }
+            let rev = revision(actual).max(restored_rev) + 1;
+            let at = if table == "schedule_overrides" {
+                timestamp.to_owned()
+            } else {
+                overlays::edited_after(actual)?
+            };
             let held = read_rows(transaction, table)?
                 .into_iter()
                 .find(|row| row["id"] == desired["id"]);
-            if let Some(held) = &held {
-                keep_unknown_fields(table, held, &mut desired);
-            }
-            edit_history::record(table, held.as_ref(), &mut desired);
+            local_edit::edit(table, held.as_ref(), &mut desired, rev, &at, device)?;
             upsert_row(transaction, table, &desired, true)?;
         }
     }

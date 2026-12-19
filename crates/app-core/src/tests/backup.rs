@@ -238,6 +238,22 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "personal_events",
         json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00", "reminder": {"minutes": 10}}),
     );
+    // So does a key it added to the profile.
+    let profile = |fixture: &Fixture| {
+        let copy = fixture.backup.snapshot().unwrap();
+        let settings = copy["tables"]["settings"].as_array().unwrap().clone();
+        settings
+            .into_iter()
+            .find(|row| row["key"] == "academicProfile")
+            .unwrap()["value"]
+            .clone()
+    };
+    let mut later = profile(&laptop);
+    later["futureKey"] = json!("kept");
+    laptop
+        .store
+        .put_workspace_setting("academicProfile", later)
+        .unwrap();
     let head = laptop.backup.snapshot().unwrap();
     let preview = || laptop.backup.preview(&old, &head).unwrap();
     let text = |text: &str| json!({"kind": "text", "text": text});
@@ -340,6 +356,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     let kept_row = kept_row.iter().find(|row| row["id"] == kept).unwrap();
     assert_eq!(kept_row["days"], json!([1]));
     assert_eq!(kept_row["reminder"], json!({"minutes": 10}));
+    assert_eq!(profile(&laptop)["futureKey"], "kept");
     assert_eq!(exam_reminders(&laptop), true);
     let restored = laptop.backup.snapshot().unwrap();
     // Restoring the same copy again changes nothing.

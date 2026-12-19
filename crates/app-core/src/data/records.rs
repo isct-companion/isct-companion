@@ -84,22 +84,21 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
     }
 }
 
-/// Fields an older build kept on a subscription: its fetch state, which is
-/// this device's and never enters a backup or a new edit.
-const RETIRED_SUBSCRIPTION_FIELDS: &[&str] = &[
+/// The fetch state older builds kept on a subscription is this device's,
+/// and a subscription has no writer `source`.
+const SUBSCRIPTION_DEVICE_FIELDS: &[&str] = &[
     "dataUrl",
     "indexHash",
     "remoteHash",
     "sourceTs",
     "fetchedAt",
     "lastError",
+    "source",
 ];
 
-/// `row` without the fields its table retired; anything else it carries,
-/// another version's fields included, stays.
 pub(super) fn current_shape(table: &str, mut row: Value) -> Value {
     if let Some(object) = row.as_object_mut().filter(|_| table == "subscriptions") {
-        for field in RETIRED_SUBSCRIPTION_FIELDS {
+        for field in SUBSCRIPTION_DEVICE_FIELDS {
             object.remove(*field);
         }
     }
@@ -110,52 +109,30 @@ pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), Dat
     contract_shape(table, value).map(|_| ())
 }
 
-/// `value` as this version's contract for `table` reads it.
-fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
-    use crate::contracts::*;
-    fn shape<T: DeserializeOwned + serde::Serialize>(
-        table: &str,
-        value: &Value,
-    ) -> Result<Value, DataError> {
-        let typed = serde_json::from_value::<T>(value.clone())
-            .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
-        serde_json::to_value(typed).map_err(DataError::from)
-    }
-    match table {
-        "manual_courses" => shape::<Course>(table, value),
-        "manual_memberships" => shape::<Membership>(table, value),
-        "plan_items" => shape::<PlanItem>(table, value),
-        "personal_events" => shape::<PersonalEvent>(table, value),
-        "calendar_exceptions" => shape::<CalendarException>(table, value),
-        "assignment_marks" => shape::<AssignmentMark>(table, value),
-        "course_overrides" => shape::<CourseOverride>(table, value),
-        "intensive_schedules" => shape::<IntensiveSchedule>(table, value),
-        "schedule_overrides" => shape::<ScheduleOverride>(table, value),
-        "subscriptions" => shape::<Subscription>(table, value),
-        "scheduled_tasks" => shape::<ScheduledTask>(table, value),
-        _ => Err("table has no user-data contract".into()),
-    }
+pub(super) fn read_as<T: DeserializeOwned + serde::Serialize>(
+    name: &str,
+    value: &Value,
+) -> Result<Value, DataError> {
+    let typed = serde_json::from_value::<T>(value.clone())
+        .map_err(|error| DataError::from(format!("{name} validation failed: {error}")))?;
+    serde_json::to_value(typed).map_err(DataError::from)
 }
 
-/// Writes back the stored fields this version does not know, which another
-/// version wrote (`approach/cloud-record-merge`). A stored row it cannot read
-/// at all is a later version's reshaping: nothing is carried then.
-pub(super) fn keep_unknown_fields(table: &str, previous: &Value, next: &mut Value) {
-    let previous = &current_shape(table, previous.clone());
-    let Ok(known) = contract_shape(table, previous) else {
-        return;
-    };
-    let (Some(previous), Some(next)) = (previous.as_object(), next.as_object_mut()) else {
-        return;
-    };
-    for (field, value) in previous {
-        if field != edit_history::HISTORY
-            && !value.is_null()
-            && known.get(field).is_none()
-            && !next.contains_key(field)
-        {
-            next.insert(field.clone(), value.clone());
-        }
+pub(super) fn contract_shape(table: &str, value: &Value) -> Result<Value, DataError> {
+    use crate::contracts::*;
+    match table {
+        "manual_courses" => read_as::<Course>(table, value),
+        "manual_memberships" => read_as::<Membership>(table, value),
+        "plan_items" => read_as::<PlanItem>(table, value),
+        "personal_events" => read_as::<PersonalEvent>(table, value),
+        "calendar_exceptions" => read_as::<CalendarException>(table, value),
+        "assignment_marks" => read_as::<AssignmentMark>(table, value),
+        "course_overrides" => read_as::<CourseOverride>(table, value),
+        "intensive_schedules" => read_as::<IntensiveSchedule>(table, value),
+        "schedule_overrides" => read_as::<ScheduleOverride>(table, value),
+        "subscriptions" => read_as::<Subscription>(table, value),
+        "scheduled_tasks" => read_as::<ScheduledTask>(table, value),
+        _ => Err("table has no user-data contract".into()),
     }
 }
 
@@ -595,38 +572,19 @@ pub(super) fn save_setting(
     value: &Value,
     device_id: &str,
 ) -> Result<bool, DataError> {
-    let hash = content_hash(value)?;
-    let existing: Option<(String, i64)> = transaction
-        .query_row(
-            "SELECT hash, rev FROM settings WHERE key=?1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(DataError::from)?;
-    if existing.as_ref().is_some_and(|(stored, _)| stored == &hash)
-        && read_setting(transaction, key)?.is_some()
-    {
+    let previous = read_settings_export(transaction)?
+        .into_iter()
+        .find(|row| row["key"] == key);
+    let mut row = json!({"key": key, "value": value, "source": "user"});
+    let rev = previous
+        .as_ref()
+        .map_or(0, |row| row["rev"].as_u64().unwrap_or(0))
+        + 1;
+    let changed =
+        super::local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
+    // A stored value that no longer reads back is written again.
+    if !changed && read_setting(transaction, key)?.is_some() {
         return Ok(false);
-    }
-    let previous = if is_backup_setting(key) {
-        read_settings_export(transaction)?
-            .into_iter()
-            .find(|row| row["key"] == key)
-    } else {
-        None
-    };
-    let mut row = json!({
-        "key": key,
-        "value": value,
-        "hash": hash,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "rev": existing.map_or(1, |(_, rev)| rev + 1),
-        "source": "user"
-    });
-    if is_backup_setting(key) {
-        edit_history::record(key, previous.as_ref(), &mut row);
     }
     write_setting(transaction, &row)?;
     Ok(true)

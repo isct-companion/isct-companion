@@ -348,7 +348,6 @@ fn a_write_keeps_the_fields_a_later_version_added() {
     assert_eq!(saved["title"], "Lab meeting");
     assert_eq!(saved["reminder"], json!({"minutes":10}));
     assert_eq!(saved["history"]["fields"]["reminder"], stamp);
-    let _ = fs::remove_dir_all(store.directory());
 }
 
 #[test]
