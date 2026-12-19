@@ -7936,7 +7936,12 @@ checks:
       and `a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit`.
     covers:
       - crates/app-jobs/src/cloud/mod.rs
+      - crates/app-jobs/src/cloud/apply.rs
+      - crates/app-jobs/src/cloud/capture.rs
+      - crates/app-jobs/src/cloud/delivery.rs
       - crates/app-jobs/src/cloud/duty.rs
+      - crates/app-jobs/src/cloud/journal.rs
+      - crates/app-jobs/src/cloud/queue.rs
       - crates/app-jobs/src/cloud/restore.rs
       - crates/app-rules/src/merge/cloud.rs
       - crates/app-local/src/store/backup_store.rs
