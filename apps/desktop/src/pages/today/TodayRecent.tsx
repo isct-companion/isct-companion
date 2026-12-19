@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t } from "../../i18n";
-import { Tag, UiButton } from "../../components/ui";
+import { MoreToggle, Tag, UiButton } from "../../components/ui";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 
 /**
@@ -69,14 +69,11 @@ export function TodayRecent({
         {expanded && more.map(row)}
       </div>
       {more.length > 0 && (
-        <UiButton
-          className="textButton moreToggle"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded
-            ? t("common.showLess")
-            : t("common.countMore", { count: more.length })}
-        </UiButton>
+        <MoreToggle
+          open={expanded}
+          count={more.length}
+          onToggle={() => setExpanded((value) => !value)}
+        />
       )}
     </section>
   );

@@ -2,7 +2,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, UiButton, useReveal } from "../../components/ui";
+import { ErrorBanner, MoreToggle, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -147,16 +147,11 @@ export function Today({
               openExam={openExam}
             />
             {agenda.exams.length > FOLDED_EXAMS && (
-              <UiButton
-                className="textButton moreToggle"
-                onClick={() => setExamsExpanded((value) => !value)}
-              >
-                {examsExpanded
-                  ? t("common.showLess")
-                  : t("common.countMore", {
-                      count: agenda.exams.length - FOLDED_EXAMS,
-                    })}
-              </UiButton>
+              <MoreToggle
+                open={examsExpanded}
+                count={agenda.exams.length - FOLDED_EXAMS}
+                onToggle={() => setExamsExpanded((value) => !value)}
+              />
             )}
           </section>
         )}

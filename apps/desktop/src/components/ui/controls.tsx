@@ -170,6 +170,33 @@ export function FoldToggle({
     </UiButton>
   );
 }
+/** The button under a list that shows its first rows: "N more" (or
+ * `label`) folded, "Show less" open. */
+export function MoreToggle({
+  open,
+  count,
+  label,
+  onToggle,
+}: {
+  open: boolean;
+  /** The rows the fold hides. */
+  count: number;
+  /** What the folded button says instead of "N more". */
+  label?: string;
+  onToggle: () => void;
+}) {
+  return (
+    <UiButton
+      className="textButton moreToggle"
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      {open
+        ? t("common.showLess")
+        : (label ?? t("common.countMore", { count }))}
+    </UiButton>
+  );
+}
 export const CloseButton = ({ size, ...props }: ButtonProps) => (
   <Button
     {...props}
