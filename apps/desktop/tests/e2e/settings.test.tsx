@@ -1709,11 +1709,12 @@ describe("Page redesign", () => {
         expect(own).toEqual({ css: ".card { margin: 0 }", js: "" }),
       );
       await wait(() => expect(buttonIn(pane, "Save").disabled).toBe(true));
+      // Whether it is edited comes from another query than the source.
+      await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(false));
       await clickButton(pane, "Reset");
       await answerDialog("Reset");
       await wait(() => expect(css().value).toBe(builtIn.css));
       expect(own).toEqual({ css: "", js: "" });
-      // Whether it is edited comes from another query than the source.
       await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(true));
     },
     TIMEOUT,
