@@ -66,7 +66,7 @@ pub enum FetchError {
     Timeout,
     #[error("LMS resource request was cancelled")]
     Cancelled,
-    #[error("{}", app_infra::files::WRITE_DENIED)]
+    #[error("{}", app_rules::files::COURSE_FOLDER_DENIED)]
     WriteDenied,
 }
 
@@ -120,7 +120,7 @@ fn session_error(error: NetError) -> FetchError {
 /// The course folder refused the file; any other local failure stays a
 /// failed request the user can retry.
 fn write_error(error: std::io::Error) -> FetchError {
-    if app_infra::files::denied(&error) {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
         FetchError::WriteDenied
     } else {
         FetchError::Network

@@ -4,11 +4,11 @@
 use crate::{
     files::{
         materials::course_folder,
-        storage::{component, describe, storage_dir, LocalFile},
+        storage::{component, describe, failure_text, storage_dir, LocalFile, StorageError},
     },
     store::DataStore,
 };
-use app_infra::files::{self, StorageError};
+use app_infra::files::durable_replace;
 use app_rules::{
     error::{Coded, ErrorCode as C},
     views::course_detail::CourseKey,
@@ -286,7 +286,7 @@ impl From<StorageError> for NoteError {
 }
 
 fn write_note(path: &Path, contents: &[u8]) -> Result<(), NoteError> {
-    Ok(files::durable_replace(path, contents)?)
+    durable_replace(path, contents).map_err(storage_error)
 }
 
 fn reject_symlink(path: &Path, message: &str) -> Result<(), NoteError> {
@@ -327,7 +327,7 @@ fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
 }
 
 fn storage_error(error: impl std::fmt::Display + 'static) -> NoteError {
-    NoteError::Storage(files::failure_text(error))
+    NoteError::Storage(failure_text(error))
 }
 
 impl Coded for NoteError {

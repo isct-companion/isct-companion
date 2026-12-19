@@ -4,6 +4,7 @@
 //! `Material::Archive`).
 
 use crate::files::materials::MaterialError;
+use crate::files::storage::{denied, failure_text};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -155,8 +156,8 @@ fn unreadable(_: impl Sized) -> MaterialError {
 }
 
 fn io_error(error: io::Error) -> MaterialError {
-    if app_infra::files::denied(&error) {
-        MaterialError::Denied(app_infra::files::failure_text(error))
+    if denied(&error) {
+        MaterialError::Denied(failure_text(error))
     } else {
         MaterialError::Storage(error.to_string())
     }

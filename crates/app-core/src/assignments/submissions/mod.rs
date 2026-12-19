@@ -470,7 +470,7 @@ impl From<rusqlite::Error> for SubmissionError {
 
 impl From<std::io::Error> for SubmissionError {
     fn from(error: std::io::Error) -> Self {
-        Self::Storage(app_infra::files::failure_text(error))
+        Self::Storage(app_infra::files::failure_text(&error))
     }
 }
 

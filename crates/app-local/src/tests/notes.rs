@@ -181,3 +181,27 @@ fn symbolic_link_note_is_rejected() {
     ));
     assert_eq!(fs::read_to_string(outside).unwrap(), "keep");
 }
+
+/// A note the course folder refuses says how to allow it, and the note that
+/// was there stays.
+#[cfg(unix)]
+#[test]
+fn a_refused_note_says_to_allow_or_change_the_course_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let notes = service("refused");
+    let (data, context, _) = context("refused");
+    let save = |id: &str, text: &str| notes.save(&data, context.clone(), id.into(), text.into());
+    let saved = save("", "# first").unwrap();
+    let folder = Path::new(&saved.path).parent().unwrap().to_path_buf();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    let refused = save(&saved.id, "# first, longer");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let Err(NoteError::Storage(message)) = refused else {
+        panic!("a refused note must be reported: {refused:?}");
+    };
+    assert!(
+        message.contains("choose another course folder"),
+        "{message}"
+    );
+    assert_eq!(fs::read_to_string(&saved.path).unwrap(), "# first");
+}

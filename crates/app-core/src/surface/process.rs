@@ -14,7 +14,7 @@ pub mod diagnostics {
     };
 }
 
-pub use app_infra::files::durable_replace;
+pub use app_infra::files::{durable_replace, failure_text};
 pub use app_infra::http::client_builder;
 pub use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 pub use app_jobs::runtime::{CoreRuntime, RuntimeError};

@@ -1,6 +1,5 @@
 //! Canonicalize paths, read file headers and make writes durable without choosing a storage layout.
 
-use app_rules::error::{Coded, ErrorCode};
 use app_rules::files::viewer::{viewer, Viewer};
 use std::{
     fs,
@@ -28,57 +27,20 @@ pub fn plain(path: &Path) -> &Path {
     path
 }
 
-#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
-pub enum StorageError {
-    #[error("{0}")]
-    Input(String),
-    #[error("{0}")]
-    Storage(String),
-    /// The system refused access; the message says how to allow it.
-    #[error("{0}")]
-    Denied(String),
-}
-
-impl Coded for StorageError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Input(_) => ErrorCode::InvalidInput,
-            Self::Storage(_) => ErrorCode::Storage,
-            Self::Denied(_) => ErrorCode::WriteDenied,
-        }
-    }
-}
-
-pub fn storage_error(error: impl std::fmt::Display + 'static) -> StorageError {
-    if denied(&error) {
-        StorageError::Denied(failure_text(error))
-    } else {
-        StorageError::Storage(error.to_string())
-    }
-}
-
-/// What to do when the system refuses a write into the course folder. On
-/// Windows that is usually Controlled folder access, which guards Documents
-/// against apps it does not trust yet.
-#[cfg(windows)]
-pub const WRITE_DENIED: &str = "Windows blocked writing to the course folder. If Controlled folder access is on (Windows Security > Virus & threat protection > Ransomware protection), allow IsctCompanion there, or choose another course folder in Settings.";
-#[cfg(not(windows))]
-pub const WRITE_DENIED: &str = "The system blocked writing to the course folder. Check its permissions, or choose another course folder in Settings.";
-
-/// Text for a failed course-folder operation, shared by notes, materials and
-/// workspaces. A refused write says how to allow it.
-pub fn failure_text(error: impl std::fmt::Display + 'static) -> String {
-    if denied(&error) {
-        format!("{WRITE_DENIED} ({error})")
+/// What a failed file operation says, wherever the file is. A refusal says what
+/// to do about it; the course folder has words of its own
+/// (`app_rules::files::COURSE_FOLDER_DENIED`).
+pub fn failure_text(error: &std::io::Error) -> String {
+    #[cfg(windows)]
+    const DENIED: &str = "Windows refused access to this file. If Controlled folder access is on (Windows Security > Virus & threat protection > Ransomware protection), allow IsctCompanion there, or check the folder's permissions.";
+    #[cfg(not(windows))]
+    const DENIED: &str =
+        "The system refused access to this file. Check the permissions of its folder.";
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        format!("{DENIED} ({error})")
     } else {
         error.to_string()
     }
-}
-
-pub fn denied(error: &(impl std::any::Any + 'static)) -> bool {
-    (error as &dyn std::any::Any)
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 /// The one way Core replaces a small file (JSON state, a token, a note):
@@ -89,7 +51,7 @@ pub fn denied(error: &(impl std::any::Any + 'static)) -> bool {
 /// Windows), so the old file is never moved aside first. A read-modify-write
 /// stays serialized by the service that owns the file: a rename does not
 /// prevent a lost update.
-pub fn durable_replace(path: &Path, contents: &[u8]) -> Result<(), StorageError> {
+pub fn durable_replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut options = fs::OpenOptions::new();
@@ -99,13 +61,13 @@ pub fn durable_replace(path: &Path, contents: &[u8]) -> Result<(), StorageError>
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut file = options.open(&temp).map_err(storage_error)?;
-        file.write_all(contents).map_err(storage_error)?;
-        file.sync_all().map_err(storage_error)?;
+        let mut file = options.open(&temp)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
         drop(file);
-        fs::rename(&temp, path).map_err(storage_error)?;
+        fs::rename(&temp, path)?;
         if let Some(parent) = path.parent() {
-            sync_directory(parent).map_err(storage_error)?;
+            sync_directory(parent)?;
         }
         Ok(())
     })();
@@ -166,6 +128,10 @@ pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
         None => Viewer::External,
     }
 }
+
+#[cfg(test)]
+#[path = "tests/files.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "tests/viewer.rs"]

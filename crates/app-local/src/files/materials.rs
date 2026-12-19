@@ -1,7 +1,6 @@
 //! Course folders, material cache names and cleanup, independent of downloads.
-use super::storage::storage_dir;
+use super::storage::{denied, failure_text, storage_dir, StorageError};
 use crate::store::DataStore;
-use app_infra::files::{self, StorageError};
 use app_rules::error::{Coded, ErrorCode as C};
 use app_rules::views::course_detail::CourseKey;
 use sha2::{Digest, Sha256};
@@ -118,8 +117,8 @@ pub fn cache_name(decoded: &str, key: &str) -> String {
 }
 
 fn storage_error(error: impl std::fmt::Display + 'static) -> MaterialError {
-    if files::denied(&error) {
-        MaterialError::Denied(files::failure_text(error))
+    if denied(&error) {
+        MaterialError::Denied(failure_text(error))
     } else {
         MaterialError::Storage(error.to_string())
     }

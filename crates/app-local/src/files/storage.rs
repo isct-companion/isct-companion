@@ -13,15 +13,60 @@
 
 use app_infra::files::canonical;
 use app_infra::files::plain;
-use app_infra::files::storage_error;
-use app_infra::files::StorageError;
+use app_rules::error::{Coded, ErrorCode};
 use app_rules::files::viewer::Viewer;
+use app_rules::files::COURSE_FOLDER_DENIED;
 use serde::Serialize;
 use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
 };
+
+#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
+pub enum StorageError {
+    #[error("{0}")]
+    Input(String),
+    #[error("{0}")]
+    Storage(String),
+    /// The system refused access; the message says how to allow it.
+    #[error("{0}")]
+    Denied(String),
+}
+
+impl Coded for StorageError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Input(_) => ErrorCode::InvalidInput,
+            Self::Storage(_) => ErrorCode::Storage,
+            Self::Denied(_) => ErrorCode::WriteDenied,
+        }
+    }
+}
+
+fn storage_error(error: impl std::fmt::Display + 'static) -> StorageError {
+    if denied(&error) {
+        StorageError::Denied(failure_text(error))
+    } else {
+        StorageError::Storage(error.to_string())
+    }
+}
+
+/// Text for a failed course-folder operation, shared by notes, materials and
+/// workspaces. A refused write says how to allow it.
+pub(crate) fn failure_text(error: impl std::fmt::Display + 'static) -> String {
+    if denied(&error) {
+        format!("{COURSE_FOLDER_DENIED} ({error})")
+    } else {
+        error.to_string()
+    }
+}
+
+pub(crate) fn denied(error: &(impl std::any::Any + 'static)) -> bool {
+    (error as &dyn std::any::Any)
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+}
 
 /// Downloaded materials, with the notes beside them.
 pub(crate) const MATERIAL_TREE: &str = "material";

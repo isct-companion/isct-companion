@@ -5,7 +5,7 @@
 pub(crate) mod materials;
 
 use self::materials::CourseMaterials;
-use app_infra::files::StorageError;
+use app_local::files::storage::StorageError;
 use app_local::{
     files::course_files::{CourseFiles as LocalFiles, CourseFolderInfo},
     store::DataStore,

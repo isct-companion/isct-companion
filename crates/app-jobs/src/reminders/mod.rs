@@ -328,7 +328,7 @@ fn write_history(path: &Path, history: &impl Serialize) -> Result<(), ReminderEr
     let bytes =
         serde_json::to_vec(history).map_err(|error| ReminderError::Storage(error.to_string()))?;
     app_infra::files::durable_replace(path, &bytes)
-        .map_err(|error| ReminderError::Storage(error.to_string()))
+        .map_err(|error| ReminderError::Storage(app_infra::files::failure_text(&error)))
 }
 
 fn unclaim_fired(path: &Path, key: &str) -> Result<(), ReminderError> {

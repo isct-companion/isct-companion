@@ -105,7 +105,7 @@ impl BackupService {
         std::fs::create_dir_all(directory)?;
         let destination = directory.join("workspace-latest.json");
         app_infra::files::durable_replace(&destination, document.as_bytes())
-            .map_err(std::io::Error::other)?;
+            .map_err(|error| std::io::Error::other(app_infra::files::failure_text(&error)))?;
         Ok(destination)
     }
 }

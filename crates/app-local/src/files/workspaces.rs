@@ -1,8 +1,11 @@
 //! Desktop assignment workspace storage, archive and cleanup rules shared
 //! by the app and the MCP tools.
 
-use super::{file_preview::archive::is_junk, storage};
-use app_infra::files::{self, StorageError};
+use super::{
+    file_preview::archive::is_junk,
+    storage::{self, failure_text, StorageError},
+};
+use app_infra::files;
 use app_rules::{
     error::{Coded, ErrorCode as C},
     files::submission::{SubmissionFile, MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES},
@@ -371,8 +374,7 @@ fn read_meta(dir: &Path) -> Option<Meta> {
 fn write_meta(dir: &Path, meta: &Meta) -> Result<(), WorkspaceError> {
     let json = serde_json::to_vec_pretty(meta)
         .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-    app_infra::files::durable_replace(&dir.join(META), &json)
-        .map_err(|error| WorkspaceError::Storage(error.to_string()))
+    app_infra::files::durable_replace(&dir.join(META), &json).map_err(storage_error)
 }
 
 fn info(dir: &Path, meta: &Meta) -> WorkspaceInfo {
@@ -687,7 +689,7 @@ fn lookup_error(error: io::Error) -> WorkspaceError {
 }
 
 fn storage_error(error: impl std::fmt::Display + 'static) -> WorkspaceError {
-    WorkspaceError::Storage(files::failure_text(error))
+    WorkspaceError::Storage(failure_text(error))
 }
 
 fn archive_error(error: impl ToString) -> WorkspaceError {

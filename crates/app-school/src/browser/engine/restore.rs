@@ -37,8 +37,9 @@ impl SchoolBrowserEngine {
             if let Some((site, url)) = current {
                 let bytes = serde_json::to_vec(&RestoreRecord { site, url })
                     .map_err(|error| SchoolBrowserError::Storage(error.to_string()))?;
-                app_infra::files::durable_replace(&path, &bytes)
-                    .map_err(|error| SchoolBrowserError::Storage(error.to_string()))?;
+                app_infra::files::durable_replace(&path, &bytes).map_err(|error| {
+                    SchoolBrowserError::Storage(app_infra::files::failure_text(&error))
+                })?;
             }
         }
         Ok(true)

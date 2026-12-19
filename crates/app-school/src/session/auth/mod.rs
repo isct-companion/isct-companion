@@ -490,8 +490,9 @@ impl SchoolAuthService {
                     std::fs::create_dir_all(parent)
                         .map_err(|error| SchoolAuthError::storage(error.to_string()))?;
                 }
-                return app_infra::files::durable_replace(&path, b"1")
-                    .map_err(|error| SchoolAuthError::storage(error.to_string()));
+                return app_infra::files::durable_replace(&path, b"1").map_err(|error| {
+                    SchoolAuthError::storage(app_infra::files::failure_text(&error))
+                });
             }
             return match std::fs::remove_file(path) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {

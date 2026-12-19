@@ -3,6 +3,7 @@
 //! (`approach/course-files-root-split`). A shell names the platform's own
 //! folder once at start; the person's choice is a file of the data folder, so
 //! every entry to Core finds the same one.
+use crate::files::storage::StorageError;
 use crate::{
     files::{
         materials::MaterialError,
@@ -10,7 +11,7 @@ use crate::{
     },
     store::DataStore,
 };
-use app_infra::files::{durable_replace, StorageError};
+use app_infra::files::{durable_replace, failure_text};
 use app_rules::workspace::contracts::course_file_policy;
 use serde_json::Value;
 use std::{
@@ -115,7 +116,9 @@ impl CourseFiles {
             .map_err(|error| failed(error.to_string()))?;
         self.notes
             .select_root(root.clone(), || match &record {
-                Some(record) => durable_replace(&choice, record),
+                Some(record) => {
+                    durable_replace(&choice, record).map_err(|error| failed(failure_text(&error)))
+                }
                 None => match fs::remove_file(&choice) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => {
                         Err(failed(error.to_string()))
