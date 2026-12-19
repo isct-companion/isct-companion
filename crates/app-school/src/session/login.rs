@@ -143,14 +143,14 @@ async fn confirm(
     if !unexpected || !submitted.load(Ordering::SeqCst) {
         return ended;
     }
-    log::info!(target: "app_core::school_session", "an unexpected page after the credentials; checking whether the sign-in finished");
+    log::info!(target: "app_school::session", "an unexpected page after the credentials; checking whether the sign-in finished");
     let reached = match profile {
         SchoolAuthProfile::Science => super::site::lms_sso(walk).await,
         SchoolAuthProfile::TokyoTech => super::site::getaccess_sso(walk).await,
     };
     match reached {
         Ok(None) => {
-            log::info!(target: "app_core::school_session", "the sign-in had finished after all");
+            log::info!(target: "app_school::session", "the sign-in had finished after all");
             Ok(())
         }
         // Also a verdict: the account holds as after any other 429.
@@ -230,7 +230,7 @@ async fn science_flow(
                 }
                 let action = extic_action(&form)?;
                 credentials_sent = true;
-                log::info!(target: "app_core::school_session", "step: Extic ID and password");
+                log::info!(target: "app_school::session", "step: Extic ID and password");
                 form.set("identifier", &credentials.username);
                 form.set("password", &credentials.password);
                 submitted.store(true, Ordering::SeqCst);
@@ -284,7 +284,7 @@ async fn science_flow(
                 let before = otp_used.fetch_max(window.from, Ordering::SeqCst);
                 debug_assert!(before < window.from, "a one-time password sent twice");
                 otp_sent = true;
-                log::info!(target: "app_core::school_session", "step: Extic one-time password");
+                log::info!(target: "app_school::session", "step: Extic one-time password");
                 form.set("totp", &window.code);
                 // Extic answers a refused code with 401 or 422: the verdict.
                 submitted.store(true, Ordering::SeqCst);
@@ -361,7 +361,7 @@ async fn tokyo_flow(
                         "the portal showed the agreement again",
                     ));
                 }
-                log::info!(target: "app_core::school_session", "step: GetAccess agreement");
+                log::info!(target: "app_school::session", "step: GetAccess agreement");
                 let next = Url::parse(&password_url).map_err(|_| {
                     Fail::NeedsWeb(Kind::UnknownPage, "the agreement names no usable login")
                 })?;
@@ -382,7 +382,7 @@ async fn tokyo_flow(
                 }
                 let action = getaccess_action(&form)?;
                 password_sent = true;
-                log::info!(target: "app_core::school_session", "step: GetAccess account and password");
+                log::info!(target: "app_school::session", "step: GetAccess account and password");
                 // The portal rejects any lowercase letter in the name.
                 form.set("usr_name", &credentials.username.to_ascii_uppercase());
                 form.set("usr_password", &credentials.password);
@@ -403,7 +403,7 @@ async fn tokyo_flow(
                     ));
                 }
                 log::info!(
-                    target: "app_core::school_session",
+                    target: "app_school::session",
                     "step: Matrix challenge ({} cells)",
                     challenge.cells.len()
                 );
@@ -431,7 +431,7 @@ async fn tokyo_flow(
                 }
                 let action = getaccess_action(&form)?;
                 method_sent = true;
-                log::info!(target: "app_core::school_session", "step: choose Matrix authentication");
+                log::info!(target: "app_school::session", "step: choose Matrix authentication");
                 page =
                     tokyo_step(walk, &form, &action, &page.url, Kind::InvalidCredentials).await?;
             }
@@ -524,7 +524,7 @@ pub(super) async fn saml(walk: &Walk<'_>, form: &Form, page: &Page) -> Result<Pa
         .ok_or(WalkError::Off(
             "a SAML form names an address that is not the LMS",
         ))?;
-    log::info!(target: "app_core::school_session", "step: SAML hand-off");
+    log::info!(target: "app_school::session", "step: SAML hand-off");
     let step = walk.post(&action, form.fields(), &page.url, false).await?;
     walk.follow(step, &page.url).await
 }
@@ -621,7 +621,7 @@ pub(crate) async fn fresh_otp(
         .ok_or_else(|| SchoolAuthError::Storage("No usable one-time password window.".into()))?;
     if window.from > now {
         let wait = window.from - now + 1;
-        log::info!(target: "app_core::school_session", "waiting {wait}s for a fresh one-time password window");
+        log::info!(target: "app_school::session", "waiting {wait}s for a fresh one-time password window");
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
     }
     Ok((window, period))

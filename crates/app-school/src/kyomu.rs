@@ -160,7 +160,7 @@ async fn send(
         Reply::SessionExpired => return Err(NetError::SignInRequired),
         Reply::Unexpected(status) if (300..400).contains(&status) => {
             log::warn!(
-                target: "app_core::kyomu",
+                target: "app_school::kyomu",
                 "教務Web answered {status} to {} with a redirect to {}",
                 url.path(),
                 redirect_target(response.location().as_deref())

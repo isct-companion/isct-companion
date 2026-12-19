@@ -1,9 +1,9 @@
 # School browser host contract
 
-How a shell hosts school web views for Core. Core
-(`crates/app-school/src/browser`) owns every decision: which navigation
-and window may happen, which view a command goes to, what is shown about a
-page. A host is a browser engine adapter. It
+How a shell hosts school web views for Core. The browser module in
+`app-school` decides which navigation and windows may open, which view
+receives a command and what the shell shows about a page.
+A host is a browser engine adapter. It
 reports what the engine knows, carries out what Core decides, and keeps no
 rules of its own: no host list, no scheme exception list, no injected page
 shim, no history of its own.
@@ -16,11 +16,10 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
 ## Views, popups and pages
 
 - A **view** is one resident web view per `SchoolSite`, created by
-  `ensure(browser, initialUrl)`. Its session is the web page's alone: Core
-  signs in and reads over HTTP with sessions of its own
-  (`crates/app-school/src/session`), and only writes an identity into the
-  view when a page needs one. It never takes one from a view: a sign-in of
-  the person's runs in a sign-in view.
+  `ensure(browser, initialUrl)`. Its session is the web page's alone.
+  `app_school::session` signs in and reads over HTTP with sessions of its own,
+  and only writes an identity into the view when a page needs one. The person's
+  own sign-in supplies an identity from a dedicated sign-in view.
 - A **popup** is a window a page opened. Core gives it a `BrowserId` of its
   own (the opener's site, a new generation) and registers it as a child of its
   opener, which may be the view or another popup. A popup lives and closes
@@ -319,7 +318,7 @@ account and web-store generations it began in, and one deadline; a new
 navigation, closing the view or an account change supersede it, and repeated
 Reloads join it. It gets the identity ready (a fresh verified one as it is, an
 unverified or aging one verified by one bounded SSO, a sign-in only when there
-is none), writes it through the one exit (`school_session::seed`, verified
+is none), writes it through `SchoolSessions::seed` in `app-school` (verified
 generations of a usable account only), then opens the target. If the page
 still lands on the sign-in page and the operation has not signed in yet, it
 signs in once, writes and opens again; otherwise it stops. A site without a

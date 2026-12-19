@@ -1,13 +1,17 @@
-// Checks the layering of Core's crates (slotledger `9ghrzq`, `ygjage`):
+// Checks the layering of Core's crates (slotledger `9ghrzq`, `ygjage`, `p8pkm3`):
 // which of our crates each may depend on, which outside crates a layer must
-// not carry, and that the pure rules read no clock, file, thread or socket.
-// Cargo refuses a cycle by itself; a wrong direction it accepts, hence this.
+// not carry, and which modules a crate's files may name.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+const ordered = ["app-rules", "app-infra", "app-local", "app-school", "app-jobs"];
+const genericModuleNames = new Set(["utils", "helpers", "common"]);
+// Our crates beside the rules and the infrastructure: the plan engine knows no business.
+const engineMayNotName = /\b(?:app_(?!rules\b|infra\b)|tool_|adpt_)\w+/g;
 
 // Our crates each layer may name. A crate missing here is not layered yet.
 const allowed = {
@@ -32,8 +36,8 @@ const refused = {
   "app-school": ["rusqlite"],
 };
 
-// `app-infra` holds HTTP beside the clock and durable files the store needs. The compiler cannot
-// keep the store off its HTTP client, so this does.
+// `app-infra` holds HTTP beside the clock and durable files the store needs.
+// The compiler cannot keep the store off its HTTP client, so this does.
 const storeMayNotName = /\bapp_infra::http\b/;
 
 // What the pure rules may not call. Types such as `Instant` may pass through
@@ -77,6 +81,107 @@ function sources(dir) {
     if (entry.isDirectory()) return entry.name === "tests" ? [] : sources(path);
     return entry.name.endsWith(".rs") ? [path] : [];
   });
+}
+
+// Blank comments and literals without moving source locations. Rust block
+// comments nest, so once inside one, only its opening and closing tokens count.
+function rustCode(source) {
+  const ignored = /\/\/[^\n]*|\/\*|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^'\\\n])'/gs;
+  const block = /\/\*|\*\//g;
+  let code = "";
+  let end = 0;
+  for (let match; (match = ignored.exec(source)); ) {
+    code += source.slice(end, match.index);
+    if (match[0] === "/*") {
+      block.lastIndex = ignored.lastIndex;
+      let depth = 1;
+      for (let token; depth > 0 && (token = block.exec(source)); ) {
+        depth += token[0] === "/*" ? 1 : -1;
+      }
+      ignored.lastIndex = block.lastIndex || source.length;
+    }
+    end = ignored.lastIndex;
+    code += source.slice(match.index, end).replace(/[^\n]/g, " ");
+  }
+  return code + source.slice(end);
+}
+
+// Find the first path segment of each branch in a use group. The caller
+// examines just the group it needs, leaving nested paths to their own module.
+function* useGroupMembers(code, start) {
+  const tokens = /[\w]+|[{},]/g;
+  tokens.lastIndex = start;
+  let depth = 1;
+  let first = true;
+  for (let token; (token = tokens.exec(code)); ) {
+    if (token[0] === "}") {
+      if (--depth === 0) return;
+    } else if (token[0] === "{") {
+      depth++;
+    } else if (depth === 1 && token[0] === ",") {
+      first = true;
+    } else if (depth === 1 && first) {
+      first = false;
+      yield { name: token[0], index: token.index };
+    }
+  }
+}
+
+function* crateMembers(code, depth) {
+  for (const path of code.matchAll(/\b(crate|super(?:\s*::\s*super)*)\s*::\s*(\w+|\{)/g)) {
+    const [, prefix, member] = path;
+    // A super path only names a top-level module when it reaches the root.
+    if (prefix !== "crate" && prefix.split("::").length !== depth) continue;
+    if (member === "{") {
+      yield* useGroupMembers(code, path.index + path[0].length);
+    } else {
+      yield { name: member, index: path.index };
+    }
+  }
+}
+
+for (const name of ordered) {
+  if (!ours.has(name)) continue;
+  const dir = join(root, "crates", name, "src");
+  const lib = join(dir, "lib.rs");
+  const libCode = rustCode(readFileSync(lib, "utf8"));
+  const declarations = [...libCode.matchAll(
+    /^[ \t]*(?:pub(?:\([^\n]*?\))?\s+)?mod\s+(\w+)\s*;/gm,
+  )];
+  const rank = new Map(declarations.map((declaration, index) => [declaration[1], index]));
+  for (const declaration of declarations) {
+    if (genericModuleNames.has(declaration[1])) {
+      const line = libCode.slice(0, declaration.index).split("\n").length;
+      problems.push(`${relative(root, lib)}:${line} names top-level module ${declaration[1]}; name its subject or state`);
+    }
+  }
+  for (const file of sources(dir)) {
+    if (file === lib) continue;
+    const parts = relative(dir, file).split(sep);
+    const [entry, child] = parts;
+    const owner = entry.replace(/\.rs$/, "");
+    if (!rank.has(owner)) continue;
+    const source = readFileSync(file, "utf8");
+    const location = (index) => `${relative(root, file)}:${source.slice(0, index).split("\n").length}`;
+    if ((!child || relative(dir, file) === join(owner, "mod.rs")) && !source.startsWith("//!")) {
+      problems.push(`${location(0)} must open with a //! sentence for module ${owner}`);
+    }
+    const code = rustCode(source);
+    const depth = parts.at(-1) === "mod.rs" ? parts.length - 1 : parts.length;
+    const inEngine = name === "app-jobs" && owner === "engine";
+    for (const { name: module, index } of crateMembers(code, inEngine ? depth : undefined)) {
+      if (inEngine && rank.has(module) && module !== owner) {
+        problems.push(`${location(index)} engine may not name crate::${module}`);
+      } else if (rank.get(module) > rank.get(owner)) {
+        problems.push(`${location(index)} ${owner} -> ${module}; ${module} is declared later in lib.rs`);
+      }
+    }
+    if (inEngine) {
+      for (const { 0: name, index } of code.matchAll(engineMayNotName)) {
+        problems.push(`${location(index)} engine may not name ${name}; of our crates it uses only app_rules and app_infra`);
+      }
+    }
+  }
 }
 
 for (const file of sources(join(root, "crates/app-rules/src"))) {

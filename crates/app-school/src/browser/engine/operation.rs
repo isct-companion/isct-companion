@@ -459,7 +459,7 @@ impl Inner {
         if let Some(previous) = previous {
             previous.cancel();
         }
-        log::info!(target: "app_core::school_browser", "web operation {id} started site={site:?} open_first={open_first}");
+        log::info!(target: "app_school::browser", "web operation {id} started site={site:?} open_first={open_first}");
         let plan = Plan {
             id,
             site,
@@ -548,7 +548,7 @@ impl Inner {
         // shared session is theirs until that view lands or leaves; no
         // identity is got or written for it but by their own action.
         if self.held(plan) {
-            log::info!(target: "app_core::school_browser", "web operation {} leaves the page: a sign-in by hand runs in another view", plan.id);
+            log::info!(target: "app_school::browser", "web operation {} leaves the page: a sign-in by hand runs in another view", plan.id);
             return None;
         }
         // ② The identity: as it is, verified, or signed in (the one chance).
@@ -576,7 +576,7 @@ impl Inner {
         if ready.signed_in {
             return Some(SchoolWebProblem::StillSignIn);
         }
-        log::info!(target: "app_core::school_browser", "web operation {} signing in: the page refused the verified identity", plan.id);
+        log::info!(target: "app_school::browser", "web operation {} signing in: the page refused the verified identity", plan.id);
         let identity = match self
             .sessions
             .sign_in_web(plan.profile, identity, plan.explicit)
@@ -751,7 +751,7 @@ impl Inner {
     }
 
     fn send(&self, plan: &Plan, url: Url) -> Option<()> {
-        log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), bare_path(&url));
+        log::info!(target: "app_school::browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), bare_path(&url));
         self.navigate_for(plan.browser, url, Some(plan.id))
     }
 
@@ -809,7 +809,7 @@ impl Inner {
             Some(())
         });
         if ended.is_some() {
-            log::info!(target: "app_core::school_browser", "web operation {id} ended site={site:?} problem={problem:?}");
+            log::info!(target: "app_school::browser", "web operation {id} ended site={site:?} problem={problem:?}");
             self.sync_cover(site);
             self.publish_page(site);
             {
@@ -832,7 +832,7 @@ impl Inner {
         });
         if let Some((view, covered)) = change {
             if let Err(error) = self.browser.cover(view, covered) {
-                log::warn!(target: "app_core::school_browser", "{:?} view not covered={covered}: {error}", view.site);
+                log::warn!(target: "app_school::browser", "{:?} view not covered={covered}: {error}", view.site);
             }
         }
     }
@@ -942,7 +942,7 @@ impl SchoolBrowserEngine {
         let Some((cancel, problem)) = stopped else {
             return false;
         };
-        log::info!(target: "app_core::school_browser", "signing in by hand site={site:?}");
+        log::info!(target: "app_school::browser", "signing in by hand site={site:?}");
         // Before the page under it shows again.
         if apart {
             self.0.sign_in_by_hand(site, problem);
@@ -980,7 +980,7 @@ impl AccountViews for Inner {
             if let Some(op) = &view.op {
                 op.cancel();
             }
-            log::info!(target: "app_core::school_browser", "{:?} view closed for a sign-out", view.id.site);
+            log::info!(target: "app_school::browser", "{:?} view closed for a sign-out", view.id.site);
             let _ = self.browser.dispose(view.id);
             self.publish_page(view.id.site);
         }

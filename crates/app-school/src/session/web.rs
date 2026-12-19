@@ -292,7 +292,7 @@ impl Shared {
                 }
                 let (count, started) = (cookies.len(), tokio::time::Instant::now());
                 let result = self.answer(seed.write(cookies), stop).await;
-                log::info!(target: "app_core::school_session", "{count} web cookies written in {} ms", started.elapsed().as_millis());
+                log::info!(target: "app_school::session", "{count} web cookies written in {} ms", started.elapsed().as_millis());
                 let _ = done.send(result);
             }
             Command::Clear { done } => {
@@ -323,7 +323,7 @@ impl Shared {
         let answer = match answered {
             Some(answer) => answer,
             None => {
-                log::warn!(target: "app_core::school_session", "the web cookie store did not answer in time; no writes until it does");
+                log::warn!(target: "app_school::session", "the web cookie store did not answer in time; no writes until it does");
                 guard(&self.state).stuck = true;
                 let answer = tokio::select! {
                     biased;
@@ -331,7 +331,7 @@ impl Shared {
                     _ = stop.closed() => return Err(WebError::Unavailable),
                 };
                 guard(&self.state).stuck = false;
-                log::info!(target: "app_core::school_session", "the web cookie store answered late");
+                log::info!(target: "app_school::session", "the web cookie store answered late");
                 answer
             }
         };

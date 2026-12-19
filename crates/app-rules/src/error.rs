@@ -210,7 +210,7 @@ impl CoreFailure {
     /// to stop, or the app closing, is no fault to look for later.
     pub fn logged(self) -> Self {
         if !self.ended() {
-            log::warn!(target: "app_core::failure", "{self}");
+            log::warn!(target: "app_rules::error", "{self}");
         }
         self
     }

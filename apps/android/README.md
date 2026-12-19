@@ -1,6 +1,6 @@
 # Android app
 
-Jetpack Compose shell over the Rust core (`crates/app-core` through the Kotlin
+Jetpack Compose shell over the Rust core (the `app-core` facade through the Kotlin
 SDK in `bindings/kotlin`). It is a screen-for-screen translation of the SwiftUI
 shell, so both phones look and behave alike: the shell renders Core read models,
 forwards intents and implements the platform ports; it keeps no business state

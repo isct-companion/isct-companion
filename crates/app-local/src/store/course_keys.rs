@@ -177,7 +177,7 @@ fn resolve_with(
                 None => insert(transaction, key, &formal)?,
                 // Two subjects of the registry are never merged.
                 Some(other) if *other != formal && is_formal(other) => {
-                    log::warn!(target: "app_core::data", "A key names two formal courses");
+                    log::warn!(target: "app_local::store", "A key names two formal courses");
                 }
                 Some(other) if *other != formal => {
                     if absorbed.insert(other.clone()) {
@@ -206,7 +206,7 @@ fn resolve_with(
                 if *other != course_id
                     && (is_formal(other) || is_manual_course(transaction, other)?) =>
             {
-                log::warn!(target: "app_core::data", "A key names two courses that keep their ids");
+                log::warn!(target: "app_local::store", "A key names two courses that keep their ids");
             }
             Some(other) if *other != course_id => {
                 if absorbed.insert(other.clone()) {
@@ -247,6 +247,6 @@ fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), D
     move_edited_course(transaction, from, into)?;
     // References moved by their JSON; the columns overlays are found by follow.
     index_overlay_columns(transaction, None)?;
-    log::info!(target: "app_core::data", "Merged two ids of one course");
+    log::info!(target: "app_local::store", "Merged two ids of one course");
     Ok(())
 }

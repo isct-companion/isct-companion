@@ -149,7 +149,7 @@ impl Inner {
                 };
                 done.push(browser);
                 let mut moved = inner.page_moves.subscribe();
-                log::info!(target: "app_core::school_browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
+                log::info!(target: "app_school::browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
                 if inner
                     .dispatch(browser, BrowserAction::Navigate(target))
                     .is_err()
@@ -173,7 +173,7 @@ impl Inner {
     /// for the view's landing waits for this page instead, as the navigation
     /// it sent.
     pub(super) fn return_to(&self, browser: BrowserId, own: Url) {
-        log::info!(target: "app_core::school_browser", "{:?} signed in; opening its own page host={} path={}", browser.site, own.host_str().unwrap_or("-"), bare_path(&own));
+        log::info!(target: "app_school::browser", "{:?} signed in; opening its own page host={} path={}", browser.site, own.host_str().unwrap_or("-"), bare_path(&own));
         let op = self.state.with(|state| {
             state
                 .views

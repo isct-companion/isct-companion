@@ -179,11 +179,11 @@ pub(super) fn settle<J: ReadJob>(
         batch.running.remove(key);
         match end {
             Verdict::Done { changed } => {
-                log::debug!(target: "app_core::sync", "{key} committed, {changed} rows changed");
+                log::debug!(target: "app_jobs::engine", "{key} committed, {changed} rows changed");
                 batch.done.insert(key.clone());
             }
             Verdict::Failed { kind, reason } => {
-                log::warn!(target: "app_core::sync", "{key} failed ({kind}): {reason}");
+                log::warn!(target: "app_jobs::engine", "{key} failed ({kind}): {reason}");
                 batch.failed.insert(
                     key.clone(),
                     FailedKey {

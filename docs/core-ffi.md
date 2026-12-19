@@ -1,9 +1,10 @@
 # Native Core SDK
 
-`crates/app-ffi` projects `app-core` into Swift and Kotlin using pinned UniFFI
-0.32.1. Core has no UniFFI, Tauri or mobile-framework dependency. The adapters
-share one domain contract (recorded in slotledger); transport naming follows
-each generated language rather than introducing a mobile HTTP server.
+`crates/app-ffi` exposes the `Core` facade from `app-core` to Swift and Kotlin
+using pinned UniFFI 0.32.1. The facade coordinates the rules, local store,
+school gateway and background jobs. The adapters share one domain contract
+(recorded in slotledger) and use the naming conventions of each generated
+language. Core's crates have no UniFFI, Tauri or mobile-framework dependency.
 
 ## Build and integration
 
@@ -131,9 +132,10 @@ Every failure is one shape, `CoreFailure`: a stable `code`, the `params` its cop
 interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
 `SdkException`) carries it in both directions. React to `code`, show the copy
 `error.<code>` (`errorCopyKey`) with the params, and never show or parse `detail`.
-The codes and the mapping from each Core error are one table,
-`crates/app-rules/src/error.rs`; the foreign `ErrorCode` enum is generated from
-it, so a new code needs its copy in the three catalogs and nothing here.
+The code list lives in `app_rules::error` and generates the foreign
+`ErrorCode` enum. Each crate maps its errors to codes and parameters through
+`Coded` beside the error types it owns. Add copy for a new code in the three
+catalogs.
 
 Core logs a failure once, as it crosses the boundary; a shell does not log it
 again. A cancelled call or a closing session is not logged. A failure a shell
@@ -202,18 +204,19 @@ lands; no Tauri adapter is imported into the SDK.
 ## OCR
 
 `ocr` is an optional Cargo feature; a base SDK works without model/runtime code.
-Scanner initialization is lazy. `prepareScanner()` loads the model and performs
-an inference warmup, which also allows device-side verification without private
-images. Model failure affects only this capability. Scan progress arrives as
+The SDK uses `tool-matrix` for scans and initializes the scanner lazily.
+`prepareScanner()` loads the model and warms up inference, which allows
+device-side verification without private images. Model failure affects only
+this capability. Scan progress arrives as
 `ocr-progress` with the operation ID; the shell converts HEIC to a supported image format before calling.
 
-The letter model runs on LiteRT on Android arm64: Core opens the
+The letter model runs on LiteRT on Android arm64: `tool-matrix` opens the
 `libLiteRt.so` the app packages from `com.google.ai.edge.litert:litert`
 (no Google Play services), so an SDK consumer that wants OCR declares that
 dependency too; without it `prepareScanner()` reports a model error. iOS
-device and simulator (arm64 and x86_64) run it on the system's Core ML from
-the model Core embeds, so the SDK links no inference library and needs only
-the CoreML framework. Android x86_64 builds the unavailable backend, including
+device and simulator (arm64 and x86_64) run the model embedded by
+`tool-matrix` using the system's CoreML framework.
+Android x86_64 builds the unavailable backend, including
 when the SDK's OCR feature is selected. Consumers use `capabilities().ocr` rather than
 checking operating-system strings. Android emulator tests cover this fallback;
 iOS simulator tests exercise model preparation and inference.

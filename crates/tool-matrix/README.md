@@ -126,7 +126,7 @@ on the host. `ISCT_MATRIX_ALPHABET_MODEL` can select local experimental weights
 at build time; ordinary builds embed the synthetic-only printed model documented
 under `models/alphabet/`. No captured card data belongs in that directory.
 
-Replay a recorded video as camera sessions through Core's driver (the phone
+Replay a recorded video as camera sessions through `tool_matrix::MatrixCameraDriver` (the phone
 path, one fresh session per second, on the recording's clock):
 
 ```sh
@@ -275,7 +275,7 @@ python scripts/ocr/matrix_video.py evaluate --data LOCAL/dataset-v1/evaluation-l
   replay below before any promotion.
 
 `matrix_session_replay VIDEO EXPECTED OUT` replays one recording as a fresh
-camera session at every second through Core's `MatrixCameraDriver` (`submit`,
+camera session at every second through `tool_matrix::MatrixCameraDriver` (`submit`,
 the phone path) with a clock that follows the recording, a latest-frame slot
 and one OCR consumer, and reports per window whether the session completed,
 whether every cell was right, wrong confirmed cells and a completed session

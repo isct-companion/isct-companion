@@ -77,7 +77,7 @@ fn install_logger() {
             true
         }
         fn log(&self, record: &log::Record<'_>) {
-            if record.target().starts_with("app_core::school_session") {
+            if record.target().starts_with("app_school::session") {
                 eprintln!("{}", record.args());
             }
         }

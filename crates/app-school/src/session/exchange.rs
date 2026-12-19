@@ -30,7 +30,7 @@ impl Inner {
     async fn take_web(&self, profile: SchoolAuthProfile, generation: u64, cookies: &[WebCookie]) {
         let account = self.account(profile);
         let Some(permit) = account.owner.permit_of(generation) else {
-            log::info!(target: "app_core::school_session", "web cookies of an ended account generation dropped profile={profile:?}");
+            log::info!(target: "app_school::session", "web cookies of an ended account generation dropped profile={profile:?}");
             return;
         };
         self.restore(profile).await;
@@ -45,7 +45,7 @@ impl Inner {
             }
             _ => {
                 let adopted = account.identity.adopt(Snapshot { cookies });
-                log::info!(target: "app_core::school_session", "signed in by hand; its identity is the account's profile={profile:?} generation={adopted}");
+                log::info!(target: "app_school::session", "signed in by hand; its identity is the account's profile={profile:?} generation={adopted}");
                 true
             }
         };
@@ -98,7 +98,7 @@ impl Inner {
         let Some((_, identity)) = self.account(profile).identity.usable() else {
             return Ok(None);
         };
-        log::info!(target: "app_core::school_session", "writing the saved identity into a cold view profile={profile:?} identity={identity}");
+        log::info!(target: "app_school::session", "writing the saved identity into a cold view profile={profile:?} identity={identity}");
         let write = self.seed(profile, identity, cancel, |sessions, profile, identity| {
             let (snapshot, current) = sessions.account(profile).identity.usable()?;
             (current == identity).then_some(snapshot)
@@ -111,7 +111,7 @@ impl Inner {
     #[cfg(feature = "volatile-web-sessions")]
     pub(super) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         let account = self.account(profile);
-        log::info!(target: "app_core::school_session", "the web refused the written identity profile={profile:?} generation={generation}");
+        log::info!(target: "app_school::session", "the web refused the written identity profile={profile:?} generation={generation}");
         account.identity.invalidate(generation);
         self.changed();
         self.publish();

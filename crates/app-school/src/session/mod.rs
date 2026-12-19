@@ -441,7 +441,7 @@ impl WebWrite {
             Ok(Ok(Err(WebError::Stale))) => Err(WebStop::Stale),
             Ok(Ok(Err(WebError::Unsupported))) => Err(WebStop::Unsupported),
             answer => {
-                log::warn!(target: "app_core::school_session", "web cookies not written: {answer:?}");
+                log::warn!(target: "app_school::session", "web cookies not written: {answer:?}");
                 Err(WebStop::Storage)
             }
         }
@@ -579,7 +579,7 @@ impl SchoolSessions {
             auth.lift_refusal(profile)
         })
         .await;
-        log::info!(target: "app_core::school_session", "the person got past the school's page on the web profile={profile:?} {lifted:?}");
+        log::info!(target: "app_school::session", "the person got past the school's page on the web profile={profile:?} {lifted:?}");
         inner.changed();
         inner.publish();
     }
@@ -904,7 +904,7 @@ impl SchoolSessions {
         }
         let forgotten = self.0.forget(&[profile], unfinished).await;
         drop(closed);
-        log::info!(target: "app_core::school_session", "account barrier done profile={profile:?} {forgotten:?}");
+        log::info!(target: "app_school::session", "account barrier done profile={profile:?} {forgotten:?}");
         self.0
             .account(profile)
             .identity
@@ -948,7 +948,7 @@ impl SchoolSessions {
                 .set_configured(self.0.auth.configured(account.profile));
         }
         drop(closed);
-        log::info!(target: "app_core::school_session", "sessions reset {forgotten:?}");
+        log::info!(target: "app_school::session", "sessions reset {forgotten:?}");
         self.0.changed();
         self.0.publish();
         forgotten
@@ -1280,11 +1280,11 @@ impl Inner {
         match deleted {
             Ok((token, session)) => {
                 if let Err(error) = token {
-                    log::warn!(target: "app_core::school_session", "LMS token not deleted profile={profile:?}: {error}");
+                    log::warn!(target: "app_school::session", "LMS token not deleted profile={profile:?}: {error}");
                     unfinished.push("the LMS token");
                 }
                 if let Err(error) = session {
-                    log::warn!(target: "app_core::school_session", "session not deleted profile={profile:?}: {error}");
+                    log::warn!(target: "app_school::session", "session not deleted profile={profile:?}: {error}");
                     unfinished.push("the saved school session");
                 }
             }
@@ -1351,19 +1351,19 @@ impl Inner {
         let wait = self.web.clear(&self.tasks);
         match tokio::time::timeout(WEB_STORE_LIMIT, wait).await {
             Ok(Ok(Ok(()))) => {
-                log::info!(target: "app_core::school_session", "school websites cleared");
+                log::info!(target: "app_school::session", "school websites cleared");
                 true
             }
             Ok(Ok(Err(error))) => {
-                log::warn!(target: "app_core::school_session", "school websites not cleared: {error}");
+                log::warn!(target: "app_school::session", "school websites not cleared: {error}");
                 false
             }
             Ok(Err(_)) => {
-                log::warn!(target: "app_core::school_session", "school websites not cleared: the queue stopped");
+                log::warn!(target: "app_school::session", "school websites not cleared: the queue stopped");
                 false
             }
             Err(_) => {
-                log::warn!(target: "app_core::school_session", "school websites not cleared yet; the clear runs once the store answers");
+                log::warn!(target: "app_school::session", "school websites not cleared yet; the clear runs once the store answers");
                 false
             }
         }

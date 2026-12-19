@@ -98,7 +98,7 @@ macro_rules! over {
             $read.await
         };
         if via == Via::Token && falls_back(&first) {
-            log::warn!(target: "app_core::net::moodle", "LMS token path cannot serve this key; reading it with the session cookie");
+            log::warn!(target: "app_school::moodle", "LMS token path cannot serve this key; reading it with the session cookie");
             $reader.cookie($attempt).await?;
             let $transport = $reader.transport(Via::Cookie)?;
             $read.await
@@ -154,7 +154,7 @@ impl LmsReader {
                     return Ok(Via::Token);
                 }
                 Err(error) if error.wants_cookie_fallback() => {
-                    log::warn!(target: "app_core::net::moodle", "LMS token transport unavailable ({error}); reading this key with the session cookie");
+                    log::warn!(target: "app_school::moodle", "LMS token transport unavailable ({error}); reading this key with the session cookie");
                 }
                 Err(error) => return Err(KeyError::new(MoodleFunction::SiteInfo.name(), error)),
             }
@@ -238,7 +238,7 @@ impl LmsReader {
             match read {
                 Ok((courses, grids)) => return self.validated(courses, grids),
                 Err(error) if error.wants_cookie_fallback() => {
-                    log::warn!(target: "app_core::net::moodle", "LMS token path cannot serve the enrolment ({error}); reading it with the session cookie");
+                    log::warn!(target: "app_school::moodle", "LMS token path cannot serve the enrolment ({error}); reading it with the session cookie");
                     self.cookie(attempt).await?;
                 }
                 Err(error) => return Err(error),
@@ -251,7 +251,7 @@ impl LmsReader {
     }
 
     fn validated(&self, courses: Vec<Value>, grids: Vec<Value>) -> Result<LmsEnrolment, KeyError> {
-        log::info!(target: "app_core::net::moodle", "LMS enrolment read terms={:?}", grids.iter().map(super::grid_term).collect::<Vec<_>>());
+        log::info!(target: "app_school::moodle", "LMS enrolment read terms={:?}", grids.iter().map(super::grid_term).collect::<Vec<_>>());
         validate_enrolment(
             json!({"language": self.language, "courses": courses, "timetables": grids}),
         )

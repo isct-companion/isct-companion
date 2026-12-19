@@ -43,6 +43,44 @@ If port 4173 is occupied, Vite selects another port. The native development
 configuration expects port 4173, so stop the old process before restarting the
 desktop app.
 
+### Where Core code goes
+
+| Crate | Responsibility |
+| --- | --- |
+| `app-rules` | Computes domain results and read models from supplied data and time. |
+| `app-infra` | Provides the clock, task ownership, durable writes, vault port and HTTP base. |
+| `app-local` | Owns SQLite and local files, and writes imported records with their source and version. |
+| `app-school` | Signs in, manages sessions, reads and writes school sites, and drives embedded school pages. |
+| `app-jobs` | Runs background work through a plan engine concerned only with scheduling. |
+| `app-core` | Wires the layers together and handles the person's commands and queries through the `Core` facade. |
+| `app-ffi` | Exposes Core to the Swift and Kotlin shells through UniFFI. |
+| `adpt-isct` | Parses school data. |
+| `tool-matrix` | Reads Matrix cards from camera frames and photos. |
+| `tool-vpn` | Defines what the app and the privileged VPN helper say to each other. |
+| `tool-vpn-helper` | The helper itself: a root program that holds the campus VPN tunnel on desktop. |
+| `tool-printer` | Implements campus printing. |
+
+The desktop entry point, `app-ffi` and `isctcomp` enter through `app-core`.
+Dependencies point down from `app-core` through `app-jobs`,
+`app-local` and `app-school`, then `app-infra` and `app-rules`.
+`app-local` and `app-school` cannot depend on each other. Rules do no I/O
+and receive the time as an argument. The plan engine uses only its own module,
+`app-rules` and `app-infra` from the workspace. The parser and the
+compile-time optional tools sit alongside the layers.
+
+Only the school-to-store-to-page flow for courses, assignments, exams and the
+timetable is split by layer. Keep other features together. Cloud sync and
+public data belong in `app-jobs`. The exam-share library and campus map belong
+in `app-core`.
+
+Declare top-level modules in `lib.rs` in dependency order, lowest first.
+Separate declarations by blank lines so rustfmt keeps their order. A module
+can use itself and the modules above it. Name each module for its subject or
+state and open it with a `//!` sentence stating its scope and limits. Give
+each file one responsibility and use sibling modules through the interface
+they expose. Run `yarn core:layers` to check the dependency rules. The
+in-crate check covers `app-rules` through `app-jobs`.
+
 ### The command line
 
 `isctcomp` runs Core without a window: `isctcomp <domain> <action>`, with
@@ -57,11 +95,11 @@ cargo run -p app-core --features cli --bin isctcomp -- --help
 cargo run -p app-core --features cli --bin isctcomp -- query today --data <folder>
 ```
 
-Its commands are the operations of `crates/app-core/src/operations.rs`. A
+Its commands come from Core's operation registry. A
 `WorkspaceQuery` or `WorkspaceIntent` added to Core is one by itself. A new
-desktop command or phone SDK method has to be placed in
-`crates/app-core/src/tests/operations.rs`: as an operation, or with the reason
-it is none. `isctcomp operations` lists every operation with its arguments and
+desktop command or phone SDK method has to be covered by the operation contract
+tests, either as an operation or with the reason it is none.
+`isctcomp operations` lists every operation with its arguments and
 `isctcomp types` the answers' types.
 
 Only one process opens a data folder, so quit the app first; opening one
@@ -178,7 +216,12 @@ apps/desktop/
   src-tauri/               Tauri host, native ports, commands and HTTP MCP
   tests/                   every frontend test: harness, unit, e2e and live
   public/                  desktop web assets
-crates/app-core/           authoritative domain state, services and storage
+crates/app-core/           Core facade, commands, queries and wiring
+crates/app-jobs/           plan engine and background jobs
+crates/app-local/          SQLite, ingest and local files
+crates/app-school/         school sessions, requests and embedded pages
+crates/app-infra/          shared I/O and runtime infrastructure
+crates/app-rules/          pure domain rules and read models
 crates/adpt-isct/          stateless school parsers, page scripts and URLs
 crates/tool-matrix/        Matrix scan, optional OCR engine, model and replay tools
 crates/app-ffi/            native Core facade and generated contract bridge

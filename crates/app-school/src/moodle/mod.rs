@@ -160,7 +160,7 @@ impl KeyError {
 
     /// A rejected read: the parser's reason is logged, not carried.
     fn parse(error: SchoolParseError) -> Self {
-        log::warn!(target: "app_core::net::moodle", "LMS key rejected: {error}");
+        log::warn!(target: "app_school::moodle", "LMS key rejected: {error}");
         Self::new("validate", MoodleError::Malformed("rejected by validation"))
     }
 
@@ -439,7 +439,7 @@ impl MoodleClient {
             (added, added)
         });
         if added {
-            log::warn!(target: "app_core::net::moodle", "LMS token cannot serve {}; its keys read with the session cookie", function.name());
+            log::warn!(target: "app_school::moodle", "LMS token cannot serve {}; its keys read with the session cookie", function.name());
         }
     }
 
@@ -566,7 +566,7 @@ impl MoodleClient {
     ) -> Result<Vec<Value>, KeyError> {
         let page = "my/index.php";
         let current = read_timetable(&dashboard.html, &dashboard.url).ok_or_else(|| {
-            log::warn!(target: "app_core::net::moodle", "LMS timetable unreadable: {}", timetable_shape(&dashboard.html));
+            log::warn!(target: "app_school::moodle", "LMS timetable unreadable: {}", timetable_shape(&dashboard.html));
             KeyError::new("my/", MoodleError::Malformed("timetable"))
         })?;
         let current_term = grid_term(&current);
@@ -613,14 +613,14 @@ impl MoodleClient {
                 match read_timetable(&html, &post_url) {
                     Some(grid) if grid_term(&grid) == expected => grids.push(grid),
                     Some(grid) => {
-                        log::warn!(target: "app_core::net::moodle", "LMS timetable for {expected} answered {}", grid_term(&grid));
+                        log::warn!(target: "app_school::moodle", "LMS timetable for {expected} answered {}", grid_term(&grid));
                         return Err(KeyError::new(
                             page,
                             MoodleError::Malformed("timetable quarter"),
                         ));
                     }
                     None => {
-                        log::warn!(target: "app_core::net::moodle", "LMS timetable for {expected} unreadable: {}", timetable_shape(&html));
+                        log::warn!(target: "app_school::moodle", "LMS timetable for {expected} unreadable: {}", timetable_shape(&html));
                         return Err(KeyError::new(page, MoodleError::Malformed("timetable")));
                     }
                 }
@@ -654,7 +654,7 @@ impl MoodleClient {
             {
                 Ok(Ok(token)) => Ok(token),
                 Ok(Err(error)) => {
-                    log::warn!(target: "app_core::net::moodle", "LMS token vault read failed: {error}");
+                    log::warn!(target: "app_school::moodle", "LMS token vault read failed: {error}");
                     Err(())
                 }
                 Err(_) => Err(()),
@@ -681,7 +681,7 @@ impl MoodleClient {
         if let Ok(Err(error)) = result {
             // The token still works for this process; the next launch
             // replaces it.
-            log::warn!(target: "app_core::net::moodle", "LMS token vault write failed: {error}");
+            log::warn!(target: "app_school::moodle", "LMS token vault write failed: {error}");
         }
     }
 

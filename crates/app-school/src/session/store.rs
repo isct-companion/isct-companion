@@ -71,7 +71,7 @@ impl Inner {
                 let loaded = tokio::task::spawn_blocking(move || {
                     let _permit = blocking;
                     if let Err(error) = auth.load_refusals() {
-                        log::warn!(target: "app_core::school_session", "refusals not read: {error}");
+                        log::warn!(target: "app_school::session", "refusals not read: {error}");
                     }
                     let saved = auth.load_session(profile).ok().flatten()?;
                     Saved::decode(&saved)
@@ -96,7 +96,7 @@ impl Inner {
                         }
                     }
                 }
-                log::info!(target: "app_core::school_session", "restored the saved session profile={profile:?}");
+                log::info!(target: "app_school::session", "restored the saved session profile={profile:?}");
             })
             .await;
         // The jars and refusals are known now, no longer unchecked.
@@ -159,7 +159,7 @@ impl Inner {
         })
         .await;
         if let Ok(Err(error)) = stored {
-            log::warn!(target: "app_core::school_session", "session not saved profile={profile:?}: {error}");
+            log::warn!(target: "app_school::session", "session not saved profile={profile:?}: {error}");
         }
     }
 }
