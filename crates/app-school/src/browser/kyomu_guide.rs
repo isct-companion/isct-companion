@@ -63,7 +63,7 @@ pub(crate) fn validate(items: Vec<GuideItem>) -> Result<Vec<GuideItem>, GuideErr
 }
 
 /// The script evaluated on 教務Web pages while a guide is active.
-pub fn script(items: &[GuideItem]) -> Option<String> {
+pub(crate) fn script(items: &[GuideItem]) -> Option<String> {
     if items.is_empty() {
         return None;
     }

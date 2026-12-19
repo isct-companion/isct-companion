@@ -1,4 +1,4 @@
-//! Reader for the six approved 教務Web pages, fetched by `net::kyomu`.
+//! Reader for the six approved 教務Web pages, fetched by `app_school::kyomu`.
 //!
 //! It produces the same `KyomuPayload` the former injected reader produced,
 //! so validation (`parse_payload`) and persistence (`apply_kyomu_payload`)

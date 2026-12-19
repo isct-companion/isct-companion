@@ -1,18 +1,23 @@
-//! Main-app widget publishing, serialized with reset and owned by PlanEngine.
+//! The home-screen widgets: the snapshot published for them, as a duty of the
+//! plan engine that a reset pauses, and where a tap leads. What a snapshot
+//! holds is `app_rules::views::widgets`'s.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::{
-    data::DataStore,
-    facade::ReadModelError,
-    net::BoxFuture,
-    plan::{BackgroundWork, Duty, PlanHints},
-    runtime_tasks::RuntimeTaskError,
-    schedule::{
-        self,
+use crate::read_models::ReadModelError;
+use app_infra::{clock, diagnostics, http::BoxFuture, tasks::RuntimeTaskError};
+use app_jobs::{
+    engine::{BackgroundWork, Duty},
+    sync::PlanHints,
+};
+use app_local::store::DataStore;
+use app_rules::{
+    error::RuleError,
+    schedule::occurrence,
+    views::{
+        timetable,
         widgets::{self, WidgetDestination, WidgetHashes, WidgetKind, WidgetPublication},
-        ScheduleError,
     },
-    workspace_changes, Core,
+    workspace::{changes, records},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -21,11 +26,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 #[derive(Debug, thiserror::Error)]
 pub enum WidgetError {
     #[error(transparent)]
-    Schedule(#[from] ScheduleError),
+    Schedule(#[from] RuleError),
     #[error(transparent)]
     Serialization(#[from] serde_json::Error),
     #[error(transparent)]
-    Data(#[from] crate::data::DataError),
+    Data(#[from] app_local::store::DataError),
     #[error(transparent)]
     Runtime(#[from] RuntimeTaskError),
     #[error("Widget storage: {0}")]
@@ -67,78 +72,64 @@ pub enum WidgetRoute {
     UnavailableAssignment,
 }
 
-impl Core {
-    pub fn attach_widgets(&self, port: Arc<dyn WidgetPort>, render_boundaries: bool) {
-        self.widgets.attach(port, render_boundaries);
-    }
-
-    pub fn refresh_widgets(&self) {
-        self.widgets.refresh();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn widget_publication(
-        &self,
-        now: DateTime<Utc>,
-    ) -> Result<WidgetPublication, WidgetError> {
-        publication(&self.store, now)
-    }
-
-    pub fn widget_route(
-        &self,
-        destination: WidgetDestination,
-    ) -> Result<WidgetRoute, ReadModelError> {
-        use WidgetDestination::*;
-        let view = || {
-            let fields = workspace_changes::loaded_fields(widgets::READS.iter().copied());
-            self.store.view(&fields)
-        };
-        Ok(match destination {
-            Course { key, date } => {
-                let (workspace, school, _) = view()?;
-                let days = schedule::calendar_between(&workspace, &school, &date, &date)?;
-                let item = days
-                    .into_iter()
-                    .flat_map(|day| day.occurrences)
-                    .find(|row| row.key == key && row.cancelled != Some(true));
-                match item {
-                    Some(row) if row.kind == schedule::OccurrenceKind::Exam => {
-                        row.term_id.map_or(WidgetRoute::UnavailableCourse, |term| {
-                            WidgetRoute::Exam {
-                                key: row.key,
-                                term,
-                                date,
-                            }
+/// Where a tap on a widget leads now: to what the widget showed, or that it is
+/// no longer there.
+pub(crate) fn route(
+    store: &DataStore,
+    destination: WidgetDestination,
+) -> Result<WidgetRoute, ReadModelError> {
+    use WidgetDestination::*;
+    let view = || {
+        let fields = changes::loaded_fields(widgets::READS.iter().copied());
+        store.view(&fields)
+    };
+    Ok(match destination {
+        Course { key, date } => {
+            let (workspace, school, _) = view()?;
+            let days = timetable::calendar_between(&workspace, &school, &date, &date)?;
+            let item = days
+                .into_iter()
+                .flat_map(|day| day.occurrences)
+                .find(|row| row.key == key && row.cancelled != Some(true));
+            match item {
+                Some(row) if row.kind == occurrence::OccurrenceKind::Exam => {
+                    row.term_id
+                        .map_or(WidgetRoute::UnavailableCourse, |term| WidgetRoute::Exam {
+                            key: row.key,
+                            term,
+                            date,
                         })
-                    }
-                    Some(row) if row.kind == schedule::OccurrenceKind::Course => row
-                        .course_id
-                        .map_or(WidgetRoute::UnavailableCourse, |course_id| {
-                            WidgetRoute::Course { course_id }
-                        }),
-                    _ => WidgetRoute::UnavailableCourse,
                 }
+                Some(row) if row.kind == occurrence::OccurrenceKind::Course => row
+                    .course_id
+                    .map_or(WidgetRoute::UnavailableCourse, |course_id| {
+                        WidgetRoute::Course { course_id }
+                    }),
+                _ => WidgetRoute::UnavailableCourse,
             }
-            Assignment { id } => {
-                let (workspace, _, _) = view()?;
-                let row = schedule::visible_by_id(&workspace, "assignments", &id)
-                    .filter(|row| row["hidden"].as_bool() != Some(true));
-                row.map_or(WidgetRoute::UnavailableAssignment, |row| {
-                    let course_id = schedule::text(row, "courseId")
-                        .filter(|id| schedule::visible_by_id(&workspace, "courses", id).is_some())
-                        .map(str::to_owned);
-                    WidgetRoute::Assignment { id, course_id }
-                })
-            }
-            Timetable => WidgetRoute::Timetable,
-            Assignments => WidgetRoute::Assignments,
-            Sync => WidgetRoute::Sync,
-        })
-    }
+        }
+        Assignment { id } => {
+            let (workspace, _, _) = view()?;
+            let row = records::visible_by_id(&workspace, "assignments", &id)
+                .filter(|row| row["hidden"].as_bool() != Some(true));
+            row.map_or(WidgetRoute::UnavailableAssignment, |row| {
+                let course_id = records::text(row, "courseId")
+                    .filter(|id| records::visible_by_id(&workspace, "courses", id).is_some())
+                    .map(str::to_owned);
+                WidgetRoute::Assignment { id, course_id }
+            })
+        }
+        Timetable => WidgetRoute::Timetable,
+        Assignments => WidgetRoute::Assignments,
+        Sync => WidgetRoute::Sync,
+    })
 }
 
-fn publication(store: &DataStore, now: DateTime<Utc>) -> Result<WidgetPublication, WidgetError> {
-    let fields = workspace_changes::loaded_fields(widgets::READS.iter().copied());
+pub(crate) fn publication(
+    store: &DataStore,
+    now: DateTime<Utc>,
+) -> Result<WidgetPublication, WidgetError> {
+    let fields = changes::loaded_fields(widgets::READS.iter().copied());
     let (workspace, school, _) = store.view(&fields)?;
     Ok(widgets::project(&workspace, &school, now)?)
 }
@@ -186,7 +177,7 @@ impl Publisher {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn attach(&self, port: Arc<dyn WidgetPort>, render_boundaries: bool) {
+    pub(crate) fn attach(&self, port: Arc<dyn WidgetPort>, render_boundaries: bool) {
         let mut state = self.state();
         state.port = Some(port);
         state.display = render_boundaries.then(Display::default);
@@ -194,7 +185,7 @@ impl Publisher {
         self.refresh();
     }
 
-    fn refresh(&self) {
+    pub(crate) fn refresh(&self) {
         {
             let mut state = self.state();
             if state.display.is_some() {
@@ -222,7 +213,7 @@ impl Publisher {
         if let Some(port) = &state.port {
             port.clear()?;
             if let Err(error) = port.reload(&WidgetKind::ALL) {
-                crate::diagnostics::report("widgets", &error);
+                diagnostics::report("widgets", &error);
             }
         }
         Ok(())
@@ -241,7 +232,7 @@ impl Publisher {
             return Ok(());
         };
         let generation = engine.generation();
-        let now = crate::clock::now();
+        let now = clock::now();
         let (port, rebuild) = {
             let mut state = self.state();
             let Some(port) = state.port.clone().filter(|_| !state.paused) else {
@@ -278,7 +269,7 @@ impl Publisher {
                     .is_none_or(|old| old.get(kind) != snapshot.content_hash.get(kind))
             });
             if changed.contains(&true) {
-                snapshot.generated_at = crate::clock::now();
+                snapshot.generated_at = clock::now();
                 let json = serde_json::to_string(&snapshot)?;
                 port.replace(&json)?;
                 let (courses, assignments) = snapshot.metrics();
@@ -377,8 +368,8 @@ impl Duty for Publisher {
                 // Another normal lifecycle or workspace event can retry.
                 let mut state = self.state();
                 state.renew = None;
-                state.advance_display(crate::clock::now());
-                crate::diagnostics::report("widgets", &error);
+                state.advance_display(clock::now());
+                diagnostics::report("widgets", &error);
             }
         })
     }

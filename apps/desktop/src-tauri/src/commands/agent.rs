@@ -4,7 +4,7 @@ use crate::{
     agent_server::{AgentAccess, AgentConnection},
     CommandError,
 };
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 use tauri::Manager;
 
 fn access(app: &tauri::AppHandle) -> Result<tauri::State<'_, AgentAccess>, CommandError> {

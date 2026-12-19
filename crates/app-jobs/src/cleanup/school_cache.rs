@@ -1,12 +1,11 @@
 //! Drops cached school content nobody has used for a long time, so the
 //! database does not only grow.
 //!
-//! TTLs (`sync_state::ttl`) say when a key is read again; gc says when its
+//! TTLs (`freshness::ttl`) say when a key is read again; gc says when its
 //! content is deleted. Whatever gc deletes, it invalidates the key in the
 //! same transaction, so the key reads as missing and the next open reads it
 //! in full instead of renewing an empty copy by validator or freeze.
-use app_local::store::sync_state;
-use app_local::store::{versioned::content_hash, DataError};
+use app_local::store::{sync_state, versioned::content_hash, DataError};
 use app_rules::freshness::{Dataset, Key, KeyState, Term};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection};

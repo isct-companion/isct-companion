@@ -7,7 +7,7 @@ const PUBLIC_HOSTS: [&str; 2] = [super::DATA_HOST, super::API_HOST];
 /// resolver that refuses every name but [`PUBLIC_HOSTS`]. The demo never
 /// starts a school or cloud request on its own; this is the backstop. The
 /// system proxy stays, so public Isct-Data downloads where it needs one.
-pub fn network_gate(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+pub(crate) fn network_gate(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     builder.dns_resolver(std::sync::Arc::new(PublicOnly))
 }
 

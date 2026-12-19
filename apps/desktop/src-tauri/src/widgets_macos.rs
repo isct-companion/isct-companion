@@ -1,6 +1,6 @@
 use app_core::{
-    schedule::widgets::{WidgetDestination, WidgetKind},
-    widgets::{WidgetError, WidgetPort, WidgetRoute},
+    ports::{WidgetError, WidgetPort},
+    views::{WidgetDestination, WidgetKind, WidgetRoute},
 };
 use std::{
     ffi::{c_char, c_void, CStr},

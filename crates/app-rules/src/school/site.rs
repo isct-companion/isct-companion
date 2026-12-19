@@ -62,7 +62,7 @@ impl SchoolSite {
         }
     }
 
-    pub const fn name_key(self) -> &'static str {
+    pub(crate) const fn name_key(self) -> &'static str {
         match self {
             Self::SciencePortal => "web.site.sciencePortal",
             Self::ScienceLms => "web.site.scienceLms",

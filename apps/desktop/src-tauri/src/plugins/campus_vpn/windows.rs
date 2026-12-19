@@ -2,7 +2,7 @@
 //! installed once through the UAC prompt. The helper binary is its own
 //! installer (`isct-vpn-helper.exe install`, crates/tool-vpn-helper/src/windows.rs).
 use super::helper::{converse, io_error, Install};
-use app_core::vpn::{HelperReport, VpnError};
+use app_core::{campus_vpn::VpnError, ports::HelperReport};
 use std::{
     fs::OpenOptions,
     io::ErrorKind,
@@ -125,7 +125,7 @@ pub(crate) fn run_install(resources: &Path) -> Result<Install, String> {
         .collect();
     let parameters = HSTRING::from(format!(
         "install --server {}",
-        app_core::vpn::f5::CAMPUS_APM_HOST
+        app_core::campus_vpn::CAMPUS_APM_HOST
     ));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,

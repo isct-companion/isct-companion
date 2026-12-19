@@ -3,7 +3,7 @@
 //! phones from what was shared into the app.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-pub use app_rules::files::submission::SubmissionFile;
+use app_rules::files::submission::SubmissionFile;
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read, path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::Instant};

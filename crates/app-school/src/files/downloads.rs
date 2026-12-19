@@ -14,8 +14,7 @@ use crate::{
         AccountWait, Attempt, Blocked, OpError, Operation, Permit, RunError, SchoolSessions, Site,
     },
 };
-pub use adpt_isct::lms::ResolvedResource;
-use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page};
+use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
 use app_infra::http::{BoxFuture, USER_AGENT};
 use app_infra::tasks::RuntimeTasks;
 use reqwest::header::{
@@ -596,8 +595,6 @@ impl SmallPool {
         }
     }
 }
-
-pub use app_rules::files::names::partial_download_owner;
 
 struct TempPath {
     path: PathBuf,

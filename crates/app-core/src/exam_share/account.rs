@@ -1,6 +1,7 @@
 //! The account's lifecycle: signing in, the service's consent, resuming a
 //! stored account, the requests sent for it, signing out and deleting it.
 use super::*;
+use app_infra::clock;
 
 impl ExamShare {
     pub(super) async fn connect(
@@ -49,7 +50,7 @@ impl ExamShare {
             return Err(ExamError::InvalidInput);
         }
         let expires = session.token.as_ref().ok_or(ExamError::SignedOut)?.expires;
-        if expires <= crate::clock::now().timestamp() + 60 {
+        if expires <= clock::now().timestamp() + 60 {
             self.renew(session).await?;
         }
         let register = |session: &Session| -> Result<_, ExamError> {
@@ -94,7 +95,7 @@ impl ExamShare {
         if session
             .token
             .as_ref()
-            .is_some_and(|token| token.expires <= crate::clock::now().timestamp() + 60)
+            .is_some_and(|token| token.expires <= clock::now().timestamp() + 60)
         {
             let _ = interrupt(cancel, self.renew(session)).await;
         }
@@ -312,7 +313,7 @@ impl ExamShare {
         }
         self.connected(session)?;
         let current = session.token.as_ref().ok_or(ExamError::SignedOut)?;
-        if current.expires <= crate::clock::now().timestamp() + 60 {
+        if current.expires <= clock::now().timestamp() + 60 {
             self.renew(session).await?;
         }
         let send = |session: &Session| -> Result<_, ExamError> {

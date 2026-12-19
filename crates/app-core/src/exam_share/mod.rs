@@ -1,4 +1,6 @@
-//! Native client for the ScienceTokyoExam sharing service.
+//! Past exams: the client of the ScienceTokyoExam sharing service, with its
+//! account, its files on disk and its uploads. Whole in one place; nothing
+//! else in Core knows the service.
 // A demo build answers every action from its scene (`demo`), which leaves
 // this client unused there.
 #![cfg_attr(feature = "demo", allow(dead_code))]
@@ -19,16 +21,13 @@ mod subjects;
 mod upload;
 mod upload_file;
 pub use model::*;
-#[cfg(feature = "demo")]
-pub(crate) use remote::SubjectRecords;
 
-use crate::oauth::{code_exchange::OAuthClient, NativeBrowserAuth};
-use crate::{
-    data::DataStore,
-    events::CoreEvent,
-    oauth::OAuthError,
-    ports::{EventSink, SecretVault},
+use app_infra::{
+    oauth::{code_exchange::OAuthClient, NativeBrowserAuth, OAuthError},
+    vault::SecretVault,
 };
+use app_local::store::DataStore;
+use app_rules::error::{Coded, ErrorCode};
 use client::Client;
 use identity::{SavedSession, SessionToken};
 use reqwest::Method;
@@ -127,11 +126,57 @@ pub enum ExamError {
     UploadRegistered,
 }
 
+// A failure anyone meets the same way everywhere (offline, timed out, this
+// device's storage, cancelled, a malformed request) takes the shared code;
+// only a failure the person acts on differently on this service gets an
+// `exam-share-` code of its own.
+impl Coded for ExamError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Network => ErrorCode::Network,
+            Self::Timeout => ErrorCode::Timeout,
+            Self::Unavailable | Self::Response => ErrorCode::Unavailable,
+            Self::Storage => ErrorCode::Storage,
+            Self::Cancelled => ErrorCode::Cancelled,
+            Self::InvalidInput => ErrorCode::InvalidInput,
+            Self::Unsupported => ErrorCode::ExamShareUnsupported,
+            Self::SignedOut => ErrorCode::ExamShareSignedOut,
+            Self::Expired => ErrorCode::ExamShareExpired,
+            Self::Denied => ErrorCode::ExamShareDenied,
+            Self::Consent => ErrorCode::ExamShareConsent,
+            Self::Administrator => ErrorCode::ExamShareAdministrator,
+            Self::EmailTaken => ErrorCode::ExamShareEmailTaken,
+            Self::NotFound | Self::SubjectNotFound => ErrorCode::ExamShareNotFound,
+            Self::Rejected => ErrorCode::ExamShareRejected,
+            Self::SharingBlocked => ErrorCode::ExamShareSharingBlocked,
+            Self::Identity => ErrorCode::ExamShareIdentity,
+            Self::AlreadyReported => ErrorCode::ExamShareAlreadyReported,
+            Self::Quota => ErrorCode::ExamShareQuota,
+            Self::UploadNoFiles => ErrorCode::ExamShareUploadNoFiles,
+            Self::UploadSubject => ErrorCode::ExamShareUploadSubject,
+            Self::UploadTeacher => ErrorCode::ExamShareUploadTeacher,
+            Self::UploadYear => ErrorCode::ExamShareUploadYear,
+            Self::UploadOccasion => ErrorCode::ExamShareUploadOccasion,
+            Self::UploadOccasionNumber => ErrorCode::ExamShareUploadOccasionNumber,
+            Self::UploadRole => ErrorCode::ExamShareUploadRole,
+            Self::UploadNotFound => ErrorCode::ExamShareUploadNotFound,
+            Self::UploadNoteLength => ErrorCode::ExamShareUploadNoteLength,
+            Self::UploadFile => ErrorCode::ExamShareUploadFile,
+            Self::UploadMixed => ErrorCode::ExamShareUploadMixed,
+            Self::UploadSize => ErrorCode::ExamShareUploadSize,
+            Self::UploadDuplicate => ErrorCode::ExamShareUploadDuplicate,
+            Self::UploadQuota => ErrorCode::ExamShareUploadQuota,
+            Self::UploadPending | Self::UploadInUse | Self::UploadRegistered => {
+                ErrorCode::ExamShareUploadPending
+            }
+        }
+    }
+}
+
 /// Check the staged file selection against `limit`, the service's size for
 /// one material when known, without preparing a PDF or contacting the
 /// service. The service checks the draft when it is sent.
 fn upload_readiness(files: &[ExamUploadFile], limit: Option<u64>) -> ExamUploadReadiness {
-    use crate::error_code::Coded;
     let reason_key = upload_file::validate_selection(files, limit.unwrap_or(u64::MAX))
         .err()
         .map(|error| format!("error.{}", error.code().name()));
@@ -214,10 +259,13 @@ async fn interrupt<T>(
     }
 }
 
+/// Hears of every change of the account shells show.
+pub(crate) type AccountChanged = Arc<dyn Fn(ExamAccount) + Send + Sync>;
+
 /// The account as shells last saw it. A change, upload progress included,
 /// goes out as `CoreEvent::ExamAccount`, so shells never poll for it.
 pub(super) struct Publisher {
-    events: Arc<dyn EventSink>,
+    changed: AccountChanged,
     shown: std::sync::Mutex<ExamAccount>,
 }
 
@@ -249,7 +297,7 @@ impl Publisher {
         edit(&mut shown);
         if *shown != before {
             // Events are hints: a shell reads the account when it shows it.
-            let _ = self.events.emit(CoreEvent::ExamAccount(shown.clone()));
+            (self.changed)(shown.clone());
         }
     }
 }
@@ -293,7 +341,7 @@ impl ExamShare {
         folder: PathBuf,
         version: String,
         sign_in: Option<ExamSignIn>,
-        events: Arc<dyn EventSink>,
+        changed: AccountChanged,
     ) -> Result<Self, ExamError> {
         let api = Client::new(version.clone())?;
         let saved = Self::stored_session(vault.as_ref(), &folder)?;
@@ -311,7 +359,7 @@ impl ExamShare {
         };
         let upload = upload::settled_status(upload::pending_upload(&folder, &session));
         let publisher = Arc::new(Publisher {
-            events,
+            changed,
             shown: std::sync::Mutex::new(ExamAccount {
                 status: session.status.clone(),
                 email: session.saved.as_ref().map(|saved| saved.email.clone()),
@@ -664,9 +712,9 @@ fn course_subject(
     let (workspace, school, _) = store
         .view(&["courses", "lmsCourses"].into())
         .map_err(|_| ExamError::Storage)?;
-    let course = crate::schedule::visible_by_id(&workspace, "courses", course_id)
+    let course = app_rules::workspace::records::visible_by_id(&workspace, "courses", course_id)
         .ok_or(ExamError::NotFound)?;
-    let codes = crate::schedule::subject_codes(&workspace, &school, course);
+    let codes = app_rules::views::search::subject_codes(&workspace, &school, course);
     let class_id = course
         .get("offeringId")
         .and_then(Value::as_str)

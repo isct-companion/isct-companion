@@ -2,13 +2,15 @@
 //! and the decisions under it, slotledger table t59): which term a key
 //! belongs to, the threshold a visible page renews it at, and the shorter
 //! values a key takes while its content is moving. The base TTLs are
-//! `sync_state::ttl`; what a key's change makes due elsewhere is in the
+//! `freshness::ttl`; what a key's change makes due elsewhere is in the
 //! keyspace (`KeyState::due_marks`, `d/azfvr2`). `planner::evaluate` and
 //! `planner::next_due` share these rules.
 use super::intents::View;
-use app_local::ingest::lms::{current_lms_term, lms_course_term, StoredLmsCourse};
-use app_local::store::sync_state;
-use app_rules::freshness::{Dataset, Key, KeyState, Term};
+use app_rules::freshness::{
+    self,
+    lms::{current_lms_term, lms_course_term, StoredLmsCourse},
+    Dataset, Key, KeyState, Term,
+};
 use chrono::{DateTime, Datelike, Duration, Utc};
 
 /// A key whose content changed this recently is on its busy-period values
@@ -59,10 +61,10 @@ pub(crate) fn term(
     }
 }
 
-/// `sync_state::ttl` with the busy-period values: while the grades or the
+/// `freshness::ttl` with the busy-period values: while the grades or the
 /// declared courses change, they are read daily.
 pub(crate) fn ttl(key: &Key, term: Term, busy: bool) -> Option<Duration> {
-    let base = sync_state::ttl(key, term)?;
+    let base = freshness::ttl(key, term)?;
     let busy_ttl = match (key.dataset, key.key.as_str()) {
         (Dataset::KyomuPage, "grades" | "declared") if busy => Some(Duration::days(1)),
         _ => None,

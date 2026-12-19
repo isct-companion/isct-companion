@@ -7,7 +7,7 @@ use std::sync::Mutex;
 fn document(events: Value) -> Value {
     let partial =
         json!({"exportedAt": "2026-01-01T00:00:00Z", "tables": {"personal_events": events}});
-    cloud_merge::merge(&partial, &partial)
+    cloud::merge(&partial, &partial)
 }
 
 fn event(id: &str) -> Value {
@@ -122,7 +122,10 @@ struct ConflictState {
 }
 
 impl WorkspaceTransport for ConflictOnce {
-    fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    fn read<'a>(
+        &'a self,
+        _provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         Box::pin(async move { Ok(Some(self.state.lock().unwrap().remote.clone())) })
     }
 
@@ -131,7 +134,7 @@ impl WorkspaceTransport for ConflictOnce {
         _provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         _expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             let mut state = self.state.lock().unwrap();
             state.writes += 1;
@@ -206,7 +209,7 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
 #[tokio::test]
 async fn exhausted_remote_revision_returns_before_writing() {
     let original = document(json!([]));
-    let normalized = cloud_merge::merge(&original, &original);
+    let normalized = cloud::merge(&original, &original);
     let mut remote = make_workspace_file(normalized.clone(), "remote", None, None).unwrap();
     remote.revision = u64::MAX;
     let transport = ConflictOnce {
@@ -253,7 +256,7 @@ struct Objects {
 }
 
 impl ObjectStore for Objects {
-    fn read<'a>(&'a self, _provider: CloudProvider) -> BoxFuture<'a, Option<StoredObject>> {
+    fn read<'a>(&'a self, _provider: CloudProvider) -> DocumentFuture<'a, Option<StoredObject>> {
         Box::pin(async move { Ok(self.stored.lock().unwrap().clone()) })
     }
 
@@ -262,7 +265,7 @@ impl ObjectStore for Objects {
         _provider: CloudProvider,
         bytes: Vec<u8>,
         expected: Option<String>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             self.writes.lock().unwrap().push(expected.clone());
             let mut stored = self.stored.lock().unwrap();

@@ -33,7 +33,7 @@ pub(crate) struct SignInText {
 #[cfg(target_os = "macos")]
 impl SignInText {
     pub(crate) fn title_for(&self, host: &str) -> String {
-        let site = app_core::lifecycle::school_site_name_key(&format!("https://{host}/"))
+        let site = app_core::school::school_site_name_key(&format!("https://{host}/"))
             .and_then(|key| self.sites.iter().find(|(name, _)| *name == key))
             .map_or(host, |(_, name)| *name);
         self.title.replace("{{site}}", site)

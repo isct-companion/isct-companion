@@ -1,7 +1,8 @@
 //! The stored facts one evaluation plans from.
-use app_local::ingest::lms::StoredLmsCourse;
-use app_rules::freshness::{Due, Key, KeyState};
-use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::{
+    freshness::{lms::StoredLmsCourse, Due, Key, KeyState},
+    workspace::changes::WorkspaceChange,
+};
 use app_school::session::auth::SchoolAuthProfile;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -17,7 +18,7 @@ pub(crate) struct ReferenceWatch {
     pub(crate) key: Key,
     pub(crate) index_url: String,
     /// `references::reference_due`: the validator and held-version
-    /// rules of public files on top of `sync_state::due`.
+    /// rules of public files on top of `freshness::due`.
     pub(crate) due: Due,
     /// When a reference that is fresh now goes stale.
     pub(crate) stale_at: Option<DateTime<Utc>>,

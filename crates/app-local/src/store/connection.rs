@@ -61,7 +61,7 @@ pub(super) struct Connections {
 
 impl Connections {
     /// Opens the write connection, then the read connections, on the file
-    /// `data::root` made ready at the current schema.
+    /// `store::root` made ready at the current schema.
     pub(super) fn open(paths: &StorePaths) -> Result<Self, DataError> {
         let path = paths.store_db();
         let mut writer = Connection::open(&path)?;

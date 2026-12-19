@@ -161,7 +161,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
                 writeln!(source, "        {field}: {value:?},")?;
             }
             // The school sites' names, which Core names by key
-            // (`app_core::lifecycle::school_site_name_key`).
+            // (`app_core::school::school_site_name_key`).
             writeln!(source, "        sites: &[")?;
             for (key, value) in &catalog {
                 if key.starts_with("web.site.")
@@ -272,9 +272,6 @@ fn main() {
     if apple && !isolated && (os != "macos" || !debug || entitled) {
         println!("cargo::rustc-cfg=icloud");
     }
-    // `tests/school_ingest_boundaries.rs` reads a course list saved from a
-    // real account; it compiles only when its directory is given.
-    capture_gate::dir("moodle_ws_captures", "MOODLE_WS_CAPTURES");
     // Windows reads the Matrix card with LiteRT. tool-matrix's build fetched the
     // pinned DLL; stage it where tauri.windows.conf.json bundles it beside
     // the executable (before tauri_build checks that the resource exists).

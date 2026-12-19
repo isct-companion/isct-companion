@@ -33,7 +33,7 @@ pub fn offset() -> TimeDelta {
 
 /// The moment the scene shows: 2026-07-23 10:20 JST.
 #[cfg(feature = "demo")]
-pub fn scene_start() -> DateTime<Utc> {
+pub(crate) fn scene_start() -> DateTime<Utc> {
     use chrono::TimeZone;
     Utc.with_ymd_and_hms(2026, 7, 23, 1, 20, 0)
         .single()

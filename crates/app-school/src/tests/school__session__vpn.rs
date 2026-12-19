@@ -1,6 +1,6 @@
 //! The walk into the campus VPN against the real portal proxy and APM.
 //! Ignored by default: it needs a Tokyo Tech account with campus VPN access
-//! in the variables `school_session::login`'s live tests read
+//! in the variables `session::login`'s live tests read
 //! (`ISCT_TOKYO_ID`, `ISCT_TOKYO_PASSWORD`, `ISCT_TOKYO_MATRIX`), reaches
 //! the school, and spends one sign-in and one APM session per run. It never
 //! prints or stores what they hold.

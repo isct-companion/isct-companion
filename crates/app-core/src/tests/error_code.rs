@@ -19,7 +19,7 @@ fn failures_serialize_their_stable_code_and_params() {
             "detail": term.to_string(),
         })
     );
-    let plain = crate::kyomu_guide::GuideError::TooManyCourses;
+    let plain = app_school::browser::kyomu_guide::GuideError::TooManyCourses;
     assert_eq!(
         serde_json::to_value(CoreFailure::of(&plain)).unwrap(),
         serde_json::json!({

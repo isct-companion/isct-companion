@@ -6,8 +6,8 @@
 use super::model::{ExamClass, ExamDocument, ExamSubject, ExamSubjectPage, ExamTeacher};
 use super::sets;
 use super::ExamError;
-use crate::data::DataStore;
-use crate::locale::{ContentLanguage, Localized};
+use app_local::store::DataStore;
+use app_rules::text::locale::{ContentLanguage, Localized};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 

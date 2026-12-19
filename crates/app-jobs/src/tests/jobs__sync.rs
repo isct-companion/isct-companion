@@ -24,11 +24,14 @@ use super::{PlanEngine, ReadRefused, ReadRequest};
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
-use app_local::ingest::lms::StoredLmsCourse;
-use app_local::store::sync_state::{self, Commit, Dataset, Key, KeyState, Outcome};
-use app_local::store::DataStore;
-use app_rules::freshness::{failure::ReadFailure, Due};
-use app_rules::school::site::SchoolSite;
+use app_local::store::{
+    sync_state::{self, Commit},
+    DataStore,
+};
+use app_rules::{
+    freshness::{failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState, Outcome},
+    school::site::SchoolSite,
+};
 use app_school::hosts::Host;
 use app_school::moodle::TokenFact;
 use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService};
@@ -70,7 +73,7 @@ fn stored(
             key: name.into(),
             fetched_at: fetched,
             validator: None,
-            outcome: fetched.map(|_| sync_state::Outcome::Complete),
+            outcome: fetched.map(|_| Outcome::Complete),
             message: None,
             failures: u32::from(next_eligible.is_some()),
             next_eligible,
@@ -1562,7 +1565,8 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
     inputs.states.insert(key, state);
     let next =
         |foreground| planner::next_due(&inputs, foreground, &[], &[], &HashMap::new(), now());
-    let ttl = sync_state::ttl(&announcements, app_rules::freshness::Term::Current).unwrap();
+    let ttl =
+        app_rules::freshness::ttl(&announcements, app_rules::freshness::Term::Current).unwrap();
     assert_eq!(next(true), Some(now() + ttl));
     assert_eq!(next(false), None);
 }

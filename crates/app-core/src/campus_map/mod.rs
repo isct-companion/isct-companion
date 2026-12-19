@@ -1,8 +1,8 @@
 //! The campus map: Isct-Data's export (format 3, `campus-map/v3`), where the
-//! rooms and buildings the room table names are (`crate::rooms`), and the map
-//! page itself.
-//! Core downloads and stores the file (`reference_refresh`, the `campus_map`
-//! cache table). Browse offers the reference download before the first file arrives.
+//! rooms and buildings the room table names are (`app_rules::rooms`), and the
+//! map page itself. Downloading the file is `app_jobs::public::references`'s
+//! and storing it the store's (the `campus_map` cache table). Browse offers
+//! the reference download before the first file arrives.
 //!
 //! The page is Core's: shells open it, on a room string or on none, forward what the
 //! person does as [`CampusMapIntent`]s and draw the [`CampusMapScene`] each
@@ -12,7 +12,12 @@
 //!
 //! Every `pub` serde type in this file crosses the FFI as a record
 //! (`app-ffi/build.rs`); the export's own shape stays in `export`.
-use app_rules::campus_map as export;
+use app_local::store::{DataError, DataStore};
+use app_rules::{
+    campus_map as export,
+    error::{Coded, ErrorCode},
+    text::locale::ContentLanguage,
+};
 mod geometry;
 mod map;
 mod page;
@@ -21,15 +26,10 @@ mod search;
 mod service;
 pub use service::CampusMapService;
 
-use crate::data::{DataError, DataStore};
-use crate::locale::ContentLanguage;
 use map::Map;
 use page::Page;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
-
-#[allow(unused_imports)] // Old paths until the layer cutover.
-pub(crate) use export::{CampusMapFile, FORMAT_VERSION, MAX_COMPRESSED_BYTES, MAX_JSON_BYTES};
 
 /// WGS84 degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -425,7 +425,7 @@ pub struct CampusMapScene {
 pub struct CampusMapSearchResult {
     /// What selecting it sends.
     pub place: CampusMapPlace,
-    /// What the room is called (`crate::rooms`), or the building's name.
+    /// What the room is called (`app_rules::rooms`), or the building's name.
     pub title: String,
     pub building_name: String,
     /// Campus name in the selected content language.
@@ -470,6 +470,25 @@ pub enum CampusMapError {
     PhotoRefused(u16),
     #[error("The photo could not be sent: {0}")]
     Network(String),
+}
+
+impl Coded for CampusMapError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Invalid(_) | Self::Storage(_) => ErrorCode::Storage,
+            Self::Unavailable | Self::PhotoUnavailable => ErrorCode::Unavailable,
+            Self::PhotoInvalid(_) => ErrorCode::InvalidInput,
+            Self::PhotoTooLarge => ErrorCode::TooLarge,
+            Self::Network(_) => ErrorCode::Network,
+            // A retired key or a clock far off: this build needs an update.
+            Self::PhotoRefused(401 | 426) => ErrorCode::Compatibility,
+            Self::PhotoRefused(413) => ErrorCode::TooLarge,
+            Self::PhotoRefused(429) => ErrorCode::Busy,
+            // Outside Japan (the inbox answers only Japanese IPs), or the inbox
+            // is down.
+            Self::PhotoRefused(_) => ErrorCode::Unavailable,
+        }
+    }
 }
 
 impl From<DataError> for CampusMapError {

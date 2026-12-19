@@ -1,41 +1,39 @@
-//! The website screenshot scene: a fictional second-year Computer Science
-//! student on Thursday 2026-07-23 at 10:20 JST, in 2026 2Q.
+//! The website screenshot scene, written into an empty store: a fictional
+//! second-year Computer Science student on Thursday 2026-07-23 at 10:20 JST,
+//! in 2026 2Q.
 //!
 //! Only a `demo` build (`yarn desktop:demo` or the iOS `Demo`
 //! configuration, the separate debug app `app.isctcompanion.demo`) compiles
-//! this. Its clock starts at
-//! [`scene_start`] (`app_infra::clock`), its school accounts read as signed in
-//! (`SchoolAuthService::demo`), its HTTP clients reach only public data and announcements
-//! (`app_infra::http`), and [`seed`] writes `scene.json` once, through the
-//! same ingest functions and intents a real sync and real edits use. Course
-//! codes, the calendar and exams are public; everything personal (names,
-//! notes, past-exam files) is made up.
+//! this. Its clock starts at `scene_start` (`app_infra::clock`), its school
+//! accounts read as signed in (`SchoolAuthService::demo`), its HTTP clients
+//! reach only public data and announcements (`app_infra::http`), and [`seed`]
+//! writes `scene.json` once, through the same ingest functions and intents a
+//! real sync and real edits use. Course codes, the calendar and exams are
+//! public; everything personal (names, notes, past-exam files) is made up.
 
-use crate::course_materials::{course_folder, material_path};
-use crate::data::{DataError, DataStore, WorkspaceChangeSource};
-use crate::exam_share::SubjectRecords;
-use crate::lms_ingest::{
-    apply_lms_assign, apply_lms_course, apply_lms_deadlines, apply_lms_enrolment,
-};
-use crate::notes::CourseFolder;
-use crate::sync_state::{self, Key};
-use crate::workspace::{EditedRow, WorkspaceIntent};
-use crate::Core;
+use crate::{workspace::WorkspaceIntent, Core};
 use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
+use app_infra::clock;
+use app_local::{
+    files::{
+        materials::{course_folder, material_path},
+        notes::CourseFolder,
+    },
+    ingest::lms::{apply_lms_assign, apply_lms_course, apply_lms_deadlines, apply_lms_enrolment},
+    store::{sync_state, DataError, DataStore, WorkspaceChangeSource},
+};
+use app_rules::{freshness::Key, workspace::records::EditedRow};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-#[allow(unused_imports)] // Old paths until the layer cutover.
-pub(crate) use app_infra::{clock::scene_start, http::network_gate};
-
 /// The search-algorithms slides the scene's lecture 11 opens.
-pub(crate) const SAMPLE_PDF: &[u8] = include_bytes!("search-algorithms.pdf");
+const SAMPLE_PDF: &[u8] = include_bytes!("search-algorithms.pdf");
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Scene {
+struct Scene {
     offerings: Vec<Value>,
     enrolment: LmsEnrolment,
     contents: Vec<LmsCourseContent>,
@@ -50,7 +48,6 @@ pub(crate) struct Scene {
     fresh: Vec<LmsCourseContent>,
     materials: Vec<Material>,
     notes: Vec<Note>,
-    pub(crate) past_exams: Vec<SubjectRecords>,
 }
 
 /// A downloaded course file: the scene's sample PDF at `url`'s local path.
@@ -70,7 +67,7 @@ struct Note {
     text: String,
 }
 
-pub(crate) fn scene() -> Result<&'static Scene, String> {
+fn scene() -> Result<&'static Scene, String> {
     static SCENE: OnceLock<Result<Scene, String>> = OnceLock::new();
     SCENE
         .get_or_init(|| {
@@ -109,7 +106,7 @@ pub fn seed(core: &Core) -> Result<(), String> {
         .catalog_upsert_offerings(&scene.offerings)
         .map_err(text)?;
     school_pull(store, |tx| {
-        let now = app_infra::clock::now();
+        let now = clock::now();
         apply_lms_enrolment(tx, &scene.enrolment, now)?;
         for content in &scene.contents {
             apply_lms_course(tx, content, now)?;
@@ -147,7 +144,7 @@ pub fn seed(core: &Core) -> Result<(), String> {
     mutate(core, WorkspaceIntent::MarkAllRecentSeen)?;
     school_pull(store, |tx| {
         for content in &scene.fresh {
-            apply_lms_course(tx, content, app_infra::clock::now())?;
+            apply_lms_course(tx, content, clock::now())?;
         }
         Ok(())
     })?;
@@ -174,7 +171,7 @@ pub fn seed(core: &Core) -> Result<(), String> {
 
 fn school_pull(
     store: &DataStore,
-    write: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), crate::lms_ingest::IngestError>,
+    write: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), app_local::ingest::lms::IngestError>,
 ) -> Result<(), String> {
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), write)
@@ -189,7 +186,7 @@ fn mutate(core: &Core, intent: WorkspaceIntent) -> Result<(), String> {
 fn course_id(store: &DataStore, lms_course: u64) -> Result<String, String> {
     store
         .write(None, |tx| {
-            crate::data::course_keys::lookup(tx, &format!("lms:{lms_course}"))
+            app_local::store::course_keys::lookup(tx, &format!("lms:{lms_course}"))
         })
         .map_err(|error: DataError| text(error))?
         .ok_or_else(|| format!("demo LMS course {lms_course} has no course"))

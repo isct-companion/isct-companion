@@ -40,15 +40,11 @@ pub use workspace_write::WorkspaceWrite;
 use app_rules::announcements::{next_boundary, DISMISSED};
 use app_rules::school::site::SchoolSite;
 use app_rules::school::styles::{of_site, settings_key, updated};
-pub use app_rules::workspace::backup::parse_import;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
-pub use app_rules::workspace::backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION};
 use app_rules::workspace::changes::WorkspaceChange;
 use app_rules::workspace::checks::{current_shape, validate_local_record, validate_user_record};
 use app_rules::workspace::fields::HISTORY;
-pub use app_rules::workspace::initial::initial_workspace;
 use app_rules::workspace::records::{normalize_optional_nulls, string_field};
-pub use app_rules::workspace::settings::{apply_form_edit, apply_preferences};
 use app_rules::workspace::settings::{
     retire_providers, settings_parts, synced_preference, validate_setting, validate_settings,
 };
@@ -60,8 +56,6 @@ use defaults::*;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};
-
-pub use app_rules::merge::cloud as cloud_merge;
 
 #[cfg(feature = "agent")]
 pub use root::StoreKind;
@@ -485,7 +479,7 @@ impl DataStore {
     /// What `site`'s pages take: this device's styles switch for the site,
     /// off by default, and the CSS and script the person saved in the place
     /// of the app's, empty while it is off or they kept the app's. A site
-    /// the app has no look for (`school_browser::presets`) has no switch.
+    /// the app has no look for (`app_rules::school::styles`) has no switch.
     pub fn school_page_customization(
         &self,
         site: SchoolSite,

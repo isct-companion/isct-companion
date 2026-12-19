@@ -1,8 +1,10 @@
-use super::{
-    AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
-    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
+use app_local::{
+    ingest::subscriptions::{
+        AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
+        ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
+    },
+    store::{versioned::content_hash, KnownCourseFiles},
 };
-use app_local::store::versioned::content_hash;
 use app_rules::rooms::RoomTableFile;
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -136,8 +138,6 @@ fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
     }
     Ok(url)
 }
-
-pub(crate) use app_local::store::KnownCourseFiles;
 
 fn exam_scope(path: &str, year: i32, kind: ExamFeedKind) -> Option<(String, String)> {
     let parts: Vec<_> = path.split('/').collect();
@@ -345,7 +345,7 @@ impl SubscriptionClient {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
         let source = index
             .campus_map
-            .get(&app_rules::campus_map::FORMAT_VERSION.to_string())
+            .get(&app_rules::freshness::reference::CAMPUS_MAP_FORMAT.to_string())
             .ok_or("the required campus map format is not published in this index")?;
         let url = source_url(&base, source)?;
         if known_hash == Some(source.hash.as_str()) {

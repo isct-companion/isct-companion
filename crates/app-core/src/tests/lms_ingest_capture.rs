@@ -1,5 +1,6 @@
 //! The captured Moodle answers (app-school's mapping tests) through to the store.
 use adpt_isct::lms::id_of;
+use app_local::store::migrations;
 use app_school::moodle::capture::{course_rows, course_state};
 use serde_json::{json, Value};
 
@@ -21,9 +22,14 @@ fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
 /// outside the enrolment is not written.
 #[test]
 fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
-    use crate::data::{commit_on, migrations};
-    use crate::lms_ingest::{apply_lms_course, apply_lms_enrolment, stored_modules, IngestError};
-    use crate::workspace_changes::{changes_for, touches_user_data, WorkspaceChange};
+    use app_local::{
+        ingest::lms::{apply_lms_course, apply_lms_enrolment, stored_modules, IngestError},
+        store::{
+            commit_on,
+            workspace_changes::{changes_for, touches_user_data},
+        },
+    };
+    use app_rules::workspace::changes::WorkspaceChange;
     let course_id: u64 = env!("MOODLE_COURSE_ID")
         .parse()
         .expect("MOODLE_COURSE_ID is a course id");

@@ -3,7 +3,7 @@ name = "app-core"
 version = "1.0.0-rc.1"
 edition = "2021"
 rust-version = "1.90"
-description = "Shared IsctCompanion domain logic and state"
+description = "IsctCompanion application layer: the Core facade, commands, queries and the features kept whole"
 
 [features]
 default = []
@@ -16,14 +16,14 @@ mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
 agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
-ts = ["app-jobs/ts", "dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-local/ts", "app-school/ts"]
+ts = ["app-jobs/ts", "dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
 demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
-campus-printer = ["app-school/campus-printer", "dep:ipp", "tokio/net"]
+campus-printer = ["app-school/campus-printer", "dep:ipp"]
 campus-vpn = ["app-school/campus-vpn"]
 # The web view forgets session cookies when the process ends (WebKit,
 # WebView2), so an account's first view is given the saved identity before its
@@ -69,9 +69,9 @@ dirs = { version = "7", optional = true }
 rpassword = { version = "7", optional = true }
 rprompt = { version = "2", optional = true }
 keyring = { version = "4.2", optional = true }
-rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", "backup"] }
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "system-proxy", "json", "form", "query", "stream", "cookies"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "stream"] }
 bytes = "1"
 sha2 = "0.11"
 hmac = { version = "0.13", optional = true }

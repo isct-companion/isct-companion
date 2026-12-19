@@ -5,7 +5,7 @@ use app_core::exam_share::{ExamAction, ExamAnswer, ExamError, ExamUploadFile};
 #[cfg(not(feature = "demo"))]
 use app_core::os_vault::OsVault;
 #[cfg(not(feature = "demo"))]
-use app_core::{exam_share::ExamSignIn, oauth::code_exchange};
+use app_core::{exam_share::ExamSignIn, ports::installed_client};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -17,7 +17,7 @@ use uuid::Uuid;
 /// Open Core's ScienceTokyoExam client with the system browser for sign-in.
 #[cfg(not(feature = "demo"))]
 pub(crate) fn open(app: &tauri::AppHandle, vault: OsVault) {
-    let sign_in = code_exchange::installed_client().map(|client| ExamSignIn {
+    let sign_in = installed_client().map(|client| ExamSignIn {
         client,
         browser: Arc::new(SystemBrowser(app.clone())),
     });

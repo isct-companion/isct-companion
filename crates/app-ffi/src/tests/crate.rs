@@ -3,6 +3,7 @@ use crate::{
     ports::{CloudObject, NativeCloud, NativeVault},
     types::*,
 };
+use app_core::sync;
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -279,7 +280,7 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
     };
     f.commit(admitted(2026, "2026-3Q")).await.unwrap();
     let mut periods: Vec<TeachingPeriod> =
-        crate::json::project(app_core::schedule::default_teaching_periods()).unwrap();
+        crate::json::project(app_core::views::default_teaching_periods()).unwrap();
     assert_eq!(periods[5].periods, vec![11, 12]);
     periods[5].start_time = "20:00".into();
     periods[5].end_time = "21:40".into();
@@ -460,7 +461,7 @@ fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
         periods: vec![1, 2, 3],
     };
     assert!(refused(
-        &crate::json::project_input::<_, app_core::schedule::WorkspaceQuery>(bad),
+        &crate::json::project_input::<_, app_core::views::WorkspaceQuery>(bad),
         ErrorCode::InvalidInput
     ));
     // The same mismatch on the way out is Core's fault, not the caller's.
@@ -472,7 +473,7 @@ fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
 
 #[test]
 fn a_school_session_event_crosses_the_ffi_types_unchanged() {
-    use app_core::school_session as core;
+    use app_core::school as core;
     let unavailable = core::SchoolProfileSession {
         sign_out_pending: false,
         refusal_unsaved: false,
@@ -525,40 +526,39 @@ fn a_school_session_event_crosses_the_ffi_types_unchanged() {
 /// and carry timestamps as text; the JSON both sides agree on must not change.
 #[test]
 fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
-    use app_core::plan as core;
     let retry = chrono::DateTime::parse_from_rfc3339("2026-10-20T03:00:00Z")
         .unwrap()
         .with_timezone(&chrono::Utc);
-    let snapshot = core::SyncSnapshot {
+    let snapshot = sync::SyncSnapshot {
         generation: 3,
         resetting: false,
-        attention: core::SyncAttention {
-            primary: Some(core::SyncWork::Held {
+        attention: sync::SyncAttention {
+            primary: Some(sync::SyncWork::Held {
                 run: "run-1".into(),
             }),
-            problem: Some(core::SyncAttentionProblem::Account {
-                profile: app_core::school_auth::SchoolAuthProfile::TokyoTech,
+            problem: Some(sync::SyncAttentionProblem::Account {
+                profile: app_core::school::SchoolAuthProfile::TokyoTech,
                 presentation: None,
             }),
             busy: false,
         },
-        runs: vec![core::RunView {
+        runs: vec![sync::RunView {
             run: "run-1".into(),
             dataset: "lms.course".into(),
-            label: core::Label {
+            label: sync::Label {
                 key: "sync.dataset.lms.course".into(),
                 args: json!({"term": "2026-3Q"}),
             },
-            priority: core::Priority::Interactive,
+            priority: sync::Priority::Interactive,
             done: 4,
             total: Some(9),
             current: None,
             scope: Some("123".into()),
             retry: None,
-            held: Some(core::Held::Backoff { until: retry }),
-            failure: Some(core::SyncFailure {
+            held: Some(sync::Held::Backoff { until: retry }),
+            failure: Some(sync::SyncFailure {
                 kind: "http-503".into(),
-                reason: core::Label {
+                reason: sync::Label {
                     key: "syncStatus.failure.serverFailed".into(),
                     args: json!({ "status": "503" }),
                 },
@@ -570,12 +570,12 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
         }],
         sources: vec![],
         // A status with data in its state, and its times as text.
-        references: vec![core::ReferenceStatus {
+        references: vec![sync::ReferenceStatus {
             kind: "calendar".into(),
             year: Some(2026),
-            status: core::DataStatus {
-                state: core::DataState::Waiting {
-                    held: core::Held::Cellular,
+            status: sync::DataStatus {
+                state: sync::DataState::Waiting {
+                    held: sync::Held::Cellular,
                 },
                 checked_at: Some(retry),
                 changed_at: None,
@@ -589,46 +589,45 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
     let hint = Hint::Open {
         view: SyncView::Course { lms_course_id: 123 },
     };
-    let core_hint: core::Hint = crate::json::project_input(hint).unwrap();
+    let core_hint: sync::Hint = crate::json::project_input(hint).unwrap();
     assert_eq!(
         core_hint,
-        core::Hint::Open {
-            view: core::View::Course { lms_course_id: 123 }
+        sync::Hint::Open {
+            view: sync::View::Course { lms_course_id: 123 }
         }
     );
-    let network: core::Hint = crate::json::project_input(Hint::Network {
+    let network: sync::Hint = crate::json::project_input(Hint::Network {
         network: SyncNetwork::Cellular,
     })
     .unwrap();
     assert_eq!(
         network,
-        core::Hint::Network {
-            network: core::Network::Cellular
+        sync::Hint::Network {
+            network: sync::Network::Cellular
         }
     );
 }
 
 #[test]
 fn school_outcomes_project_into_the_generated_ffi_types() {
-    let outcome = app_core::school_service::IngestOutcome {
-        site: app_core::lifecycle::SchoolSite::ScienceLms,
+    let outcome = app_core::sync::IngestOutcome {
+        site: app_core::school::SchoolSite::ScienceLms,
         kind: "courses".into(),
-        state: app_core::school_service::IngestState::Error,
+        state: app_core::sync::IngestState::Error,
         changed: 2,
         message: "partial result".into(),
     };
     let outcomes: Vec<IngestOutcome> = crate::json::project(vec![outcome]).unwrap();
     assert!(matches!(outcomes[0].state, IngestState::Error));
     assert_eq!(outcomes[0].changed, 2);
-    let unavailable: IngestOutcome =
-        crate::json::project(app_core::school_service::IngestOutcome {
-            site: app_core::lifecycle::SchoolSite::Kyomu,
-            kind: "gpa".into(),
-            state: app_core::school_service::IngestState::Unavailable,
-            changed: 0,
-            message: "This page is not offered to this account.".into(),
-        })
-        .unwrap();
+    let unavailable: IngestOutcome = crate::json::project(app_core::sync::IngestOutcome {
+        site: app_core::school::SchoolSite::Kyomu,
+        kind: "gpa".into(),
+        state: app_core::sync::IngestState::Unavailable,
+        changed: 0,
+        message: "This page is not offered to this account.".into(),
+    })
+    .unwrap();
     assert!(matches!(unavailable.state, IngestState::Unavailable));
     assert_eq!(unavailable.changed, 0);
 }

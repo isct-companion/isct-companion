@@ -22,7 +22,6 @@ volatile-web-sessions = ["app-core/volatile-web-sessions"]
 demo = ["app-core/demo"]
 
 [dependencies]
-adpt-isct = { path = "../adpt-isct" }
 app-core = { path = "../app-core", features = ["mobile-reminders"] }
 tool-matrix = { path = "../tool-matrix", optional = true }
 uniffi = { version = "=0.32.2" }

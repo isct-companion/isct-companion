@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::f5;
 use std::collections::VecDeque;
 
 /// Replays scripted helper answers, one per helper call; a call with none

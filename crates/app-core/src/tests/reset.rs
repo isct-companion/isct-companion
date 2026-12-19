@@ -1,20 +1,20 @@
 use super::*;
-use crate::test_support::MemoryVault;
-use crate::{
-    cloud_sync::{CloudFuture, CloudProvider, CloudVersion},
-    events::CoreEvent,
-    school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
-    sync_state::{self, Commit, Dataset, Key, Outcome},
+use crate::{events::CoreEvent, test_support::MemoryVault, Core};
+use app_infra::clock;
+use app_jobs::cloud::{CloudFuture, CloudProvider, CloudVersion};
+use app_local::store::sync_state::{self, Commit};
+use app_rules::freshness::{self, Dataset, Due, Key, Outcome};
+use app_school::session::auth::{
+    MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
 };
-use app_rules::freshness::Due;
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::fs;
 
 struct Quiet;
 
-impl crate::ports::EventSink for Quiet {
-    fn emit(&self, _: CoreEvent) -> Result<(), crate::ports::EventError> {
+impl crate::events::EventSink for Quiet {
+    fn emit(&self, _: CoreEvent) -> Result<(), crate::events::EventError> {
         Ok(())
     }
 }
@@ -121,7 +121,7 @@ fn seed(fixture: &Fixture) {
                 outcome: Outcome::Complete,
                 message: None,
             },
-            crate::clock::now(),
+            clock::now(),
         )
         .unwrap();
     }
@@ -201,7 +201,7 @@ fn commit_leased_at(core: &Core, generation: u64, key: &Key) -> bool {
                 outcome: Outcome::Complete,
                 message: None,
             },
-            crate::clock::now(),
+            clock::now(),
         )
     })
 }
@@ -238,9 +238,9 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
         let connection = store.test_connection();
         let key = Key::new(dataset, key);
         let state = sync_state::get(&connection, &key).unwrap();
-        let ttl = sync_state::ttl(&key, app_rules::freshness::Term::Current);
+        let ttl = freshness::ttl(&key, freshness::Term::Current);
         assert_eq!(
-            sync_state::due(state.as_ref(), ttl, crate::clock::now()),
+            freshness::due(state.as_ref(), ttl, clock::now()),
             Due::Missing,
             "{dataset:?}/{key}"
         );
@@ -366,7 +366,7 @@ fn store_events(core: &Core) -> usize {
 /// A cloud a reset may turn off but never reads or writes.
 struct UntouchedCloud;
 
-impl crate::cloud_sync::CloudTransport for UntouchedCloud {
+impl app_jobs::cloud::CloudTransport for UntouchedCloud {
     fn disconnect(&self, _: CloudProvider) -> Result<(), CloudSyncError> {
         Ok(())
     }
@@ -409,7 +409,7 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     .unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     cloud.attach(CloudServices {
-        backup: crate::backup::BackupService::new(core.store.clone()),
+        backup: app_local::backup::BackupService::new(core.store.clone()),
         transport: Arc::new(UntouchedCloud),
         events: crate::events::cloud_events(Arc::new(Quiet)),
     });

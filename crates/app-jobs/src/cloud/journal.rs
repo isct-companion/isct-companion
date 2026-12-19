@@ -2,7 +2,7 @@ use super::{
     CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus, Direction,
     ProviderState, SyncState, Task,
 };
-use app_local::store::cloud_merge;
+use app_rules::merge::cloud;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -152,7 +152,7 @@ impl Journal {
         combined.task.deliveries.clear();
         for index in &pending {
             let job = &self.jobs[*index];
-            combined.document = cloud_merge::merge(&combined.document, &job.document);
+            combined.document = cloud::merge(&combined.document, &job.document);
             combined.manual |= job.manual;
             for delivery in &job.task.deliveries {
                 if delivery.status != DeliveryStatus::Pending {
@@ -345,10 +345,9 @@ impl JournalStore {
         journal.recover();
         journal.park(supported);
         for provider in &mut journal.state.providers {
-            if provider
-                .blocked
-                .is_some_and(|mismatch| mismatch.found <= app_local::store::BACKUP_SCHEMA_VERSION)
-            {
+            if provider.blocked.is_some_and(|mismatch| {
+                mismatch.found <= app_rules::workspace::backup::BACKUP_SCHEMA_VERSION
+            }) {
                 provider.blocked = None;
                 provider.failure = None;
             }
@@ -431,7 +430,7 @@ fn persist(path: &std::path::Path, journal: &Journal) -> Result<(), CloudSyncErr
 }
 
 pub(super) fn version(document: &Value) -> Result<String, CloudSyncError> {
-    cloud_merge::version(document).map_err(|error| CloudSyncError::Compatibility(error.to_string()))
+    cloud::version(document).map_err(|error| CloudSyncError::Compatibility(error.to_string()))
 }
 
 fn storage(error: impl ToString) -> CloudSyncError {

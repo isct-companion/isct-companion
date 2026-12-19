@@ -1,5 +1,5 @@
 //! The schema of the store's one database file. A store generation is created
-//! at the current schema (`data::root`); the user tables are not migrated in
+//! at the current schema (`store::root`); the user tables are not migrated in
 //! place.
 //!
 //! Three groups of tables share the file, so a transaction that writes several
@@ -17,7 +17,7 @@ use rusqlite::{Connection, Transaction};
 use std::path::Path;
 
 pub(super) const STORE_FILE: &str = "store.db";
-pub const USER_SCHEMA_VERSION: i64 = 3;
+pub(crate) const USER_SCHEMA_VERSION: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
 /// table more, `campus_map`, so its format is one more; every other build
 /// never creates that table. A store belongs to one build, and a store of
@@ -35,9 +35,9 @@ pub const USER_SCHEMA_VERSION: i64 = 3;
 /// `room_changes`.
 /// Versions 13/14 add `room_table`.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 13;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 13;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 14;
+pub(crate) const SCHOOL_SCHEMA_VERSION: i64 = 14;
 /// From this format on, an upgrade changes no stored row: nothing is read again.
 const SAME_ROWS_FROM: i64 = 9;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
@@ -105,7 +105,7 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "announcements",
 ];
 
-/// Cache tables derived from the others (`data::course_merge`): a reset
+/// Cache tables derived from the others (`store::course_merge`): a reset
 /// does not count them as removed records.
 pub(crate) const DERIVED_TABLES: &[&str] = &["merged_rows", "merge_state"];
 
@@ -307,7 +307,7 @@ CREATE TABLE class_schedules (
 /// and the subject each printed code belongs to, and the stored copy of each
 /// course file of a year, the hash it was read at and how many offerings it
 /// had (7/8); the room changes the reminder plan tells (11/12); and the room
-/// table's file (`data::room_table_store`, 13/14).
+/// table's file (`store::room_table_store`, 13/14).
 const ADDED_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS announcements (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL
@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS room_table (
 );
 "#;
 
-/// The campus map's file (`data::campus_map_store`), only in builds that
+/// The campus map's file (`store::campus_map_store`), only in builds that
 /// have the map.
 #[cfg(feature = "campus-map")]
 const CAMPUS_MAP_SCHEMA: &str = r#"
@@ -333,7 +333,7 @@ CREATE TABLE IF NOT EXISTS campus_map (
 );
 "#;
 
-/// Courses merged when their sources are written (`data::course_merge`),
+/// Courses merged when their sources are written (`store::course_merge`),
 /// and whether every course has been merged once.
 const MERGED_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS merged_rows (

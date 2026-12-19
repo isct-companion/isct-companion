@@ -3,6 +3,3 @@
 //! decides), and the files inside a ZIP.
 
 pub mod archive;
-
-pub use app_infra::files::viewer_of_file;
-pub use app_rules::files::viewer::*;

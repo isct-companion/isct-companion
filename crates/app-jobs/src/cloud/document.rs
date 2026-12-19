@@ -3,8 +3,11 @@
 use super::{
     CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion, FormatMismatch,
 };
-use app_local::store::{cloud_merge, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION};
-use app_rules::error::{Coded, CoreFailure, ErrorCode};
+use app_rules::{
+    error::{Coded, CoreFailure, ErrorCode},
+    merge::cloud,
+    workspace::backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -26,7 +29,8 @@ pub const CLOUDKIT_CONTAINER: &str = "iCloud.app.isctcompanion";
 pub const CLOUDKIT_RECORD_TYPE: &str = "IsctCompanionBackup";
 pub const CLOUDKIT_ASSET_KEY: &str = "payload";
 
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DocumentError>> + Send + 'a>>;
+pub type DocumentFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, DocumentError>> + Send + 'a>>;
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum DocumentError {
@@ -153,7 +157,7 @@ impl CloudWorkspaceFile {
     fn merged_document(&self) -> Option<Value> {
         let mut copies = self.current_documents();
         let first = copies.next()?.clone();
-        Some(copies.fold(first, |a, b| cloud_merge::merge(&a, b)))
+        Some(copies.fold(first, |a, b| cloud::merge(&a, b)))
     }
 
     fn history(&self) -> impl Iterator<Item = &Self> {
@@ -168,14 +172,17 @@ impl CloudWorkspaceFile {
 }
 
 pub trait WorkspaceTransport: Send + Sync {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>>;
+    fn read<'a>(
+        &'a self,
+        provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>>;
 
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()>;
+    ) -> DocumentFuture<'a, ()>;
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError>;
 }
@@ -210,7 +217,10 @@ impl Providers {
 }
 
 impl WorkspaceTransport for Providers {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    fn read<'a>(
+        &'a self,
+        provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         match self.store(provider) {
             Ok(store) => store.read(provider),
             Err(error) => Box::pin(async move { Err(error) }),
@@ -222,7 +232,7 @@ impl WorkspaceTransport for Providers {
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         match self.store(provider) {
             Ok(store) => store.write(provider, file, expected),
             Err(error) => Box::pin(async move { Err(error) }),
@@ -366,7 +376,7 @@ pub struct StoredObject {
 /// CloudKit record's change tag, for example). Implementations move bytes
 /// only; parsing, size limits and revision checks stay in `TaggedWorkspace`.
 pub trait ObjectStore: Send + Sync {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<StoredObject>>;
+    fn read<'a>(&'a self, provider: CloudProvider) -> DocumentFuture<'a, Option<StoredObject>>;
 
     /// `expected` is the tag of the object last read, or `None` when none
     /// existed. Return `DocumentError::Conflict` if the stored object differs.
@@ -375,7 +385,7 @@ pub trait ObjectStore: Send + Sync {
         provider: CloudProvider,
         bytes: Vec<u8>,
         expected: Option<String>,
-    ) -> BoxFuture<'a, ()>;
+    ) -> DocumentFuture<'a, ()>;
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError>;
 }
@@ -397,7 +407,10 @@ impl<S: ObjectStore> TaggedWorkspace<S> {
 }
 
 impl<S: ObjectStore> WorkspaceTransport for TaggedWorkspace<S> {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    fn read<'a>(
+        &'a self,
+        provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         Box::pin(async move {
             let Some(object) = self.store.read(provider).await? else {
                 return Ok(None);
@@ -416,7 +429,7 @@ impl<S: ObjectStore> WorkspaceTransport for TaggedWorkspace<S> {
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             let tag = expected
                 .map(|read| read.tag.clone().ok_or(DocumentError::Conflict))
@@ -457,14 +470,14 @@ pub(crate) fn parse_cloud_workspace(bytes: &[u8]) -> Result<CloudWorkspaceFile, 
     Ok(file)
 }
 
-pub fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
+pub(crate) fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
     let mut seen = std::collections::BTreeSet::new();
     file.history()
         .filter(|old| seen.insert(old.revision))
         .map(|old| CloudVersion {
             id: format!("{}:{}", provider_key(provider), old.revision),
             provider,
-            version: cloud_merge::version(&old.document).unwrap_or_default(),
+            version: cloud::version(&old.document).unwrap_or_default(),
             saved_at: old.updated_at.clone(),
             device: old
                 .device_name
@@ -503,7 +516,7 @@ pub(crate) fn device_label(device: &str) -> String {
 
 /// Re-read before committing so a conditional-write conflict always merges
 /// the newest remote records before the next attempt.
-pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
+pub(crate) async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
     transport: &T,
     provider: CloudProvider,
     document: &Value,
@@ -517,7 +530,7 @@ pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
         let merged = remote
             .iter()
             .flat_map(CloudWorkspaceFile::current_documents)
-            .fold(document.clone(), |a, b| cloud_merge::merge(&a, b));
+            .fold(document.clone(), |a, b| cloud::merge(&a, b));
         if remote.as_ref().is_some_and(|remote| {
             remote.format_version == CLOUD_FORMAT_VERSION
                 && remote.document["schemaVersion"].as_u64() == Some(BACKUP_SCHEMA_VERSION)
@@ -538,14 +551,14 @@ pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
 
 fn validate_workspace_document(document: &Value) -> Result<(), DocumentError> {
     match document["schemaVersion"].as_u64() {
-        Some(found) if found > app_local::store::BACKUP_SCHEMA_VERSION => {
+        Some(found) if found > app_rules::workspace::backup::BACKUP_SCHEMA_VERSION => {
             return Err(DocumentError::NewerFormat { found })
         }
         // Only formats below the readable range use the replacement policy.
         Some(found) if found < MIN_BACKUP_SCHEMA_VERSION => return Ok(()),
         _ => {}
     }
-    if app_local::store::parse_import(&document.to_string()).is_err() {
+    if app_rules::workspace::backup::parse_import(&document.to_string()).is_err() {
         return Err(DocumentError::InvalidFormat);
     }
     Ok(())
@@ -570,7 +583,7 @@ fn make_workspace_file(
         format: CLOUD_FORMAT.into(),
         format_version: CLOUD_FORMAT_VERSION,
         revision,
-        version: cloud_merge::version(&document).unwrap_or_default(),
+        version: cloud::version(&document).unwrap_or_default(),
         updated_at: app_infra::clock::now().to_rfc3339(),
         updated_by: device.into(),
         device_name: device_name.map(str::to_owned),
@@ -606,7 +619,7 @@ fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFi
     let now = app_infra::clock::now();
     let new_backup = now.to_rfc3339();
     // The new current document and this retained history are one atomic write.
-    let expired = app_local::backup::retention::expired(
+    let expired = app_rules::workspace::retention::expired(
         std::iter::once(new_backup.as_str())
             .chain(history.iter().map(|old| old.updated_at.as_str())),
         now,
@@ -639,7 +652,7 @@ fn flatten_history(old: &CloudWorkspaceFile) -> CloudWorkspaceFile {
 
 pub(crate) fn workspace_contents_equal(left: &Value, right: &Value) -> bool {
     matches!(
-        (cloud_merge::version(left), cloud_merge::version(right)),
+        (cloud::version(left), cloud::version(right)),
         (Ok(left), Ok(right)) if left == right
     )
 }

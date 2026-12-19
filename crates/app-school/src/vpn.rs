@@ -4,8 +4,6 @@
 //! The helper socket and the desktop shell live behind
 //! `VpnPort` and `VpnListener`; nothing here does IO.
 
-pub use crate::session::f5;
-
 use crate::session::CampusVpnError;
 use chrono::Duration;
 use chrono::{DateTime, Utc};
@@ -336,7 +334,7 @@ pub trait VpnPort: Send + Sync {
 /// before the next connect. So does a helper running from another file than
 /// `own_helper`, the one this app registers (`None` where the helper is a
 /// copy installed elsewhere, as on Windows).
-pub fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnState {
+pub(crate) fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnState {
     if report.state != HelperState::Connected {
         if report.revision < HELPER_REVISION {
             return VpnState::Error(VpnError::HelperOutdated);

@@ -241,7 +241,7 @@ pub(crate) fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
 }
 
 /// The academic year of the term being viewed.
-pub fn academic_year(workspace: &Value) -> Option<i32> {
+pub(crate) fn academic_year(workspace: &Value) -> Option<i32> {
     workspace["selectedTerm"]
         .as_str()
         .and_then(|term| term.get(..4))

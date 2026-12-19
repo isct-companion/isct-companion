@@ -1,8 +1,8 @@
 use super::*;
 use app_core::{
-    data::DataStore,
     ports::{SecretError, SecretVault},
-    school_auth::SchoolAuthService,
+    school::SchoolAuthService,
+    store::DataStore,
 };
 
 struct Vault;
@@ -115,7 +115,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         .await
         .unwrap();
     let connection = server.connection();
-    let client = app_core::net::client_builder()
+    let client = app_core::process::client_builder()
         .no_proxy()
         .timeout(Duration::from_secs(10))
         .build()
@@ -173,7 +173,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     );
     let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
-    app_core::diagnostics::info("mcp-test", "Log probe token=example-secret");
+    app_core::process::diagnostics::info("mcp-test", "Log probe token=example-secret");
     let logs = call("application_logs", json!({})).await;
     assert!(logs["result"]["structuredContent"]["entries"]
         .as_array()
@@ -304,7 +304,7 @@ async fn cancelled_caller_does_not_abandon_admitted_write() {
     assert_eq!(permits.available_permits(), 1);
     let templates = fixture
         .core
-        .agent
+        .agent()
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
         .unwrap();
     assert_eq!(templates["events"][0]["title"], "Still committed");

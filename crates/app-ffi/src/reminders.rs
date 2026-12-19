@@ -3,7 +3,7 @@ use crate::{
     types::{ReminderDeliveryPlan, ReminderPortFacts, ReminderReceipt},
     SdkError, Session,
 };
-use app_core::schedule as core;
+use app_core::ports;
 use futures_util::future::BoxFuture;
 use std::sync::Arc;
 
@@ -16,12 +16,12 @@ pub trait NativeReminderPort: Send + Sync {
 
 struct Port(Arc<dyn NativeReminderPort>);
 
-fn callback(error: SdkError) -> core::ReminderError {
-    core::NotificationSinkError::Delivery(error.to_string()).into()
+fn callback(error: SdkError) -> ports::ReminderError {
+    ports::NotificationSinkError::Delivery(error.to_string()).into()
 }
 
-impl core::ReminderPort for Port {
-    fn facts(&self) -> BoxFuture<'_, Result<core::ReminderPortFacts, core::ReminderError>> {
+impl ports::ReminderPort for Port {
+    fn facts(&self) -> BoxFuture<'_, Result<ports::ReminderPortFacts, ports::ReminderError>> {
         Box::pin(async {
             let facts = self.0.facts().await.map_err(callback)?;
             project_input(facts).map_err(callback)
@@ -30,8 +30,8 @@ impl core::ReminderPort for Port {
 
     fn apply(
         &self,
-        plan: core::ReminderDeliveryPlan,
-    ) -> BoxFuture<'_, Result<core::ReminderReceipt, core::ReminderError>> {
+        plan: ports::ReminderDeliveryPlan,
+    ) -> BoxFuture<'_, Result<ports::ReminderReceipt, ports::ReminderError>> {
         Box::pin(async move {
             let receipt = self
                 .0

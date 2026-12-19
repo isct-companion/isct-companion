@@ -3,8 +3,8 @@
 use crate::{agent_clients::AgentClients, CommandError};
 use app_core::{
     agent::{AgentError, ToolSpec},
-    error_code::{Coded, CoreFailure, ErrorCode},
-    runtime_tasks::RuntimeTasks,
+    error::{Coded, CoreFailure, ErrorCode},
+    process::RuntimeTasks,
     Core,
 };
 use axum::{
@@ -98,8 +98,8 @@ pub(crate) struct AgentAccess {
 /// again (the setting changed, a failed start retried), the shell binds.
 pub(crate) struct AgentListenerPort(pub(crate) tauri::AppHandle);
 
-impl app_core::deadlines::AgentListener for AgentListenerPort {
-    fn reconcile(&self, enabled: bool) -> app_core::net::BoxFuture<'_, bool> {
+impl app_core::ports::AgentListener for AgentListenerPort {
+    fn reconcile(&self, enabled: bool) -> app_core::ports::BoxFuture<'_, bool> {
         Box::pin(async move {
             let Some(access) = self.0.try_state::<AgentAccess>() else {
                 return true;
@@ -443,7 +443,7 @@ impl AgentHandler {
         if !self.calls.spawn(async move {
             let _permit = permit;
             let result = tokio::task::spawn_blocking(move || {
-                core.agent.call(&name, arguments).map_err(client_error)
+                core.agent().call(&name, arguments).map_err(client_error)
             })
             .await
             .map_err(|error| {

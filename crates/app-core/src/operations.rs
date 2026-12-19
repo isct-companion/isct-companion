@@ -3,27 +3,31 @@
 //! (`approach/agent-tool-registry`). The command line is made from this list,
 //! and so are the MCP tools for changes, notes and course files;
 //! `tests/operations.rs` holds every desktop command and phone SDK method
-//! against it.
+//! against it. What an operation does is `Core`'s; this is only the list.
 //!
 //! A query or change added to [`WorkspaceQuery`] or [`WorkspaceIntent`] is an
 //! operation here by itself: its name, arguments and their descriptions come
 //! from the type.
-use crate::{
+pub(crate) mod schema;
+
+use schema::input_schema;
+
+use crate::{course_files::CourseFiles, reset::ResetScope, workspace::WorkspaceIntent, Core};
+use app_local::{
     backup::BackupService,
-    course_files::CourseFiles,
-    course_query::FinderRequest,
-    error_code::{Coded, CoreFailure, ErrorCode},
-    notes::{section_folder, CourseFolder},
-    operation_schema::input_schema,
-    plan::ResetScope,
-    schedule::WorkspaceQuery,
-    school_auth::{
+    files::notes::{section_folder, CourseFolder},
+};
+use app_rules::{
+    error::{Coded, CoreFailure, ErrorCode},
+    finder::FinderRequest,
+    views::query::WorkspaceQuery,
+};
+use app_school::session::{
+    auth::{
         import_otp, parse_matrix_text, OtpImportError, SchoolAuthProfile, SchoolCredentialStatus,
         SchoolCredentials, MATRIX_ROWS,
     },
-    school_session::SchoolSessionSnapshot,
-    workspace::WorkspaceIntent,
-    Core,
+    SchoolSessionSnapshot,
 };
 use futures_util::future::{BoxFuture, FutureExt};
 use schemars::JsonSchema;
@@ -191,7 +195,7 @@ impl Operation {
         if self.arguments.contains_key("now") {
             arguments
                 .entry("now")
-                .or_insert_with(|| crate::clock::now().to_rfc3339().into());
+                .or_insert_with(|| app_infra::clock::now().to_rfc3339().into());
         }
         if let Some(kind) = &self.kind {
             arguments.insert("kind".into(), kind.as_str().into());

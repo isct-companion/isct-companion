@@ -1,5 +1,5 @@
 use crate::{failed, require_local_main, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 
 struct LogSubscription {
     _stop: tokio_util::sync::DropGuard,
@@ -9,9 +9,9 @@ impl tauri::Resource for LogSubscription {}
 #[tauri::command]
 pub(crate) fn watch_application_logs(
     webview: tauri::Webview,
-    updates: tauri::ipc::Channel<app_core::diagnostics::LogSnapshot>,
+    updates: tauri::ipc::Channel<app_core::process::diagnostics::LogSnapshot>,
 ) -> Result<u32, CommandError> {
-    use app_core::diagnostics::{log_changes, snapshot};
+    use app_core::process::diagnostics::{log_changes, snapshot};
     use tauri::Manager;
     require_local_main(&webview)?;
     let mut changes = log_changes();
@@ -68,7 +68,7 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
         app.package_info().version,
         device()
     );
-    app_core::diagnostics::export_text(&about).map_err(CommandError::from)
+    app_core::process::diagnostics::export_text(&about).map_err(CommandError::from)
 }
 
 /// Opens the feedback form for `topic` in the system browser, this build filled
@@ -77,12 +77,12 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
 pub(crate) fn open_feedback_form(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    topic: app_core::feedback::Topic,
+    topic: app_core::about::feedback::Topic,
     language: String,
 ) -> Result<(), CommandError> {
     use tauri_plugin_opener::OpenerExt;
     require_local_main(&webview)?;
-    let url = app_core::feedback::form_url(
+    let url = app_core::about::feedback::form_url(
         topic,
         &app.package_info().version.to_string(),
         &device(),
@@ -147,6 +147,6 @@ pub(crate) fn application_error(
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
     let message: String = message.chars().take(2048).collect();
-    app_core::diagnostics::report("frontend", &message);
+    app_core::process::diagnostics::report("frontend", &message);
     Ok(())
 }

@@ -6,7 +6,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new() -> Self {
         let path = crate::test_support::made_folder("isct-files");
-        Self(crate::files::storage::canonical(&path).unwrap())
+        Self(app_infra::files::canonical(&path).unwrap())
     }
 
     fn files(&self) -> CourseFiles {

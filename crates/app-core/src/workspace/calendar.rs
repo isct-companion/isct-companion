@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::schedule::lesson_plan;
 
 /// Saves a form's row and returns its id: a new row without `editing`, else
 /// the edited row, checked at the revision the form was opened on.
@@ -123,7 +124,7 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            "url":crate::reference_refresh::PUBLIC_INDEX,
+            "url":app_rules::freshness::reference::PUBLIC_INDEX,
             "enabled":true
         })
     });
@@ -224,7 +225,7 @@ pub(super) fn record_lesson(
     section_id: u64,
 ) -> Result<(), DataError> {
     let mut marks = lesson_marks(current, course_id)?;
-    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, &occurrence));
+    marks.retain(|mark| !lesson_plan::same_class(&mark.occurrence, &occurrence));
     marks.push(LessonAnchor {
         occurrence,
         section_id,
@@ -239,7 +240,7 @@ pub(super) fn remove_lesson_mark(
     occurrence: &str,
 ) -> Result<(), DataError> {
     let mut marks = lesson_marks(current, course_id)?;
-    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, occurrence));
+    marks.retain(|mark| !lesson_plan::same_class(&mark.occurrence, occurrence));
     set_lesson_marks(write, current, course_id, marks)
 }
 
@@ -271,17 +272,16 @@ const EXTRA_CLASSES: usize = 60;
 pub(super) fn edit_class_days(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    school: &crate::schedule::SchoolReads,
+    school: &app_rules::schedule::school_reads::SchoolReads,
     course_id: &str,
-    draft: &crate::schedule::ClassDayDraft,
+    draft: &lesson_plan::ClassDayDraft,
 ) -> Result<(), DataError> {
-    let schedule = |error: crate::schedule::ScheduleError| DataError::from(error.to_string());
+    let schedule = |error: app_rules::error::RuleError| DataError::from(error.to_string());
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
     if !draft.add.is_empty() || !draft.remove.is_empty() {
-        let span = crate::schedule::class_day_span(current, course_id).map_err(schedule)?;
-        let classes =
-            crate::schedule::course_classes(current, school, course_id).map_err(schedule)?;
+        let span = lesson_plan::class_day_span(current, course_id).map_err(schedule)?;
+        let classes = lesson_plan::course_classes(current, school, course_id).map_err(schedule)?;
         for date in &draft.add {
             if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
                 return Err("class date must be YYYY-MM-DD".into());
@@ -300,7 +300,7 @@ pub(super) fn edit_class_days(
                 ));
             }
         }
-        let dates = crate::schedule::drafted_extra_dates(course, draft);
+        let dates = lesson_plan::drafted_extra_dates(course, draft);
         if dates.len() > EXTRA_CLASSES {
             return Err(DataError::InvalidInput("too many added class dates".into()));
         }
@@ -311,15 +311,15 @@ pub(super) fn edit_class_days(
     }
     // Each mark is judged on the class days as the added dates leave them,
     // so a draft can cancel a day it adds.
-    let dates_only = crate::schedule::ClassDayDraft {
+    let dates_only = lesson_plan::ClassDayDraft {
         add: draft.add.clone(),
         remove: draft.remove.clone(),
         ..Default::default()
     };
-    let preview = crate::schedule::with_class_draft(current, school, course_id, &dates_only)
-        .map_err(schedule)?;
+    let preview =
+        lesson_plan::with_class_draft(current, school, course_id, &dates_only).map_err(schedule)?;
     for mark in &draft.marks {
-        let row = crate::schedule::marked_session_override(
+        let row = app_rules::schedule::exams::marked_session_override(
             &preview,
             school,
             &mark.key,
@@ -334,5 +334,5 @@ pub(super) fn edit_class_days(
 fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
-    Ok(crate::schedule::stored_lesson_marks(course))
+    Ok(lesson_plan::stored_marks(course))
 }

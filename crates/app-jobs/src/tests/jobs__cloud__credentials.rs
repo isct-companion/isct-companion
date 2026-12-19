@@ -130,18 +130,18 @@ mod backup {
     }
 
     impl CredentialFiles for MemoryFiles {
-        fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>> {
+        fn read<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, Option<Vec<u8>>> {
             Box::pin(async move { Ok(self.reach()?.get(name).cloned()) })
         }
 
-        fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
+        fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> DocumentFuture<'a, ()> {
             Box::pin(async move {
                 self.reach()?.insert(name.into(), bytes);
                 Ok(())
             })
         }
 
-        fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
+        fn delete<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, ()> {
             Box::pin(async move {
                 self.reach()?.remove(name);
                 Ok(())

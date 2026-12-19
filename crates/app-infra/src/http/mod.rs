@@ -5,7 +5,7 @@ pub mod cookies;
 #[cfg(feature = "demo")]
 mod demo;
 #[cfg(feature = "demo")]
-pub use demo::network_gate;
+use demo::network_gate;
 pub mod redact;
 mod response;
 mod tls;

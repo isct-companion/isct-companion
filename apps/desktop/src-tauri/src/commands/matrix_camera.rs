@@ -4,7 +4,7 @@
 //! planes (luma, R-G) over binary IPC and, when Core asks, the
 //! full-resolution luma of that same frame for the 70 cells.
 use crate::CommandError;
-use app_core::error_code::MatrixFailure;
+use app_core::error::MatrixFailure;
 use std::sync::Arc;
 use tauri::{Manager, State};
 use tool_matrix::{
@@ -153,7 +153,7 @@ pub(crate) fn stop_matrix_camera(
             let directory = app.path().app_cache_dir()?.join("matrix-scan");
             std::fs::create_dir_all(&directory)?;
             let report = serde_json::json!({"sessionId":session_id,"version":app.config().version,"core":diagnostics,"capture":capture});
-            app_core::storage::durable_replace(
+            app_core::process::durable_replace(
                 &directory.join("latest.json"),
                 &serde_json::to_vec_pretty(&report)?,
             )?;

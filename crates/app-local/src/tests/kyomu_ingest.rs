@@ -11,9 +11,11 @@
 use super::*;
 use app_rules::school::kyomu::{extract_page, parse_payload, KyomuStage, Menu, PAGES, STUDENT_TOP};
 use std::collections::HashMap;
-use uuid::Uuid;
 
-fn page_state(store: &crate::store::DataStore, kind: &str) -> Option<sync_state::KeyState> {
+fn page_state(
+    store: &crate::store::DataStore,
+    kind: &str,
+) -> Option<app_rules::freshness::KeyState> {
     let connection = store.test_connection();
     sync_state::get(&connection, &Key::new(Dataset::KyomuPage, kind)).unwrap()
 }

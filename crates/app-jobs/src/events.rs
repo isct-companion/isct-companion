@@ -2,7 +2,7 @@
 use crate::cloud::SyncState;
 use crate::engine::WakeDirective;
 use crate::public::updates::AppUpdate;
-pub use crate::school::IngestState;
+use crate::school::IngestState;
 use crate::status::SyncSnapshot;
 
 use app_rules::school::site::SchoolSite;

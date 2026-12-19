@@ -104,7 +104,7 @@ pub(crate) fn open_assignment_groups(
     Ok(deadline_groups(&view.today, &item_lookup(workspace, now)))
 }
 
-pub fn assignment_board(
+pub(crate) fn assignment_board(
     workspace: &Value,
     now: DateTime<FixedOffset>,
     term: Option<String>,

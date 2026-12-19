@@ -6,9 +6,12 @@
 use super::school;
 use super::{assignments, content, dto::pick, files, logs, reads, submissions, sync, writes};
 use super::{runtime, AgentError, Context};
-use crate::operation_schema::{input_schema, schema};
-use crate::operations::{operations, Level, Operation};
-use crate::workspace_changes::WorkspaceChange;
+use crate::operations::{
+    operations,
+    schema::{input_schema, schema},
+    Level, Operation,
+};
+use app_rules::workspace::changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Map, Value};

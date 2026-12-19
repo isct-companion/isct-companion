@@ -1,13 +1,18 @@
-use crate::ingest::lms::IngestError;
-use crate::store::sync_state::{self, Commit, Dataset, Key, Outcome};
-use crate::store::{
-    resolve_course_id,
-    versioned::{content_hash, keep_unchanged},
+use crate::{
+    ingest::lms::IngestError,
+    store::{
+        resolve_course_id,
+        sync_state::{self, Commit},
+        versioned::{content_hash, keep_unchanged},
+    },
 };
-use app_rules::school::kyomu::{
-    declared_credits, gpa_summaries, requirements, supported_kyomu_kind, KyomuPayload,
+use app_rules::school::kyomu::{registration_scope, RegistrationScope};
+use app_rules::{
+    freshness::{Dataset, Key, Outcome},
+    school::kyomu::{
+        declared_credits, gpa_summaries, requirements, supported_kyomu_kind, KyomuPayload,
+    },
 };
-pub use app_rules::school::kyomu::{registration_scope, RegistrationScope};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 use std::collections::HashSet;

@@ -1,6 +1,6 @@
 //! Course storage path primitives shared by notes, materials and assignment
 //! workspaces: safe folder components, canonical-root checks, file
-//! descriptions and atomic writes. Download policy stays in `course_materials`.
+//! descriptions and atomic writes. Download policy is `app-core`'s.
 //!
 //! A course-files root holds two trees, so each can be opened, cleaned or
 //! handed to an editor on its own:
@@ -11,11 +11,11 @@
 //! <root>/workspace/<term>/<course>/<assignment>/…        assignment workspaces
 //! ```
 
-use crate::files::file_preview::Viewer;
+use app_infra::files::canonical;
+use app_infra::files::plain;
 use app_infra::files::storage_error;
-pub use app_infra::files::{canonical, failure_text, sync_directory};
-pub(super) use app_infra::files::{denied, plain};
-pub use app_infra::files::{durable_replace, StorageError};
+use app_infra::files::StorageError;
+use app_rules::files::viewer::Viewer;
 use serde::Serialize;
 use std::{
     fs,
@@ -30,13 +30,13 @@ pub(crate) const MATERIAL_TREE: &str = "material";
 pub(crate) const WORKSPACE_TREE: &str = "workspace";
 
 /// `<root>/material`.
-pub fn material_root(root: &Path) -> PathBuf {
+pub(crate) fn material_root(root: &Path) -> PathBuf {
     root.join(MATERIAL_TREE)
 }
 
 /// `<root>/workspace`.
 #[cfg(feature = "desktop-workspaces")]
-pub fn workspace_root(root: &Path) -> PathBuf {
+pub(crate) fn workspace_root(root: &Path) -> PathBuf {
     root.join(WORKSPACE_TREE)
 }
 
@@ -108,7 +108,7 @@ pub fn describe(
         return Err(StorageError::Storage("Cannot read symbolic link".into()));
     }
     let bytes = path.metadata().map_err(storage_error)?.len();
-    let text = if read_text && bytes <= crate::files::file_preview::MAX_TEXT_BYTES {
+    let text = if read_text && bytes <= app_rules::files::viewer::MAX_TEXT_BYTES {
         fs::read_to_string(&path).ok()
     } else {
         None
@@ -134,7 +134,7 @@ pub fn describe(
             .into_owned()
     };
     // A note's name is its title; its kind is its file's.
-    let viewer = crate::files::file_preview::viewer_of_file(
+    let viewer = app_infra::files::viewer_of_file(
         &path,
         &path.file_name().unwrap_or_default().to_string_lossy(),
         None,

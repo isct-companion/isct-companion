@@ -3,8 +3,8 @@
 
 use crate::{Operation, OperationResult, SdkError, Session};
 use app_core::{
-    schedule::widgets::{WidgetDestination, WidgetKind},
-    widgets::{WidgetError, WidgetPort, WidgetRoute as CoreRoute},
+    ports::{WidgetError, WidgetPort},
+    views::{WidgetDestination, WidgetKind, WidgetRoute as CoreRoute},
 };
 use std::sync::Arc;
 

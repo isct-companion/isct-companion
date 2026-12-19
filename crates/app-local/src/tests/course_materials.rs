@@ -21,7 +21,7 @@ fn stored_file_accepts_only_a_file_under_the_course_folder() {
     let text = |path: &Path| path.to_string_lossy().into_owned();
 
     let stored = stored_file(&root, &text(&handout)).unwrap();
-    assert_eq!(stored, crate::files::storage::canonical(&handout).unwrap());
+    assert_eq!(stored, app_infra::files::canonical(&handout).unwrap());
     // On Windows a path Core gives a shell or the command line opens in other
     // programs, so it has no `\\?\`; the `\\?\` spelling releases before
     // handed out still gets through.
@@ -99,7 +99,7 @@ fn binary_preview_is_optional_and_text_preview_is_bounded() {
     let large = root.join("large.txt");
     fs::write(
         &large,
-        "x".repeat(crate::files::file_preview::MAX_TEXT_BYTES as usize + 1),
+        "x".repeat(app_rules::files::viewer::MAX_TEXT_BYTES as usize + 1),
     )
     .unwrap();
     assert_eq!(

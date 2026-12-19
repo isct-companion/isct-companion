@@ -3,7 +3,7 @@
 //! access token through [`DriveAuthorization`] (and, for PKCE, the browser).
 
 use super::document::{
-    self, BoxFuture, CloudWorkspaceFile, DocumentError, WorkspaceTransport, CLOUD_FILE_NAME,
+    self, CloudWorkspaceFile, DocumentError, DocumentFuture, WorkspaceTransport, CLOUD_FILE_NAME,
     MAX_DOCUMENT_BYTES,
 };
 use super::CloudProvider;
@@ -26,7 +26,7 @@ pub const SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
 /// Supplies a current access token for Drive requests. `refresh` asks for a
 /// new one after Drive rejected the last (401).
 pub trait DriveAuthorization: Send + Sync {
-    fn access_token<'a>(&'a self, refresh: bool) -> BoxFuture<'a, String>;
+    fn access_token<'a>(&'a self, refresh: bool) -> DocumentFuture<'a, String>;
     /// Forgets this device's authorization. Nothing is revoked at Google:
     /// revocation ends the grant of every client in the project, so turning
     /// Drive off here would sign the person's other devices out as well.
@@ -350,7 +350,10 @@ fn only_drive(provider: CloudProvider) -> Result<(), DocumentError> {
 }
 
 impl<A: DriveAuthorization> WorkspaceTransport for GoogleDrive<A> {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    fn read<'a>(
+        &'a self,
+        provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         Box::pin(async move {
             only_drive(provider)?;
             self.read_workspace().await
@@ -362,7 +365,7 @@ impl<A: DriveAuthorization> WorkspaceTransport for GoogleDrive<A> {
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             only_drive(provider)?;
             self.write_workspace(file, expected).await
@@ -477,7 +480,7 @@ impl<V: SecretVault> Pkce<V> {
 }
 
 impl<V: SecretVault> DriveAuthorization for Pkce<V> {
-    fn access_token<'a>(&'a self, refresh: bool) -> BoxFuture<'a, String> {
+    fn access_token<'a>(&'a self, refresh: bool) -> DocumentFuture<'a, String> {
         Box::pin(async move {
             let mut token = self
                 .stored()?

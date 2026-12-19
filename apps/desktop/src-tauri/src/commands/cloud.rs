@@ -1,12 +1,14 @@
 use crate::CommandError;
 use crate::{
     cloud::{CloudProvider, DesktopCloudService},
-    cloud_sync, data, require_local_main,
+    cloud_sync, require_local_main,
 };
-use app_core::cloud_credentials::CredentialBackupState;
-use app_core::cloud_sync::{CloudFuture, CloudSignIn, CloudSyncError};
-use app_core::oauth::{BrowserCallback, NativeBrowserAuth, OAuthError};
-use app_core::os_vault::OsVault;
+use app_core::{
+    cloud::{CloudSyncError, CredentialBackupState},
+    os_vault::OsVault,
+    ports::{BrowserCallback, CloudFuture, CloudSignIn, NativeBrowserAuth, OAuthError},
+    store::DataStore,
+};
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
@@ -17,7 +19,7 @@ impl NativeBrowserAuth for SystemBrowser {
         &'a self,
         url: &'a url::Url,
         _: BrowserCallback,
-    ) -> app_core::net::BoxFuture<'a, Result<(), OAuthError>> {
+    ) -> app_core::ports::BoxFuture<'a, Result<(), OAuthError>> {
         Box::pin(async move {
             self.0
                 .opener()
@@ -43,7 +45,7 @@ impl CloudSignIn for DesktopSignIn {
         Box::pin(async move {
             let app = &self.0;
             let workspace = app
-                .state::<data::DataStore>()
+                .state::<DataStore>()
                 .load_fields(&[])
                 .map_err(|error| CloudSyncError::Storage(error.to_string()))?;
             let override_id = workspace
@@ -110,7 +112,7 @@ pub(crate) async fn preview_cloud_restore(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     id: String,
-) -> Result<app_core::cloud_sync::RestorePreview, CommandError> {
+) -> Result<app_core::cloud::RestorePreview, CommandError> {
     require_local_main(&webview)?;
     app.state::<cloud_sync::CloudSync>()
         .preview_restore(&app, id)

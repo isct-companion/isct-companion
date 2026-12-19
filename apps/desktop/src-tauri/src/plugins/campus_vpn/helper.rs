@@ -1,6 +1,7 @@
 //! Blocking IPC to the VPN helper over a Unix socket or Windows named pipe.
-use app_core::vpn::{
-    HelperReport, VpnCheck, VpnError, VpnListener, VpnNotice, VpnPort, VpnService, VpnState,
+use app_core::{
+    campus_vpn::{VpnError, VpnService, VpnState},
+    ports::{HelperReport, VpnCheck, VpnListener, VpnNotice, VpnPort},
 };
 use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Write},
@@ -171,7 +172,7 @@ pub(crate) fn tell(
     // school host it paused, instead of waiting out the pause.
     let connected = matches!(state, VpnState::Connected { .. });
     if connected && !TUNNEL_UP.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        crate::core_ports::core(app).sync_hint(app_core::plan::Hint::NetworkPath);
+        crate::core_ports::core(app).sync_hint(app_core::sync::Hint::NetworkPath);
     } else if !connected {
         TUNNEL_UP.store(false, std::sync::atomic::Ordering::Release);
     }
@@ -230,9 +231,10 @@ pub(crate) fn check(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let checking = service.clone();
-        if let Ok(VpnCheck { state, notice }) =
-            tauri::async_runtime::spawn_blocking(move || checking.watch(app_core::clock::now()))
-                .await
+        if let Ok(VpnCheck { state, notice }) = tauri::async_runtime::spawn_blocking(move || {
+            checking.watch(app_core::process::clock::now())
+        })
+        .await
         {
             tell(&app, &service, state, notice);
         }

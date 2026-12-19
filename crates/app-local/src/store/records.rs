@@ -1,6 +1,7 @@
 use super::*;
 use app_rules::merge::overlays::target_key;
 use app_rules::workspace::backup::is_backup_setting;
+use app_rules::workspace::course_ids;
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::settings::validate_setting;
@@ -91,10 +92,10 @@ pub(crate) fn resolve_course_id(
         return Err("invalid course identity source".into());
     }
     let offering =
-        offering_id.and_then(|offering| course_keys::offering_key(academic_year, offering));
+        offering_id.and_then(|offering| course_ids::offering_key(academic_year, offering));
     let source = match provider {
-        "lms" => Some(course_keys::lms_key(external_id)),
-        "kyomu" => Some(course_keys::kyomu_key(academic_year, external_id)),
+        "lms" => Some(course_ids::lms_key(external_id)),
+        "kyomu" => Some(course_ids::kyomu_key(academic_year, external_id)),
         // A course made on a device is known by its offering alone.
         _ => None,
     };
@@ -111,7 +112,7 @@ pub(crate) fn offering_course_id(
     academic_year: i32,
     offering_id: &str,
 ) -> Result<String, DataError> {
-    let key = course_keys::catalog_key(academic_year, offering_id);
+    let key = course_ids::catalog_key(academic_year, offering_id);
     course_keys::resolve(transaction, &[key])
 }
 

@@ -16,7 +16,7 @@ pub(crate) fn sign_in(
 ) -> Option<ExamSignIn> {
     let (session, id) = session.zip(client_id)?;
     Some(ExamSignIn {
-        client: app_core::oauth::code_exchange::OAuthClient { id, secret: None },
+        client: app_core::ports::OAuthClient { id, secret: None },
         browser: Arc::new(crate::ports::BrowserAuth(session)),
     })
 }
@@ -28,7 +28,7 @@ pub(crate) fn sign_in(
     opener: Option<Arc<dyn crate::ports::NativeBrowserOpener>>,
 ) -> Option<ExamSignIn> {
     Some(ExamSignIn {
-        client: app_core::oauth::code_exchange::installed_client()?,
+        client: app_core::ports::installed_client()?,
         browser: Arc::new(crate::ports::BrowserAuth(opener?)),
     })
 }

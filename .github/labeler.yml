@@ -67,8 +67,8 @@ area:schedule:
 area:course-catalog:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/course_query/**
-          - crates/app-core/src/{catalog,workspace/catalog}.rs
+          - crates/app-core/src/read_models/finder.rs
+          - crates/app-core/src/workspace/catalog.rs
           - crates/app-rules/src/finder/**
           - 'crates/app-rules/src/{merge/catalog,merge/drafts,workspace/study_profile}.rs'
           - crates/app-local/src/store/{catalog_store,catalog_drafts}.rs
@@ -97,7 +97,7 @@ area:past-exams:
 area:assignments:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/deadlines.rs
+          - crates/app-core/src/assignments/mod.rs
           - crates/app-local/src/ingest/lms.rs
           - crates/app-rules/src/school/lms.rs
           - crates/app-rules/src/schedule/tasks.rs
@@ -109,9 +109,9 @@ area:assignments:
 area:submission:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/submissions/**
+          - crates/app-core/src/assignments/submissions/**
           - crates/app-school/src/moodle/submission/**
-          - crates/app-core/src/hand_in.rs
+          - crates/app-core/src/assignments/hand_in.rs
           - crates/adpt-isct/assets/assignment-upload.js
           - crates/app-ffi/src/hand_in.rs
           - apps/desktop/src/features/lms/assignment-workspace.ts
@@ -123,7 +123,8 @@ area:submission:
 area:course-files:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{course_materials,workspaces,course_files}.rs
+          - crates/app-core/src/course_files/**
+          - crates/app-core/src/assignments/workspaces.rs
           - crates/app-local/src/files/**
           - crates/app-local/src/store/workspace_changes.rs
           - crates/app-school/src/files/**
@@ -233,7 +234,6 @@ area:matrix-ocr:
 area:notifications:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/notification.rs
           - crates/app-jobs/src/reminders/**
           - crates/app-rules/src/schedule/reminders/**
           - crates/app-ffi/src/reminders.rs
@@ -247,7 +247,7 @@ area:widgets:
       - any-glob-to-any-file:
           - apps/apple-widgets/**
           - bindings/apple-widgets/**
-          - crates/app-core/src/{widgets,schedule/widgets}.rs
+          - crates/app-core/src/widgets.rs
           - crates/app-ffi/src/widgets.rs
           - apps/desktop/src-tauri/src/widgets_macos.rs
           - apps/ios/IsctCompanion/Core/WidgetStorage.swift
@@ -257,6 +257,7 @@ area:mcp:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/agent/**
+          - crates/app-core/src/agent_access.rs
           - apps/desktop/src-tauri/src/{agent_server,commands/agent}.rs
           - apps/desktop/src/pages/settings/AgentSettings.tsx
           - docs/agent-access.md

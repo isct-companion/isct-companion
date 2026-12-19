@@ -98,7 +98,7 @@ impl Lease {
 
     /// A lease outside any engine, for executor tests.
     #[cfg(test)]
-    pub(crate) fn detached(store: &DataStore, key: app_local::store::sync_state::Key) -> Self {
+    pub(crate) fn detached(store: &DataStore, key: app_rules::freshness::Key) -> Self {
         Self::alone(store.clone(), key, app_school::session::KEY_DEADLINE)
     }
 }

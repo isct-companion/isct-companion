@@ -50,7 +50,7 @@ async fn saved_authorization_is_read_and_disconnect_removes_only_drive() {
 async fn providers_route_each_provider_to_its_own_store() {
     struct Named(&'static str);
     impl WorkspaceTransport for Named {
-        fn read<'a>(&'a self, _: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+        fn read<'a>(&'a self, _: CloudProvider) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
             Box::pin(async move { Err(DocumentError::failed(ErrorCode::Network, self.0)) })
         }
         fn write<'a>(
@@ -58,7 +58,7 @@ async fn providers_route_each_provider_to_its_own_store() {
             _: CloudProvider,
             _: &'a CloudWorkspaceFile,
             _: Option<&'a CloudWorkspaceFile>,
-        ) -> BoxFuture<'a, ()> {
+        ) -> DocumentFuture<'a, ()> {
             Box::pin(async { Ok(()) })
         }
         fn disconnect(&self, _: CloudProvider) -> Result<(), DocumentError> {

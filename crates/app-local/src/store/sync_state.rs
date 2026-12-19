@@ -15,9 +15,7 @@
 //! ([`dependents`]). Ingest only says whether its key changed; the planner
 //! only reads these facts. `sync_runs` is diagnostics.
 use crate::store::DataError;
-pub use app_rules::freshness::{
-    backoff, due, expires_at, source_of_url, ttl, Dataset, Key, KeyState, Outcome, RunOutcome,
-};
+use app_rules::freshness::{backoff, Dataset, Key, KeyState, Outcome, RunOutcome};
 use app_rules::freshness::{dependents, failure::ReadFailure};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};

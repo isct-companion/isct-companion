@@ -6,14 +6,20 @@ use super::{
 };
 use adpt_isct::kyomu::KyomuPayload;
 use app_infra::http::BoxFuture;
-use app_local::ingest::kyomu::{
-    apply_kyomu_in_scope, apply_kyomu_payload, record_kyomu_unavailable, registration_scope,
+use app_local::{
+    ingest::{
+        kyomu::{apply_kyomu_in_scope, apply_kyomu_payload, record_kyomu_unavailable},
+        lms::IngestError,
+    },
+    store::{
+        sync_state::{self, RunRecord},
+        WorkspaceChangeSource,
+    },
 };
-use app_local::ingest::lms::IngestError;
-use app_local::store::sync_state::{self, RunRecord};
-use app_local::store::WorkspaceChangeSource;
-use app_rules::freshness::failure::ReadFailure;
-use app_rules::freshness::{Dataset, Key, RunOutcome};
+use app_rules::{
+    freshness::{self, failure::ReadFailure, Dataset, Key, RunOutcome},
+    school::kyomu::registration_scope,
+};
 use app_school::hosts::NetError;
 use app_school::kyomu;
 use app_school::session::auth::SchoolAuthProfile;
@@ -53,7 +59,7 @@ pub(crate) async fn read_kyomu_page(
 ) -> KeyEnd {
     let source = adpt_isct::kyomu::page_url(&lease.key.key)
         .and_then(|url| Url::parse(&url).ok())
-        .map(|url| sync_state::source_of_url(&url))
+        .map(|url| freshness::source_of_url(&url))
         .unwrap_or_default();
     let Some(kind) = adpt_isct::kyomu::PAGES
         .iter()
@@ -147,7 +153,7 @@ pub(crate) async fn read_kyomu_page(
                     let registrations = Key::new(Dataset::KyomuPage, "registrations");
                     let source = adpt_isct::kyomu::page_url("registrations")
                         .and_then(|url| Url::parse(&url).ok())
-                        .map(|url| sync_state::source_of_url(&url))
+                        .map(|url| freshness::source_of_url(&url))
                         .unwrap_or_default();
                     sync_state::record_run(
                         transaction,

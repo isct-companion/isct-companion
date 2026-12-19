@@ -1,7 +1,7 @@
 use crate::matrix_ocr;
 use crate::require_local_main;
 use crate::{failed, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 

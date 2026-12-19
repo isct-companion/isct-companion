@@ -1,5 +1,5 @@
 //! The executor of the leased announcements key: which file is asked for,
-//! and what of its answer is stored (`crate::announcements`).
+//! and what of its answer is stored (`app_local::store::announcements`).
 use crate::school::{Gated, KeyEnd, Lease};
 use app_local::store::announcements::{store, STORED};
 use app_local::store::sync_state::{self, Commit};
@@ -11,14 +11,14 @@ use app_school::hosts::NetError;
 use rusqlite::OptionalExtension;
 
 /// The apps' run-time API, which serves the announcements and the iOS
-/// version (`app_updates`). Builds up to
+/// version (`super::updates`). Builds up to
 /// 1.4.2 read format 1 from GitHub's raw copy in Isct-Data instead, which ops
 /// keeps writing while they are in use.
 #[cfg(test)]
 use app_infra::http::API_HOST as HOST;
 /// The file: a few KB, and a conditional GET answers 304 when it is
 /// unchanged.
-pub const URL: &str = "https://api.isctcomp.app/announcements/v2.json";
+pub(crate) const URL: &str = "https://api.isctcomp.app/announcements/v2.json";
 /// The format 1 file, read only while format 2 is not published (404).
 pub(crate) const LEGACY_URL: &str = "https://api.isctcomp.app/announcements/v1.json";
 /// The longest file Core accepts.

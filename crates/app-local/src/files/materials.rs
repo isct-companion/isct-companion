@@ -1,8 +1,9 @@
 //! Course folders, material cache names and cleanup, independent of downloads.
-use super::storage::{self, storage_dir, StorageError};
+use super::storage::storage_dir;
 use crate::store::DataStore;
+use app_infra::files::{self, StorageError};
 use app_rules::error::{Coded, ErrorCode as C};
-pub use app_rules::views::course_detail::CourseKey;
+use app_rules::views::course_detail::CourseKey;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -117,8 +118,8 @@ pub fn cache_name(decoded: &str, key: &str) -> String {
 }
 
 fn storage_error(error: impl std::fmt::Display + 'static) -> MaterialError {
-    if storage::denied(&error) {
-        MaterialError::Denied(storage::failure_text(error))
+    if files::denied(&error) {
+        MaterialError::Denied(files::failure_text(error))
     } else {
         MaterialError::Storage(error.to_string())
     }
@@ -167,7 +168,7 @@ fn material_directories(root: &Path) -> Result<Vec<PathBuf>, MaterialError> {
     if !root.exists() {
         return Ok(Vec::new());
     }
-    let root = crate::files::storage::canonical(&root).map_err(storage_error)?;
+    let root = app_infra::files::canonical(&root).map_err(storage_error)?;
     let mut directories = Vec::new();
     for term in child_directories(&root)? {
         for course in child_directories(&term)? {

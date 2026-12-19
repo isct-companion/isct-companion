@@ -1,13 +1,13 @@
 //! Desktop assignment workspace storage, archive and cleanup rules shared
 //! by the app and the MCP tools.
 
-use super::{
-    file_preview::archive::is_junk,
-    materials::CourseKey,
-    storage::{self, StorageError},
+use super::{file_preview::archive::is_junk, storage};
+use app_infra::files::{self, StorageError};
+use app_rules::{
+    error::{Coded, ErrorCode as C},
+    files::submission::{SubmissionFile, MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES},
+    views::course_detail::CourseKey,
 };
-use app_rules::error::{Coded, ErrorCode as C};
-use app_rules::files::submission::{SubmissionFile, MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -303,7 +303,7 @@ impl Workspaces {
         if !tree.exists() {
             return Ok(0);
         }
-        let tree = storage::canonical(&tree).map_err(storage_error)?;
+        let tree = files::canonical(&tree).map_err(storage_error)?;
         let now = SystemTime::now();
         let mut removed = 0;
         for term in child_directories(&tree) {
@@ -333,9 +333,8 @@ impl Workspaces {
     }
 
     fn workspace_dir(&self, path: &str) -> Result<(PathBuf, Meta), WorkspaceError> {
-        let root =
-            storage::canonical(&storage::workspace_root(&self.root)).map_err(lookup_error)?;
-        let raw = storage::plain(Path::new(path));
+        let root = files::canonical(&storage::workspace_root(&self.root)).map_err(lookup_error)?;
+        let raw = files::plain(Path::new(path));
         let relative = raw.strip_prefix(&root).map_err(|_| not_workspace())?;
         let mut checked = root.clone();
         for component in relative.components() {
@@ -351,7 +350,7 @@ impl Workspaces {
                 return Err(not_workspace());
             }
         }
-        let dir = storage::canonical(raw).map_err(lookup_error)?;
+        let dir = files::canonical(raw).map_err(lookup_error)?;
         let inside = dir
             .strip_prefix(&root)
             .ok()
@@ -372,7 +371,7 @@ fn read_meta(dir: &Path) -> Option<Meta> {
 fn write_meta(dir: &Path, meta: &Meta) -> Result<(), WorkspaceError> {
     let json = serde_json::to_vec_pretty(meta)
         .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-    crate::files::storage::durable_replace(&dir.join(META), &json)
+    app_infra::files::durable_replace(&dir.join(META), &json)
         .map_err(|error| WorkspaceError::Storage(error.to_string()))
 }
 
@@ -688,7 +687,7 @@ fn lookup_error(error: io::Error) -> WorkspaceError {
 }
 
 fn storage_error(error: impl std::fmt::Display + 'static) -> WorkspaceError {
-    WorkspaceError::Storage(storage::failure_text(error))
+    WorkspaceError::Storage(files::failure_text(error))
 }
 
 fn archive_error(error: impl ToString) -> WorkspaceError {

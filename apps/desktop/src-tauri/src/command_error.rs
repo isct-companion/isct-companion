@@ -2,7 +2,7 @@
 //! the desktop shell raised it. The frontend shows the copy of its code from
 //! the shared locale catalogs; the cause goes to the log here, where it
 //! leaves native code, and nowhere else.
-use app_core::error_code::{Coded, CoreFailure, ErrorCode};
+use app_core::error::{Coded, CoreFailure, ErrorCode};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]

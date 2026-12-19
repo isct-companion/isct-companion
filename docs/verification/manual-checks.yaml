@@ -576,7 +576,7 @@ checks:
       - crates/adpt-isct/src/lms/pages.rs
       - crates/app-school/src/moodle/reader.rs
       - crates/app-school/src/moodle/ajax.rs
-      - crates/app-core/src/catalog.rs
+      - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
       - crates/app-rules/src/views/search.rs
@@ -830,7 +830,7 @@ checks:
       screen can show.
     covers:
       - crates/app-rules/src/workspace/study_profile.rs
-      - crates/app-core/src/course_query/mod.rs
+      - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/finder/mod.rs
       - crates/app-rules/src/finder/catalog.rs
       - crates/app-rules/src/finder/clash.rs
@@ -3083,9 +3083,9 @@ checks:
       tests drive the same paths only over a test transport.
     covers:
       - crates/app-school/src/moodle/submission/**
-      - crates/app-core/src/submissions/**
+      - crates/app-core/src/assignments/submissions/**
       - crates/app-core/src/agent/submissions.rs
-      - crates/app-core/src/deadlines.rs
+      - crates/app-core/src/agent_access.rs
       - apps/desktop/src-tauri/src/agent_server.rs
       - apps/desktop/src/pages/settings/AgentSettings.tsx
     verified: null
@@ -3703,11 +3703,11 @@ checks:
       - apps/desktop/src/pages/courses/CourseFinder.tsx
       - apps/desktop/src/pages/courses/useFinder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
-      - crates/app-core/src/catalog.rs
+      - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-jobs/src/public/references.rs
       - crates/app-rules/src/freshness/reference.rs
-      - crates/app-core/src/facade.rs
+      - crates/app-core/src/facade/reads.rs
     verified: null
 
   - id: DESKTOP-FINDER-COMMIT
@@ -3745,7 +3745,7 @@ checks:
       - crates/app-core/src/workspace/mod.rs
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/read_models.rs
-      - crates/app-core/src/course_query/mod.rs
+      - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/finder/mod.rs
       - crates/app-rules/src/finder/catalog.rs
       - crates/app-rules/src/finder/clash.rs
@@ -4327,12 +4327,12 @@ checks:
       uploader, site restrictions or the signed native browser.
       The Finder drag needs the real AppKit hit test and native WebViews.
     covers:
-      - crates/app-core/src/workspaces.rs
+      - crates/app-core/src/assignments/workspaces.rs
       - crates/app-school/src/browser/policy.rs
       - crates/app-school/src/session/address.rs
       - crates/app-school/src/browser/engine/mod.rs
       - crates/app-school/src/browser/submission.rs
-      - crates/app-core/src/hand_in.rs
+      - crates/app-core/src/assignments/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
       - apps/desktop/src-tauri/src/workspaces.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
@@ -4594,7 +4594,7 @@ checks:
       - crates/app-local/src/ingest/subscriptions/courses.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/app-school/src/kyomu.rs
-      - crates/app-core/src/catalog.rs
+      - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
       - apps/desktop/src/pages/courses/CourseFinder.tsx
@@ -5111,7 +5111,8 @@ checks:
       Core school browser suite.
     covers:
       - crates/app-school/src/browser/engine/mod.rs
-      - crates/app-core/src/facade.rs
+      - crates/app-core/src/facade/background.rs
+      - crates/app-core/src/facade/school.rs
       - apps/desktop/src-tauri/src/lib.rs
       - apps/ios/IsctCompanion/Core/AppModel.swift
       - apps/android/app/src/main/java/app/isctcompanion/App.kt
@@ -5463,7 +5464,7 @@ checks:
       - apps/desktop/src-tauri/src/agent_server.rs
       - crates/app-local/src/store/mod.rs
       - crates/app-local/src/store/workspace_write.rs
-      - crates/app-core/src/facade.rs
+      - crates/app-core/src/facade/relay.rs
       - crates/app-jobs/src/runtime.rs
       - crates/app-local/src/files/notes.rs
       - crates/app-jobs/src/school/lms.rs
@@ -6137,7 +6138,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Web/WebScreens.swift
       - crates/app-ffi/src/hand_in.rs
       - crates/app-school/src/browser/submission.rs
-      - crates/app-core/src/hand_in.rs
+      - crates/app-core/src/assignments/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
     verified: null
 
@@ -6191,7 +6192,7 @@ checks:
       - apps/android/app/src/main/AndroidManifest.xml
       - crates/app-ffi/src/hand_in.rs
       - crates/app-school/src/browser/submission.rs
-      - crates/app-core/src/hand_in.rs
+      - crates/app-core/src/assignments/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
     verified: null
 
@@ -9779,7 +9780,7 @@ checks:
     covers:
       - apps/desktop/src/platform/native-error.ts
       - apps/desktop/src-tauri/src/command_error.rs
-      - crates/app-core/src/error_code.rs
+      - crates/app-core/src/surface/error.rs
       - crates/app-rules/src/error.rs
       - resources/locales/*.json
     verified: null
@@ -9923,7 +9924,8 @@ checks:
       - apps/desktop/src/platform/records.ts
       - apps/desktop/src/store/workspace.ts
       - crates/app-local/src/store/views.rs
-      - crates/app-core/src/facade.rs
+      - crates/app-core/src/facade/relay.rs
+      - crates/app-core/src/read_models/schedule.rs
       - crates/app-local/src/store/workspace_changes.rs
       - crates/app-rules/src/workspace/changes.rs
       - apps/desktop/src-tauri/src/commands/workspace.rs

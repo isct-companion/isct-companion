@@ -45,7 +45,7 @@ pub enum SchoolFile {
 /// `Content-Disposition` names it whatever its type (`inline` included, as
 /// Chrome saves it), RFC 6266 `filename*` over `filename`; otherwise the last
 /// path segment of `url`, with the extension `mime_type` calls for.
-pub fn file_name(disposition: Option<&[u8]>, url: &Url, mime_type: Option<&str>) -> String {
+pub(crate) fn file_name(disposition: Option<&[u8]>, url: &Url, mime_type: Option<&str>) -> String {
     let mime = mime_type
         .and_then(|value| value.split(';').next())
         .map(|value| value.trim().to_ascii_lowercase())

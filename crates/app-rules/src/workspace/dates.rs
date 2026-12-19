@@ -108,7 +108,7 @@ pub(crate) fn tokyo_date(value: DateTime<FixedOffset>) -> String {
         .unwrap_or_else(|| value.date_naive().to_string())
 }
 
-pub fn weekday(raw: &str) -> Result<u8, RuleError> {
+pub(crate) fn weekday(raw: &str) -> Result<u8, RuleError> {
     Ok(parse_civil_date(raw)?.weekday().number_from_monday() as u8)
 }
 
@@ -130,12 +130,12 @@ pub(crate) fn parse_timestamp(raw: &str) -> Result<DateTime<FixedOffset>, RuleEr
         .map_err(|_| RuleError::InvalidInput("timestamp must be RFC 3339".into()))
 }
 
-pub fn jst() -> Result<FixedOffset, RuleError> {
+pub(crate) fn jst() -> Result<FixedOffset, RuleError> {
     FixedOffset::east_opt(9 * 3600)
         .ok_or_else(|| RuleError::Compatibility("JST offset unavailable".into()))
 }
 
-pub fn at(date: &str, time: &str) -> Result<DateTime<FixedOffset>, RuleError> {
+pub(crate) fn at(date: &str, time: &str) -> Result<DateTime<FixedOffset>, RuleError> {
     let invalid = || RuleError::Compatibility("schedule contains an invalid time".into());
     NaiveDateTime::parse_from_str(&format!("{date}T{time}"), "%Y-%m-%dT%H:%M")
         .map_err(|_| invalid())?

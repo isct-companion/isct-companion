@@ -6,9 +6,9 @@ use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
     DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
     NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
-    SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization, SchoolWebAccess,
-    SchoolWebAction, SchoolWebEntry, SchoolWebEvent, SchoolWebEvents, SchoolWebFailure,
-    SchoolWebNotice, SchoolWebPage, SchoolWebProblem, SchoolWebResult,
+    SchoolBrowserError, SchoolBrowserListener, SchoolWebAccess, SchoolWebAction, SchoolWebEntry,
+    SchoolWebEvent, SchoolWebEvents, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
+    SchoolWebProblem, SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
@@ -20,7 +20,7 @@ use crate::{
     session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
 use app_infra::tasks::RuntimeTasks;
-use app_rules::school::site::SchoolSite;
+use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -802,7 +802,7 @@ impl SchoolBrowserEngine {
     pub fn prepare_submission(
         &self,
         raw: &str,
-        files: Vec<super::SubmissionFile>,
+        files: Vec<app_rules::files::submission::SubmissionFile>,
         messages: super::SubmissionMessages,
     ) -> Result<String, super::SubmissionError> {
         let pending = super::submission::PendingSubmission::new(raw, files, messages)?;
@@ -828,7 +828,7 @@ impl SchoolBrowserEngine {
     pub fn prepare_draft_upload(
         &self,
         page: &str,
-        files: Vec<super::SubmissionFile>,
+        files: Vec<app_rules::files::submission::SubmissionFile>,
         messages: super::SubmissionMessages,
     ) -> Result<super::DraftUpload, super::SubmissionError> {
         let mut pending = super::submission::PendingSubmission::new(page, files, messages)?;

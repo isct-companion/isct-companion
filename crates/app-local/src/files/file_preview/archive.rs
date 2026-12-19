@@ -1,6 +1,6 @@
 //! Reading a downloaded ZIP without unpacking all of it: its files are
 //! listed when the archive is small enough to show as a folder, and one file
-//! at a time is extracted when it is opened (`course_materials`,
+//! at a time is extracted when it is opened (`app_core`'s `course_files::materials`,
 //! `Material::Archive`).
 
 use crate::files::materials::MaterialError;
@@ -155,8 +155,8 @@ fn unreadable(_: impl Sized) -> MaterialError {
 }
 
 fn io_error(error: io::Error) -> MaterialError {
-    if crate::files::storage::denied(&error) {
-        MaterialError::Denied(crate::files::storage::failure_text(error))
+    if app_infra::files::denied(&error) {
+        MaterialError::Denied(app_infra::files::failure_text(error))
     } else {
         MaterialError::Storage(error.to_string())
     }

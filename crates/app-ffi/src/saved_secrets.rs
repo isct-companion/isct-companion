@@ -6,8 +6,8 @@ use crate::{
     json::project_input, types::SavedSecret, Operation, OperationResult, SdkError, Session,
 };
 use app_core::{
-    net::BoxFuture,
-    saved_secrets::{OwnerCheck, OwnerCheckError, COPIED_SECRET_SECONDS},
+    ports::{BoxFuture, OwnerCheck, OwnerCheckError},
+    saved_secrets::COPIED_SECRET_SECONDS,
 };
 use std::sync::Arc;
 

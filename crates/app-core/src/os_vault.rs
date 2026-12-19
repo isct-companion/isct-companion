@@ -1,6 +1,7 @@
 //! The desktop's system vault, for the app and for `isctcomp`: the login
 //! keychain on macOS, Credential Manager on Windows, and iCloud Keychain for
-//! the school logins of a build that may use it.
+//! the school logins of a build that may use it. Phones bring their own
+//! (`ports::SecretVault`), and what is kept in it is the callers' to decide.
 
 use app_infra::vault::{vault_item, SecretError, SecretVault};
 

@@ -236,8 +236,7 @@ impl UpdateChecks {
                 }
                 Err(error) => {
                     state.failures += 1;
-                    state.retry_at =
-                        Some(now + app_local::store::sync_state::backoff(state.failures));
+                    state.retry_at = Some(now + app_rules::freshness::backoff(state.failures));
                     // The person hears their check failed; an automatic
                     // failure leaves the last answer as it was.
                     if asked {
@@ -291,8 +290,7 @@ impl Duty for UpdateChecks {
                     let mut state = self.state();
                     state.failures += 1;
                     state.retry_at = Some(
-                        app_infra::clock::now()
-                            + app_local::store::sync_state::backoff(state.failures),
+                        app_infra::clock::now() + app_rules::freshness::backoff(state.failures),
                     );
                     return;
                 }
@@ -481,7 +479,7 @@ async fn read_json(url: &str) -> Result<Value, AppUpdateError> {
         .map_err(network)
 }
 
-pub fn newer_release(current: &str, available: &str) -> Result<bool, AppUpdateError> {
+pub(crate) fn newer_release(current: &str, available: &str) -> Result<bool, AppUpdateError> {
     let mut current = semver::Version::parse(current.trim_start_matches('v'))?;
     // A development build (`1.1.3-dev.<stamp>`) is built after the release it
     // names, so it compares as that release rather than sorting below it.
@@ -510,7 +508,7 @@ pub(crate) fn skipped_version(workspace: &Value) -> Option<&str> {
 }
 
 /// Whether the person's preferences let this version open the prompt.
-pub fn prompts(workspace: &Value, version: &str) -> bool {
+pub(crate) fn prompts(workspace: &Value, version: &str) -> bool {
     update_checks(workspace) && skipped_version(workspace) != Some(version.trim_start_matches('v'))
 }
 

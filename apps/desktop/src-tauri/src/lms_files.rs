@@ -1,18 +1,18 @@
 //! Local course materials and notes. No file bytes or session cookies reach JS;
 //! CourseMaterials in Core owns material downloads and cache policy.
-use crate::data::DataStore;
 use crate::{failed, CommandError};
+use app_core::{
+    error::ErrorCode,
+    files::{CourseMaterials, Notes},
+    store::DataStore,
+};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-use app_core::course_materials::CourseMaterials;
-pub(crate) use app_core::course_materials::Material;
-use app_core::error_code::ErrorCode;
-pub(crate) use app_core::notes::CourseFolder;
-use app_core::notes::Notes;
-use app_core::storage;
-pub(crate) use app_core::storage::LocalFile;
+pub(crate) use app_core::files::CourseFolder;
+pub(crate) use app_core::files::LocalFile;
+pub(crate) use app_core::files::Material;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +42,9 @@ pub(crate) fn default_root(app: &AppHandle) -> Result<PathBuf, CommandError> {
         .map_err(failed(ErrorCode::Storage))?;
     // A development build (`isolated_dev`) keeps its own course folder.
     Ok(base.join(if cfg!(isolated_dev) {
-        app_core::course_files::DEV_FOLDER
+        app_core::files::DEV_FOLDER
     } else {
-        app_core::course_files::FOLDER
+        app_core::files::FOLDER
     }))
 }
 
@@ -88,8 +88,8 @@ pub(crate) async fn course_storage_info(
     Ok(crate::core_ports::core(&app).course_files.info()?.into())
 }
 
-impl From<app_core::course_files::CourseFolderInfo> for StorageInfo {
-    fn from(info: app_core::course_files::CourseFolderInfo) -> Self {
+impl From<app_core::files::CourseFolderInfo> for StorageInfo {
+    fn from(info: app_core::files::CourseFolderInfo) -> Self {
         Self {
             root: display_root(&info.root),
             custom: info.custom,
@@ -125,7 +125,7 @@ pub(crate) async fn choose_course_storage(
 
 async fn run_note_mutation<T: Send + 'static>(
     app: &AppHandle,
-    mutate: impl FnOnce(Notes, DataStore) -> Result<T, app_core::notes::NoteError> + Send + 'static,
+    mutate: impl FnOnce(Notes, DataStore) -> Result<T, app_core::files::NoteError> + Send + 'static,
 ) -> Result<T, CommandError> {
     let service = notes(app)?;
     let data = crate::core_ports::core(app).store.clone();
@@ -235,7 +235,7 @@ pub(crate) async fn open_material(
 /// A path the app saved under the storage root; anything else is refused.
 pub(crate) fn stored_file(app: &AppHandle, path: &str) -> Result<PathBuf, CommandError> {
     let root = crate::core_ports::core(app).course_files.root()?;
-    storage::stored_file(&root, path).map_err(CommandError::from)
+    app_core::files::stored_file(&root, path).map_err(CommandError::from)
 }
 #[tauri::command]
 pub(crate) async fn open_course_file(
