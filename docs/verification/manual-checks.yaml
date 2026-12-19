@@ -4972,7 +4972,7 @@ checks:
       restart, and WebKit's cookie store; the order and the verification
       rules are in the Core suites, the live acceptance only here.
     covers:
-      - crates/app-school/src/session/identity.rs
+      - crates/app-school/src/session/identity/**
       - crates/app-school/src/session/cookies.rs
       - crates/app-school/src/session/web.rs
       - crates/app-school/src/session/presentation.rs
@@ -8967,7 +8967,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
       - apps/ios/IsctCompanion/Core/AppModel.swift
-      - crates/app-school/src/session/identity.rs
+      - crates/app-school/src/session/identity/**
     verified: null
 
   - id: IOS-LMS-ATTACHMENT-SESSION
@@ -9492,7 +9492,7 @@ checks:
       - apps/desktop/src/lib/sync-text.ts
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs
-      - crates/app-school/src/session/identity.rs
+      - crates/app-school/src/session/identity/**
     verified: null
 
   - id: SCHOOL-WEB-GO-SAME-PAGE
