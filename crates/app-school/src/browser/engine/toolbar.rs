@@ -9,7 +9,7 @@ impl SchoolBrowserEngine {
     /// surface opens that site (`open`) as itself.
     pub fn navigate(&self, site: SchoolSite, raw: &str) -> Result<bool, SchoolBrowserError> {
         let url = interactive_url(raw)?;
-        if self.0.state.with(|state| state.views.on_screen()) != Some(site) {
+        if self.0.state.with(|state| state.views.screen.site()) != Some(site) {
             return Ok(false);
         }
         if site == SchoolSite::SciencePortal {

@@ -98,12 +98,6 @@ struct State {
     /// The resident views with their popups, and the surface on screen; only
     /// its site's page is published.
     views: Views<SchoolSite, Signing, Visit>,
-    /// The app is out of the person's sight (the shells' `Hint::Background`),
-    /// so the site on screen is not seen either.
-    app_away: bool,
-    /// When each site's page last left the person's sight, until it comes
-    /// back (`State::sight_changed`).
-    unseen: HashMap<SchoolSite, DateTime<Utc>>,
     otp: Option<otp::Enrollment>,
     customizations: HashMap<SchoolSite, SchoolPageCustomization>,
     guide: Vec<crate::browser::kyomu_guide::GuideItem>,
@@ -131,11 +125,6 @@ struct Signing {
     /// What the last operation left to say, until the view shows another
     /// page.
     problem: Option<SchoolWebProblem>,
-    /// The host was told to cover the view.
-    covered: bool,
-    /// A page of the view is loading, which no setup script may run over
-    /// (`otp`).
-    otp_loading: bool,
 }
 
 impl State {
@@ -182,7 +171,7 @@ impl State {
         if self.is_hand(browser) {
             return self.hand_shown(browser);
         }
-        self.views.on_screen() == Some(browser.site)
+        self.views.screen.site() == Some(browser.site)
     }
 }
 

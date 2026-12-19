@@ -232,19 +232,20 @@ impl SchoolBrowserEngine {
         let site = front.as_ref().map(|front| front.site);
         let (previous, back) = {
             let mut state = self.0.state.guard();
-            if releasing.is_some_and(|surface| !state.views.presents(surface)) {
+            if releasing.is_some()
+                && releasing != state.views.screen.front().map(|front| front.id.as_str())
+            {
                 return Ok(None);
             }
             if !state.views.claim(front.as_ref()) {
                 return Ok(None);
             }
-            let previous = state.views.on_screen();
-            let before = state.seen();
+            let previous = state.views.screen.site();
             // All hosts enqueue this port on their UI transport. Ordering the
             // command with the ownership change also orders a late leave.
             self.0.browser.present(front.clone())?;
-            state.views.bring_to_front(front);
-            let back = state.sight_changed(before, (self.0.clock)());
+            let back = state.views.screen.bring_to_front(front, (self.0.clock)());
+            let back = away::expired(back);
             if previous == site {
                 return Ok(back);
             }

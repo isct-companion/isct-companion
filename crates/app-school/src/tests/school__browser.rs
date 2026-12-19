@@ -1306,7 +1306,20 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     assert_eq!(inspections(&web), 1);
     assert_eq!(stage(&web), Some(SchoolOtpStage::Checking));
 
+    // The script may run on the page it was sent to, until the setup starts
+    // over.
+    let inspection = web.browser.commands.lock().unwrap().last().unwrap().clone();
+    let BrowserAction::EvalOnPage { page, .. } = inspection.command else {
+        panic!("the inspection is the last command");
+    };
+    let allowed = || {
+        let url = Url::parse(&format!("{}?continue", ByHand::SETTINGS)).unwrap();
+        let listener = web.browser.listener();
+        listener.script_allowed(page, inspection.action, &url)
+    };
+    assert!(allowed());
     web.engine.open(portal, "settings", otp_setup()).unwrap();
+    assert!(!allowed());
     web.browser.navigation(3).await;
     web.land(view, ByHand::SIGN_IN).await;
     web.opened(2).await;

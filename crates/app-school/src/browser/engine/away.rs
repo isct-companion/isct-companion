@@ -20,36 +20,10 @@ pub(in crate::browser) const REFRESH_AFTER_AWAY: std::time::Duration =
 /// was away for the whole night. Tests set their own.
 pub(in crate::browser) type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
-impl State {
-    /// The site whose page the person sees: the one on screen while the app
-    /// is in front.
-    pub(super) fn seen(&self) -> Option<SchoolSite> {
-        self.views.on_screen().filter(|_| !self.app_away)
-    }
-
-    /// What the person sees may have changed from `before` at `now`: a page
-    /// that left their sight starts its time away, and a page that comes
-    /// back after `REFRESH_AFTER_AWAY` or longer is returned. A clock set
-    /// back counts as no time away.
-    pub(super) fn sight_changed(
-        &mut self,
-        before: Option<SchoolSite>,
-        now: DateTime<Utc>,
-    ) -> Option<SchoolSite> {
-        let after = self.seen();
-        if before == after {
-            return None;
-        }
-        if let Some(left) = before {
-            self.unseen.insert(left, now);
-        }
-        let back = after?;
-        let since = self.unseen.remove(&back)?;
-        (now - since)
-            .to_std()
-            .is_ok_and(|away| away >= REFRESH_AFTER_AWAY)
-            .then_some(back)
-    }
+/// The site that came back after being away long enough to be opened again.
+pub(super) fn expired(back: Option<(SchoolSite, std::time::Duration)>) -> Option<SchoolSite> {
+    back.filter(|(_, away)| *away >= REFRESH_AFTER_AWAY)
+        .map(|(site, _)| site)
 }
 
 impl SchoolBrowserEngine {
@@ -61,11 +35,10 @@ impl SchoolBrowserEngine {
     /// it; after `REFRESH_AFTER_AWAY` its page is opened again. Never
     /// blocks: that runs as a task of the engine.
     pub fn app_focus(&self, active: bool) {
-        let back = self.0.state.with(|state| {
-            let before = state.seen();
-            state.app_away = !active;
-            state.sight_changed(before, (self.0.clock)())
-        });
+        let back = self
+            .0
+            .state
+            .with(|state| expired(state.views.screen.app_focus(active, (self.0.clock)())));
         if let Some(site) = back {
             let engine = self.clone();
             self.0.tasks.spawn_on(&self.0.runtime, async move {
@@ -99,7 +72,7 @@ impl SchoolBrowserEngine {
             let Some(url) = page.url() else {
                 return false;
             };
-            state.seen() == Some(site)
+            state.views.screen.seen() == Some(site)
                 && site_profile(site).is_some()
                 && view.own.op.is_none()
                 && !state.enrolling(site)

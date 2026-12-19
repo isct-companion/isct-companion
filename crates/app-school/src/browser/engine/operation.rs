@@ -819,12 +819,8 @@ impl Inner {
     /// wants it.
     pub(super) fn sync_cover(&self, site: SchoolSite) {
         let change = self.state.with(|state| {
-            let view = state.views.get_mut(site)?;
-            let wanted = view.own.wants_cover();
-            (view.own.covered != wanted).then(|| {
-                view.own.covered = wanted;
-                (view.main().id(), wanted)
-            })
+            let wanted = state.views.get(site)?.own.wants_cover();
+            Some((state.views.cover(site, wanted)?, wanted))
         });
         if let Some((view, covered)) = change {
             if let Err(error) = self.browser.cover(view, covered) {
@@ -953,7 +949,7 @@ impl SchoolBrowserEngine {
 impl AccountViews for Inner {
     /// The view on screen says again until when nobody signs it in.
     fn holds_changed(&self) {
-        if let Some(site) = self.state.with(|state| state.views.on_screen()) {
+        if let Some(site) = self.state.with(|state| state.views.screen.site()) {
             self.publish_page(site);
         }
     }

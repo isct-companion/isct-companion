@@ -75,7 +75,8 @@ impl State {
     /// for something.
     pub(super) fn hand_shown(&self, browser: BrowserId) -> bool {
         self.views
-            .on_screen()
+            .screen
+            .site()
             .and_then(|site| self.hand(site))
             .is_some_and(|hand| hand.id == browser && !hand.taking)
     }
@@ -254,7 +255,7 @@ impl SchoolBrowserEngine {
         if self.0.state.with(|state| state.enrolling(site)) {
             self.0.leave_otp();
         }
-        if self.0.state.with(|state| state.views.on_screen()) != Some(site) {
+        if self.0.state.with(|state| state.views.screen.site()) != Some(site) {
             return;
         }
         if self.resident(site, &url).is_ok() {
@@ -288,7 +289,7 @@ impl SchoolBrowserEngine {
         let mut shown = None;
         loop {
             let asked = self.0.state.with(|state| {
-                let front = state.views.on_screen();
+                let front = state.views.screen.site();
                 let hand = state.hand_mut(id)?;
                 (front == Some(hand.asked.0)).then(|| hand.asked.clone())
             });
@@ -327,7 +328,7 @@ impl Inner {
     pub(super) fn hand_over(&self, site: SchoolSite) {
         let theirs = self
             .state
-            .with(|state| state.views.on_screen() == Some(site) && state.awaits_person(site));
+            .with(|state| state.views.screen.site() == Some(site) && state.awaits_person(site));
         if theirs {
             self.sign_in_by_hand(site, None);
         }
@@ -437,7 +438,7 @@ impl Inner {
     /// Tells the app the sign-in `id` changed, where it is in front.
     fn publish_hand(&self, id: BrowserId) {
         let front = self.state.with(|state| {
-            let site = state.views.on_screen()?;
+            let site = state.views.screen.site()?;
             (state.hand(site)?.id == id).then_some(site)
         });
         if let Some(site) = front {
@@ -546,7 +547,7 @@ impl SchoolBrowserEngine {
         if shown.is_some_and(|browser| self.0.state.with(|state| state.enrolling(browser.site))) {
             self.0.resume_otp();
         }
-        if let Some(site) = self.0.state.with(|state| state.views.on_screen()) {
+        if let Some(site) = self.0.state.with(|state| state.views.screen.site()) {
             self.0.publish_page(site);
         }
     }

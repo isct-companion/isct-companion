@@ -2,8 +2,9 @@
 //! which of them is in front. Plain data: the caller locks it, and acts on
 //! what a report changed.
 
-use super::{ActionId, BrowserId, FailedLoad, History, PageId, Surface};
+use super::{ActionId, BrowserId, FailedLoad, History, PageId, Screen, Surface};
 use std::{collections::HashMap, hash::Hash};
+use url::Url;
 
 /// Popups one view may hold at once, nested ones included.
 const MAX_POPUPS: usize = 8;
@@ -100,6 +101,13 @@ pub struct View<S, V, W> {
     /// The navigation last sent to the view, until a page arrives or it
     /// fails.
     navigation: Option<ActionId>,
+    /// A page the rules let through is on its way.
+    loading: bool,
+    /// The host was told to cover the view.
+    covered: bool,
+    /// The script sent to one exact page, until its result comes or another
+    /// page does.
+    script: Option<(PageId<S>, ActionId)>,
     presenter: Option<String>,
     pub own: V,
 }
@@ -144,8 +152,7 @@ impl<S: Copy, V, W> View<S, V, W> {
 /// `W` on it and on each of its popups.
 pub struct Views<S, V, W> {
     open: HashMap<S, View<S, V, W>>,
-    /// The surface on screen.
-    front: Option<Surface<S>>,
+    pub screen: Screen<S>,
     generation: u64,
 }
 
@@ -153,7 +160,7 @@ impl<S, V, W> Default for Views<S, V, W> {
     fn default() -> Self {
         Self {
             open: HashMap::new(),
-            front: None,
+            screen: Screen::default(),
             generation: 0,
         }
     }
@@ -184,6 +191,9 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
             },
             popups: Vec::new(),
             navigation: None,
+            loading: false,
+            covered: false,
+            script: None,
             presenter: None,
             own: V::default(),
         };
@@ -237,50 +247,102 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
             .is_some_and(|view| view.main.id == browser)
     }
 
-    /// The site on screen.
-    pub fn on_screen(&self) -> Option<S> {
-        self.front.as_ref().map(|front| front.site)
-    }
-
     /// Whether the person sees `browser`: its site is on screen and no popup
     /// is over it.
     pub fn shown(&self, browser: BrowserId<S>) -> bool {
-        self.on_screen() == Some(browser.site)
+        self.screen.site() == Some(browser.site)
             && self
                 .get(browser.site)
                 .is_some_and(|view| view.front().id == browser)
     }
 
-    /// Whether `page` is the one its view shows, with no popup over it and
-    /// nothing else on its way.
-    pub fn settled(&self, page: PageId<S>) -> bool {
-        self.get(page.browser.site).is_some_and(|view| {
-            view.main.id == page.browser
-                && view.main.page.sequence == page.sequence
-                && view.navigation.is_none()
-                && view.popups.is_empty()
-        })
+    /// Whether `browser` may ask the person for input: they see it, and no
+    /// cover is over it.
+    pub fn takes_input(&self, browser: BrowserId<S>) -> bool {
+        self.shown(browser) && self.get(browser.site).is_some_and(|view| !view.covered)
     }
 
-    /// Whether `surface` is the one on screen.
-    pub fn presents(&self, surface: &str) -> bool {
-        self.front.as_ref().is_some_and(|front| front.id == surface)
+    /// Whether `page` is the one the person sees in its view, with no popup
+    /// or cover over it and nothing else on its way.
+    pub fn settled(&self, page: PageId<S>) -> bool {
+        self.takes_input(page.browser)
+            && self.get(page.browser.site).is_some_and(|view| {
+                view.main.id == page.browser
+                    && view.main.page.sequence == page.sequence
+                    && view.navigation.is_none()
+                    && !view.loading
+            })
+    }
+
+    /// `site`'s view is to be covered or given back; answers the view when
+    /// that changes it, for the host to be told.
+    pub fn cover(&mut self, site: S, covered: bool) -> Option<BrowserId<S>> {
+        let view = self.open.get_mut(&site)?;
+        let changed = std::mem::replace(&mut view.covered, covered) != covered;
+        changed.then_some(view.main.id)
+    }
+
+    /// Script `action` goes to exactly `page`. `false`, and nothing recorded,
+    /// when the page is not settled or still owes a result.
+    pub fn evaluate(&mut self, page: PageId<S>, action: ActionId) -> bool {
+        if !self.settled(page) {
+            return false;
+        }
+        let view = self.open.get_mut(&page.browser.site);
+        view.filter(|view| view.script.is_none())
+            .map(|view| view.script = Some((page, action)))
+            .is_some()
+    }
+
+    /// Whether script `action` may still run on `page`, which shows `url`.
+    pub fn script_allowed(&self, page: PageId<S>, action: ActionId, url: &Url) -> bool {
+        self.settled(page)
+            && self.get(page.browser.site).is_some_and(|view| {
+                view.script == Some((page, action)) && view.main.page.url() == Some(url.as_str())
+            })
+    }
+
+    /// The result of script `action` came; `false` when it counts no more.
+    pub fn script_ended(&mut self, page: PageId<S>, action: ActionId) -> bool {
+        self.settled(page)
+            && self.open.get_mut(&page.browser.site).is_some_and(|view| {
+                let script = view.script.take_if(|script| *script == (page, action));
+                script.is_some()
+            })
+    }
+
+    /// No script sent to `site`'s view may run any more.
+    pub fn forget_script(&mut self, site: S) {
+        if let Some(view) = self.open.get_mut(&site) {
+            view.script = None;
+        }
     }
 
     /// `front` asks for the screen, and becomes the presenter of its site's
     /// view; `None` gives the screen up. Answers whether that changes what is
-    /// on screen, which `bring_to_front` then records.
+    /// on screen, which `Screen::bring_to_front` then records.
     pub fn claim(&mut self, front: Option<&Surface<S>>) -> bool {
         if let Some(front) = front {
             if let Some(view) = self.open.get_mut(&front.site) {
                 view.presenter = Some(front.id.clone());
             }
         }
-        self.front.as_ref() != front
+        self.screen.front() != front
     }
 
-    pub fn bring_to_front(&mut self, front: Option<Surface<S>>) {
-        self.front = front;
+    /// The rules let `browser` load a page in its main frame.
+    pub fn loading(&mut self, browser: BrowserId<S>) {
+        if let Some(view) = self.open.get_mut(&browser.site) {
+            view.loading |= view.main.id == browser;
+        }
+    }
+
+    /// Whether `browser` has moved on from `page`: another arrived, one
+    /// failed, or it is gone.
+    pub fn moved_on(&self, page: PageId<S>) -> bool {
+        self.window(page.browser).is_none_or(|window| {
+            window.page.sequence != page.sequence || window.page.failure.is_some()
+        })
     }
 
     /// Navigation `action` goes to `browser`, which leaves the failure it may
@@ -333,6 +395,8 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
             return false;
         }
         view.navigation = None;
+        view.loading = false;
+        view.script = None;
         true
     }
 

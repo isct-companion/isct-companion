@@ -174,7 +174,7 @@ impl Inner {
         self.sync_cover(site);
         let hold = self.held_firm(site);
         let page = self.state.with(|state| {
-            if state.views.on_screen() != Some(site) {
+            if state.views.screen.site() != Some(site) {
                 return None;
             }
             let (page, changed) = state.stamp_page(site, hold.as_ref());

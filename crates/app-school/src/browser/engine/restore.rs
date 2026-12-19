@@ -27,7 +27,7 @@ impl SchoolBrowserEngine {
             state.restore_epoch = state.restore_epoch.saturating_add(1);
             let epoch = state.restore_epoch;
             state.restore = enabled.then_some((path.clone(), epoch));
-            state.views.on_screen().and_then(|site| {
+            state.views.screen.site().and_then(|site| {
                 let address = state.views.get(site)?.main().page().address()?;
                 restore_record(address).map(|url| (site, url))
             })

@@ -22,11 +22,8 @@ impl Inner {
             }
             Verdict::Allow | Verdict::Popup => {
                 self.state.with(|state| {
-                    if request.main_frame && browser.site == SchoolSite::SciencePortal {
-                        let view = state.views.get_mut(browser.site);
-                        if let Some(view) = view.filter(|view| view.main().id() == browser) {
-                            view.own.otp_loading = true;
-                        }
+                    if request.main_frame {
+                        state.views.loading(browser);
                     }
                     if let Some(visit) = state.visit_mut(browser) {
                         visit.requested(&request);

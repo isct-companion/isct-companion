@@ -14,8 +14,7 @@ impl BrowserListener<SchoolSite> for Listener {
                     if state.is_hand(browser) {
                         return state.hand_shown(browser);
                     }
-                    let view = state.views.get(browser.site);
-                    state.views.shown(browser) && view.is_some_and(|view| !view.own.covered)
+                    state.views.takes_input(browser)
                 })
         })
     }
@@ -153,8 +152,7 @@ impl Inner {
             {
                 return None;
             }
-            let foreground = state.views.on_screen() == Some(site);
-            state.views.get_mut(site)?.own.otp_loading = false;
+            let foreground = state.views.screen.site() == Some(site);
             // A finished sign-in opens the view's own page, and that page is
             // the landing.
             let visit = state.visit_mut(browser)?;
