@@ -10,17 +10,17 @@ default = []
 # Desktop assignment workspaces, including attachments and ZIP packing.
 desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspaces", "app-school/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
-mobile-reminders = ["app-rules/mobile-reminders"]
+mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
 operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
-ts = ["dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-local/ts", "app-school/ts"]
+agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
+ts = ["app-jobs/ts", "dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts", "app-local/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
-demo = ["url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
+demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["app-school/campus-printer", "dep:ipp", "tokio/net"]
@@ -32,7 +32,7 @@ volatile-web-sessions = ["app-school/volatile-web-sessions"]
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac", "app-rules/campus-map", "app-local/campus-map"]
+campus-map = ["app-jobs/campus-map", "dep:hmac", "app-rules/campus-map", "app-local/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
 cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
@@ -45,6 +45,7 @@ cli-app-login = ["cli"]
 os-vault = ["dep:keyring", "dep:security-framework"]
 
 [dependencies]
+app-jobs = { path = "../app-jobs" }
 app-local = { path = "../app-local" }
 app-school = { path = "../app-school" }
 adpt-isct = { path = "../adpt-isct" }
@@ -57,7 +58,6 @@ serde_json = "1"
 thiserror = "2"
 url = "2.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
-rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
@@ -73,18 +73,14 @@ rusqlite = { version = "0.41", features = ["bundled", "hooks", "fallible_uint", 
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "system-proxy", "json", "form", "query", "stream", "cookies"] }
 bytes = "1"
-encoding_rs = "0.8"
 sha2 = "0.11"
 hmac = { version = "0.13", optional = true }
-ring = "0.17"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 pdf-writer = "0.15"
 percent-encoding = "2"
 base64 = "0.23"
 data-encoding = "2"
-# The campus map file is gzip (`campus_map::export`).
-flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 futures-util = "0.3"
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
@@ -96,11 +92,10 @@ capture-gate = { path = "../capture-gate" }
 serde_json = "1"
 
 [dev-dependencies]
+app-jobs = { path = "../app-jobs", features = ["test-support"] }
 app-local = { path = "../app-local", features = ["test-support"] }
 app-school = { path = "../app-school", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
-# The phones' reminder passes are tested on every build.
-app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
 regex = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 

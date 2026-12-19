@@ -1,7 +1,7 @@
 //! The schedule's rules and read models live in `app_rules` (`schedule`,
-//! `views`); what stays here is what acts: the reminder services, and the
-//! queries asked at this moment by this app.
-pub(crate) mod reminders;
+//! `views`); this module runs queries for this app and re-exports the
+//! reminder ports from the jobs that deliver them.
+pub(crate) use app_jobs::reminders;
 
 pub use app_rules::error::RuleError as ScheduleError;
 #[cfg(feature = "agent")]
@@ -30,9 +30,11 @@ pub use app_rules::schedule::lesson_plan::{
 pub(crate) use app_rules::schedule::occurrence::problems::{schedule_problems, ScheduleProblem};
 pub use app_rules::schedule::occurrence::PlanningWeek;
 pub use app_rules::schedule::occurrence::ScheduleIntensiveDay;
+#[cfg(feature = "operations")]
+pub(crate) use app_rules::schedule::occurrence::SessionMark;
 pub(crate) use app_rules::schedule::occurrence::{extra_class_dates, OccurrenceKind};
 #[cfg(feature = "agent")]
-pub(crate) use app_rules::schedule::occurrence::{scheduled_courses, Occurrence, SessionMark};
+pub(crate) use app_rules::schedule::occurrence::{scheduled_courses, Occurrence};
 #[cfg(test)]
 pub(crate) use app_rules::schedule::reminders::notification_plan;
 pub(crate) use app_rules::schedule::reminders::REMINDER_FIELDS;
@@ -79,6 +81,7 @@ pub use app_rules::workspace::checks::{CourseCheck, EventCheck, EventProblem, Me
 pub(crate) use app_rules::workspace::class_groups::{validate_semester, ClassGroup};
 pub(crate) use app_rules::workspace::colors::event_color;
 pub use app_rules::workspace::colors::COURSE_PALETTE;
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_rules::workspace::dates::{japan_today, Term};
 pub use app_rules::workspace::notifications::{reminder_lead_options, ReminderLeadOptions};
 pub use app_rules::workspace::periods::{default_teaching_periods, TeachingPeriod};
@@ -89,7 +92,7 @@ pub(crate) use app_rules::workspace::records::{array, not_deleted};
 pub(crate) use app_rules::workspace::records::{text, visible_by_id};
 pub use reminders::{NotificationSink, NotificationSinkError, ReminderError};
 pub(crate) use reminders::{ReminderChanges, ReminderService};
-#[cfg(any(test, feature = "mobile-reminders"))]
+#[cfg(feature = "mobile-reminders")]
 pub use reminders::{ReminderDeliveryPlan, ReminderPort, ReminderPortFacts, ReminderReceipt};
 
 use serde_json::Value;

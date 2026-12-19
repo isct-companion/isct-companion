@@ -14,11 +14,13 @@ operations = ["dep:schemars"]
 agent = ["operations", "desktop-workspaces"]
 ts = ["dep:ts-rs", "adpt-isct/ts"]
 demo = []
-campus-map = []
+campus-map = ["dep:flate2"]
 desktop-workspaces = []
 mobile-reminders = []
 
 [dependencies]
+# The campus map file is gzip (`campus_map`).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 base64 = "0.23"
 adpt-isct = { path = "../adpt-isct" }
 # Without `clock`: the time arrives as a parameter.

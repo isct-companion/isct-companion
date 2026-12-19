@@ -12,7 +12,7 @@
 //!
 //! Every `pub` serde type in this file crosses the FFI as a record
 //! (`app-ffi/build.rs`); the export's own shape stays in `export`.
-mod export;
+use app_rules::campus_map as export;
 mod geometry;
 mod map;
 mod page;
@@ -28,12 +28,8 @@ use page::Page;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The format this app reads, and its `index.json` key (`campusMap["3"]`).
-pub(crate) use app_rules::freshness::reference::CAMPUS_MAP_FORMAT as FORMAT_VERSION;
-/// The `.gz` download is refused beyond this; the export aims at 0.5 MB.
-pub(crate) const MAX_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
-/// The decompressed JSON is refused beyond this (contract v3).
-pub(crate) const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
+#[allow(unused_imports)] // Old paths until the layer cutover.
+pub(crate) use export::{CampusMapFile, FORMAT_VERSION, MAX_COMPRESSED_BYTES, MAX_JSON_BYTES};
 
 /// WGS84 degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -479,36 +475,5 @@ pub enum CampusMapError {
 impl From<DataError> for CampusMapError {
     fn from(error: DataError) -> Self {
         Self::Storage(error.to_string())
-    }
-}
-
-/// Downloaded gzip bytes, their index hash and the number of map units.
-#[derive(Clone)]
-pub(crate) struct CampusMapFile {
-    pub(crate) gz: Vec<u8>,
-    pub(crate) hash: String,
-    pub(crate) units: usize,
-}
-
-impl std::fmt::Debug for CampusMapFile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CampusMapFile")
-            .field("bytes", &self.gz.len())
-            .field("hash", &self.hash)
-            .field("units", &self.units)
-            .finish()
-    }
-}
-
-impl CampusMapFile {
-    /// Unpacks and checks the file as a read would use it; a file this app
-    /// cannot read is never stored.
-    pub(crate) fn read(gz: Vec<u8>, hash: String) -> Result<Self, CampusMapError> {
-        Ok(Self {
-            units: export::read(&gz)?.units.len(),
-            gz,
-            hash,
-        })
     }
 }

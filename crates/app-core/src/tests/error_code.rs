@@ -1,4 +1,5 @@
 use super::*;
+use app_jobs::cloud::{document::DocumentError, CloudSyncError};
 use app_local::store::DataError;
 use app_rules::error::StudyProfileError;
 

@@ -1,5 +1,7 @@
 //! Shared store and vault fixtures plus Core's downloader wiring.
-pub(crate) use app_infra::vault::test_support::{MemoryVault, NoVault};
+pub(crate) use app_infra::vault::test_support::MemoryVault;
+#[cfg(any(feature = "agent", all(feature = "campus-printer", windows)))]
+pub(crate) use app_infra::vault::test_support::NoVault;
 #[cfg(feature = "desktop-workspaces")]
 use app_local::store::DataStore;
 pub(crate) use app_local::test_support::{data, folder, made_folder};

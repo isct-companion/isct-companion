@@ -1,9 +1,13 @@
-//! The old path of the jobs' duties (`crate::jobs`), and the [`Duty`]s of
+//! The old path of the jobs' duties (`app_jobs`), and the [`Duty`]s of
 //! features that live outside the jobs: these adapters tell the engine when
 //! each is next due and run it then.
+#[cfg(any(feature = "agent", feature = "campus-vpn"))]
+use app_infra::http::BoxFuture;
 #[cfg(test)]
-pub(crate) use crate::jobs::cleanup::USER_SNAPSHOT_DIR;
-pub(crate) use crate::jobs::{
+pub(crate) use app_jobs::cleanup::USER_SNAPSHOT_DIR;
+#[cfg(any(feature = "agent", feature = "campus-vpn"))]
+use app_jobs::engine::{BackgroundWork, Duty};
+pub(crate) use app_jobs::{
     cleanup::{Cleaner, Maintenance},
     cloud::Cloud,
     exports::Scheduled,
@@ -11,15 +15,15 @@ pub(crate) use crate::jobs::{
     school::SessionPauses,
 };
 #[cfg(feature = "agent")]
-use crate::{
-    data::DataStore,
-    net::BoxFuture,
-    plan::{BackgroundWork, Duty},
-};
+use app_local::store::DataStore;
 #[cfg(feature = "agent")]
-use chrono::{DateTime, Duration, Utc};
+use chrono::Duration;
+#[cfg(any(feature = "agent", feature = "campus-vpn"))]
+use chrono::{DateTime, Utc};
+#[cfg(any(feature = "agent", feature = "campus-vpn"))]
+use std::sync::Arc;
 #[cfg(feature = "agent")]
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// Where Core keeps the ScienceTokyoExam client once a shell opens it.
 #[cfg(not(feature = "demo"))]

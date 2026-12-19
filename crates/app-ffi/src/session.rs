@@ -849,7 +849,7 @@ async fn initialize(
     let sync_services = CloudServices {
         backup: backup.clone(),
         transport,
-        events: events.clone(),
+        events: app_core::events::cloud_events(events.clone()),
     };
     let inner = Arc::new(Inner {
         app_version: if config.app_version.is_empty() {

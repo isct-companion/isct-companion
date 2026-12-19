@@ -73,7 +73,7 @@ impl AssignmentWorkspaces {
 
     /// The assignment as its page shows it, with its course's title.
     pub fn detail(&self, assignment: &str) -> Result<(AssignmentDetail, String), WorkspaceError> {
-        let (workspace, detail) = assignment_detail_in(&self.files.store, assignment)
+        let (workspace, detail) = assignment_detail_in(self.files.store(), assignment)
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         let detail =
             detail.ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
@@ -100,7 +100,7 @@ impl AssignmentWorkspaces {
     ) -> Result<crate::submissions::LmsModule, WorkspaceError> {
         let workspace = self
             .files
-            .store
+            .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         let row = crate::schedule::visible_by_id(&workspace, "assignments", assignment)
@@ -123,7 +123,7 @@ impl AssignmentWorkspaces {
     fn course_folder_of(&self, assignment: &str) -> Result<Option<CourseKey>, WorkspaceError> {
         let workspace = self
             .files
-            .store
+            .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         Ok(crate::schedule::array(&workspace, "assignments")
@@ -133,7 +133,7 @@ impl AssignmentWorkspaces {
                     && crate::schedule::text(row, "id") == Some(assignment)
             })
             .and_then(|row| crate::schedule::text(row, "courseId"))
-            .and_then(|course| course_folder(&self.files.store, course)))
+            .and_then(|course| course_folder(self.files.store(), course)))
     }
 
     fn known_folder(&self, assignment: &str) -> Result<CourseKey, WorkspaceError> {

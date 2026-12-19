@@ -9,7 +9,7 @@ use std::{fs::File, io::Read, path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::Instant};
 use url::Url;
 
-pub use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
+use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
 const REQUEST_PARAM: &str = "isctDraftRequest";
 
 #[derive(Debug, thiserror::Error, Serialize)]

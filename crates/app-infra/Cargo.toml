@@ -7,12 +7,14 @@ description = "IsctCompanion's infrastructure, with no business rule: the clock,
 
 [features]
 default = []
-agent = []
+agent = ["dep:schemars"]
 demo = []
 # Shared doubles for dependent crates' dev-dependencies.
 test-support = []
 
 [dependencies]
+log = "0.4"
+schemars = { version = "1.2", optional = true }
 app-rules = { path = "../app-rules" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

@@ -12,7 +12,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[cfg(test)]
-pub(crate) use crate::jobs::public::announcements::URL;
+#[allow(unused_imports)] // Old paths until the layer cutover.
+pub(crate) use app_jobs::public::ANNOUNCEMENTS_URL as URL;
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_local::store::announcements::{key, running_app, store, STORED};
 pub use app_local::store::announcements::{
     set_app_version, AnnouncementLink, AnnouncementSeverity, AnnouncementView, AnnouncementsView,

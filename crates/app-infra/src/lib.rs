@@ -30,4 +30,6 @@ pub mod vault;
 
 pub mod http;
 
+pub mod diagnostics;
+
 pub mod oauth;
