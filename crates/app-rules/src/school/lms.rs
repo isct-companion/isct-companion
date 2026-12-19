@@ -180,6 +180,14 @@ pub fn is_plugin_file_url(url: &Url) -> bool {
         })
 }
 
+/// The name a file's address ends in.
+pub(crate) fn file_name(url: &Url) -> String {
+    let segment = url.path_segments().and_then(|mut path| path.next_back());
+    percent_encoding::percent_decode_str(segment.unwrap_or_default())
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
 pub fn lms_url(raw: &str) -> bool {
     Url::parse(raw).is_ok_and(|url| is_lms_origin(&url))
 }

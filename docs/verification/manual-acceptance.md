@@ -330,7 +330,7 @@ an unverified area becomes an assumed-good one.
 | `MOBILE-UI-LANGUAGE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Design/Localization.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>resources/locales/**<br>apps/desktop/src/i18n/**<br>apps/desktop/src/lib/model.ts |
 | `DESKTOP-CALENDAR-NOW-LINE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/styles.css<br>apps/desktop/src/lib/timetable-layout.ts<br>resources/locales/en.json<br>resources/locales/ja.json<br>resources/locales/zh.json<br>apps/desktop/src/components/timetable/workspace.ts<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/components/ui/ui.css<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/app/useCoreLifecycle.ts |
 | `DESKTOP-COURSE-OUTLINE-STILL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
-| `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/features/lms/useOutlineReading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
+| `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/RichContent.tsx<br>apps/desktop/src/features/lms/CoursePicture.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/features/lms/useOutlineReading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/LMSPicture.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
 | `IOS-ICLOUD-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/CloudKitStore.swift<br>apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift<br>apps/desktop/src-tauri/src/icloud.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>apps/desktop/src/pages/settings/BackupSettings.tsx |
 | `DESKTOP-DEBUG-ICLOUD` | cloud | Two devices, interrupted work | —<br>not run | scripts/desktop/macos-dev-signing.mjs<br>scripts/desktop/macos-signing.mjs<br>scripts/desktop/macos-widgets.mjs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/build.rs<br>apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/os_vault.rs |
 | `CLOUD-PROVIDER-COMBINATIONS` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/mod.rs<br>crates/app-jobs/src/cloud/apply.rs<br>crates/app-jobs/src/cloud/capture.rs<br>crates/app-jobs/src/cloud/delivery.rs<br>crates/app-jobs/src/cloud/duty.rs<br>crates/app-jobs/src/cloud/journal.rs<br>crates/app-local/src/store/record_file.rs<br>crates/app-jobs/src/cloud/queue.rs<br>crates/app-jobs/src/cloud/restore.rs<br>crates/app-rules/src/merge/cloud.rs<br>crates/app-local/src/store/backup_store.rs |
@@ -8741,7 +8741,14 @@ Desktop and iOS devices on the same account with LMS lessons, a course with mixe
    - *Why:* The date and shared mark must agree and the mark action must be absent without a class.
 5. Open a lesson containing labels and a page activity.
    - *Why:* Label and page text should remain inline without opening a document panel.
-6. On desktop, open the mixed lecture/recitation course in Lectures.
+6. On desktop, iPhone or iPad, and Android, open a course whose LMS text
+   holds pictures, signed out of the LMS account and with none of them
+   downloaded. Tap one, sign in again without leaving the course, then
+   tap a picture.
+   - *Why:* LMS serves a picture only to a signed-in session, so a file stands in
+     its place until the sign-in and the picture must then load by itself.
+     Teachers rarely use pictures, so a loss easily goes unnoticed.
+7. On desktop, open the mixed lecture/recitation course in Lectures.
    Compare its lesson rail with the iPad's, click the first lesson, then
    double-click the next lesson in the rail and reopen the course.
    - *Why:* Rail labels, where the outline opens and which lessons are held are
@@ -8749,11 +8756,11 @@ Desktop and iOS devices on the same account with LMS lessons, a course with mixe
      recordLesson for the class Core names and the rail moves only once that
      commit lands. No real LMS course can be scripted, so this left the e2e
      suite.
-7. In the outline search, type a phrase from the end of a long lesson's
+8. In the outline search, type a phrase from the end of a long lesson's
    text while it is folded, then use Collapse all.
    - *Why:* Search must reach the whole text a folded lesson hides, and Collapse
      all must fold every section.
-8. Open a lesson with a 授業計画 label table, an announcement forum with
+9. Open a lesson with a 授業計画 label table, an announcement forum with
    posts and one without, and on a bilingual course with English UI use
    Show original.
    - *Why:* A label shows its own table, not Moodle's derived name, and keeps
@@ -8761,7 +8768,7 @@ Desktop and iOS devices on the same account with LMS lessons, a course with mixe
      expanding in the outline; an empty forum says so and opens its official
      page in the reader; Show original swaps Core's filtered text for the
      original.
-9. Open courses whose section titles use 第N回, Lecture N, Week N:,
+10. Open courses whose section titles use 第N回, Lecture N, Week N:,
    full-width digits, and skipped or repeated numbers.
    - *Why:* Rail numbers count lessons in order; the Core tests on hand-made titles
      are gone.
@@ -8772,7 +8779,7 @@ Desktop lesson rail and course pane, iPad course page, and iPhone course page.
 
 **Expected**
 
-Desktop and iPad labels and marks agree; exam states are correct; lessons move as a single card with working bounds and gestures, no crash, and matching current lesson marks across devices. Consecutive images form a grid and page activity text is inline.
+Desktop and iPad labels and marks agree; exam states are correct; lessons move as a single card with working bounds and gestures, no crash, and matching current lesson marks across devices. Page activity text is inline. Pictures are no wider than the text nor enlarged, and open in the file viewer; on desktop, labels of nothing but pictures that follow one another lie side by side, and a picture file's row and card show it in their tile.
 
 **Why this is manual**
 
@@ -8783,11 +8790,15 @@ Real LMS data, native gestures, haptics and cross-device rendering are required;
 - `crates/app-rules/src/views/course_content.rs`
 - `crates/app-rules/src/views/lms_html.rs`
 - `apps/desktop/src/features/lms/LmsWorkspace.tsx`
+- `apps/desktop/src/features/lms/RichContent.tsx`
+- `apps/desktop/src/features/lms/CoursePicture.tsx`
 - `apps/desktop/src/features/lms/content.ts`
 - `apps/desktop/src/features/lms/lms.css`
 - `apps/desktop/src/features/lms/useOutlineReading.ts`
 - `apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift`
 - `apps/ios/IsctCompanion/Design/HTMLText.swift`
+- `apps/ios/IsctCompanion/Design/LMSPicture.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt`
 - `apps/ios/IsctCompanion/Design/PageDrag.swift`
 
 **Last recorded** never run

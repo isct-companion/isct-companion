@@ -65,6 +65,7 @@ pub use session::{
     SessionConfig,
 };
 mod services;
+pub use services::lms_blocks;
 
 #[cfg(test)]
 #[path = "tests/crate.rs"]

@@ -11,7 +11,7 @@ use crate::schedule::lesson_plan::{
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::course_detail::lms_record;
 use crate::views::lms_html::{
-    lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
+    lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
 };
 use crate::workspace::dates::tokyo_date;
@@ -121,6 +121,9 @@ pub struct LessonItem {
     /// schedule tables marked as in `LessonContent.summary_html`.
     pub body_html: Option<String>,
     pub original_body_html: Option<String>,
+    /// A label of pictures without words: a shell with room lays a run of
+    /// them side by side.
+    pub pictures_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<CoursePost>>"))]
     pub posts: Vec<CoursePost>,
@@ -441,6 +444,8 @@ pub(crate) fn course_layout<'a>(
             material_id: id.into(),
             kind,
             title: text(row, "title").unwrap_or_default().into(),
+            pictures_only: kind == LessonItemKind::Label
+                && body_html.as_deref().is_some_and(pictures_only),
             body_html,
             original_body_html,
             source: item_source(row).map(str::to_owned),

@@ -1,9 +1,11 @@
 //! Teacher HTML from LMS as a bounded, inert subset every shell can render.
 //! This is the only place it is made safe: the shells show what Core gives
 //! and lay it out their own way. No scripts, forms or styles; links only over
-//! https, those to LMS files marked `lmsFile`. Also what Core reads from that
-//! HTML for a lesson: its one-line summary and where the course is in a lesson
-//! schedule table.
+//! https, those to LMS files marked `lmsFile`. A picture stays only when it is
+//! an LMS attachment, always inside the link it opens, so every `img` a shell
+//! meets is a course file it loads through Core. Also what Core reads from
+//! that HTML for a lesson: its one-line summary and where the course is in a
+//! lesson schedule table.
 use crate::text::locale::ContentLanguage;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -64,6 +66,10 @@ const ACTIVITY_DATES: &str =
 
 const VOID: [&str; 2] = ["br", "hr"];
 
+/// Elements `lms_blocks` never cuts: a list cut in two restarts its numbers, a
+/// table loses its columns.
+const WHOLE: [&str; 3] = ["ul", "ol", "table"];
+
 /// The first `max` bytes of `html`, cut at a character boundary.
 fn head(html: &str, max: usize) -> &str {
     let mut end = html.len().min(max);
@@ -80,6 +86,26 @@ pub struct LmsTextVariants {
     pub preferred: String,
     /// Present when filtering changed what the reader sees.
     pub original: Option<String>,
+}
+
+/// A piece of safe LMS text for a shell whose text view holds no pictures.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum LmsBlock {
+    Text {
+        html: String,
+    },
+    Picture {
+        /// The LMS attachment Core loads it from.
+        source: String,
+        /// What it opens: the link the teacher put it in, else itself.
+        opens: String,
+        /// Its alternative text, or its file name.
+        name: String,
+        /// The size the teacher gave it, when the text says.
+        width: Option<u32>,
+        height: Option<u32>,
+    },
 }
 
 pub(crate) fn preferred_language(workspace: &serde_json::Value) -> Option<ContentLanguage> {
@@ -173,6 +199,7 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
                 let visible = match node.value() {
                     Node::Text(text) => !text.trim().is_empty(),
                     Node::Element(tag) if tag.name() == "a" => safe_url(tag.attr("href")).is_some(),
+                    Node::Element(tag) => picture_url(tag).is_some(),
                     _ => false,
                 };
                 if visible {
@@ -368,6 +395,166 @@ fn safe_url(raw: Option<&str>) -> Option<url::Url> {
         .filter(|url| url.scheme() == "https")
 }
 
+/// The address of a picture LMS serves as an attachment. Pictures of the LMS
+/// theme and of other sites are none: reading a course asks no other site.
+fn picture_url(element: &scraper::node::Element) -> Option<url::Url> {
+    (element.name() == "img")
+        .then(|| safe_url(element.attr("src")))
+        .flatten()
+        .filter(crate::school::lms::is_plugin_file_url)
+}
+
+/// A picture's alternative text, or its file name: it is a link, which needs
+/// words.
+fn picture_name(element: &scraper::node::Element, url: &url::Url) -> String {
+    element
+        .attr("alt")
+        .map(str::trim)
+        .filter(|alt| !alt.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| crate::school::lms::file_name(url))
+}
+
+/// A size in whole pixels, as HTML's `width` and `height` give it.
+fn pixels(element: &scraper::node::Element, side: &str) -> Option<u32> {
+    let size = element.attr(side)?.trim();
+    let size = size.strip_suffix("px").unwrap_or(size);
+    size.parse().ok().filter(|size| (1..=10_000).contains(size))
+}
+
+/// The address of the link around a node.
+fn link_around(node: NodeRef<'_, Node>) -> Option<url::Url> {
+    node.ancestors()
+        .filter_map(ElementRef::wrap)
+        .find(|element| element.value().name() == "a")
+        .and_then(|link| safe_url(link.value().attr("href")))
+}
+
+/// Whether safe HTML shows pictures and no words.
+pub(crate) fn pictures_only(html: &str) -> bool {
+    html.contains("<img")
+        && Html::parse_fragment(html)
+            .root_element()
+            .text()
+            .all(|text| text.trim().is_empty())
+}
+
+/// Safe HTML cut at its pictures, in reading order. A picture in a list or a
+/// table follows it.
+pub fn lms_blocks(html: &str) -> Vec<LmsBlock> {
+    if !html.contains("<img") {
+        return vec![LmsBlock::Text {
+            html: html.to_owned(),
+        }];
+    }
+    let mut cut = Cut::default();
+    for child in Html::parse_fragment(html).root_element().children() {
+        cut.node(child);
+    }
+    cut.end_text();
+    cut.blocks
+}
+
+#[derive(Default)]
+struct Cut {
+    blocks: Vec<LmsBlock>,
+    /// The text since the last picture, and whether it has words.
+    text: String,
+    words: bool,
+    /// The elements around the place reached: name and start tag.
+    open: Vec<(String, String)>,
+    /// How many of them are `WHOLE`, and the pictures waiting for their end.
+    whole: usize,
+    held: Vec<LmsBlock>,
+}
+
+impl Cut {
+    fn node(&mut self, node: NodeRef<'_, Node>) {
+        match node.value() {
+            Node::Text(text) => {
+                self.words |= !text.trim().is_empty();
+                escape(text, false, &mut self.text);
+            }
+            Node::Element(element) if element.name() == "img" => {
+                let Some(url) = picture_url(element) else {
+                    return;
+                };
+                self.held.push(LmsBlock::Picture {
+                    opens: link_around(node).as_ref().unwrap_or(&url).to_string(),
+                    name: picture_name(element, &url),
+                    width: pixels(element, "width"),
+                    height: pixels(element, "height"),
+                    source: url.into(),
+                });
+                self.place_held();
+            }
+            Node::Element(element) => {
+                let name = element.name();
+                let mut tag = format!("<{name}");
+                for (attribute, value) in element.attrs() {
+                    tag.push_str(&format!(" {attribute}=\""));
+                    escape(value, true, &mut tag);
+                    tag.push('"');
+                }
+                tag.push('>');
+                self.text.push_str(&tag);
+                if VOID.contains(&name) {
+                    return;
+                }
+                let whole = usize::from(WHOLE.contains(&name));
+                self.whole += whole;
+                self.open.push((name.to_owned(), tag));
+                for child in node.children() {
+                    self.node(child);
+                }
+                self.close();
+                self.whole -= whole;
+                self.place_held();
+            }
+            _ => {}
+        }
+    }
+
+    /// Puts the waiting pictures here, unless the text cannot be cut here.
+    fn place_held(&mut self) {
+        if self.whole > 0 || self.held.is_empty() {
+            return;
+        }
+        let open = self.end_text();
+        self.blocks.append(&mut self.held);
+        for (_, tag) in &open {
+            self.text.push_str(tag);
+        }
+        self.open = open;
+    }
+
+    /// Ends the innermost element. One that held only a picture goes, so it
+    /// leaves no empty line; a list's or a table's parts stay.
+    fn close(&mut self) -> Option<(String, String)> {
+        let (name, tag) = self.open.pop()?;
+        if self.whole == 0 && self.text.ends_with(&tag) {
+            self.text.truncate(self.text.len() - tag.len());
+        } else {
+            self.text.push_str(&format!("</{name}>"));
+        }
+        Some((name, tag))
+    }
+
+    /// Ends the text here; answers the elements that go on after it.
+    fn end_text(&mut self) -> Vec<(String, String)> {
+        let mut open = Vec::with_capacity(self.open.len());
+        while let Some(element) = self.close() {
+            open.push(element);
+        }
+        open.reverse();
+        let html = std::mem::take(&mut self.text);
+        if std::mem::take(&mut self.words) {
+            self.blocks.push(LmsBlock::Text { html });
+        }
+        open
+    }
+}
+
 /// Moodle's expand/collapse controls inside cached section markup.
 fn collapse_control(url: &url::Url, raw: &str) -> bool {
     crate::school::lms::is_lms_origin(url)
@@ -390,6 +577,36 @@ fn link_to(url: &url::Url, out: &mut String) {
     }
 }
 
+/// A picture inside the link it opens: the teacher's around it, else one to
+/// the picture itself.
+fn write_picture(
+    node: NodeRef<'_, Node>,
+    element: &scraper::node::Element,
+    url: &url::Url,
+    out: &mut String,
+) {
+    let alone = link_around(node).is_none();
+    if alone {
+        out.push_str("<a");
+        link_to(url, out);
+        out.push('>');
+    }
+    out.push_str("<img src=\"");
+    escape(url.as_str(), true, out);
+    out.push_str("\" alt=\"");
+    escape(&picture_name(element, url), true, out);
+    out.push('"');
+    for side in ["width", "height"] {
+        if let Some(size) = pixels(element, side) {
+            out.push_str(&format!(" {side}=\"{size}\""));
+        }
+    }
+    out.push('>');
+    if alone {
+        out.push_str("</a>");
+    }
+}
+
 fn write(
     node: NodeRef<'_, Node>,
     skip: &HashSet<NodeId>,
@@ -403,7 +620,10 @@ fn write(
         Node::Text(text) => escape(text, false, out),
         Node::Element(element) => {
             let name = element.name();
-            // A picture goes like every element not kept: no shell draws one.
+            if let Some(url) = picture_url(element) {
+                write_picture(node, element, &url, out);
+                return;
+            }
             if !KEPT.contains(&name) {
                 for child in node.children() {
                     write(child, skip, marks, out);

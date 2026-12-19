@@ -672,6 +672,15 @@ final class AppModel {
         return material
     }
 
+    /// A picture in the course's text, from the course folder or downloaded
+    /// within Core's automatic download limit.
+    func loadPicture(courseId: String, source: String) async -> IsctCore.Material? {
+        guard let session,
+            case let .material(material)? = try? await session.loadPicture(courseId: courseId, source: source).value()
+        else { return nil }
+        return material
+    }
+
     /// A course's page as of now: exams already over are left out.
     func courseDetail(_ id: String) async -> CourseDetail? {
         guard case let .courseDetail(detail)? = await answer(

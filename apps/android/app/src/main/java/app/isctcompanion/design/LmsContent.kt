@@ -45,17 +45,20 @@ import androidx.core.net.toUri
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.LessonItemKind
+import app.isctcompanion.core.LmsBlock
 import app.isctcompanion.core.Material
 import app.isctcompanion.core.MaterialFailure
 import app.isctcompanion.core.SchoolWebTarget
 import app.isctcompanion.core.WebRouter
+import app.isctcompanion.core.lmsBlocks
 import java.io.File
 import kotlinx.coroutines.launch
 
 /** LMS text (Core's sanitized `bodyHtml`) as native text: paragraphs, lists,
  * emphasis and links keep their shape; colours follow the app. A web link
  * opens as Core decides for the course `courseId` (`rememberMaterialOpening`);
- * other links (mail, phone) go to the system. */
+ * other links (mail, phone) go to the system. Core cuts the text at its
+ * pictures (`lmsBlocks`), which stand between its pieces. */
 @Composable
 fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, originalHtml: String? = null) {
     var original by remember(originalHtml) { mutableStateOf(false) }
@@ -63,9 +66,10 @@ fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, orig
     val context = LocalContext.current
     val opening by rememberUpdatedState(rememberMaterialOpening())
     val accent = Theme.colors.accent
-    val text = remember(shown, accent) {
+    val blocks = remember(shown) { runCatching { lmsBlocks(shown) }.getOrDefault(emptyList()) }
+    fun render(html: String) =
         AnnotatedString.fromHtml(
-            shown.trim(),
+            html.trim(),
             linkStyles = TextLinkStyles(SpanStyle(color = accent)),
             linkInteractionListener = { link ->
                 val url = (link as? LinkAnnotation.Url)?.url ?: return@fromHtml
@@ -76,15 +80,22 @@ fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, orig
                 }
             },
         ).trimmed()
-    }
     Column(modifier) {
         if (originalHtml != null) {
             TextButton(onClick = { original = !original }) {
                 Text(t(if (original) "lms.usePreferredLanguage" else "lms.showOriginal"))
             }
         }
-        SelectionContainer {
-            Text(text, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink)
+        Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            for (block in blocks) {
+                when (block) {
+                    is LmsBlock.Text -> SelectionContainer {
+                        val text = remember(block, accent) { render(block.html) }
+                        Text(text, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink)
+                    }
+                    is LmsBlock.Picture -> LmsPicture(block, courseId)
+                }
+            }
         }
         opening.Banner()
     }

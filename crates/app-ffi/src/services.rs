@@ -8,6 +8,12 @@ use crate::{
 };
 use app_core::cloud::CredentialBackup;
 use std::sync::Arc;
+/// LMS text as a read model gives it (`bodyHtml`), cut at its pictures.
+#[uniffi::export]
+pub fn lms_blocks(html: String) -> Result<Vec<LmsBlock>, SdkError> {
+    project(app_core::views::lms_blocks(&html))
+}
+
 #[uniffi::export]
 impl Session {
     /// What `source` opens as, for the course `course_id`.
@@ -27,6 +33,20 @@ impl Session {
                         .open(course_id, source, download, read_text, limit)
                         .await?,
                 )?,
+            })
+        })
+    }
+    /// A picture of the course's text (`LmsBlock::Picture`), from the course
+    /// folder or downloaded within the automatic download limit.
+    pub fn load_picture(
+        &self,
+        course_id: String,
+        source: String,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let service = i.core.course_files.materials()?;
+            Ok(OperationResult::Material {
+                material: project(service.preview(course_id, source, false, false).await?)?,
             })
         })
     }

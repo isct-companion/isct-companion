@@ -109,6 +109,9 @@
 .lmsFileTile[data-family="sheet"] { --tint: var(--file-sheet); }
 .lmsFileTile:is([data-family="text"], [data-family="markdown"], [data-family="archive"], [data-family="file"]) { --tint: var(--file-text); }
 .lmsFileTile:is([data-family="link"], [data-family="forum"], [data-family="folder"], [data-family="note"]) { --tint: var(--accent); }
+/* A picture file's tile: the picture over its icon once it is there. */
+.lmsThumbnail { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--paper); transition: opacity var(--motion-duration-slow) var(--motion-easing-emphasized); }
+.lmsThumbnail[data-loading] { opacity: 0; }
 
 .lmsInlineActivity { padding: var(--space-8) 0; border-top: 1px solid var(--line); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.8; scroll-margin: 30px; }
 .lmsInlineActivity h4 { margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); }
@@ -138,6 +141,15 @@
 .lmsAttachmentCard > .lmsFileTile { grid-area: 1 / 1 / 3 / 2; }
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
+
+/* Pictures in the text: the teacher's size, within the text's width. Until one
+   is there its place is as tall as its size says, or a few lines. */
+.lmsPicture { max-width: 100%; height: auto; vertical-align: middle; border-radius: var(--radius-chip); background: var(--paper); }
+.lmsPicture[data-loading] { background: var(--surface-2); }
+.lmsPicture[data-loading]:not([height]) { min-width: min(100%, 220px); min-height: 100px; }
+/* Labels of nothing but pictures, side by side where there is room. */
+.lmsPictureRun { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); align-items: start; padding: var(--space-8) 0; border-top: 1px solid var(--line); }
+.lmsPictureRun .lmsRichContent > * { margin: 0; }
 
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11); }
