@@ -179,7 +179,7 @@ Background sign-in logs success before finishing local credential and session
 storage work, and an active sign-in can keep the identity unavailable to the
 WebView. This trace does not report the first seed decision or its result.
 The one-off experiment below captured that decision in a new post-reset visit. [Early write and recovery](../../crates/app-school/src/browser/engine/operation.rs)
-· [Web identity availability](../../crates/app-school/src/session/mod.rs)
+· [Web identity availability](../../crates/app-school/src/session/web.rs)
 · [Sign-in completion](../../crates/app-school/src/session/identity.rs)
 
 ### One-off test of the first identity write after reset

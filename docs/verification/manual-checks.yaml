@@ -700,6 +700,7 @@ checks:
       - crates/app-school/src/moodle/rest.rs
       - crates/app-school/src/moodle/ajax.rs
       - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/device_items.rs
       - crates/app-school/src/session/auth/matrix.rs
       - crates/app-school/src/session/auth/otp_setup.rs
       - crates/app-jobs/src/school/lms.rs
@@ -4921,8 +4922,12 @@ checks:
     covers:
       - crates/app-school/src/session/store.rs
       - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/cookies.rs
+      - crates/app-school/src/session/web.rs
       - crates/app-school/src/session/presentation.rs
       - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/device_items.rs
+      - crates/app-school/src/session/auth/status.rs
       - crates/app-school/src/session/auth/matrix.rs
       - crates/app-school/src/session/auth/otp_setup.rs
     verified: null
@@ -4968,7 +4973,8 @@ checks:
       rules are in the Core suites, the live acceptance only here.
     covers:
       - crates/app-school/src/session/identity.rs
-      - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/cookies.rs
+      - crates/app-school/src/session/web.rs
       - crates/app-school/src/session/presentation.rs
       - crates/app-school/src/session/store.rs
       - crates/app-school/src/browser/engine/operation.rs
@@ -9351,9 +9357,10 @@ checks:
       school_auth tests.
     covers:
       - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/refusals.rs
       - crates/app-school/src/session/auth/matrix.rs
       - crates/app-school/src/session/auth/otp_setup.rs
-      - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/connect.rs
       - crates/app-school/src/session/presentation.rs
       - crates/app-school/src/session/store.rs
     verified: null
@@ -9735,7 +9742,7 @@ checks:
       refusal write; the vault-state decision is covered by school_auth tests.
     covers:
       - apps/desktop/src/lib/sync-text.ts
-      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/refusals.rs
       - crates/app-school/src/session/auth/matrix.rs
       - crates/app-school/src/session/auth/otp_setup.rs
     verified: null
