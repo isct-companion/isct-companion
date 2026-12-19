@@ -133,7 +133,9 @@ fn phones() -> BTreeSet<String> {
     let export = r"#\[uniffi::export[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*";
     let mut text = String::new();
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src");
-    for file in std::fs::read_dir(root).unwrap() {
+    let ports = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src/ports");
+    let files = [root, ports].map(|folder| std::fs::read_dir(folder).unwrap());
+    for file in files.into_iter().flatten() {
         let path = file.unwrap().path();
         if path.extension().is_some_and(|kind| kind == "rs") {
             text += &std::fs::read_to_string(path).unwrap();
