@@ -29,8 +29,8 @@ use ts_rs::TS;
 /// version (`app_updates`). Builds up to
 /// 1.4.2 read format 1 from GitHub's raw copy in Isct-Data instead, which ops
 /// keeps writing while they are in use.
-#[cfg(any(test, feature = "demo"))]
-pub(crate) const HOST: &str = "api.isctcomp.app";
+#[cfg(test)]
+pub(crate) use app_infra::http::API_HOST as HOST;
 /// The file: a few KB, and a conditional GET answers 304 when it is
 /// unchanged.
 pub(crate) const URL: &str = "https://api.isctcomp.app/announcements/v2.json";

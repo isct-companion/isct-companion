@@ -1,11 +1,11 @@
 //! The infrastructure under Core (slotledger `9ghrzq`, `ygjage`): tools the
 //! other crates call, none of which acts by itself or knows a business rule.
-//! The clock, task ownership, durable file writes, the secret vault port and
-//! the HTTP base live here, because the store and the school gateway both
-//! need them and cannot see each other.
+//! The clock, task ownership, durable file writes, the secret vault port, the
+//! HTTP base and the OAuth grant live here, because the store and the school
+//! gateway both need them and cannot see each other.
 //!
-//! Nothing here names a school protocol, a store table or a cloud service.
-//! It depends on `app-rules` only. `yarn core:layers` checks that.
+//! Callers own scheduling, what is stored where, and the services' protocols.
+//! Of our crates it may depend on `app-rules` only; `yarn core:layers` checks.
 #![cfg_attr(
     not(test),
     deny(
@@ -17,3 +17,17 @@
         clippy::unreachable
     )
 )]
+
+// Lowest first: a module uses only those above it. The blank lines keep
+// rustfmt from sorting them.
+pub mod clock;
+
+pub mod tasks;
+
+pub mod files;
+
+pub mod vault;
+
+pub mod http;
+
+pub mod oauth;

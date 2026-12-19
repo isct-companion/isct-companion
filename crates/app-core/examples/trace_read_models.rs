@@ -4,6 +4,7 @@ use app_core::{
     schedule::WorkspaceQuery,
     workspace::{WorkspaceIntent, WorkspaceService},
 };
+use app_infra::vault::test_support::NoVault;
 use std::time::Instant;
 
 /// The desktop calendar's read: the week shown with four weeks on either
@@ -12,20 +13,6 @@ fn schedule_view() -> WorkspaceQuery {
     WorkspaceQuery::TimetableWeeks {
         monday: "2026-06-15".into(),
         reach: 4,
-    }
-}
-
-/// No secrets: the probe never signs in.
-struct NoVault;
-impl app_core::ports::SecretVault for NoVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), app_core::ports::SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, app_core::ports::SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), app_core::ports::SecretError> {
-        Ok(())
     }
 }
 

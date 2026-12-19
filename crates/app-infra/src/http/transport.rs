@@ -1,12 +1,12 @@
 //! `Http`: one long-lived client per host with that host's budget, timeouts,
 //! byte cap and circuit breaker.
 
-#[cfg(any(test, not(feature = "demo")))]
+#[cfg(any(test, feature = "test-support", not(feature = "demo")))]
 use super::USER_AGENT;
 use super::{
     breaker::{Admission, Breaker, Outcome},
     redact::redact_text,
-    Body, Host, NetError, NetRequest, Response,
+    Body, NetError, NetRequest, Response,
 };
 use std::{collections::HashMap, error::Error as _, sync::Arc, time::Duration};
 use tokio::{
@@ -20,7 +20,7 @@ const STALL: Duration = Duration::from_secs(20);
 /// gives each resolved address an equal share of it for its TCP connect, and
 /// the LMS has two. At 5 s a phone waking its radio or losing one SYN ran out
 /// of it on about one LMS read in twenty.
-#[cfg(any(test, not(feature = "demo")))]
+#[cfg(any(test, feature = "test-support", not(feature = "demo")))]
 const CONNECT: Duration = Duration::from_secs(15);
 
 struct Lane {
@@ -33,7 +33,7 @@ struct Lane {
 impl Lane {
     /// Waits for this request's turn: a free slot, then the fixed spacing
     /// after the previous start.
-    async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, NetError> {
+    async fn turn<H>(&self) -> Result<tokio::sync::SemaphorePermit<'_>, NetError<H>> {
         let permit = self
             .permits
             .acquire()
@@ -54,42 +54,32 @@ impl Lane {
 }
 
 struct Inner {
-    lanes: HashMap<Host, Lane>,
+    lanes: HashMap<&'static str, Lane>,
     breaker: Breaker,
 }
 
 #[derive(Clone)]
-pub(crate) struct Http(Arc<Inner>);
+pub struct Http(Arc<Inner>);
 
 fn now_unix() -> i64 {
     crate::clock::now().timestamp()
 }
 
 impl Http {
-    #[cfg(any(test, not(feature = "demo")))]
-    pub(crate) fn new() -> Result<Self, NetError> {
+    #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
+    pub fn new<H>(
+        hosts: impl IntoIterator<Item = (&'static str, (usize, Duration), reqwest::ClientBuilder)>,
+    ) -> Result<Self, NetError<H>> {
         let mut lanes = HashMap::new();
-        for &host in Host::ALL {
-            let builder = super::client_builder()
+        for (host, (concurrent, spacing), builder) in hosts {
+            let builder = builder
                 .user_agent(USER_AGENT)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(CONNECT)
                 .pool_idle_timeout(Duration::from_secs(90));
-            #[cfg(all(target_os = "macos", feature = "campus-vpn"))]
-            let builder = if host == Host::CampusVpn {
-                // The macOS helper reaches the APM over IPv4. On IPv6-only
-                // Wi-Fi the default path leaves through NAT64 from another
-                // public address than IPv4 through CLAT, and the APM answers
-                // openconnect's first request with a 302 for a session made
-                // from elsewhere. So the session is made the tunnel's way.
-                builder.local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
-            } else {
-                builder
-            };
             let client = builder
                 .build()
                 .map_err(|error| NetError::Invalid(format!("HTTP client: {error}")))?;
-            let (concurrent, spacing) = host.budget();
             lanes.insert(
                 host,
                 Lane {
@@ -115,28 +105,33 @@ impl Http {
     /// 503 means. Statuses [`super::host_failing`] names still count as host
     /// failures. The deadline
     /// starts when the request leaves the host queue.
-    pub(crate) async fn send(&self, request: NetRequest) -> Result<Response, NetError> {
-        if Host::of(&request.url) != Some(request.host) {
-            return Err(NetError::Invalid(format!(
-                "URL does not belong to {}",
-                request.host.name()
-            )));
-        }
+    pub async fn send<H: Copy>(
+        &self,
+        host: &'static str,
+        request: NetRequest<H>,
+    ) -> Result<Response<H>, NetError<H>> {
         let lane = self
             .0
             .lanes
-            .get(&request.host)
+            .get(host)
             .ok_or_else(|| NetError::Invalid("no client for host".into()))?;
-        let host = request.host;
         // Checked before queueing so paused hosts fail fast, and again at the
         // turn so a pause that began meanwhile still holds the request.
-        self.paused(host)?;
+        if let Some(until_unix) = self.paused_until(host) {
+            return Err(NetError::HostPaused {
+                host: request.host,
+                until_unix,
+            });
+        }
         let _permit = lane.turn().await?;
         let admission = self
             .0
             .breaker
             .admit(host, now_unix())
-            .map_err(|until_unix| NetError::HostPaused { host, until_unix })?;
+            .map_err(|until_unix| NetError::HostPaused {
+                host: request.host,
+                until_unix,
+            })?;
         let mut ticket = Ticket {
             breaker: &self.0.breaker,
             host,
@@ -157,26 +152,19 @@ impl Http {
     }
 
     /// The caller saw a maintenance page: pause the host now.
-    pub(crate) fn report_maintenance(&self, host: Host) {
+    pub fn report_maintenance(&self, host: &'static str) {
         self.0.breaker.trip(host, now_unix());
     }
 
     /// The end of the host's current pause, while it lasts.
-    pub(crate) fn paused_until(&self, host: Host) -> Option<i64> {
+    pub fn paused_until(&self, host: &'static str) -> Option<i64> {
         self.0.breaker.paused_until(host, now_unix())
     }
 
     /// Lets the next request to a paused host be its probe now
     /// (`Breaker::probe_early`); returns whether it did.
-    pub(crate) fn probe_early(&self, host: Host) -> bool {
+    pub fn probe_early(&self, host: &'static str) -> bool {
         self.0.breaker.probe_early(host, now_unix())
-    }
-
-    fn paused(&self, host: Host) -> Result<(), NetError> {
-        match self.paused_until(host) {
-            Some(until_unix) => Err(NetError::HostPaused { host, until_unix }),
-            None => Ok(()),
-        }
     }
 }
 
@@ -184,7 +172,7 @@ impl Http {
 /// host is not stuck waiting for a result that will not come.
 struct Ticket<'a> {
     breaker: &'a Breaker,
-    host: Host,
+    host: &'static str,
     admission: Admission,
     settled: bool,
 }
@@ -207,10 +195,10 @@ impl Drop for Ticket<'_> {
 }
 
 /// Runs `step` within both the stall window and the overall deadline.
-async fn bounded<T>(
+async fn bounded<T, H>(
     deadline: Instant,
     step: impl std::future::Future<Output = T>,
-) -> Result<T, NetError> {
+) -> Result<T, NetError<H>> {
     match tokio::time::timeout_at(deadline, tokio::time::timeout(STALL, step)).await {
         Err(_) => Err(NetError::Deadline),
         Ok(Err(_)) => Err(NetError::Stalled),
@@ -218,7 +206,10 @@ async fn bounded<T>(
     }
 }
 
-async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Response, NetError> {
+async fn exchange<H>(
+    client: &reqwest::Client,
+    request: NetRequest<H>,
+) -> Result<Response<H>, NetError<H>> {
     let deadline = Instant::now() + request.limits.deadline;
     let max_bytes = request.limits.max_bytes;
     let mut builder = client.request(request.method, request.url);
@@ -274,6 +265,7 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
         body.extend_from_slice(&chunk);
     }
     Ok(Response {
+        host: request.host,
         status,
         url,
         headers,
@@ -289,7 +281,7 @@ fn hung_up(error: &reqwest::Error) -> bool {
 }
 
 /// A typed error without the request URL (it may carry a sesskey or token).
-pub(crate) fn classify(error: reqwest::Error) -> NetError {
+pub fn classify<H>(error: reqwest::Error) -> NetError<H> {
     let error = error.without_url();
     // A connection that never came up within `CONNECT` is a host out of
     // reach (`Connect` below), not a response that stopped coming.

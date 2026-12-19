@@ -9,7 +9,7 @@
 //! as nothing, never as pieces of two secrets: only the saved session is kept
 //! this way, and the next sign-in replaces it.
 
-use crate::ports::{SecretError, SecretVault};
+use super::{SecretError, SecretVault};
 use sha2::{Digest, Sha256};
 
 const MANIFEST: &str = "vault-parts/1";
@@ -22,7 +22,7 @@ fn part_account(account: &str, index: usize) -> String {
 }
 
 /// Whether `account` is a part of an item kept this way.
-pub(crate) fn is_part(account: &str) -> bool {
+pub(super) fn is_part(account: &str) -> bool {
     account.split_once(".part-").is_some_and(|(item, index)| {
         matches!(item, "school-session-science" | "school-session-tokyo-tech")
             && index
@@ -59,11 +59,7 @@ fn split(secret: &str, limit: usize) -> Vec<&str> {
     parts
 }
 
-pub(crate) fn store(
-    vault: &dyn SecretVault,
-    account: &str,
-    secret: &str,
-) -> Result<(), SecretError> {
+pub fn store(vault: &dyn SecretVault, account: &str, secret: &str) -> Result<(), SecretError> {
     let Some(limit) = vault.item_limit() else {
         return vault.store(account, secret);
     };
@@ -94,7 +90,7 @@ pub(crate) fn store(
     Ok(())
 }
 
-pub(crate) fn load(vault: &dyn SecretVault, account: &str) -> Result<Option<String>, SecretError> {
+pub fn load(vault: &dyn SecretVault, account: &str) -> Result<Option<String>, SecretError> {
     let Some(stored) = vault.load(account)? else {
         return Ok(None);
     };
@@ -116,7 +112,7 @@ pub(crate) fn load(vault: &dyn SecretVault, account: &str) -> Result<Option<Stri
 
 /// Removes the account's own item first, so nothing reads a partial set, then
 /// every part any earlier write may have left, whatever the count said.
-pub(crate) fn delete(vault: &dyn SecretVault, account: &str) -> Result<(), SecretError> {
+pub fn delete(vault: &dyn SecretVault, account: &str) -> Result<(), SecretError> {
     vault.delete(account)?;
     if vault.item_limit().is_none() {
         return Ok(());
@@ -127,6 +123,11 @@ pub(crate) fn delete(vault: &dyn SecretVault, account: &str) -> Result<(), Secre
     Ok(())
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used)] // Test doubles also built for dependents’ tests.
+#[path = "../tests/limited_vault.rs"]
+pub mod tests;
+
 #[cfg(test)]
-#[path = "tests/secret_parts.rs"]
-pub(crate) mod tests;
+#[path = "../tests/secret_parts.rs"]
+mod parts_tests;

@@ -1,6 +1,6 @@
 use super::*;
 
-const HOST: Host = Host::Kyomu;
+const HOST: &str = "first";
 const T0: i64 = 1_800_000_000;
 
 fn fail(breaker: &Breaker, now: i64) {
@@ -25,7 +25,7 @@ fn three_consecutive_failures_pause_the_host_and_a_success_resets_the_count() {
     assert_eq!(breaker.admit(HOST, T0 + 1), Err(T0 + 5 * 60));
     assert_eq!(breaker.paused_until(HOST, T0 + 1), Some(T0 + 5 * 60));
     // Other hosts keep working.
-    assert_eq!(breaker.admit(Host::Moodle, T0 + 1), Ok(Admission::Normal));
+    assert_eq!(breaker.admit("second", T0 + 1), Ok(Admission::Normal));
 }
 
 #[test]

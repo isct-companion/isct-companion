@@ -9,7 +9,7 @@ impl NativeBrowserAuth for Browser {
         &'a self,
         _: &'a Url,
         _: BrowserCallback,
-    ) -> crate::net::BoxFuture<'a, Result<(), OAuthError>> {
+    ) -> crate::http::BoxFuture<'a, Result<(), OAuthError>> {
         Box::pin(async { Ok(()) })
     }
 }

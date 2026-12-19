@@ -1,10 +1,10 @@
-//! Native OAuth ports. The platform opens the browser; Core owns the grant.
+//! Run OAuth grants while the platform owns the browser and callers store tokens.
 
 pub mod code_exchange;
 #[cfg(not(target_os = "ios"))]
 pub mod loopback;
 
-use crate::net::BoxFuture;
+use crate::http::BoxFuture;
 use code_exchange::{Options, PendingAuthorization};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -70,7 +70,7 @@ const AUTHORIZATION_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// One interactive authorization on iOS: the system session returns through
 /// the client's own URL scheme. Cancelling or timing out closes the sheet.
 #[cfg(target_os = "ios")]
-pub(crate) async fn authorize(
+pub async fn authorize(
     client: &code_exchange::OAuthClient,
     options: Options<'_>,
     browser: &dyn NativeBrowserAuth,
@@ -96,7 +96,7 @@ pub(crate) async fn authorize(
 /// One interactive authorization elsewhere: the browser returns to a
 /// loopback listener on `port` (0 for an ephemeral one).
 #[cfg(not(target_os = "ios"))]
-pub(crate) async fn authorize(
+pub async fn authorize(
     client_id: &str,
     port: u16,
     options: Options<'_>,

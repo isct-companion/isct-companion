@@ -8,11 +8,11 @@ use tokio::{
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const PARTIAL: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\na";
 
-async fn endpoint() -> (TcpListener, reqwest::Client, NetRequest) {
+async fn endpoint() -> (TcpListener, reqwest::Client, NetRequest<&'static str>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    let client = crate::net::client_builder().no_proxy().build().unwrap();
-    (listener, client, NetRequest::get(Host::Kyomu, url))
+    let client = crate::http::client_builder().no_proxy().build().unwrap();
+    (listener, client, NetRequest::get("first", url))
 }
 
 // A real socket lets the peer withhold the end of a generic HTTP body and
@@ -175,14 +175,14 @@ async fn a_server_error_cut_off_by_its_sender_keeps_its_words() {
 async fn a_connection_that_never_comes_up_is_unreachable_not_stalled() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = url::Url::parse(&format!("https://{}/", listener.local_addr().unwrap())).unwrap();
-    let client = crate::net::client_builder()
+    let client = crate::http::client_builder()
         .no_proxy()
         .connect_timeout(Duration::from_millis(200))
         .build()
         .unwrap();
     let (result, _peer) = timeout(IO_TIMEOUT, async {
         tokio::join!(
-            exchange(&client, NetRequest::get(Host::Moodle, url)),
+            exchange(&client, NetRequest::get("second", url)),
             listener.accept()
         )
     })
