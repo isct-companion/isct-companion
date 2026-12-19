@@ -19,12 +19,35 @@
 use super::site::Walked;
 use super::{
     cookies::{self, same_identity},
-    Inner, Snapshot, WebCookie, WebStop, WebWrite,
+    Inner, SchoolSessions, Snapshot, WebStop, WebWrite,
 };
 use crate::session::auth::SchoolAuthProfile;
-use app_infra::web_view::WebCookieRead;
+use app_infra::web_view::{WebCookie, WebCookieRead};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+impl SchoolSessions {
+    pub(crate) async fn accept_web_sign_in(
+        &self,
+        profile: SchoolAuthProfile,
+        reads: &[app_infra::web_view::WebCookieRead],
+    ) -> bool {
+        self.0.accept_web_sign_in(profile, reads).await
+    }
+
+    pub(crate) async fn seed_cold(
+        &self,
+        profile: SchoolAuthProfile,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Option<(WebWrite, u64)>, WebStop> {
+        self.0.seed_cold(profile, cancel).await
+    }
+
+    #[cfg(feature = "volatile-web-sessions")]
+    pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
+        self.0.cold_refused(profile, generation).await;
+    }
+}
 
 impl Inner {
     /// The school accepted the identity among `cookies`: it is the account's.
@@ -62,7 +85,7 @@ impl Inner {
     /// `reads` now: one SSO from them decides, and only the school sending it
     /// back to the sign-in turns them down. Answers whether they are the
     /// account's identity from now on.
-    pub(super) async fn accept_web_sign_in(
+    async fn accept_web_sign_in(
         &self,
         profile: SchoolAuthProfile,
         reads: &[WebCookieRead],
@@ -90,7 +113,7 @@ impl Inner {
 
     /// The write of the saved identity into a cold view, and its generation;
     /// `None` when there is nothing to write.
-    pub(super) async fn seed_cold(
+    async fn seed_cold(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         cancel: CancellationToken,
@@ -110,7 +133,7 @@ impl Inner {
     /// A cold view landed on the identity provider's sign-in page with
     /// identity `generation` written: it is no identity any more.
     #[cfg(feature = "volatile-web-sessions")]
-    pub(super) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
+    async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         let account = self.account(profile);
         log::info!(target: "app_school::session", "the web refused the written identity profile={profile:?} generation={generation}");
         account.identity.invalidate(generation);

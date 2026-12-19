@@ -7,11 +7,11 @@
 
 use super::{
     jar::{storable, Cookies},
-    Transport, WebCookie,
+    Transport,
 };
 use crate::hosts::{Host, NetError, NetRequest, Response};
 use app_infra::http::{Body, Limits};
-use app_infra::web_view::bare_path;
+use app_infra::web_view::{bare_path, WebCookie};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
 use reqwest::header::{ACCEPT, COOKIE, ORIGIN, REFERER};

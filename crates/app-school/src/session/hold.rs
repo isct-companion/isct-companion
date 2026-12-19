@@ -12,7 +12,8 @@
 //! went out or the school answered 429, so a relaunch does not reset them; a
 //! sign-out does.
 
-use super::{SchoolSignInProblem, SchoolSignInProblemKind as Kind};
+use super::{SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind as Kind};
+use crate::session::auth::SchoolAuthProfile;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -112,5 +113,32 @@ impl Failures {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+}
+
+impl SchoolSessions {
+    pub(crate) fn held_firm(&self, profile: SchoolAuthProfile) -> Option<Hold> {
+        self.0.account(profile).identity.held_firm()
+    }
+
+    /// When the earliest hold on an account's sign-ins ends; the
+    /// `PlanEngine` calls [`Self::lift_holds`] then.
+    pub fn next_hold_end(&self) -> Option<DateTime<Utc>> {
+        self.0
+            .accounts
+            .iter()
+            .filter_map(|account| account.identity.hold_end())
+            .min()
+    }
+
+    pub fn lift_holds(&self) {
+        let mut changed = false;
+        for account in &self.0.accounts {
+            changed |= account.identity.lift_hold();
+        }
+        if changed {
+            self.0.changed();
+            self.0.publish();
+        }
     }
 }
