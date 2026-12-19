@@ -1,5 +1,7 @@
-use super::{guard, Account, Inner, SchoolSessionState, SchoolSignInProblem, SignInPresentation};
-use crate::{events::CoreEvent, school::session::auth::SchoolAuthProfile};
+use super::{
+    auth::SchoolAuthProfile, guard, Account, Inner, SchoolSessionState, SchoolSignInProblem,
+    SignInPresentation,
+};
 use serde::{Deserialize, Serialize};
 
 /// A site the school closed for maintenance, until Core gets through to it
@@ -34,7 +36,7 @@ pub struct SchoolSessionProfiles {
     pub tokyo_tech: SchoolProfileSession,
 }
 
-/// Sent as `school-session` whenever it changes; a shell keeps the higher
+/// Told to the listener whenever it changes; a shell keeps the higher
 /// revision of this and what it read.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -94,8 +96,8 @@ impl Inner {
         })
     }
 
-    /// Brings the published snapshot up to date and returns it, sending
-    /// `school-session` when what shells render changed. The view is derived
+    /// Brings the published snapshot up to date and returns it, telling
+    /// the listener when what shells render changed. The view is derived
     /// and numbered under the snapshot's lock: a later revision is always a
     /// later view. Events may arrive out of order; shells keep the highest
     /// revision.
@@ -122,8 +124,8 @@ impl Inner {
             }
         };
         if changed {
-            if let Some(events) = self.events.get() {
-                let _ = events.emit(CoreEvent::SchoolSession(snapshot.clone()));
+            if let Some(listener) = self.listener.get() {
+                listener(snapshot.clone());
             }
             // The web views say why they stopped as the account does.
             let views = guard(&self.views)

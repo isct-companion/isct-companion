@@ -1,7 +1,7 @@
 //! Campus VPN decisions: what state the person sees, what a connect or a
 //! disconnect asks of the helper, how the helper's report becomes that
-//! state, and when the session's end needs a look ([`VpnDeadlines`], a duty
-//! of the `PlanEngine`). The helper socket and the desktop shell live behind
+//! state, and when the session's end needs a look ([`VpnService::next_due`]).
+//! The helper socket and the desktop shell live behind
 //! `VpnPort` and `VpnListener`; nothing here does IO.
 
 pub use crate::school::session::f5;
@@ -57,7 +57,7 @@ pub enum VpnError {
     Tunnel(String),
     /// Signing in to the APM failed; the helper was not asked.
     #[error("{0}")]
-    Login(crate::school::session::CampusVpnError),
+    Login(CampusVpnError),
 }
 
 impl VpnError {
@@ -729,33 +729,6 @@ impl VpnService {
 
 pub trait VpnListener: Send + Sync {
     fn checked(&self, check: VpnCheck);
-}
-
-pub(crate) struct VpnDeadlines {
-    pub(crate) service: Arc<VpnService>,
-    pub(crate) listener: Arc<dyn VpnListener>,
-}
-
-impl crate::plan::Duty for VpnDeadlines {
-    fn name(&self) -> &'static str {
-        "campus-vpn"
-    }
-    fn work(&self) -> crate::plan::BackgroundWork {
-        crate::plan::BackgroundWork::Local
-    }
-    fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.service.next_due()
-    }
-    fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
-        Box::pin(async move {
-            let service = self.service.clone();
-            // The helper's socket blocks.
-            match tokio::task::spawn_blocking(move || service.watch(crate::clock::now())).await {
-                Ok(check) => self.listener.checked(check),
-                Err(error) => crate::diagnostics::report("campus-vpn", &error),
-            }
-        })
-    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

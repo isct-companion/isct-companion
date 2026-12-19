@@ -402,7 +402,7 @@ impl SchoolAuthService {
     #[cfg(feature = "demo")]
     pub fn demo() -> Result<Self, SchoolAuthError> {
         let service = Self {
-            vault: Arc::new(crate::demo::MemoryVault::default()),
+            vault: Arc::new(crate::ports::MemoryVault::default()),
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
@@ -1338,7 +1338,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CredentialSummary::decl(cfg),
         SchoolCredentialStatus::decl(cfg),
         SchoolOtpCode::decl(cfg),
-        crate::cloud_credentials::CredentialBackupState::decl(cfg),
     ]
 }
 

@@ -357,7 +357,7 @@ async fn overlapping_lms_expirations_share_recovery_and_replay_each_read_only_on
                     matches!(
                         result,
                         Err(RunError::Blocked(Blocked {
-                            wait: crate::plan::AccountWait::Person,
+                            wait: AccountWait::Person,
                             ..
                         }))
                     ),
@@ -493,7 +493,7 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
         matches!(
             end,
             Err(RunError::Blocked(Blocked {
-                wait: crate::plan::AccountWait::Paused { .. },
+                wait: AccountWait::Paused { .. },
                 ..
             }))
         ),

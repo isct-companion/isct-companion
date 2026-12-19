@@ -209,6 +209,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "saved_secrets.rs",
         "school_service.rs",
         "school/session/mod.rs",
+        "school/session/reach.rs",
         "school/browser/mod.rs",
         "school/browser/port.rs",
         "school/browser/otp_types.rs",
@@ -284,7 +285,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if name == "plan/mod.rs" {
+                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -322,7 +323,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name.starts_with("../../adpt-isct/") {
                         continue;
                     }
-                    if name == "plan/mod.rs" {
+                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }

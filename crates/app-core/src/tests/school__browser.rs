@@ -1,10 +1,8 @@
 use super::*;
 use crate::test_support::NoVault;
 use crate::{
-    events::CoreEvent,
     lifecycle::SchoolSite,
     net::BoxFuture,
-    ports::{EventError, EventSink},
     school::session::auth::SchoolAuthProfile,
     school::session::auth::SchoolAuthService,
     school::session::{SchoolSessions, WebCookie, WebCookieSeed},
@@ -19,12 +17,12 @@ use std::{
 use url::Url;
 
 #[derive(Default)]
-struct Events(Mutex<Vec<CoreEvent>>);
+struct Events(Mutex<Vec<SchoolWebEvent>>);
 
-impl EventSink for Events {
-    fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
-        self.0.lock().unwrap().push(event);
-        Ok(())
+impl Events {
+    fn sink(self: &Arc<Self>) -> SchoolWebEvents {
+        let events = self.clone();
+        Arc::new(move |event| events.0.lock().unwrap().push(event))
     }
 }
 
@@ -183,7 +181,7 @@ fn engine_over(
 ) -> (Arc<SchoolBrowserEngine>, Arc<FakeBrowser>, Arc<Events>) {
     let browser = Arc::new(FakeBrowser::default());
     let events = Arc::new(Events::default());
-    let engine = SchoolBrowserEngine::new(sessions, events.clone(), browser.clone()).unwrap();
+    let engine = SchoolBrowserEngine::new(sessions, events.sink(), browser.clone()).unwrap();
     (engine, browser, events)
 }
 
@@ -469,7 +467,7 @@ fn notices(events: &Events) -> Vec<SchoolWebNotice> {
         .unwrap()
         .iter()
         .filter_map(|event| match event {
-            CoreEvent::SchoolWebNotice { notice, .. } => Some(notice.clone()),
+            SchoolWebEvent::Notice { notice, .. } => Some(notice.clone()),
             _ => None,
         })
         .collect()
@@ -483,7 +481,7 @@ fn pages(events: &Events) -> Vec<SchoolWebPage> {
         .unwrap()
         .iter()
         .filter_map(|event| match event {
-            CoreEvent::SchoolWebPage(page) => Some(page.clone()),
+            SchoolWebEvent::Page(page) => Some(page.clone()),
             _ => None,
         })
         .collect()
@@ -2385,7 +2383,7 @@ impl HandClock {
         let now = self.0.clone();
         SchoolBrowserEngine::with_clock(
             sessions,
-            Arc::new(Events::default()),
+            Arc::new(Events::default()).sink(),
             browser,
             Arc::new(move || *now.lock().unwrap()),
         )

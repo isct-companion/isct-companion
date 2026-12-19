@@ -392,3 +392,33 @@ impl Duty for SubmissionChecks {
         })
     }
 }
+
+/// The campus VPN session's end, and the tunnel's state while it is up.
+#[cfg(feature = "campus-vpn")]
+pub(crate) struct VpnDeadlines {
+    pub(crate) service: Arc<crate::vpn::VpnService>,
+    pub(crate) listener: Arc<dyn crate::vpn::VpnListener>,
+}
+
+#[cfg(feature = "campus-vpn")]
+impl Duty for VpnDeadlines {
+    fn name(&self) -> &'static str {
+        "campus-vpn"
+    }
+    fn work(&self) -> BackgroundWork {
+        BackgroundWork::Local
+    }
+    fn next_due(&self) -> Option<DateTime<Utc>> {
+        self.service.next_due()
+    }
+    fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let service = self.service.clone();
+            // The helper's socket blocks.
+            match tokio::task::spawn_blocking(move || service.watch(crate::clock::now())).await {
+                Ok(check) => self.listener.checked(check),
+                Err(error) => crate::diagnostics::report("campus-vpn", &error),
+            }
+        })
+    }
+}

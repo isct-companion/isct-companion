@@ -23,6 +23,7 @@ use super::{
     AccountWait, BackgroundRequest, BackgroundWork, Held, Hint, Network, OpportunityEnd, Priority,
     Scope, SyncSnapshot, View, WakeDirective,
 };
+pub(crate) use crate::school::session::KEY_DEADLINE;
 use crate::{
     data::{DataError, DataStore},
     events::CoreEvent,
@@ -49,10 +50,6 @@ use std::{
 use tokio::sync::{oneshot, watch, Notify};
 use tokio_util::sync::CancellationToken;
 
-/// The longest one key may take, from its start, sign-in included. A key
-/// over it fails as `timeout`; a reset waits at most this long for commits
-/// in progress.
-pub(crate) const KEY_DEADLINE: Duration = Duration::from_secs(3 * 60);
 /// A second press of a refresh button within this time joins the first.
 const MANUAL_JOIN: Duration = Duration::from_secs(30);
 /// How long an opened page or a refresh press keeps its keys wanted while

@@ -1,7 +1,9 @@
 //! One application service owner, shared by native shells and agent adapters.
 #[cfg(feature = "agent")]
 use crate::agent::AgentService;
-use crate::school_browser::{SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError};
+use crate::school_browser::{
+    SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents,
+};
 use crate::school_session::{
     SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, WebCookieSeed,
 };
@@ -71,8 +73,10 @@ struct CoreEvents {
     widgets: std::sync::Weak<crate::widgets::Publisher>,
 }
 
+#[cfg(not(feature = "demo"))]
 struct NoopEvents;
 
+#[cfg(not(feature = "demo"))]
 impl EventSink for NoopEvents {
     fn emit(&self, _event: crate::events::CoreEvent) -> Result<(), crate::ports::EventError> {
         Ok(())
@@ -270,12 +274,11 @@ impl Core {
         #[cfg(not(feature = "demo"))]
         let school_http = crate::net::Http::new().ok();
         let sessions = SchoolSessions::new(school_http, auth.clone());
-        sessions.set_events(
-            events
-                .as_ref()
-                .map(|events| events.clone() as Arc<dyn EventSink>)
-                .unwrap_or_else(|| Arc::new(NoopEvents)),
-        );
+        if let Some(events) = events.clone() {
+            sessions.listen(Arc::new(move |snapshot| {
+                let _ = events.emit(crate::events::CoreEvent::SchoolSession(snapshot));
+            }));
+        }
         // Without sessions a course file not already on disk fails to load
         // instead of fetching.
         #[cfg(not(feature = "demo"))]
@@ -599,8 +602,10 @@ impl Core {
     ) {
         let hints = self.sync.hints();
         service.on_change(Box::new(move || hints.duties_changed()));
-        self.sync
-            .register(Arc::new(crate::vpn::VpnDeadlines { service, listener }));
+        self.sync.register(Arc::new(crate::deadlines::VpnDeadlines {
+            service,
+            listener,
+        }));
         self.sync.duties_changed();
     }
 
@@ -718,11 +723,12 @@ impl Core {
                 "School browser is already attached.".into(),
             ));
         }
-        let events = self
-            .events
-            .as_ref()
-            .map(|events| events.clone() as Arc<dyn EventSink>)
-            .unwrap_or_else(|| Arc::new(NoopEvents));
+        let events = self.events.clone();
+        let events: SchoolWebEvents = Arc::new(move |event| {
+            if let Some(events) = &events {
+                let _ = events.emit(event.into());
+            }
+        });
         let engine = SchoolBrowserEngine::new(self.sessions.clone(), events, browser)?;
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));

@@ -45,6 +45,7 @@ mod jar;
 mod login;
 mod owner;
 mod presentation;
+mod reach;
 mod site;
 mod snapshot;
 mod store;
@@ -61,6 +62,7 @@ pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
 pub use presentation::SchoolConnectOutcome;
+pub use reach::{AccountWait, Network};
 pub(crate) use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
 pub use web::{is_school_domain, WebCookie, WebCookieSeed};
 pub use {
@@ -82,7 +84,6 @@ use self::{
 };
 use crate::{
     net::{BoxFuture, Host, Http, Limits, NetError, NetRequest, Response},
-    ports::EventSink,
     runtime_tasks::RuntimeTasks,
     school::session::auth::{
         SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
@@ -128,11 +129,15 @@ const _: () = assert!(
         <= WEB_OPERATION_DEADLINE.as_secs()
 );
 
-// A sync key's deadline (from the call's start) covers one sign-in and two
-// page reads; every other limit comes from the caller's deadline.
+/// The longest one sync key may take to read, from its start, sign-in
+/// included. A key over it fails as `timeout`; a reset waits at most this
+/// long for commits in progress.
+pub(crate) const KEY_DEADLINE: Duration = Duration::from_secs(3 * 60);
+
+// It covers one sign-in and two page reads; every other limit comes from the
+// caller's deadline.
 const _: () = assert!(
-    SIGN_IN_DEADLINE.as_secs() + 2 * Limits::page().deadline.as_secs()
-        <= crate::plan::KEY_DEADLINE.as_secs()
+    SIGN_IN_DEADLINE.as_secs() + 2 * Limits::page().deadline.as_secs() <= KEY_DEADLINE.as_secs()
 );
 
 /// The identity cookies of one sign-in, as the providers sent them.
@@ -325,6 +330,9 @@ impl Transport for Offline {
     }
 }
 
+/// Takes both accounts' sessions as shells render them, whenever they change.
+pub(crate) type SnapshotListener = Arc<dyn Fn(SchoolSessionSnapshot) + Send + Sync>;
+
 /// One school account: its owner, identity and sites.
 struct Account {
     profile: SchoolAuthProfile,
@@ -346,7 +354,7 @@ struct Account {
 struct Inner {
     transport: Arc<dyn Transport>,
     auth: Arc<SchoolAuthService>,
-    events: OnceLock<Arc<dyn EventSink>>,
+    listener: OnceLock<SnapshotListener>,
     accounts: [Account; 2],
     web: WebQueue,
     /// The web views a sign-out stops (the school browser engine).
@@ -474,7 +482,7 @@ impl SchoolSessions {
         Self(Arc::new(Inner {
             transport,
             auth,
-            events: OnceLock::new(),
+            listener: OnceLock::new(),
             accounts: [
                 account(
                     SchoolAuthProfile::Science,
@@ -513,9 +521,9 @@ impl SchoolSessions {
         sessions
     }
 
-    /// Where `school-session` goes. Set once, by the facade.
-    pub(crate) fn set_events(&self, events: Arc<dyn EventSink>) {
-        let _ = self.0.events.set(events);
+    /// Who hears each change of what shells render. Set once, by the facade.
+    pub(crate) fn listen(&self, listener: SnapshotListener) {
+        let _ = self.0.listener.set(listener);
     }
 
     /// Lets a test act as if credentials were saved, with none to send.
@@ -970,10 +978,10 @@ impl SchoolSessions {
     /// The network the shell reports (`Hint::Network`). While it is
     /// offline a sign-in ends without sending anything.
     #[cfg(not(feature = "demo"))]
-    pub(crate) fn network(&self, network: crate::plan::Network) {
+    pub(crate) fn network(&self, network: Network) {
         self.0
             .offline
-            .store(network == crate::plan::Network::Offline, Ordering::SeqCst);
+            .store(network == Network::Offline, Ordering::SeqCst);
     }
 
     /// The system took the background time back: sign-ins stop.

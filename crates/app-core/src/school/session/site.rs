@@ -23,11 +23,10 @@ use super::{
     jar::{Cookies, Jar},
     login::{self, KYOMU_ENTRY, KYOMU_STUDENT, LMS_HOME},
     walk::{is_lms_policy, Page, Walk, WalkError},
-    Ended, Inner, Permit, Snapshot, RETRY_NOT_BEFORE,
+    AccountWait, Ended, Inner, Permit, Snapshot, RETRY_NOT_BEFORE,
 };
 use crate::{
     net::{BoxFuture, Host, NetError, NetRequest, Response},
-    plan::AccountWait,
     school::session::auth::SchoolAuthProfile,
 };
 use adpt_isct::login::SciencePage;

@@ -6,13 +6,12 @@
 
 use crate::{
     net::{BoxFuture, NetError, USER_AGENT},
-    plan::AccountWait,
     runtime_tasks::RuntimeTasks,
     school::files::handed_over::{self, SchoolFile, SchoolFileRequest},
     school::session::address::{automation_target, browsing_url, is_login_url, school_file_url},
     school::session::auth::SchoolAuthProfile,
     school::session::{
-        Attempt, Blocked, OpError, Operation, Permit, RunError, SchoolSessions, Site,
+        AccountWait, Attempt, Blocked, OpError, Operation, Permit, RunError, SchoolSessions, Site,
     },
 };
 pub(crate) use adpt_isct::lms::ResolvedResource;

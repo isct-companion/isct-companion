@@ -8,7 +8,7 @@
 //! - `ISCT_TOKYO_ID`, `ISCT_TOKYO_PASSWORD`, `ISCT_TOKYO_MATRIX`
 //!   (70 letters, spaces and newlines allowed).
 //!
-//! `cargo test -p app-core --lib school_session::login -- --ignored --nocapture`
+//! `cargo test -p app-core --lib school::session::login -- --ignored --nocapture`
 //!
 //! The one case that runs by default is the OTP window rule, which needs no
 //! school.
@@ -17,7 +17,7 @@ use crate::test_support::MemoryVault;
 use crate::{
     net::Http,
     school::session::auth::{SchoolAuthProfile, SchoolAuthService},
-    school::session::{Operation, SchoolSessions, Site},
+    school::session::{Operation, SchoolSessions, Site, KEY_DEADLINE},
 };
 use std::sync::Arc;
 
@@ -139,7 +139,7 @@ async fn connect_and_read(
         "the school's acceptance saves the credentials"
     );
     let permit = sessions.permit(profile).unwrap();
-    let deadline = tokio::time::Instant::now() + crate::plan::KEY_DEADLINE;
+    let deadline = tokio::time::Instant::now() + KEY_DEADLINE;
     sessions
         .run(site, &permit, deadline, &mut Page(page))
         .await

@@ -7,14 +7,12 @@ use super::{
     DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
     NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
     SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization, SchoolWebAccess,
-    SchoolWebAction, SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
-    SchoolWebProblem, SchoolWebResult,
+    SchoolWebAction, SchoolWebEntry, SchoolWebEvent, SchoolWebEvents, SchoolWebFailure,
+    SchoolWebNotice, SchoolWebPage, SchoolWebProblem, SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
-    events::CoreEvent,
     lifecycle::SchoolSite,
-    ports::EventSink,
     runtime_tasks::RuntimeTasks,
     school::session::address::{
         bare_path, browsing_url, is_identity_login, is_login_url, is_sign_in_page, outside_school,
@@ -72,7 +70,7 @@ impl<T> Guarded<T> for Mutex<T> {
 }
 
 struct Inner {
-    events: Arc<dyn EventSink>,
+    events: SchoolWebEvents,
     /// The accounts' identities, written into the web view before an
     /// App-initiated navigation.
     sessions: SchoolSessions,
@@ -395,7 +393,7 @@ pub(super) fn entry_target(
 impl SchoolBrowserEngine {
     pub fn new(
         sessions: SchoolSessions,
-        events: Arc<dyn EventSink>,
+        events: SchoolWebEvents,
         browser: Arc<dyn SchoolBrowser>,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
         Self::with_clock(sessions, events, browser, Arc::new(crate::clock::now))
@@ -403,7 +401,7 @@ impl SchoolBrowserEngine {
 
     pub(super) fn with_clock(
         sessions: SchoolSessions,
-        events: Arc<dyn EventSink>,
+        events: SchoolWebEvents,
         browser: Arc<dyn SchoolBrowser>,
         clock: Clock,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
@@ -1338,9 +1336,7 @@ impl Inner {
     }
 
     fn notice(&self, site: SchoolSite, notice: SchoolWebNotice) {
-        let _ = self
-            .events
-            .emit(CoreEvent::SchoolWebNotice { site, notice });
+        (self.events)(SchoolWebEvent::Notice { site, notice });
     }
 
     /// Records a load of `page` the rule table refused as its view's or
@@ -1603,7 +1599,7 @@ impl Inner {
             changed.then_some(page)
         });
         if let Some(page) = page {
-            let _ = self.events.emit(CoreEvent::SchoolWebPage(page));
+            (self.events)(SchoolWebEvent::Page(page));
         }
     }
 

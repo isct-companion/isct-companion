@@ -1,3 +1,5 @@
+#[cfg(feature = "demo")]
+pub(crate) use crate::demo::MemoryVault;
 use crate::events::CoreEvent;
 use thiserror::Error;
 
