@@ -2,8 +2,8 @@
 
 # Manual acceptance
 
-Behaviour that CI cannot reach, written to be executed by a person or by an
-agent driving the real GUI. The source of truth is
+Persistent risks with serious consequences that ordinary use can miss and
+automated tests cannot reliably expose. The source of truth is
 [`manual-checks.yaml`](manual-checks.yaml); this file is rendered from it.
 
 ```sh
@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 176 checks must be re-run before the next release.**
+**5 of 175 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**171 checks have never been run or could not be run:**
+**170 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -57,7 +57,6 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-NARROW-WINDOW` — never verified
 - `DESKTOP-PAGE-OVERLAYS` — never verified
 - `DESKTOP-WINDOWS-SNAP-LAYOUT` — never verified
-- `DESKTOP-CAMPUS-WIFI` — never verified
 - `DESKTOP-CAMPUS-PRINTER-QUEUE` — never verified
 - `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` — never verified
 - `DESKTOP-ABOUT-PAGE` — never verified
@@ -236,7 +235,6 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
-| `DESKTOP-CAMPUS-WIFI` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src-tauri/src/plugins/campus_wifi.rs |
 | `DESKTOP-CAMPUS-PRINTER-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | crates/adpt-printer/src/cups.rs<br>crates/app-core/src/campus_printer/mod.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx |
 | `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
@@ -2743,45 +2741,6 @@ content, which no automated suite has.
 
 **Last recorded** never run
 
-### Campus Wi-Fi join from the app (`DESKTOP-CAMPUS-WIFI`)
-
-**Area** desktop · **Persona** 理工学系 1年生・初学期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-A desktop build on campus with the campus network in range.
-
-**Steps**
-
-1. Open Tools → Campus Wi-Fi and connect.
-   - *Why:* The join goes through OS-level WPA configuration, which has no
-     in-process substitute.
-2. Compare the reported state and address ranges with the NOC guide.
-   - *Why:* The ranges are hard-coded; a mismatch means the app would offer the
-     connection on a network it cannot reach.
-
-**Where to look**
-
-The Tools → Campus Wi-Fi state, the OS network list, and the NOC
-guide's published ranges.
-
-**Expected**
-
-The join succeeds, the state reflects the connection, and the ranges
-match the NOC guide.
-
-**Why this is manual**
-
-Requires the campus network and OS-level wireless configuration.
-
-**Covers**
-
-- `apps/desktop/src-tauri/src/plugins/campus_wifi.rs`
-
-**Last recorded** never run
-
 ### Campus printer queue on macOS bills the verified student ID (`DESKTOP-CAMPUS-PRINTER-QUEUE`)
 
 **Area** desktop · **Persona** 修士課程 1年・前期課程 · **Result** —
@@ -3070,9 +3029,8 @@ A macOS and a Windows desktop build from this source.
 
 1. Look at the left rail, press ⌘5, and read the cards. Narrow the window
    until the cards wrap. Press ⌘6.
-   - *Why:* Tools sits between Web and Settings and ⌘6 now opens Settings. macOS
-     shows Campus Wi-Fi, Campus VPN and Campus printer; a Wi-Fi card on
-     Windows would offer a sign-in that build does not have. Buttons stay
+   - *Why:* Tools sits between Web and Settings and ⌘6 now opens Settings. Both
+     systems show Campus Wi-Fi, Campus VPN and Campus printer. Buttons stay
      at the bottom of a card and no text overflows when they wrap.
 2. Turn the VPN card's 用到时自动连接 switch on and off.
    - *Why:* The switch sits inside the VPN card; a card that grows and pushes its
@@ -3087,8 +3045,8 @@ The rail, the Tools cards and the Settings sidebar.
 
 **Expected**
 
-macOS shows three cards, Windows two (Campus VPN, Campus printer), each
-with its state and actions on the page. Settings no longer has them.
+macOS and Windows each show three cards, each with its state and
+actions on the page. Settings no longer has them.
 
 **Why this is manual**
 

@@ -23,6 +23,8 @@ pub mod campus_map;
 pub mod campus_network;
 #[cfg(feature = "campus-printer")]
 pub mod campus_printer;
+#[cfg(feature = "campus-wifi")]
+pub mod campus_wifi;
 pub mod catalog;
 pub mod clock;
 pub mod cloud_credentials;
