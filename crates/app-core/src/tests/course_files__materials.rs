@@ -6,6 +6,7 @@ use app_local::{
     },
     test_support::{archive, enrolled, root, store},
 };
+#[cfg(unix)]
 use app_rules::views::course_detail::CourseKey;
 use serde_json::json;
 #[cfg(unix)]

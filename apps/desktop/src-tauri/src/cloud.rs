@@ -1,8 +1,10 @@
 pub(crate) use app_core::cloud::CloudProvider;
+#[cfg(target_os = "macos")]
+use app_core::cloud::TaggedWorkspace;
 use app_core::{
     cloud::{
         google_drive::{GoogleDrive, Pkce},
-        CloudSyncError, CredentialBackup, TaggedWorkspace,
+        CloudSyncError, CredentialBackup,
     },
     ports::{
         installed_client, CloudWorkspaceFile, DocumentError, DocumentFuture, NativeBrowserAuth,

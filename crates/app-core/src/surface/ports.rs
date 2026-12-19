@@ -28,9 +28,10 @@ pub use app_school::browser::{
 pub use app_school::session::{WebCookie, WebCookieRead, WebCookieSeed};
 
 // The system browser an OAuth sign-in runs in, and the client it signs in for.
+#[cfg(not(target_os = "ios"))]
+pub use app_infra::oauth::code_exchange::installed_client;
 pub use app_infra::oauth::{
-    code_exchange::{installed_client, OAuthClient},
-    BrowserCallback, NativeBrowserAuth, OAuthError,
+    code_exchange::OAuthClient, BrowserCallback, NativeBrowserAuth, OAuthError,
 };
 
 // The clouds a copy of the person's data goes to: how one is reached, signed
