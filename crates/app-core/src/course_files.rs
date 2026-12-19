@@ -5,7 +5,7 @@ use app_local::{
     files::{course_files::CourseFiles as LocalFiles, storage::StorageError},
     store::DataStore,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 pub struct CourseFiles {
@@ -13,15 +13,36 @@ pub struct CourseFiles {
     downloads: Downloader,
 }
 
-impl std::ops::Deref for CourseFiles {
-    type Target = LocalFiles;
-
-    fn deref(&self) -> &LocalFiles {
-        &self.local
-    }
-}
-
 impl CourseFiles {
+    pub fn start(&self, own: PathBuf) -> Result<(), StorageError> {
+        self.local.start(own)
+    }
+
+    pub fn root(&self) -> Result<PathBuf, StorageError> {
+        self.local.root()
+    }
+
+    pub fn info(&self) -> Result<CourseFolderInfo, StorageError> {
+        self.local.info()
+    }
+
+    pub fn choose(&self, folder: Option<&Path>) -> Result<CourseFolderInfo, StorageError> {
+        self.local.choose(folder)
+    }
+
+    #[cfg(any(feature = "operations", feature = "desktop-workspaces"))]
+    pub(crate) fn store(&self) -> &DataStore {
+        &self.local.store
+    }
+
+    pub fn notes(&self) -> Result<app_local::files::notes::Notes, StorageError> {
+        self.local.notes()
+    }
+
+    pub fn clean(&self) -> Result<usize, app_local::files::materials::MaterialError> {
+        self.local.clean()
+    }
+
     pub(crate) fn new(store: DataStore, downloads: Downloader) -> Self {
         Self {
             local: LocalFiles::new(store),
@@ -34,6 +55,6 @@ impl CourseFiles {
     }
 
     pub(crate) fn materials_at(&self, root: PathBuf) -> CourseMaterials {
-        CourseMaterials::new(self.store.clone(), root, self.downloads.clone())
+        CourseMaterials::new(self.local.store.clone(), root, self.downloads.clone())
     }
 }

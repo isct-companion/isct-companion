@@ -9,6 +9,7 @@ pub use app_infra::http::{client_builder, Body, BoxFuture};
 pub(crate) use app_school::hosts::Http;
 #[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_school::hosts::{Host, NetError, NetRequest, Response};
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_school::{kyomu, moodle};
 
 pub(crate) async fn read_response_limited(

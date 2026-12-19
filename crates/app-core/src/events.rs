@@ -1,6 +1,9 @@
 //! Domain changes; native adapters deliver these through their own event bridge.
+use crate::ports::EventSink;
+use app_jobs::events::{JobEvent, JobEvents};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 use crate::{
     cloud_sync::SyncState,
@@ -149,6 +152,36 @@ impl From<SchoolWebEvent> for CoreEvent {
             SchoolWebEvent::Notice { site, notice } => Self::SchoolWebNotice { site, notice },
         }
     }
+}
+
+impl From<JobEvent> for CoreEvent {
+    fn from(event: JobEvent) -> Self {
+        match event {
+            JobEvent::SchoolIngest(outcome) => Self::SchoolIngest(outcome),
+            JobEvent::SyncSnapshot(snapshot) => Self::SyncSnapshot(snapshot),
+            JobEvent::WakeDirective(directive) => Self::WakeDirective(directive),
+            JobEvent::CloudSyncState(state) => Self::CloudSyncState(state),
+            JobEvent::AppUpdate(update) => Self::AppUpdate(update),
+        }
+    }
+}
+
+pub(crate) fn job_events(sink: Arc<dyn EventSink>) -> JobEvents {
+    Arc::new(move |event| {
+        let _ = sink.emit(event.into());
+    })
+}
+
+pub fn cloud_events(sink: Arc<dyn EventSink>) -> Arc<dyn Fn(SyncState) + Send + Sync> {
+    let events = job_events(sink);
+    Arc::new(move |state| events(JobEvent::CloudSyncState(state)))
+}
+
+pub(crate) fn update_events(
+    sink: Arc<dyn EventSink>,
+) -> Arc<dyn Fn(crate::app_updates::AppUpdate) + Send + Sync> {
+    let events = job_events(sink);
+    Arc::new(move |update| events(JobEvent::AppUpdate(update)))
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
+#[cfg(feature = "agent")]
 use app_rules::freshness::backoff;
 
 pub use app_local::backup;
@@ -44,29 +45,35 @@ pub mod demo;
 /// that it matches its own `demo` feature, so Cargo cannot switch the scene
 /// on in Core alone (its clock and school gates) under a normal app's data.
 pub const DEMO: bool = cfg!(feature = "demo");
-pub mod diagnostics;
+pub use app_infra::diagnostics;
 pub use app_rules::files::names as download_names;
 pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
 pub mod hand_in;
+#[allow(unused_imports)] // Old path until the layer cutover.
+pub(crate) use app_jobs as jobs;
 #[cfg(any(feature = "agent", feature = "desktop-workspaces"))]
 pub(crate) use app_rules::text::html as html_text;
-pub(crate) mod jobs;
 // The jobs' old paths.
 #[allow(
     unused_imports,
     reason = "Keep the old path until the parallel crate moves land"
 )]
-pub(crate) use jobs::public::subscriptions;
-pub use jobs::{
+pub(crate) mod subscriptions {
+    pub(crate) use app_local::ingest::subscriptions::*;
+    #[cfg(test)]
+    pub(crate) use app_local::test_support as tests;
+}
+pub use app_jobs::{
     cloud as cloud_sync,
     cloud::credentials as cloud_credentials,
     exports as scheduler,
     public::{references as reference_refresh, updates as app_updates},
 };
 
+#[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_local::ingest::kyomu as kyomu_ingest;
 pub use app_local::ingest::lms as lms_ingest;
 pub use app_rules::school::site as lifecycle;
@@ -88,12 +95,12 @@ pub mod os_vault;
 pub mod plan;
 pub mod ports;
 pub mod reset;
-pub(crate) use app_rules::rooms;
-pub mod runtime;
 pub use app_infra::tasks as runtime_tasks;
+pub use app_jobs::runtime;
+#[cfg(feature = "campus-map")]
+pub(crate) use app_rules::rooms;
 pub mod saved_secrets;
 pub mod schedule;
-use app_school as school;
 pub mod school_service;
 // The old paths of what moved into `app_school`.
 pub use app_school::browser as school_browser;
@@ -107,6 +114,7 @@ pub use app_local::files::storage;
 pub use app_rules::workspace::study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
+#[allow(unused_imports)] // Old path until the layer cutover.
 pub(crate) use app_local::store::sync_state;
 #[cfg(test)]
 #[path = "tests/support.rs"]

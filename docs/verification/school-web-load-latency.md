@@ -309,7 +309,7 @@ the native bridge and the browser engine and kept diagnostic history alongside
 navigation state. A wall-clock comparison between build variants was never
 measured. The desktop Settings log still records ordinary visits.
 `application_logs` reads the existing redacted buffer on request.
-[Application logger](../../crates/app-core/src/diagnostics.rs)
+[Application logger](../../crates/app-infra/src/diagnostics.rs)
 
 ### Related source audit
 

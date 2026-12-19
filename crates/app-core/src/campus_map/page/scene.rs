@@ -1,5 +1,46 @@
 //! Draw the floor and the current place from the page selection.
 use super::*;
+use crate::campus_map::CampusMapAmenityTone;
+use app_rules::campus_map::AmenityCategory;
+
+/// The badge colour class (slotledger `approach/campus-map-icons`).
+fn amenity_tone(category: AmenityCategory) -> CampusMapAmenityTone {
+    use CampusMapAmenityTone as Tone;
+    match category {
+        AmenityCategory::Aed => Tone::Aed,
+        AmenityCategory::Restroom
+        | AmenityCategory::RestroomMale
+        | AmenityCategory::RestroomFemale
+        | AmenityCategory::RestroomWheelchair => Tone::Restroom,
+        AmenityCategory::Lounge
+        | AmenityCategory::LoungeWomen
+        | AmenityCategory::LoungeInternational
+        | AmenityCategory::RestRoom
+        | AmenityCategory::CalmDown
+        | AmenityCategory::StudyRoom => Tone::Stay,
+        AmenityCategory::Elevator | AmenityCategory::Stairs => Tone::Passage,
+    }
+}
+
+/// The key shells name an amenity's icon and text by: the iOS asset
+/// `CampusMap/<key>` and the catalog key `campusMap.amenity.<key>`.
+fn amenity_key(category: AmenityCategory) -> &'static str {
+    match category {
+        AmenityCategory::Elevator => "elevator",
+        AmenityCategory::Stairs => "stairs",
+        AmenityCategory::Restroom => "restroom",
+        AmenityCategory::RestroomMale => "restroom-male",
+        AmenityCategory::RestroomFemale => "restroom-female",
+        AmenityCategory::RestroomWheelchair => "restroom-accessible",
+        AmenityCategory::Aed => "aed",
+        AmenityCategory::Lounge => "lounge",
+        AmenityCategory::LoungeWomen => "lounge-women",
+        AmenityCategory::LoungeInternational => "lounge-international",
+        AmenityCategory::RestRoom => "rest-room",
+        AmenityCategory::CalmDown => "calm-down",
+        AmenityCategory::StudyRoom => "study-room",
+    }
+}
 
 impl Page {
     pub(in crate::campus_map) fn render(&self, page: u64) -> CampusMapScene {
@@ -254,8 +295,8 @@ impl Page {
                     id: format!("amenity/{}", amenity.id),
                     point: point(amenity.point),
                     kind: CampusMapMarkKind::Amenity {
-                        key: amenity.category.key().to_owned(),
-                        tone: amenity.category.tone(),
+                        key: amenity_key(amenity.category).to_owned(),
+                        tone: amenity_tone(amenity.category),
                     },
                 }
             })

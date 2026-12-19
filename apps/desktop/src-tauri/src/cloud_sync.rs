@@ -38,7 +38,9 @@ pub(crate) fn services(app: &AppHandle) -> CloudServices {
     CloudServices {
         backup: crate::commands::backup::service(app),
         transport: Arc::new(DocumentCloud::new(NativeCloud(app.clone()), device_name())),
-        events: Arc::new(crate::core_ports::DesktopEvents(app.clone())),
+        events: app_core::events::cloud_events(Arc::new(crate::core_ports::DesktopEvents(
+            app.clone(),
+        ))),
     }
 }
 

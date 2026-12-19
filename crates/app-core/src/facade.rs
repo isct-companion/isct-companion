@@ -3,7 +3,6 @@
 use crate::agent::AgentService;
 use crate::{
     data::{CommitObserver, DataStore, WorkspaceChangeSource},
-    jobs::public::AnnouncementBoundary,
     plan::{Hint, Network, OpportunityEnd, PlanEngine, PlanHints, SyncSnapshot, WakeDirective},
     ports::EventSink,
     runtime::{CoreRuntime, RuntimeError},
@@ -11,6 +10,7 @@ use crate::{
     workspace::WorkspaceService,
     workspace_changes::{self, Coalescer, WorkspaceChange, COALESCE_WINDOW},
 };
+use app_jobs::public::AnnouncementBoundary;
 use app_school::browser::{
     SchoolBrowser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents,
 };
@@ -86,13 +86,8 @@ impl EventSink for NoopEvents {
 
 impl EventSink for CoreEvents {
     fn emit(&self, event: crate::events::CoreEvent) -> Result<(), crate::ports::EventError> {
-        if !matches!(
-            event,
-            crate::events::CoreEvent::SyncSnapshot(_) | crate::events::CoreEvent::WakeDirective(_)
-        ) {
-            self.sync.observe(&event);
-        }
-        if matches!(event, crate::events::CoreEvent::SchoolSession(_)) {
+        if let crate::events::CoreEvent::SchoolSession(snapshot) = &event {
+            self.sync.observe(snapshot);
             if let Some(widgets) = self.widgets.upgrade() {
                 widgets.changed();
             }
@@ -169,7 +164,7 @@ impl CommitObserver for StoreChanges {
         let changes = workspace_changes::changes_for(tables);
         if changes
             .iter()
-            .any(|change| crate::jobs::school::inputs::READS.contains(change))
+            .any(|change| app_jobs::school::READS.contains(change))
         {
             self.plan.reevaluate();
         }
@@ -265,7 +260,7 @@ impl Core {
             })
         });
         if let Some(events) = &events {
-            sync.set_events(events.clone());
+            sync.set_events(crate::events::job_events(events.clone()));
         }
         let runtime = Arc::new(CoreRuntime::new(sync.hints()));
         let reminders = crate::schedule::ReminderService::new(store.clone());
@@ -273,7 +268,7 @@ impl Core {
             store.clone(),
             events
                 .as_ref()
-                .map(|events| events.clone() as Arc<dyn EventSink>),
+                .map(|events| crate::events::update_events(events.clone())),
         ));
         sync.register(app_updates.clone());
         let announcements = Arc::new(AnnouncementBoundary::new(store.clone()));

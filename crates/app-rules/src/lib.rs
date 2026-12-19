@@ -32,6 +32,9 @@ pub mod workspace;
 
 pub mod freshness;
 
+#[cfg(feature = "campus-map")]
+pub mod campus_map;
+
 pub mod announcements;
 
 pub mod schedule;

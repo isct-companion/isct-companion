@@ -192,21 +192,18 @@ fn setting(store: &DataStore, key: &str) -> Option<String> {
 /// A commit through the planner's commit gate, the way an executor commits a
 /// leased key: `true` when the gate let it write.
 fn commit_leased_at(core: &Core, generation: u64, key: &Key) -> bool {
-    core.sync
-        .writer_for_test(generation)
-        .write(None, |transaction| {
-            sync_state::commit(
-                transaction,
-                key,
-                Commit {
-                    validator: None,
-                    outcome: Outcome::Complete,
-                    message: None,
-                },
-                crate::clock::now(),
-            )
-        })
-        .is_ok()
+    core.sync.write_for_test(generation, |transaction| {
+        sync_state::commit(
+            transaction,
+            key,
+            Commit {
+                validator: None,
+                outcome: Outcome::Complete,
+                message: None,
+            },
+            crate::clock::now(),
+        )
+    })
 }
 
 /// A school-cache reset removes every school row, run record, cache setting
@@ -414,7 +411,7 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     cloud.attach(CloudServices {
         backup: crate::backup::BackupService::new(core.store.clone()),
         transport: Arc::new(UntouchedCloud),
-        events: Arc::new(Quiet),
+        events: crate::events::cloud_events(Arc::new(Quiet)),
     });
     let on = || cloud.state().unwrap().providers[0].enabled;
     assert!(on());

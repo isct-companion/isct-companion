@@ -38,6 +38,9 @@ area:core:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/**
+          - crates/app-jobs/**
+          - crates/app-infra/src/diagnostics.rs
+          - crates/app-rules/src/campus_map.rs
           - crates/app-local/**
           - crates/app-school/**
 
@@ -167,7 +170,7 @@ area:school-web:
 area:cloud-sync:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/jobs/cloud/**
+          - crates/app-jobs/src/cloud/**
           - 'crates/app-rules/src/merge/{cloud,edit_history,order}.rs'
           - apps/desktop/src-tauri/src/{cloud,cloud_sync,icloud,commands/cloud}.rs
           - apps/ios/IsctCompanion/Core/{AppModelCloud,CloudKitStore}.swift
@@ -211,6 +214,7 @@ area:campus-map:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/campus_map/**
+          - crates/app-rules/src/campus_map.rs
           - crates/app-local/src/store/campus_map_store.rs
           - apps/ios/IsctCompanion/Features/Map/**
           - apps/android/app/src/main/java/app/isctcompanion/features/map/**
@@ -230,7 +234,7 @@ area:notifications:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/notification.rs
-          - crates/app-core/src/schedule/reminders/**
+          - crates/app-jobs/src/reminders/**
           - crates/app-rules/src/schedule/reminders/**
           - crates/app-ffi/src/reminders.rs
           - apps/desktop/src-tauri/src/{commands/notifications,notifications_macos}.rs
@@ -281,7 +285,7 @@ area:release:
           - resources/app-store/**
           - docs/{releases,distribution}/**
           - docs/{desktop-release,mobile-release}.md
-          - crates/app-core/src/jobs/public/updates/**
+          - crates/app-jobs/src/public/updates/**
           - apps/desktop/src-tauri/src/desktop_updates.rs
           - apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt
 

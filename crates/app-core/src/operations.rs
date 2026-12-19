@@ -282,7 +282,7 @@ pub fn operations() -> Vec<Operation> {
             let sections = wanted.section_ids.into_iter().map(section_folder).collect();
             let notes = files.notes().map_err(coded)?;
             notes
-                .list(&files.store, &wanted.course_id, sections)
+                .list(files.store(), &wanted.course_id, sections)
                 .map_err(coded)
         },
     ));
@@ -294,7 +294,7 @@ pub fn operations() -> Vec<Operation> {
         |files, note: NoteKey| async move {
             let folder = lesson(note.course_id, note.section_id);
             let notes = files.notes().map_err(coded)?;
-            notes.read(&files.store, folder, note.id).map_err(coded)
+            notes.read(files.store(), folder, note.id).map_err(coded)
         },
     ));
     list.push(in_folder(
@@ -308,11 +308,16 @@ pub fn operations() -> Vec<Operation> {
             if let Some(id) = &note.id {
                 // A made-up id would become a note nobody asked for.
                 notes
-                    .read(&files.store, folder.clone(), id.clone())
+                    .read(files.store(), folder.clone(), id.clone())
                     .map_err(coded)?;
             }
             notes
-                .save(&files.store, folder, note.id.unwrap_or_default(), note.text)
+                .save(
+                    files.store(),
+                    folder,
+                    note.id.unwrap_or_default(),
+                    note.text,
+                )
                 .map_err(coded)
         },
     ));
@@ -325,7 +330,7 @@ pub fn operations() -> Vec<Operation> {
             let folder = lesson(note.course_id, note.section_id);
             let notes = files.notes().map_err(coded)?;
             notes
-                .move_note(&files.store, folder, note.id, note.restore)
+                .move_note(files.store(), folder, note.id, note.restore)
                 .map_err(coded)
         },
     ));

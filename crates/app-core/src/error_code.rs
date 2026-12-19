@@ -2,32 +2,19 @@
 //! shells receive for it.
 //!
 //! The rules and the school gateway map their own errors beside their types.
-use std::collections::HashMap;
 
-use app_rules::error::named;
 pub use app_rules::error::{Coded, CoreFailure, ErrorCode};
 
 #[cfg(feature = "agent")]
 use crate::agent::AgentError;
 use crate::{
-    app_updates::AppUpdateError,
     catalog::CatalogError,
-    cloud_credentials::{
-        CredentialBackupError, CredentialDecryptionError, CredentialEncryptionError,
-        PASSWORD_LENGTH,
-    },
-    cloud_sync::{document::DocumentError, CloudSyncError},
     course_query::FinderError,
-    diagnostics::DiagnosticsError,
     facade::{CredentialMutationError, ReadModelError},
     notification::NotificationContentError,
     ports::EventError,
-    reference_refresh::ReferenceError,
     reset::ResetError,
-    runtime::RuntimeError,
     saved_secrets::{OwnerCheckError, SavedSecretError},
-    schedule::{NotificationSinkError, ReminderError},
-    scheduler::SchedulerError,
 };
 use ErrorCode as C;
 
@@ -123,102 +110,7 @@ coded!(ReadModelError, |e| match e {
     ReadModelError::Catalog(e) => e.code(),
     ReadModelError::InvalidInput(_) => C::InvalidInput,
 });
-coded!(RuntimeError, |e| match e {
-    RuntimeError::Task(e) => e.code(),
-    RuntimeError::CloudAlreadyAttached => C::Internal,
-    RuntimeError::NoExporter => C::Unavailable,
-});
-impl Coded for CloudSyncError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Storage(_) => C::Storage,
-            Self::Compatibility(_) | Self::NewerFormat(_) | Self::OlderFormat => C::CloudFormat,
-            Self::Document(error) => error.code(),
-            Self::NoCopy => C::CloudCopyMissing,
-            Self::UnsupportedProvider => C::Unavailable,
-            Self::Interrupted | Self::Task(_) | Self::StorageTask(_) => C::CloudRetrying,
-            Self::Stopped => C::Stopped,
-            Self::Cancelled => C::Cancelled,
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        match self {
-            Self::Document(error) => error.params(),
-            _ => HashMap::new(),
-        }
-    }
-}
-impl Coded for DocumentError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::InvalidJson
-            | Self::InvalidFormat
-            | Self::NewerFormat { .. }
-            | Self::RevisionExhausted => C::CloudFormat,
-            Self::Conflict => C::Conflict,
-            Self::ConflictExhausted => C::CloudConflictExhausted,
-            Self::VersionMissing => C::CloudVersionMissing,
-            Self::TooLarge => C::CloudTooLarge,
-            Self::Failed(failure) => failure.code,
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        match self {
-            Self::Failed(failure) => failure.params.clone(),
-            _ => HashMap::new(),
-        }
-    }
-}
-impl Coded for CredentialEncryptionError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::InvalidPassword => C::CloudPasswordLength,
-            _ => C::Internal,
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        match self {
-            Self::InvalidPassword => named([
-                ("min", PASSWORD_LENGTH.min.to_string()),
-                ("max", PASSWORD_LENGTH.max.to_string()),
-            ]),
-            _ => HashMap::new(),
-        }
-    }
-}
-coded!(CredentialDecryptionError, |e| match e {
-    CredentialDecryptionError::InvalidPassword | CredentialDecryptionError::Authentication =>
-        C::CloudPasswordWrong,
-    CredentialDecryptionError::Setup => C::Internal,
-    _ => C::CloudCredentialFile,
-});
-impl Coded for CredentialBackupError {
-    fn code(&self) -> ErrorCode {
-        self.inner()
-            .map_or(C::CloudCredentialMissing, |inner| inner.code())
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        self.inner().map(|inner| inner.params()).unwrap_or_default()
-    }
-}
-impl CredentialBackupError {
-    fn inner(&self) -> Option<&dyn Coded> {
-        Some(match self {
-            Self::Encryption(e) => e,
-            Self::Decryption(e) => e,
-            Self::Cloud(e) => e,
-            Self::Vault(e) => e,
-            Self::School(e) => e,
-            Self::Missing => return None,
-        })
-    }
-}
 coded!(EventError, |_e| C::Callback);
-coded!(NotificationSinkError, |_e| C::Callback);
 coded!(OwnerCheckError, |e| match e {
     OwnerCheckError::Cancelled => C::Cancelled,
     OwnerCheckError::NoDeviceLock => C::DeviceLockMissing,
@@ -236,10 +128,6 @@ coded!(CredentialMutationError, |e| match e {
     CredentialMutationError::Browser(e) => e.code(),
 });
 coded!(NotificationContentError, |_e| C::TooLarge);
-coded!(DiagnosticsError, |e| match e {
-    DiagnosticsError::Unavailable => C::LogsUnavailable,
-    DiagnosticsError::AlreadyConfigured => C::Internal,
-});
 coded!(ResetError, |e| match e {
     ResetError::Busy => C::ResetBusy,
     ResetError::Cloud(error) => error.code(),
@@ -248,33 +136,6 @@ coded!(ResetError, |e| match e {
     ResetError::Credentials(_) => C::ResetCredentials,
     ResetError::Files(_) => C::ResetFiles,
     ResetError::Stopped => C::ResetStopped,
-});
-coded!(AppUpdateError, |e| match e {
-    AppUpdateError::Version(_) => C::Compatibility,
-    AppUpdateError::Network(_) => C::Network,
-    AppUpdateError::Storage(error) => error.code(),
-    AppUpdateError::NotStarted => C::Unavailable,
-});
-coded!(SchedulerError, |e| match e {
-    SchedulerError::InvalidTask(_) => C::InvalidInput,
-    SchedulerError::Storage(e) => e.code(),
-    SchedulerError::Export(e) => e.code(),
-    SchedulerError::Stopped(_) => C::Internal,
-});
-coded!(ReferenceError, |e| match e {
-    ReferenceError::InvalidInput(_) => C::InvalidInput,
-    ReferenceError::Network(_) => C::Network,
-    ReferenceError::Storage(_) => C::Storage,
-    ReferenceError::Conflict(_) => C::Conflict,
-    ReferenceError::Compatibility(_) => C::SchoolSiteChanged,
-    ReferenceError::Cancelled | ReferenceError::Superseded => C::Cancelled,
-});
-coded!(ReminderError, |e| match e {
-    ReminderError::Data(e) => e.code(),
-    ReminderError::Storage(_) => C::Storage,
-    ReminderError::Policy(e) => e.code(),
-    ReminderError::Task(e) => e.code(),
-    ReminderError::Delivery(e) => e.code(),
 });
 /// A Matrix scan's failure with its code: the scanner knows no codes, as the
 /// tools stand apart from Core.

@@ -120,7 +120,7 @@ fn cloud(name: &str, store: DataStore) -> (CloudSync, crate::cloud_sync::CloudSe
     let services = crate::cloud_sync::CloudServices {
         backup: crate::backup::BackupService::new(store),
         transport: Arc::new(NoopCloud),
-        events: Arc::new(NoopEvents),
+        events: crate::events::cloud_events(Arc::new(NoopEvents)),
     };
     (cloud, services)
 }
@@ -255,7 +255,10 @@ async fn update_checks_offer_a_version_once_per_run() {
 
     let events = Arc::new(RecordedEvents::default());
     let store = store("shared-update");
-    let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
+    let checks = Arc::new(UpdateChecks::new(
+        store.clone(),
+        Some(crate::events::update_events(events.clone())),
+    ));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     checks.use_fixture(format!(
         "http://{}/latest.json",
