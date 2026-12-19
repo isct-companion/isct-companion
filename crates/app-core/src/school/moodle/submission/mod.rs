@@ -4,7 +4,7 @@
 //!
 //! No read path reaches a write. [`MoodleWrite`] never leaves this module,
 //! and every method that sends one takes the submission service's
-//! `WriteGrant`, which no other code can make. Writes follow the read rules:
+//! `WriteGrant`, which only who makes the transport gets. Writes follow the read rules:
 //! a POST form with the token in the body, redirects off, TLS verified, the
 //! app User-Agent (all from `net::Http`), the error envelope and any warning
 //! taken as failure, and no token in a URL or a log line. Reads run as
@@ -14,6 +14,13 @@
 //! again. A verification also downloads the submitted files over the token
 //! (a POST to `webservice/pluginfile.php`, a read) so the service can
 //! compare their content with the snapshot.
+mod contract;
+
+pub(crate) use contract::{
+    LmsIdentity, LmsModule, RemoteContent, RemoteFile, RemoteState, RemoteStatus, RemoteSubmission,
+    SubmissionRules, SubmissionTransport, TransportError, UploadFile, WriteGrant, WritePermit,
+};
+
 use super::{
     envelope::{form_fields, has_warnings, rest_result},
     lms_url,
@@ -25,11 +32,6 @@ use crate::{
     school::session::auth::SchoolAuthProfile,
     school::session::{
         AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site,
-    },
-    submissions::{
-        LmsIdentity, LmsModule, RemoteContent, RemoteFile, RemoteState, RemoteStatus,
-        RemoteSubmission, SubmissionRules, SubmissionTransport, TransportError, UploadFile,
-        WriteGrant, WritePermit,
     },
 };
 use adpt_isct::lms::{id_of, LMS_WWWROOT};
@@ -130,8 +132,9 @@ fn run_error(error: RunError<MoodleError>) -> TransportError {
 }
 
 impl LmsSubmissions {
-    pub(crate) fn new(client: Arc<MoodleClient>, sessions: SchoolSessions) -> Self {
-        Self { client, sessions }
+    /// The transport, and the grant its writes take (`WriteGrant`).
+    pub(crate) fn new(client: Arc<MoodleClient>, sessions: SchoolSessions) -> (Self, WriteGrant) {
+        (Self { client, sessions }, WriteGrant { _sealed: () })
     }
 
     /// The school sessions' permit a write holds.

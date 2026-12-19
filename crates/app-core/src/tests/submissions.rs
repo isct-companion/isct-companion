@@ -4,12 +4,21 @@ use crate::submissions::preparation::Reversibility;
 use crate::test_support::NoVault;
 use crate::{
     data::{DataError, DataStore},
+    net::{
+        moodle::{
+            submission::{RemoteContent, RemoteFile},
+            LmsSubmissions, MoodleClient,
+        },
+        BoxFuture,
+    },
     plan::{Network, PlanEngine},
     school_auth::SchoolAuthService,
+    school_session::SchoolSessions,
 };
 use serde_json::json;
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{
         atomic::{AtomicI64, Ordering},
         Mutex, MutexGuard,
@@ -20,6 +29,14 @@ const ASSIGNMENT: &str = "lms-assignment:77";
 
 fn sha256(bytes: &[u8]) -> String {
     hex_digest(bytes)
+}
+
+/// The grant of a gateway with no way to the school: what writes take.
+fn write_grant() -> WriteGrant {
+    let auth = Arc::new(SchoolAuthService::new(NoVault));
+    let sessions = SchoolSessions::new(None, auth.clone());
+    let client = MoodleClient::new(auth, sessions.credential_signal());
+    LmsSubmissions::new(Arc::new(client), sessions).1
 }
 
 /// The LMS behind the port: one assignment and its submission, applied the
@@ -325,6 +342,7 @@ impl Fixture {
             &self.store,
             self.workspaces.clone(),
             Arc::new(self.lms.clone()),
+            write_grant(),
             self.plan.hints(),
             self.tasks.clone(),
             Arc::new(move || now.load(Ordering::SeqCst)),

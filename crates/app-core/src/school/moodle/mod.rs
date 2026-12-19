@@ -28,7 +28,7 @@ mod mapping;
 mod reader;
 mod rest;
 #[cfg(feature = "agent")]
-mod submission;
+pub(crate) mod submission;
 mod token;
 
 pub(crate) use functions::MoodleFunction;

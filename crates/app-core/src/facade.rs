@@ -333,14 +333,15 @@ impl Core {
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
+        let (lms_submissions, write_grant) =
+            crate::net::moodle::LmsSubmissions::new(moodle, sessions.clone());
+        #[cfg(feature = "agent")]
         let submissions = Arc::new(
             crate::submissions::SubmissionService::open(
                 &store,
                 assignment_workspaces.clone(),
-                Arc::new(crate::net::moodle::LmsSubmissions::new(
-                    moodle,
-                    sessions.clone(),
-                )),
+                Arc::new(lms_submissions),
+                write_grant,
                 plan_hints.clone(),
                 runtime.tasks().clone(),
             )
