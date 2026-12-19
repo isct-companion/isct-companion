@@ -15,6 +15,7 @@ use crate::{
     },
 };
 use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
+use app_infra::files::partial::{self, PartialFiles, TempPath};
 use app_infra::http::{BoxFuture, USER_AGENT};
 use app_infra::tasks::RuntimeTasks;
 use app_infra::web_view::browsing_url;
@@ -24,18 +25,14 @@ use reqwest::header::{
 };
 use std::{
     collections::HashMap,
-    ffi::OsString,
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex, OnceLock, Weak,
-    },
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::Duration,
 };
 use tokio::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::AsyncWriteExt,
     sync::{watch, Notify, Semaphore},
 };
@@ -181,7 +178,7 @@ trait DownloadTransport: Send + Sync {
     ) -> FetchFuture<'a, u64>;
 
     /// Streams the LMS file at `url` into `file`. The downloader makes what
-    /// was written durable before the file lands (`landed`).
+    /// was written durable before the file lands (`partial::finish`).
     fn download<'a>(
         &'a self,
         session: Session,
@@ -201,7 +198,7 @@ trait DownloadTransport: Send + Sync {
     ) -> FetchFuture<'a, ResolvedResource>;
 
     /// Streams the school file at `url` into `file`, whatever its size. The
-    /// downloader makes what was written durable (`landed`).
+    /// downloader makes what was written durable (`partial::finish`).
     fn school_file<'a>(
         &'a self,
         session: Session,
@@ -597,25 +594,6 @@ impl SmallPool {
     }
 }
 
-struct TempPath {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl TempPath {
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for TempPath {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
 struct DownloaderInner {
     transport: Arc<dyn DownloadTransport>,
     sessions: OnceLock<SchoolSessions>,
@@ -625,7 +603,7 @@ struct DownloaderInner {
     small: Arc<SmallPool>,
     large: Arc<Semaphore>,
     tasks: RuntimeTasks,
-    temp_sequence: AtomicU64,
+    partials: PartialFiles,
 }
 
 #[derive(Clone)]
@@ -648,7 +626,7 @@ impl Downloader {
             small: Arc::new(SmallPool::default()),
             large: Arc::new(Semaphore::new(1)),
             tasks: RuntimeTasks::default(),
-            temp_sequence: AtomicU64::new(1),
+            partials: PartialFiles::default(),
         }))
     }
 
@@ -809,7 +787,7 @@ impl Downloader {
             };
             (None, Some(permit))
         };
-        let (mut file, mut temp) = self.create_temp(target).await?;
+        let (mut file, temp) = self.0.partials.create(target).await.map_err(write_error)?;
         let outcome = tokio::select! {
             _ = self.0.tasks.closed() => Err(FetchError::Cancelled),
             outcome = tokio::time::timeout(
@@ -828,38 +806,11 @@ impl Downloader {
                 if permit.is_cancelled() {
                     return Err(FetchError::Cancelled);
                 }
-                landed(file).await?;
-                tokio::fs::rename(&temp.path, target)
-                    .await
-                    .map_err(write_error)?;
-                temp.disarm();
+                partial::finish(file).await.map_err(write_error)?;
+                temp.rename_to(target).await.map_err(write_error)?;
                 Ok(Fetched::Saved)
             }
         }
-    }
-
-    async fn create_temp(&self, target: &Path) -> Result<(File, TempPath), FetchError> {
-        let base = target
-            .file_name()
-            .map(|name| name.to_os_string())
-            .unwrap_or_else(|| OsString::from("download"));
-        for _ in 0..16 {
-            let sequence = self.0.temp_sequence.fetch_add(1, Ordering::Relaxed);
-            let mut name = base.clone();
-            name.push(format!(".part-{}-{sequence}", std::process::id()));
-            let path = target.with_file_name(name);
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .await
-            {
-                Ok(file) => return Ok((file, TempPath { path, armed: true })),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(write_error(error)),
-            }
-        }
-        Err(FetchError::Network)
     }
 
     pub async fn resolve(
@@ -958,13 +909,18 @@ impl Downloader {
             .await
             .map_err(write_error)?;
         handed_over::sweep_staging(directory);
-        let (mut file, temp) = self.create_temp(&directory.join("download")).await?;
+        let (mut file, temp) = self
+            .0
+            .partials
+            .create(&directory.join("download"))
+            .await
+            .map_err(write_error)?;
         let answer = self
             .0
             .transport
             .school_file(session, url, referer, &mut file, self.0.tasks.clone())
             .await?;
-        landed(file).await?;
+        partial::finish(file).await.map_err(write_error)?;
         // The bare type (`application/pdf`), as a file store records it.
         let essence = |value: &str| {
             let essence = value.split(';').next().unwrap_or("").trim();
@@ -1000,58 +956,32 @@ impl Downloader {
     }
 }
 
-/// Waits until what a transport wrote is in the file and on disk, before
-/// the file is renamed into place and its waiters are told. A tokio `File`
-/// answers a write once the bytes are handed to a blocking thread, so
-/// without this a caller could read the finished file before they land.
-async fn landed(mut file: File) -> Result<(), FetchError> {
-    file.flush().await.map_err(write_error)?;
-    file.sync_all().await.map_err(write_error)
-}
-
-/// Moves a finished staging file to the first free name in `directory`. The
-/// name is taken by creating its file (`create_new`), so two files of one
-/// name that finish together get two names; the rename then replaces that
-/// empty file.
+/// Moves a finished staging file to the first free name in `directory`.
 async fn publish(
-    mut temp: TempPath,
+    temp: TempPath,
     directory: &Path,
     name: &str,
     mime_type: String,
 ) -> Result<SchoolFile, FetchError> {
-    for candidate in app_rules::files::names::name_candidates(name) {
-        let path = directory.join(&candidate);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .await
-        {
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(write_error(error)),
-        }
-        if let Err(error) = tokio::fs::rename(&temp.path, &path).await {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(write_error(error));
-        }
-        temp.disarm();
-        let viewer = {
-            let (path, name, mime) = (path.clone(), candidate.clone(), mime_type.clone());
-            tokio::task::spawn_blocking(move || {
-                app_infra::files::viewer_of_file(&path, &name, Some(&mime))
-            })
-            .await
-            .unwrap_or(app_rules::files::viewer::Viewer::External)
-        };
-        return Ok(SchoolFile::Saved {
-            path,
-            name: candidate,
-            mime_type,
-            viewer,
-        });
-    }
-    Err(FetchError::WriteDenied)
+    let (path, name) = temp
+        .take_free_name(directory, name)
+        .await
+        .map_err(write_error)?
+        .ok_or(FetchError::WriteDenied)?;
+    let viewer = {
+        let (path, name, mime) = (path.clone(), name.clone(), mime_type.clone());
+        tokio::task::spawn_blocking(move || {
+            app_infra::files::viewer_of_file(&path, &name, Some(&mime))
+        })
+        .await
+        .unwrap_or(app_rules::files::viewer::Viewer::External)
+    };
+    Ok(SchoolFile::Saved {
+        path,
+        name,
+        mime_type,
+        viewer,
+    })
 }
 
 /// A course file, as an operation of the LMS session.
