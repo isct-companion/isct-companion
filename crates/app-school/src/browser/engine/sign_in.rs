@@ -29,10 +29,7 @@ const READ_WAIT: Duration = Duration::from_secs(10);
 /// An account's sign-in by hand.
 pub(super) struct HandSignIn {
     id: BrowserId,
-    last_page: u64,
-    url: Option<String>,
-    history: History,
-    failure: Option<SchoolWebFailure>,
+    page: PageState,
     /// The site in front and where it is going: what opens in the end.
     asked: (SchoolSite, Url),
     /// The panel it took the place of, which Cancel brings back.
@@ -77,7 +74,9 @@ impl State {
     /// Whether `browser` is the sign-in the person sees, and may ask them
     /// for something.
     pub(super) fn hand_shown(&self, browser: BrowserId) -> bool {
-        self.browsing()
+        self.views
+            .screen
+            .site()
             .and_then(|site| self.hand(site))
             .is_some_and(|hand| hand.id == browser && !hand.taking)
     }
@@ -86,8 +85,8 @@ impl State {
     /// nothing of Core's running or left to say.
     fn awaits_person(&self, site: SchoolSite) -> bool {
         self.views
-            .get(&site)
-            .is_some_and(|view| view.op.is_none() && view.problem.is_none())
+            .get(site)
+            .is_some_and(|view| view.own.op.is_none() && view.own.problem.is_none())
             && self.on_identity_login(site)
     }
 
@@ -97,13 +96,13 @@ impl State {
         self.on_identity_login(site)
             || self
                 .views
-                .get(&site)
-                .is_some_and(|view| view.last_page == 0)
+                .get(site)
+                .is_some_and(|view| view.main().page().sequence() == 0)
     }
 
     fn on_identity_login(&self, site: SchoolSite) -> bool {
         self.front(site)
-            .and_then(|front| Url::parse(&self.known_url(front)?).ok())
+            .and_then(|front| self.url_of(front))
             .is_some_and(|url| is_identity_login(&url))
     }
 }
@@ -112,15 +111,15 @@ impl HandSignIn {
     /// An App OTP setup it is for has its own line, whose Cancel ends both.
     pub(super) fn show(&self, page: &mut SchoolWebPage, enrolling: bool) {
         page.by_hand = !enrolling;
-        page.url = self.url.clone();
-        page.notice = self.failure.clone();
+        page.url = self.page.url().map(String::from);
+        page.notice = self.page.failure().cloned();
         if self.taking {
             page.access = Some(SchoolWebAccess::SigningIn);
             return;
         }
         // Back leaves the sign-in at the start of its history.
         page.back = true;
-        page.forward = self.history.forward;
+        page.forward = self.page.history().forward;
         page.sign_in = self.offer;
     }
 }
@@ -136,7 +135,8 @@ impl SchoolBrowserEngine {
     ) -> Result<Option<SchoolWebResult>, SchoolBrowserError> {
         let Some((presenter, own)) = self.0.state.with(|state| {
             let hand = state.hand(site)?;
-            let presenter = state.views.get(&site).and_then(|v| v.presenter.clone());
+            let presenter = state.views.get(site).and_then(|view| view.presenter());
+            let presenter = presenter.map(String::from);
             let own = if hand.asked.0 == site {
                 Some(hand.asked.1.clone())
             } else {
@@ -172,7 +172,7 @@ impl SchoolBrowserEngine {
     ) -> Result<bool, SchoolBrowserError> {
         let failed = self.0.state.with(|state| {
             let hand = state.hand(site)?;
-            Some((hand.id, hand.failure.is_some()))
+            Some((hand.id, hand.page.failure().is_some()))
         });
         match failed {
             None => return Ok(false),
@@ -216,7 +216,7 @@ impl SchoolBrowserEngine {
     ) -> Result<Option<bool>, SchoolBrowserError> {
         let Some((id, taking, history)) = self.0.state.with(|state| {
             let hand = state.hand(site)?;
-            Some((hand.id, hand.taking, hand.history))
+            Some((hand.id, hand.taking, hand.page.history()))
         }) else {
             return Ok(None);
         };
@@ -255,14 +255,14 @@ impl SchoolBrowserEngine {
         if self.0.state.with(|state| state.enrolling(site)) {
             self.0.leave_otp();
         }
-        if self.0.state.with(|state| state.browsing()) != Some(site) {
+        if self.0.state.with(|state| state.views.screen.site()) != Some(site) {
             return;
         }
         if self.resident(site, &url).is_ok() {
             self.0.state.with(|state| {
                 let waits = state.unsigned(site);
-                if let Some(view) = state.views.get_mut(&site).filter(|_| waits) {
-                    view.problem = Some(hand.stopped);
+                if let Some(view) = state.views.get_mut(site).filter(|_| waits) {
+                    view.own.problem = Some(hand.stopped);
                 }
             });
         }
@@ -289,7 +289,7 @@ impl SchoolBrowserEngine {
         let mut shown = None;
         loop {
             let asked = self.0.state.with(|state| {
-                let front = state.browsing();
+                let front = state.views.screen.site();
                 let hand = state.hand_mut(id)?;
                 (front == Some(hand.asked.0)).then(|| hand.asked.clone())
             });
@@ -302,20 +302,13 @@ impl SchoolBrowserEngine {
                 break;
             };
             self.0.close_popups(site);
-            let mut moved = self.0.page_moves.subscribe();
+            let arrival = self.0.page_moves.watch();
             self.0.start(site, browser, profile, Start::Go(url.clone()));
-            let _ = tokio::time::timeout(ARRIVE_WAIT, async {
-                while self
-                    .0
-                    .state
-                    .with(|state| state.views.get(&site).is_some_and(|view| view.op.is_some()))
-                {
-                    if moved.changed().await.is_err() {
-                        break;
-                    }
-                }
-            })
-            .await;
+            arrival
+                .until(ARRIVE_WAIT, || {
+                    self.0.state.with(|state| state.op(site).is_none())
+                })
+                .await;
             shown = Some((browser, (site, url)));
         }
         shown.map(|(browser, _)| browser)
@@ -332,7 +325,7 @@ impl Inner {
     pub(super) fn hand_over(&self, site: SchoolSite) {
         let theirs = self
             .state
-            .with(|state| state.browsing() == Some(site) && state.awaits_person(site));
+            .with(|state| state.views.screen.site() == Some(site) && state.awaits_person(site));
         if theirs {
             self.sign_in_by_hand(site, None);
         }
@@ -359,10 +352,6 @@ impl Inner {
         let Ok(start) = Url::parse(portal(profile).start_url()) else {
             return false;
         };
-        let id = BrowserId {
-            site: portal(profile),
-            generation: self.next_generation.fetch_add(1, Ordering::Relaxed),
-        };
         let opened = self.state.with(|state| {
             if state.hand_sign_ins.contains_key(&profile) || !state.unsigned(site) {
                 return None;
@@ -370,30 +359,28 @@ impl Inner {
             let asked = state.visit(state.front(site)?)?.reopen(site)?;
             // An App OTP setup is for the person to sign in themselves.
             let offer = offer && !state.enrolling(site);
+            let id = state.views.next_id(portal(profile));
             state.hand_sign_ins.insert(
                 profile,
                 HandSignIn {
                     id,
-                    last_page: 0,
-                    url: None,
-                    history: History::default(),
-                    failure: None,
+                    page: PageState::default(),
                     asked: (site, asked),
                     stopped: stopped.unwrap_or(SchoolWebProblem::StillSignIn),
                     offer,
                     taking: false,
                 },
             );
-            Some(())
+            Some(id)
         });
-        if opened.is_none() {
+        let Some(id) = opened else {
             return false;
-        }
+        };
         let over = SchoolSite::ALL
             .into_iter()
             .filter(|site| site_profile(*site) == Some(profile))
             .collect();
-        if let Err(error) = self.browser.ensure_apart(id, start, over) {
+        if let Err(error) = self.browser.ensure_isolated(id, start, over) {
             log::warn!(target: "app_school::browser", "no view to sign in by hand in: {error}");
             self.end_hand(id, false);
             return false;
@@ -448,7 +435,7 @@ impl Inner {
     /// Tells the app the sign-in `id` changed, where it is in front.
     fn publish_hand(&self, id: BrowserId) {
         let front = self.state.with(|state| {
-            let site = state.browsing()?;
+            let site = state.views.screen.site()?;
             (state.hand(site)?.id == id).then_some(site)
         });
         if let Some(site) = front {
@@ -459,7 +446,7 @@ impl Inner {
     pub(super) fn hand_history(&self, id: BrowserId, history: History) {
         self.state.with(|state| {
             if let Some(hand) = state.hand_mut(id) {
-                hand.history = history;
+                hand.page.history_changed(history);
             }
         });
         self.publish_hand(id);
@@ -467,12 +454,8 @@ impl Inner {
 
     pub(super) fn hand_failed(&self, page: PageId, failure: SchoolWebFailure) {
         self.state.with(|state| {
-            if let Some(hand) = state
-                .hand_mut(page.browser)
-                .filter(|hand| page.sequence > hand.last_page)
-            {
-                hand.last_page = page.sequence;
-                hand.failure = Some(failure);
+            if let Some(hand) = state.hand_mut(page.browser) {
+                hand.page.failed(page.sequence, failure);
             }
         });
         self.publish_hand(page.browser);
@@ -483,12 +466,11 @@ impl Inner {
     pub(super) fn hand_loaded(self: &Arc<Self>, event: PageLoaded) {
         let id = event.page.browser;
         let accepted = self.state.with(|state| {
-            let hand = state
-                .hand_mut(id)
-                .filter(|hand| event.page.sequence > hand.last_page)?;
-            hand.last_page = event.page.sequence;
-            hand.url = browsing_url(event.url.as_str());
-            hand.failure = None;
+            let hand = state.hand_mut(id)?;
+            let url = browsing_url(event.url.as_str());
+            if !hand.page.arrived(event.page.sequence, url) {
+                return None;
+            }
             let accepted = !hand.taking && signed_in_page(id.site, &event.url);
             hand.taking |= accepted;
             Some(accepted)
@@ -512,7 +494,7 @@ impl SchoolBrowserEngine {
         let Some(profile) = site_profile(id.site) else {
             return;
         };
-        let reads = tokio::time::timeout(READ_WAIT, self.0.browser.apart_cookies(id)).await;
+        let reads = tokio::time::timeout(READ_WAIT, self.0.browser.isolated_cookies(id)).await;
         let accepted = match reads {
             Ok(Ok(reads)) => self.0.sessions.accept_web_sign_in(profile, &reads).await,
             failed => {
@@ -552,8 +534,8 @@ impl SchoolBrowserEngine {
             // The page still asks, though the school accepted the person.
             self.0.state.with(|state| {
                 if state.awaits_person(browser.site) {
-                    if let Some(view) = state.views.get_mut(&browser.site) {
-                        view.problem = Some(SchoolWebProblem::StillSignIn);
+                    if let Some(view) = state.views.get_mut(browser.site) {
+                        view.own.problem = Some(SchoolWebProblem::StillSignIn);
                     }
                 }
             });
@@ -562,7 +544,7 @@ impl SchoolBrowserEngine {
         if shown.is_some_and(|browser| self.0.state.with(|state| state.enrolling(browser.site))) {
             self.0.resume_otp();
         }
-        if let Some(site) = self.0.state.with(|state| state.browsing()) {
+        if let Some(site) = self.0.state.with(|state| state.views.screen.site()) {
             self.0.publish_page(site);
         }
     }

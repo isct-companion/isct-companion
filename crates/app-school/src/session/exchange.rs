@@ -18,10 +18,11 @@
 
 use super::site::Walked;
 use super::{
-    cookies::{self, same_identity, WebCookieRead},
+    cookies::{self, same_identity},
     Inner, Snapshot, WebCookie, WebStop, WebWrite,
 };
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::web_view::WebCookieRead;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 

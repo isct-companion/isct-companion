@@ -75,19 +75,16 @@ pub(super) fn by_hand(seats: &[Seat], except: Option<BrowserId>) -> bool {
 impl State {
     pub(super) fn seats(&self, profile: SchoolAuthProfile) -> Vec<Seat> {
         let mut seats = Vec::new();
-        for (site, view) in &self.views {
-            if site_profile(*site) != Some(profile) {
+        for (site, view) in self.views.iter() {
+            if site_profile(site) != Some(profile) {
                 continue;
             }
-            let browsers = std::iter::once(view.id).chain(view.popups.iter().map(|popup| popup.id));
-            for browser in browsers {
-                let Some(url) = self
-                    .known_url(browser)
-                    .and_then(|url| Url::parse(&url).ok())
-                else {
+            for window in view.windows() {
+                let browser = window.id();
+                let Some(url) = self.url_of(browser) else {
                     continue;
                 };
-                let visit = self.visit(browser).cloned().unwrap_or_default();
+                let visit = &window.own;
                 seats.push(Seat {
                     browser,
                     url,
@@ -95,24 +92,11 @@ impl State {
                     spent: visit.spent(),
                     offer: visit.offer,
                     shown: self.shown(browser),
-                    busy: view.op.as_ref().is_some_and(|op| op.browser == browser),
+                    busy: view.own.op.as_ref().is_some_and(|op| op.browser == browser),
                 });
             }
         }
         seats
-    }
-
-    /// Where the person's own page goes on a reopen, with the moment it is
-    /// waited from: its last page and whether it failed.
-    fn page_mark(&self, browser: BrowserId) -> Option<(u64, bool)> {
-        let view = self.views.get(&browser.site)?;
-        if view.id == browser {
-            return Some((view.last_page, view.failure.is_some()));
-        }
-        view.popups
-            .iter()
-            .find(|popup| popup.id == browser)
-            .map(|popup| (popup.last_page, popup.failure.is_some()))
     }
 }
 
@@ -135,36 +119,23 @@ impl Inner {
         let inner = self.clone();
         self.tasks.spawn_on(&self.runtime, async move {
             let _turn = inner.reopen_turn.lock().await;
-            let mut done = Vec::new();
-            loop {
-                let next = inner.state.with(|state| {
+            let reopen = |done: &[BrowserId]| {
+                let (page, target) = inner.state.with(|state| {
                     let browser = to_reopen(&state.seats(profile), except)
                         .into_iter()
                         .find(|browser| !done.contains(browser))?;
+                    let sequence = state.views.window(browser)?.page().sequence();
                     let target = state.visit(browser)?.reopen(browser.site)?;
-                    Some((browser, target, state.page_mark(browser)))
-                });
-                let Some((browser, target, mark)) = next else {
-                    break;
-                };
-                done.push(browser);
-                let mut moved = inner.page_moves.subscribe();
+                    Some((PageId { browser, sequence }, target))
+                })?;
+                let browser = page.browser;
                 log::info!(target: "app_school::browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
-                if inner
-                    .dispatch(browser, BrowserAction::Navigate(target))
-                    .is_err()
-                {
-                    continue;
-                }
-                let _ = tokio::time::timeout(REOPEN_WAIT, async {
-                    while moved.changed().await.is_ok() {
-                        if inner.state.with(|state| state.page_mark(browser)) != mark {
-                            break;
-                        }
-                    }
-                })
-                .await;
-            }
+                let sent = inner.dispatch(browser, BrowserAction::Navigate(target));
+                Some((page, sent.is_ok()))
+            };
+            let moved_on = |page| inner.state.with(|state| state.views.moved_on(page));
+            let moves = &inner.page_moves;
+            moves.open_in_turn(REOPEN_WAIT, reopen, moved_on).await;
         });
     }
 
@@ -176,9 +147,7 @@ impl Inner {
         log::info!(target: "app_school::browser", "{:?} signed in; opening its own page host={} path={}", browser.site, own.host_str().unwrap_or("-"), bare_path(&own));
         let op = self.state.with(|state| {
             state
-                .views
-                .get(&browser.site)
-                .and_then(|view| view.op.as_ref())
+                .op(browser.site)
                 .filter(|op| op.browser == browser)
                 .map(WebOp::id)
         });
@@ -208,10 +177,6 @@ impl Inner {
         self.tasks.spawn_on(&self.runtime, async move {
             sessions.passed_on_web(profile, &url).await;
         });
-    }
-
-    pub(super) fn page_moved(&self) {
-        self.page_moves.send_modify(|moves| *moves += 1);
     }
 }
 

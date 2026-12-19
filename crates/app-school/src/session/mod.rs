@@ -52,11 +52,11 @@ mod store;
 #[cfg(feature = "campus-vpn")]
 mod vpn;
 mod walk;
-mod web;
 
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub(crate) use cookies::identity_pages;
-pub use cookies::WebCookieRead;
+#[cfg(any(test, not(feature = "volatile-web-sessions")))]
+pub use cookies::read_cookie_info;
 pub(crate) use hold::Hold;
 pub(crate) use identity::Ended;
 pub use identity::SignInAdmission;
@@ -65,7 +65,6 @@ pub use owner::Permit;
 pub use presentation::SchoolConnectOutcome;
 pub use reach::{AccountWait, Network};
 pub use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
-pub use web::{is_school_domain, WebCookie, WebCookieSeed};
 pub use {
     presentation::SchoolSessionState, presentation::SchoolSignInProblem,
     presentation::SchoolSignInProblemKind, presentation::SignInPresentation,
@@ -81,7 +80,6 @@ use self::{
     jar::Jar,
     owner::Owner,
     site::SiteSession,
-    web::{WebError, WebQueue},
 };
 use crate::{
     hosts::{Host, Http, NetError, NetRequest, Response},
@@ -89,6 +87,9 @@ use crate::{
 };
 use app_infra::http::{BoxFuture, Limits};
 use app_infra::tasks::RuntimeTasks;
+use app_infra::web_view::{
+    SharedStore, StoreError, StoreQueue, WebCookie, HTTP_DATE, WEB_STORE_LIMIT,
+};
 use chrono::{DateTime, Utc};
 #[cfg(not(feature = "demo"))]
 use std::sync::atomic::AtomicBool;
@@ -112,10 +113,6 @@ pub(crate) const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
 pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(8);
 /// After a network failure, the earliest the next sign-in may start.
 pub(crate) const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
-/// A web cookie call the platform has not answered after this makes the
-/// store unusable until it does: no write is admitted meanwhile. Within it,
-/// shutdown waits for the answer.
-pub(crate) const WEB_STORE_LIMIT: Duration = Duration::from_secs(10);
 /// One verification of an identity, everything included.
 pub(crate) const VERIFY_DEADLINE: Duration = Duration::from_secs(30);
 /// A web operation uses an identity verified less long ago as it is.
@@ -145,8 +142,6 @@ const _: () = assert!(
 pub(crate) struct Snapshot {
     pub(crate) cookies: Vec<WebCookie>,
 }
-
-const HTTP_DATE: &str = "%a, %d %b %Y %H:%M:%S GMT";
 
 impl Snapshot {
     /// The last value of each cookie the identity hosts set, in the order
@@ -356,7 +351,7 @@ struct Inner {
     auth: Arc<SchoolAuthService>,
     listener: OnceLock<SnapshotListener>,
     accounts: [Account; 2],
-    web: WebQueue,
+    web: StoreQueue,
     /// The web views a sign-out stops (the school browser engine).
     views: Mutex<Option<Weak<dyn AccountViews>>>,
     tasks: RuntimeTasks,
@@ -430,7 +425,7 @@ pub(crate) struct Prepared {
 }
 
 /// A write of an identity into the web view, queued.
-pub(crate) struct WebWrite(tokio::sync::oneshot::Receiver<Result<(), WebError>>);
+pub(crate) struct WebWrite(tokio::sync::oneshot::Receiver<Result<(), StoreError>>);
 
 impl WebWrite {
     /// The platform's answer. It comes well within `WEB_STORE_LIMIT` (macOS:
@@ -438,8 +433,8 @@ impl WebWrite {
     pub(crate) async fn landed(self) -> Result<(), WebStop> {
         match tokio::time::timeout(WEB_STORE_LIMIT, self.0).await {
             Ok(Ok(Ok(()))) => Ok(()),
-            Ok(Ok(Err(WebError::Stale))) => Err(WebStop::Stale),
-            Ok(Ok(Err(WebError::Unsupported))) => Err(WebStop::Unsupported),
+            Ok(Ok(Err(StoreError::Stale))) => Err(WebStop::Stale),
+            Ok(Ok(Err(StoreError::Unsupported))) => Err(WebStop::Unsupported),
             answer => {
                 log::warn!(target: "app_school::session", "web cookies not written: {answer:?}");
                 Err(WebStop::Storage)
@@ -496,7 +491,7 @@ impl SchoolSessions {
                     ],
                 ),
             ],
-            web: WebQueue::default(),
+            web: StoreQueue::default(),
             views: Mutex::new(None),
             tasks: RuntimeTasks::default(),
             published: Mutex::new(None),
@@ -545,7 +540,7 @@ impl SchoolSessions {
     }
 
     /// The shell's web cookie port. Set once.
-    pub fn attach_web(&self, seed: Arc<dyn WebCookieSeed>) -> bool {
+    pub fn attach_web(&self, seed: Arc<dyn SharedStore>) -> bool {
         self.0.web.attach(seed)
     }
 
@@ -897,7 +892,7 @@ impl SchoolSessions {
     async fn sign_out_owned(&self, profile: SchoolAuthProfile) -> Result<bool, SchoolAuthError> {
         // No web write is admitted from here on: the clear covers both
         // accounts.
-        self.0.web.close_admission(&PROFILES);
+        self.0.web.close_admission();
         let (closed, mut unfinished) = self.0.close(profile, true).await;
         if !self.0.clear_web().await {
             unfinished.push("the school web sign-ins");
@@ -921,7 +916,7 @@ impl SchoolSessions {
     /// went: an error names what is left, and resetting again redoes it.
     pub async fn reset(&self, web: bool, credentials: bool) -> Result<(), SchoolAuthError> {
         if web {
-            self.0.web.close_admission(&PROFILES);
+            self.0.web.close_admission();
         }
         // Both accounts stay closed until both are clean: one reopened early
         // would sign in while the other is still being cleared.
@@ -1150,7 +1145,7 @@ impl SchoolSessions {
     pub(crate) async fn accept_web_sign_in(
         &self,
         profile: SchoolAuthProfile,
-        reads: &[WebCookieRead],
+        reads: &[app_infra::web_view::WebCookieRead],
     ) -> bool {
         self.0.accept_web_sign_in(profile, reads).await
     }
@@ -1343,7 +1338,7 @@ impl Inner {
         if !self.web.attached() {
             return true;
         }
-        self.web.close_admission(&PROFILES);
+        self.web.close_admission();
         let views = guard(&self.views).as_ref().and_then(Weak::upgrade);
         if let Some(views) = views {
             views.stop();
@@ -1464,7 +1459,6 @@ impl Inner {
         });
         Ok(WebWrite(self.web.write(
             &self.tasks,
-            profile,
             cookies.cookies.clone(),
             valid,
         )))

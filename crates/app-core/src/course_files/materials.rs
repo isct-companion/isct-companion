@@ -1,6 +1,7 @@
 //! Cross-platform course material resolution, download and cache ownership.
 
 use adpt_isct::lms::{ResolvedFile, ResolvedResource};
+use app_infra::web_view::browsing_url;
 use app_local::{
     files::{
         materials::{cache_name, course_folder, material_path, MaterialError},
@@ -12,7 +13,7 @@ use app_rules::{school::site::SchoolSite, workspace::contracts::FolderFile};
 use app_school::{
     browser::SchoolWebTarget,
     files::downloads::{Downloader, FetchError, Fetched},
-    session::address::{automation_target, browsing_url},
+    session::address::automation_target,
 };
 
 use serde::{Deserialize, Serialize};

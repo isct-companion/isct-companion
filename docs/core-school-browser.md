@@ -1,8 +1,10 @@
 # School browser host contract
 
-How a shell hosts school web views for Core. The browser module in
-`app-school` decides which navigation and windows may open, which view
-receives a command and what the shell shows about a page.
+How a shell hosts school web views for Core. `app_infra::web_view` knows no
+site: it has the ports a host implements, the record of open views and popups,
+and the rule table below. The browser module in `app-school` fills it in with
+`SchoolSite` and decides which of the school's addresses Core opens, which view
+receives a command, who signs a view in and what the shell shows about a page.
 A host is a browser engine adapter. It
 reports what the engine knows, carries out what Core decides, and keeps no
 rules of its own: no host list, no scheme exception list, no injected page
@@ -24,10 +26,15 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
   own (the opener's site, a new generation) and registers it as a child of its
   opener, which may be the view or another popup. A popup lives and closes
   with its opener.
+- A view's **store** holds its cookies and site data. Ordinary views and
+  popups use the shared one, which outlives them; Core writes an identity into
+  it and clears it, and never reads it. A view can have an isolated one instead:
+  empty when the view is made, used by that view alone and gone when it is
+  disposed. Core only reads that one.
 - A **sign-in view** is one Core asks for when the person signs in by hand
-  (`ensureApart(browser, initialUrl, over)`). It has a cookie store of its
-  own, which is empty as it opens, stands in for the views of the sites
-  `over` until it is disposed, and leaves nothing in the store. Core reads
+  (`ensureApart(browser, initialUrl, over)`). Its store is isolated, and it
+  stands in for the views of the sites
+  `over` until it is disposed. Core reads
   the store (`apartCookies`) when the school accepted the person. The store
   is in memory on macOS, iOS and Windows, where each account's has a data
   directory of its own: InPrivate views of one directory share one store.
@@ -332,7 +339,7 @@ the same page a Reload elsewhere would: the visit's last page, with a GET,
 else the site's entry (`adpt_isct::urls::entry`), on every host.
 
 While it signs in, the page's `access` is `signing-in`: the host covers the
-view (`SchoolBrowser::cover`) and the surface offers "Cancel, I'll sign in
+view (`Browser::cover`) and the surface offers "Cancel, I'll sign in
 myself"; the view comes back only once a write already handed to the
 platform ended. A write still queued when the operation stops is dropped at
 its turn. A write the platform was handed is the view's fact, not the

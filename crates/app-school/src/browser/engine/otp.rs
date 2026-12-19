@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::{session::auth::EnrollmentError, session::fresh_otp};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -37,7 +38,6 @@ pub(super) struct Enrollment {
     username: String,
     base: Option<String>,
     phase: Phase,
-    request: Option<(PageId, ActionId)>,
     candidate: String,
     mutation: bool,
     reset_removed: bool,
@@ -73,7 +73,6 @@ impl Enrollment {
     fn end(&mut self, stage: SchoolOtpStage) {
         self.phase = Phase::End;
         self.view.stage = stage;
-        self.request = None;
         self.cancel.cancel();
     }
 
@@ -118,17 +117,7 @@ impl State {
     }
 
     fn otp_document(&self, page: PageId) -> bool {
-        self.browsing() == Some(SITE)
-            && self.hand(SITE).is_none()
-            && page.browser.site == SITE
-            && self.views.get(&SITE).is_some_and(|view| {
-                view.id == page.browser
-                    && view.last_page == page.sequence
-                    && view.navigation.is_none()
-                    && !view.otp_loading
-                    && !view.covered
-                    && view.popups.is_empty()
-            })
+        page.browser.site == SITE && self.hand(SITE).is_none() && self.views.settled(page)
     }
 }
 
@@ -151,13 +140,15 @@ impl SchoolBrowserEngine {
             if state.otp.as_ref().is_some_and(Enrollment::prevents_restart) {
                 return false;
             }
-            let Some(view) = state.views.get(&SITE) else {
+            let Some(view) = state.views.get(SITE) else {
                 return false;
             };
             if let Some(old) = state.otp.as_mut() {
                 old.stop();
             }
-            let first_page = view.last_page;
+            let first_page = view.main().page().sequence();
+            // One of the setup before this must not run in this one.
+            state.views.forget_script(SITE);
             state.otp = Some(Enrollment {
                 view: SchoolOtpEnrollment {
                     id,
@@ -170,7 +161,6 @@ impl SchoolBrowserEngine {
                 username: username.trim().into(),
                 base: None,
                 phase: Phase::Inspect,
-                request: None,
                 candidate: uuid::Uuid::new_v4().to_string(),
                 mutation: false,
                 reset_removed: false,
@@ -259,14 +249,10 @@ impl Inner {
         }
         self.state.with(|state| {
             otp_path(url).is_some()
-                && state
-                    .views
-                    .get(&SITE)
-                    .is_some_and(|view| view.url == url.as_str())
                 && state.otp_document(page)
+                && state.views.script_allowed(page, action, url)
                 && state.otp.as_ref().is_some_and(|otp| {
-                    otp.request == Some((page, action))
-                        && self.sessions.account_generation(PROFILE) == otp.account
+                    otp.active() && self.sessions.account_generation(PROFILE) == otp.account
                 })
         })
     }
@@ -299,13 +285,12 @@ impl Inner {
                 Some(Phase::Submitting) => otp.phase == Phase::StageSecret,
                 _ => true,
             };
-            if !expected || otp.request.is_some() {
+            if !expected || !state.views.evaluate(page, action) {
                 return false;
             }
             config["action"] = json!(command);
             config["path"] = json!(path);
             config["document"] = json!(format!("{}:{}", otp.candidate, page.sequence));
-            otp.request = Some((page, action));
             if let Some(phase) = mutation {
                 otp.phase = phase;
                 otp.mutation = true;
@@ -328,9 +313,9 @@ impl Inner {
             .dispatch(BrowserCommand {
                 browser: page.browser,
                 action,
-                command: BrowserAction::EvalOtp {
+                command: BrowserAction::EvalOnPage {
                     page,
-                    script: OtpScript(script),
+                    script: PageScript(script),
                 },
             })
             .is_err()
@@ -349,9 +334,6 @@ impl Inner {
             let otp = state.otp.as_mut().filter(|otp| {
                 otp.active() && otp.browser == page.browser && page.sequence > otp.first_page
             })?;
-            if otp.request.is_some_and(|(old, _)| old != page) {
-                otp.request = None;
-            }
             if matches!(
                 otp.phase,
                 Phase::CheckOwner | Phase::StageSecret | Phase::Saving
@@ -411,10 +393,10 @@ impl Inner {
     pub(super) fn resume_otp(&self) {
         let waiting = self.state.with(|state| {
             let otp = state.otp.as_ref().filter(|otp| otp.active())?;
-            let view = state.views.get(&SITE)?;
+            let main = state.views.get(SITE)?.main();
             let page = PageId {
-                browser: view.id,
-                sequence: view.last_page,
+                browser: main.id(),
+                sequence: main.page().sequence(),
             };
             Some((otp.view.id, page))
         });
@@ -438,9 +420,7 @@ impl Inner {
             {
                 return None;
             }
-            let view = state.views.get_mut(&SITE)?;
-            view.navigation = Some(action);
-            view.actions.insert(action, true);
+            state.views.sent(page.browser, action);
             Some(BrowserCommand {
                 browser: page.browser,
                 action,
@@ -464,14 +444,10 @@ impl Inner {
             .filter(|value| value.len() <= 8192)
             .and_then(|value| serde_json::from_str::<Reply>(&value).ok());
         let current = self.state.with(|state| {
-            if !state.otp_document(page) {
+            if !state.otp_document(page) || !state.views.script_ended(page, action) {
                 return None;
             }
-            let otp = state
-                .otp
-                .as_mut()
-                .filter(|otp| otp.request == Some((page, action)))?;
-            otp.request = None;
+            let otp = state.otp.as_ref().filter(|otp| otp.active())?;
             Some((
                 otp.view.id,
                 otp.phase,

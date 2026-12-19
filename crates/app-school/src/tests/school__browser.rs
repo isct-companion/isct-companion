@@ -1,9 +1,13 @@
 use super::*;
 use crate::{
     session::auth::{SchoolAuthProfile, SchoolAuthService},
-    session::{SchoolSessions, WebCookie, WebCookieSeed},
+    session::SchoolSessions,
 };
-use app_infra::{http::BoxFuture, vault::test_support::NoVault};
+use app_infra::{
+    http::BoxFuture,
+    vault::test_support::NoVault,
+    web_view::{SharedStore, WebCookie, WebCookieRead, WEB_STORE_LIMIT},
+};
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use std::{
     collections::HashMap,
@@ -26,7 +30,7 @@ impl Events {
 
 #[derive(Default)]
 struct FakeBrowser {
-    listener: Mutex<Option<Weak<dyn SchoolBrowserListener>>>,
+    listener: Mutex<Option<Weak<dyn BrowserListener<SchoolSite>>>>,
     commands: Mutex<Vec<BrowserCommand>>,
     current: Mutex<HashMap<BrowserId, Url>>,
     /// Report the next dispatch as sent to a view that no longer exists.
@@ -43,7 +47,7 @@ struct FakeBrowser {
     apart: Mutex<Vec<(BrowserId, Url, Vec<SchoolSite>)>>,
     /// The engine keeps no second store: it refuses such a view.
     one_store: AtomicBool,
-    apart_cookies: Mutex<Vec<crate::session::WebCookieRead>>,
+    apart_cookies: Mutex<Vec<WebCookieRead>>,
 }
 
 impl FakeBrowser {
@@ -57,7 +61,7 @@ impl FakeBrowser {
         current.keys().find(|id| id.site == site).copied()
     }
 
-    fn listener(&self) -> Arc<dyn SchoolBrowserListener> {
+    fn listener(&self) -> Arc<dyn BrowserListener<SchoolSite>> {
         self.listener
             .lock()
             .unwrap()
@@ -95,8 +99,8 @@ async fn settle(attempt: usize) {
     }
 }
 
-impl SchoolBrowser for FakeBrowser {
-    fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
+impl Browser<SchoolSite> for FakeBrowser {
+    fn attach(&self, listener: Weak<dyn BrowserListener<SchoolSite>>) -> Result<(), BrowserError> {
         self.listener.lock().unwrap().replace(listener);
         Ok(())
     }
@@ -106,7 +110,7 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
-    fn ensure_apart(
+    fn ensure_isolated(
         &self,
         browser: BrowserId,
         initial: Url,
@@ -119,10 +123,7 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
-    fn apart_cookies(
-        &self,
-        _browser: BrowserId,
-    ) -> BrowserFuture<'_, Vec<crate::session::WebCookieRead>> {
+    fn isolated_cookies(&self, _browser: BrowserId) -> BrowserFuture<'_, Vec<WebCookieRead>> {
         let held = self.apart_cookies.lock().unwrap().clone();
         Box::pin(async move { Ok(held) })
     }
@@ -750,7 +751,7 @@ impl GatedWebStore {
     }
 }
 
-impl WebCookieSeed for GatedWebStore {
+impl SharedStore for GatedWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         let mut gate = self.gate.subscribe();
@@ -821,7 +822,7 @@ async fn a_native_write_that_never_answers_blocks_neither_the_page_nor_core_exit
         .unwrap();
     store.handed(1).await;
     assert!(navigations(&browser).is_empty());
-    tokio::time::sleep(crate::session::WEB_STORE_LIMIT).await;
+    tokio::time::sleep(WEB_STORE_LIMIT).await;
     assert_eq!(
         browser.navigation(0).await.command,
         BrowserAction::Navigate(Url::parse(HOME).unwrap())
@@ -1030,8 +1031,8 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
 }
 
 /// The provider's session in a store the person signed in in.
-fn signed_in() -> crate::session::WebCookieRead {
-    crate::session::WebCookieRead {
+fn signed_in() -> WebCookieRead {
+    WebCookieRead {
         name: "_exgen_idp_session".into(),
         value: "signed-in".into(),
         domain: "isct.ex-tic.com".into(),
@@ -1260,7 +1261,7 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     let inspections = |web: &ByHand| {
         let commands = web.browser.commands.lock().unwrap();
         let eval =
-            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOtp { .. });
+            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOnPage { .. });
         commands.iter().filter(eval).count()
     };
 
@@ -1305,7 +1306,20 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     assert_eq!(inspections(&web), 1);
     assert_eq!(stage(&web), Some(SchoolOtpStage::Checking));
 
+    // The script may run on the page it was sent to, until the setup starts
+    // over.
+    let inspection = web.browser.commands.lock().unwrap().last().unwrap().clone();
+    let BrowserAction::EvalOnPage { page, .. } = inspection.command else {
+        panic!("the inspection is the last command");
+    };
+    let allowed = || {
+        let url = Url::parse(&format!("{}?continue", ByHand::SETTINGS)).unwrap();
+        let listener = web.browser.listener();
+        listener.script_allowed(page, inspection.action, &url)
+    };
+    assert!(allowed());
     web.engine.open(portal, "settings", otp_setup()).unwrap();
+    assert!(!allowed());
     web.browser.navigation(3).await;
     web.land(view, ByHand::SIGN_IN).await;
     web.opened(2).await;
@@ -1348,7 +1362,7 @@ async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
             let eval = commands
                 .iter()
                 .filter_map(|command| match &command.command {
-                    BrowserAction::EvalOtp { page, .. } => Some((*page, command.action)),
+                    BrowserAction::EvalOnPage { page, .. } => Some((*page, command.action)),
                     _ => None,
                 });
             eval.collect::<Vec<_>>()
@@ -1357,7 +1371,7 @@ async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
             .await;
         let (page, action) = evals(&web)[count - 1];
         let listener = web.browser.listener();
-        listener.otp_script_result(page, action, Some(reply.into()));
+        listener.script_result(page, action, Some(reply.into()));
         drain().await;
     };
     let goes_to = async |count: usize, url: &str| {
@@ -2273,6 +2287,31 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
         .unwrap();
     failed(id, 8, LoadFailure::Offline);
     assert_eq!(notice(), shown(LoadFailure::Offline));
+
+    // A navigation that could not be sent, which another has replaced since,
+    // says nothing of the page now on its way.
+    assert!(engine.navigate(site, campus).unwrap());
+    assert!(engine.navigate(site, KYOMU_HOME).unwrap());
+    let unsent = |sequence: u64, action: ActionId| {
+        listener.load_failed(LoadFailed {
+            page: PageId {
+                browser: id,
+                sequence,
+            },
+            cause: Some(action),
+            url: None,
+            reason: LoadFailure::Other,
+            message: "The command was not sent.".into(),
+        })
+    };
+    let commands = browser.commands.lock().unwrap().clone();
+    let [.., replaced, last] = &commands[..] else {
+        panic!("two navigations were sent");
+    };
+    unsent(9, replaced.action);
+    assert_eq!(notice(), None);
+    unsent(10, last.action);
+    assert!(notice().is_some());
     listener.closed(id);
     assert_eq!(notice(), None);
 
