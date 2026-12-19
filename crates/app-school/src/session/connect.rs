@@ -3,7 +3,7 @@
 //! confirm a new one-time password setup.
 
 use super::{
-    identity::{self, Ended},
+    identity::{Action, Asked, Ended, How},
     walk, SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, SchoolSignInProblemKind,
     SignInPresentation,
 };
@@ -18,7 +18,7 @@ impl SchoolSessions {
     /// fields filled from the saved credentials as the vault holds them
     /// now: it replaces a sign-in that is running, goes through a refusal or
     /// an ordinary hold, and only an acceptance saves anything
-    /// (`identity::Inner::finish_sign_in`). The Connect takes the account's
+    /// (`Inner::save_accepted`). The Connect takes the account's
     /// permit before it reads the vault and holds it until its save landed,
     /// so a sign-out or reset that begins meanwhile waits for it and stops
     /// it (`Stopped`), and nothing it read is saved after one.
@@ -46,8 +46,7 @@ impl SchoolSessions {
         };
         // The person's Connect replaces the running sign-in at once, before
         // the vault is read: a read that fails leaves none running.
-        let turn = inner.account(profile).identity.begin_connect();
-        let intent = turn.intent;
+        let turn = inner.account(profile).identity.begin_turn();
         inner.publish();
         let Some(blocking) = inner.account(profile).owner.permit_of(permit.generation()) else {
             return Ok(SchoolConnectOutcome::stopped());
@@ -67,11 +66,11 @@ impl SchoolSessions {
         }
         inner.restore(profile).await;
         let seen = inner.account(profile).identity.generation();
-        let how = identity::How::Connect {
-            intent,
-            credentials,
+        let how = How::Person(Asked {
+            attempt: turn.attempt,
             account: permit.generation(),
-        };
+            action: Action::Connect(credentials),
+        });
         let ended = inner.sign_in(profile, seen, how).await;
         Ok(match ended {
             Ok(_) => SchoolConnectOutcome::Connected {
@@ -131,8 +130,7 @@ impl SchoolSessions {
         let Some(permit) = account.owner.permit() else {
             return;
         };
-        let turn = account.identity.begin_connect();
-        let intent = turn.intent;
+        let turn = account.identity.begin_turn();
         inner.publish();
         let Some(blocking) = account.owner.permit_of(permit.generation()) else {
             return;
@@ -156,16 +154,16 @@ impl SchoolSessions {
         };
         inner.restore(profile).await;
         if let Ok(saved) = &credentials {
-            if !account.identity.set_configured_for(intent, saved.is_some()) {
+            if !turn.set_configured(saved.is_some()) {
                 return;
             }
         }
         let generation = account.identity.generation();
-        let how = identity::How::Retry {
+        let how = How::Person(Asked {
+            attempt: turn.attempt,
             account: permit.generation(),
-            intent,
-            credentials,
-        };
+            action: Action::Retry(credentials),
+        });
         let _ = inner.sign_in(profile, generation, how).await;
     }
 
@@ -233,7 +231,7 @@ impl SchoolSessions {
             .ok_or(EnrollmentError::Stopped)?;
         // A Connect started with the previous seed may not overwrite the
         // new seed after the registration verdict has been saved.
-        let turn = account.identity.begin_connect();
+        let turn = account.identity.begin_turn();
         self.0.publish();
         let auth = self.0.auth.clone();
         let saved = tokio::task::spawn_blocking(move || {
@@ -243,7 +241,7 @@ impl SchoolSessions {
         .await
         .map_err(|_| EnrollmentError::Storage)?;
         if let Ok(configured) = saved {
-            account.identity.set_configured_for(turn.intent, configured);
+            turn.set_configured(configured);
         }
         drop(turn);
         drop(commit);

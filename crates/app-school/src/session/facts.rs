@@ -53,7 +53,7 @@ pub struct AccountFacts {
     /// anomaly hold running: a site's SSO can take a new instance from it
     /// without a password.
     pub identity: bool,
-    /// Whether a sign-in on Core's own may start (`Inner::admission`).
+    /// Whether a sign-in on Core's own may start (`identity::SignInAdmission`).
     pub sign_in: SignInAdmission,
     /// The sites holding an instance.
     pub sites: Vec<Site>,
