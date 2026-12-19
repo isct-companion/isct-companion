@@ -1,5 +1,5 @@
 use super::{guard, Account, Inner, SchoolSessionState, SchoolSignInProblem, SignInPresentation};
-use crate::{events::CoreEvent, school_auth::SchoolAuthProfile};
+use crate::{events::CoreEvent, school::session::auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};
 
 /// A site the school closed for maintenance, until Core gets through to it

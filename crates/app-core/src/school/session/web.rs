@@ -15,12 +15,12 @@
 //! A call that runs past `WEB_STORE_LIMIT` makes the store unusable until it
 //! answers: no write is admitted meanwhile.
 
-use super::{guard, WEB_STORE_LIMIT};
+use super::{
+    address::{domain_under, school_domains},
+    guard, WEB_STORE_LIMIT,
+};
 use crate::{
-    net::BoxFuture,
-    runtime_tasks::RuntimeTasks,
-    school::browser::{domain_under, school_domains},
-    school::session::auth::SchoolAuthProfile,
+    net::BoxFuture, runtime_tasks::RuntimeTasks, school::session::auth::SchoolAuthProfile,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};

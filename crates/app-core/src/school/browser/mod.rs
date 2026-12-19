@@ -7,17 +7,17 @@ mod port;
 pub(crate) mod presets;
 mod submission;
 
+pub(crate) use super::session::address::automation_target;
+pub use super::session::address::browsing_url;
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {
-    policy::attachment_shown_in_place, policy::browsing_target, policy::browsing_url,
-    policy::download_permitted, policy::DenyReason,
+    policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted,
+    policy::DenyReason,
 };
-pub(crate) use {policy::automation_target, policy::is_login_url, policy::school_file_url};
 pub use {submission::DraftUpload, submission::SubmissionError, submission::SubmissionMessages};
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FILES};
@@ -25,7 +25,7 @@ pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FIL
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use submission::{assignment_detail_in, draft_page};
 
-use crate::{lifecycle::SchoolSite, school_auth::SchoolAuthProfile};
+use crate::{lifecycle::SchoolSite, school::session::auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -279,7 +279,7 @@ pub(super) fn loggable(url: &Url) -> String {
     format!(
         "{}{}",
         url.host_str().unwrap_or("-"),
-        crate::school::browser::bare_path(url)
+        super::address::bare_path(url)
     )
 }
 

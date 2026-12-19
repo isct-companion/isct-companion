@@ -1,7 +1,6 @@
 use super::policy::{
-    bare_path, browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page,
-    navigation_rule, new_window_rule, outside_school, reopen_url, restore_record, signed_out_site,
-    DenyReason, Verdict,
+    is_logout_url, navigation_rule, new_window_rule, reopen_url, restore_record, DenyReason,
+    Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
@@ -17,6 +16,10 @@ use crate::{
     lifecycle::SchoolSite,
     ports::EventSink,
     runtime_tasks::RuntimeTasks,
+    school::session::address::{
+        bare_path, browsing_url, is_identity_login, is_login_url, is_sign_in_page, outside_school,
+        signed_out_site,
+    },
     school::session::auth::SchoolAuthProfile,
     school::session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };

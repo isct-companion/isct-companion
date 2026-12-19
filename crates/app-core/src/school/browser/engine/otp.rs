@@ -4,7 +4,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
-use crate::{school_auth::EnrollmentError, school_session::fresh_otp};
+use crate::{school::session::auth::EnrollmentError, school::session::fresh_otp};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;

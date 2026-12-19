@@ -7,13 +7,13 @@
 //! app's merged in (`updated`); the form controls every site shares stay the
 //! app's.
 
-use super::policy::{
-    is_login_url, GETACCESS_HOST, GETACCESS_RESOURCE_LIST, KYOMU_RETURN_PREFIX, LOGIN_SEGMENTS,
-    TSUBAME_HOST, TSUBAME_SIGN_IN_PATHS,
-};
 use super::SchoolPageCustomization;
 use crate::lifecycle::SchoolSite;
 use crate::merge::{merge_text, MergedText};
+use crate::school::session::address::{
+    is_login_url, GETACCESS_HOST, GETACCESS_RESOURCE_LIST, KYOMU_RETURN_PREFIX, LOGIN_SEGMENTS,
+    TSUBAME_HOST, TSUBAME_SIGN_IN_PATHS,
+};
 use std::collections::HashMap;
 use url::Url;
 

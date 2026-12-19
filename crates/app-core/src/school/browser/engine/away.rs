@@ -102,7 +102,7 @@ impl SchoolBrowserEngine {
                 && view.op.is_none()
                 && !state.enrolling(site)
                 && view.failure.is_none()
-                && !crate::school::browser::outside_school(&view.url)
+                && !outside_school(&view.url)
                 && Url::parse(&view.url).is_ok_and(|url| !is_sign_in_page(&url))
         });
         if due {

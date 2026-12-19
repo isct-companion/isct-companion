@@ -8,8 +8,8 @@ use crate::{
     net::{BoxFuture, NetError, USER_AGENT},
     plan::AccountWait,
     runtime_tasks::RuntimeTasks,
-    school::browser::{browsing_url, is_login_url, school_file_url},
     school::files::handed_over::{self, SchoolFile, SchoolFileRequest},
+    school::session::address::{automation_target, browsing_url, is_login_url, school_file_url},
     school::session::auth::SchoolAuthProfile,
     school::session::{
         Attempt, Blocked, OpError, Operation, Permit, RunError, SchoolSessions, Site,
@@ -300,9 +300,7 @@ fn download_redirect(scope: Scope, current: &Url, location: &str) -> Result<Url,
     let target = current.join(location).map_err(|_| FetchError::Invalid)?;
     // Recognize login before the allowlist check: an SSO redirect is a
     // renewable session, not a permanently invalid file URL.
-    if crate::school::browser::automation_target(target.as_str()).is_some()
-        && scope.signed_out(&target)
-    {
+    if automation_target(target.as_str()).is_some() && scope.signed_out(&target) {
         return Err(FetchError::Login);
     }
     if !scope.admits(&target) {
