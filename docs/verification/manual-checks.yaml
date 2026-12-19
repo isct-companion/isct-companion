@@ -3089,6 +3089,7 @@ checks:
     covers:
       - crates/app-school/src/moodle/submission/**
       - crates/app-core/src/assignments/submissions/**
+      - crates/app-local/src/store/ledger_store.rs
       - crates/app-core/src/agent/submissions.rs
       - crates/app-core/src/agent_access.rs
       - apps/desktop/src-tauri/src/agent_server.rs
@@ -3711,6 +3712,7 @@ checks:
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-jobs/src/public/references.rs
+      - crates/app-local/src/ingest/subscriptions/stored.rs
       - crates/app-rules/src/freshness/reference.rs
       - crates/app-core/src/facade/reads.rs
     verified: null
@@ -7950,6 +7952,7 @@ checks:
       - crates/app-jobs/src/cloud/delivery.rs
       - crates/app-jobs/src/cloud/duty.rs
       - crates/app-jobs/src/cloud/journal.rs
+      - crates/app-local/src/store/record_file.rs
       - crates/app-jobs/src/cloud/queue.rs
       - crates/app-jobs/src/cloud/restore.rs
       - crates/app-rules/src/merge/cloud.rs

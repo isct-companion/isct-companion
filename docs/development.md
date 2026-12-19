@@ -60,12 +60,15 @@ desktop app.
 | `tool-printer` | Implements campus printing. |
 
 The desktop entry point, `app-ffi` and `isctcomp` enter through `app-core`.
-Dependencies point down from `app-core` through `app-jobs`,
-`app-local` and `app-school`, then `app-infra` and `app-rules`.
-`app-local` and `app-school` cannot depend on each other. Rules do no I/O
-and receive the time as an argument. The plan engine uses only its own module,
-`app-rules` and `app-infra` from the workspace. The compile-time optional
-tools sit alongside the layers.
+Dependencies point down from `app-core` through `app-jobs`, `app-local` and
+`app-school`, then `app-infra` and `app-rules`. `app-local` and `app-school`
+cannot depend on each other. Only `app-local` carries `rusqlite` and runs
+SQL. The crates above it decide when something is written and what it means,
+and pass its `store::Transaction` back to it without using it themselves;
+their tests may open a store file. Rules do no I/O and receive the time as
+an argument. The plan engine uses only its own module, `app-rules` and
+`app-infra` from the workspace. The compile-time optional tools sit
+alongside the layers.
 
 Only the school-to-store-to-page flow for courses, assignments, exams and the
 timetable is split by layer. Keep other features together. Cloud sync and
@@ -77,8 +80,8 @@ Separate declarations by blank lines so rustfmt keeps their order. A module
 can use itself and the modules above it. Name each module for its subject or
 state and open it with a `//!` sentence stating its scope and limits. Give
 each file one responsibility and use sibling modules through the interface
-they expose. Run `yarn core:layers` to check the dependency rules. The
-in-crate check covers `app-rules` through `app-jobs`.
+they expose. Run `yarn core:layers` to check the dependency rules and where
+SQL stands. The in-crate check covers `app-rules` through `app-jobs`.
 
 ### The command line
 
