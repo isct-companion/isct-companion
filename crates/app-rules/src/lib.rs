@@ -16,11 +16,14 @@
     )
 )]
 
+// Lowest first: a module uses only those above it. The blank lines keep
+// rustfmt from sorting them.
 pub mod text;
 
 pub mod error;
 
 pub mod files;
+
 pub mod school;
 
 pub mod rooms;
