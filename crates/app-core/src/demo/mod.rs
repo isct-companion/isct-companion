@@ -27,7 +27,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-pub(crate) use app_infra::vault::MemoryVault;
 #[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_infra::{clock::scene_start, http::network_gate};
 
