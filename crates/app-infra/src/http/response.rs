@@ -1,12 +1,16 @@
+//! What a host answered: a complete response, or its body read as it comes,
+//! within a limit.
+
 use super::NetError;
+use crate::tasks::RuntimeTasks;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use url::Url;
 
 /// Whether a status says the host is failing or busy rather than answering:
 /// a timeout (408), a rate limit (429) or a server error (5xx). These are
 /// retried after the host's backoff and count against its breaker; every
 /// other status is the host's answer for the caller to read (RFC 9110,
-/// RFC 6585). The one place school, LMS, download and exam-share clients
-/// decide this.
+/// RFC 6585). The one place clients decide this.
 pub fn host_failing(status: u16) -> bool {
     matches!(status, 408 | 429 | 500..=599)
 }
@@ -93,6 +97,48 @@ pub async fn read_response_limited<H>(
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+
+/// How much of a body was written.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BodyWritten {
+    Whole,
+    /// It passed the limit with the chunk that made it this many bytes,
+    /// which was not written.
+    TooLarge(u64),
+}
+
+/// Why a body was not written to its end.
+#[derive(Debug)]
+pub enum BodyError {
+    /// The tasks it belongs to closed.
+    Stopped,
+    Read,
+    Write(std::io::Error),
+}
+
+/// Writes the body of `response` to `out` as it comes, up to `limit` bytes,
+/// until `tasks` closes. Its errors never expose the URL.
+pub async fn write_body(
+    response: &mut reqwest::Response,
+    out: &mut (impl AsyncWrite + Unpin),
+    limit: Option<u64>,
+    tasks: &RuntimeTasks,
+) -> Result<BodyWritten, BodyError> {
+    let mut written = 0_u64;
+    loop {
+        let chunk = tokio::select! {
+            _ = tasks.closed() => return Err(BodyError::Stopped),
+            chunk = response.chunk() => chunk.map_err(|_| BodyError::Read)?,
+        };
+        let Some(chunk) = chunk else { break };
+        written = written.saturating_add(chunk.len() as u64);
+        if limit.is_some_and(|limit| written > limit) {
+            return Ok(BodyWritten::TooLarge(written));
+        }
+        out.write_all(&chunk).await.map_err(BodyError::Write)?;
+    }
+    Ok(BodyWritten::Whole)
 }
 
 #[cfg(test)]

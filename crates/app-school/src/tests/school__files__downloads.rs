@@ -4,7 +4,10 @@ use std::{
     collections::VecDeque,
     sync::atomic::{AtomicUsize, Ordering},
 };
-use tokio::sync::{Notify, Semaphore as AsyncSemaphore};
+use tokio::{
+    io::AsyncWriteExt,
+    sync::{Notify, Semaphore as AsyncSemaphore},
+};
 
 /// A downloader over `transport` whose site sessions are already ready.
 fn downloader(transport: Arc<FakeTransport>) -> Downloader {

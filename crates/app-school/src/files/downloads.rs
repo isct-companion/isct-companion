@@ -16,7 +16,7 @@ use crate::{
 };
 use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page, ResolvedResource};
 use app_infra::files::partial::{self, PartialFiles, TempPath};
-use app_infra::http::{BoxFuture, USER_AGENT};
+use app_infra::http::{write_body, BodyError, BodyWritten, BoxFuture, USER_AGENT};
 use app_infra::tasks::{
     keyed::{Flights, Turns},
     lanes::Lanes,
@@ -35,7 +35,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::{fs::File, io::AsyncWriteExt};
+use tokio::fs::File;
 use url::Url;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,6 +121,15 @@ fn write_error(error: std::io::Error) -> FetchError {
         FetchError::WriteDenied
     } else {
         FetchError::Network
+    }
+}
+
+/// What a body that did not arrive whole means for a download.
+fn body_error(error: BodyError) -> FetchError {
+    match error {
+        BodyError::Stopped => FetchError::Cancelled,
+        BodyError::Read => FetchError::Network,
+        BodyError::Write(error) => write_error(error),
     }
 }
 
@@ -386,22 +395,14 @@ impl DownloadTransport for HttpTransport {
             if !is_plugin_file_url(&final_url) || !response.status().is_success() {
                 return Err(FetchError::Invalid);
             }
-            let mut written = 0_u64;
-            loop {
-                let chunk = tokio::select! {
-                    _ = tasks.closed() => return Err(FetchError::Cancelled),
-                    chunk = response.chunk() => chunk.map_err(|_| FetchError::Network)?,
-                };
-                let Some(chunk) = chunk else { break };
-                written = written.saturating_add(chunk.len() as u64);
-                if limit.is_some_and(|limit| written > limit) {
-                    return Ok(Fetched::TooLarge(written));
-                }
-                file.write_all(&chunk)
-                    .await
-                    .map_err(|_| FetchError::Network)?;
+            match write_body(&mut response, file, limit, &tasks).await {
+                Ok(BodyWritten::Whole) => Ok(Fetched::Saved),
+                Ok(BodyWritten::TooLarge(bytes)) => Ok(Fetched::TooLarge(bytes)),
+                Err(BodyError::Stopped) => Err(FetchError::Cancelled),
+                // A course file's write that fails is a failed request, unlike
+                // a school file's (`body_error`).
+                Err(BodyError::Read | BodyError::Write(_)) => Err(FetchError::Network),
             }
-            Ok(Fetched::Saved)
         })
     }
 
@@ -449,16 +450,11 @@ impl DownloadTransport for HttpTransport {
                 return Ok(ResolvedResource::Unresolved);
             }
             let mut bytes = Vec::new();
-            loop {
-                let chunk = tokio::select! {
-                    _ = tasks.closed() => return Err(FetchError::Cancelled),
-                    chunk = response.chunk() => chunk.map_err(|_| FetchError::Network)?,
-                };
-                let Some(chunk) = chunk else { break };
-                if bytes.len().saturating_add(chunk.len()) > MAX_RESOURCE_PAGE as usize {
-                    return Ok(ResolvedResource::Unresolved);
-                }
-                bytes.extend_from_slice(&chunk);
+            let written = write_body(&mut response, &mut bytes, Some(MAX_RESOURCE_PAGE), &tasks)
+                .await
+                .map_err(body_error)?;
+            if written != BodyWritten::Whole {
+                return Ok(ResolvedResource::Unresolved);
             }
             Ok(parse_resource_page(
                 &String::from_utf8_lossy(&bytes),
@@ -503,14 +499,9 @@ impl DownloadTransport for HttpTransport {
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_owned),
             };
-            loop {
-                let chunk = tokio::select! {
-                    _ = tasks.closed() => return Err(FetchError::Cancelled),
-                    chunk = response.chunk() => chunk.map_err(|_| FetchError::Network)?,
-                };
-                let Some(chunk) = chunk else { break };
-                file.write_all(&chunk).await.map_err(write_error)?;
-            }
+            write_body(&mut response, file, None, &tasks)
+                .await
+                .map_err(body_error)?;
             Ok(answer)
         })
     }
