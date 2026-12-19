@@ -92,7 +92,6 @@ One shared Rust core, three native apps.
 | Path | What |
 | --- | --- |
 | [Core crates](docs/development.md#where-core-code-goes) | Rust facade, background jobs, local state, school gateway, infrastructure and domain rules |
-| [`crates/adpt-isct`](crates/adpt-isct) | Science Tokyo parsers, page scripts and URLs the core uses |
 | [`crates/tool-matrix`](crates/tool-matrix) | On-device Matrix card reader |
 | [`crates/app-ffi`](crates/app-ffi) | FFI bindings for the mobile apps |
 | [`apps/desktop`](apps/desktop) | macOS and Windows app (Tauri 2 · React) |

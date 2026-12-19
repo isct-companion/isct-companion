@@ -47,14 +47,13 @@ desktop app.
 
 | Crate | Responsibility |
 | --- | --- |
-| `app-rules` | Computes domain results and read models from supplied data and time. |
+| `app-rules` | Computes domain results and read models from supplied data and time, and defines the records, addresses and identifiers of the school's data. |
 | `app-infra` | Provides the clock, task ownership, durable writes, vault port, HTTP base and embedded web views. |
 | `app-local` | Owns SQLite and local files, and writes imported records with their source and version. |
-| `app-school` | Signs in, manages sessions, reads and writes school sites, and drives embedded school pages. |
+| `app-school` | Signs in, manages sessions, reads, parses and writes school sites, and drives embedded school pages. |
 | `app-jobs` | Runs background work through a plan engine concerned only with scheduling. |
 | `app-core` | Wires the layers together and handles the person's commands and queries through the `Core` facade. |
 | `app-ffi` | Exposes Core to the Swift and Kotlin shells through UniFFI. |
-| `adpt-isct` | Parses school data. |
 | `tool-matrix` | Reads Matrix cards from camera frames and photos. |
 | `tool-vpn` | Defines what the app and the privileged VPN helper say to each other. |
 | `tool-vpn-helper` | The helper itself: a root program that holds the campus VPN tunnel on desktop. |
@@ -65,8 +64,8 @@ Dependencies point down from `app-core` through `app-jobs`,
 `app-local` and `app-school`, then `app-infra` and `app-rules`.
 `app-local` and `app-school` cannot depend on each other. Rules do no I/O
 and receive the time as an argument. The plan engine uses only its own module,
-`app-rules` and `app-infra` from the workspace. The parser and the
-compile-time optional tools sit alongside the layers.
+`app-rules` and `app-infra` from the workspace. The compile-time optional
+tools sit alongside the layers.
 
 Only the school-to-store-to-page flow for courses, assignments, exams and the
 timetable is split by layer. Keep other features together. Cloud sync and
@@ -219,10 +218,9 @@ apps/desktop/
 crates/app-core/           Core facade, commands, queries and wiring
 crates/app-jobs/           plan engine and background jobs
 crates/app-local/          SQLite, ingest and local files
-crates/app-school/         school sessions, requests and embedded pages
+crates/app-school/         school sessions, requests, page parsers and embedded pages
 crates/app-infra/          shared I/O and runtime infrastructure
 crates/app-rules/          pure domain rules and read models
-crates/adpt-isct/          stateless school parsers, page scripts and URLs
 crates/tool-matrix/        Matrix scan, optional OCR engine, model and replay tools
 crates/app-ffi/            native Core facade and generated contract bridge
 apps/ios/                  SwiftUI app over the native SDK

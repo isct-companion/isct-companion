@@ -197,7 +197,7 @@ command: the engine's reload of a POST result would send its form again.
 disposes a view's popups before the view.
 
 OTP enrollment on every platform shares Core's state machine and
-`adpt-isct/assets/otp-enrollment.js`. Settings consent starts
+`crates/app-school/assets/otp-enrollment.js`. Settings consent starts
 `openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual,
 in a sign-in view. Before
 executing `EvaluateOtp` on the UI thread, the host checks that the exact
@@ -336,7 +336,7 @@ and opens the target again. The network,
 maintenance and store failures never send a password; Reload goes through a
 pause after a failure but never through a refusal. Reload's operation opens
 the same page a Reload elsewhere would: the visit's last page, with a GET,
-else the site's entry (`adpt_isct::urls::entry`), on every host.
+else the site's entry (`SchoolSite::start_url`), on every host.
 
 While it signs in, the page's `access` is `signing-in`: the host covers the
 view (`Browser::cover`) and the surface offers "Cancel, I'll sign in
