@@ -40,19 +40,19 @@ pub(crate) use {
 };
 mod snapshots;
 
-pub(crate) use crate::school::moodle::submission::{
-    LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission, SubmissionRules,
-    SubmissionTransport, TransportError, UploadFile, WriteGrant, WritePermit,
-};
 use crate::{
     data::{DataStore, StoreKind},
     error_code::{Coded, ErrorCode},
     plan::{Credential, Held, Lane, PlanHints, ReadRefused, ReadRequest},
     runtime_tasks::RuntimeTasks,
-    school_auth::SchoolAuthProfile,
     sync_state::Key,
     workspaces::{AssignmentWorkspaces, HandInError, WorkspaceError},
 };
+pub(crate) use app_school::moodle::submission::{
+    LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission, SubmissionRules,
+    SubmissionTransport, TransportError, UploadFile, WriteGrant, WritePermit,
+};
+use app_school::session::auth::SchoolAuthProfile;
 use ledger::{Claim, Ledger, Refresh};
 use serde::{Deserialize, Serialize};
 use snapshots::Snapshots;

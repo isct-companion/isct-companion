@@ -1,7 +1,7 @@
 # School browser host contract
 
 How a shell hosts school web views for Core. Core
-(`crates/app-core/src/school/browser`) owns every decision: which navigation
+(`crates/app-school/src/browser`) owns every decision: which navigation
 and window may happen, which view a command goes to, what is shown about a
 page. A host is a browser engine adapter. It
 reports what the engine knows, carries out what Core decides, and keeps no
@@ -18,7 +18,7 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
 - A **view** is one resident web view per `SchoolSite`, created by
   `ensure(browser, initialUrl)`. Its session is the web page's alone: Core
   signs in and reads over HTTP with sessions of its own
-  (`crates/app-core/src/school/session`), and only writes an identity into the
+  (`crates/app-school/src/session`), and only writes an identity into the
   view when a page needs one. It never takes one from a view: a sign-in of
   the person's runs in a sign-in view.
 - A **popup** is a window a page opened. Core gives it a `BrowserId` of its

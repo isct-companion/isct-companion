@@ -1,9 +1,7 @@
 //! The one table that maps every public error of this crate to the stable code
 //! shells receive for it.
 //!
-//! The codes and the rules' own errors are `app_rules::error`'s. Errors
-//! defined in `school_browser` are mapped here so that module stays untouched
-//! by this table.
+//! The rules and the school gateway map their own errors beside their types.
 use std::collections::HashMap;
 
 use app_rules::error::named;
@@ -24,9 +22,7 @@ use crate::{
     course_query::FinderError,
     data::DataError,
     diagnostics::DiagnosticsError,
-    downloads::FetchError,
     facade::{CredentialMutationError, ReadModelError},
-    kyomu_guide::GuideError,
     lms_ingest::IngestError,
     notes::NoteError,
     notification::NotificationContentError,
@@ -37,8 +33,6 @@ use crate::{
     saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError},
     scheduler::SchedulerError,
-    school_auth::{OtpImportError, SchoolAuthError},
-    school_browser::{BrowserError, SchoolBrowserError, SubmissionError},
     subscriptions::SubscriptionError,
 };
 use ErrorCode as C;
@@ -280,13 +274,6 @@ impl CredentialBackupError {
 }
 coded!(EventError, |_e| C::Callback);
 coded!(NotificationSinkError, |_e| C::Callback);
-coded!(SchoolAuthError, |e| match e {
-    SchoolAuthError::InvalidInput(_) => C::InvalidInput,
-    SchoolAuthError::Vault(e) => e.code(),
-    SchoolAuthError::Compatibility(_) => C::Compatibility,
-    SchoolAuthError::Storage(_) => C::Storage,
-    SchoolAuthError::SignOutIncomplete(_) => C::SignOutIncomplete,
-});
 coded!(OwnerCheckError, |e| match e {
     OwnerCheckError::Cancelled => C::Cancelled,
     OwnerCheckError::NoDeviceLock => C::DeviceLockMissing,
@@ -299,45 +286,9 @@ coded!(SavedSecretError, |e| match e {
     SavedSecretError::Task(e) => e.code(),
     SavedSecretError::Missing => C::InvalidInput,
 });
-coded!(OtpImportError, |e| match e {
-    OtpImportError::Invalid => C::OtpImportInvalid,
-    OtpImportError::MultiplePages => C::OtpImportMultiple,
-    OtpImportError::Unsupported => C::OtpImportUnsupported,
-});
-coded!(SchoolBrowserError, |e| match e {
-    SchoolBrowserError::InvalidInput(_) => C::InvalidInput,
-    SchoolBrowserError::Platform(_) => C::Platform,
-    SchoolBrowserError::Storage(_) => C::Storage,
-    // Said where to finish it: the web page shows it, not Settings.
-    SchoolBrowserError::SignOutIncomplete => C::WebSignOutIncomplete,
-    SchoolBrowserError::Stopped => C::Stopped,
-});
-coded!(BrowserError, |e| match e {
-    BrowserError::Unavailable(_) => C::Unavailable,
-    BrowserError::Dispatch(_) => C::Platform,
-    BrowserError::Stopped => C::Stopped,
-});
-coded!(SubmissionError, |e| match e {
-    SubmissionError::InvalidInput(_) => C::InvalidInput,
-    SubmissionError::Storage(_) => C::Storage,
-    SubmissionError::Browser(_) => C::Platform,
-    SubmissionError::AssignmentUnavailable => C::HandInUnavailable,
-    SubmissionError::FilesOnly => C::HandInFilesOnly,
-    SubmissionError::TooLarge => C::HandInTooLarge,
-    #[cfg(feature = "desktop-workspaces")]
-    SubmissionError::WorkspaceMissing => C::WorkspaceFolderMissing,
-});
 coded!(CredentialMutationError, |e| match e {
     CredentialMutationError::Auth(e) => e.code(),
     CredentialMutationError::Browser(e) => e.code(),
-});
-coded!(FetchError, |e| match e {
-    FetchError::Login => C::SignInRequired,
-    FetchError::Invalid => C::InvalidInput,
-    FetchError::Network => C::Network,
-    FetchError::Timeout => C::Timeout,
-    FetchError::Cancelled => C::Cancelled,
-    FetchError::WriteDenied => C::WriteDenied,
 });
 coded!(MaterialError, |e| match e {
     MaterialError::Input(_) => C::InvalidInput,
@@ -408,10 +359,6 @@ coded!(ReminderError, |e| match e {
     ReminderError::Task(e) => e.code(),
     ReminderError::Delivery(e) => e.code(),
 });
-coded!(GuideError, |e| match e {
-    GuideError::TooManyCourses => C::GuideTooManyCourses,
-    GuideError::InvalidItem => C::InvalidInput,
-});
 /// A Matrix scan's failure with its code: the scanner knows no codes, as the
 /// tools stand apart from Core.
 #[derive(Debug, thiserror::Error)]
@@ -439,15 +386,6 @@ coded!(AgentError, |e| match e {
     AgentError::Submission(e) => e.code(),
 });
 
-#[cfg(feature = "agent")]
-coded!(crate::submissions::TransportError, |e| {
-    use crate::submissions::TransportError as E;
-    match e {
-        E::NotSent(_) | E::Uncertain(_) => C::Network,
-        E::Rejected(_) => C::SubmissionRejected,
-        E::SignInRequired => C::SignInRequired,
-    }
-});
 #[cfg(feature = "agent")]
 impl Coded for crate::submissions::SubmissionError {
     fn code(&self) -> ErrorCode {

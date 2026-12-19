@@ -5,10 +5,10 @@
 use crate::{
     data::{DataError, DataStore},
     schedule::{self, AssignmentDetail, HandInAvailability, WorkspaceQuery},
-    school::browser::{
-        selected_files, submission_url, DraftUpload, SchoolBrowserEngine, SubmissionError,
-        SubmissionFile, SubmissionMessages,
-    },
+};
+use app_school::browser::{
+    selected_files, submission_url, DraftUpload, SchoolBrowserEngine, SubmissionError,
+    SubmissionFile, SubmissionMessages,
 };
 use std::{path::PathBuf, sync::Arc};
 

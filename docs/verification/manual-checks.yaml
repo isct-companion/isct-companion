@@ -40,7 +40,7 @@
 # but there is no adapter, no site mapping and no account, so Core's hidden
 # work never goes there and nothing about it is verified. Which pages a view
 # may load is Core's rule table, tested in
-# `crates/app-core/src/tests/school__browser*.rs`.
+# `crates/app-school/src/tests/school__browser*.rs`.
 
 version: 1
 
@@ -317,10 +317,10 @@ checks:
     why_manual: |
       Needs a real account, a live TOTP window and the platform web view's
       cookie store. The sign-in flow itself runs in the ignored real-account
-      tests (`school_session::login`); only the app shows the card and the
+      tests (`session::login`); only the app shows the card and the
       web view landing signed in.
     covers:
-      - crates/app-core/src/school/session/**
+      - crates/app-school/src/session/**
       - crates/adpt-isct/src/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
@@ -379,7 +379,7 @@ checks:
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs
       - crates/app-infra/src/vault/secret_parts.rs
-      - crates/app-core/src/school/session/store.rs
+      - crates/app-school/src/session/store.rs
     verified: null
 
 
@@ -433,8 +433,8 @@ checks:
       only the app shows that a platform takes the written cookies back and
       the school honours them.
     covers:
-      - crates/app-core/src/school/session/exchange.rs
-      - crates/app-core/src/school/session/cookies.rs
+      - crates/app-school/src/session/exchange.rs
+      - crates/app-school/src/session/cookies.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
@@ -503,7 +503,7 @@ checks:
       school's gateway policy and real enrolled-course files. Offline tests
       cannot establish these account-scoped transport or lifecycle facts.
     covers:
-      - crates/app-core/src/school/files/downloads.rs
+      - crates/app-school/src/files/downloads.rs
     verified:
       version: 1.1.3
       date: 2026-10-20
@@ -570,11 +570,11 @@ checks:
       enrolment.
     covers:
       - crates/app-core/src/lms_ingest.rs
-      - crates/app-core/src/school/session/site.rs
+      - crates/app-school/src/session/site.rs
       - crates/adpt-isct/src/lms.rs
       - crates/adpt-isct/src/lms/pages.rs
-      - crates/app-core/src/school/moodle/reader.rs
-      - crates/app-core/src/school/moodle/ajax.rs
+      - crates/app-school/src/moodle/reader.rs
+      - crates/app-school/src/moodle/ajax.rs
       - crates/app-core/src/catalog.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-core/src/data/school_projection.rs
@@ -691,15 +691,15 @@ checks:
       account-scoped REST functions that no fixture can stand in for. The pure
       parsing and mapping are covered by the net::moodle unit tests.
     covers:
-      - crates/app-core/src/school/moodle/mod.rs
-      - crates/app-core/src/school/moodle/reader.rs
-      - crates/app-core/src/school/moodle/mapping.rs
-      - crates/app-core/src/school/moodle/token.rs
-      - crates/app-core/src/school/moodle/rest.rs
-      - crates/app-core/src/school/moodle/ajax.rs
-      - crates/app-core/src/school/session/auth/mod.rs
-      - crates/app-core/src/school/session/auth/matrix.rs
-      - crates/app-core/src/school/session/auth/otp_setup.rs
+      - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/reader.rs
+      - crates/app-school/src/moodle/mapping.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/matrix.rs
+      - crates/app-school/src/session/auth/otp_setup.rs
       - crates/app-core/src/jobs/school/lms.rs
       - crates/app-core/src/jobs/school/sessions.rs
       - crates/app-core/src/jobs/school/planner.rs
@@ -788,10 +788,10 @@ checks:
       - crates/app-core/src/jobs/school/kyomu.rs
       - crates/app-core/src/jobs/school/sessions.rs
       - crates/app-core/src/jobs/status/snapshot.rs
-      - crates/app-core/src/school/session/**
-      - crates/app-core/src/school/moodle/mod.rs
-      - crates/app-core/src/school/moodle/reader.rs
-      - crates/app-core/src/school/moodle/rest.rs
+      - crates/app-school/src/session/**
+      - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/reader.rs
+      - crates/app-school/src/moodle/rest.rs
     verified: null
 
   - id: IDENTITY-FIRST-YEAR-GATE
@@ -992,12 +992,12 @@ checks:
       committed fixture is a capture. Only a real session shows what the
       portal serves while registration is open.
     covers:
-      - crates/app-core/src/school/kyomu.rs
+      - crates/app-school/src/kyomu.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/adpt-isct/src/kyomu.rs
       - crates/app-core/src/kyomu_ingest.rs
       - crates/app-core/src/jobs/school/kyomu.rs
-      - crates/app-core/src/school/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/mod.rs
     verified: null
 
   - id: CLOUD-DRIVE-WRITE
@@ -1517,7 +1517,7 @@ checks:
     why_manual: |
       Needs the real card and a real export; whether the grid matches the
       card is a glance in the real app. Core's reading of both shapes is
-      tested in crates/app-core/src/tests/school__session__auth__matrix.rs.
+      tested in crates/app-school/src/tests/school__session__auth__matrix.rs.
     covers:
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
       - apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift
@@ -1708,7 +1708,7 @@ checks:
       while the panel is open cannot be triggered by hand; it rests on the
       answer-once guard, which answers Cancel when dropped.
     covers:
-      - crates/app-core/src/school/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/mod.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
@@ -1884,8 +1884,8 @@ checks:
       LMS discussion; each page is a glance. Which address Reload opens is
       Core's and tested there.
     covers:
-      - crates/app-core/src/school/browser/policy.rs
-      - crates/app-core/src/school/session/address.rs
+      - crates/app-school/src/browser/policy.rs
+      - crates/app-school/src/session/address.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src/pages/web/WebPage.tsx
@@ -2353,7 +2353,7 @@ checks:
     covers:
       - crates/tool-printer/src/cups.rs
       - crates/app-core/src/campus_printer/mod.rs
-      - crates/app-core/src/school/printer.rs
+      - crates/app-school/src/printer.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs
       - apps/desktop/src/pages/tools/CampusPrinter.tsx
@@ -2455,7 +2455,7 @@ checks:
       - apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs
       - apps/desktop/src/pages/tools/CampusPrinter.tsx
       - crates/app-core/src/campus_printer/mod.rs
-      - crates/app-core/src/school/printer.rs
+      - crates/app-school/src/printer.rs
       - crates/app-core/src/campus_printer/ipp.rs
       - crates/app-core/src/campus_printer/ipp/attributes.rs
     verified: null
@@ -2700,12 +2700,12 @@ checks:
       - crates/tool-vpn-helper/assets/vpnc-script
       - crates/tool-vpn/src/lib.rs
       - crates/tool-vpn/src/tests/protocol.rs
-      - crates/app-core/src/tests/school__vpn.rs
-      - crates/app-core/src/tests/school__session__f5.rs
-      - crates/app-core/src/school/vpn.rs
-      - crates/app-core/src/school/session/f5.rs
-      - crates/app-core/src/school/session/vpn.rs
-      - crates/app-core/src/tests/school__session__vpn.rs
+      - crates/app-school/src/tests/school__vpn.rs
+      - crates/app-school/src/tests/school__session__f5.rs
+      - crates/app-school/src/vpn.rs
+      - crates/app-school/src/session/f5.rs
+      - crates/app-school/src/session/vpn.rs
+      - crates/app-school/src/tests/school__session__vpn.rs
       - crates/adpt-isct/src/login.rs
       - crates/tool-vpn-helper/src/unix.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs
@@ -3079,7 +3079,7 @@ checks:
       a real MCP client's confirmation UI and a real network drop. The Core
       tests drive the same paths only over a test transport.
     covers:
-      - crates/app-core/src/school/moodle/submission/**
+      - crates/app-school/src/moodle/submission/**
       - crates/app-core/src/submissions/**
       - crates/app-core/src/agent/submissions.rs
       - crates/app-core/src/deadlines.rs
@@ -3873,7 +3873,7 @@ checks:
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/features/lms/useLmsReader.ts
-      - crates/app-core/src/school/kyomu.rs
+      - crates/app-school/src/kyomu.rs
       - crates/adpt-isct/src/urls.rs
     verified: null
 
@@ -4325,10 +4325,10 @@ checks:
       The Finder drag needs the real AppKit hit test and native WebViews.
     covers:
       - crates/app-core/src/workspaces.rs
-      - crates/app-core/src/school/browser/policy.rs
-      - crates/app-core/src/school/session/address.rs
-      - crates/app-core/src/school/browser/engine/mod.rs
-      - crates/app-core/src/school/browser/submission.rs
+      - crates/app-school/src/browser/policy.rs
+      - crates/app-school/src/session/address.rs
+      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
       - apps/desktop/src-tauri/src/workspaces.rs
@@ -4408,7 +4408,7 @@ checks:
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
       - crates/adpt-isct/src/lms/pages.rs
-      - crates/app-core/src/school/moodle/mapping.rs
+      - crates/app-school/src/moodle/mapping.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
     verified: null
 
@@ -4589,7 +4589,7 @@ checks:
       - crates/app-core/src/jobs/school/lms.rs
       - crates/app-core/src/jobs/public/subscriptions/courses.rs
       - crates/adpt-isct/src/kyomu/pages.rs
-      - crates/app-core/src/school/kyomu.rs
+      - crates/app-school/src/kyomu.rs
       - crates/app-core/src/catalog.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-core/src/data/school_projection.rs
@@ -4740,10 +4740,10 @@ checks:
     why_manual: Needs a real school account, a Windows PC with WebView2 and the
       Windows certificate verifier, which no headless suite has.
     covers:
-      - crates/app-core/src/school/session/site.rs
+      - crates/app-school/src/session/site.rs
       - crates/app-infra/src/http/tls.rs
-      - crates/app-core/src/school/moodle/mod.rs
-      - crates/app-core/src/school/kyomu.rs
+      - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/kyomu.rs
     verified: null
 
   - id: DESKTOP-LMS-SESSION-RECOVERY
@@ -4787,8 +4787,8 @@ checks:
       store. The one-recovery rule is Core's, but no headless suite holds a
       real school session.
     covers:
-      - crates/app-core/src/school/session/site.rs
-      - crates/app-core/src/school/files/downloads.rs
+      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/files/downloads.rs
       - crates/app-core/src/jobs/school/lms.rs
       - crates/app-core/src/jobs/school/sessions.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
@@ -4814,7 +4814,7 @@ checks:
     why_manual: Requires native camera permissions, optical input and an OS camera indicator in a packaged shell, plus the system clipboard and credential vault, and a live school account to accept the imported setup.
     covers:
       - apps/desktop/src/components/OtpSetupInput.tsx
-      - crates/app-core/src/school/session/auth/otp_import.rs
+      - crates/app-school/src/session/auth/otp_import.rs
       - apps/desktop/src-tauri/src/commands/school_auth.rs
       - apps/desktop/src/components/QrCamera.tsx
       - apps/desktop/src/components/CameraPreview.tsx
@@ -4870,7 +4870,7 @@ checks:
       ignored real-account tests; only the app shows the web view landing
       signed in.
     covers:
-      - crates/app-core/src/school/session/**
+      - crates/app-school/src/session/**
       - crates/adpt-isct/src/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
@@ -4909,12 +4909,12 @@ checks:
       Needs the real schools to accept a session saved in the system vault
       across a process restart; no suite holds a live school session.
     covers:
-      - crates/app-core/src/school/session/store.rs
-      - crates/app-core/src/school/session/mod.rs
-      - crates/app-core/src/school/session/presentation.rs
-      - crates/app-core/src/school/session/auth/mod.rs
-      - crates/app-core/src/school/session/auth/matrix.rs
-      - crates/app-core/src/school/session/auth/otp_setup.rs
+      - crates/app-school/src/session/store.rs
+      - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/presentation.rs
+      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/matrix.rs
+      - crates/app-school/src/session/auth/otp_setup.rs
     verified: null
 
 
@@ -4957,11 +4957,11 @@ checks:
       restart, and WebKit's cookie store; the order and the verification
       rules are in the Core suites, the live acceptance only here.
     covers:
-      - crates/app-core/src/school/session/identity.rs
-      - crates/app-core/src/school/session/mod.rs
-      - crates/app-core/src/school/session/presentation.rs
-      - crates/app-core/src/school/session/store.rs
-      - crates/app-core/src/school/browser/engine/operation.rs
+      - crates/app-school/src/session/identity.rs
+      - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/presentation.rs
+      - crates/app-school/src/session/store.rs
+      - crates/app-school/src/browser/engine/operation.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
     verified: null
 
@@ -5043,8 +5043,8 @@ checks:
       WebKit and Android WebView; the triggers, the one-recovery rule and the
       page Reload reopens are in the Core web operation suite.
     covers:
-      - crates/app-core/src/school/browser/engine/operation.rs
-      - crates/app-core/src/school/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/mod.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src/features/school-web/SchoolWebControls.tsx
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
@@ -5106,7 +5106,7 @@ checks:
       real LMS session that ended; the threshold and the skip rules are in the
       Core school browser suite.
     covers:
-      - crates/app-core/src/school/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/mod.rs
       - crates/app-core/src/facade.rs
       - apps/desktop/src-tauri/src/lib.rs
       - apps/ios/IsctCompanion/Core/AppModel.swift
@@ -5177,7 +5177,7 @@ checks:
       is written again on its next page; the platform stores are not
       reachable from them.
     covers:
-      - crates/app-core/src/school/session/web.rs
+      - crates/app-school/src/session/web.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
@@ -6130,7 +6130,7 @@ checks:
       - apps/ios/IsctCompanion/Features/HandIn/HandInCard.swift
       - apps/ios/IsctCompanion/Features/Web/WebScreens.swift
       - crates/app-ffi/src/hand_in.rs
-      - crates/app-core/src/school/browser/submission.rs
+      - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
     verified: null
@@ -6184,7 +6184,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt
       - apps/android/app/src/main/AndroidManifest.xml
       - crates/app-ffi/src/hand_in.rs
-      - crates/app-core/src/school/browser/submission.rs
+      - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
     verified: null
@@ -6350,7 +6350,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintService.kt
       - crates/app-ffi/src/campus_print.rs
       - crates/app-core/src/campus_printer/mod.rs
-      - crates/app-core/src/school/printer.rs
+      - crates/app-school/src/printer.rs
       - crates/tool-printer/src/document.rs
       - crates/tool-printer/src/lpd.rs
     verified: null
@@ -8335,8 +8335,8 @@ checks:
       each OS verifier; no test can reach the school server.
     covers:
       - crates/app-infra/src/http/tls.rs
-      - crates/app-core/src/school/hosts.rs
-      - crates/app-core/src/school/session/site.rs
+      - crates/app-school/src/hosts.rs
+      - crates/app-school/src/session/site.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
@@ -8941,7 +8941,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
       - apps/ios/IsctCompanion/Core/AppModel.swift
-      - crates/app-core/src/school/session/identity.rs
+      - crates/app-school/src/session/identity.rs
     verified: null
 
   - id: IOS-LMS-ATTACHMENT-SESSION
@@ -9283,9 +9283,9 @@ checks:
       cannot run in CI. Promotion and the sync payload are covered by Core's
       school_auth and school_browser tests.
     covers:
-      - crates/app-core/src/school/session/auth/mod.rs
-      - crates/app-core/src/school/session/auth/matrix.rs
-      - crates/app-core/src/school/session/auth/otp_setup.rs
+      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/matrix.rs
+      - crates/app-school/src/session/auth/otp_setup.rs
       - crates/app-infra/src/vault/mod.rs
       - apps/ios/IsctCompanion/Core/KeychainVault.swift
       - apps/desktop/src-tauri/src/secrets.rs
@@ -9335,12 +9335,12 @@ checks:
       real devices. Re-reading a changed vault item is covered by Core's
       school_auth tests.
     covers:
-      - crates/app-core/src/school/session/auth/mod.rs
-      - crates/app-core/src/school/session/auth/matrix.rs
-      - crates/app-core/src/school/session/auth/otp_setup.rs
-      - crates/app-core/src/school/session/mod.rs
-      - crates/app-core/src/school/session/presentation.rs
-      - crates/app-core/src/school/session/store.rs
+      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/matrix.rs
+      - crates/app-school/src/session/auth/otp_setup.rs
+      - crates/app-school/src/session/mod.rs
+      - crates/app-school/src/session/presentation.rs
+      - crates/app-school/src/session/store.rs
     verified: null
 
   - id: SCHOOL-OTP-SUBMITTED-ONCE
@@ -9374,7 +9374,7 @@ checks:
       Needs the live Extic second factor; Core has no scripted school
       (approach/ios-device-verification).
     covers:
-      - crates/app-core/src/school/session/login.rs
+      - crates/app-school/src/session/login.rs
     verified: null
 
   - id: SCHOOL-SIGN-IN-MAINTENANCE
@@ -9420,14 +9420,14 @@ checks:
     covers:
       - crates/adpt-isct/src/lib.rs
       - crates/adpt-isct/src/lms.rs
-      - crates/app-core/src/school/session/login.rs
-      - crates/app-core/src/school/session/site.rs
-      - crates/app-core/src/school/session/walk.rs
-      - crates/app-core/src/school/moodle/mod.rs
-      - crates/app-core/src/school/moodle/ajax.rs
-      - crates/app-core/src/school/moodle/rest.rs
-      - crates/app-core/src/school/moodle/submission/**
-      - crates/app-core/src/school/kyomu.rs
+      - crates/app-school/src/session/login.rs
+      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/walk.rs
+      - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/submission/**
+      - crates/app-school/src/kyomu.rs
     verified: null
 
   - id: SCHOOL-RETRY-KEYCHAIN-DENIED
@@ -9465,7 +9465,7 @@ checks:
       - apps/desktop/src/lib/sync-text.ts
       - apps/desktop/src-tauri/src/secrets.rs
       - crates/app-core/src/os_vault.rs
-      - crates/app-core/src/school/session/identity.rs
+      - crates/app-school/src/session/identity.rs
     verified: null
 
   - id: SCHOOL-WEB-GO-SAME-PAGE
@@ -9500,8 +9500,8 @@ checks:
       The entry rule is exercised in the school_browser suite; that the real
       WebKit view and its cookies then sign in is a glance in the real app.
     covers:
-      - crates/app-core/src/school/browser/engine/mod.rs
-      - crates/app-core/src/school/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/operation.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
     verified: null
 
@@ -9622,8 +9622,8 @@ checks:
       Offline tests cover only vault and authority checks.
     covers:
       - crates/adpt-isct/assets/otp-enrollment.js
-      - crates/app-core/src/school/browser/engine/otp.rs
-      - crates/app-core/src/school/session/auth/otp_enrollment.rs
+      - crates/app-school/src/browser/engine/otp.rs
+      - crates/app-school/src/session/auth/otp_enrollment.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - crates/app-ffi/src/ports.rs
       - crates/app-ffi/src/session.rs
@@ -9720,9 +9720,9 @@ checks:
       refusal write; the vault-state decision is covered by school_auth tests.
     covers:
       - apps/desktop/src/lib/sync-text.ts
-      - crates/app-core/src/school/session/auth/mod.rs
-      - crates/app-core/src/school/session/auth/matrix.rs
-      - crates/app-core/src/school/session/auth/otp_setup.rs
+      - crates/app-school/src/session/auth/mod.rs
+      - crates/app-school/src/session/auth/matrix.rs
+      - crates/app-school/src/session/auth/otp_setup.rs
     verified: null
 
   - id: DESKTOP-ERROR-CODE-COPY
@@ -10063,6 +10063,6 @@ checks:
       system browser; a person sees where the click lands at a glance. The
       rule itself is covered by Core's school-browser suite.
     covers:
-      - crates/app-core/src/school/browser/policy.rs
-      - crates/app-core/src/school/session/address.rs
+      - crates/app-school/src/browser/policy.rs
+      - crates/app-school/src/session/address.rs
     verified: null

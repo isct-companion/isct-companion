@@ -1,14 +1,15 @@
 //! The old paths of the HTTP base (`app_infra::http`) and of the school's
-//! hosts and protocols (`school`).
+//! hosts and protocols (`app_school`).
 
-#[cfg(not(feature = "demo"))]
-pub(crate) use crate::school::hosts::Http;
-#[allow(unused_imports)] // Old paths until the layer cutover.
-pub(crate) use crate::school::hosts::{Host, NetError, NetRequest, Response};
-pub(crate) use crate::school::{kyomu, moodle};
 #[allow(unused_imports)] // Old paths until the layer cutover.
 pub(crate) use app_infra::http::{classify, host_failing, Limits, USER_AGENT};
 pub use app_infra::http::{client_builder, Body, BoxFuture};
+#[cfg(not(feature = "demo"))]
+#[allow(unused_imports)] // Old path until the layer cutover.
+pub(crate) use app_school::hosts::Http;
+#[allow(unused_imports)] // Old paths until the layer cutover.
+pub(crate) use app_school::hosts::{Host, NetError, NetRequest, Response};
+pub(crate) use app_school::{kyomu, moodle};
 
 pub(crate) async fn read_response_limited(
     response: reqwest::Response,
