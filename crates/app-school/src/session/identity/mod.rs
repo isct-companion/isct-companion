@@ -18,9 +18,9 @@
 //! Retry or OTP confirmation at the vault), or a sign-in. The person's turn
 //! replaces whatever runs, and its own sign-in takes its place; a sign-in on
 //! Core's own starts only when nothing runs, and otherwise waits for what
-//! does. A sign-in's result applies only while it is still the account's
-//! (`State::apply`): a replaced one changes nothing. The verification runs beside
-//! either.
+//! does. A sign-in's result applies only while it is still the account's: of
+//! a replaced one only a password the school saw and a 429 still count
+//! (`outcome`). The verification runs beside either.
 //!
 //! What stands in the way of a sign-in (`state::Obstacle`), and who goes
 //! through it:
@@ -31,6 +31,7 @@
 //!   them: the person;
 //! - an ordinary hold: the person, and their Reload on a sign-in page.
 
+mod outcome;
 mod sign_in;
 mod state;
 mod verification;

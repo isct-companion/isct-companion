@@ -18,7 +18,7 @@ impl SchoolSessions {
     /// fields filled from the saved credentials as the vault holds them
     /// now: it replaces a sign-in that is running, goes through a refusal or
     /// an ordinary hold, and only an acceptance saves anything
-    /// (`Inner::finish_sign_in`). The Connect takes the account's
+    /// (`Inner::save_accepted`). The Connect takes the account's
     /// permit before it reads the vault and holds it until its save landed,
     /// so a sign-out or reset that begins meanwhile waits for it and stops
     /// it (`Stopped`), and nothing it read is saved after one.

@@ -3,12 +3,11 @@
 //! `Identity` holds it under one lock, and the sign-in (`sign_in`) and the
 //! verification carry its decisions out.
 
-use super::{problem, sign_in::End, Checked, Ended, How, SignInAdmission};
+use super::{Checked, Ended, How, SignInAdmission};
 use crate::session::{
     hold::{Failures, Hold},
     site::Walked,
-    SchoolSignInProblem, SchoolSignInProblemKind as Kind, Snapshot, RETRY_NOT_BEFORE,
-    VERIFIED_FRESH,
+    SchoolSignInProblem, SchoolSignInProblemKind as Kind, Snapshot, VERIFIED_FRESH,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::watch, time::Instant};
@@ -384,43 +383,29 @@ impl State {
         matches!(self.activity, Activity::SignIn { attempt: running, .. } if running == attempt)
     }
 
-    /// Applies sign-in `attempt`'s end to the identity, while it is still the
-    /// account's sign-in; `None` once another replaced it. Only a sign-in
-    /// that is not a Connect holds the next one after no verdict.
-    pub(super) fn apply(
-        &mut self,
-        attempt: u64,
-        connect: bool,
-        end: End,
-    ) -> Option<Result<u64, Ended>> {
+    /// The school accepted sign-in `attempt`: the new generation, and nothing
+    /// holds the account back any more. `None` when another replaced it.
+    pub(super) fn signed_in(&mut self, attempt: u64, snapshot: Snapshot) -> Option<u64> {
         if !self.signing_in(attempt) {
             return None;
         }
-        Some(match end {
-            End::SignedIn(snapshot) => {
-                self.hold = None;
-                self.failures = Failures::default();
-                Ok(self.renew(snapshot))
-            }
-            End::Refused { problem, .. } => Err(Ended::Refused(problem)),
-            End::Unavailable(problem) => {
-                if !connect {
-                    self.hold_for(RETRY_NOT_BEFORE, problem.clone());
-                }
-                Err(Ended::Unavailable(problem))
-            }
-            End::Maintenance { left } => {
-                let problem = problem(Kind::Network, "the school's site is under maintenance");
-                if !connect {
-                    self.hold_for(left, problem.clone());
-                }
-                Err(Ended::Unavailable(problem))
-            }
-            End::RateLimited(until) => Err(Ended::Unavailable(Hold::rate_limited(until).problem)),
-            End::NotConfigured => Err(Ended::NotConfigured),
-            End::Offline => Err(Ended::Offline),
-            End::Stopped => Err(Ended::Stopped),
-        })
+        self.hold = None;
+        self.failures = Failures::default();
+        Some(self.renew(snapshot))
+    }
+
+    /// Sign-in `attempt` gave no identity, and the next one waits for `pause`.
+    /// False when another replaced it, which changes nothing.
+    pub(super) fn gave_none(
+        &mut self,
+        attempt: u64,
+        pause: Option<(Duration, SchoolSignInProblem)>,
+    ) -> bool {
+        let current = self.signing_in(attempt);
+        if let Some((left, problem)) = pause.filter(|_| current) {
+            self.hold_for(left, problem);
+        }
+        current
     }
 
     /// Sign-in `attempt` is over.
