@@ -234,8 +234,8 @@ impl StoreQueue {
         self.commands.get()
     }
 
-    /// Queues `cookies` and returns the wait for their completion. `valid` is asked once more right before the platform
-    /// gets them.
+    /// Queues `cookies` and returns the wait for their completion. `valid` is
+    /// asked once more right before the platform gets them.
     pub fn write(
         &self,
         tasks: &RuntimeTasks,
