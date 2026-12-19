@@ -93,7 +93,7 @@ One shared Rust core, three native apps.
 | --- | --- |
 | [`crates/app-core`](crates/app-core) | Rust core: sync engine, school site access, timetable and exam logic, MCP server |
 | [`crates/adpt-isct`](crates/adpt-isct) | Science Tokyo parsers, page scripts and URLs the core uses |
-| [`crates/app-ocr`](crates/app-ocr) | On-device Matrix card reader |
+| [`crates/tool-matrix`](crates/tool-matrix) | On-device Matrix card reader |
 | [`crates/app-ffi`](crates/app-ffi) | FFI bindings for the mobile apps |
 | [`apps/desktop`](apps/desktop) | macOS and Windows app (Tauri 2 · React) |
 | [`apps/ios`](apps/ios) | iPhone and iPad app (SwiftUI) |

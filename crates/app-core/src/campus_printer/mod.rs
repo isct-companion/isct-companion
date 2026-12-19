@@ -3,7 +3,7 @@
 //! The printer bills each job to the student ID in the LPD user field and
 //! authenticates nothing, so what Core guarantees is where the ID comes
 //! from: only the account name of the person's verified Tokyo Tech (理工学系
-//! Portal) identity, in the student-ID shape (`adpt_printer::StudentId`).
+//! Portal) identity, in the student-ID shape (`tool_printer::StudentId`).
 //! Nobody types an ID. Core also decides whether the printer can be
 //! reached: one short TCP connect to its LPD port when the person opens or
 //! clicks the setting, never in the background, and never ICMP (often
@@ -29,12 +29,12 @@
 use crate::school_auth::SchoolAuthProfile;
 use crate::school_session::WebStop;
 use crate::Core;
-use adpt_printer::StudentId;
 use serde::Serialize;
 #[cfg(any(windows, target_os = "android"))]
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
+use tool_printer::StudentId;
 
 #[cfg(windows)]
 pub mod ipp;
@@ -259,7 +259,7 @@ impl CampusPrintOutcome {
 }
 
 #[cfg(any(windows, target_os = "android"))]
-pub use adpt_printer::{
+pub use tool_printer::{
     document::PrintOptions,
     pjl::{ColorMode, Settings, Sides},
 };
@@ -313,7 +313,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
         sides: Sides::LongEdge,
         color: ColorMode::Mono,
     },
-    max_copies: adpt_printer::document::MAX_COPIES,
+    max_copies: tool_printer::document::MAX_COPIES,
     max_document_bytes: 64 * 1024 * 1024,
     margin: 423,
 };
@@ -325,7 +325,7 @@ impl Core {
     pub async fn campus_printer_status(&self) -> CampusPrinterStatus {
         let (account, reach) = tokio::join!(
             self.campus_printer_account(),
-            probe_at(adpt_printer::ADDRESS, PROBE_TIMEOUT)
+            probe_at(tool_printer::ADDRESS, PROBE_TIMEOUT)
         );
         log::info!("[campus-printer] status {account:?} {reach:?}");
         CampusPrinterStatus { account, reach }
@@ -345,7 +345,7 @@ impl Core {
         login: &str,
         ppd_path: &str,
     ) -> Result<CupsInstall, CupsRefusal> {
-        use adpt_printer::cups;
+        use tool_printer::cups;
         let account = self.campus_printer_account().await;
         let student = account.student().ok_or(CupsRefusal::Account(account))?;
         let args = cups::lpadmin_args(&student, login, ppd_path).ok_or(CupsRefusal::Login)?;
@@ -387,7 +387,7 @@ impl Core {
         };
         let send = send_in_turn(
             self.campus_print_turn.clone(),
-            adpt_printer::ADDRESS,
+            tool_printer::ADDRESS,
             student,
             document,
             title,
@@ -417,7 +417,7 @@ async fn send_in_turn(
 ) -> CampusPrintOutcome {
     let _turn = turn.lock_owned().await;
     let sent = tokio::task::spawn_blocking(move || {
-        adpt_printer::document::print_bytes(server, &student, &document, &title, &options)
+        tool_printer::document::print_bytes(server, &student, &document, &title, &options)
     })
     .await;
     map_send_result(sent)
@@ -425,9 +425,9 @@ async fn send_in_turn(
 
 #[cfg(any(windows, target_os = "android"))]
 fn map_send_result(
-    sent: Result<Result<u32, adpt_printer::document::PrintError>, tokio::task::JoinError>,
+    sent: Result<Result<u32, tool_printer::document::PrintError>, tokio::task::JoinError>,
 ) -> CampusPrintOutcome {
-    use adpt_printer::{document::PrintError, lpd};
+    use tool_printer::{document::PrintError, lpd};
     match sent {
         Ok(Ok(copies)) => CampusPrintOutcome::Printed { copies },
         Ok(Err(PrintError::NotPrintable)) => CampusPrintOutcome::NotPrintable,

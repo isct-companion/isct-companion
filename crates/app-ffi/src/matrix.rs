@@ -1,14 +1,14 @@
-//! Live Matrix camera for the native shells. Core's `MatrixCameraDriver`
+//! Live Matrix camera for the native shells. The `MatrixCameraDriver`
 //! runs the session exactly as on desktop; a phone hands it one YUV frame
 //! at a time and draws the state it returns.
 #[cfg(not(feature = "ocr"))]
 use crate::session::unavailable;
 use crate::{SdkError, Session};
+use std::sync::Arc;
 #[cfg(feature = "ocr")]
-use app_core::matrix_scan::{
+use tool_matrix::{
     MatrixCameraDriver, MatrixCameraSnapshot, MatrixVote, MatrixYuvFrame, MatrixYuvMatrix,
 };
-use std::sync::Arc;
 
 /// One 4:2:0 camera frame. NV12 (iOS) passes its CbCr plane as `u` and the
 /// same plane without its first byte as `v`, with `uv_pixel_stride` 2;
@@ -42,7 +42,7 @@ pub struct MatrixPoint {
     pub x: f64,
     pub y: f64,
 }
-/// How a scanned cell is shown for review; Core decides it, shells colour by it.
+/// How a scanned cell is shown for review; the scan decides it, shells colour by it.
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum MatrixConfidence {
     High,
@@ -59,7 +59,7 @@ pub struct MatrixCell {
 #[cfg(feature = "ocr")]
 impl From<MatrixVote> for MatrixCell {
     fn from(vote: MatrixVote) -> Self {
-        use app_core::matrix_scan::MatrixConfidence as C;
+        use tool_matrix::MatrixConfidence as C;
         Self {
             text: vote.text,
             stable: vote.stable,
@@ -87,7 +87,7 @@ pub struct MatrixCameraState {
 #[cfg(feature = "ocr")]
 impl From<MatrixCameraSnapshot> for MatrixCameraState {
     fn from(s: MatrixCameraSnapshot) -> Self {
-        use app_core::matrix_scan::MatrixCameraPhase as P;
+        use tool_matrix::MatrixCameraPhase as P;
         Self {
             phase: match s.phase {
                 P::Capturing => MatrixCameraPhase::Capturing,

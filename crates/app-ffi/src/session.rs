@@ -82,7 +82,7 @@ pub(crate) struct Inner {
     browser_shutdown_error: Option<Arc<Mutex<Option<SdkError>>>>,
     /// The Matrix driver every photo and camera scan goes through.
     #[cfg(feature = "ocr")]
-    pub matrix: Arc<app_core::matrix_scan::MatrixCameraDriver>,
+    pub matrix: Arc<tool_matrix::MatrixCameraDriver>,
 }
 impl Inner {
     /// The journal and its providers, when the shell installed a cloud store.
@@ -704,7 +704,7 @@ impl app_core::scheduler::ScheduledExporter for Exporter {
 fn ocr_available() -> bool {
     #[cfg(feature = "ocr")]
     {
-        app_ocr::available()
+        tool_matrix::available()
     }
     #[cfg(not(feature = "ocr"))]
     {
@@ -875,8 +875,8 @@ async fn initialize(
         capabilities,
         browser_shutdown_error,
         #[cfg(feature = "ocr")]
-        matrix: Arc::new(app_core::matrix_scan::MatrixCameraDriver::new(
-            app_ocr_adapter::matrix_vision(),
+        matrix: Arc::new(tool_matrix::MatrixCameraDriver::new(
+            tool_matrix::matrix_vision(),
         )),
     });
     // Before the runtime starts syncing: the scene is in place by the first

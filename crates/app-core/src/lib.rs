@@ -59,7 +59,7 @@ pub(crate) mod kyomu_ingest;
 pub mod lifecycle;
 pub mod lms_ingest;
 pub mod locale;
-pub mod matrix_scan;
+pub use tool_matrix as matrix_scan;
 pub(crate) mod merge;
 pub mod net;
 pub mod notes;

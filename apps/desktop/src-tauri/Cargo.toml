@@ -33,8 +33,7 @@ indexmap = { version = "2", features = ["serde"] }
 zip = { version = "9", default-features = false }
 app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer", "volatile-web-sessions", "os-vault"] }
 # Direct dependency carries DEP_LITERT_DLL to build.rs on Windows.
-app-ocr = { path = "../../../crates/app-ocr" }
-app-ocr-adapter = { path = "../../../crates/app-ocr-adapter" }
+tool-matrix = { path = "../../../crates/tool-matrix" }
 tokio = { version = "1", features = ["time", "sync", "fs", "io-util", "net", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
@@ -70,7 +69,7 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(any(target_os = "macos", all(target_os = "windows", target_arch = "x86_64")))'.dependencies]
 app-core = { path = "../../../crates/app-core", features = ["campus-vpn"] }
-vpn-protocol = { path = "../../../crates/vpn-protocol" }
+tool-vpn = { path = "../../../crates/tool-vpn" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The campus VPN helper as a launchd daemon inside the app (campus_vpn/macos.rs).

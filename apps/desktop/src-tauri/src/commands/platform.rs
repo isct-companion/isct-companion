@@ -23,7 +23,7 @@ pub(crate) async fn recognize_matrix_image(
     scan: tauri::State<'_, crate::commands::matrix_camera::MatrixScan>,
     image: String,
     on_progress: tauri::ipc::Channel<matrix_ocr::OcrProgress>,
-) -> Result<Vec<app_core::matrix_scan::MatrixVote>, CommandError> {
+) -> Result<Vec<tool_matrix::MatrixVote>, CommandError> {
     require_local_main(&webview)?;
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {

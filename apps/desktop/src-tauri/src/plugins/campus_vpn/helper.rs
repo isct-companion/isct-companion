@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use vpn_protocol::{Reply, Request, SessionCookie};
+use tool_vpn::{Reply, Request, SessionCookie};
 
 #[cfg(target_os = "macos")]
 use super::macos as platform;

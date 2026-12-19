@@ -124,7 +124,7 @@ function linkedCrates(target, manifest, features) {
 }
 
 function modelComponents() {
-  const licence = path.join(root, "crates/app-ocr/models/litert/LICENSE");
+  const licence = path.join(root, "crates/tool-matrix/models/litert/LICENSE");
   return [
     // The letter model's runtime on Windows and Android; Apple's is the system's.
     {

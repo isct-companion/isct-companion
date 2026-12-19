@@ -152,7 +152,7 @@ pub fn info(scope: &str, message: &str) {
 
 /// Crates whose records the log keeps; dependencies stay out. Core names
 /// itself, so only the other crates need updating when one is renamed.
-const OWN_CRATES: [&str; 13] = [
+const OWN_CRATES: [&str; 12] = [
     env!("CARGO_CRATE_NAME"),
     "app_rules",
     "app_infra",
@@ -163,7 +163,6 @@ const OWN_CRATES: [&str; 13] = [
     "tool_vpn",
     "tool_printer",
     "app_ffi",
-    "app_ocr",
     "adpt_isct",
     "isct_companion_lib",
 ];
