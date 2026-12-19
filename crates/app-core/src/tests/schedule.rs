@@ -1388,11 +1388,8 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(holiday.upcoming[0].occurrence.date, "2026-04-20");
     // An item opened since its last change is no longer new; one opened
     // before a newer change is new again.
-    let opened = crate::schedule::recent_version(
-        &off,
-        crate::schedule::RecentKind::Material,
-        "slides-2",
-    );
+    let opened =
+        crate::schedule::recent_version(&off, crate::schedule::RecentKind::Material, "slides-2");
     off["recentSeen"] = json!({
         "material:slides-2": opened,
         "grade:graded": "2026-04-11T09:00:00+09:00",

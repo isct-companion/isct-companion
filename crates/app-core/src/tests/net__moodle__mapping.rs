@@ -200,7 +200,9 @@ fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
 #[cfg(all(moodle_ws_captures, moodle_course_id))]
 fn stamped_new(connection: &rusqlite::Connection) -> Vec<String> {
     let mut statement = connection
-        .prepare("SELECT id FROM lms_items WHERE json_extract(value, '$.newAt') IS NOT NULL ORDER BY id")
+        .prepare(
+            "SELECT id FROM lms_items WHERE json_extract(value, '$.newAt') IS NOT NULL ORDER BY id",
+        )
         .unwrap();
     statement
         .query_map([], |row| row.get(0))

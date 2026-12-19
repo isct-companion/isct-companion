@@ -78,13 +78,6 @@ fn open(folder: Option<&PathBuf>) -> Result<Core, CoreFailure> {
     core.course_files
         .start(documents)
         .map_err(|error| CoreFailure::of(&error))?;
-    // The same app's printer queue as its data folder.
-    #[cfg(windows)]
-    app_core::campus_printer::use_windows_queue(if cfg!(debug_assertions) {
-        app_core::campus_printer::DEV_WINDOWS_QUEUE
-    } else {
-        app_core::campus_printer::WINDOWS_QUEUE
-    });
     Ok(core)
 }
 

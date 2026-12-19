@@ -45,16 +45,17 @@ use tokio_util::sync::CancellationToken;
 
 /// Below Windows' default dynamic range (49152+), where Hyper-V and WSL
 /// reserve ports at boot, and above the well-known service ports.
-/// A development build (`isolated_dev`) has its own port and queue, so it runs
-/// beside the release app without replacing the release app's printer.
-const PORT: u16 = if cfg!(isolated_dev) { 24_762 } else { 24_761 };
-const IPP_PATH: &str = "/ipp/print";
-const PRINTER_NAME: &str = if cfg!(isolated_dev) {
-    app_core::campus_printer::DEV_WINDOWS_QUEUE
+/// A debug build, the development app, has its own port and queue (Core's
+/// `WINDOWS_QUEUE`), so it runs beside the release app without replacing the
+/// release app's printer.
+const PORT: u16 = if cfg!(debug_assertions) {
+    24_762
 } else {
-    app_core::campus_printer::WINDOWS_QUEUE
+    24_761
 };
-const PRINTER_UUID: &str = if cfg!(isolated_dev) {
+const IPP_PATH: &str = "/ipp/print";
+const PRINTER_NAME: &str = app_core::campus_printer::WINDOWS_QUEUE;
+const PRINTER_UUID: &str = if cfg!(debug_assertions) {
     "urn:uuid:4f0c1a3e-6a52-4d1f-9a8e-2b7f0d6c5e19"
 } else {
     "urn:uuid:c3581d21-8147-4bdb-b39f-bb74fe36fc19"
@@ -171,7 +172,6 @@ fn message_text(app: &tauri::AppHandle, message: &CampusPrintMessage) -> String 
 /// Starts after Core is available. Keep the binding result for the install
 /// command so a busy port is reported there as well as in the startup log.
 pub(crate) fn start(app: &tauri::AppHandle) {
-    app_core::campus_printer::use_windows_queue(PRINTER_NAME);
     let result = async_runtime::block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)));
     let stop = CancellationToken::new();
     let task = match result {

@@ -28,7 +28,6 @@ fn service<'a>(cx: &Context<'a>) -> Result<&'a SubmissionService, AgentError> {
     })
 }
 
-
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct PrepareArgs {

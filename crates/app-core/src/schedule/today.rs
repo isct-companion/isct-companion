@@ -589,9 +589,7 @@ pub(super) fn recent_items(
     now: DateTime<FixedOffset>,
     date: &str,
 ) -> (Vec<RecentItem>, Vec<RecentItem>) {
-    let mut items = unseen(workspace, now, date)
-        .into_iter()
-        .map(|row| row.item);
+    let mut items = unseen(workspace, now, date).into_iter().map(|row| row.item);
     (items.by_ref().take(RECENT_ITEMS).collect(), items.collect())
 }
 

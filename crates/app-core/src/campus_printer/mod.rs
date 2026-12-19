@@ -114,65 +114,35 @@ pub struct CampusPrinterStatus {
     pub installed: bool,
 }
 
-/// The Windows queue's name, and the development app's, which runs beside
-/// the release app with a queue of its own.
+/// The Windows queue the app installs. A debug build is the development
+/// app, which runs beside the release app with a queue of its own; the
+/// command line picks its data folder by the same rule.
 #[cfg(windows)]
-pub const WINDOWS_QUEUE: &str = "IsctCompanion Campus Printer";
-#[cfg(windows)]
-pub const DEV_WINDOWS_QUEUE: &str = "IsctCompanion Dev Campus Printer";
+pub const WINDOWS_QUEUE: &str = if cfg!(debug_assertions) {
+    "IsctCompanion Dev Campus Printer"
+} else {
+    "IsctCompanion Campus Printer"
+};
 
-/// The queue this process's app installs, named once by its entry.
-#[cfg(windows)]
-static QUEUE_NAME: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// Names the queue this process's app installs, [`WINDOWS_QUEUE`] or
-/// [`DEV_WINDOWS_QUEUE`]; only the first name given counts.
-#[cfg(windows)]
-pub fn use_windows_queue(name: &'static str) {
-    QUEUE_NAME.get_or_init(|| name);
-}
-
-/// Whether CUPS has the queue.
-#[cfg(target_os = "macos")]
-async fn installed() -> bool {
-    looked(
-        tokio::task::spawn_blocking(|| {
-            adpt_printer::cups::has_queue().map_err(|error| error.to_string())
-        })
-        .await,
-    )
-}
-
-/// Whether the spooler has the app's queue.
-#[cfg(windows)]
-async fn installed() -> bool {
-    let Some(&name) = QUEUE_NAME.get() else {
-        log::error!("[campus-printer] the entry named no Windows queue");
-        return false;
-    };
-    looked(
-        tokio::task::spawn_blocking(move || {
-            adpt_printer::spooler::has_queue(name).map_err(|error| error.to_string())
-        })
-        .await,
-    )
-}
-
-/// A queue lookup's answer. One that failed reads as missing, which leaves
-/// adding possible; the log has why.
+/// Whether the system has the app's queue. A failed look reads as missing,
+/// which leaves adding possible; the log has why.
 #[cfg(any(target_os = "macos", windows))]
-fn looked(found: Result<Result<bool, String>, tokio::task::JoinError>) -> bool {
-    match found {
-        Ok(Ok(found)) => found,
-        Ok(Err(error)) => {
-            log::warn!("[campus-printer] could not look for the queue: {error}");
-            false
-        }
-        Err(error) => {
-            log::warn!("[campus-printer] the queue lookup stopped: {error}");
-            false
-        }
-    }
+async fn installed() -> bool {
+    tokio::task::spawn_blocking(|| {
+        #[cfg(target_os = "macos")]
+        let found = adpt_printer::cups::has_queue().map_err(|error| error.to_string());
+        #[cfg(windows)]
+        let found =
+            adpt_printer::spooler::has_queue(WINDOWS_QUEUE).map_err(|error| error.to_string());
+        found
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|found| found)
+    .unwrap_or_else(|error| {
+        log::warn!("[campus-printer] could not look for the queue: {error}");
+        false
+    })
 }
 
 /// What the printer setting, `campus-printer.status` and the agent show: the
