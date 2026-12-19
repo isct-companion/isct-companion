@@ -19,3 +19,6 @@ pub mod browser;
 
 #[cfg(feature = "campus-vpn")]
 pub mod vpn;
+
+#[cfg(feature = "campus-printer")]
+pub(crate) mod printer;
