@@ -960,16 +960,7 @@ impl Inner {
             return End::Offline;
         }
         log::info!(target: "app_school::session", "signing in profile={profile:?}");
-        let end = match profile {
-            SchoolAuthProfile::Science => {
-                let used = &self.account(profile).otp_used;
-                login::science(self.transport.as_ref(), &credentials, submitted, used).await
-            }
-            SchoolAuthProfile::TokyoTech => {
-                login::tokyo(self.transport.as_ref(), &credentials, submitted).await
-            }
-        };
-        match end {
+        match self.log_in(profile, &credentials, submitted).await {
             login::LoginEnd::SignedIn(snapshot) => End::SignedIn(snapshot),
             // Only a verdict on a secret the school was sent is about these
             // credentials. A page that stopped a sign-in on Core's own before
@@ -1007,6 +998,29 @@ impl Inner {
                 End::Maintenance {
                     left: std::time::Duration::from_secs(left).max(RETRY_NOT_BEFORE),
                 }
+            }
+        }
+    }
+
+    /// Signs in at `profile`'s identity provider. `submitted` turns true just
+    /// before a secret leaves the device.
+    async fn log_in(
+        &self,
+        profile: SchoolAuthProfile,
+        credentials: &SchoolCredentials,
+        submitted: &AtomicBool,
+    ) -> login::LoginEnd {
+        #[cfg(test)]
+        if let Some(scripted) = self.logins.next() {
+            return scripted.run(credentials, submitted).await;
+        }
+        match profile {
+            SchoolAuthProfile::Science => {
+                let used = &self.account(profile).otp_used;
+                login::science(self.transport.as_ref(), credentials, submitted, used).await
+            }
+            SchoolAuthProfile::TokyoTech => {
+                login::tokyo(self.transport.as_ref(), credentials, submitted).await
             }
         }
     }
@@ -1234,3 +1248,7 @@ impl Inner {
         checked
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/school__session__identity.rs"]
+pub(super) mod tests;

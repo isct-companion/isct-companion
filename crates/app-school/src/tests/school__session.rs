@@ -430,131 +430,13 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     );
 }
 
-/// A vault whose read of the saved credentials waits for the test, or is
-/// refused as a denied keychain refuses it.
-#[derive(Clone, Default)]
-struct HeldVault(Arc<HeldVaultState>);
-
-#[derive(Default)]
-struct HeldVaultState {
-    items: MemoryVault,
-    held: std::sync::Mutex<bool>,
-    released: std::sync::Condvar,
-    reading: std::sync::atomic::AtomicBool,
-    denied: std::sync::atomic::AtomicBool,
-}
-
-impl HeldVault {
-    fn hold(&self, held: bool) {
-        *self.0.held.lock().unwrap() = held;
-        self.0.released.notify_all();
-    }
-}
-
-impl app_infra::vault::SecretVault for HeldVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), app_infra::vault::SecretError> {
-        self.0.items.store(account, secret)
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, app_infra::vault::SecretError> {
-        if account == "school-accounts" {
-            self.0.reading.store(true, Ordering::SeqCst);
-            let mut held = self.0.held.lock().unwrap();
-            while *held {
-                held = self.0.released.wait(held).unwrap();
-            }
-            if self.0.denied.load(Ordering::SeqCst) {
-                return Err(app_infra::vault::SecretError::Access("denied".into()));
-            }
-        }
-        self.0.items.load(account)
-    }
-    fn delete(&self, account: &str) -> Result<(), app_infra::vault::SecretError> {
-        self.0.items.delete(account)
-    }
-}
-
-fn saved_credentials() -> crate::session::auth::SchoolCredentials {
+pub(super) fn saved_credentials() -> crate::session::auth::SchoolCredentials {
     crate::session::auth::SchoolCredentials {
         username: "student".into(),
         password: "password".into(),
         otp_secret: "JBSWY3DPEHPK3PXP".into(),
         matrix: String::new(),
     }
-}
-
-// While a Connect reads the vault nothing runs for its account, and a
-// background read must not start a sign-in in that window: it would send the
-// saved password right before the Connect sends the person's.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_background_read_starts_no_sign_in_while_a_connect_reads_the_vault() {
-    let profile = SchoolAuthProfile::Science;
-    let vault = HeldVault::default();
-    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
-    auth.promote(profile, &saved_credentials()).unwrap();
-    let sessions = SchoolSessions::new(None, auth);
-    sessions.assume_configured(profile);
-    // Saving read the item too: what counts from here on is the Connect's.
-    vault.0.reading.store(false, Ordering::SeqCst);
-    vault.hold(true);
-
-    let connect = tokio::spawn({
-        let sessions = sessions.clone();
-        async move { sessions.connect(profile, saved_credentials()).await }
-    });
-    while !vault.0.reading.load(Ordering::SeqCst) {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-
-    let identity = &sessions.0.account(profile).identity;
-    let seen = identity.generation();
-    let background = tokio::spawn({
-        let sessions = sessions.clone();
-        async move {
-            sessions
-                .0
-                .sign_in(profile, seen, identity::How::Background)
-                .await
-        }
-    });
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let started = identity.sign_ins_started();
-    let shown = sessions.snapshot().profile(profile).state;
-    // Released first: a failed assertion must not leave a read blocked.
-    vault.hold(false);
-    assert_eq!(started, 0);
-    assert_eq!(shown, SchoolSessionState::SigningIn);
-    let _ = connect.await.unwrap();
-    let _ = tokio::time::timeout(Duration::from_secs(30), background)
-        .await
-        .expect("the background read goes on once the Connect has its sign-in");
-    assert!(identity.sign_ins_started() >= 1);
-}
-
-// A Retry whose vault read is refused says so: the caller gets a snapshot
-// with the reason, not the one from before the Retry.
-#[tokio::test]
-async fn a_retry_the_vault_refuses_says_why() {
-    let profile = SchoolAuthProfile::Science;
-    let vault = HeldVault::default();
-    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
-    auth.promote(profile, &saved_credentials()).unwrap();
-    let sessions = SchoolSessions::new(None, auth);
-    sessions.assume_configured(profile);
-    let before = sessions.snapshot();
-
-    vault.0.denied.store(true, Ordering::SeqCst);
-    let after = sessions.retry(profile).await;
-    assert!(after.revision > before.revision);
-    let session = after.profile(profile);
-    assert_eq!(session.state, SchoolSessionState::Unavailable);
-    assert_eq!(
-        session.problem.as_ref().map(|problem| problem.kind),
-        Some(SchoolSignInProblemKind::CredentialStore)
-    );
-    assert!(session.presentation.time.is_some());
-    assert_eq!(session.presentation.recovery, [SignInRecovery::Retry]);
-    assert_eq!(sessions.0.account(profile).identity.sign_ins_started(), 1);
-    assert!(sessions.0.account(profile).identity.configured());
 }
 
 // An account that counts as saved while the vault holds no credentials for
@@ -565,7 +447,7 @@ async fn a_retry_the_vault_refuses_says_why() {
 #[tokio::test]
 async fn an_account_whose_credentials_are_gone_is_signed_in_once() {
     let profile = SchoolAuthProfile::TokyoTech;
-    let auth = Arc::new(SchoolAuthService::new(HeldVault::default()));
+    let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     let sessions = SchoolSessions::new(None, auth);
     sessions.assume_configured(profile);
     let identity = &sessions.0.account(profile).identity;
@@ -808,24 +690,18 @@ fn a_school_session_revision_always_carries_its_own_view() {
 }
 
 // A hold nobody goes through (d/wkdrtx), which a 429 starts for as long as
-// its `Retry-After` says and the third failure within ten minutes for ten: no
-// sign-in starts, a background read's, the person's Reload, Retry or Connect
-// alike, and the account says why and until when, with Retry greyed out until
-// then, also right after a Retry. It outlives a relaunch and ends with a
-// sign-out. An ordinary hold gives way to the person's Retry.
+// its `Retry-After` says and the third failure within ten minutes for ten (who
+// it stops: `identity::tests::each_obstacle_stops_who_it_is_for`): the account
+// says why and until when, with Retry greyed out until then, also right after
+// a Retry. It outlives a relaunch and ends with a sign-out.
 #[tokio::test]
-async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
+async fn a_firm_hold_lasts_until_its_end_or_a_sign_out() {
     let profile = SchoolAuthProfile::Science;
     let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     SchoolAuthService::new(vault.clone())
         .promote(profile, &saved_credentials())
         .unwrap();
     let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
-    let retry = |sessions: &SchoolSessions| identity::How::Retry {
-        account: sessions.account_generation(profile),
-        intent: sessions.0.account(profile).identity.begin_connect().intent,
-        credentials: Ok(Some(saved_credentials())),
-    };
     let sessions = launch();
     sessions.0.restore(profile).await;
     let account = sessions.0.account(profile);
@@ -846,27 +722,12 @@ async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     assert!(hold.firm() && hold.until == now + minutes(10));
 
     account.identity.assume_hold(hold.clone());
-    for which in 0..4 {
-        let how = match which {
-            0 => identity::How::Background,
-            1 => identity::How::Web { past_pause: true },
-            2 => retry(&sessions),
-            _ => identity::How::Connect {
-                credentials: saved_credentials(),
-                account: sessions.account_generation(profile),
-                intent: account.identity.begin_connect().intent,
-            },
-        };
-        let seen = account.identity.generation();
-        let ended = sessions.0.sign_in(profile, seen, how).await;
-        assert_eq!(ended, Err(Ended::Unavailable(hold.problem.clone())));
-    }
-    assert_eq!(account.identity.sign_ins_started(), 0);
     let shown = sessions.retry(profile).await.profile(profile).clone();
     assert_eq!(shown.state, SchoolSessionState::Unavailable);
     assert_eq!(shown.presentation.time, Some(hold.until));
     assert_eq!(shown.presentation.recovery, [SignInRecovery::Retry]);
     assert!(shown.presentation.retry_waits);
+    assert_eq!(account.identity.sign_ins_started(), 0);
     assert!(matches!(
         sessions.account_facts(profile).sign_in,
         SignInAdmission::Paused { until } if until == hold.until
@@ -883,13 +744,4 @@ async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     let after = launch();
     after.0.restore(profile).await;
     assert_eq!(after.0.account(profile).identity.held_until(), None);
-
-    // Offline here, so the Retry ends without sending anything.
-    let identity = &after.0.account(profile).identity;
-    identity.set_configured(true);
-    let seen = identity.generation();
-    identity.anomaly(seen);
-    assert!(identity.held_until().is_some() && identity.held_firm().is_none());
-    let _ = after.0.sign_in(profile, seen, retry(&after)).await;
-    assert_eq!(identity.sign_ins_started(), 1);
 }

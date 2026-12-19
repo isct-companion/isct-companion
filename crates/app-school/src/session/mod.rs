@@ -141,6 +141,10 @@ struct Inner {
     #[cfg(not(feature = "demo"))]
     offline: AtomicBool,
     credentials: Arc<CredentialSignal>,
+    /// What the school answers whole sign-ins in a test, which plays none of
+    /// its pages (AGENTS.md §5).
+    #[cfg(test)]
+    logins: identity::tests::Logins,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,6 +210,8 @@ impl SchoolSessions {
             #[cfg(not(feature = "demo"))]
             offline: AtomicBool::new(false),
             credentials: Arc::new(CredentialSignal::default()),
+            #[cfg(test)]
+            logins: identity::tests::Logins::default(),
         }))
     }
 
