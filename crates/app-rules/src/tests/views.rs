@@ -294,7 +294,7 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
         {"id":"good","termId":"2026-1Q","title":"Study","room":"","days":[1],"startTime":"18:00","endTime":"19:00"}
     ]);
     data["scheduleOverrides"] = json!([
-        {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","periods":[5,3],"room":"Elsewhere","hidden":false},
+        {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,3],"room":"Elsewhere","mark":"exam","hidden":false},
         {"id":"wrapped","targetKey":"elsewhere","targetKind":"course","periods":[257,258],"hidden":false}
     ]);
     data["courses"].as_array_mut().unwrap().push(json!({
@@ -313,7 +313,10 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
             .collect::<Vec<_>>(),
         ["course", "good"]
     );
-    // The class stays as scheduled instead of disappearing.
+    // The class stays as scheduled instead of disappearing: none of the
+    // change holds, its other day and its mark included.
+    assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-14").is_empty());
+    assert_eq!(day[0].kind, OccurrenceKind::Course);
     assert_eq!(day[0].start_time, "08:50");
     assert_eq!(day[0].room, "M-101");
     assert_eq!(day[0].overridden, None);
@@ -407,6 +410,19 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         replacement.iter().map(|row| row.kind).collect::<Vec<_>>(),
         vec![OccurrenceKind::Course]
     );
+    // The day's own classes give way to the timetable that replaces them. A
+    // replacement day outside the teaching weeks still teaches, and one that
+    // names no weekday keeps its own.
+    let mut tuesday = data.clone();
+    tuesday["events"] = json!([]);
+    tuesday["courses"][0]["meetings"][0]["days"] = json!([2]);
+    assert!(on(&tuesday, "2026-04-14").is_empty());
+    tuesday["academicCalendar"].as_array_mut().unwrap().extend([
+        json!({"id":"late","date":"2026-06-01","type":"replacement","replacementDay":2}),
+        json!({"id":"unnamed","date":"2026-05-12","type":"replacement"}),
+    ]);
+    assert_eq!(on(&tuesday, "2026-06-01").len(), 1);
+    assert_eq!(on(&tuesday, "2026-05-12").len(), 1);
     data["exceptions"] =
         json!([{"id":"manual","date":"2026-04-14","type":"no-class","label":"Override"}]);
     // A personal exception keeps the label the person typed.
@@ -449,11 +465,76 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     assert!(intensive_days(&periods, "2026-04-01", "2026-04-02", [0, 10]).is_err());
     assert!(intensive_days(&periods, "2026-04-01", "2026-04-02", [4, 3]).is_err());
 
+    // The days the person adds and an intensive course's days take place
+    // whatever the calendar says: on a Sunday holiday, on a day without
+    // classes and after the teaching weeks. An added day meets at the time of
+    // its weekday's meeting, else of the first one, and only where the weekly
+    // class does not run already.
+    data["courses"][0]["meetings"] = json!([
+        {"days":[1],"periods":[1,2],"room":"M-101"}, {"days":[2],"periods":[5,6],"room":"M-102"}
+    ]);
+    data["courses"][0]["overrides"] =
+        json!({"extraClasses":["2026-04-12","2026-04-13","2026-04-14","2026-06-02"]});
+    data["intensiveSchedules"][0]["to"] = json!("2026-06-03");
+    data["intensiveSchedules"][0]["days"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"date":"2026-06-03","periods":[3,4]}));
+    let shown = |data: &Value, date: &str| {
+        on(data, date)
+            .into_iter()
+            .map(|row| (row.key, row.start_time))
+            .collect::<Vec<_>>()
+    };
+    let block = |key: &str, start: &str| (key.to_owned(), start.to_owned());
+    assert_eq!(
+        shown(&data, "2026-04-12"),
+        [
+            block("course-extra-2026-04-12", "08:50"),
+            block("intensive-2026-04-12", "10:45"),
+        ]
+    );
+    assert_eq!(
+        shown(&data, "2026-04-13"),
+        [block("course-weekly-0-2026-04-13", "08:50")]
+    );
+    for date in ["2026-04-14", "2026-06-02"] {
+        let added = [block(&format!("course-extra-{date}"), "13:30")];
+        assert_eq!(shown(&data, date), added);
+    }
+    assert_eq!(
+        shown(&data, "2026-06-03"),
+        [block("intensive-2026-06-03", "10:45")]
+    );
+    // A change names one of the day's sessions: moving the cancelled weekly
+    // class leaves the added one where it is, and the other way round.
+    data["intensiveSchedules"][0]["days"][1]["periods"] = json!([9, 10]);
+    for (moved, stays) in [("weekly-1", "extra"), ("extra", "weekly-1")] {
+        let key = format!("course-{moved}-2026-04-14");
+        data["scheduleOverrides"] =
+            json!([{"id":"move","targetKey":key,"date":"2026-04-16","hidden":false}]);
+        assert_eq!(shown(&data, "2026-04-16"), [block(&key, "13:30")]);
+        let left: Vec<_> = days_between(&data, "2026-04-14", "2026-04-14")[0]
+            .occurrences
+            .iter()
+            .map(|row| row.key.clone())
+            .collect();
+        assert_eq!(
+            left,
+            [
+                format!("course-{stays}-2026-04-14"),
+                "intensive-2026-04-14".to_owned()
+            ]
+        );
+    }
+    data["scheduleOverrides"] = json!([]);
+
     data["intensiveSchedules"] = json!([]);
     data["courses"][0]["meetings"] = json!([{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101","validFrom":"2026-04-20","validTo":"2026-04-27"}]);
     data["courses"][0]["overrides"] = json!({"title":"My title"});
     assert!(on(&data, "2026-04-13").is_empty());
     assert_eq!(on(&data, "2026-04-20")[0].title, "My title");
+    assert!(on(&data, "2026-05-11").is_empty());
 }
 
 #[test]
@@ -2315,6 +2396,38 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             .collect::<Vec<_>>(),
         [("reference:exam-week", Some(SessionMark::Quiz))]
     );
+
+    // The timetable speaks for the weekly class only: a day the person added
+    // and an intensive day stay beside it.
+    let keys = |data: &Value, date: &str| {
+        days_between(data, date, date)[0]
+            .occurrences
+            .iter()
+            .map(|block| block.key.clone())
+            .collect::<Vec<_>>()
+    };
+    data["courses"][0]["overrides"] = json!({"extraClasses":["2026-04-15"]});
+    data["intensiveSchedules"] = json!([{
+        "id":"camp","courseId":"course","from":"2026-04-15","to":"2026-04-15",
+        "days":[{"date":"2026-04-15","periods":[3,4]}]
+    }]);
+    assert_eq!(
+        keys(&data, "2026-04-15"),
+        [
+            "course-extra-2026-04-15",
+            "camp-2026-04-15",
+            "reference:extra"
+        ]
+    );
+    // A weekly class the person cancelled does not run anyway; once they
+    // cancel the published exam, nothing replaces the class.
+    mark_session(&mut data, "course-weekly-0-2026-04-27", "cancelled");
+    assert_eq!(keys(&data, "2026-04-27"), ["reference:monday-exam"]);
+    mark_session(&mut data, "reference:monday-exam", "cancelled");
+    assert_eq!(
+        keys(&data, "2026-04-27"),
+        ["course-weekly-0-2026-04-27", "reference:monday-exam"]
+    );
 }
 
 #[test]
@@ -2437,6 +2550,8 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     }
     data["courses"][0]["meetings"][0]["room"] = json!("");
     assert!(fluid_on(&data).usual_room.is_none());
+    data["intensiveSchedules"] = json!([{"id":"camp","courseId":"fluid","room":"M-278","days":[]}]);
+    assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("M-278"));
 }
 
 #[test]
@@ -2729,6 +2844,88 @@ fn a_user_mark_decides_what_a_session_is() {
         "maybe"
     )
     .is_err());
+
+    // Whatever the calendar makes of the weekly class, the person's change
+    // has the last word. An exam takes place on a holiday, on its own day
+    // and at its own time when it has them.
+    data["academicCalendar"].as_array_mut().unwrap().extend([
+        json!({"id":"off","date":"2026-05-04","type":"holiday"}),
+        json!({"id":"tuesdays","date":"2026-05-18","type":"replacement","replacementDay":2}),
+    ]);
+    let change = |data: &mut Value, key: &str, mut fields: Value| {
+        let rows = data["scheduleOverrides"].as_array_mut().unwrap();
+        rows.retain(|row| row["targetKey"] != key);
+        fields["id"] = json!(key);
+        fields["targetKey"] = json!(key);
+        rows.push(fields);
+    };
+    let holiday = "course-weekly-0-2026-05-04";
+    mark_session(&mut data, holiday, "exam");
+    assert_eq!(agenda(&data, "2026-05-04"), [(OccurrenceKind::Exam, None)]);
+    let own = json!({"date":"2026-05-07","startTime":"14:00","endTime":"15:00"});
+    change(&mut data, holiday, json!({"mark":"exam","exam":own}));
+    assert!(calendar(&data, "2026-05-04").is_empty());
+    let exam = &resolve_day_agenda(&data, "2026-1Q", "2026-05-07")[0];
+    assert_eq!(
+        (exam.kind, exam.start_time.as_str()),
+        (OccurrenceKind::Exam, "14:00")
+    );
+    // A time that cannot be read leaves the exam on the class's day.
+    let unread = json!({"date":"2026-05-07","startTime":"25:00"});
+    change(&mut data, holiday, json!({"mark":"exam","exam":unread}));
+    assert_eq!(agenda(&data, "2026-05-04"), [(OccurrenceKind::Exam, None)]);
+    assert!(agenda(&data, "2026-05-07").is_empty());
+    // A Monday class gives way to the Tuesday timetable unless the person
+    // said it runs; any other mark on it waits for its day to come back.
+    let replaced = "course-weekly-0-2026-05-18";
+    assert!(calendar(&data, "2026-05-18").is_empty());
+    change(&mut data, replaced, json!({"mark":"exam"}));
+    assert!(calendar(&data, "2026-05-18").is_empty());
+    change(&mut data, replaced, json!({"mark":"class"}));
+    assert_eq!(
+        agenda(&data, "2026-05-18"),
+        [(OccurrenceKind::Course, None)]
+    );
+    // A class both moved and cancelled is cancelled on its new day, and a
+    // hidden one is on no day.
+    let last = "course-weekly-0-2026-05-25";
+    change(
+        &mut data,
+        last,
+        json!({"date":"2026-05-26","mark":"cancelled"}),
+    );
+    assert!(calendar(&data, "2026-05-25").is_empty());
+    assert_eq!(
+        calendar(&data, "2026-05-26"),
+        [(OccurrenceKind::Course, Some(true))]
+    );
+    change(&mut data, last, json!({"date":"2026-05-26","hidden":true}));
+    assert!(calendar(&data, "2026-05-25").is_empty());
+    assert!(calendar(&data, "2026-05-26").is_empty());
+    // An added day and an intensive day take the same changes.
+    data["courses"][0]["overrides"] = json!({"extraClasses":["2026-05-20"]});
+    data["intensiveSchedules"] = json!([{
+        "id":"camp","courseId":"course","from":"2026-05-21","to":"2026-05-22",
+        "days":[{"date":"2026-05-21","periods":[3,4]},{"date":"2026-05-22","periods":[3,4]}]
+    }]);
+    mark_session(&mut data, "course-extra-2026-05-20", "cancelled");
+    assert_eq!(
+        calendar(&data, "2026-05-20"),
+        [(OccurrenceKind::Course, Some(true))]
+    );
+    mark_session(&mut data, "camp-2026-05-21", "exam");
+    assert_eq!(agenda(&data, "2026-05-21"), [(OccurrenceKind::Exam, None)]);
+    change(
+        &mut data,
+        "camp-2026-05-22",
+        json!({"date":"2026-05-23","periods":[5,6]}),
+    );
+    assert!(calendar(&data, "2026-05-22").is_empty());
+    let moved = &resolve_day_agenda(&data, "2026-1Q", "2026-05-23")[0];
+    assert_eq!(
+        (moved.key.as_str(), moved.start_time.as_str()),
+        ("camp-2026-05-22", "13:30")
+    );
 }
 
 #[test]

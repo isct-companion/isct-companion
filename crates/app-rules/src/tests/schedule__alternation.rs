@@ -58,6 +58,12 @@ fn published_sessions_show_only_the_chosen_group() {
     // The exam falls after the teaching range but is a published session.
     let exam = &blocks(&data, "2026-3Q", "2026-11-27")[0];
     assert_eq!(alternation(exam).session.as_deref(), Some("exam"));
+    // A published date is that of the meeting on its weekday only.
+    let friday = data["courses"][0]["meetings"][0].clone();
+    let mut monday = friday.clone();
+    monday["days"] = json!([1]);
+    data["courses"][0]["meetings"] = json!([friday, monday]);
+    assert_eq!(blocks(&data, "2026-3Q", "2026-10-23").len(), 1);
 }
 
 #[test]
