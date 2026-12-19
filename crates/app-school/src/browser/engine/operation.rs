@@ -29,6 +29,7 @@
 //! the sessions' queue keeps everything behind it in order.
 
 use super::*;
+use crate::browser::policy::{is_logout_url, reopen_url};
 use crate::session::{SchoolSessionState, WebStop, WEB_OPERATION_DEADLINE};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;

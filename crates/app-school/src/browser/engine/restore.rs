@@ -1,5 +1,6 @@
 //! Restore records for the last visible school page.
 use super::*;
+use crate::browser::policy::restore_record;
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct RestoreRecord {

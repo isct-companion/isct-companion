@@ -1000,7 +1000,7 @@ checks:
       - crates/app-local/src/ingest/kyomu.rs
       - crates/app-rules/src/school/kyomu.rs
       - crates/app-jobs/src/school/kyomu.rs
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/presentation.rs
     verified: null
 
   - id: CLOUD-DRIVE-WRITE
@@ -1711,7 +1711,9 @@ checks:
       while the panel is open cannot be triggered by hand; it rests on the
       answer-once guard, which answers Cancel when dropped.
     covers:
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/presentation.rs
+      - crates/app-school/src/browser/engine/requests.rs
+      - crates/app-school/src/browser/engine/toolbar.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
@@ -4330,7 +4332,8 @@ checks:
       - crates/app-core/src/assignments/workspaces.rs
       - crates/app-school/src/browser/policy.rs
       - crates/app-school/src/session/address.rs
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/requests.rs
+      - crates/app-school/src/browser/engine/uploads.rs
       - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/assignments/hand_in.rs
       - crates/adpt-isct/assets/assignment-upload.js
@@ -5048,7 +5051,8 @@ checks:
       page Reload reopens are in the Core web operation suite.
     covers:
       - crates/app-school/src/browser/engine/operation.rs
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/reports.rs
+      - crates/app-school/src/browser/engine/toolbar.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src/features/school-web/SchoolWebControls.tsx
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
@@ -5110,7 +5114,8 @@ checks:
       real LMS session that ended; the threshold and the skip rules are in the
       Core school browser suite.
     covers:
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/away.rs
+      - crates/app-school/src/browser/engine/presentation.rs
       - crates/app-core/src/facade/background.rs
       - crates/app-core/src/facade/school.rs
       - apps/desktop/src-tauri/src/lib.rs
@@ -9507,7 +9512,7 @@ checks:
       The entry rule is exercised in the school_browser suite; that the real
       WebKit view and its cookies then sign in is a glance in the real app.
     covers:
-      - crates/app-school/src/browser/engine/mod.rs
+      - crates/app-school/src/browser/engine/presentation.rs
       - crates/app-school/src/browser/engine/operation.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
     verified: null
