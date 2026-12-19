@@ -23,6 +23,7 @@ mod about;
 mod android_tls;
 mod campus_print;
 mod clock;
+mod credential_import;
 mod diagnostics;
 mod error;
 mod exam_share;
@@ -37,6 +38,7 @@ pub use campus_print::{
     CampusPrintMessage, CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities,
 };
 pub use clock::{clock_offset_ms, wake_delay_ms};
+pub use credential_import::{import_otp, parse_matrix_text, OtpImportAccount};
 pub use diagnostics::{export_application_logs, feedback_form_url};
 pub use error::{error_copy_key, CoreFailure, SdkError};
 pub use json::JsonValue;

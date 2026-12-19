@@ -8188,7 +8188,8 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupPage.kt
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/ResetPage.kt
-      - crates/app-ffi/src/ports.rs
+      - crates/app-ffi/src/ports/cloud_storage.rs
+      - crates/app-ffi/src/ports/google_drive.rs
     verified: null
 
   - id: IOS-PRIVACY-POLICY
@@ -9652,7 +9653,7 @@ checks:
       - crates/app-school/src/browser/engine/otp.rs
       - crates/app-school/src/session/auth/otp_enrollment.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
-      - crates/app-ffi/src/ports.rs
+      - crates/app-ffi/src/ports/browser.rs
       - crates/app-ffi/src/session.rs
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
       - apps/ios/IsctCompanion/Core/WebRouter.swift
