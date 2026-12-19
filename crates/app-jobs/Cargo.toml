@@ -29,7 +29,6 @@ rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
-rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 sha2 = "0.11"
@@ -49,6 +48,8 @@ app-school = { path = "../app-school", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
 # The phones' reminder passes are tested on every build.
 app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
+# Tests look into the files the store keeps.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]
