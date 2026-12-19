@@ -1,7 +1,21 @@
 //! The account's one sign-in: who asks for it and waits for it, and the task
 //! that runs it, from the credentials to what is kept of its end.
+//!
+//! The sign-in belongs to the identity, not to whoever asked: a caller that
+//! stops waiting leaves it running for the others; signing out, a reset,
+//! Core's shutdown and the system taking the background time back end it,
+//! and the person's Connect or Retry replaces it. It holds its permit from
+//! its start until its vault writes landed, so signing out deletes only
+//! after them. Passwords go out only when the identity provider shows its
+//! sign-in page, and a refusal is kept with the credentials it is about, so
+//! Core does not send them again on its own until they change or the person
+//! retries.
 
-use super::{problem, Ended, Flight, SignInAdmission, State, Trust};
+use super::{
+    problem,
+    state::{Activity, Done, Next, State},
+    Ended, Identity,
+};
 use crate::session::{
     auth::{SchoolAuthProfile, SchoolCredentials},
     guard,
@@ -27,40 +41,39 @@ pub(in crate::session) enum How {
     /// A web operation's one sign-in. `past_pause`: the person's Reload on
     /// the sign-in page, which may go through an ordinary hold, never
     /// through a refusal.
-    Web { past_pause: bool },
-    /// The person's Retry: once through a refusal or an ordinary hold. It runs in
-    /// account generation `account`, whose permit the Retry took first.
-    Retry {
-        account: u64,
-        intent: u64,
-        /// What its read of the vault gave; `Err` says why it gave nothing.
-        credentials: Result<Option<SchoolCredentials>, String>,
+    Web {
+        past_pause: bool,
     },
-    /// The person's Connect with these credentials, in account generation
-    /// `account`, whose permit the Connect took before it read the vault.
-    Connect {
-        credentials: SchoolCredentials,
-        account: u64,
-        intent: u64,
-    },
+    Person(Asked),
+}
+
+/// The person's Connect or Retry, at the end of its turn (`PersonTurn`).
+#[derive(Clone)]
+pub(in crate::session) struct Asked {
+    pub(in crate::session) attempt: u64,
+    /// The account generation it is bound to, whose permit it took before it
+    /// read the vault: a sign-out or reset begun since stops it.
+    pub(in crate::session) account: u64,
+    pub(in crate::session) action: Action,
+}
+
+#[derive(Clone)]
+pub(in crate::session) enum Action {
+    /// With these credentials.
+    Connect(SchoolCredentials),
+    /// With what its read of the vault gave; `Err` says why it gave nothing.
+    Retry(Result<Option<SchoolCredentials>, String>),
 }
 
 impl How {
-    fn lifts_refusal(&self) -> bool {
-        matches!(self, Self::Retry { .. } | Self::Connect { .. })
-    }
-
-    /// The account generation the person's action is bound to: its sign-in
-    /// runs only in it, and a sign-out or reset begun since stops it.
-    fn bound(&self) -> Option<u64> {
-        match self {
-            Self::Retry { account, .. } | Self::Connect { account, .. } => Some(*account),
-            Self::Background | Self::Web { .. } => None,
-        }
-    }
-
-    fn lifts_hold(&self) -> bool {
-        self.lifts_refusal() || matches!(self, Self::Web { past_pause: true })
+    pub(super) fn connects(&self) -> bool {
+        matches!(
+            self,
+            Self::Person(Asked {
+                action: Action::Connect(_),
+                ..
+            })
+        )
     }
 }
 
@@ -100,154 +113,103 @@ fn unreadable(error: &str) -> End {
     ))
 }
 
+impl Identity {
+    pub(in crate::session) fn cancel_flight(&self) {
+        if let Activity::SignIn { cancel, .. } = &guard(&self.state).activity {
+            cancel.cancel();
+        }
+    }
+
+    pub(in crate::session) async fn wait_flight(&self) {
+        let running = match &guard(&self.state).activity {
+            Activity::SignIn { done, .. } => Some(done.clone()),
+            Activity::Idle | Activity::Person { .. } => None,
+        };
+        if let Some(mut done) = running {
+            let _ = done.wait_for(Option::is_some).await;
+        }
+    }
+}
+
 impl Inner {
     /// Makes sure `profile` has an identity newer than `seen`: one that
     /// appeared meanwhile is used as it is; otherwise this joins the running
-    /// sign-in or starts one, unless the facts hold it back (no credentials,
-    /// a refusal of them, a hold). The person's Connect never joins: it
-    /// replaces the running sign-in with its own at once.
+    /// sign-in or starts one, unless something stands in the way
+    /// (`State::next`). The person's Connect or Retry never joins: it
+    /// replaced the running sign-in when its turn began.
     pub(in crate::session) async fn sign_in(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         seen: u64,
         how: How,
     ) -> Result<u64, Ended> {
-        let account = self.account(profile);
-        let identity = &account.identity;
-        let joins = !matches!(how, How::Connect { .. } | How::Retry { .. });
+        let state = &self.account(profile).identity.state;
+        let person = matches!(how, How::Person(_));
         loop {
-            // A person's Connect or Retry is reading the vault: its sign-in
-            // comes next, and this looks again when it took over.
-            let mut held = false;
-            let mut done = {
-                let mut state = guard(&identity.state);
-                if matches!(&how, How::Connect { intent, .. } | How::Retry { intent, .. } if state.connect_intent != *intent)
-                {
-                    return Err(Ended::Stopped);
-                }
-                let newer = state.generation > seen
-                    && state.snapshot.is_some()
-                    && state.trust != Trust::Invalid;
-                if newer && !how.lifts_refusal() {
-                    return Ok(state.generation);
-                }
-                let running = state
-                    .flight
-                    .as_ref()
-                    .filter(|_| joins)
-                    .map(|flight| flight.done.clone())
-                    .or_else(|| {
-                        let person = state.person.as_ref().filter(|_| joins)?;
-                        held = true;
-                        Some(person.closes.subscribe())
-                    });
-                match running {
-                    Some(done) => done,
-                    None => {
-                        // No credentials go out through a firm hold, whoever
-                        // asks (d/wkdrtx).
-                        if let Some(hold) = state.held_firm() {
-                            return Err(Ended::Unavailable(hold.problem.clone()));
-                        }
-                        match &state.flight {
-                            Some(replaced) => replaced.cancel.cancel(),
-                            None if joins => self.admission(profile, &state, &how)?,
-                            None => {}
-                        }
-                        let permit = match how.bound() {
-                            Some(generation) => account.owner.permit_of(generation),
-                            None => account.owner.permit(),
-                        };
-                        let Some(permit) = permit else {
-                            return Err(Ended::Stopped);
-                        };
-                        state.flights += 1;
-                        let id = state.flights;
-                        let (sender, done) = watch::channel(None);
-                        let cancel = permit.cancel().child_token();
-                        let previous = state.flight.replace(Flight {
-                            id,
-                            done: done.clone(),
-                            cancel: cancel.clone(),
-                        });
-                        let inner = self.clone();
-                        let how = how.clone();
-                        let started = self.tasks.spawn(async move {
-                            let result = inner.signing_in(profile, id, how, permit, cancel).await;
-                            let _ = sender.send(Some(result));
-                        });
-                        if !started {
-                            state.flight = previous;
-                            return Err(Ended::Stopped);
-                        }
-                        // The person's own sign-in took over from its read.
-                        state.person = None;
-                        done
-                    }
+            // Decided and started under one hold of the state.
+            let waits = {
+                let mut state = guard(state);
+                match state.next(seen, &how, || self.auth.refusal(profile)) {
+                    Next::Ends(result) => return result,
+                    Next::Joins(done) => Ok(done),
+                    Next::AwaitsPerson(over) => Err(over),
+                    Next::Starts => Ok(self
+                        .start(profile, &mut state, &how)
+                        .ok_or(Ended::Stopped)?),
                 }
             };
             self.publish();
+            let mut done = match waits {
+                Ok(done) => done,
+                Err(mut over) => {
+                    let _ = over.changed().await;
+                    continue;
+                }
+            };
             let ended = match done.wait_for(Option::is_some).await {
                 Ok(result) => result.clone(),
                 Err(_) => None,
             };
-            if held {
-                continue;
-            }
             match ended.unwrap_or(Err(Ended::Stopped)) {
-                // A Connect replaced the sign-in this waited for: wait for
-                // the Connect's.
+                // The person replaced the sign-in this waited for: theirs
+                // comes next.
                 Err(Ended::Stopped)
-                    if joins && {
-                        let state = guard(&identity.state);
-                        state.flight.is_some() || state.person.is_some()
-                    } => {}
-                Err(Ended::NotSaved { generation }) if joins => return Ok(generation),
+                    if !person && !matches!(guard(state).activity, Activity::Idle) => {}
+                Err(Ended::NotSaved { generation }) if !person => return Ok(generation),
                 result => return result,
             }
         }
     }
 
-    /// Why a sign-in on Core's own (or a web operation's) may not start now.
-    /// The one rule: `sign_in` asks it before starting one, and sync asks it
-    /// for a background sign-in (`identity_facts`).
-    fn admission(&self, profile: SchoolAuthProfile, state: &State, how: &How) -> Result<(), Ended> {
-        if !state.configured {
-            return Err(Ended::NotConfigured);
-        }
-        if let Some(hold) = state.held_firm() {
-            return Err(Ended::Unavailable(hold.problem.clone()));
-        }
-        if !how.lifts_refusal() {
-            if let Some(problem) = self.auth.refusal(profile) {
-                return Err(Ended::Refused(problem));
-            }
-        }
-        match state.held() {
-            Some(hold) if !how.lifts_hold() => Err(Ended::Unavailable(hold.problem.clone())),
-            _ => Ok(()),
-        }
-    }
-
-    /// Whether a site of `profile` may take a new instance by SSO alone
-    /// (the rule `site::ready` follows), and whether a background sign-in
-    /// may start now (the rule `sign_in` follows).
-    pub(in crate::session) fn identity_facts(
-        &self,
+    /// Starts the sign-in of `how`; `None` when a barrier or Core's shutdown
+    /// admits none.
+    fn start(
+        self: &Arc<Self>,
         profile: SchoolAuthProfile,
-    ) -> (bool, SignInAdmission) {
-        let state = guard(&self.account(profile).identity.state);
-        let identity = state.silent_sso();
-        let admission = match self.admission(profile, &state, &How::Background) {
-            Ok(()) => SignInAdmission::Allowed,
-            Err(Ended::Unavailable(_)) => SignInAdmission::Paused {
-                until: state
-                    .held()
-                    .map_or_else(app_infra::clock::now, |hold| hold.until),
-            },
-            Err(_) => SignInAdmission::Person,
-        };
-        (identity, admission)
+        state: &mut State,
+        how: &How,
+    ) -> Option<Done> {
+        let owner = &self.account(profile).owner;
+        let permit = match how {
+            How::Person(asked) => owner.permit_of(asked.account),
+            How::Background | How::Web { .. } => owner.permit(),
+        }?;
+        let (sender, done) = watch::channel(None);
+        let cancel = permit.cancel().child_token();
+        let (attempt, before) = state.begin_sign_in(how, done.clone(), cancel.clone());
+        let inner = self.clone();
+        let how = how.clone();
+        let started = self.tasks.spawn(async move {
+            let result = inner
+                .signing_in(profile, attempt, how, permit, cancel)
+                .await;
+            let _ = sender.send(Some(result));
+        });
+        if !started {
+            state.activity = before;
+            return None;
+        }
+        Some(done)
     }
 
     /// The sign-in task: runs the flow within `SIGN_IN_DEADLINE`, then
@@ -255,7 +217,7 @@ impl Inner {
     async fn signing_in(
         self: Arc<Self>,
         profile: SchoolAuthProfile,
-        id: u64,
+        attempt: u64,
         how: How,
         permit: Permit,
         cancel: CancellationToken,
@@ -277,7 +239,7 @@ impl Inner {
         // maintenance and a 429, which holds by itself, do not.
         let failed = submitted.load(Ordering::SeqCst)
             && match &end {
-                None => !guard(&self.account(profile).identity.state).current(id),
+                None => !guard(&self.account(profile).identity.state).signing_in(attempt),
                 Some(None | Some(End::Unavailable(_))) => true,
                 // A page the school stops at after accepting the
                 // credentials (the LMS's site policies) is not theirs.
@@ -285,7 +247,7 @@ impl Inner {
                 Some(Some(_)) => false,
             };
         if failed {
-            self.account(profile).identity.count_failure();
+            guard(&self.account(profile).identity.state).count_failure();
         }
         // The school asked to slow down: nothing lifts it early, a Connect
         // included.
@@ -316,12 +278,12 @@ impl Inner {
             }
         };
         let result = self
-            .finish_sign_in(profile, id, permit.generation(), &how, used, end)
+            .finish_sign_in(profile, attempt, permit.generation(), &how, used, end)
             .await;
         if failed || limited {
             self.persist(profile, permit.generation()).await;
         }
-        self.account(profile).identity.land(id);
+        guard(&self.account(profile).identity.state).land(attempt);
         drop(permit);
         self.changed();
         self.publish();
@@ -341,11 +303,11 @@ impl Inner {
         used: &mut Option<SchoolCredentials>,
     ) -> End {
         let credentials = match how {
-            How::Connect { credentials, .. } => credentials.clone(),
-            How::Retry { credentials, .. } => match credentials {
-                Ok(Some(credentials)) => credentials.clone(),
-                Ok(None) => return End::NotConfigured,
-                Err(error) => return unreadable(error),
+            How::Person(asked) => match &asked.action {
+                Action::Connect(credentials) => credentials.clone(),
+                Action::Retry(Ok(Some(credentials))) => credentials.clone(),
+                Action::Retry(Ok(None)) => return End::NotConfigured,
+                Action::Retry(Err(error)) => return unreadable(error),
             },
             How::Background | How::Web { .. } => {
                 let Some(permit) = self.account(profile).owner.permit_of(account) else {
@@ -361,7 +323,7 @@ impl Inner {
                     Ok(Ok(Some(saved))) => {
                         // A refusal kept with exactly these credentials holds
                         // them back.
-                        if let Some(refusal) = saved.refusal.filter(|_| !how.lifts_refusal()) {
+                        if let Some(refusal) = saved.refusal {
                             return End::Refused {
                                 problem: refusal,
                                 sent: false,
@@ -445,7 +407,7 @@ impl Inner {
         }
     }
 
-    /// Applies a sign-in's end (`Identity::apply`), then what is kept of it,
+    /// Applies a sign-in's end (`State::apply`), then what is kept of it,
     /// only for the credentials it `used`: the person's Connect input becomes
     /// the verified credentials once the school accepts it, a sign-in with
     /// the saved ones that the school accepts drops their refusal, and a
@@ -460,7 +422,7 @@ impl Inner {
     async fn finish_sign_in(
         &self,
         profile: SchoolAuthProfile,
-        id: u64,
+        attempt: u64,
         account: u64,
         how: &How,
         used: Option<SchoolCredentials>,
@@ -472,9 +434,9 @@ impl Inner {
         let _commit = self.account(profile).commit.lock().await;
         let owner = &self.account(profile).owner;
         let identity = &self.account(profile).identity;
-        let connect = matches!(how, How::Connect { .. });
+        let connect = how.connects();
         let sent = matches!(end, End::Refused { sent: true, .. });
-        let Some(result) = identity.apply(id, connect, end) else {
+        let Some(result) = guard(&identity.state).apply(attempt, connect, end) else {
             log::info!(target: "app_school::session", "a replaced sign-in ended profile={profile:?}");
             return Err(Ended::Stopped);
         };

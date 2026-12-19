@@ -1,13 +1,10 @@
 //! The account's one verification: whether the school still takes the
 //! identity, asked by one bounded SSO with no password.
 
-use super::Trust;
-use crate::session::{
-    auth::SchoolAuthProfile, guard, site::Walked, Inner, Permit, Snapshot, VERIFIED_FRESH,
-    VERIFY_DEADLINE,
-};
+use super::state::State;
+use crate::session::{auth::SchoolAuthProfile, guard, Inner, Permit, Snapshot, VERIFY_DEADLINE};
 use std::sync::Arc;
-use tokio::{sync::watch, time::Instant};
+use tokio::sync::watch;
 
 /// How a verification ended.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,41 +31,17 @@ impl Inner {
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
     ) -> Checked {
-        let account = self.account(profile);
-        let identity = &account.identity;
         let mut done = {
-            let mut state = guard(&identity.state);
-            if let Trust::Verified(at) = state.trust {
-                if state.snapshot.is_some() && at.elapsed() < VERIFIED_FRESH {
-                    return Checked::Verified(state.generation);
-                }
+            let mut state = guard(&self.account(profile).identity.state);
+            if let Some(generation) = state.fresh() {
+                return Checked::Verified(generation);
             }
-            if let Some(check) = &state.check {
-                check.clone()
-            } else {
-                let Some(snapshot) = state
-                    .snapshot
-                    .clone()
-                    .filter(|_| state.trust != Trust::Invalid)
-                else {
-                    return Checked::Expired;
-                };
-                let Some(permit) = account.owner.permit() else {
-                    return Checked::Unconfirmed;
-                };
-                let generation = state.generation;
-                let (sender, done) = watch::channel(None);
-                state.check = Some(done.clone());
-                let inner = self.clone();
-                let started = self.tasks.spawn(async move {
-                    let checked = inner.checking(profile, snapshot, generation, permit).await;
-                    let _ = sender.send(Some(checked));
-                });
-                if !started {
-                    state.check = None;
-                    return Checked::Unconfirmed;
-                }
-                done
+            match state.check.clone() {
+                Some(check) => check,
+                None => match self.start_check(profile, &mut state) {
+                    Ok(check) => check,
+                    Err(checked) => return checked,
+                },
             }
         };
         let checked = match done.wait_for(Option::is_some).await {
@@ -76,6 +49,30 @@ impl Inner {
             Err(_) => Checked::Unconfirmed,
         };
         checked
+    }
+
+    /// `Err` is the answer when there is nothing to ask about, or a barrier
+    /// or Core's shutdown admits no verification.
+    fn start_check(
+        self: &Arc<Self>,
+        profile: SchoolAuthProfile,
+        state: &mut State,
+    ) -> Result<watch::Receiver<Option<Checked>>, Checked> {
+        let snapshot = state.known.usable().cloned().ok_or(Checked::Expired)?;
+        let permit = self.account(profile).owner.permit();
+        let permit = permit.ok_or(Checked::Unconfirmed)?;
+        let generation = state.generation;
+        let (sender, done) = watch::channel(None);
+        let inner = self.clone();
+        let started = self.tasks.spawn(async move {
+            let checked = inner.checking(profile, snapshot, generation, permit).await;
+            let _ = sender.send(Some(checked));
+        });
+        if !started {
+            return Err(Checked::Unconfirmed);
+        }
+        state.check = Some(done.clone());
+        Ok(done)
     }
 
     /// The verification task: the SSO, then its verdict recorded while the
@@ -98,35 +95,8 @@ impl Inner {
             }
         };
         let account = permit.generation();
-        let identity = &self.account(profile).identity;
-        let checked = {
-            let mut state = guard(&identity.state);
-            state.check = None;
-            if state.generation != generation {
-                // A sign-in made a newer identity meanwhile: it decides.
-                match state.trust {
-                    Trust::Verified(_) if state.snapshot.is_some() => {
-                        Checked::Verified(state.generation)
-                    }
-                    _ => Checked::Unconfirmed,
-                }
-            } else {
-                match walked {
-                    Some(Walked::Ready(fresh)) => {
-                        state.generation += 1;
-                        state.snapshot = Some(Arc::new(fresh));
-                        state.trust = Trust::Verified(Instant::now());
-                        state.accepted();
-                        Checked::Verified(state.generation)
-                    }
-                    Some(Walked::SignIn) => {
-                        state.trust = Trust::Invalid;
-                        Checked::Expired
-                    }
-                    Some(Walked::Failed) | None => Checked::Unconfirmed,
-                }
-            }
-        };
+        let state = &self.account(profile).identity.state;
+        let checked = guard(state).checked(generation, walked);
         log::info!(target: "app_school::session", "identity checked profile={profile:?} {checked:?}");
         if checked != Checked::Unconfirmed {
             self.persist(profile, account).await;
