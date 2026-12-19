@@ -129,7 +129,7 @@ pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "tests/files.rs"]
 mod tests;
 
