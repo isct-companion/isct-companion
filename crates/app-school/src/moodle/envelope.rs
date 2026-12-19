@@ -111,7 +111,7 @@ pub(crate) fn has_warnings(value: &Value) -> bool {
             .get("itemid")
             .map(|id| id.to_string())
             .unwrap_or_default();
-        log::info!(target: "app_core::net::moodle", "LMS warning item={item} itemid={id} code={code}");
+        log::info!(target: "app_school::moodle", "LMS warning item={item} itemid={id} code={code}");
         // A course or module the student cannot open (hidden, restricted,
         // not yet available) cannot be read by any transport.
         if !matches!(item, "course" | "module") {

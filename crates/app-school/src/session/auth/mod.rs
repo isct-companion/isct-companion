@@ -724,7 +724,7 @@ impl SchoolAuthService {
         refusals: HashMap<SchoolAuthProfile, Refusal>,
     ) {
         if let Err(error) = self.write_refusals(&refusals) {
-            log::warn!(target: "app_core::school_auth", "a refusal that no longer applies was not deleted: {error}");
+            log::warn!(target: "app_school::session", "a refusal that no longer applies was not deleted: {error}");
         } else {
             accounts.unsaved_refusals.clear();
         }
@@ -961,7 +961,7 @@ impl SchoolAuthService {
         let key = profile.acceptance_key();
         if self.marker(key).unwrap_or(true) {
             if let Err(error) = self.set_marker(key, false) {
-                log::warn!(target: "app_core::school_auth", "an old acceptance marker was not removed: {error}");
+                log::warn!(target: "app_school::session", "an old acceptance marker was not removed: {error}");
                 refusal.after_marker = true;
                 refusals.insert(profile, refusal);
                 accounts.refusals = Some(refusals.clone());

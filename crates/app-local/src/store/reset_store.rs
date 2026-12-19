@@ -127,7 +127,7 @@ impl DataStore {
         self.committed_tables(&migrations::all_tables());
         // Best effort: a busy reader keeps the free pages for reuse.
         if let Err(error) = writer.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);") {
-            log::warn!(target: "app_core::reset", "The store compaction was skipped: {error}");
+            log::warn!(target: "app_local::store", "The store compaction was skipped: {error}");
         }
         Ok(before.saturating_sub(cache_bytes(&writer)?))
     }
@@ -178,7 +178,7 @@ impl DataStore {
             .writer()
             .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
         {
-            log::warn!(target: "app_core::reset", "The store compaction was skipped: {error}");
+            log::warn!(target: "app_local::store", "The store compaction was skipped: {error}");
         }
         Ok(Cleared {
             rows: cache_rows + user.rows,

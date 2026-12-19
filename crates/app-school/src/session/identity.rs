@@ -588,7 +588,7 @@ impl Identity {
     fn count_failure(&self) {
         let mut state = guard(&self.state);
         if let Some(hold) = state.failures.record(app_infra::clock::now()) {
-            log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures");
+            log::warn!(target: "app_school::session", "sign-ins stopped after repeated failures");
             state.set_hold(hold);
         }
     }
@@ -959,7 +959,7 @@ impl Inner {
         if self.is_offline() {
             return End::Offline;
         }
-        log::info!(target: "app_core::school_session", "signing in profile={profile:?}");
+        log::info!(target: "app_school::session", "signing in profile={profile:?}");
         let end = match profile {
             SchoolAuthProfile::Science => {
                 let used = &self.account(profile).otp_used;
@@ -1041,13 +1041,13 @@ impl Inner {
         let connect = matches!(how, How::Connect { .. });
         let sent = matches!(end, End::Refused { sent: true, .. });
         let Some(result) = identity.apply(id, connect, end) else {
-            log::info!(target: "app_core::school_session", "a replaced sign-in ended profile={profile:?}");
+            log::info!(target: "app_school::session", "a replaced sign-in ended profile={profile:?}");
             return Err(Ended::Stopped);
         };
         let mut result = result;
         match (result.clone(), used) {
             (Ok(generation), Some(credentials)) => {
-                log::info!(target: "app_core::school_session", "signed in profile={profile:?} generation={generation}");
+                log::info!(target: "app_school::session", "signed in profile={profile:?} generation={generation}");
                 // The school saw every secret these credentials hold. The
                 // write holds a permit of the generation until it lands: a
                 // sign-out begun meanwhile deletes after it, and one begun
@@ -1070,14 +1070,14 @@ impl Inner {
                             Err(_) => Some("the vault write did not finish".to_owned()),
                         };
                         if let Some(error) = failure {
-                            log::warn!(target: "app_core::school_session", "verified credentials not saved profile={profile:?}: {error}");
+                            log::warn!(target: "app_school::session", "verified credentials not saved profile={profile:?}: {error}");
                             if connect {
                                 result = Err(Ended::NotSaved { generation });
                             }
                         }
                     }
                     None => {
-                        log::info!(target: "app_core::school_session", "verified credentials not saved profile={profile:?}: a sign-out began");
+                        log::info!(target: "app_school::session", "verified credentials not saved profile={profile:?}: a sign-out began");
                         if connect {
                             result = Err(Ended::Stopped);
                         }
@@ -1089,7 +1089,7 @@ impl Inner {
             (Err(Ended::Refused(problem)), Some(credentials))
                 if sent && !(connect && problem.kind.needs_web()) =>
             {
-                log::info!(target: "app_core::school_session", "sign-in refused profile={profile:?} kind={:?}", problem.kind);
+                log::info!(target: "app_school::session", "sign-in refused profile={profile:?} kind={:?}", problem.kind);
                 if let Some(permit) = owner.permit_of(account) {
                     let auth = self.auth.clone();
                     let kept = problem.clone();
@@ -1099,7 +1099,7 @@ impl Inner {
                     })
                     .await;
                     if let Ok(Err(error)) = recorded {
-                        log::error!(target: "app_core::school_session", "refusal held but not saved profile={profile:?}: {error}");
+                        log::error!(target: "app_school::session", "refusal held but not saved profile={profile:?}: {error}");
                     }
                 }
             }
@@ -1109,11 +1109,11 @@ impl Inner {
             // forever. The saved metadata stays, so the next process reads
             // the vault once more (`SchoolAuthService::status`).
             (Err(Ended::NotConfigured), _) => {
-                log::info!(target: "app_core::school_session", "sign-in found no saved credentials profile={profile:?}");
+                log::info!(target: "app_school::session", "sign-in found no saved credentials profile={profile:?}");
                 identity.set_configured(self.auth.configured(profile));
             }
             (Err(ended), _) => {
-                log::info!(target: "app_core::school_session", "sign-in ended profile={profile:?}: {ended:?}");
+                log::info!(target: "app_school::session", "sign-in ended profile={profile:?}: {ended:?}");
             }
             (Ok(_), None) => {}
         }
@@ -1224,7 +1224,7 @@ impl Inner {
                 }
             }
         };
-        log::info!(target: "app_core::school_session", "identity checked profile={profile:?} {checked:?}");
+        log::info!(target: "app_school::session", "identity checked profile={profile:?} {checked:?}");
         if checked != Checked::Unconfirmed {
             self.persist(profile, account).await;
             self.changed();

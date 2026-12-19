@@ -394,11 +394,11 @@ impl Inner {
             .filter(|site| site_profile(*site) == Some(profile))
             .collect();
         if let Err(error) = self.browser.ensure_apart(id, start, over) {
-            log::warn!(target: "app_core::school_browser", "no view to sign in by hand in: {error}");
+            log::warn!(target: "app_school::browser", "no view to sign in by hand in: {error}");
             self.end_hand(id, false);
             return false;
         }
-        log::info!(target: "app_core::school_browser", "signing in by hand apart from {site:?} profile={profile:?}");
+        log::info!(target: "app_school::browser", "signing in by hand apart from {site:?} profile={profile:?}");
         self.publish_page(site);
         true
     }
@@ -516,12 +516,12 @@ impl SchoolBrowserEngine {
         let accepted = match reads {
             Ok(Ok(reads)) => self.0.sessions.accept_web_sign_in(profile, &reads).await,
             failed => {
-                log::warn!(target: "app_core::school_browser", "the sign-in's cookies were not read: {:?}", failed.map(|read| read.err()));
+                log::warn!(target: "app_school::browser", "the sign-in's cookies were not read: {:?}", failed.map(|read| read.err()));
                 false
             }
         };
         if !accepted {
-            log::info!(target: "app_core::school_browser", "the school does not know the sign-in by hand yet profile={profile:?}");
+            log::info!(target: "app_school::browser", "the school does not know the sign-in by hand yet profile={profile:?}");
             self.0.state.with(|state| {
                 if let Some(hand) = state.hand_mut(id) {
                     hand.taking = false;
@@ -538,7 +538,7 @@ impl SchoolBrowserEngine {
             Err(stop) => Err(stop),
         };
         if let Err(stop) = &written {
-            log::warn!(target: "app_core::school_browser", "the identity of the sign-in by hand was not written: {stop:?}");
+            log::warn!(target: "app_school::browser", "the identity of the sign-in by hand was not written: {stop:?}");
         } else {
             #[cfg(feature = "volatile-web-sessions")]
             self.0.state.with(|state| state.warm.insert(profile));
@@ -547,7 +547,7 @@ impl SchoolBrowserEngine {
         if self.0.end_hand(id, true).is_none() {
             return;
         }
-        log::info!(target: "app_core::school_browser", "signed in by hand profile={profile:?}");
+        log::info!(target: "app_school::browser", "signed in by hand profile={profile:?}");
         if let Some(browser) = shown {
             // The page still asks, though the school accepted the person.
             self.0.state.with(|state| {

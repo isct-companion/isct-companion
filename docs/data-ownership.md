@@ -61,8 +61,9 @@ leaves the device by itself. Views read rows without it.
 
 ## Reset
 
-Settings offers two resets, both decided in Core (`crates/app-core/src/reset.rs`,
-`data/reset_store.rs`) and affecting only this device; neither writes a tombstone.
+Settings offers two resets. Core's reset service decides what to remove and
+`app-local` applies the store changes. Both affect only this device and write
+no tombstones.
 
 - **Clear school caches and resync** deletes the school, reference and derived
   caches (every school-cache table, `offerings`, `offerings_fts`),

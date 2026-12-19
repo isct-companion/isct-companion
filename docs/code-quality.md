@@ -59,7 +59,9 @@ compile time (§3). Review for the two smells that break them
   the reasons it changes, so each part has one owner.
 - **Shells do not decide.** TypeScript, Swift and Kotlin that compute what is
   due, what is valid or what to show next duplicate Core. Move the decision
-  to Core and render its result.
+  to the owning Core crate and render its result. Put pure rules and read
+  models in `app-rules`, scheduled work in `app-jobs`, and intent handling in
+  `app-core`. See [where Core code goes](development.md#where-core-code-goes).
 - **Repeated boundary code goes through one helper.** For example, every
   bridge command validates its native result the same way, through a shared
   validator, not a hand-written check per command.

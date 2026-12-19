@@ -119,7 +119,7 @@ pub(super) fn check(
                 "the syllabus names no room for {id} where 教務 names {room}"
             );
             if !printed.iter().any(|printed| table.same(printed, room)) {
-                log::info!(target: "app_core::data", "{id}: the syllabus names {printed:?}, 教務 {room}");
+                log::info!(target: "app_local::store", "{id}: the syllabus names {printed:?}, 教務 {room}");
             }
         }
     }

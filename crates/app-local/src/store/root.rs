@@ -320,7 +320,7 @@ impl StoreRoot {
         let path = directory.join(migrations::STORE_FILE);
         let built = migrations::create(&path).map_err(StoreOpenError::from);
         finish_candidate(&directory, built)?;
-        log::info!(target: "app_core::data", "Built store generation {id}");
+        log::info!(target: "app_local::store", "Built store generation {id}");
         self.publish(&[Candidate {
             kind: StoreKind::Store,
             generation: Generation {
@@ -396,7 +396,7 @@ impl StoreRoot {
                     collected += 1;
                 }
                 Err(error) => {
-                    log::warn!(target: "app_core::data", "Retired {kind} {generation} stays: {error}")
+                    log::warn!(target: "app_local::store", "Retired {kind} {generation} stays: {error}")
                 }
             }
         }
@@ -499,12 +499,12 @@ fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
     }
     if migrations::upgrade_school(&transaction, school)? {
         transaction.commit()?;
-        log::info!(target: "app_core::data", "School tables of format {school} were upgraded in place");
+        log::info!(target: "app_local::store", "School tables of format {school} were upgraded in place");
         return Ok(false);
     }
     migrations::recreate_cache(&transaction)?;
     transaction.commit()?;
-    log::info!(target: "app_core::data", "School tables of format {school} were emptied");
+    log::info!(target: "app_local::store", "School tables of format {school} were emptied");
     Ok(true)
 }
 

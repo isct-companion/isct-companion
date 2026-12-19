@@ -313,6 +313,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check Core crate layers
+        run: node scripts/checks/crate-layers.mjs
       - uses: ./.github/actions/rust-caches
         with:
           key: portable-core

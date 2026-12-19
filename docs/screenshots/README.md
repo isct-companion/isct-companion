@@ -25,13 +25,13 @@ keeps the full-size captures in `screenshots/{ja,zh,en}/`.
   phase refuses an SDK built with `--demo` under an id that does not end in
   `.demo`, and the other way round.
 - **One clock.** Every reading of the time in Core and the shells goes through
-  `app_core::clock::now` (`clippy.toml` rejects `Utc::now`). In the demo it
+  the clock in `app-infra` (`clippy.toml` rejects `Utc::now`). In the demo it
   starts at the scene's moment and runs on; the desktop page gets the same
   offset as `__ISCT_COMPANION_CLOCK_OFFSET_MS__` (`wallNow()`), the iOS app
   as `clockOffsetMs()` (`AppClock`).
-- **The scene.** `crates/app-core/src/demo/scene.json` is written once into
-  an empty store through the same ingest functions and intents a real sync
-  uses (`app_core::demo::seed`): the course catalog, LMS enrolment, course
+- **The scene.** Core's demo scene is written once into an empty store
+  through the same ingest functions and intents a real sync uses.
+  It includes the course catalog, LMS enrolment, course
   outlines, deadlines and submission states, then term, admission year,
   department, course colours and weekly events, then the items Today lists as
   new. Exams, the academic calendar and department recommendations download

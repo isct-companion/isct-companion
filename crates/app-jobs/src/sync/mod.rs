@@ -283,7 +283,7 @@ impl ReadJob for SyncJob {
                 version,
                 ..
             } if *version == credentials.version => {
-                log::info!(target: "app_core::sync", "{key} ended waiting for {profile:?} ({wait:?}) at credential version {version}");
+                log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} ({wait:?}) at credential version {version}");
                 state.facts.waited.insert(
                     (key.clone(), lease.depth),
                     Waited {
@@ -301,7 +301,7 @@ impl ReadJob for SyncJob {
             KeyEnd::Blocked {
                 profile, version, ..
             } => {
-                log::info!(target: "app_core::sync", "{key} ended waiting for {profile:?} at credential version {version}, now {}; not held", credentials.version);
+                log::info!(target: "app_jobs::sync", "{key} ended waiting for {profile:?} at credential version {version}, now {}; not held", credentials.version);
                 replan = true;
             }
             KeyEnd::Offline { .. } => replan = true,

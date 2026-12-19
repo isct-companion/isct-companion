@@ -112,7 +112,7 @@ impl<J: ReadJob> PlanEngine<J> {
             let engine = self.clone();
             let name = duty.name();
             let started = self.0.tasks.spawn_on(&handle, async move {
-                log::debug!(target: "app_core::plan", "{name} runs");
+                log::debug!(target: "app_jobs::engine", "{name} runs");
                 duty.run().await;
                 if let Some(slot) = guard(&engine.0.state).duties.get_mut(index) {
                     slot.running = false;

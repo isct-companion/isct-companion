@@ -65,7 +65,7 @@ impl<J: ReadJob> PlanEngine<J> {
                 state.evaluate = true;
             }
         }
-        log::debug!(target: "app_core::plan", "deadline {revision} reached");
+        log::debug!(target: "app_jobs::engine", "deadline {revision} reached");
         self.0.wake.notify_one();
         true
     }
@@ -105,7 +105,7 @@ impl<J: ReadJob> PlanEngine<J> {
             let Some(network) = state.opportunities.remove(id) else {
                 return false;
             };
-            log::info!(target: "app_core::plan", "background opportunity {id} ended ({reason:?})");
+            log::info!(target: "app_jobs::engine", "background opportunity {id} ended ({reason:?})");
             let foreground = state.presence().foreground;
             let network_left = state.opportunities.values().any(|network| *network);
             let mut interrupt = Vec::new();

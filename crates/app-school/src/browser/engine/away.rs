@@ -106,7 +106,7 @@ impl SchoolBrowserEngine {
                 && Url::parse(&view.url).is_ok_and(|url| !is_sign_in_page(&url))
         });
         if due {
-            log::info!(target: "app_core::school_browser", "reopening after time away site={site:?}");
+            log::info!(target: "app_school::browser", "reopening after time away site={site:?}");
             let _ = self.reload(site);
         }
     }

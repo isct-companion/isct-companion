@@ -14,8 +14,8 @@ no suitable library exists, and say why in a short comment.
 
 When two places (desktop and mobile, iOS and Android, two pages) need the same
 behaviour, put it in one module with one interface and let each side call it.
-Do not copy the logic. Example: `crates/app-school/src/session` signs in
-over HTTP for every platform, and `crates/app-school/src/browser` decides
+Do not copy the logic. Example: `app_school::session` signs in
+over HTTP for every platform, and `app_school::browser` decides
 when a school page recovers, for every school-web host.
 
 For UI, the same applies to visual values: use the role tokens from
@@ -94,10 +94,11 @@ Allowed exceptions:
 
 ## 4. Consolidate domain logic and state in Rust
 
-`crates/app-core` owns domain decisions, mutations and read models. Shells
-render, forward intents and implement platform ports; they do not maintain
-parallel business state machines. Keep platform handles out of core and use
-compile-time platform adapters. The contracts are decisions in slotledger
+[Core's crates](docs/development.md#where-core-code-goes) own domain
+decisions, mutations and read models. Shells render, forward intents and
+implement platform ports; they do not maintain parallel business state
+machines. Keep platform handles out of core and use compile-time platform
+adapters. The contracts are decisions in slotledger
 (`goal/core-decides-shells-render` and the `approach/` keys that build on it).
 
 New public core/FFI boundaries use typed errors. Remove non-test panic paths

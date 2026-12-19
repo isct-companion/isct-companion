@@ -132,7 +132,7 @@ impl SchoolSessions {
                     let password = self.portal_password(profile).await?;
                     form.set("password", &password);
                     password_sent = true;
-                    log::info!(target: "app_core::school_session", "step: campus VPN password");
+                    log::info!(target: "app_school::session", "step: campus VPN password");
                     submit(&walk, &form, &page).await?
                 }
                 VpnPage::Relay(form) => submit(&walk, &form, &page).await?,

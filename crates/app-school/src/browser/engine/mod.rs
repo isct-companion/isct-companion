@@ -1275,7 +1275,7 @@ impl Inner {
         }
         let browser = event.page.browser;
         log::info!(
-            target: "app_core::school_browser",
+            target: "app_school::browser",
             "load failed site={:?} reason={:?} host={} path={}: {}",
             browser.site,
             event.reason,
@@ -1386,7 +1386,7 @@ impl Inner {
                 NavigationDecision::Allow
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
+                log::info!(target: "app_school::browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NavigationDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1470,7 +1470,7 @@ impl Inner {
                 NewWindowDecision::Popup(id)
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
+                log::info!(target: "app_school::browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NewWindowDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1499,7 +1499,7 @@ impl Inner {
                 .is_some_and(|view| view.popups.iter().any(|open| open.id == popup))
         });
         if is_popup && !event.had_page && event.disposition == DownloadDisposition::Saved {
-            log::info!(target: "app_core::school_browser", "closing a popup that became a download site={:?}", popup.site);
+            log::info!(target: "app_school::browser", "closing a popup that became a download site={:?}", popup.site);
             self.popup_closed(popup, true);
         }
     }
@@ -1792,7 +1792,7 @@ impl Inner {
 /// and path parameters carry SSO tokens and personal data.
 fn denied(site: SchoolSite, reason: DenyReason, url: &Url) {
     log::info!(
-        target: "app_core::school_browser",
+        target: "app_school::browser",
         "denied site={site:?} reason={reason:?} url={}://{}{}",
         url.scheme(),
         url.host_str().unwrap_or(""),

@@ -517,7 +517,7 @@ impl Inner {
                     if recovered || call.signed_in.load(Ordering::SeqCst) {
                         // Only the site refused a session it had just
                         // recovered: the identity is not found invalid.
-                        log::warn!(target: "app_core::school_session", "{site:?} refused a recovered session");
+                        log::warn!(target: "app_school::session", "{site:?} refused a recovered session");
                         let identity = &self.account(profile).identity;
                         identity.anomaly(
                             instance.map_or_else(
@@ -529,7 +529,7 @@ impl Inner {
                         self.publish();
                         return Err(self.stop(self.paused(profile)).into());
                     }
-                    log::info!(target: "app_core::school_session", "{site:?} session expired; rebuilding it");
+                    log::info!(target: "app_school::session", "{site:?} session expired; rebuilding it");
                     recovered = true;
                 }
                 Err(error) => return Err(RunError::Op(error)),
@@ -622,7 +622,7 @@ impl Inner {
             let outcome = bounded(cancel, deadline, self.sso(site, &instance)).await?;
             match outcome {
                 Sso::Ready => {
-                    log::info!(target: "app_core::school_session", "{site:?} session ready instance={}", instance.id);
+                    log::info!(target: "app_school::session", "{site:?} session ready instance={}", instance.id);
                     session.install(instance.clone());
                     self.changed();
                     self.persist(profile, call.account).await;
@@ -633,7 +633,7 @@ impl Inner {
                         // The snapshot this call's own sign-in made is no
                         // identity either: no site may take an instance
                         // from it, and the pause bounds the next sign-in.
-                        log::warn!(target: "app_core::school_session", "{site:?} sent a fresh sign-in back to the sign-in page");
+                        log::warn!(target: "app_school::session", "{site:?} sent a fresh sign-in back to the sign-in page");
                         identity.invalidate(generation);
                         identity.anomaly(generation);
                         self.changed();
@@ -751,7 +751,7 @@ impl Inner {
             Err(SsoError::Walk(WalkError::Http(status))) => Sso::Failed(NetError::Http(status)),
             Err(SsoError::Walk(WalkError::RateLimited(_))) => Sso::Failed(NetError::Http(429)),
             Err(SsoError::Walk(WalkError::Off(what))) => {
-                log::warn!(target: "app_core::school_session", "{site:?} SSO: {what}");
+                log::warn!(target: "app_school::session", "{site:?} SSO: {what}");
                 Sso::Failed(NetError::Invalid(what.into()))
             }
         }
@@ -893,7 +893,7 @@ async fn to_english(walk: &Walk<'_>, page: &Page) -> Result<Option<String>, SsoE
     let fields =
         adpt_isct::kyomu::form::language_postback(&html, adpt_isct::kyomu::form::TO_ENGLISH)
             .ok_or(WalkError::Off("the 教務Web language links changed"))?;
-    log::info!(target: "app_core::school_session", "step: 教務Web in English");
+    log::info!(target: "app_school::session", "step: 教務Web in English");
     match walk.post(&url, &fields, &url, false).await? {
         super::walk::Step::Page(page) => Ok(adpt_isct::maintenance_notice(&page.url, &page.html)),
         super::walk::Step::Redirect(to) if Host::of(&to) == Some(Host::Kyomu) => {

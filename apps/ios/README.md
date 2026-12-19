@@ -1,6 +1,6 @@
 # iOS app
 
-SwiftUI shell over the Rust core (`crates/app-core` through the Swift SDK in
+SwiftUI shell over the Rust core (the `app-core` facade through the Swift SDK in
 `bindings/swift`). The shell renders Core read models, forwards intents and
 implements the platform ports; it keeps no business state of its own. Design:
 the `approach/mobile-*` decisions in slotledger (`npx slotledger status`).

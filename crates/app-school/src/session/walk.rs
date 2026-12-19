@@ -122,7 +122,7 @@ impl<'a> Walk<'a> {
                 200..=299 => {
                     let html = response.text()?;
                     log::info!(
-                        target: "app_core::school_session",
+                        target: "app_school::session",
                         "  page {} markers={}",
                         loggable(&url),
                         markers_of(&html)
@@ -246,7 +246,7 @@ impl<'a> Walk<'a> {
             })
             .await?;
         log::info!(
-            target: "app_core::school_session",
+            target: "app_school::session",
             "{method} {} -> {}{}",
             loggable(url),
             response.status,
