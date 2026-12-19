@@ -881,11 +881,15 @@ async fn a_sign_out_ends_every_activity() {
         }
         let sessions = setup.sessions.clone();
         let leaving = tokio::spawn(async move { sessions.sign_out(PROFILE).await });
-        let account = setup.sessions.0.account(PROFILE);
-        until(|| account.owner.permit().is_none()).await;
-        idle().await;
-        assert_eq!(leaving.is_finished(), submitted.is_some());
-        setup.vault.hold(false);
+        if submitted.is_none() {
+            // It waits for the read. With nothing to wait for, the account
+            // may be open again before anybody looks.
+            let account = setup.sessions.0.account(PROFILE);
+            until(|| account.owner.permit().is_none()).await;
+            idle().await;
+            assert!(!leaving.is_finished());
+            setup.vault.hold(false);
+        }
         assert_eq!(leaving.await.unwrap(), Ok(true));
         let told = match submitted {
             Some(true) => heard("unavailable", Kind::Unanswered),
