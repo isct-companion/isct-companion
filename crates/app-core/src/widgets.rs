@@ -140,7 +140,7 @@ impl Core {
 fn publication(store: &DataStore, now: DateTime<Utc>) -> Result<WidgetPublication, WidgetError> {
     let fields = workspace_changes::loaded_fields(widgets::READS.iter().copied());
     let (workspace, school, _) = store.view(&fields)?;
-    widgets::project(&workspace, &school, now)
+    Ok(widgets::project(&workspace, &school, now)?)
 }
 
 #[derive(Default)]

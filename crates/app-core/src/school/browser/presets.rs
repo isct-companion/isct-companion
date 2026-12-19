@@ -9,86 +9,17 @@
 
 use super::SchoolPageCustomization;
 use crate::lifecycle::SchoolSite;
-use crate::merge::{merge_text, MergedText};
 use crate::school::session::address::{
     is_login_url, GETACCESS_HOST, GETACCESS_RESOURCE_LIST, KYOMU_RETURN_PREFIX, LOGIN_SEGMENTS,
     TSUBAME_HOST, TSUBAME_SIGN_IN_PATHS,
 };
+pub(crate) use app_rules::school::styles::{of_site, SITES};
 use std::collections::HashMap;
 use url::Url;
 
 /// The form controls every site shares, before its own sheet and script.
 const CONTROLS_CSS: &str = include_str!("../../../../../resources/site-styles/controls.css");
 const CONTROLS_JS: &str = include_str!("../../../../../resources/site-styles/controls.js");
-
-/// A site's look as the person can read and change it.
-pub(crate) struct Preset {
-    /// Scoped by the site's marker, `:root[data-isct-site="…"]`.
-    pub(crate) css: &'static str,
-    pub(crate) js: &'static str,
-}
-
-macro_rules! preset {
-    ($site:literal) => {
-        Preset {
-            css: include_str!(concat!(
-                "../../../../../resources/site-styles/",
-                $site,
-                ".css"
-            )),
-            js: include_str!(concat!(
-                "../../../../../resources/site-styles/",
-                $site,
-                ".js"
-            )),
-        }
-    };
-}
-
-static LMS: Preset = preset!("lms");
-static KYOMU: Preset = preset!("kyomu");
-static TSUBAME: Preset = preset!("tsubame");
-static SCIENCE_PORTAL: Preset = preset!("science-portal");
-static TOKYO_PORTAL: Preset = preset!("tokyo-portal");
-static SYLLABUS: Preset = preset!("syllabus");
-
-/// The sites the app has a look for, in the order Settings lists them.
-pub(crate) const SITES: [SchoolSite; 6] = [
-    SchoolSite::ScienceLms,
-    SchoolSite::Kyomu,
-    SchoolSite::SciencePortal,
-    SchoolSite::TokyoPortal,
-    SchoolSite::Tsubame,
-    SchoolSite::Syllabus,
-];
-
-pub(crate) fn of_site(site: SchoolSite) -> Option<&'static Preset> {
-    use SchoolSite::*;
-    match site {
-        ScienceLms => Some(&LMS),
-        Kyomu => Some(&KYOMU),
-        SciencePortal => Some(&SCIENCE_PORTAL),
-        TokyoPortal => Some(&TOKYO_PORTAL),
-        Tsubame => Some(&TSUBAME),
-        Syllabus => Some(&SYLLABUS),
-        TokyoMail | Library | StudyGuide => None,
-    }
-}
-
-/// The name of a site's switch and text in the settings
-/// (`siteConsents`, `customization.sites`).
-pub(crate) fn settings_key(site: SchoolSite) -> Option<&'static str> {
-    use SchoolSite::*;
-    match site {
-        ScienceLms => Some("lms"),
-        Kyomu => Some("kyomu"),
-        SciencePortal => Some("sciencePortal"),
-        TokyoPortal => Some("tokyoPortal"),
-        Tsubame => Some("tsubame"),
-        Syllabus => Some("syllabus"),
-        TokyoMail | Library | StudyGuide => None,
-    }
-}
 
 /// The pages a site's look is written for: a host, and the one path of a
 /// host other applications share.
@@ -146,26 +77,6 @@ fn page_site_js() -> String {
 
 fn json<T: serde::Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".into())
-}
-
-/// The person's text for a site's sheet or script (`contracts::SiteText`)
-/// with what the app changed since they wrote it merged in line by line.
-/// `text` is empty when that leaves the app's own; `conflicts` counts the
-/// places both changed, which stay the person's.
-pub(crate) fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
-    let part = |name: &str| own[name].as_str().unwrap_or_default();
-    let mut merged = if part("text").is_empty() {
-        MergedText {
-            text: String::new(),
-            conflicts: 0,
-        }
-    } else {
-        merge_text(part("base"), part("text"), preset)
-    };
-    if merged.text == crate::merge::lf(preset) {
-        merged.text.clear();
-    }
-    merged
 }
 
 /// The stylesheets and the script `site`'s pages take: the shared controls,

@@ -31,6 +31,8 @@ mod rest;
 pub(crate) mod submission;
 mod token;
 
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::Dataset;
 pub(crate) use functions::MoodleFunction;
 pub(crate) use mapping::months_to_read;
 pub(crate) use reader::{LmsReader, Via};
@@ -38,11 +40,9 @@ pub(crate) use reader::{LmsReader, Via};
 pub(crate) use submission::LmsSubmissions;
 
 use crate::{
-    read_failure::ReadFailure,
     school::hosts::{Host, NetError, NetRequest, Response},
     school::session::auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService},
     school::session::{Attempt, CredentialSignal, OpError},
-    sync_state::Dataset,
 };
 use adpt_isct::{
     lms::{

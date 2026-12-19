@@ -9,6 +9,7 @@ use crate::{
     storage::{self, describe, regular_file, storage_dir, LocalFile, StorageError},
 };
 use adpt_isct::lms::ResolvedFile;
+pub use app_rules::views::course_detail::CourseKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -24,14 +25,6 @@ const MAX_RETENTION_DAYS: u64 = 3650;
 /// An orphaned partial download of another process is reclaimed after this
 /// long without writes; an active download keeps touching its file.
 const STALE_PARTIAL_AGE: Duration = Duration::from_secs(6 * 60 * 60);
-
-/// A course's download folder: `<term>/<course>` under the files directory.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct CourseKey {
-    pub term: String,
-    pub course: String,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum LmsResourceKind {

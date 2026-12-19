@@ -7,7 +7,8 @@
 //! `planner::next_due` share these rules.
 use super::intents::View;
 use crate::lms_ingest::{current_lms_term, lms_course_term, StoredLmsCourse};
-use crate::sync_state::{self, Dataset, Key, KeyState, Term};
+use crate::sync_state;
+use app_rules::freshness::{Dataset, Key, KeyState, Term};
 use chrono::{DateTime, Datelike, Duration, Utc};
 
 /// A key whose content changed this recently is on its busy-period values

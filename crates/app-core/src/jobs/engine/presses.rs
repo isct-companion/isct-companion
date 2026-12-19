@@ -1,7 +1,7 @@
 //! Keys wanted by hand: refresh presses, confirmations after a write, and
 //! whoever waits for a key's read (`d/cy7j2w`).
 use super::{guard, Lease, PlanEngine, Priority, ReadJob, ReadRefused, State, Verdict};
-use crate::sync_state::Key;
+use app_rules::freshness::Key;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 

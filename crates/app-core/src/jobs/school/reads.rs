@@ -5,10 +5,11 @@ use crate::{
     jobs::engine::{self, Cut, GateGuard, Pass, ReadEnd, Verdict},
     net::Host,
     plan::AccountWait,
-    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
-    sync_state::{RunOutcome, RunRecord},
+    sync_state::RunRecord,
 };
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::RunOutcome;
 use chrono::{DateTime, Utc};
 use rusqlite::Transaction;
 use std::fmt;

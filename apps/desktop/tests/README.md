@@ -227,18 +227,18 @@ apps/desktop/src-tauri/src/tests/
 ```
 
 Each file is named after the module whose behaviour it covers
-(`schedule__timing.rs` is `schedule::timing`), and the declaration stays inside
+(`schedule__calendar.rs` is `schedule::calendar`), and the declaration stays inside
 that module:
 
 ```rust
-// in crates/app-core/src/schedule/timing.rs
+// in crates/app-rules/src/schedule/calendar.rs
 #[cfg(test)]
-#[path = "../tests/schedule__timing.rs"]
+#[path = "../tests/schedule__calendar.rs"]
 mod tests;
 ```
 
 The `#[path]` indirection is deliberate. `mod tests` remains a child of
-`schedule::timing`, so `use super::*` and access to private items keep working
+`schedule::calendar`, so `use super::*` and access to private items keep working
 and no visibility had to be widened. Only the file moved.
 
 Two rules keep this from growing:

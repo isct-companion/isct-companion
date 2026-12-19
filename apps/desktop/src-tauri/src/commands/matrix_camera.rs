@@ -4,6 +4,7 @@
 //! planes (luma, R-G) over binary IPC and, when Core asks, the
 //! full-resolution luma of that same frame for the 70 cells.
 use crate::CommandError;
+use app_core::error_code::MatrixFailure;
 use std::sync::Arc;
 use tauri::{Manager, State};
 use tool_matrix::{
@@ -21,6 +22,10 @@ impl Default for MatrixScan {
         let driver = driver.with_inspector(log_frame_quality);
         Self(Arc::new(driver))
     }
+}
+
+pub(super) fn scan_failed(error: MatrixScanError) -> CommandError {
+    MatrixFailure(error).into()
 }
 
 /// Header of a binary camera request; the body is the raw planes.
@@ -131,7 +136,7 @@ pub(crate) fn begin_matrix_camera(
     scan: State<'_, MatrixScan>,
 ) -> Result<String, CommandError> {
     crate::require_local_main(&webview)?;
-    scan.0.begin().map_err(CommandError::from)
+    scan.0.begin().map_err(scan_failed)
 }
 #[tauri::command]
 pub(crate) fn stop_matrix_camera(
@@ -168,7 +173,7 @@ pub(crate) async fn track_matrix_camera_frame(
     request: tauri::ipc::Request<'_>,
 ) -> Result<MatrixCameraSnapshot, CommandError> {
     crate::require_local_main(&webview)?;
-    let (frame, body) = frame_request(&request, 2)?;
+    let (frame, body) = frame_request(&request, 2).map_err(scan_failed)?;
     let body = body.to_vec();
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -191,7 +196,7 @@ pub(crate) async fn track_matrix_camera_frame(
     })
     .await
     .map_err(CommandError::join)?
-    .map_err(CommandError::from)
+    .map_err(scan_failed)
 }
 /// A requested keyframe: the full-resolution luma of the frame named in the
 /// last snapshot's `keyframeFrameId`.
@@ -202,7 +207,7 @@ pub(crate) async fn capture_matrix_keyframe(
     request: tauri::ipc::Request<'_>,
 ) -> Result<MatrixCameraSnapshot, CommandError> {
     crate::require_local_main(&webview)?;
-    let (frame, body) = frame_request(&request, 1)?;
+    let (frame, body) = frame_request(&request, 1).map_err(scan_failed)?;
     let body = body.to_vec();
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -220,7 +225,7 @@ pub(crate) async fn capture_matrix_keyframe(
     })
     .await
     .map_err(CommandError::join)?
-    .map_err(CommandError::from)
+    .map_err(scan_failed)
 }
 #[tauri::command]
 pub(crate) async fn process_matrix_camera(
@@ -238,5 +243,5 @@ pub(crate) async fn process_matrix_camera(
     })
     .await
     .map_err(CommandError::join)?
-    .map_err(CommandError::from)
+    .map_err(scan_failed)
 }

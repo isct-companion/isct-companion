@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The format this app reads, and its `index.json` key (`campusMap["3"]`).
-pub(crate) const FORMAT_VERSION: u32 = 3;
+pub(crate) use app_rules::freshness::reference::CAMPUS_MAP_FORMAT as FORMAT_VERSION;
 /// The `.gz` download is refused beyond this; the export aims at 0.5 MB.
 pub(crate) const MAX_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
 /// The decompressed JSON is refused beyond this (contract v3).

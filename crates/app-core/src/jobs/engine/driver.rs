@@ -7,7 +7,7 @@ use super::{
     runs::update_batches,
     Ended, FailedKey, Lease, PlanEngine, ReadEnd, ReadJob, State, Verdict, Written,
 };
-use crate::sync_state::Key;
+use app_rules::freshness::Key;
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},

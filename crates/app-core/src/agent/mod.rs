@@ -78,11 +78,7 @@ impl From<DataError> for AgentError {
 }
 impl From<crate::schedule::ScheduleError> for AgentError {
     fn from(error: crate::schedule::ScheduleError) -> Self {
-        match error {
-            crate::schedule::ScheduleError::ExamUnavailable => Self::Unavailable(error.to_string()),
-            crate::schedule::ScheduleError::InvalidInput(message) => Self::InvalidInput(message),
-            crate::schedule::ScheduleError::Compatibility(message) => Self::Compatibility(message),
-        }
+        DataError::from(error).into()
     }
 }
 /// An operation fails under Core's own codes.

@@ -1,6 +1,6 @@
 use crate::types::ErrorCode;
-use app_core::error_code::Coded;
 pub use app_core::error_code::CoreFailure;
+use app_core::error_code::{Coded, MatrixFailure};
 use std::collections::HashMap;
 
 /// What every failure is on both sides of the SDK: a stable code, the values
@@ -77,7 +77,6 @@ from_coded!(
     app_core::app_updates::AppUpdateError,
     app_core::data::DataError,
     app_core::downloads::FetchError,
-    app_core::matrix_scan::MatrixScanError,
     app_core::runtime_tasks::RuntimeTaskError,
     app_core::facade::ReadModelError,
     app_core::school_auth::SchoolAuthError,
@@ -93,6 +92,12 @@ from_coded!(
 
 #[cfg(feature = "campus-map")]
 from_coded!(app_core::campus_map::CampusMapError);
+
+impl From<app_core::matrix_scan::MatrixScanError> for SdkError {
+    fn from(e: app_core::matrix_scan::MatrixScanError) -> Self {
+        coded(&MatrixFailure(e))
+    }
+}
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for SdkError {
     fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {

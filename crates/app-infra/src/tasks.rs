@@ -1,4 +1,5 @@
 //! Own task admission and shutdown, leaving the choice of work to the caller.
+use app_rules::error::{Coded, ErrorCode};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -16,6 +17,16 @@ pub enum RuntimeTaskError {
     Panicked,
     #[error("The runtime operation stopped before completion.")]
     Interrupted,
+}
+
+impl Coded for RuntimeTaskError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Stopped => ErrorCode::Stopped,
+            Self::Unavailable | Self::Panicked => ErrorCode::Internal,
+            Self::Interrupted => ErrorCode::Cancelled,
+        }
+    }
 }
 
 impl From<tokio::task::JoinError> for RuntimeTaskError {

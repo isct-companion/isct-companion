@@ -1,6 +1,11 @@
 use super::*;
 use crate::study_profile::CourseEligibilityStatus;
 use crate::subscriptions::tests::{isct_data, offering, science};
+use app_rules::finder::{FinderAction, FinderClash, FinderRowView, Suggestion};
+use app_rules::school::subjects::SubjectIndex;
+use app_rules::workspace::records::text_or_empty as text;
+use serde_json::json;
+use std::collections::BTreeMap;
 
 fn finder(workspace: &Value, offerings: &[Value], request: FinderRequest) -> FinderPage {
     finder_page(
@@ -249,7 +254,7 @@ fn clashes_follow_the_clock_the_timetable_draws() {
 }
 
 fn planned(id: &str, term: &str) -> Value {
-    crate::workspace::planned_catalog_course(
+    app_rules::merge::catalog::planned_catalog_course(
         &science(id),
         id,
         term,
@@ -257,31 +262,6 @@ fn planned(id: &str, term: &str) -> Value {
         &crate::schedule::default_teaching_periods(),
     )
     .unwrap()
-}
-#[test]
-fn finder_query_grammar() {
-    let cases: Vec<Value> = serde_json::from_str(include_str!("finder-grammar.json")).unwrap();
-    let ctx = FinderContext {
-        current_quarter: 3,
-        departments: SyllabusDepartment::all()
-            .iter()
-            .map(|d| d.shown(ContentLanguage::En))
-            .collect(),
-        ..Default::default()
-    };
-    for case in &cases {
-        let input = &case["input"];
-        let keys: Vec<String> =
-            serde_json::from_value(input.get("keys").cloned().unwrap_or(json!([]))).unwrap();
-        let factors = factors_of(&keys, &ctx);
-        let actual = match text(case, "kind") {
-            "condition" => serde_json::to_value(condition(text(input, "word"), &ctx)).unwrap(),
-            "factors" => serde_json::to_value(factors).unwrap(),
-            "live" => json!(live_text(text(input, "input"), &ctx)),
-            other => panic!("unknown trace {other}"),
-        };
-        assert_eq!(actual, case["expected"], "{input}");
-    }
 }
 
 #[test]

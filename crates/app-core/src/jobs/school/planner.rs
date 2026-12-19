@@ -16,8 +16,9 @@ use crate::{
     lms_ingest::{current_lms_term, lms_course_term},
     plan::AccountWait,
     school_auth::SchoolAuthProfile,
-    sync_state::{self, Dataset, Due, Key, KeyState, Term},
+    sync_state,
 };
+use app_rules::freshness::{Dataset, Due, Key, KeyState, Term};
 use chrono::{DateTime, Duration, Utc};
 use std::{
     cmp::Reverse,

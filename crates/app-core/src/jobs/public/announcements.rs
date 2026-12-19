@@ -1,13 +1,15 @@
 //! The executor of the leased announcements key: which file is asked for,
 //! and what of its answer is stored (`crate::announcements`).
 use crate::{
-    announcements::{parse, store, Announcement, Format, STORED},
+    announcements::{store, STORED},
     data::{DataError, WorkspaceChangeSource},
     jobs::school::{Gated, KeyEnd, Lease},
     net::NetError,
-    read_failure::ReadFailure,
-    sync_state::{self, Commit, Outcome, RunOutcome},
+    sync_state::{self, Commit},
 };
+use app_rules::announcements::feed::{parse, Announcement, Format};
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Outcome, RunOutcome};
 use rusqlite::OptionalExtension;
 
 /// The apps' run-time API, which serves the announcements and the iOS

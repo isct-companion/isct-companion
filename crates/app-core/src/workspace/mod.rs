@@ -11,13 +11,11 @@ mod courses;
 #[cfg(feature = "operations")]
 mod drafts;
 
+use app_rules::workspace::records::string;
+pub use app_rules::workspace::records::EditedRow;
 pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
-pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
-    planned_catalog_course,
-};
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
@@ -309,28 +307,6 @@ pub enum WorkspaceIntent {
     },
     /// Closes a closable alert on this device; it stays closed.
     DismissAnnouncement { id: String },
-}
-
-// (`approach/single-commit-path-events`)
-/// The row being edited, at the version it was read. The save is refused when
-/// the row changed or was deleted since.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct EditedRow {
-    pub id: String,
-    pub version: String,
-}
-
-impl EditedRow {
-    /// `row` as Core reads it now, for a write Core decides itself.
-    pub(crate) fn current(row: &Value) -> Result<Self, DataError> {
-        Ok(Self {
-            id: string(row, "id")?.to_string(),
-            version: string(row, "editVersion")?.to_owned(),
-        })
-    }
 }
 
 #[cfg(feature = "ts")]
@@ -872,15 +848,6 @@ fn apply_intent(
     }
 }
 
-fn normalize_language(value: Option<&str>) -> &'static str {
-    match value.unwrap_or_default().to_ascii_lowercase().as_str() {
-        "ja" | "japanese" | "日本語" => "ja",
-        "en" | "english" | "英語" => "en",
-        "ja-en" => "ja-en",
-        _ => "other",
-    }
-}
-
 /// Records recent items as seen at the `updatedAt` they were shown for.
 fn save_recent_seen(
     write: &WorkspaceWrite<'_, '_>,
@@ -1007,12 +974,6 @@ fn visible_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Option<&'a Va
 
 fn revision(value: &Value) -> Option<u64> {
     value.get("rev").and_then(Value::as_u64)
-}
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, DataError> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("record is missing {key}").into())
 }
 fn object_string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)

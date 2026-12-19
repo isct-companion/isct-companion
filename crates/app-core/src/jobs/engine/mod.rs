@@ -23,6 +23,7 @@ mod presses;
 mod runs;
 mod wake;
 
+use app_rules::freshness::Key;
 pub(crate) use duties::Duty;
 pub(crate) use gate::{GateGuard, Pass};
 pub(crate) use job::{
@@ -35,7 +36,6 @@ pub(crate) use presses::INTENT_LIFETIME;
 pub(crate) use runs::{Batch, FailedKey};
 pub use wake::{BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective};
 
-use crate::sync_state::Key;
 use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use chrono::{DateTime, Utc};
 use duties::Slot;

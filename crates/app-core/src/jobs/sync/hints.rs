@@ -12,12 +12,9 @@ use super::{
     PlanEngine, PlanHints,
 };
 use crate::{
-    events::CoreEvent,
-    lifecycle::SchoolSite,
-    plan::Network,
-    school_auth::SchoolAuthProfile,
-    sync_state::{Dataset, Key},
+    events::CoreEvent, lifecycle::SchoolSite, plan::Network, school_auth::SchoolAuthProfile,
 };
+use app_rules::freshness::{Dataset, Key};
 use chrono::{DateTime, Utc};
 use std::time::Instant;
 

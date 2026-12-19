@@ -1,6 +1,6 @@
 //! The right to read one key, for as long as the engine grants it.
 use super::{gate::Pass, guard, Cut, Depth, ReadEnd};
-use crate::sync_state::Key;
+use app_rules::freshness::Key;
 use chrono::{DateTime, Utc};
 use std::{
     future::Future,

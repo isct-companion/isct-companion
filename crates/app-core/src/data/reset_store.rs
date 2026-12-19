@@ -1,6 +1,7 @@
 //! The database half of a reset (`docs/data-ownership.md`).
 //! School caches are the cache and sync tables, whole, plus the settings rows
 //! below; the rest of the user tables belongs to the person.
+
 use super::*;
 
 /// Rows and bytes a reset removes, or would remove.

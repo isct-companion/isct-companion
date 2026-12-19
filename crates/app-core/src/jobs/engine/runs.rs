@@ -1,7 +1,8 @@
 //! Runs: the keys of one group that became due together, counted as they
 //! finish, for the progress the shells show.
 use super::{Planned, Priority, ReadJob, State};
-use crate::{read_failure::ReadFailure, sync_state::Key};
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::Key;
 use chrono::{DateTime, Utc};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},

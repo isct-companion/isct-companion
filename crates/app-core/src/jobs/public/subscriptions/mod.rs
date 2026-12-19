@@ -10,7 +10,7 @@ pub(crate) use apply::{
 pub(crate) use client::{KnownCourseFiles, ReferenceFetch, SubscriptionClient};
 #[cfg(test)]
 pub(crate) use courses::CourseFile;
-pub(crate) use courses::{printed_codes, CourseManifest, CourseManifestFile};
+pub(crate) use courses::{CourseManifest, CourseManifestFile};
 pub(crate) use feeds::{
     AcademicCalendar, ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
     SubjectRegistry,

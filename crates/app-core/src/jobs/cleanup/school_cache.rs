@@ -6,7 +6,8 @@
 //! same transaction, so the key reads as missing and the next open reads it
 //! in full instead of renewing an empty copy by validator or freeze.
 use crate::data::{versioned::content_hash, DataError};
-use crate::sync_state::{self, Dataset, Key, KeyState, Term};
+use crate::sync_state;
+use app_rules::freshness::{Dataset, Key, KeyState, Term};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection};
 use serde_json::Value;

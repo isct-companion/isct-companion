@@ -1,10 +1,7 @@
 //! The stored facts one evaluation plans from.
-use crate::{
-    lms_ingest::StoredLmsCourse,
-    school_auth::SchoolAuthProfile,
-    sync_state::{Due, Key, KeyState},
-    workspace_changes::WorkspaceChange,
-};
+use crate::{lms_ingest::StoredLmsCourse, school_auth::SchoolAuthProfile};
+use app_rules::freshness::{Due, Key, KeyState};
+use app_rules::workspace::changes::WorkspaceChange;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 

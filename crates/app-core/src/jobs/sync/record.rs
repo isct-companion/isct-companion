@@ -5,10 +5,9 @@ use super::super::{
     public::announcements,
     school::{Gated, KeyEnd, Lease, LeaseWriter},
 };
-use crate::{
-    read_failure::ReadFailure,
-    sync_state::{self, Dataset, Key, KeyState, RunOutcome, RunRecord},
-};
+use crate::sync_state::{self, RunRecord};
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Dataset, Key, KeyState, RunOutcome};
 use chrono::{DateTime, Utc};
 
 /// Records how `lease` ended, on a blocking thread, and returns its key's

@@ -7,6 +7,7 @@ mod inputs;
 mod one_off;
 mod record;
 
+use app_rules::freshness::{Dataset, Key};
 #[cfg(any(test, feature = "agent"))]
 pub(crate) use one_off::{ReadRefused, ReadRequest};
 
@@ -34,7 +35,6 @@ use crate::{
     ports::EventSink,
     school_auth::{SchoolAuthProfile, SchoolAuthService},
     school_session::SchoolSessionSnapshot,
-    sync_state::{Dataset, Key},
 };
 use chrono::{DateTime, Utc};
 use hints::Target;

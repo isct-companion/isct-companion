@@ -32,11 +32,13 @@ pub(crate) async fn recognize_matrix_image(
         let image = STANDARD
             .decode(image)
             .map_err(failed(ErrorCode::InvalidInput))?;
-        let scan = driver.scan_photo(&image, |completed, total| {
-            on_progress
-                .send(matrix_ocr::OcrProgress { completed, total })
-                .is_ok()
-        })?;
+        let scan = driver
+            .scan_photo(&image, |completed, total| {
+                on_progress
+                    .send(matrix_ocr::OcrProgress { completed, total })
+                    .is_ok()
+            })
+            .map_err(super::matrix_camera::scan_failed)?;
         Ok(scan.cells)
     })
     .await

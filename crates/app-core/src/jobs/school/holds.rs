@@ -10,8 +10,8 @@ use crate::{
     plan::{AccountWait, Network},
     school_auth::SchoolAuthProfile,
     school_session::{AccountFacts, SignInAdmission, Site},
-    sync_state::{Dataset, Key},
 };
+use app_rules::freshness::{Dataset, Key};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

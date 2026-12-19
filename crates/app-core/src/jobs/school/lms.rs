@@ -23,14 +23,15 @@ use crate::{
         moodle::{self, KeyError, LmsReader, MoodleClient, TokenFact, Via},
         BoxFuture, Host,
     },
-    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_session::{Attempt, Operation, Site},
-    sync_state::{self, Dataset, Key, RunOutcome, RunRecord},
+    sync_state::{self, RunRecord},
 };
 use adpt_isct::lms::{
     LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
 };
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Dataset, Key, RunOutcome};
 use std::{collections::HashMap, sync::Arc};
 
 /// The transport an LMS key reads with: the token while its path keeps it

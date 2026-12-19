@@ -8,19 +8,19 @@ description = "Shared IsctCompanion domain logic and state"
 [features]
 default = []
 # Desktop assignment workspaces, including attachments and ZIP packing.
-desktop-workspaces = []
+desktop-workspaces = ["app-rules/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
-mobile-reminders = []
+mobile-reminders = ["app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
-operations = ["dep:schemars"]
+operations = ["dep:schemars", "app-rules/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["operations", "desktop-workspaces", "app-infra/agent"]
-ts = ["dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts"]
+agent = ["operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent"]
+ts = ["dep:ts-rs", "adpt-isct/ts", "tool-matrix/ts", "app-rules/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
-demo = ["url/serde", "app-infra/demo"]
+demo = ["url/serde", "app-infra/demo", "app-rules/demo"]
 # The campus printer: the desktops, and Android through its print service
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["dep:tool-printer", "dep:ipp", "tokio/net"]
@@ -32,7 +32,7 @@ volatile-web-sessions = []
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac"]
+campus-map = ["dep:flate2", "dep:hmac", "app-rules/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
 # on. `ts` renders the answers' types it prints.
 cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
@@ -56,7 +56,6 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"
 url = "2.5"
-ipnet = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 rrule = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
@@ -78,12 +77,7 @@ encoding_rs = "0.8"
 md-5 = "0.11"
 sha2 = "0.11"
 hmac = { version = "0.13", optional = true }
-regex = "1"
-unicode-normalization = "0.1"
-strsim = "0.11"
-merge3 = { version = "0.2", default-features = false }
 scraper = "0.29"
-ego-tree = "0.11"
 ring = "0.17"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -115,6 +109,9 @@ serde_json = "1"
 
 [dev-dependencies]
 app-infra = { path = "../app-infra", features = ["test-support"] }
+# The phones' reminder passes are tested on every build.
+app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
+regex = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

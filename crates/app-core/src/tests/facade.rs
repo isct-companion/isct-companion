@@ -794,7 +794,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     for (field, value) in after.as_object().unwrap() {
         if before.get(field) != Some(value) {
             assert!(
-                crate::workspace_changes::feeding(std::slice::from_ref(field))
+                app_rules::workspace::changes::feeding(std::slice::from_ref(field))
                     .iter()
                     .any(|change| heard.contains(change)),
                 "{field} changed, but no heard change feeds it"

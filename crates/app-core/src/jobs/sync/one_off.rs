@@ -12,8 +12,9 @@ use super::{
     },
     PlanEngine,
 };
-use crate::{school_auth::SchoolAuthProfile, sync_state::Key};
+use crate::school_auth::SchoolAuthProfile;
 use app_infra::http::BoxFuture;
+use app_rules::freshness::Key;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 

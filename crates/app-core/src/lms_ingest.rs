@@ -7,10 +7,13 @@ use crate::data::{
     versioned::{content_hash, keep_unchanged},
     DataError,
 };
-use crate::sync_state::{self, Commit, Dataset, Key, Outcome, Term};
+use crate::sync_state::{self, Commit, Dataset, Key, Outcome};
 use adpt_isct::lms::{
     id_of, lms_url, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
     StoredModule,
+};
+pub(crate) use app_rules::freshness::lms::{
+    current_lms_term, lms_course_term, stored_course, StoredLmsCourse,
 };
 use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -791,19 +794,6 @@ pub(crate) fn stored_modules(
         .collect())
 }
 
-/// An enrolled LMS course as stored, for planning its keys.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct StoredLmsCourse {
-    pub id: u64,
-    pub title: String,
-    /// Academic year from the shortname.
-    pub year: Option<i32>,
-    /// The quarter the course starts in.
-    pub quarter: Option<u8>,
-    /// Terms (`2026-3Q`) whose timetable grid lists the course.
-    pub(crate) shown_in: Vec<String>,
-}
-
 /// Every enrolled (not missing) LMS course.
 pub(crate) fn stored_courses(connection: &Connection) -> Result<Vec<StoredLmsCourse>, IngestError> {
     let mut statement = connection
@@ -820,67 +810,3 @@ pub(crate) fn stored_courses(connection: &Connection) -> Result<Vec<StoredLmsCou
         .filter_map(|row| stored_course(&row))
         .collect())
 }
-
-pub(crate) fn stored_course(course: &Value) -> Option<StoredLmsCourse> {
-    let title = ["ja", "en"]
-        .iter()
-        .find_map(|lang| {
-            course
-                .pointer(&format!("/title/{lang}"))
-                .and_then(Value::as_str)
-        })
-        .or_else(|| course.get("shortname").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string();
-    Some(StoredLmsCourse {
-        id: id_of(course.get("lmsId"))?,
-        title,
-        year: course
-            .get("year")
-            .and_then(Value::as_i64)
-            .map(|year| year as i32),
-        quarter: course
-            .pointer("/quarters/0")
-            .and_then(Value::as_str)
-            .and_then(|quarter| quarter.strip_suffix('Q'))
-            .and_then(|quarter| quarter.parse().ok()),
-        shown_in: course
-            .get("timetables")
-            .and_then(Value::as_object)
-            .map(|terms| {
-                terms
-                    .iter()
-                    .filter(|(_, meetings)| meetings.is_array())
-                    .map(|(term, _)| term.clone())
-                    .collect()
-            })
-            .unwrap_or_default(),
-    })
-}
-
-/// The LMS quarter now, as `(academic year, quarter)`, by the month in
-/// Japan.
-pub(crate) fn current_lms_term(now: DateTime<Utc>) -> (i32, u8) {
-    let term = crate::schedule::Term::by_month(crate::schedule::japan_today(now));
-    (term.year, term.quarter)
-}
-
-/// The term a course's keys age by. A course the current grid lists, or
-/// one starting in the current quarter, is current; one of an earlier
-/// academic year is frozen; anything else (an earlier or later quarter, an
-/// unknown year) is past.
-pub(crate) fn lms_course_term(course: &StoredLmsCourse, current: (i32, u8)) -> Term {
-    let label = format!("{}-{}Q", current.0, current.1);
-    if course.shown_in.contains(&label) {
-        return Term::Current;
-    }
-    match course.year {
-        Some(year) if year < current.0 => Term::Frozen,
-        Some(year) if year == current.0 && course.quarter == Some(current.1) => Term::Current,
-        _ => Term::Past,
-    }
-}
-
-#[cfg(test)]
-#[path = "tests/lms_ingest.rs"]
-mod tests;

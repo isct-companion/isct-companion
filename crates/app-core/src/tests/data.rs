@@ -90,24 +90,6 @@ fn school_row(table: &str, id: &str, value: &str) -> String {
     )
 }
 
-#[test]
-fn configured_clock_fills_legacy_rows_without_retiming_explicit_meetings() {
-    let mut teaching_periods = crate::schedule::default_teaching_periods();
-    teaching_periods[2].start_time = "13:00".into();
-    let mut workspace = json!({
-        "academicProfile":{"teachingPeriods":teaching_periods},
-        "courses":[{"meetings":[
-            {"periods":[5,6,7,8], "startTime":"", "endTime":""},
-            {"periods":[], "startTime":"07:30", "endTime":"09:00"}
-        ]}]
-    });
-    normalize_meeting_clocks(&mut workspace).unwrap();
-    assert_eq!(workspace["courses"][0]["meetings"][0]["startTime"], "13:00");
-    assert_eq!(workspace["courses"][0]["meetings"][0]["endTime"], "17:05");
-    assert_eq!(workspace["courses"][0]["meetings"][1]["startTime"], "07:30");
-    assert_eq!(workspace["courses"][0]["meetings"][1]["endTime"], "09:00");
-}
-
 // Early releases offered OneDrive and may have stored it as the backup
 // provider. Such a row must still load, and saving the settings again must
 // not be refused for a value the person can no longer change.
@@ -214,39 +196,6 @@ fn keeps_a_resolved_folder_listing_once_and_reads_it_back() {
             &files
         )
         .unwrap());
-}
-
-#[test]
-fn current_term_uses_profile_then_calendar_then_selected_term() {
-    let date = chrono::NaiveDate::from_ymd_opt(2026, 6, 4).unwrap();
-    let profile = json!({
-        "academicProfile": {"years":[{"academicYear":2026,"quarterStarts":{
-            "1Q":"2026-04-01","2Q":"2026-06-05","3Q":"2026-10-01","4Q":"2026-12-01"
-        }}]},
-        "academicCalendar":[{"date":"2026-06-01","type":"quarter-start","academicYear":2026,"quarter":"2Q"}]
-    });
-    assert_eq!(current_term_for(&profile, date).as_deref(), Some("2026-1Q"));
-    let calendar = json!({
-        "academicProfile":{"years":[]},
-        "academicCalendar":[{"date":"2026-06-01","type":"quarter-start","academicYear":2026,"quarter":"2Q"}]
-    });
-    assert_eq!(
-        current_term_for(&calendar, date).as_deref(),
-        Some("2026-2Q")
-    );
-    assert_eq!(
-        current_term_for(
-            &json!({
-                "selectedTerm":"2027-3Q",
-                "academicProfile":{"years":[{"academicYear":2027,"quarterStarts":{
-                    "1Q":"","2Q":"","3Q":"","4Q":""
-                }}]},
-                "academicCalendar":[]
-            }),
-            chrono::NaiveDate::from_ymd_opt(2027, 2, 1).unwrap()
-        ),
-        Some("2027-3Q".to_string())
-    );
 }
 
 #[test]

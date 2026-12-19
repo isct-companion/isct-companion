@@ -4,7 +4,7 @@ use super::{
     gate::Pass, guard, lease::LeaseControl, one_off::ReadRefused, Lease, PlanEngine, Planned,
     Priority, ReadJob, State, Tier,
 };
-use crate::sync_state::Key;
+use app_rules::freshness::Key;
 use chrono::{DateTime, Utc};
 use std::{
     cmp::Reverse,

@@ -14,27 +14,6 @@ pub enum CatalogError {
 
 pub(crate) use adpt_isct::urls::syllabus_url;
 pub(crate) use adpt_isct::urls::KYOMU_SEARCH_PATH;
-#[cfg(not(feature = "demo"))]
-use adpt_isct::urls::SYLLABUS_ORIGIN;
-
-/// The offering a シラバス link names, by its `jwc` query value or its last
-/// path segment. Offering IDs contain nine digits.
-#[cfg(not(feature = "demo"))]
-pub(crate) fn syllabus_offering(url: &str) -> Option<String> {
-    let url = url::Url::parse(url)
-        .ok()
-        .filter(|url| url.origin().ascii_serialization() == SYLLABUS_ORIGIN)?;
-    url.query_pairs()
-        .find(|(key, _)| key == "jwc")
-        .map(|(_, value)| value.into_owned())
-        .or_else(|| url.path_segments()?.next_back().map(str::to_string))
-        .filter(|id| valid_offering(id))
-}
-
-/// Offering ids are nine digits, the first four the academic year.
-pub(crate) fn valid_offering(id: &str) -> bool {
-    id.len() == 9 && id.bytes().all(|byte| byte.is_ascii_digit())
-}
 
 /// Stored offerings for one year.
 pub(crate) fn offerings(

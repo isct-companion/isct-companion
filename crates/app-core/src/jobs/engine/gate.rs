@@ -1,6 +1,6 @@
 //! The commit gate: whether what a lease read may still be written.
 use super::guard;
-use crate::sync_state::Key;
+use app_rules::freshness::Key;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

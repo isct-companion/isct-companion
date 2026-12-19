@@ -2,11 +2,9 @@
 //! how reads are scheduled and what is read. A key is opaque here; which
 //! keys exist, why one is due or waits, and how it is read are the job's.
 use super::{Lease, PlanEngine, Priority, WakeDirective};
-use crate::{
-    read_failure::ReadFailure,
-    sync_state::{Key, KeyState},
-};
 use app_infra::http::BoxFuture;
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Key, KeyState};
 use chrono::{DateTime, Utc};
 use std::{
     collections::{HashMap, HashSet},

@@ -14,6 +14,8 @@ mod transport;
 pub use response::{host_failing, read_response_limited, Response};
 pub use transport::{classify, Http};
 
+use app_rules::error::{Coded, ErrorCode};
+use app_rules::freshness::failure::ReadFailure;
 use std::{future::Future, pin::Pin, time::Duration};
 use url::Url;
 
@@ -66,6 +68,40 @@ pub enum NetError<H> {
     Cancelled,
     #[error("{0}")]
     Invalid(String),
+}
+
+impl<H: std::fmt::Debug> Coded for NetError<H> {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Offline => ErrorCode::Offline,
+            Self::Dns | Self::Tls(_) | Self::Connect(_) | Self::Http(_) => ErrorCode::Network,
+            Self::Stalled | Self::Deadline => ErrorCode::Timeout,
+            Self::TooLarge => ErrorCode::TooLarge,
+            Self::HostPaused { .. } => ErrorCode::HostPaused,
+            Self::SignInRequired => ErrorCode::SignInRequired,
+            Self::Cancelled => ErrorCode::Cancelled,
+            Self::Invalid(_) => ErrorCode::InvalidInput,
+        }
+    }
+}
+
+impl<H> From<&NetError<H>> for ReadFailure {
+    fn from(error: &NetError<H>) -> Self {
+        match error {
+            NetError::Offline => Self::Offline,
+            NetError::Dns => Self::Dns,
+            NetError::Tls(_) => Self::Tls,
+            NetError::Connect(_) => Self::Connect,
+            NetError::Stalled => Self::Stalled,
+            NetError::Deadline => Self::Timeout,
+            NetError::TooLarge => Self::TooLarge,
+            NetError::Http(status) => Self::Http(*status),
+            NetError::HostPaused { .. } => Self::HostPaused,
+            NetError::SignInRequired => Self::SignIn,
+            NetError::Cancelled => Self::Cancelled,
+            NetError::Invalid(_) => Self::Parse,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

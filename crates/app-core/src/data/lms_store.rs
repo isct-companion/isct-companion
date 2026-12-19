@@ -1,4 +1,6 @@
 use super::*;
+use app_rules::workspace::contracts::FolderFile;
+use app_rules::workspace::versions::content_hash;
 
 impl DataStore {
     pub(crate) fn lms_material_for_url(&self, url: &str) -> Result<Option<Value>, DataError> {
@@ -44,7 +46,7 @@ impl DataStore {
         &self,
         cmid: u64,
         source_url: &str,
-        files: &[crate::contracts::FolderFile],
+        files: &[FolderFile],
     ) -> Result<bool, DataError> {
         let files = serde_json::to_value(files).map_err(DataError::from)?;
         self.update_lms_item_detail(cmid, source_url, "folderFiles", files)

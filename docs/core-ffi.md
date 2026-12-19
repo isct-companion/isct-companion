@@ -132,7 +132,7 @@ interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
 `SdkException`) carries it in both directions. React to `code`, show the copy
 `error.<code>` (`errorCopyKey`) with the params, and never show or parse `detail`.
 The codes and the mapping from each Core error are one table,
-`crates/app-core/src/error_code.rs`; the foreign `ErrorCode` enum is generated from
+`crates/app-rules/src/error.rs`; the foreign `ErrorCode` enum is generated from
 it, so a new code needs its copy in the three catalogs and nothing here.
 
 Core logs a failure once, as it crosses the boundary; a shell does not log it

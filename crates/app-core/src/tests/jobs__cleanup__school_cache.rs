@@ -1,5 +1,6 @@
 use super::*;
-use crate::sync_state::{Commit, Due, Outcome};
+use crate::sync_state::{Commit, Outcome};
+use app_rules::freshness::Due;
 use serde_json::json;
 
 fn commit(connection: &Connection, key: &Key, at: DateTime<Utc>) {

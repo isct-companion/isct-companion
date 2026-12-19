@@ -21,11 +21,11 @@ use crate::{
     },
     lifecycle::SchoolSite,
     plan::AccountWait,
-    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_session::{SchoolSessionState, SignInPresentation},
-    sync_state::{Dataset, Key, KeyState},
 };
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Dataset, Key, KeyState};
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet};

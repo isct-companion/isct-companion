@@ -12,6 +12,7 @@
 //! read: they are dropped and created empty
 //! (`approach/store-generation-publication`).
 use super::DataError;
+use app_rules::freshness::{Dataset, Key};
 use rusqlite::{Connection, Transaction};
 use std::path::Path;
 
@@ -449,12 +450,8 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
         };
         let now = crate::clock::now();
         for (dataset, key) in keys {
-            if let Some(dataset) = crate::sync_state::Dataset::parse(&dataset) {
-                crate::sync_state::mark_due(
-                    transaction,
-                    &crate::sync_state::Key::new(dataset, key),
-                    now,
-                )?;
+            if let Some(dataset) = Dataset::parse(&dataset) {
+                crate::sync_state::mark_due(transaction, &Key::new(dataset, key), now)?;
             }
         }
     }

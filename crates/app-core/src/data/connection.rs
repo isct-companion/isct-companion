@@ -19,7 +19,8 @@
 //! general pool's own lifecycle would have to be worked around for. The write
 //! connection closes last, which checkpoints and removes the log.
 
-use super::{migrations, root::StorePaths, DataError};
+use super::root::StorePaths;
+use super::{migrations, DataError};
 use rusqlite::{
     hooks::{Action, AuthAction, AuthContext, Authorization},
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,

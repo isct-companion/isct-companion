@@ -1,9 +1,20 @@
 use super::room_table_store::ROOM_TABLE;
 use super::*;
-use crate::locale::ContentLanguage;
-use crate::rooms::{RoomTable, Rooms};
-use crate::schedule::{CatalogEntry, ExamTimetable, SchoolReads};
-use crate::workspace_changes::WorkspaceChange;
+use app_rules::announcements::DISMISSED;
+use app_rules::freshness::records::freshness_records;
+use app_rules::merge::overlays::{edit_courses, mark_assignments};
+use app_rules::merge::shown::complete;
+use app_rules::rooms::{RoomTable, Rooms};
+use app_rules::schedule::school_reads::{CatalogEntry, ExamTimetable, SchoolReads};
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::changes::{loaded_fields, WorkspaceChange};
+use app_rules::workspace::contracts::{Exam, Workspace};
+use app_rules::workspace::dates::japan_today;
+use app_rules::workspace::notifications::resolve;
+use app_rules::workspace::records::normalize_optional_nulls;
+use app_rules::workspace::settings::{
+    apply_preferences, fits_preference, retire_providers, set_at, SYNCED_PREFERENCES,
+};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::PoisonError};
@@ -51,7 +62,7 @@ impl SharedExams {
         }
         let mut rows = Value::Array(read_visible_rows(connection, EXAMS)?);
         normalize_optional_nulls(&mut rows);
-        Vec::<crate::contracts::Exam>::deserialize(&rows)
+        Vec::<Exam>::deserialize(&rows)
             .map_err(|error| format!("workspace validation failed: {error}"))?;
         let Value::Array(rows) = rows else {
             return Err(DataError::storage("exams did not read as rows"));
@@ -211,7 +222,7 @@ impl DataStore {
             .view_reader
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let today = crate::schedule::japan_today(crate::clock::now());
+        let today = japan_today(crate::clock::now());
         // Before the rows. A commit that landed but has not moved its tables'
         // versions yet stamps its rows as older than they are, which reads
         // them once more; the other way round would keep old rows for good.
@@ -331,7 +342,7 @@ impl DataStore {
                     Vec::new()
                 },
                 dismissed_announcements: if fields.contains("announcements") {
-                    read_setting(connection, crate::announcements::DISMISSED)?
+                    read_setting(connection, DISMISSED)?
                         .map(serde_json::from_value)
                         .transpose()?
                         .unwrap_or_default()
@@ -389,7 +400,7 @@ impl DataStore {
         reads: &[WorkspaceChange],
         operation: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value, &SchoolReads) -> Result<T, DataError>,
     ) -> Result<(T, u64, BTreeSet<String>), DataError> {
-        let fields = crate::workspace_changes::loaded_fields(reads.iter().copied());
+        let fields = loaded_fields(reads.iter().copied());
         let exams = fields.contains(EXAMS);
         let cached = exams
             .then(|| {
@@ -439,11 +450,9 @@ impl DataStore {
             },
             |transaction, value, tables| {
                 // Read after the courses the intent fed were merged again.
-                let fed = crate::workspace_changes::loaded_fields(
-                    crate::workspace_changes::changes_for(tables),
-                );
+                let fed = loaded_fields(table_changes::changes_for(tables));
                 let (written, _) = Self::view_from(transaction, Some(&fed))?;
-                crate::contracts::Workspace::deserialize(&written)
+                Workspace::deserialize(&written)
                     .map_err(|error| format!("workspace validation failed: {error}"))?;
                 Ok(value)
             },
@@ -501,7 +510,9 @@ impl DataStore {
                 .and_then(Value::as_array_mut)
             {
                 let choices = read_rows(connection, "manual_memberships")?;
-                memberships.extend(lms_visibility::visible_choices(&choices).cloned());
+                memberships.extend(
+                    app_rules::schedule::lms_placements::visible_choices(&choices).cloned(),
+                );
                 memberships.extend(course_merge::read(connection, "membership")?);
             }
         }
@@ -510,33 +521,7 @@ impl DataStore {
         } else {
             Vec::new()
         };
-        if let Some(assignments) = workspace
-            .get_mut("assignments")
-            .and_then(Value::as_array_mut)
-        {
-            for assignment in assignments {
-                let Some(mark) = overlays::effective_overlay(&marks, assignment, "assignmentId")
-                else {
-                    continue;
-                };
-                assignment["overlayId"] = mark["id"].clone();
-                if !mark["deletedAt"].is_null() {
-                    continue;
-                }
-                if let Some(object) = assignment.as_object_mut() {
-                    if mark.get("hidden").and_then(Value::as_bool) == Some(true) {
-                        object.insert("hidden".into(), Value::Bool(true));
-                    }
-                    object.insert(
-                        "pinned".into(),
-                        json!(mark.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
-                    );
-                    if let Some(completed) = mark.get("completedAt").and_then(Value::as_str) {
-                        object.insert("completedAt".into(), Value::String(completed.to_string()));
-                    }
-                }
-            }
-        }
+        mark_assignments(&mut workspace, &marks);
         Self::settings_into(connection, &mut workspace)?;
         if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
             for term in course_merge::read(connection, "term")? {
@@ -561,81 +546,8 @@ impl DataStore {
         } else {
             Vec::new()
         };
-        if let Some(courses) = workspace.get_mut("courses").and_then(Value::as_array_mut) {
-            for course in courses {
-                let overlay = overlays::effective_overlay(&overrides, course, "courseId");
-                if let Some(overlay) = overlay.filter(|row| row["deletedAt"].is_null()) {
-                    if let Some(object) = course.as_object_mut() {
-                        object.insert(
-                            "overrides".into(),
-                            json!({
-                                "title": overlay.get("title"),
-                                "instructor": overlay.get("instructor"),
-                                "color": overlay.get("color"),
-                                "lessonLog": overlay.get("lessonLog"),
-                                "extraClasses": overlay.get("extraClasses"),
-                                "rooms": overlay.get("rooms")
-                            }),
-                        );
-                    }
-                }
-                if course
-                    .pointer("/overrides/color")
-                    .and_then(Value::as_str)
-                    .is_none()
-                {
-                    if let Some(color) = overlays::subject_color(&overrides, course)? {
-                        if !course["overrides"].is_object() {
-                            course["overrides"] = json!({});
-                        }
-                        course["overrides"]["color"] = color.clone();
-                    }
-                }
-                if let Some(row) = overlay {
-                    course["overlayId"] = row["id"].clone();
-                }
-                // The course editor writes a catalog or LMS course's
-                // effective overlay, including its deletion or absence.
-                if course.pointer("/source/provider").and_then(Value::as_str) != Some("manual") {
-                    course["editVersion"] =
-                        overlay.map_or_else(|| json!("missing"), |row| row["editVersion"].clone());
-                    let rev = overlay.as_ref().and_then(|row| row["rev"].as_u64());
-                    course["rev"] = rev.unwrap_or(0).into();
-                }
-            }
-        }
-        // Courses read in the content language; `names` keeps both for the
-        // next switch.
-        let language = crate::locale::ContentLanguage::of(&workspace);
-        let shown = |names: Option<&Value>, stored: &Value| {
-            crate::locale::pick(names, language)
-                .or_else(|| stored.as_str())
-                .unwrap_or_default()
-                .to_owned()
-        };
-        for course in workspace["courses"].as_array_mut().into_iter().flatten() {
-            for field in ["title", "instructor"] {
-                let text = shown(course.pointer(&format!("/names/{field}")), &course[field]);
-                course[field] = adpt_isct::lms::decode_entities(&text).into();
-                // The person's own name for it wins; every shell shows this.
-                if let Some(renamed) = course
-                    .pointer(&format!("/overrides/{field}"))
-                    .and_then(Value::as_str)
-                    .filter(|renamed| !renamed.is_empty())
-                {
-                    course[field] = renamed.into();
-                }
-            }
-            course["color"] = crate::schedule::display_color(course).into();
-            crate::schedule::class_room::apply(course);
-        }
-        let today_jst = crate::schedule::japan_today(crate::clock::now());
-        workspace["currentTerm"] = Value::String(
-            current_term_for(&workspace, today_jst)
-                .ok_or_else(|| "current academic term is not configured".to_string())?,
-        );
-        normalize_optional_nulls(&mut workspace);
-        normalize_meeting_clocks(&mut workspace)?;
+        edit_courses(&mut workspace, &overrides)?;
+        complete(&mut workspace, japan_today(crate::clock::now()))?;
         Ok((workspace, catalog))
     }
 
@@ -665,98 +577,27 @@ impl DataStore {
         }
         // A preference without a record, or cleared, or of another shape keeps
         // its default.
-        for (key, pointer) in super::settings::SYNCED_PREFERENCES {
+        for (key, pointer) in SYNCED_PREFERENCES {
             if let Some(value) = read_setting(connection, key)?
-                .filter(|value| !value.is_null() && super::settings::fits_preference(key, value))
+                .filter(|value| !value.is_null() && fits_preference(key, value))
             {
-                super::settings::set_at(&mut workspace["settings"], pointer, value);
+                set_at(&mut workspace["settings"], pointer, value);
             }
         }
         // Shells and reminders read one resolved value per preference.
         if let Some(notifications) = workspace.pointer_mut("/settings/notifications") {
-            let resolved = crate::schedule::notification_preferences(notifications);
-            let assignment_leads = crate::schedule::assignment_lead_minutes(notifications)?;
-            for (name, value) in [
-                ("classes", json!(resolved.classes)),
-                ("classLeadMinutes", json!(resolved.class_lead_minutes)),
-                ("exams", json!(resolved.exams)),
-                ("examLeadMinutes", json!(resolved.exam_lead_minutes)),
-                ("quizzes", json!(resolved.quizzes)),
-                ("assignments", json!(resolved.assignments)),
-                ("assignmentLeadMinutes", json!(assignment_leads)),
-            ] {
-                notifications[name] = value;
-            }
+            resolve(notifications)?;
         }
         if let Some(value) = read_setting(connection, "cloud")? {
-            workspace["settings"]["cloud"] = super::settings::retire_providers(&value);
+            workspace["settings"]["cloud"] = retire_providers(&value);
         }
         Ok(())
     }
 
     /// The records dataset_state feeds, `SYNC_RECORDS`.
     fn sync_records_from(connection: &Connection) -> Result<Value, DataError> {
-        let freshness = crate::sync_state::list(connection, None)?;
-        Ok(json!({
-            "freshness": Self::freshness_from(&freshness),
-            "pageAvailability": Self::page_availability_from(&freshness)?,
-        }))
-    }
-
-    /// `dataset/key` → when the key was last read in full and how its latest
-    /// attempt went, for shells that show data age.
-    fn freshness_from(states: &[crate::sync_state::KeyState]) -> Value {
-        let time = |at: Option<DateTime<Utc>>| at.map(|at| at.to_rfc3339());
-        Value::Object(
-            states
-                .iter()
-                .map(|state| {
-                    (
-                        format!("{}/{}", state.dataset, state.key),
-                        json!({
-                            "fetchedAt": time(state.fetched_at),
-                            "outcome": state.outcome,
-                            "message": state.message,
-                            "failures": state.failures,
-                            "nextEligible": time(state.next_eligible),
-                            "lastError": state.last_error.as_ref().map(ToString::to_string),
-                            "source": crate::reference_refresh::source_of(state),
-                        }),
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    /// The latest complete read of each 教務Web page, keyed `kyomu:<kind>`.
-    fn page_availability_from(states: &[crate::sync_state::KeyState]) -> Result<Value, DataError> {
-        let mut availability = Map::new();
-        for state in states
-            .iter()
-            .filter(|state| state.dataset == crate::sync_state::Dataset::KyomuPage.name())
-        {
-            let Some(checked_at) = state.fetched_at else {
-                continue;
-            };
-            let unavailable = state.outcome == Some(crate::sync_state::Outcome::Unavailable);
-            availability.insert(
-                format!("kyomu:{}", state.key),
-                serde_json::to_value(SchoolPageAvailability {
-                    state: if unavailable {
-                        SchoolPageAvailabilityState::Unavailable
-                    } else {
-                        SchoolPageAvailabilityState::Available
-                    },
-                    checked_at: checked_at.to_rfc3339(),
-                    message: if unavailable {
-                        state.message.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                })
-                .map_err(DataError::from)?,
-            );
-        }
-        Ok(Value::Object(availability))
+        Ok(freshness_records(&crate::sync_state::list(
+            connection, None,
+        )?)?)
     }
 }

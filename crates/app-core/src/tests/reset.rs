@@ -4,8 +4,9 @@ use crate::{
     cloud_sync::{CloudFuture, CloudProvider, CloudVersion},
     events::CoreEvent,
     school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
-    sync_state::{self, Commit, Dataset, Due, Key, Outcome},
+    sync_state::{self, Commit, Dataset, Key, Outcome},
 };
+use app_rules::freshness::Due;
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::fs;
@@ -240,7 +241,7 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
         let connection = store.test_connection();
         let key = Key::new(dataset, key);
         let state = sync_state::get(&connection, &key).unwrap();
-        let ttl = sync_state::ttl(&key, sync_state::Term::Current);
+        let ttl = sync_state::ttl(&key, app_rules::freshness::Term::Current);
         assert_eq!(
             sync_state::due(state.as_ref(), ttl, crate::clock::now()),
             Due::Missing,

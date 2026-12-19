@@ -15,3 +15,26 @@
         clippy::unreachable
     )
 )]
+
+pub mod text;
+
+pub mod error;
+
+pub mod files;
+pub mod school;
+
+pub mod rooms;
+
+pub mod workspace;
+
+pub mod freshness;
+
+pub mod announcements;
+
+pub mod schedule;
+
+pub mod merge;
+
+pub mod views;
+
+pub mod finder;

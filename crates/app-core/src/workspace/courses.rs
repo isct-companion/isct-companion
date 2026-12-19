@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::lms_visibility::{current_lms_placements, restores_lms_timetable};
+use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
 
 pub(super) fn validate_term(term: &str) -> Result<(), DataError> {
     let bytes = term.as_bytes();

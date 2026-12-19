@@ -1,5 +1,7 @@
 use super::*;
 use crate::data::DataStore;
+use app_rules::freshness::reference::{subscription_views, year_scope};
+use serde_json::json;
 
 const INDEX:&str="https://raw.githubusercontent.com/isct-companion/Isct-Data/3b1d91234f7e86a91675fbc1acaa8b1e378e1842/index.json";
 
@@ -152,7 +154,7 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .unwrap();
     store.put_user_record("subscriptions",json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,"url":INDEX})).unwrap();
     // Stored by a build that read the index from GitHub.
-    store.put_user_record("subscriptions",json!({"id":"subscription:public:exams","kind":"exams","enabled":true,"url":FORMER_PUBLIC_INDEX})).unwrap();
+    store.put_user_record("subscriptions",json!({"id":"subscription:public:exams","kind":"exams","enabled":true,"url":"https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json"})).unwrap();
     let workspace = store.load_workspace().unwrap();
     let keys = followed(&workspace);
     assert!(!keys.iter().any(|(kind, _, _)| kind == "calendar"));

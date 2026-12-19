@@ -15,19 +15,19 @@ pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
-mod backoff;
+use app_rules::freshness::backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;
-pub mod campus_network;
+pub use app_rules::school::network as campus_network;
 #[cfg(feature = "campus-printer")]
 pub mod campus_printer;
 pub mod catalog;
 pub use app_infra::clock;
 pub mod facade;
 pub mod file_preview;
+pub use app_rules::workspace::contracts;
 pub use facade::Core;
-pub mod contracts;
 pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
@@ -44,13 +44,14 @@ pub mod demo;
 /// on in Core alone (its clock and school gates) under a normal app's data.
 pub const DEMO: bool = cfg!(feature = "demo");
 pub mod diagnostics;
-pub mod download_names;
+pub use app_rules::files::names as download_names;
 pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
 pub mod hand_in;
-pub(crate) mod html_text;
+#[cfg(any(feature = "agent", feature = "desktop-workspaces"))]
+pub(crate) use app_rules::text::html as html_text;
 pub(crate) mod jobs;
 // The jobs' old paths.
 pub(crate) use jobs::public::subscriptions;
@@ -61,11 +62,10 @@ pub use jobs::{
     public::{references as reference_refresh, updates as app_updates},
 };
 pub(crate) mod kyomu_ingest;
-pub mod lifecycle;
+pub use app_rules::school::site as lifecycle;
 pub mod lms_ingest;
-pub mod locale;
+pub use app_rules::text::locale;
 pub use tool_matrix as matrix_scan;
-pub(crate) mod merge;
 pub mod net;
 pub mod notes;
 pub mod notification;
@@ -78,9 +78,8 @@ pub mod operations;
 pub mod os_vault;
 pub mod plan;
 pub mod ports;
-pub(crate) mod read_failure;
 pub mod reset;
-pub(crate) mod rooms;
+pub(crate) use app_rules::rooms;
 pub mod runtime;
 pub use app_infra::tasks as runtime_tasks;
 pub mod saved_secrets;
@@ -96,7 +95,7 @@ pub use school::session as school_session;
 pub use school::session::auth as school_auth;
 
 pub mod storage;
-pub mod study_profile;
+pub use app_rules::workspace::study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
 pub(crate) mod sync_state;

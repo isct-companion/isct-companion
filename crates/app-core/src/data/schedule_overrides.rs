@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::records::string_field;
 
 /// A device or a course alias can bring another record for the same target.
 /// Keep every id for backup and restore. The schedule reads one winning edit,
@@ -10,12 +11,6 @@ pub(super) fn read_effective(connection: &Connection) -> Result<Vec<Value>, Data
         "WHERE target_key IS NOT NULL",
         [],
     )
-}
-
-pub(super) fn target_key(row: &Value) -> Result<&str, DataError> {
-    row["targetKey"]
-        .as_str()
-        .ok_or_else(|| DataError::storage("schedule override target is missing"))
 }
 
 pub(super) fn effective_id(
@@ -46,7 +41,7 @@ pub(super) fn initialize_lookup(transaction: &Transaction<'_>) -> Result<(), Dat
             ON schedule_overrides(json_extract(value, '$.targetKey'));
             UPDATE schedule_overrides SET target_key=NULL WHERE target_key IS NOT NULL;",
         )?;
-        for (key, winner) in overlays::winners_by_target(
+        for (key, winner) in app_rules::merge::overlays::winners_by_target(
             "schedule_overrides",
             read_rows(transaction, "schedule_overrides")?,
         )? {
@@ -67,8 +62,8 @@ fn winner_id(connection: &Connection, key: &str) -> Result<Option<String>, DataE
         [key],
     )?
     .into_iter()
-    .max_by(cloud_merge::compare)
-    .map(|row| string_field(&row, "id").map(str::to_owned))
+    .max_by(app_rules::merge::order::compare)
+    .map(|row| Ok(string_field(&row, "id")?.to_owned()))
     .transpose()
 }
 

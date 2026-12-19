@@ -245,7 +245,7 @@ checks:
       - apps/ios/IsctCompanion/Core/WidgetStorage.swift
       - apps/ios/project.yml
       - bindings/apple-widgets/**
-      - crates/app-core/src/schedule/widgets.rs
+      - crates/app-rules/src/views/widgets.rs
     verified: null
 
   - id: WIDGET-ANDROID-BACKGROUND
@@ -576,8 +576,9 @@ checks:
       - crates/app-core/src/school/moodle/reader.rs
       - crates/app-core/src/school/moodle/ajax.rs
       - crates/app-core/src/catalog.rs
+      - crates/app-rules/src/school/syllabus.rs
       - crates/app-core/src/data/school_projection.rs
-      - crates/app-core/src/schedule/search.rs
+      - crates/app-rules/src/views/search.rs
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
     verified:
@@ -827,13 +828,14 @@ checks:
       refusal is a judgement about wording and placement that only a rendered
       screen can show.
     covers:
-      - crates/app-core/src/study_profile.rs
+      - crates/app-rules/src/workspace/study_profile.rs
       - crates/app-core/src/course_query/mod.rs
-      - crates/app-core/src/course_query/catalog.rs
-      - crates/app-core/src/course_query/clash.rs
-      - crates/app-core/src/course_query/conditions.rs
-      - crates/app-core/src/course_query/matching.rs
-      - crates/app-core/src/course_query/personal.rs
+      - crates/app-rules/src/finder/mod.rs
+      - crates/app-rules/src/finder/catalog.rs
+      - crates/app-rules/src/finder/clash.rs
+      - crates/app-rules/src/finder/conditions.rs
+      - crates/app-rules/src/finder/matching.rs
+      - crates/app-rules/src/finder/personal.rs
       - apps/desktop/src/pages/courses/**
     verified: null
 
@@ -874,7 +876,7 @@ checks:
     covers:
       - crates/app-core/src/kyomu_ingest.rs
       - crates/adpt-isct/src/kyomu.rs
-      - crates/app-core/src/study_profile.rs
+      - crates/app-rules/src/workspace/study_profile.rs
     verified:
       version: 1.0.0-rc.3
       date: 2026-10-16
@@ -2802,7 +2804,7 @@ checks:
       - crates/tool-vpn-helper/src/windows_net.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
-      - crates/app-core/src/campus_network.rs
+      - crates/app-rules/src/school/network.rs
       - crates/tool-vpn-helper/src/publisher_routes.rs
       - apps/desktop/src/pages/tools/VpnPublishers.tsx
       - apps/desktop/src/pages/tools/CampusVpn.tsx
@@ -3699,7 +3701,9 @@ checks:
       - apps/desktop/src/pages/courses/useFinder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - crates/app-core/src/catalog.rs
+      - crates/app-rules/src/school/syllabus.rs
       - crates/app-core/src/jobs/public/references.rs
+      - crates/app-rules/src/freshness/reference.rs
       - crates/app-core/src/facade.rs
     verified: null
 
@@ -3739,11 +3743,12 @@ checks:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/commands/read_models.rs
       - crates/app-core/src/course_query/mod.rs
-      - crates/app-core/src/course_query/catalog.rs
-      - crates/app-core/src/course_query/clash.rs
-      - crates/app-core/src/course_query/conditions.rs
-      - crates/app-core/src/course_query/matching.rs
-      - crates/app-core/src/course_query/personal.rs
+      - crates/app-rules/src/finder/mod.rs
+      - crates/app-rules/src/finder/catalog.rs
+      - crates/app-rules/src/finder/clash.rs
+      - crates/app-rules/src/finder/conditions.rs
+      - crates/app-rules/src/finder/matching.rs
+      - crates/app-rules/src/finder/personal.rs
     verified: null
 
 
@@ -4481,6 +4486,7 @@ checks:
       - apps/desktop/src/app/useWorkspaceRuntime.ts
       - scripts/desktop/tauri.mjs
       - crates/app-core/src/schedule/reminders/mod.rs
+      - crates/app-rules/src/schedule/reminders/mod.rs
       - crates/app-core/src/jobs/reminders.rs
       - apps/desktop/src-tauri/src/core_ports.rs
     verified: null
@@ -4521,7 +4527,7 @@ checks:
       reads right, which a person sees at a glance in the real app.
     covers:
       - apps/desktop/src/components/timetable/timetable.tsx
-      - crates/app-core/src/schedule/alternation.rs
+      - crates/app-rules/src/schedule/alternation.rs
     verified: null
 
   - id: SCHOOL-OFFICIAL-COURSE-PAGES
@@ -4585,6 +4591,7 @@ checks:
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/app-core/src/school/kyomu.rs
       - crates/app-core/src/catalog.rs
+      - crates/app-rules/src/school/syllabus.rs
       - crates/app-core/src/data/school_projection.rs
       - apps/desktop/src/pages/courses/CourseFinder.tsx
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
@@ -5457,6 +5464,7 @@ checks:
       - crates/app-core/src/jobs/school/lms.rs
       - crates/app-core/src/jobs/school/kyomu.rs
       - crates/app-core/src/workspace_changes.rs
+      - crates/app-rules/src/workspace/changes.rs
       - apps/desktop/src/store/workspace.ts
       - apps/desktop/src/platform/view-query.ts
     verified: null
@@ -5750,6 +5758,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt
       - apps/desktop/src/pages/settings/AppearanceSettings.tsx
       - crates/app-core/src/data/settings.rs
+      - crates/app-rules/src/workspace/settings.rs
     verified: null
 
   - id: MOTION-AND-LOADING
@@ -7715,8 +7724,8 @@ checks:
     why_manual: Real LMS data, native gestures, haptics and cross-device rendering are
       required; Core tests cover lesson marks and HTML sanitising.
     covers:
-      - crates/app-core/src/schedule/course_content.rs
-      - crates/app-core/src/schedule/lms_html.rs
+      - crates/app-rules/src/views/course_content.rs
+      - crates/app-rules/src/views/lms_html.rs
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
       - apps/desktop/src/features/lms/content.ts
       - apps/desktop/src/features/lms/lms.css
@@ -7914,7 +7923,7 @@ checks:
       - crates/app-core/src/jobs/cloud/mod.rs
       - crates/app-core/src/jobs/cloud/duty.rs
       - crates/app-core/src/jobs/cloud/restore.rs
-      - crates/app-core/src/data/cloud_merge.rs
+      - crates/app-rules/src/merge/cloud.rs
       - crates/app-core/src/data/backup_store.rs
     verified: null
 
@@ -9765,6 +9774,7 @@ checks:
       - apps/desktop/src/platform/native-error.ts
       - apps/desktop/src-tauri/src/command_error.rs
       - crates/app-core/src/error_code.rs
+      - crates/app-rules/src/error.rs
       - resources/locales/*.json
     verified: null
 
@@ -9909,6 +9919,7 @@ checks:
       - crates/app-core/src/data/views.rs
       - crates/app-core/src/facade.rs
       - crates/app-core/src/workspace_changes.rs
+      - crates/app-rules/src/workspace/changes.rs
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - apps/desktop/src-tauri/src/lms_files.rs
       - apps/desktop/src-tauri/src/agent_server.rs

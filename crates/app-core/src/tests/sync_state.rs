@@ -1,5 +1,7 @@
 use super::*;
 use crate::data::migrations;
+use app_rules::freshness::{Due, Term};
+use chrono::Duration;
 
 fn database() -> Connection {
     migrations::open_in_memory().unwrap()
@@ -97,18 +99,6 @@ fn renewing_needs_stored_content_and_invalidation_beats_freezing() {
     assert_eq!((state.fetched_at, state.validator.as_deref()), (None, None));
     assert_eq!(due(Some(&state), None, at(6)), Due::Missing);
     assert!(!renew(&db, &file, at(6)).unwrap());
-}
-
-#[test]
-fn run_sources_never_keep_query_strings() {
-    let url = url::Url::parse(
-        "https://lms.s.isct.ac.jp/2025/lib/ajax/service.php?sesskey=SECRET&info=core",
-    )
-    .unwrap();
-    assert_eq!(
-        source_of_url(&url),
-        "lms.s.isct.ac.jp/2025/lib/ajax/service.php"
-    );
 }
 
 /// A grades change marks the GPA and requirements pages due at once and a

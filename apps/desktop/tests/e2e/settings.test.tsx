@@ -1214,7 +1214,7 @@ const departmentSelect = (pane: HTMLElement) =>
 const finderDepartments = () =>
   (
     JSON.parse(
-      readRepoFile("crates/app-core/src/course_query/departments.json"),
+      readRepoFile("crates/app-rules/src/school/departments.json"),
     ) as { id: string; name: { en: string } }[]
   ).map((department) => ({ ...department, name: department.name.en }));
 

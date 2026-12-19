@@ -13,6 +13,7 @@ demo = []
 test-support = []
 
 [dependencies]
+app-rules = { path = "../app-rules" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"

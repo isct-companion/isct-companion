@@ -7,8 +7,41 @@ description = "IsctCompanion's pure rules: types, decisions and read models comp
 
 [features]
 default = []
+# Each is the half of app-core's feature of the same name that these rules
+# hold; app-core's switches it on.
+operations = ["dep:schemars"]
+agent = ["operations", "desktop-workspaces"]
+ts = ["dep:ts-rs", "adpt-isct/ts"]
+demo = []
+campus-map = []
+desktop-workspaces = []
+mobile-reminders = []
 
 [dependencies]
+adpt-isct = { path = "../adpt-isct" }
+# Without `clock`: the time arrives as a parameter.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+data-encoding = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+strsim = "0.11"
+thiserror = "2"
+url = "2.5"
+ipnet = "2"
+ego-tree = "0.11"
+merge3 = { version = "0.2", default-features = false }
+percent-encoding = "2"
+regex = "1"
+scraper = "0.29"
+sha2 = "0.11"
+schemars = { version = "1.2", optional = true, features = ["chrono04"] }
+ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+unicode-normalization = "0.1"
+
+[build-dependencies]
+# Switches on the tests over files kept outside the repository.
+capture-gate = { path = "../capture-gate" }
 
 [lints]
 workspace = true

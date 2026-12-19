@@ -1,179 +1,10 @@
 use super::*;
-
-pub(super) fn content_value(value: &Value) -> Value {
-    let mut value = value.clone();
-    if let Some(object) = value.as_object_mut() {
-        for key in [
-            "rev",
-            "updatedAt",
-            "updatedBy",
-            "deletedAt",
-            edit_history::HISTORY,
-        ] {
-            object.remove(key);
-        }
-    }
-    value
-}
-
-pub(super) fn string_field<'a>(value: &'a Value, key: &str) -> Result<&'a str, DataError> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| DataError::from(format!("record is missing {key}")))
-}
-
-pub(super) fn validate_contract<T: DeserializeOwned>(
-    table: &str,
-    value: &Value,
-) -> Result<(), DataError> {
-    serde_json::from_value::<T>(value.clone())
-        .map(|_| ())
-        .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))
-}
-
-/// Domain rules every local writer (workspace intents, MCP, scheduler) must
-/// meet beyond the wire shape. Synced and imported rows are only shape-checked;
-/// read models skip and report a stored record they cannot evaluate.
-pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), DataError> {
-    let invalid = |error: &dyn std::fmt::Display| DataError::from(format!("{table}: {error}"));
-    match table {
-        "manual_courses" => {
-            let course = serde_json::from_value::<crate::contracts::Course>(value.clone())
-                .map_err(|error| invalid(&error))?;
-            match crate::schedule::course_check(&course.meetings).problem {
-                None => {}
-                Some(crate::schedule::MeetingProblem::Times) => {
-                    return Err(invalid(&"custom meeting times are invalid"))
-                }
-                Some(crate::schedule::MeetingProblem::Periods) => return Err(invalid(
-                    &"meeting periods must be a contiguous ascending range in the teaching periods",
-                )),
-            }
-            Ok(())
-        }
-        "personal_events" => {
-            let event = serde_json::from_value::<crate::contracts::PersonalEvent>(value.clone())
-                .map_err(|error| invalid(&error))?;
-            use crate::schedule::EventProblem;
-            match crate::schedule::event_problem(
-                &event.title,
-                &event.days,
-                &event.start_time,
-                &event.end_time,
-                event.color.as_deref(),
-            ) {
-                None => {}
-                Some(EventProblem::Title) => return Err(invalid(&"title is required")),
-                Some(EventProblem::Days) => return Err(invalid(&"days must be weekdays 1 to 7")),
-                Some(EventProblem::Order) => {
-                    return Err(invalid(&"the event must end after it starts"))
-                }
-                Some(EventProblem::Color) => return Err(invalid(&"color must be #rrggbb")),
-            }
-            Ok(())
-        }
-        // The timetable computes a day's clock from its periods: one it cannot
-        // read would leave no timetable at all.
-        "intensive_schedules" => {
-            let schedule =
-                serde_json::from_value::<crate::contracts::IntensiveSchedule>(value.clone())
-                    .map_err(|error| invalid(&error))?;
-            let date = |date: &str| {
-                crate::schedule::parse_civil_date(date).map_err(|error| invalid(&error))
-            };
-            let (from, to) = (date(&schedule.from)?, date(&schedule.to)?);
-            if from > to {
-                return Err(invalid(&"the dates must be in order"));
-            }
-            let days = schedule.days.unwrap_or_default();
-            for day in &days {
-                if !(from..=to).contains(&date(&day.date)?) {
-                    return Err(invalid(&"a day is outside the schedule's dates"));
-                }
-            }
-            for (first, last) in days
-                .iter()
-                .filter_map(|day| day.periods)
-                .chain([schedule.periods])
-            {
-                crate::schedule::validate_period_range([first, last])
-                    .map_err(|error| invalid(&error))?;
-            }
-            Ok(())
-        }
-        "schedule_overrides" => {
-            serde_json::from_value::<crate::contracts::ScheduleOverride>(value.clone())
-                .map_err(|error| invalid(&error))?
-                .validate()
-                .map_err(|error| invalid(&error))
-        }
-        _ => Ok(()),
-    }
-}
-
-/// `row` as its table's type has it, for the tables whose rows once carried
-/// more: an older build kept a subscription's last fetch time and error on
-/// it, which are this device's and never enter a backup or a new edit.
-pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError> {
-    if table != "subscriptions" {
-        return Ok(row);
-    }
-    let history = row.get(edit_history::HISTORY).cloned();
-    let typed: crate::contracts::Subscription = serde_json::from_value(row)
-        .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
-    let mut row = serde_json::to_value(typed).map_err(DataError::from)?;
-    if row["deletedAt"].is_null() {
-        if let Some(object) = row.as_object_mut() {
-            object.remove("deletedAt");
-        }
-    }
-    if let Some(history) = history {
-        row[edit_history::HISTORY] = history;
-    }
-    Ok(row)
-}
-
-pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), DataError> {
-    use crate::contracts::*;
-    match table {
-        "manual_courses" => validate_contract::<Course>(table, value),
-        "manual_memberships" => validate_contract::<Membership>(table, value),
-        "plan_items" => validate_contract::<PlanItem>(table, value),
-        "personal_events" => validate_contract::<PersonalEvent>(table, value),
-        "calendar_exceptions" => validate_contract::<CalendarException>(table, value),
-        "assignment_marks" => validate_contract::<AssignmentMark>(table, value),
-        "course_overrides" => validate_contract::<CourseOverride>(table, value),
-        "intensive_schedules" => validate_contract::<IntensiveSchedule>(table, value),
-        "schedule_overrides" => validate_contract::<ScheduleOverride>(table, value),
-        "subscriptions" => validate_contract::<Subscription>(table, value),
-        "scheduled_tasks" => validate_contract::<ScheduledTask>(table, value),
-        _ => Err("table has no user-data contract".into()),
-    }
-}
-
-pub(super) fn row_version(value: &Value) -> Result<VersionedValue, DataError> {
-    let content = content_value(value);
-    Ok(VersionedValue {
-        hash: content_hash(&content)?,
-        value: content,
-        updated_at: string_field(value, "updatedAt")?.to_string(),
-        updated_by: string_field(value, "updatedBy")?.to_string(),
-        rev: value
-            .get("rev")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "record is missing rev".to_string())?,
-        source: value
-            .pointer("/source/provider")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        deleted_at: value
-            .get("deletedAt")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    })
-}
+use app_rules::merge::overlays::target_key;
+use app_rules::workspace::backup::is_backup_setting;
+use app_rules::workspace::fields::HISTORY;
+use app_rules::workspace::records::string_field;
+use app_rules::workspace::settings::validate_setting;
+use app_rules::workspace::versions::{content_hash, row_version, setting_version};
 
 /// Rows as stored, with the edit history a merge reads.
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
@@ -370,7 +201,7 @@ pub(super) fn upsert_row(
         .map_err(DataError::from)?;
     index_overlay_columns(transaction, Some((table, id)))?;
     if table == "schedule_overrides" {
-        let target = schedule_overrides::target_key(value)?;
+        let target = target_key(value)?;
         if let Some(previous) = previous_target
             .as_deref()
             .filter(|previous| *previous != target)
@@ -467,7 +298,7 @@ pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>
                 .get::<_, Option<String>>(8)?
                 .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
             {
-                setting[edit_history::HISTORY] = history;
+                setting[HISTORY] = history;
             }
             Ok(setting)
         })
@@ -475,31 +306,6 @@ pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>
         .collect::<Result<Vec<_>, _>>()
         .map_err(DataError::from)?;
     Ok(rows)
-}
-
-pub(super) fn setting_version(row: &Value) -> Result<VersionedValue, DataError> {
-    let value = row
-        .get("value")
-        .cloned()
-        .ok_or_else(|| "setting row is missing value".to_string())?;
-    Ok(VersionedValue {
-        hash: content_hash(&value)?,
-        value,
-        updated_at: string_field(row, "updatedAt")?.to_string(),
-        updated_by: string_field(row, "updatedBy")?.to_string(),
-        rev: row
-            .get("rev")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "setting row is missing rev".to_string())?,
-        source: row
-            .get("source")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        deleted_at: row
-            .get("deletedAt")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    })
 }
 
 pub(super) fn import_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
@@ -544,7 +350,7 @@ fn keep_setting_history(
     row: &Value,
 ) -> Result<(), DataError> {
     let name = format!("history:{key}");
-    let Some(history) = row.get(edit_history::HISTORY) else {
+    let Some(history) = row.get(HISTORY) else {
         transaction.execute("DELETE FROM settings WHERE key=?1", [name])?;
         return Ok(());
     };
@@ -620,18 +426,8 @@ pub(super) fn save_setting(
         "source": "user"
     });
     if is_backup_setting(key) {
-        edit_history::record(key, previous.as_ref(), &mut row);
+        app_rules::merge::edit_history::record(key, previous.as_ref(), &mut row);
     }
     write_setting(transaction, &row)?;
     Ok(true)
-}
-
-/// Remove the LMS academic-year suffix while retaining the class section.
-pub(crate) fn lms_course_code(shortname: &str) -> String {
-    let shortname = shortname.trim();
-    shortname
-        .strip_suffix(']')
-        .and_then(|s| s.rsplit_once('[').map(|(head, _)| head.trim()))
-        .unwrap_or(shortname)
-        .to_ascii_uppercase()
 }

@@ -15,7 +15,6 @@ use super::super::{
 };
 use super::{PlanEngine, ReadRefused, ReadRequest};
 use crate::plan::{AccountWait, Network, KEY_DEADLINE};
-use crate::read_failure::ReadFailure;
 use crate::test_support::{MemoryVault, NoVault};
 use crate::{
     data::DataStore,
@@ -29,8 +28,9 @@ use crate::{
     school_session::{
         AccountFacts, SchoolSessionState, SchoolSessions, SignInAdmission, SignInPresentation, Site,
     },
-    sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome},
+    sync_state::{self, Commit, Dataset, Key, KeyState, Outcome},
 };
+use app_rules::freshness::{failure::ReadFailure, Due};
 use chrono::{DateTime, Duration, Utc};
 use std::{
     collections::{HashMap, HashSet},
@@ -1530,7 +1530,7 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
     inputs.states.insert(key, state);
     let next =
         |foreground| planner::next_due(&inputs, foreground, &[], &[], &HashMap::new(), now());
-    let ttl = sync_state::ttl(&announcements, sync_state::Term::Current).unwrap();
+    let ttl = sync_state::ttl(&announcements, app_rules::freshness::Term::Current).unwrap();
     assert_eq!(next(true), Some(now() + ttl));
     assert_eq!(next(false), None);
 }

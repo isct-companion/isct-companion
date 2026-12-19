@@ -7,10 +7,10 @@ use crate::{
     lms_ingest::IngestError,
     net::{kyomu, moodle::MoodleClient, BoxFuture, NetError},
     plan::AccountWait,
-    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_session::{RunError, SchoolSessions},
 };
+use app_rules::freshness::failure::ReadFailure;
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 

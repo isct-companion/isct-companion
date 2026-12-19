@@ -1,5 +1,6 @@
 //! Canonicalize paths and make writes durable without choosing a storage layout.
 
+use app_rules::error::{Coded, ErrorCode};
 use std::{
     fs,
     io::Write,
@@ -35,6 +36,16 @@ pub enum StorageError {
     /// The system refused access; the message says how to allow it.
     #[error("{0}")]
     Denied(String),
+}
+
+impl Coded for StorageError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Input(_) => ErrorCode::InvalidInput,
+            Self::Storage(_) => ErrorCode::Storage,
+            Self::Denied(_) => ErrorCode::WriteDenied,
+        }
+    }
 }
 
 pub fn storage_error(error: impl std::fmt::Display + 'static) -> StorageError {

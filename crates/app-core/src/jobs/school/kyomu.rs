@@ -14,13 +14,14 @@ use crate::{
     lms_ingest::IngestError,
     net::{kyomu, BoxFuture, NetError},
     ports::EventSink,
-    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_service::{IngestOutcome, IngestState},
     school_session::{Attempt, Operation, Site},
-    sync_state::{self, Dataset, Key, RunOutcome, RunRecord},
+    sync_state::{self, RunRecord},
 };
 use adpt_isct::kyomu::KyomuPayload;
+use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{Dataset, Key, RunOutcome};
 use std::sync::Arc;
 use url::Url;
 

@@ -1,5 +1,6 @@
 //! Define vault access, item identities and splitting while platforms own the keychain.
 
+use app_rules::error::{Coded, ErrorCode};
 use thiserror::Error;
 
 #[cfg(feature = "demo")]
@@ -22,6 +23,16 @@ pub enum SecretError {
     InvalidPayload,
     #[error("{0}")]
     Access(String),
+}
+
+impl Coded for SecretError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Callback(_) => ErrorCode::Callback,
+            Self::InvalidAccount | Self::InvalidPayload => ErrorCode::Internal,
+            Self::Access(_) => ErrorCode::VaultUnavailable,
+        }
+    }
 }
 
 pub trait SecretVault: Send + Sync {

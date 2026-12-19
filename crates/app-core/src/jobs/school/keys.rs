@@ -10,8 +10,8 @@ use crate::{
     lms_ingest::{current_lms_term, lms_course_term},
     net::Host,
     school_auth::SchoolAuthProfile,
-    sync_state::{Dataset, Key, Term},
 };
+use app_rules::freshness::{Dataset, Key, Term};
 use chrono::{DateTime, Utc};
 
 /// Where a key is read: one lane per host, with that host's key budget.

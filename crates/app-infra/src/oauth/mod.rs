@@ -5,6 +5,7 @@ pub mod code_exchange;
 pub mod loopback;
 
 use crate::http::BoxFuture;
+use app_rules::error::{Coded, ErrorCode};
 use code_exchange::{Options, PendingAuthorization};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -35,6 +36,20 @@ pub enum OAuthError {
     Response,
     #[error("OAuth token request was rejected (HTTP {status}{detail}).")]
     Rejected { status: u16, detail: &'static str },
+}
+
+impl Coded for OAuthError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Cancelled => ErrorCode::Cancelled,
+            Self::Timeout => ErrorCode::Timeout,
+            Self::Busy => ErrorCode::Busy,
+            Self::Request => ErrorCode::Network,
+            Self::Browser => ErrorCode::Callback,
+            Self::Configuration | Self::Response | Self::Rejected { .. } => ErrorCode::Unavailable,
+            Self::Random | Self::Callback | Self::State | Self::Loopback => ErrorCode::Internal,
+        }
+    }
 }
 
 #[cfg(target_os = "ios")]

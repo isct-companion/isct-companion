@@ -8,8 +8,9 @@ use crate::{
         school::inputs::{Inputs, ReferenceWatch},
     },
     school_auth::{SchoolAuthProfile, SchoolAuthService},
-    sync_state::{self, Dataset, Key},
+    sync_state,
 };
+use app_rules::freshness::{Dataset, Key};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
