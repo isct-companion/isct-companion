@@ -11,7 +11,9 @@ mod response;
 mod tls;
 mod transport;
 
-pub use response::{host_failing, read_response_limited, Response};
+pub use response::{
+    host_failing, read_response_limited, write_body, BodyError, BodyWritten, Response,
+};
 pub use transport::{classify, Http};
 
 use app_rules::error::{Coded, ErrorCode};

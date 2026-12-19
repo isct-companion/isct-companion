@@ -1,5 +1,7 @@
 //! Canonicalize paths, read file headers and make writes durable without choosing a storage layout.
 
+pub mod partial;
+
 use app_rules::files::viewer::{viewer, Viewer};
 use std::{
     fs,
@@ -106,7 +108,7 @@ pub fn sync_directory(_directory: &Path) -> std::io::Result<()> {
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::unwrap_used)] // Shared test directories for dependent crates.
-#[path = "tests/folders.rs"]
+#[path = "../tests/folders.rs"]
 pub mod test_support;
 
 /// How much of a file is read to tell text from binary.
@@ -130,9 +132,9 @@ pub fn viewer_of_file(path: &Path, name: &str, mime: Option<&str>) -> Viewer {
 }
 
 #[cfg(all(test, unix))]
-#[path = "tests/files.rs"]
+#[path = "../tests/files.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "tests/viewer.rs"]
+#[path = "../tests/viewer.rs"]
 mod viewer_tests;

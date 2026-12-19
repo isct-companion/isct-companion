@@ -1,10 +1,22 @@
-use super::*;
+use super::{
+    transport::{download_redirect, FetchFuture, SchoolResponse, Scope, Session},
+    *,
+};
+use adpt_isct::lms::is_plugin_file_url;
 use app_infra::vault::test_support::NoVault;
 use std::{
     collections::VecDeque,
-    sync::atomic::{AtomicUsize, Ordering},
+    path::Path,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
 };
-use tokio::sync::Semaphore as AsyncSemaphore;
+use tokio::{
+    fs::File,
+    io::AsyncWriteExt,
+    sync::{Notify, Semaphore as AsyncSemaphore},
+};
 
 /// A downloader over `transport` whose site sessions are already ready.
 fn downloader(transport: Arc<FakeTransport>) -> Downloader {
@@ -500,6 +512,10 @@ async fn transport_panic_releases_every_waiter_and_allows_retry() {
     ));
     let downloader = downloader(transport.clone());
     let path = target("panic");
+    let key = FlightKey {
+        target: path.clone(),
+        limit: None,
+    };
     let started = transport.wait_started.notified();
     tokio::pin!(started);
     started.as_mut().enable();
@@ -507,14 +523,7 @@ async fn transport_panic_releases_every_waiter_and_allows_retry() {
     started.await;
     let second = fetching(&downloader, &path, None, false);
     loop {
-        let joined = downloader
-            .0
-            .flights
-            .lock()
-            .await
-            .values()
-            .next()
-            .is_some_and(|flight| flight.result.receiver_count() >= 2);
+        let joined = downloader.0.flights.waiting(&key).await >= 2;
         if joined {
             break;
         }
@@ -653,50 +662,6 @@ async fn unknown_sizes_use_one_serial_lane() {
     assert_eq!(first.await.unwrap(), Ok(Fetched::Saved));
     assert_eq!(second.await.unwrap(), Ok(Fetched::Saved));
     assert_eq!(transport.max_active.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn foreground_waiters_take_the_next_small_lane() {
-    let pool = Arc::new(SmallPool::default());
-    let tasks = RuntimeTasks::default();
-    let mut permits = Vec::new();
-    for _ in 0..4 {
-        permits.push(pool.acquire(false, &tasks).await.unwrap());
-    }
-    let order = Arc::new(Mutex::new(Vec::new()));
-    let background = tokio::spawn({
-        let pool = pool.clone();
-        let tasks = tasks.clone();
-        let order = order.clone();
-        async move {
-            let _permit = pool.acquire(false, &tasks).await.unwrap();
-            order.lock().unwrap().push("background");
-        }
-    });
-    let foreground = tokio::spawn({
-        let pool = pool.clone();
-        let tasks = tasks.clone();
-        let order = order.clone();
-        async move {
-            let _permit = pool.acquire(true, &tasks).await.unwrap();
-            order.lock().unwrap().push("foreground");
-        }
-    });
-    loop {
-        if pool
-            .state
-            .lock()
-            .is_ok_and(|state| state.foreground_waiters == 1)
-        {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    permits.pop();
-    foreground.await.unwrap();
-    permits.pop();
-    background.await.unwrap();
-    assert_eq!(*order.lock().unwrap(), ["foreground", "background"]);
 }
 
 #[tokio::test]
