@@ -1,13 +1,13 @@
 //! Core's deadline work, each a [`Duty`] of the `PlanEngine`
 //! (`approach/core-deadline-plan`). The services keep their rules; these
 //! adapters tell the engine when each is next due and run it then.
+pub(crate) use crate::jobs::school::SessionPauses;
 use crate::{
     data::DataStore,
     net::BoxFuture,
     plan::{BackgroundWork, Duty},
     runtime::CoreRuntime,
     schedule::ReminderService,
-    school_session::SchoolSessions,
 };
 use chrono::{DateTime, Duration, Utc};
 use std::sync::{Arc, Mutex};
@@ -21,25 +21,6 @@ const MAINTENANCE_KEY: &str = "daily";
 /// Under `local/`: the latest copy of the user tables, in the format Settings
 /// imports.
 pub(crate) const USER_SNAPSHOT_DIR: &str = "user-snapshot";
-
-/// A sign-in's pause without a verdict ends: the account may sign in again
-/// and the reads waiting on it go on.
-pub(crate) struct SessionPauses(pub(crate) SchoolSessions);
-
-impl Duty for SessionPauses {
-    fn name(&self) -> &'static str {
-        "session-pauses"
-    }
-    fn work(&self) -> BackgroundWork {
-        BackgroundWork::Network
-    }
-    fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.0.next_hold_end()
-    }
-    fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
-        Box::pin(async move { self.0.lift_holds() })
-    }
-}
 
 /// Reminders through the shell's notification port.
 pub(crate) struct Reminders(pub(crate) ReminderService);

@@ -54,6 +54,7 @@ pub mod events;
 pub mod exam_share;
 pub mod feedback;
 pub(crate) mod html_text;
+pub(crate) mod jobs;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
 pub mod lifecycle;

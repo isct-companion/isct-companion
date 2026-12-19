@@ -6,14 +6,21 @@
 //! `past` or null) and `scope`; the key being read is
 //! `sync.current.<dataset>` with `title` and `key`.
 use super::{
-    planner::{Candidate, Inputs},
-    runner::{Batch, FailedKey},
-    status::{decide, StatusFacts},
-    AccountWait, Held, Label, Priority, ReferenceStatus, RetryPlan, RunView, Scope, SourceView,
-    SyncAttention, SyncAttentionProblem, SyncFailure, SyncSnapshot, SyncWork,
+    row::{decide, StatusFacts},
+    Label, ReferenceStatus, RetryPlan, RunView, SourceView, SyncAttention, SyncAttentionProblem,
+    SyncFailure, SyncSnapshot, SyncWork,
 };
 use crate::{
+    jobs::{
+        engine::{FailedKey, Priority},
+        school::{
+            inputs::Inputs,
+            planner::{Batch, Candidate},
+            Held, Scope,
+        },
+    },
     lifecycle::SchoolSite,
+    plan::AccountWait,
     read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_session::{SchoolSessionState, SignInPresentation},
@@ -26,24 +33,24 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// One account as its session snapshot last said, for the status line only:
 /// the planner never reads it.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Shown {
-    pub(super) state: SchoolSessionState,
-    pub(super) presentation: SignInPresentation,
-    pub(super) maintenance: Option<String>,
+pub(crate) struct Shown {
+    pub(crate) state: SchoolSessionState,
+    pub(crate) presentation: SignInPresentation,
+    pub(crate) maintenance: Option<String>,
 }
 
-pub(super) struct Parts<'a> {
-    pub(super) generation: u64,
-    pub(super) resetting: bool,
-    pub(super) batches: &'a [Batch],
-    pub(super) leased: &'a HashSet<Key>,
-    pub(super) plan: &'a [Candidate],
-    pub(super) sessions: &'a HashMap<SchoolAuthProfile, Shown>,
-    pub(super) inputs: &'a Inputs,
-    pub(super) now: DateTime<Utc>,
+pub(crate) struct Parts<'a> {
+    pub(crate) generation: u64,
+    pub(crate) resetting: bool,
+    pub(crate) batches: &'a [Batch],
+    pub(crate) leased: &'a HashSet<Key>,
+    pub(crate) plan: &'a [Candidate],
+    pub(crate) sessions: &'a HashMap<SchoolAuthProfile, Shown>,
+    pub(crate) inputs: &'a Inputs,
+    pub(crate) now: DateTime<Utc>,
 }
 
-pub(super) fn label_name(dataset: Dataset) -> String {
+pub(crate) fn label_name(dataset: Dataset) -> String {
     dataset.name().replace('.', "-")
 }
 
@@ -227,7 +234,7 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
         {
             Some(Scope::References)
         }
-        // A finder's catalog run (`planner::catalog_keys`) retries as one.
+        // A finder's catalog run (`keys::catalog_keys`) retries as one.
         Dataset::Reference => Some(Scope::Catalog {
             year: year(run_scope?)?,
         }),
@@ -245,7 +252,7 @@ fn retry_plan(scopes: impl IntoIterator<Item = Scope>) -> Option<RetryPlan> {
     (!unique.is_empty()).then_some(RetryPlan { scopes: unique })
 }
 
-pub(super) fn run_view(batch: &Batch) -> RunView {
+pub(crate) fn run_view(batch: &Batch) -> RunView {
     let dataset = batch.group.dataset;
     let total = batch.pending.len() + batch.running.len() + batch.done.len() + batch.failed.len();
     RunView {
@@ -562,17 +569,11 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
     }
 }
 
-/// Announcement reads have per-key diagnostics and retry state, but their
-/// progress does not belong in the school sync snapshot.
-pub(super) fn shows_run(dataset: Dataset) -> bool {
-    dataset != Dataset::Announcements
-}
-
-pub(super) fn build(parts: Parts<'_>) -> SyncSnapshot {
+pub(crate) fn build(parts: Parts<'_>) -> SyncSnapshot {
     let runs: Vec<_> = parts
         .batches
         .iter()
-        .filter(|batch| shows_run(batch.group.dataset))
+        .filter(|batch| batch.shown)
         .map(run_view)
         .collect();
     let sources: Vec<_> = SOURCES

@@ -132,6 +132,15 @@ fn sync_name(ident: &syn::Ident) -> Option<syn::Ident> {
         .find(|(from, _)| ident == from)
         .map(|(_, to)| syn::Ident::new(to, ident.span()))
 }
+/// Where the sync's wire types are, whose names get the prefix.
+const SYNC_FILES: [&str; 6] = [
+    "plan/mod.rs",
+    "jobs/engine/mod.rs",
+    "jobs/engine/wake.rs",
+    "jobs/school/intents.rs",
+    "jobs/school/holds.rs",
+    "jobs/status/mod.rs",
+];
 struct SyncRenames;
 impl VisitMut for SyncRenames {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -217,6 +226,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "cloud_credentials.rs",
         "data/restore_preview.rs",
         "plan/mod.rs",
+        "jobs/engine/mod.rs",
+        "jobs/engine/wake.rs",
+        "jobs/school/intents.rs",
+        "jobs/school/holds.rs",
+        "jobs/status/mod.rs",
+        "reset.rs",
         "app_updates/model.rs",
         "course_materials.rs",
         "file_preview/mod.rs",
@@ -284,7 +299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -322,7 +337,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name.starts_with("../../adpt-isct/") {
                         continue;
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }

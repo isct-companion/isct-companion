@@ -1,8 +1,19 @@
-use super::planner::{
-    self, Candidate, Credentials, Depth, Facts, Inputs, Lane, ReferenceWatch, Waited,
+use super::super::{
+    engine::{BackgroundWork, Depth, Duty, FailedKey, OpportunityEnd, Priority},
+    school::{
+        self, freshness,
+        holds::{Credentials, Facts, Held, Waited},
+        inputs::{Inputs, ReferenceWatch},
+        keys::{self, Lane},
+        planner::{self, Batch, Candidate},
+        Gated, Hint, KeyEnd, Lease, SchoolReaders, Scope, View,
+    },
+    status::{
+        snapshot, RetryPlan, RunView, SyncAttention, SyncAttentionProblem, SyncSnapshot, SyncWork,
+    },
 };
-use super::runner::{ReadRefused, ReadRequest};
-use super::*;
+use super::{PlanEngine, ReadRefused, ReadRequest};
+use crate::plan::{AccountWait, Network, KEY_DEADLINE};
 use crate::read_failure::ReadFailure;
 use crate::test_support::{MemoryVault, NoVault};
 use crate::{
@@ -13,11 +24,13 @@ use crate::{
         moodle::{MoodleClient, MoodleFunction, TokenFact, Via},
         Host, Http,
     },
-    school_auth::SchoolAuthService,
-    school_session::{AccountFacts, SchoolSessions, SignInAdmission, Site},
+    school_auth::{SchoolAuthProfile, SchoolAuthService},
+    school_session::{
+        AccountFacts, SchoolSessionState, SchoolSessions, SignInAdmission, SignInPresentation, Site,
+    },
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome},
 };
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -69,7 +82,7 @@ fn course(id: u64, year: i32, quarter: u8) -> StoredLmsCourse {
 
 /// Both profiles signed in; every 教務 page read a day ago; no catalog year.
 fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
-    let mut all: HashMap<Key, KeyState> = planner::kyomu_keys()
+    let mut all: HashMap<Key, KeyState> = keys::kyomu_keys()
         .into_iter()
         .map(|page| {
             stored(
@@ -179,8 +192,8 @@ fn complete(
 }
 
 /// A run over `dataset` that has read nothing yet.
-fn batch(dataset: Dataset, scope: Option<&str>, priority: Priority) -> runner::Batch {
-    runner::Batch {
+fn batch(dataset: Dataset, scope: Option<&str>, priority: Priority) -> Batch {
+    Batch {
         run: "run".into(),
         group: planner::Group {
             dataset,
@@ -193,13 +206,14 @@ fn batch(dataset: Dataset, scope: Option<&str>, priority: Priority) -> runner::B
         done: Default::default(),
         failed: Default::default(),
         held: None,
+        shown: true,
         finished_at: None,
     }
 }
 
 /// What the shells are shown with nothing leased or planned.
 fn snapshot_of(
-    batches: &[runner::Batch],
+    batches: &[Batch],
     resetting: bool,
     sessions: &HashMap<SchoolAuthProfile, snapshot::Shown>,
     inputs: &Inputs,
@@ -639,7 +653,7 @@ fn held_reasons_follow_the_shell_facts() {
         assert_eq!(held(&inputs, &facts(), wanted), Some(None));
         let offline = with(&|facts| facts.network = Network::Offline);
         assert_eq!(held(&inputs, &offline, wanted), Some(Some(Held::Offline)));
-        let resetting = with(&|facts| facts.resetting = true);
+        let resetting = with(&|facts| facts.presence.resetting = true);
         assert_eq!(
             held(&inputs, &resetting, wanted),
             Some(Some(Held::Resetting))
@@ -668,9 +682,9 @@ fn held_reasons_follow_the_shell_facts() {
     );
     // In the background every source still reads; only a suspended app
     // holds its work.
-    let background = with(&|facts| facts.foreground = false);
+    let background = with(&|facts| facts.presence.foreground = false);
     assert_eq!(held(&inputs, &background, &grades), Some(None));
-    let suspended = with(&|facts| facts.suspended = true);
+    let suspended = with(&|facts| facts.presence.suspended = true);
     assert_eq!(
         held(&inputs, &suspended, &deadlines),
         Some(Some(Held::Background))
@@ -1418,7 +1432,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
         let plan = plan(&inputs, facts, opens, &[]);
         planner::next_due(
             &inputs,
-            facts.foreground,
+            facts.presence.foreground,
             &plan,
             opens,
             &HashMap::new(),
@@ -1433,7 +1447,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
         next(&[View::Assignments], &facts()),
         Some(
             now() - Duration::minutes(10)
-                + super::freshness::open_threshold(&View::Assignments, &deadlines, false)
+                + freshness::open_threshold(&View::Assignments, &deadlines, false)
         )
     );
     let mut paused = facts();
@@ -1457,7 +1471,7 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
     assert_eq!(candidate.priority, Priority::Visible);
     assert!(candidate.held.is_none());
 
-    facts.foreground = false;
+    facts.presence.foreground = false;
     assert!(find(&plan(&inputs, &facts, &[], &[]), &announcements).is_none());
 
     let (key, state) = stored(
@@ -1814,12 +1828,12 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         KeyEnd::HostPaused { .. }
     ));
 
-    let failed = |kind: ReadFailure, reason: &str| runner::FailedKey {
+    let failed = |kind: ReadFailure, reason: &str| FailedKey {
         kind,
         retry: None,
         reason: reason.into(),
     };
-    let partly_failed = |dataset| runner::Batch {
+    let partly_failed = |dataset| Batch {
         running: [(page("profile"), None)].into_iter().collect(),
         failed: [
             (page("gpa"), failed(ReadFailure::Http(500), &gpa)),
@@ -1881,12 +1895,12 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
     );
 
     let run = |target: Key, scope: Option<&str>| {
-        let failed = runner::FailedKey {
+        let failed = FailedKey {
             kind: ReadFailure::Timeout,
             retry: retry_at,
             reason: "deadline exceeded".into(),
         };
-        snapshot::run_view(&runner::Batch {
+        snapshot::run_view(&Batch {
             failed: [(target.clone(), failed)].into_iter().collect(),
             ..batch(target.dataset, scope, Priority::Visible)
         })
@@ -1906,7 +1920,7 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
         run(current.clone(), Some("2026")),
         Some(vec![Scope::Catalog { year: 2026 }])
     );
-    let queued: HashSet<_> = planner::scope_keys(&Scope::Catalog { year: 2026 }, &inputs, now())
+    let queued: HashSet<_> = keys::scope_keys(&Scope::Catalog { year: 2026 }, &inputs, now())
         .into_iter()
         .map(|(key, _)| key)
         .collect();
@@ -1937,7 +1951,7 @@ fn every_visible_dataset_has_its_sync_labels_in_every_catalog() {
     for catalog in catalogs() {
         for dataset in Dataset::ALL
             .into_iter()
-            .filter(|dataset| snapshot::shows_run(*dataset))
+            .filter(|dataset| keys::shows_run(*dataset))
         {
             let name = snapshot::label_name(dataset);
             assert!(catalog[format!("sync.run.{name}")].is_string(), "{name}");
@@ -1968,7 +1982,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         None,
         Some(now() + Duration::minutes(5)),
     )]);
-    let batch = |run: &str, dataset, priority, held| runner::Batch {
+    let batch = |run: &str, dataset, priority, held| Batch {
         run: run.into(),
         running: [(key(dataset, "all"), None)].into_iter().collect(),
         held,
@@ -1987,7 +2001,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         ),
         batch("visible", Dataset::LmsCourse, Priority::Visible, None),
     ];
-    let build = |batches: &[runner::Batch], resetting| {
+    let build = |batches: &[Batch], resetting| {
         snapshot_of(batches, resetting, &HashMap::new(), &inputs).attention
     };
     let primary = build(&batches, false);
@@ -2058,8 +2072,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         },
     )]
     .into();
-    let closed =
-        |batches: &[runner::Batch]| snapshot_of(batches, false, &sessions, &inputs).attention;
+    let closed = |batches: &[Batch]| snapshot_of(batches, false, &sessions, &inputs).attention;
     let paused = [batch(
         "paused",
         Dataset::KyomuPage,

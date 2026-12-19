@@ -5,7 +5,7 @@
 //! `sync_state::ttl`; what a key's change makes due elsewhere is in the
 //! keyspace (`KeyState::due_marks`, `d/azfvr2`). `planner::evaluate` and
 //! `planner::next_due` share these rules.
-use super::View;
+use super::intents::View;
 use crate::lms_ingest::{current_lms_term, lms_course_term, StoredLmsCourse};
 use crate::sync_state::{self, Dataset, Key, KeyState, Term};
 use chrono::{DateTime, Datelike, Duration, Utc};
@@ -86,5 +86,5 @@ pub(crate) fn open_threshold(view: &View, key: &Key, busy: bool) -> Duration {
 }
 
 #[cfg(test)]
-#[path = "../tests/plan__freshness.rs"]
+#[path = "../../tests/jobs__school__freshness.rs"]
 mod tests;

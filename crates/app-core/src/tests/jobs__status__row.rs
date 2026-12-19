@@ -1,10 +1,10 @@
 use super::super::{
-    planner::Inputs,
     snapshot::{self, Parts, Shown},
-    AccountWait, DataState, Held, Label, SyncFailure,
+    Label,
 };
 use super::*;
 use crate::{
+    jobs::school::inputs::Inputs,
     reference_refresh::Subscription,
     school_auth::SchoolAuthProfile,
     school_session::{SchoolSessionState, SignInPresentation},

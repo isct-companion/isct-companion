@@ -3,8 +3,8 @@
 //! official data) or one official dataset. Every row is decided here in one
 //! order from the facts of its freshness keys and the planner, so shells
 //! render it instead of combining records themselves.
-use super::{AccountWait, DataState, DataStatus, Held, SyncFailure};
-use crate::school_session::SchoolSessionState;
+use super::{DataState, DataStatus, SyncFailure};
+use crate::{jobs::school::Held, plan::AccountWait, school_session::SchoolSessionState};
 use chrono::{DateTime, Utc};
 
 /// What one row is decided from.
@@ -102,5 +102,5 @@ pub(super) fn decide(facts: &StatusFacts<'_>) -> DataStatus {
 }
 
 #[cfg(test)]
-#[path = "../tests/plan__status.rs"]
+#[path = "../../tests/jobs__status__row.rs"]
 mod tests;

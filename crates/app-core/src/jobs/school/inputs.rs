@@ -1,0 +1,47 @@
+//! The stored facts one evaluation plans from.
+use crate::{
+    lms_ingest::StoredLmsCourse,
+    school_auth::SchoolAuthProfile,
+    sync_state::{Due, Key, KeyState},
+};
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
+
+/// One reference file the person follows.
+#[derive(Clone, Debug)]
+pub(crate) struct ReferenceWatch {
+    pub(crate) key: Key,
+    pub(crate) index_url: String,
+    /// `reference_refresh::reference_due`: the validator and held-version
+    /// rules of public files on top of `sync_state::due`.
+    pub(crate) due: Due,
+    /// When a reference that is fresh now goes stale.
+    pub(crate) stale_at: Option<DateTime<Utc>>,
+}
+
+/// Stored facts, read once per evaluation on a blocking worker.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Inputs {
+    pub(crate) states: HashMap<Key, KeyState>,
+    pub(crate) courses: Vec<StoredLmsCourse>,
+    /// Saved credentials exist, so Core reads the account's data on its own.
+    pub(crate) science_configured: bool,
+    pub(crate) tokyo_configured: bool,
+    pub(crate) allow_cellular: bool,
+    pub(crate) references: Vec<ReferenceWatch>,
+    /// Every official dataset the person can follow, for its status row.
+    pub(crate) subscriptions: Vec<crate::reference_refresh::Subscription>,
+}
+
+impl Inputs {
+    pub(crate) fn configured(&self, profile: SchoolAuthProfile) -> bool {
+        match profile {
+            SchoolAuthProfile::Science => self.science_configured,
+            SchoolAuthProfile::TokyoTech => self.tokyo_configured,
+        }
+    }
+
+    pub(super) fn course(&self, id: u64) -> Option<&StoredLmsCourse> {
+        self.courses.iter().find(|course| course.id == id)
+    }
+}
