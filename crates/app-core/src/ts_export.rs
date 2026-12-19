@@ -45,7 +45,7 @@ pub fn typescript() -> Result<String, TsExportError> {
         crate::workspace::declarations(&cfg),
         crate::course_query::declarations(&cfg),
         crate::file_preview::declarations(&cfg),
-        crate::matrix_scan::declarations(&cfg),
+        tool_matrix::declarations(&cfg),
         vec![
             crate::error_code::ErrorCode::decl(&cfg),
             crate::error_code::CoreFailure::decl(&cfg),

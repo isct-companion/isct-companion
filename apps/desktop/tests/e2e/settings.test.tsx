@@ -44,7 +44,7 @@ import { schoolSessions } from "@app/platform/school-session";
  * - ZXing camera/canvas decoding is replaced by controlled results; account
  *   selection, draft replacement and explicit credential saves remain real.
  *
- * Matrix OCR is not driven here: recognition on real card photos is app-ocr's
+ * Matrix OCR is not driven here: recognition on real card photos is tool-matrix's
  * (the MATRIX_PHOTO test) and the camera and photo flows are OCR-CAMPUS-CARD.
  *
  * `mountApp` must stay the first thing that imports the shell: `platform/native.ts`

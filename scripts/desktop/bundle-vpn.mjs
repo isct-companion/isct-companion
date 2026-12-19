@@ -246,7 +246,7 @@ function buildHelper(binary, releaseIdentity) {
   if (team) env.ISCT_VPN_SIGNER_TEAM = team;
   execFileSync(
     "cargo",
-    ["build", "--release", "--locked", "-p", "vpn-helper"],
+    ["build", "--release", "--locked", "-p", "tool-vpn-helper"],
     {
       cwd: root,
       stdio: "inherit",
@@ -313,7 +313,7 @@ export function campusVpnBundle({ target, macOS, packagesApp, signing }) {
         files: {
           ...macOS?.files,
           "Library/LaunchDaemons/app.isctcompanion.vpn.plist":
-            "../../../crates/vpn-helper/assets/app.isctcompanion.vpn.plist",
+            "../../../crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist",
         },
       },
     }),
@@ -328,7 +328,7 @@ async function mainWindows() {
   mkdirSync(VPN_RESOURCES, { recursive: true });
   buildHelper("isct-vpn-helper.exe");
   copyFileSync(
-    path.join(root, "crates/vpn-helper/assets/isct-vpn-script.js"),
+    path.join(root, "crates/tool-vpn-helper/assets/isct-vpn-script.js"),
     path.join(VPN_RESOURCES, "isct-vpn-script.js"),
   );
   const { libraries, components } = await bundleWindows({

@@ -14,7 +14,7 @@ NHWC, and Core reads the declared shape.
 litert-torch has no Windows build: run this in WSL or on macOS/Linux
 (docs/verification/matrix-size-speed.md). The output is a candidate only: it
 must pass `matrix_video.py evaluate` on the held-out card before it replaces
-`crates/app-ocr/models/alphabet/alphabet-printed-int8.tflite`.
+`crates/tool-matrix/models/alphabet/alphabet-printed-int8.tflite`.
 
     python scripts/ocr/alphabet_litert.py --model FP32.onnx \\
         --data .cache/data/dataset-v6/training.npz --output INT8.tflite

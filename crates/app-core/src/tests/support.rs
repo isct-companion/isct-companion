@@ -1,17 +1,9 @@
 //! What tests in several files need: a folder, an empty data store and a
 //! vault. A fake one file needs stays in that file.
 
-use crate::{
-    data::DataStore,
-    ports::{SecretError, SecretVault},
-};
-use std::{
-    collections::HashMap,
-    fs,
-    path::PathBuf,
-    sync::{Arc, LazyLock, Mutex},
-    time::Duration,
-};
+use crate::data::DataStore;
+pub(crate) use app_infra::vault::test_support::{MemoryVault, NoVault};
+use std::{fs, path::PathBuf, sync::LazyLock, time::Duration};
 
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) fn course_files(store: &DataStore) -> crate::course_files::CourseFiles {
@@ -51,38 +43,4 @@ pub(crate) fn made_folder(name: &str) -> PathBuf {
 /// An empty data store in a folder of its own.
 pub(crate) fn data(name: &str) -> DataStore {
     DataStore::initialize_dir(folder(name)).unwrap().0
-}
-
-/// Keeps what it is given, and keeps the real keychain out. A clone is the
-/// same vault.
-#[derive(Clone, Default)]
-pub(crate) struct MemoryVault(pub(crate) Arc<Mutex<HashMap<String, String>>>);
-
-impl SecretVault for MemoryVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().insert(account.into(), secret.into());
-        Ok(())
-    }
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        Ok(self.0.lock().unwrap().get(account).cloned())
-    }
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.0.lock().unwrap().remove(account);
-        Ok(())
-    }
-}
-
-/// No account is set up.
-pub(crate) struct NoVault;
-
-impl SecretVault for NoVault {
-    fn store(&self, _: &str, _: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-    fn load(&self, _: &str) -> Result<Option<String>, SecretError> {
-        Ok(None)
-    }
-    fn delete(&self, _: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
 }

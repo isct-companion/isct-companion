@@ -2,7 +2,7 @@
 //! is given. The APM session itself is signed in by `SchoolSessions` over
 //! HTTP; when it ends, openconnect reports through the helper.
 
-use vpn_protocol::{CookieError, SessionCookie};
+use tool_vpn::{CookieError, SessionCookie};
 
 pub const CAMPUS_APM_HOST: &str = "apm.nap.gsic.titech.ac.jp";
 

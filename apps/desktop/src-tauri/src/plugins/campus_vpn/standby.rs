@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use tauri::Manager;
 use tokio::sync::watch;
-use vpn_protocol::{Request, StandbyEvent};
+use tool_vpn::{Request, StandbyEvent};
 
 /// How long a helper that cannot hold standby is left before trying again.
 const RETRY: std::time::Duration = std::time::Duration::from_secs(30);

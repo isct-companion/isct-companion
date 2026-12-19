@@ -213,7 +213,8 @@
     "approach/core-deadline-plan",
     "approach/agent-tool-registry",
     "d/9ghrzq",
-    "d/ygjage"
+    "d/ygjage",
+    "d/p8pkm3"
    ],
    "names": [
     {
@@ -300,6 +301,66 @@
      "kind": "object",
      "name": "Matrix 扫描 crate",
      "def": "从相机帧到读数的独立工具 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-rules",
+     "def": "规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-infra",
+     "def": "基础部件的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-local 与 app-school",
+     "def": "本地状态和学校网关两个 crate"
+    },
+    {
+     "kind": "object",
+     "name": "主线之外的功能",
+     "def": "云同步、公共数据、过去问、校园地图等不属于课程、作业、考试、日程主线的功能"
+    },
+    {
+     "kind": "cond",
+     "name": "拆出条件",
+     "def": "一个整块存放的功能是否有了第二个使用者或单独的构建目标"
+    },
+    {
+     "kind": "object",
+     "name": "VPN 的协议和辅助程序",
+     "def": "tool-vpn 与 tool-vpn-helper 两个 crate"
+    },
+    {
+     "kind": "object",
+     "name": "顶层模块",
+     "def": "一个 crate 的 src 下直接声明的模块"
+    },
+    {
+     "kind": "object",
+     "name": "lib.rs",
+     "def": "一个 crate 的入口文件"
+    },
+    {
+     "kind": "object",
+     "name": "顶层目录",
+     "def": "一个 crate 的 src 下的顶层目录"
+    },
+    {
+     "kind": "object",
+     "name": "源文件",
+     "def": "crate 内的一个 Rust 源文件"
+    },
+    {
+     "kind": "object",
+     "name": "兄弟模块",
+     "def": "同一父模块下的其他模块"
+    },
+    {
+     "kind": "object",
+     "name": "迁移期的转发",
+     "def": "搬走的代码在旧路径上留下的 pub use"
     }
    ]
   },
