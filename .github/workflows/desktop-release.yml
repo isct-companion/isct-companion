@@ -174,7 +174,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install --overwrite openconnect
+          # brew also fails when only the links of a build dependency clash with
+          # the image's python.org install: --overwrite covers openconnect alone.
+          # bundle-vpn.mjs then checks every library openconnect needs.
+          brew install --overwrite openconnect ||
+            test -x "$(brew --prefix openconnect)/bin/openconnect"
           keychain="$RUNNER_TEMP/vpn-signing.keychain-db"
           if [[ -n "$APPLE_SIGNING_IDENTITY" ]]; then
             password="$(uuidgen)"
