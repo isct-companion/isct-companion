@@ -1,73 +1,8 @@
+use super::tests::LimitedVault;
 use super::*;
-use crate::ports::{vault_item, VAULT_SERVICE};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
+use crate::vault::{vault_item, VAULT_SERVICE};
 
 const ACCOUNT: &str = "school-session-tokyo-tech";
-
-/// A vault that refuses what its items cannot hold, as Credential Manager
-/// does past 2560 bytes of UTF-16, and records the accounts it was asked for.
-#[derive(Clone)]
-pub(crate) struct LimitedVault {
-    pub(crate) items: Arc<Mutex<HashMap<String, String>>>,
-    limit: Option<usize>,
-    pub(crate) touched: Arc<Mutex<Vec<String>>>,
-}
-
-impl LimitedVault {
-    pub(crate) fn with_limit(limit: Option<usize>) -> Self {
-        Self {
-            items: Arc::default(),
-            limit,
-            touched: Arc::default(),
-        }
-    }
-
-    pub(crate) fn parts(&self) -> usize {
-        let items = self.items.lock().unwrap();
-        items.keys().filter(|key| key.contains(".part-")).count()
-    }
-
-    fn touch(&self, account: &str) {
-        self.touched.lock().unwrap().push(account.into());
-    }
-}
-
-impl SecretVault for LimitedVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        self.touch(account);
-        // Every account it holds has a place in the platform keychain.
-        vault_item(account)?;
-        if self
-            .limit
-            .is_some_and(|limit| secret.encode_utf16().count() > limit)
-        {
-            return Err(SecretError::Access("too long for one item".into()));
-        }
-        self.items
-            .lock()
-            .unwrap()
-            .insert(account.into(), secret.into());
-        Ok(())
-    }
-
-    fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
-        self.touch(account);
-        Ok(self.items.lock().unwrap().get(account).cloned())
-    }
-
-    fn delete(&self, account: &str) -> Result<(), SecretError> {
-        self.touch(account);
-        self.items.lock().unwrap().remove(account);
-        Ok(())
-    }
-
-    fn item_limit(&self) -> Option<usize> {
-        self.limit
-    }
-}
 
 // A platform without a limit never meets this module: however long the secret,
 // it is one item, and nothing asks the vault about parts. On the macOS login

@@ -24,7 +24,7 @@ pub mod campus_network;
 #[cfg(feature = "campus-printer")]
 pub mod campus_printer;
 pub mod catalog;
-pub mod clock;
+pub use app_infra::clock;
 pub mod cloud_credentials;
 pub mod facade;
 pub mod file_preview;
@@ -64,7 +64,7 @@ pub(crate) mod merge;
 pub mod net;
 pub mod notes;
 pub mod notification;
-pub mod oauth;
+pub use app_infra::oauth;
 #[cfg(feature = "operations")]
 mod operation_schema;
 #[cfg(feature = "operations")]
@@ -78,7 +78,7 @@ pub mod reference_refresh;
 pub mod reset;
 pub(crate) mod rooms;
 pub mod runtime;
-pub mod runtime_tasks;
+pub use app_infra::tasks as runtime_tasks;
 pub mod saved_secrets;
 pub mod schedule;
 pub mod scheduler;
@@ -87,7 +87,7 @@ pub mod school_browser;
 pub mod school_files;
 pub mod school_service;
 pub mod school_session;
-mod secret_parts;
+use app_infra::vault::secret_parts;
 pub mod storage;
 pub mod study_profile;
 #[cfg(feature = "agent")]

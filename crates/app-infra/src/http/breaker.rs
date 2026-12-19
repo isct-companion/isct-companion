@@ -8,7 +8,6 @@
 //! network that came back may take the probe early, at most once per
 //! [`PROBE_WAIT_SECS`] (`d/kt8ts2`).
 
-use super::Host;
 use std::{collections::HashMap, sync::Mutex};
 
 const FAILURES_TO_TRIP: u32 = 3;
@@ -58,7 +57,7 @@ struct HostState {
 
 #[derive(Debug, Default)]
 pub(crate) struct Breaker {
-    hosts: Mutex<HashMap<Host, HostState>>,
+    hosts: Mutex<HashMap<&'static str, HostState>>,
 }
 
 fn pause_secs(trips: u32) -> i64 {
@@ -73,7 +72,7 @@ fn pause_secs(trips: u32) -> i64 {
 }
 
 impl Breaker {
-    fn with<T>(&self, host: Host, f: impl FnOnce(&mut HostState) -> T) -> T {
+    fn with<T>(&self, host: &'static str, f: impl FnOnce(&mut HostState) -> T) -> T {
         let mut hosts = self
             .hosts
             .lock()
@@ -83,7 +82,7 @@ impl Breaker {
 
     /// Lets a request through, or returns when to try again: the end of the
     /// current pause, or a moment from now while the probe is out.
-    pub(crate) fn admit(&self, host: Host, now: i64) -> Result<Admission, i64> {
+    pub(crate) fn admit(&self, host: &'static str, now: i64) -> Result<Admission, i64> {
         self.with(host, |state| {
             let health = &mut state.health;
             match health.paused_until {
@@ -100,7 +99,7 @@ impl Breaker {
 
     /// When to try again, while the host is paused or probed, without taking
     /// the probe.
-    pub(crate) fn paused_until(&self, host: Host, now: i64) -> Option<i64> {
+    pub(crate) fn paused_until(&self, host: &'static str, now: i64) -> Option<i64> {
         self.with(host, |state| match state.health.paused_until {
             Some(until) if now < until => Some(until),
             Some(_) if state.health.probing => Some(now.saturating_add(PROBE_WAIT_SECS)),
@@ -113,7 +112,7 @@ impl Breaker {
     /// is out, when the host is not paused, or within [`PROBE_WAIT_SECS`] of
     /// the last early probe, however many pauses ago; returns whether it was
     /// let through.
-    pub(crate) fn probe_early(&self, host: Host, now: i64) -> bool {
+    pub(crate) fn probe_early(&self, host: &'static str, now: i64) -> bool {
         self.with(host, |state| {
             let health = &mut state.health;
             let paused = health.paused_until.is_some_and(|until| now < until);
@@ -132,7 +131,13 @@ impl Breaker {
     /// What a finished request says about the host. Only the probe that is
     /// out opens or pauses a paused host; a normal request counts only while
     /// the host is still closed, the state it was admitted in.
-    pub(crate) fn record(&self, host: Host, admission: Admission, outcome: Outcome, now: i64) {
+    pub(crate) fn record(
+        &self,
+        host: &'static str,
+        admission: Admission,
+        outcome: Outcome,
+        now: i64,
+    ) {
         self.with(host, |state| {
             let health = &mut state.health;
             match admission {
@@ -164,7 +169,7 @@ impl Breaker {
     }
 
     /// The caller saw a maintenance page: pause now, at the next step.
-    pub(crate) fn trip(&self, host: Host, now: i64) {
+    pub(crate) fn trip(&self, host: &'static str, now: i64) {
         self.with(host, |state| {
             state.health.probing = false;
             trip(&mut state.health, now);

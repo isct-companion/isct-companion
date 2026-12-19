@@ -2,7 +2,7 @@
 //! keychain on macOS, Credential Manager on Windows, and iCloud Keychain for
 //! the school logins of a build that may use it.
 
-use crate::ports::{vault_item, SecretError, SecretVault};
+use app_infra::vault::{vault_item, SecretError, SecretVault};
 
 /// The service the installed app keeps its items under: its `productName`,
 /// which the development apps replace with their own.

@@ -1,4 +1,4 @@
-//! The one wall clock of Core and the shells.
+//! Provide the shared wall clock without deciding when work runs.
 //!
 //! Every reading of the time goes through [`now`]; clippy (`clippy.toml`)
 //! rejects any other `Utc::now`, so Core's stamps, its plan and the shells'
@@ -31,6 +31,15 @@ pub fn offset() -> TimeDelta {
     TimeDelta::zero()
 }
 
+/// The moment the scene shows: 2026-07-23 10:20 JST.
+#[cfg(feature = "demo")]
+pub fn scene_start() -> DateTime<Utc> {
+    use chrono::TimeZone;
+    Utc.with_ymd_and_hms(2026, 7, 23, 1, 20, 0)
+        .single()
+        .unwrap_or_default()
+}
+
 /// Set on first use, so the scene starts at exactly its moment (10:20:00)
 /// and runs on from there.
 #[cfg(feature = "demo")]
@@ -38,7 +47,7 @@ pub fn offset() -> TimeDelta {
 pub fn offset() -> TimeDelta {
     use std::sync::OnceLock;
     static OFFSET: OnceLock<TimeDelta> = OnceLock::new();
-    *OFFSET.get_or_init(|| crate::demo::scene_start() - Utc::now())
+    *OFFSET.get_or_init(|| scene_start() - Utc::now())
 }
 
 /// The remaining system wait for a deadline on Core's clock.

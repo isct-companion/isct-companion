@@ -1,4 +1,4 @@
-//! Owned task lifetime: stop admission, signal wake loops, then drain work.
+//! Own task admission and shutdown, leaving the choice of work to the caller.
 use std::{
     future::Future,
     sync::{Arc, Mutex},

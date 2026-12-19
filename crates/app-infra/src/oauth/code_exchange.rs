@@ -19,14 +19,14 @@ pub struct OAuthClient {
 }
 
 impl OAuthClient {
-    pub(crate) fn secret_for(&self, id: &str) -> Option<&str> {
+    fn secret_for(&self, id: &str) -> Option<&str> {
         self.secret
             .as_deref()
             .filter(|secret| id == self.id && !secret.is_empty())
     }
 
     #[cfg(target_os = "ios")]
-    pub(crate) fn ios_redirect(&self) -> Result<Url, OAuthError> {
+    pub(super) fn ios_redirect(&self) -> Result<Url, OAuthError> {
         let scheme = self.id.rsplit('.').collect::<Vec<_>>().join(".");
         Url::parse(&format!("{scheme}:/oauthredirect")).map_err(|_| OAuthError::Configuration)
     }
@@ -50,12 +50,12 @@ pub struct Options<'a> {
     pub scope: &'a str,
     pub prompt: &'a str,
     pub offline: bool,
-    pub(crate) hosted_domain: Option<&'a str>,
-    pub(crate) nonce: Option<&'a str>,
+    pub hosted_domain: Option<&'a str>,
+    pub nonce: Option<&'a str>,
 }
 
-pub(crate) struct PendingAuthorization {
-    pub url: Url,
+pub struct PendingAuthorization {
+    pub(super) url: Url,
     redirect: Url,
     verifier: String,
     state: String,
@@ -65,16 +65,16 @@ pub(crate) struct PendingAuthorization {
 #[derive(Deserialize)]
 pub struct Tokens {
     pub access_token: String,
-    pub(crate) refresh_token: Option<String>,
-    pub(crate) id_token: Option<String>,
-    pub(crate) expires_in: Option<u64>,
+    pub refresh_token: Option<String>,
+    pub id_token: Option<String>,
+    pub expires_in: Option<u64>,
 }
 
-pub(crate) struct CodeExchange(reqwest::Client);
+pub struct CodeExchange(reqwest::Client);
 
 impl CodeExchange {
-    pub(crate) fn new() -> Result<Self, OAuthError> {
-        crate::net::client_builder()
+    pub fn new() -> Result<Self, OAuthError> {
+        crate::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(45))
             .build()
@@ -82,7 +82,7 @@ impl CodeExchange {
             .map_err(|_| OAuthError::Configuration)
     }
 
-    pub(crate) async fn exchange(
+    pub async fn exchange(
         &self,
         client: &OAuthClient,
         pending: &PendingAuthorization,
@@ -102,7 +102,7 @@ impl CodeExchange {
         self.request(&form).await
     }
 
-    pub(crate) async fn refresh(
+    pub async fn refresh(
         &self,
         client: &OAuthClient,
         client_id: &str,
@@ -129,7 +129,7 @@ impl CodeExchange {
             .map_err(|_| OAuthError::Request)?;
         let status = response.status();
         if !status.is_success() {
-            let detail = crate::net::read_response_limited(response, 64 * 1024)
+            let detail = crate::http::read_response_limited::<()>(response, 64 * 1024)
                 .await
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Rejection>(&bytes).ok())
@@ -146,7 +146,7 @@ impl CodeExchange {
                 detail,
             });
         }
-        let bytes = crate::net::read_response_limited(response, 1024 * 1024)
+        let bytes = crate::http::read_response_limited::<()>(response, 1024 * 1024)
             .await
             .map_err(|_| OAuthError::Response)?;
         let token: Tokens = serde_json::from_slice(&bytes).map_err(|_| OAuthError::Response)?;
@@ -162,7 +162,7 @@ struct Rejection {
     error: String,
 }
 
-pub(crate) fn begin(
+pub(super) fn begin(
     client_id: &str,
     redirect: Url,
     options: Options<'_>,
@@ -234,7 +234,7 @@ impl PendingAuthorization {
     }
 }
 
-pub(crate) fn random_urlsafe<const N: usize>() -> Result<String, OAuthError> {
+pub fn random_urlsafe<const N: usize>() -> Result<String, OAuthError> {
     let mut value = [0; N];
     ring::rand::SystemRandom::new()
         .fill(&mut value)
@@ -242,7 +242,7 @@ pub(crate) fn random_urlsafe<const N: usize>() -> Result<String, OAuthError> {
     Ok(URL_SAFE_NO_PAD.encode(value))
 }
 
-pub(crate) fn valid_client_id(value: &str) -> bool {
+pub fn valid_client_id(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
 }
 
