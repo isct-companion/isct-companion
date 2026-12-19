@@ -46,6 +46,8 @@ os-vault = ["dep:keyring", "dep:security-framework"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
+core-domain = { path = "../core-domain" }
+core-runtime = { path = "../core-runtime" }
 adpt-printer = { path = "../adpt-printer", optional = true }
 vpn-protocol = { path = "../vpn-protocol", optional = true }
 log = "0.4"

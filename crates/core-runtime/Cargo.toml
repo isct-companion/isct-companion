@@ -1,0 +1,15 @@
+[package]
+name = "core-runtime"
+version = "1.0.0-rc.1"
+edition = "2021"
+rust-version = "1.90"
+description = "IsctCompanion's mechanisms without business rules: the clock, tasks, durable files, the secret vault port and the plan engine"
+
+[features]
+default = []
+
+[dependencies]
+core-domain = { path = "../core-domain" }
+
+[lints]
+workspace = true

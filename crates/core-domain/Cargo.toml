@@ -1,0 +1,14 @@
+[package]
+name = "core-domain"
+version = "1.0.0-rc.1"
+edition = "2021"
+rust-version = "1.90"
+description = "IsctCompanion's pure rules: types, decisions and read models computed from values, with no IO and no clock"
+
+[features]
+default = []
+
+[dependencies]
+
+[lints]
+workspace = true

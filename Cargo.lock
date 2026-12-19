@@ -112,6 +112,8 @@ dependencies = [
  "chrono",
  "clap",
  "cookie_store",
+ "core-domain",
+ "core-runtime",
  "data-encoding",
  "dirs",
  "dunce",
@@ -1030,6 +1032,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-domain"
+version = "1.0.0-rc.1"
+
+[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1077,6 +1083,13 @@ dependencies = [
  "bitflags 2.13.2",
  "core-foundation 0.10.1",
  "libc",
+]
+
+[[package]]
+name = "core-runtime"
+version = "1.0.0-rc.1"
+dependencies = [
+ "core-domain",
 ]
 
 [[package]]

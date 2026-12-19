@@ -1,0 +1,17 @@
+//! The pure rules of IsctCompanion (slotledger `9ghrzq`, `ygjage`).
+//!
+//! Everything here is a function of its arguments: no file, network, database,
+//! thread or task, and no clock — the time arrives as a parameter. The crate
+//! depends on none of ours but `adpt-isct`, which is as pure.
+//! `yarn core:layers` checks both.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable
+    )
+)]
