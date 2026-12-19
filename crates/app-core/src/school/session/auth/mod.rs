@@ -1,3 +1,7 @@
+//! The school accounts' credentials, kept in the secret vault: saving,
+//! reading and checking them, their one-time passwords, and what the school
+//! refused. Signing in with them is the sessions'.
+
 pub use matrix::{parse_matrix_text, MatrixPaste, MATRIX_ROWS};
 mod otp_enrollment;
 pub(crate) use otp_enrollment::EnrollmentError;
@@ -264,7 +268,7 @@ fn moodle_token_account(profile: SchoolAuthProfile) -> Option<&'static str> {
 }
 
 /// The device-only item that keeps the account's school session
-/// (`school_session::store`).
+/// (`session::store`).
 fn session_account(profile: SchoolAuthProfile) -> &'static str {
     match profile {
         SchoolAuthProfile::Science => "school-session-science",
@@ -1195,7 +1199,7 @@ impl SchoolAuthService {
         }
     }
 
-    /// The account's saved school session, as `school_session` wrote it.
+    /// The account's saved school session, as the sessions wrote it.
     pub(crate) fn load_session(
         &self,
         profile: SchoolAuthProfile,

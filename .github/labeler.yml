@@ -98,6 +98,8 @@ area:submission:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/submissions/**
+          - crates/app-core/src/school/moodle/submission/**
+          - crates/app-core/src/hand_in.rs
           - crates/adpt-isct/assets/assignment-upload.js
           - crates/app-ffi/src/hand_in.rs
           - apps/desktop/src/features/lms/assignment-workspace.ts
@@ -109,7 +111,8 @@ area:submission:
 area:course-files:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{course_materials,school_files,workspaces,workspace_changes}.rs
+          - crates/app-core/src/{course_materials,workspaces,workspace_changes}.rs
+          - crates/app-core/src/school/files/**
           - apps/desktop/src-tauri/src/{lms_files,workspaces}.rs
           - apps/ios/IsctCompanion/Features/Course/CourseFileScreens.swift
           - apps/android/app/src/main/java/app/isctcompanion/features/course/CourseFileScreens.kt
@@ -128,7 +131,7 @@ area:file-preview:
 area:school-auth:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{school_auth,school_session}/**
+          - crates/app-core/src/school/session/**
           - crates/adpt-isct/src/login.rs
           - apps/desktop/src-tauri/src/commands/school_auth.rs
           - apps/desktop/src/pages/settings/SchoolAccounts.tsx
@@ -139,7 +142,7 @@ area:school-auth:
 area:school-web:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/school_browser/**
+          - crates/app-core/src/school/browser/**
           - apps/desktop/src/{features/school-web,pages/web}/**
           - apps/desktop/src-tauri/src/school_webkit/**
           - apps/desktop/src-tauri/src/{school_browser_native,school_web}.rs
@@ -172,8 +175,8 @@ area:vpn:
   - changed-files:
       - any-glob-to-any-file:
           - crates/vpn-{helper,protocol}/**
-          - crates/app-core/src/vpn/**
-          - crates/app-core/src/school_session/vpn.rs
+          - crates/app-core/src/school/vpn.rs
+          - crates/app-core/src/school/session/{f5,vpn}.rs
           - apps/desktop/src/pages/tools/{CampusVpn,VpnPublishers}.tsx
           - apps/desktop/src-tauri/src/plugins/campus_vpn/**
           - scripts/desktop/bundle-vpn*.mjs
@@ -183,6 +186,7 @@ area:campus-printer:
       - any-glob-to-any-file:
           - crates/adpt-printer/**
           - crates/app-core/src/campus_printer/**
+          - crates/app-core/src/school/printer.rs
           - crates/app-ffi/src/campus_print.rs
           - apps/desktop/src-tauri/src/plugins/campus_printer/**
           - apps/desktop/src/features/campus-print/**

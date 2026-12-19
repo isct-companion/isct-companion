@@ -1,3 +1,7 @@
+//! The school pages shown inside the app: what a page may load or open, when
+//! Core signs its view in, and what the person sees of it. The web view
+//! itself is the shell's, behind `SchoolBrowser`.
+
 mod engine;
 pub mod kyomu_guide;
 mod otp_types;

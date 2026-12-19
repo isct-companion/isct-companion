@@ -3,7 +3,7 @@
 //! derived from those facts.
 //!
 //! The facts: whether credentials are saved (and the school's refusal of
-//! exact credentials, which `school_auth` keeps with them); the time before
+//! exact credentials, which `auth` keeps with them); the time before
 //! which it does not sign in (`hold`); the identity cookie snapshot, whether the
 //! school found it invalid and when it last confirmed it; and the running
 //! sign-in. No state is stored and moved from one value to another: `view`

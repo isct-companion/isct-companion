@@ -1,6 +1,6 @@
 //! Authenticated LMS resource resolution and bounded file downloads, and the
 //! school files a page hands over (`save_school_file`). Each is a read
-//! operation of a site session (`school_session::run`): its requests carry
+//! operation of a site session (`session::run`): its requests carry
 //! that session's cookies, a lost session is recovered once, and a file
 //! lands under its name only while the account's permit holds.
 

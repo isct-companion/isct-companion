@@ -178,9 +178,9 @@ seed the WebView before navigating when a fresh identity is writable.
 Background sign-in logs success before finishing local credential and session
 storage work, and an active sign-in can keep the identity unavailable to the
 WebView. This trace does not report the first seed decision or its result.
-The one-off experiment below captured that decision in a new post-reset visit. [Early write and recovery](../../crates/app-core/src/school_browser/engine/operation.rs)
-· [Web identity availability](../../crates/app-core/src/school_session/mod.rs)
-· [Sign-in completion](../../crates/app-core/src/school_session/identity.rs)
+The one-off experiment below captured that decision in a new post-reset visit. [Early write and recovery](../../crates/app-core/src/school/browser/engine/operation.rs)
+· [Web identity availability](../../crates/app-core/src/school/session/mod.rs)
+· [Sign-in completion](../../crates/app-core/src/school/session/identity.rs)
 
 ### One-off test of the first identity write after reset
 
@@ -240,8 +240,8 @@ the cover, Core publishes `SigningIn` and the desktop hides the resident view.
 A later page event can therefore determine when the user sees LMS long after
 the password/TOTP exchange succeeded. The 1.4.1 and investigated main revisions
 have the same school-browser and school-session implementation. [Recovery
-operation](../../crates/app-core/src/school_browser/engine/operation.rs) · [Core
-page state](../../crates/app-core/src/school_browser/engine/mod.rs) · [Native
+operation](../../crates/app-core/src/school/browser/engine/operation.rs) · [Core
+page state](../../crates/app-core/src/school/browser/engine/mod.rs) · [Native
 visibility](../../apps/desktop/src-tauri/src/school_browser_native.rs)
 
 The transport already pools connections. Identity-provider request starts are
@@ -252,7 +252,7 @@ separate is the classification of HTTP 408/429. The transport counts them as
 transient, while a response reaching the login walk as HTTP below 500 can
 become an unknown page and, after sending credentials, a recorded refusal.
 Neither status occurred in the two LMS opens. [Transport classifications](../../crates/app-core/src/net/mod.rs)
-· [Login outcomes](../../crates/app-core/src/school_session/login.rs)
+· [Login outcomes](../../crates/app-core/src/school/session/login.rs)
 
 ## Measurement method used in the December 1 runs
 

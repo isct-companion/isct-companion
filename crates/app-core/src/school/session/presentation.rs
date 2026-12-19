@@ -192,7 +192,7 @@ fn firm_key(kind: SchoolSignInProblemKind) -> &'static str {
 }
 
 /// Why an account is not signed in. A refusal is kept with the credentials
-/// it is about (`school_auth`'s refusal record), so a relaunch never sends
+/// it is about (`auth`'s refusal record), so a relaunch never sends
 /// a refused password again.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

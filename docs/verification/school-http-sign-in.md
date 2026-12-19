@@ -267,9 +267,9 @@ ISCT_TOKYO_ID, ISCT_TOKYO_PASSWORD, ISCT_TOKYO_MATRIX      # 70 letters; spaces 
 ```
 
 ```bash
-cargo test -p app-core --lib school_session::login -- --ignored --nocapture
+cargo test -p app-core --lib school::session::login -- --ignored --nocapture
 ```
 
-The flows live in `crates/app-core/src/school_session/` (`login.rs` for the
+The flows live in `crates/app-core/src/school/session/` (`login.rs` for the
 two sign-ins, `walk.rs` for redirects and forms, `site.rs` for each site's
 SSO) and the page readers in `crates/adpt-isct/src/login.rs`.

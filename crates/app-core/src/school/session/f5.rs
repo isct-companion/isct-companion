@@ -1,5 +1,5 @@
 //! What the campus VPN takes from the F5 APM session: the cookie openconnect
-//! is given. The APM session itself is signed in by `school_session` over
+//! is given. The APM session itself is signed in by `SchoolSessions` over
 //! HTTP; when it ends, openconnect reports through the helper.
 
 use vpn_protocol::{CookieError, SessionCookie};

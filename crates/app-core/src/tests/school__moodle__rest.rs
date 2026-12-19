@@ -16,7 +16,7 @@
 //! names, ids or course text.
 //!
 //! The maintenance test reads Moodle's answers without an account from
-//! `MOODLE_ENVELOPE_CAPTURES`, the directory `net__moodle__envelope.rs`
+//! `MOODLE_ENVELOPE_CAPTURES`, the directory `school__moodle__envelope.rs`
 //! describes (`login-page.html`, `rest-invalidtoken.json`), and from it
 //! `maintenance.html`: the page `https://lms.s.isct.ac.jp/2025/my/` answers
 //! during a maintenance window, saved with `curl -s`. It is compiled only

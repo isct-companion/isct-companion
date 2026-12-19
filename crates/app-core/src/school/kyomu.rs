@@ -1,11 +1,11 @@
 //! 教務Web over Rust HTTP, on an attempt of its site session
-//! (`school_session::Attempt`).
+//! (`session::Attempt`).
 //!
 //! These are operations: each GETs one of the six server-rendered student
 //! pages with the attempt's cookies, and parses the HTML in
 //! `adpt_isct::kyomu`. Which address of a page an account has is its student
 //! menu's answer, read once per site instance. A session found gone is
-//! `NetError::SignInRequired`; recovering it is `school_session::run`'s.
+//! `NetError::SignInRequired`; recovering it is `session::run`'s.
 
 use crate::net::{Body, Host, Limits, NetError, NetRequest};
 use crate::school::session::Attempt;

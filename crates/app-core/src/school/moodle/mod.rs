@@ -1,5 +1,5 @@
 //! The LMS (Moodle) client: one interface over two transports, every request
-//! on the LMS site session's attempt (`school_session::Attempt`).
+//! on the LMS site session's attempt (`session::Attempt`).
 //!
 //! [`rest::TokenTransport`] is the primary path: the official mobile web
 //! service with a token obtained by a cookie-authenticated `launch.php`. Its
@@ -11,7 +11,7 @@
 //! Which one a key reads with is decided per key (`reader::Via`), from its
 //! credential path and what is known of the token (`TokenFact`).
 //! A session found gone ends the attempt as `SignInRequired`; recovering it
-//! and reading again is `school_session::run`'s, never this client's.
+//! and reading again is `session::run`'s, never this client's.
 //! Both take only [`MoodleFunction`]s, a closed read-only list. The token
 //! path reads the custom timetable through the generic dashboard-block API;
 //! the cookie fallback also reads the block's other quarters. LMS writes
