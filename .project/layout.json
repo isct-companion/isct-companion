@@ -260,6 +260,21 @@
      "kind": "object",
      "name": "app-ocr-adapter",
      "def": "把 app-ocr 接到 Matrix 扫描的适配 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-domain",
+     "def": "纯规则层的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-runtime",
+     "def": "运行机制的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-remote",
+     "def": "外部状态网关的 crate"
     }
    ]
   },

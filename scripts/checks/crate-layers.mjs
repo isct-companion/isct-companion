@@ -14,18 +14,25 @@ const allowed = {
   "app-domain": ["adpt-isct"],
   "app-runtime": ["app-domain"],
   "app-local": ["app-domain", "app-runtime"],
-  "app-remote": ["app-domain", "app-runtime", "adpt-isct", "adpt-printer", "vpn-protocol"],
-  "app-sync": ["app-domain", "app-runtime", "app-local", "app-remote", "adpt-isct"],
+  "app-school": ["app-domain", "app-runtime", "adpt-isct", "adpt-printer", "vpn-protocol"],
+  "app-cloud": ["app-domain", "app-runtime"],
+  "app-background": ["app-domain", "app-runtime", "app-local", "app-school", "app-cloud", "adpt-isct"],
 };
 
 // Outside crates a layer must not carry: they are how it would do the IO
 // that belongs to another layer.
 const refused = {
   "app-domain": ["tokio", "tokio-util", "rusqlite", "reqwest", "rustls", "keyring"],
-  "app-runtime": ["rusqlite", "reqwest", "rustls"],
+  "app-runtime": ["rusqlite"],
   "app-local": ["reqwest", "rustls"],
-  "app-remote": ["rusqlite"],
+  "app-school": ["rusqlite"],
+  "app-cloud": ["rusqlite"],
 };
+
+// `app-runtime` is the one way out to the world, HTTP included, and the
+// store depends on it for the clock and durable files. The compiler cannot
+// keep the store off its HTTP client, so this does.
+const storeMayNotName = /\bapp_runtime::http\b/;
 
 // What the pure rules may not call. Types such as `Instant` may pass through
 // as arguments; only reading the world is refused.
@@ -78,6 +85,17 @@ for (const file of sources(join(root, "crates/app-domain/src"))) {
       const hit = impure.find((pattern) => pattern.test(line));
       if (hit) problems.push(`${relative(root, file)}:${index + 1} reads the world (${hit.source}); pass the value in`);
     });
+}
+
+if (ours.has("app-local")) {
+  for (const file of sources(join(root, "crates/app-local/src"))) {
+    readFileSync(file, "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (line.trimStart().startsWith("//")) return;
+        if (storeMayNotName.test(line)) problems.push(`${relative(root, file)}:${index + 1} reaches the network from the store`);
+      });
+  }
 }
 
 if (problems.length) {
