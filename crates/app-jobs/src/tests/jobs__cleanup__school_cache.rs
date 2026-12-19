@@ -1,6 +1,7 @@
 use super::*;
 use app_local::store::sync_state::Commit;
 use app_rules::freshness::{due, Due, Outcome};
+use rusqlite::params;
 use serde_json::json;
 
 fn commit(connection: &Connection, key: &Key, at: DateTime<Utc>) {

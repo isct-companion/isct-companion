@@ -7,12 +7,12 @@ use super::subscriptions::{ReferenceFetch, SubscriptionClient};
 use crate::school::{Gated, KeyEnd, Lease};
 use app_local::{
     ingest::subscriptions::{
-        self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
-        PublishedExamFeed, SubjectRegistry, SubscriptionError,
+        self, stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
+        ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
     },
     store::{
         sync_state::{self, Commit},
-        DataError, KnownCourseFiles, WorkspaceChangeSource,
+        Connection, DataError, KnownCourseFiles, Transaction, WorkspaceChangeSource,
     },
 };
 #[cfg(feature = "campus-map")]
@@ -29,7 +29,6 @@ use app_rules::{
     rooms::RoomTableFile,
 };
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, Transaction};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -586,57 +585,6 @@ impl StoredFile {
                 validator.index_url == index_url && (validator.rows == 0 || self.rows > 0)
             })
     }
-}
-
-/// Live rows one reference file published; the campus map counts its units.
-fn stored_rows(connection: &Connection, kind: &str, scope: FileScope) -> Result<usize, DataError> {
-    let count = |sql: &str, year: Option<i32>| -> Result<usize, DataError> {
-        let count: i64 = connection
-            .query_row(sql, rusqlite::params_from_iter(year), |row| row.get(0))
-            .map_err(DataError::from)?;
-        Ok(usize::try_from(count).unwrap_or(0))
-    };
-    let year = match scope {
-        FileScope::AcademicYear(year) | FileScope::AdmissionYear(year) => year,
-        #[cfg(feature = "campus-map")]
-        FileScope::Campus => return app_local::store::campus_map_units(connection),
-        FileScope::Rooms => return app_local::store::room_table_rooms(connection),
-        FileScope::Subjects => return count("SELECT COUNT(*) FROM subjects", None),
-    };
-    if kind == COURSES_KIND {
-        return count(
-            "SELECT COUNT(*) FROM offerings
-             WHERE year=?1 AND missing_since IS NULL AND deleted_at IS NULL",
-            Some(year),
-        );
-    }
-    let sources: &[(&str, &str)] = match kind {
-        "calendar" => &[("academic_calendar", "calendar")],
-        "departments" => &[("departments", "cohort"), ("recommended_courses", "cohort")],
-        "important-dates" => &[("important_dates", "important-date")],
-        "exams" => &[("exams", "exam"), ("exams", "exam-week-class")],
-        "class-schedules" => &[("class_schedules", "class-schedule")],
-        _ => {
-            return Err(DataError::InvalidInput(
-                "unsupported subscription type".into(),
-            ))
-        }
-    };
-    let mut rows = 0;
-    for (table, prefix) in sources {
-        let count: i64 = connection
-            .query_row(
-                &format!(
-                    "SELECT COUNT(*) FROM {table}
-                     WHERE id LIKE ?1 AND missing_since IS NULL AND deleted_at IS NULL"
-                ),
-                [format!("{prefix}:{year}:%")],
-                |row| row.get(0),
-            )
-            .map_err(DataError::from)?;
-        rows += usize::try_from(count).unwrap_or(0);
-    }
-    Ok(rows)
 }
 
 fn error_kind(error: &ReferenceError) -> ReadFailure {

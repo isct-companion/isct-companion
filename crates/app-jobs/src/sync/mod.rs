@@ -472,7 +472,7 @@ impl PlanEngine {
     pub fn write_for_test(
         &self,
         generation: u64,
-        work: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), app_local::store::DataError>,
+        work: impl FnOnce(&app_local::store::Transaction<'_>) -> Result<(), app_local::store::DataError>,
     ) -> bool {
         school::LeaseWriter {
             store: self.job().store.clone(),

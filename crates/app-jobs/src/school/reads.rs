@@ -2,14 +2,13 @@
 //! it ends.
 use crate::engine::{self, Cut, GateGuard, Pass, ReadEnd, Verdict};
 use app_local::store::sync_state::RunRecord;
-use app_local::store::{DataError, DataStore, WorkspaceChangeSource};
+use app_local::store::{DataError, DataStore, Transaction, WorkspaceChangeSource};
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::RunOutcome;
 use app_school::hosts::Host;
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::AccountWait;
 use chrono::{DateTime, Utc};
-use rusqlite::Transaction;
 use std::fmt;
 
 pub(crate) type Lease = engine::Lease<DataStore>;

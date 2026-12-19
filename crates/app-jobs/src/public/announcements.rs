@@ -1,14 +1,13 @@
 //! The executor of the leased announcements key: which file is asked for,
 //! and what of its answer is stored (`app_local::store::announcements`).
 use crate::school::{Gated, KeyEnd, Lease};
-use app_local::store::announcements::{store, STORED};
+use app_local::store::announcements::{has_stored_file, store};
 use app_local::store::sync_state::{self, Commit};
 use app_local::store::{DataError, WorkspaceChangeSource};
 use app_rules::announcements::feed::{parse, Announcement, Format};
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::{Outcome, RunOutcome};
 use app_school::hosts::NetError;
-use rusqlite::OptionalExtension;
 
 /// The apps' run-time API, which serves the announcements and the iOS
 /// version (`super::updates`). Builds up to
@@ -126,14 +125,7 @@ pub(crate) async fn read(lease: &Lease) -> KeyEnd {
     let key = &lease.key;
     let known = writer.store().write(None, |transaction| {
         let state = sync_state::get(transaction, key)?;
-        let has_cached_file = transaction
-            .query_row(
-                "SELECT 1 FROM announcements WHERE format=?1",
-                [STORED],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
+        let has_cached_file = has_stored_file(transaction)?;
         let validator = state
             .and_then(|state| state.validator)
             .filter(|_| has_cached_file);

@@ -1,6 +1,7 @@
 mod apply;
 mod courses;
 pub mod feeds;
+mod stored;
 
 pub use apply::{
     apply_class_schedules, apply_courses, apply_exam_feed, apply_important_dates, apply_reference,
@@ -12,6 +13,7 @@ pub use feeds::{
     AcademicCalendar, ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
     SubjectRegistry,
 };
+pub use stored::stored_rows;
 
 use crate::store::DataError;
 use app_rules::error::{Coded, ErrorCode as C};

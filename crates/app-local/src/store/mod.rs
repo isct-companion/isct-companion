@@ -16,6 +16,7 @@ mod error;
 mod lms_store;
 pub mod migrations;
 mod overlays;
+pub mod record_file;
 mod records;
 mod reset_store;
 mod restore_preview;
@@ -53,6 +54,7 @@ pub use campus_map_store::{campus_map_units, put_campus_map};
 pub use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
 use defaults::*;
+pub use lms_store::{lms_course, strip_lms_course};
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};
@@ -71,7 +73,10 @@ pub use restore_preview::{
 };
 
 use chrono::Datelike;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, OptionalExtension};
+/// What [`DataStore::write`] hands its callers. The crates above name these only
+/// to hand them back to the functions here; none runs a statement on one.
+pub use rusqlite::{Connection, Transaction};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;

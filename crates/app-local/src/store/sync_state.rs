@@ -343,6 +343,54 @@ pub fn record_run(connection: &Connection, run: &RunRecord<'_>) -> Result<(), Da
     Ok(())
 }
 
+/// The `sync_runs` dataset of the passes that clear unused content: they read
+/// no key.
+const GC_RUN: &str = "gc";
+
+/// When the last clearing of unused content finished, as stored.
+pub fn last_gc(connection: &Connection) -> Result<Option<String>, DataError> {
+    connection
+        .query_row(
+            "SELECT MAX(finished_at) FROM sync_runs WHERE dataset=?1",
+            [GC_RUN],
+            |row| row.get(0),
+        )
+        .map_err(DataError::from)
+}
+
+/// Records a clearing of unused content that changed `changed` rows. Call in
+/// the transaction that cleared it.
+pub fn record_gc(
+    connection: &Connection,
+    now: DateTime<Utc>,
+    changed: usize,
+) -> Result<(), DataError> {
+    connection
+        .execute(
+            "INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome,changed,source)
+             VALUES(?1,?2,'all',?3,?3,'complete',?4,'sync_gc')",
+            params![
+                uuid::Uuid::now_v7().simple().to_string(),
+                GC_RUN,
+                now.to_rfc3339(),
+                changed as i64,
+            ],
+        )
+        .map_err(DataError::from)?;
+    Ok(())
+}
+
+/// Deletes the diagnostics of runs that finished before `before`. Returns how
+/// many went.
+pub fn drop_runs(connection: &Connection, before: DateTime<Utc>) -> Result<usize, DataError> {
+    connection
+        .execute(
+            "DELETE FROM sync_runs WHERE finished_at < ?1",
+            [before.to_rfc3339()],
+        )
+        .map_err(DataError::from)
+}
+
 #[cfg(test)]
 #[path = "../tests/sync_state.rs"]
 mod tests;

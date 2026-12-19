@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use app_rules::announcements::{closing, RunningApp};
 
 /// The cache row the alerts are kept in, whichever file they came from.
-pub const STORED: u32 = 2;
+const STORED: u32 = 2;
 
 /// The shell's app version, which Core cannot know at build time: releases
 /// stamp it into each native bundle.
@@ -46,6 +46,18 @@ pub(super) fn stored(connection: &Connection) -> Result<Vec<Announcement>, DataE
         )
         .optional()?;
     data.map_or(Ok(Vec::new()), |data| Ok(serde_json::from_str(&data)?))
+}
+
+/// Whether a read has stored its file, alerts or none.
+pub fn has_stored_file(connection: &Connection) -> Result<bool, DataError> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM announcements WHERE format=?1",
+            [STORED],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Replaces the stored alerts. Returns 1 when they changed. The row format 1

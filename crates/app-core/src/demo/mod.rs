@@ -171,7 +171,9 @@ pub fn seed(core: &Core) -> Result<(), String> {
 
 fn school_pull(
     store: &DataStore,
-    write: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), app_local::ingest::lms::IngestError>,
+    write: impl FnOnce(
+        &app_local::store::Transaction<'_>,
+    ) -> Result<(), app_local::ingest::lms::IngestError>,
 ) -> Result<(), String> {
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), write)
