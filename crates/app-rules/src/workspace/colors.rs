@@ -1,13 +1,12 @@
+use crate::workspace::records::text;
 use serde_json::Value;
-
-use super::text;
 
 // The palette is a design token shared with every shell (design/tokens/course.json).
 include!("course_palette.rs");
 
 const IMPORT_DEFAULTS: [&str; 2] = ["#526e91", "#556b8d"];
 
-pub(crate) fn display_color(course: &Value) -> String {
+pub fn display_color(course: &Value) -> String {
     if let Some(color) = course.pointer("/overrides/color").and_then(Value::as_str) {
         if !color.is_empty() {
             return color.into();
@@ -31,14 +30,14 @@ pub(crate) fn display_color(course: &Value) -> String {
 /// A weekly personal event's colour: the one the person chose, else a
 /// palette colour picked by its title, so one meeting keeps its colour in
 /// every quarter it is copied to.
-pub(crate) fn event_color(event: &Value) -> String {
+pub fn event_color(event: &Value) -> String {
     text(event, "color")
         .filter(|color| is_hex_color(color))
         .map(str::to_owned)
         .unwrap_or_else(|| palette_color(text(event, "title").unwrap_or_default().trim()).into())
 }
 
-pub(crate) fn is_hex_color(value: &str) -> bool {
+pub fn is_hex_color(value: &str) -> bool {
     value.len() == 7
         && value.starts_with('#')
         && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())

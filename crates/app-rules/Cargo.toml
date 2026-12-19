@@ -17,6 +17,9 @@ campus-map = []
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
+# Without `clock`: the time arrives as a parameter.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+data-encoding = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -26,6 +29,7 @@ ipnet = "2"
 merge3 = { version = "0.2", default-features = false }
 regex = "1"
 scraper = "0.29"
+sha2 = "0.11"
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
 unicode-normalization = "0.1"

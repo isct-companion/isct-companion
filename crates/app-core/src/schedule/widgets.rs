@@ -1,22 +1,19 @@
 //! The display-only contract shared by WidgetKit and Glance.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::{
-    array,
-    assignment_board::open_assignment_groups,
-    calendar::academic_year_of,
-    calendar_between, parse_civil_date, parse_timestamp,
-    tasks::assignment_boundaries,
-    teaching_periods,
-    today::{at, class_moment, timed_classes, LOOKAHEAD_DAYS},
-    tokyo_date, ScheduleError, SchoolReads, TodayClass, TodayPhase,
-};
-use crate::{
-    lms_ingest::{current_lms_term, lms_course_term, stored_course},
-    reference_refresh::{reference_key, FileScope},
-    sync_state::{expires_at, ttl, Key, Term},
-    workspace_changes::WorkspaceChange,
-};
+use super::assignment_board::open_assignment_groups;
+use super::calendar::academic_year_of;
+use super::tasks::assignment_boundaries;
+use super::today::{class_moment, timed_classes, LOOKAHEAD_DAYS};
+use super::{calendar_between, ScheduleError, SchoolReads, TodayClass, TodayPhase};
+use app_rules::freshness::lms::{current_lms_term, lms_course_term, stored_course};
+use app_rules::freshness::reference::{reference_key, FileScope};
+use app_rules::freshness::{expires_at, ttl, Key, Term};
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::dates::{at, parse_civil_date, parse_timestamp, tokyo_date};
+use app_rules::workspace::periods::teaching_periods;
+use app_rules::workspace::records::{array, visible_by_id};
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -419,7 +416,7 @@ pub(crate) fn project(
     // out after the window starts. Time alone cannot add a new one.
     let assignment_keys: BTreeSet<_> = open_assignment_groups(workspace, start)?
         .into_open()
-        .filter_map(|item| super::visible_by_id(workspace, "assignments", &item.assignment_id))
+        .filter_map(|item| visible_by_id(workspace, "assignments", &item.assignment_id))
         .filter_map(|row| row["lmsCourseId"].as_u64())
         .collect();
     let current = current_lms_term(start.to_utc());
@@ -478,7 +475,7 @@ pub(crate) fn project(
             .and_then(Value::as_str)
             .unwrap_or("en")
             .into(),
-        content_language: crate::locale::ContentLanguage::of(workspace).code().into(),
+        content_language: ContentLanguage::of(workspace).code().into(),
         school_time_zone: SCHOOL_TIME_ZONE,
         coverage_start: start.to_utc(),
         coverage_end: end.to_utc(),

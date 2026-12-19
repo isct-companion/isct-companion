@@ -259,6 +259,38 @@ pub enum RuleError {
     StudyProfile(#[from] StudyProfileError),
 }
 
+impl RuleError {
+    pub(crate) fn conflict(message: impl Into<String>) -> Self {
+        Self::Conflict(message.into())
+    }
+
+    pub(crate) fn compatibility(message: impl Into<String>) -> Self {
+        Self::Compatibility(message.into())
+    }
+
+    pub(crate) fn corrupt(message: impl Into<String>) -> Self {
+        Self::Corrupt(message.into())
+    }
+}
+
+impl From<String> for RuleError {
+    fn from(message: String) -> Self {
+        Self::InvalidInput(message)
+    }
+}
+
+impl From<&str> for RuleError {
+    fn from(message: &str) -> Self {
+        Self::InvalidInput(message.to_string())
+    }
+}
+
+impl From<serde_json::Error> for RuleError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Corrupt(error.to_string())
+    }
+}
+
 impl Coded for RuleError {
     fn code(&self) -> ErrorCode {
         match self {

@@ -1,5 +1,8 @@
 use super::*;
-use crate::locale::{pick, ContentLanguage};
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::periods::{clock_for_periods, TeachingPeriod};
+use app_rules::workspace::records::array;
+use app_rules::workspace::study_profile::{catalog_course_eligibility, ineligibility_message};
 
 #[derive(Clone)]
 pub(crate) struct CatalogAddReceipt {
@@ -23,11 +26,7 @@ pub(crate) struct CatalogPlacement {
 /// one running over several (3Q–4Q) goes into each of them when `term_id` is
 /// among them, otherwise it stays in `term_id`.
 pub(crate) fn catalog_plan_terms(offering: &Value, term_id: &str) -> Vec<String> {
-    let quarters = || {
-        crate::schedule::array(offering, "quarters")
-            .iter()
-            .filter_map(Value::as_str)
-    };
+    let quarters = || array(offering, "quarters").iter().filter_map(Value::as_str);
     match term_id.split_once('-') {
         Some((year, quarter)) if quarters().any(|taught| taught == quarter) => quarters()
             .map(|taught| format!("{year}-{taught}"))
@@ -63,14 +62,11 @@ pub(crate) fn plan_catalog_courses(
     offerings: Vec<Value>,
 ) -> Result<CatalogAddReceipt, DataError> {
     validate_term(term_id)?;
-    let teaching_periods = crate::schedule::teaching_periods(current)?;
+    let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
     for offering in &offerings {
         for plan_term in catalog_plan_terms(offering, term_id) {
-            let eligibility =
-                crate::study_profile::catalog_course_eligibility(current, &plan_term, offering);
-            if let Some(message) =
-                crate::study_profile::ineligibility_message(offering, eligibility)
-            {
+            let eligibility = catalog_course_eligibility(current, &plan_term, offering);
+            if let Some(message) = ineligibility_message(offering, eligibility) {
                 return Err(DataError::InvalidInput(message));
             }
         }
@@ -191,7 +187,7 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
 pub(crate) fn meetings_from_grid(
     grid: &Value,
     syllabus: &Value,
-    teaching_periods: &[crate::schedule::TeachingPeriod],
+    teaching_periods: &[TeachingPeriod],
 ) -> Result<Value, DataError> {
     let mut meetings = Vec::new();
     for row in grid.as_array().into_iter().flatten() {
@@ -218,15 +214,14 @@ pub(crate) fn meetings_from_grid(
         if from > to {
             return Err("LMS timetable periods are out of order".into());
         }
-        let (start_time, end_time) =
-            crate::schedule::clock_for_periods(teaching_periods, [from, to])
-                .map_err(|error| DataError::from(error.to_string()))?;
+        let (start_time, end_time) = clock_for_periods(teaching_periods, [from, to])
+            .map_err(|error| DataError::from(error.to_string()))?;
         let twin = syllabus.as_array().into_iter().flatten().find(|meeting| {
             meeting
                 .get("days")
                 .and_then(Value::as_array)
                 .is_some_and(|days| days.iter().any(|value| value.as_u64() == Some(day)))
-                && crate::schedule::array(meeting, "periods")
+                && array(meeting, "periods")
                     .iter()
                     .filter_map(Value::as_u64)
                     .any(|period| (start..=end).contains(&period))
@@ -285,7 +280,7 @@ pub(crate) fn planned_catalog_course(
     course_id: &str,
     term_id: &str,
     language: ContentLanguage,
-    teaching_periods: &[crate::schedule::TeachingPeriod],
+    teaching_periods: &[TeachingPeriod],
 ) -> Result<Value, DataError> {
     let offering_id = string(offering, "id")?;
     let total = crate::course_query::total_credits(offering);
@@ -314,7 +309,7 @@ pub(crate) fn planned_catalog_course(
 /// them.
 pub(crate) fn catalog_meetings(
     offering: &Value,
-    teaching_periods: &[crate::schedule::TeachingPeriod],
+    teaching_periods: &[TeachingPeriod],
 ) -> Result<Value, DataError> {
     let mut meetings = Vec::new();
     for (entry, room) in crate::data::course_rooms::slots(offering) {
@@ -324,7 +319,7 @@ pub(crate) fn catalog_meetings(
         let day = &entry["day"];
         let bounds: [u8; 2] = serde_json::from_value(entry["periods"].clone())?;
         let periods: Vec<_> = (bounds[0]..=bounds[1]).collect();
-        let (start_time, end_time) = crate::schedule::clock_for_periods(teaching_periods, bounds)
+        let (start_time, end_time) = clock_for_periods(teaching_periods, bounds)
             .map_err(|error| DataError::from(error.to_string()))?;
         meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room}));
     }

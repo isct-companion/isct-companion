@@ -1,10 +1,9 @@
-use super::{
-    clash::{FinderClash, Timetable},
-    FinderCatalog, FinderError, FinderRowView, IndexedCourse, Recommendation,
-};
-use crate::{
-    schedule::{array, text_or_empty as text},
-    study_profile::{CourseEligibility, CourseEligibilityStatus},
+use super::clash::{FinderClash, Timetable};
+use super::{FinderCatalog, FinderError, FinderRowView, IndexedCourse, Recommendation};
+use app_rules::school::subjects::{printed_codes, SubjectIndex};
+use app_rules::workspace::records::{array, text_or_empty as text};
+use app_rules::workspace::study_profile::{
+    CourseEligibility, CourseEligibilityStatus, PlannedTerm,
 };
 use serde_json::Value;
 use std::{
@@ -41,7 +40,7 @@ pub(crate) fn total_credits(course: &Value) -> f64 {
 /// two rows name keeps the stronger mark.
 pub(super) fn study_guide_marks(
     workspace: &Value,
-    subjects: &super::SubjectIndex,
+    subjects: &SubjectIndex,
     eligible: impl Fn(&str) -> bool,
 ) -> BTreeMap<String, Recommendation> {
     let mut marks: BTreeMap<String, Recommendation> = BTreeMap::new();
@@ -110,7 +109,7 @@ pub(crate) fn recommendation<'a>(
     marks: &'a BTreeMap<String, Recommendation>,
     code: &str,
 ) -> Option<&'a Recommendation> {
-    crate::subscriptions::printed_codes(code)
+    printed_codes(code)
         .into_iter()
         .find_map(|code| marks.get(code))
 }
@@ -138,7 +137,7 @@ impl FinderPersonal {
         catalog: &FinderCatalog,
         term: &str,
     ) -> Result<Self, FinderError> {
-        let planned = crate::study_profile::PlannedTerm::new(workspace, term);
+        let planned = PlannedTerm::new(workspace, term);
         let recommended = study_guide_marks(workspace, &catalog.subjects, |code| {
             planned.eligibility_of_code(Some(code)).status != CourseEligibilityStatus::Ineligible
         });

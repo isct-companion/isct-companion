@@ -1,23 +1,29 @@
-use super::{parse_civil_date, ScheduleError, TeachingPeriod};
+//! The academic profile: what a saved one must be, and what the school's own
+//! record of the person fills into a fresh one.
+use crate::error::RuleError;
+use crate::workspace::dates::parse_civil_date;
+use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
+use crate::workspace::study_profile::{
+    canonicalize_study_enrollments, StudyEnrollment, ADMISSION_YEARS,
+};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
-pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, ScheduleError> {
+pub fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
     let input = profile
         .as_object()
-        .ok_or_else(|| ScheduleError::InvalidInput("Academic profile must be an object".into()))?;
+        .ok_or_else(|| RuleError::InvalidInput("Academic profile must be an object".into()))?;
     let name = input
         .get("name")
         .and_then(Value::as_str)
         .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| ScheduleError::InvalidInput("Academic profile needs a name".into()))?
+        .ok_or_else(|| RuleError::InvalidInput("Academic profile needs a name".into()))?
         .trim();
-    if input.get("admissionYear").is_some_and(|v| {
-        !v.is_null()
-            && v.as_i64()
-                .is_none_or(|y| !crate::study_profile::ADMISSION_YEARS.contains(&y))
-    }) {
-        return Err(ScheduleError::InvalidInput(
+    if input
+        .get("admissionYear")
+        .is_some_and(|v| !v.is_null() && v.as_i64().is_none_or(|y| !ADMISSION_YEARS.contains(&y)))
+    {
+        return Err(RuleError::InvalidInput(
             "Academic profile has an invalid admission year".into(),
         ));
     }
@@ -30,14 +36,14 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
     let mut normalized_grades = Vec::new();
     for (index, row) in grade_path.iter().enumerate() {
         let object = row.as_object().ok_or_else(|| {
-            ScheduleError::InvalidInput(format!("Grade path entry {} must be an object", index + 1))
+            RuleError::InvalidInput(format!("Grade path entry {} must be an object", index + 1))
         })?;
         let grade = object
             .get("grade")
             .and_then(Value::as_str)
             .filter(|v| !v.trim().is_empty())
             .ok_or_else(|| {
-                ScheduleError::InvalidInput(format!(
+                RuleError::InvalidInput(format!(
                     "Grade path entry {} needs a grade label",
                     index + 1
                 ))
@@ -48,13 +54,13 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
             .and_then(Value::as_i64)
             .filter(|v| *v >= 1900)
             .ok_or_else(|| {
-                ScheduleError::InvalidInput(format!(
+                RuleError::InvalidInput(format!(
                     "Grade path entry {} has an invalid academic year",
                     index + 1
                 ))
             })?;
         if !grades.insert(grade.to_owned()) {
-            return Err(ScheduleError::InvalidInput(
+            return Err(RuleError::InvalidInput(
                 "Grade labels must be unique".into(),
             ));
         }
@@ -69,20 +75,20 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
     let mut normalized_years = Vec::new();
     for (index, row) in years.iter().enumerate() {
         let object = row.as_object().ok_or_else(|| {
-            ScheduleError::InvalidInput(format!("Configured year {} must be an object", index + 1))
+            RuleError::InvalidInput(format!("Configured year {} must be an object", index + 1))
         })?;
         let year = object
             .get("academicYear")
             .and_then(Value::as_i64)
             .filter(|v| *v >= 1900)
             .ok_or_else(|| {
-                ScheduleError::InvalidInput(format!(
+                RuleError::InvalidInput(format!(
                     "Configured year {} has an invalid academic year",
                     index + 1
                 ))
             })?;
         if !configured.insert(year) {
-            return Err(ScheduleError::InvalidInput(
+            return Err(RuleError::InvalidInput(
                 "Configured academic years must be unique".into(),
             ));
         }
@@ -90,7 +96,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
             .get("quarterStarts")
             .and_then(Value::as_object)
             .ok_or_else(|| {
-                ScheduleError::InvalidInput(format!(
+                RuleError::InvalidInput(format!(
                     "Configured year {} needs quarter starts",
                     index + 1
                 ))
@@ -103,13 +109,13 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
             .iter()
             .any(|v| v.is_none_or(|v| parse_civil_date(v).is_err()))
         {
-            return Err(ScheduleError::InvalidInput(format!(
+            return Err(RuleError::InvalidInput(format!(
                 "Configured year {} needs valid starts for 1Q–4Q",
                 index + 1
             )));
         }
         if values.windows(2).any(|w| w[1] <= w[0]) {
-            return Err(ScheduleError::InvalidInput(format!(
+            return Err(RuleError::InvalidInput(format!(
                 "Configured year {} quarter starts must be chronological",
                 index + 1
             )));
@@ -122,7 +128,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
             .flatten()
             .any(|v| *v < first.as_str() || *v >= next.as_str())
         {
-            return Err(ScheduleError::InvalidInput(format!(
+            return Err(RuleError::InvalidInput(format!(
                 "Configured year {} quarter starts must fall within academic year {year}",
                 index + 1
             )));
@@ -139,29 +145,29 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, Schedu
     output.insert("years".into(), Value::Array(normalized_years));
     let periods: Option<Vec<TeachingPeriod>> =
         serde_json::from_value(input.get("teachingPeriods").cloned().unwrap_or(Value::Null))
-            .map_err(|error| ScheduleError::InvalidInput(error.to_string()))?;
+            .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
     if let Some(table) = &periods {
-        super::validate_teaching_periods(table)?;
+        validate_teaching_periods(table)?;
     }
     output.insert(
         "teachingPeriods".into(),
         serde_json::to_value(periods)
-            .map_err(|error| ScheduleError::Compatibility(error.to_string()))?,
+            .map_err(|error| RuleError::Compatibility(error.to_string()))?,
     );
-    let mut enrollments: Vec<crate::study_profile::StudyEnrollment> = serde_json::from_value(
+    let mut enrollments: Vec<StudyEnrollment> = serde_json::from_value(
         input
             .get("studyEnrollments")
             .filter(|value| !value.is_null())
             .cloned()
             .unwrap_or_else(|| Value::Array(vec![])),
     )
-    .map_err(|error| ScheduleError::InvalidInput(error.to_string()))?;
-    crate::study_profile::canonicalize_study_enrollments(&mut enrollments)
-        .map_err(|error| ScheduleError::InvalidInput(error.to_string()))?;
+    .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
+    canonicalize_study_enrollments(&mut enrollments)
+        .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
     output.insert(
         "studyEnrollments".into(),
         serde_json::to_value(enrollments)
-            .map_err(|error| ScheduleError::Compatibility(error.to_string()))?,
+            .map_err(|error| RuleError::Compatibility(error.to_string()))?,
     );
     Ok(Value::Object(output))
 }
@@ -169,9 +175,9 @@ fn required_array<'a>(
     input: &'a Map<String, Value>,
     key: &str,
     message: &str,
-) -> Result<&'a Vec<Value>, ScheduleError> {
+) -> Result<&'a Vec<Value>, RuleError> {
     input
         .get(key)
         .and_then(Value::as_array)
-        .ok_or_else(|| ScheduleError::InvalidInput(message.into()))
+        .ok_or_else(|| RuleError::InvalidInput(message.into()))
 }

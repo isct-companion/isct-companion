@@ -2,7 +2,8 @@
 //! (`resources/site-styles`), the settings they are kept under, and what the
 //! person's own text for one becomes when the app's changes. Putting a look
 //! into a page is the school browser's.
-use super::site::SchoolSite;
+
+use crate::school::site::SchoolSite;
 use crate::text::merge::{lf, merge_text, MergedText};
 
 /// A site's look as the person can read and change it.

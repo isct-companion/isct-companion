@@ -1,6 +1,10 @@
 //! School records read models evaluate beside the workspace, which does not
 //! carry them.
-use crate::contracts::ClassFormat;
+use app_rules::announcements::Announcement;
+use app_rules::rooms::Rooms;
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::contracts::ClassFormat;
+use app_rules::workspace::records::{array, visible};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -27,7 +31,7 @@ pub(crate) struct ExamTimetable {
 impl ExamTimetable {
     pub(crate) fn new(rows: Vec<Value>) -> Self {
         let mut timetable = Self::default();
-        for row in rows.into_iter().filter(super::visible) {
+        for row in rows.into_iter().filter(visible) {
             let Some(term) = super::exams::exam_term(&row) else {
                 continue;
             };
@@ -71,10 +75,10 @@ pub struct SchoolReads {
     /// it.
     pub(crate) exams: Arc<ExamTimetable>,
     /// What the school's rooms are called.
-    pub(crate) rooms: crate::rooms::Rooms,
+    pub(crate) rooms: Rooms,
     /// Rooms a catalog read changed, for the reminder plan.
     pub(crate) room_changes: Vec<crate::data::course_rooms::RoomChange>,
-    pub(crate) announcements: Vec<crate::announcements::Announcement>,
+    pub(crate) announcements: Vec<Announcement>,
     pub(crate) dismissed_announcements: Vec<String>,
 }
 
@@ -89,7 +93,7 @@ impl SchoolReads {
     pub(crate) fn fixture(workspace: &Value) -> Self {
         let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
         Self {
-            catalog: super::array(workspace, "offerings")
+            catalog: array(workspace, "offerings")
                 .iter()
                 .map(|offering| {
                     let format = serde_json::from_value(offering["format"].clone())
@@ -104,16 +108,11 @@ impl SchoolReads {
                     )
                 })
                 .collect(),
-            rooms: crate::rooms::Rooms::new(
-                Arc::default(),
-                crate::locale::ContentLanguage::of(workspace),
-            ),
+            rooms: Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
             room_changes: Vec::new(),
             announcements: Vec::new(),
             dismissed_announcements: Vec::new(),
-            exams: Arc::new(ExamTimetable::new(
-                super::array(workspace, "exams").to_vec(),
-            )),
+            exams: Arc::new(ExamTimetable::new(array(workspace, "exams").to_vec())),
         }
     }
 }

@@ -1,4 +1,6 @@
 use super::*;
+use app_rules::school::subjects::{follow_merges, printed_codes};
+use app_rules::school::syllabus::lms_course_code;
 
 /// The subject the registry names for a code as a source prints it
 /// (`LAS.P106-01`, `ENT.B101(LAS.F101)-02`): its class suffix dropped, each
@@ -14,7 +16,7 @@ fn collect_subjects(
         Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
         _ => printed,
     };
-    for code in crate::subscriptions::printed_codes(printed) {
+    for code in printed_codes(printed) {
         let subject: Option<String> = connection
             .query_row(
                 "SELECT subject_id FROM subject_codes WHERE code=?1",
@@ -24,7 +26,7 @@ fn collect_subjects(
             .optional()?;
         let subject = subject
             .map(|subject| {
-                crate::course_query::follow_merges(subject, |id| {
+                follow_merges(subject, |id| {
                     connection
                         .query_row(
                             "SELECT merged_into FROM subjects WHERE id=?1",

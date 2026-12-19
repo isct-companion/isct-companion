@@ -19,6 +19,14 @@
 pub mod text;
 
 pub mod error;
+
 pub mod files;
-pub mod rooms;
 pub mod school;
+
+pub mod rooms;
+
+pub mod workspace;
+
+pub mod freshness;
+
+pub mod announcements;

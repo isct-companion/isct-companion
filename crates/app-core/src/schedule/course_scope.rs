@@ -1,4 +1,5 @@
-use super::{array, text, visible, CoursePlacementActions, CourseTimetableControl};
+use super::{CoursePlacementActions, CourseTimetableControl};
+use app_rules::workspace::records::{array, text, visible};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 

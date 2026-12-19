@@ -1,4 +1,8 @@
 use super::*;
+use app_rules::freshness::{Key, KeyState};
+use app_rules::school::subjects::SubjectIndex;
+use app_rules::workspace::contracts::Offering;
+use app_rules::workspace::records::string_field;
 
 impl DataStore {
     #[cfg(any(test, feature = "demo"))]
@@ -27,8 +31,8 @@ impl DataStore {
     /// The `dataset_state` rows of these keys, in order.
     pub(crate) fn catalog_key_states(
         &self,
-        keys: &[crate::sync_state::Key],
-    ) -> Result<Vec<Option<crate::sync_state::KeyState>>, DataError> {
+        keys: &[Key],
+    ) -> Result<Vec<Option<KeyState>>, DataError> {
         let connection = self.open()?;
         keys.iter()
             .map(|key| crate::sync_state::get(&connection, key))
@@ -37,7 +41,7 @@ impl DataStore {
 
     /// Which subject each code belongs to, merges followed
     /// (`d/ty6xqz`); empty until the registry is read.
-    pub(crate) fn subject_index(&self) -> Result<crate::course_query::SubjectIndex, DataError> {
+    pub(crate) fn subject_index(&self) -> Result<SubjectIndex, DataError> {
         let mut connection = self.open()?;
         let snapshot = connection.transaction()?;
         let mut statement = snapshot.prepare("SELECT id, merged_into FROM subjects")?;
@@ -52,7 +56,7 @@ impl DataStore {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(crate::course_query::SubjectIndex::new(merged, codes))
+        Ok(SubjectIndex::new(merged, codes))
     }
 
     /// The latest commit to the subject registry, for caches built from it.
@@ -61,11 +65,15 @@ impl DataStore {
     }
 }
 
+/// The stored copy of each course file of a year: its index path, the hash
+/// it was read at and how many offerings it had.
+pub(crate) type KnownCourseFiles = std::collections::BTreeMap<String, (String, usize)>;
+
 /// The stored copy of each course file of `year`.
 pub(crate) fn known_course_files(
     connection: &Connection,
     year: i32,
-) -> Result<crate::subscriptions::KnownCourseFiles, DataError> {
+) -> Result<KnownCourseFiles, DataError> {
     let mut statement =
         connection.prepare("SELECT source, hash, rows FROM catalog_files WHERE year=?1")?;
     let files = statement
@@ -138,7 +146,7 @@ fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result
     object
         .entry("lastSeenAt")
         .or_insert(Value::String(timestamp.clone()));
-    serde_json::from_value::<crate::contracts::Offering>(offering.clone())
+    serde_json::from_value::<Offering>(offering.clone())
         .map_err(|error| format!("offering validation failed: {error}"))?;
     let changed = upsert_row(transaction, "offerings", &offering, true)?;
     index_offering(transaction, &offering)?;

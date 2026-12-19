@@ -1,3 +1,9 @@
+use super::{AgendaOptions, OccurrenceKind, ScheduleError, SchoolReads};
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::changes::loaded_fields;
+use app_rules::workspace::dates::{parse_civil_date, tokyo_date};
+use app_rules::workspace::notifications::{assignment_lead_minutes, notification_preferences};
+use app_rules::workspace::records::{array, text, visible};
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,
@@ -6,79 +12,17 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::SchoolReads;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-use super::{array, text, tokyo_date, visible, AgendaOptions, OccurrenceKind, ScheduleError};
-use crate::locale::{pick, ContentLanguage};
-
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
 mod room_changes;
 #[cfg(any(test, feature = "mobile-reminders"))]
-pub use {
-    mobile::ReminderDeliveryPlan, mobile::ReminderPort, mobile::ReminderPortFacts,
-    mobile::ReminderReceipt,
-};
-
-pub(crate) const DEFAULT_ASSIGNMENT_LEADS: [i64; 2] = [1440, 60];
-pub(crate) const DEFAULT_CLASS_LEAD_MINUTES: i64 = 10;
-pub(crate) const DEFAULT_EXAM_LEAD_MINUTES: i64 = 60;
-
-const CLASS_LEAD_PRESETS: [u32; 4] = [5, 10, 15, 30];
-const EXAM_LEAD_PRESETS: [u32; 5] = [10, 30, 60, 1440, 2880];
-const ASSIGNMENT_LEAD_PRESETS: [u32; 10] = [15, 30, 60, 180, 360, 720, 1440, 2880, 4320, 10080];
-const MIN_ASSIGNMENT_LEADS: u32 = 1;
-const MAX_ASSIGNMENT_LEADS: u32 = 8;
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ReminderLeadOptions {
-    pub classes: Vec<u32>,
-    pub exams: Vec<u32>,
-    pub assignments: AssignmentLeadOptions,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AssignmentLeadOptions {
-    pub presets: Vec<u32>,
-    pub min_selected: u32,
-    pub max_selected: u32,
-}
-
-pub fn reminder_lead_options(settings: &Value) -> Result<ReminderLeadOptions, ScheduleError> {
-    let preferences = notification_preferences(settings);
-    let mut exams = EXAM_LEAD_PRESETS.to_vec();
-    exams.push(preferences.exam_lead_minutes as u32);
-    exams.sort_unstable();
-    exams.dedup();
-
-    let mut assignments = ASSIGNMENT_LEAD_PRESETS.to_vec();
-    assignments.extend(
-        assignment_lead_minutes(settings)?
-            .into_iter()
-            .map(|lead| lead as u32),
-    );
-    assignments.sort_unstable_by(|a, b| b.cmp(a));
-    assignments.dedup();
-
-    Ok(ReminderLeadOptions {
-        classes: CLASS_LEAD_PRESETS.to_vec(),
-        exams,
-        assignments: AssignmentLeadOptions {
-            presets: assignments,
-            min_selected: MIN_ASSIGNMENT_LEADS,
-            max_selected: MAX_ASSIGNMENT_LEADS,
-        },
-    })
-}
+pub use mobile::{ReminderDeliveryPlan, ReminderPort, ReminderPortFacts, ReminderReceipt};
 
 const REMINDER_GRACE_SECONDS: i64 = 5 * 60;
 const FIRED_TTL_SECONDS: i64 = 3 * 24 * 60 * 60;
@@ -220,9 +164,7 @@ impl ReminderService {
                         write_fired(&fired_path, &BTreeMap::new())?;
                     }
                     // Only what the notification plan reads.
-                    let fields = crate::workspace_changes::loaded_fields(
-                        super::REMINDER_FIELDS.iter().copied(),
-                    );
+                    let fields = loaded_fields(super::REMINDER_FIELDS.iter().copied());
                     let (workspace, school, _) = store.view(&fields)?;
                     let permission = workspace
                         .pointer("/settings/notifications/localPermission")
@@ -435,62 +377,6 @@ pub struct NotificationPlan {
     pub through: String,
     pub items: Vec<NotificationItem>,
 }
-/// The reminder switches and times in `settings.notifications`, each with its
-/// one default. The workspace projection writes these back, so every shell
-/// reads plain values.
-pub(crate) struct NotificationPreferences {
-    pub classes: bool,
-    pub(crate) class_lead_minutes: i64,
-    pub(crate) exams: bool,
-    pub(crate) exam_lead_minutes: i64,
-    /// Quizzes count as exams on Today and in exam reminders.
-    pub(crate) quizzes: bool,
-    pub assignments: bool,
-}
-
-pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPreferences {
-    let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
-    let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
-    // Every reminder is on by default (`data::defaults`).
-    NotificationPreferences {
-        classes: flag("classes").unwrap_or(true),
-        class_lead_minutes: minutes("classLeadMinutes").unwrap_or(DEFAULT_CLASS_LEAD_MINUTES),
-        exams: flag("exams").unwrap_or(true),
-        exam_lead_minutes: minutes("examLeadMinutes").unwrap_or(DEFAULT_EXAM_LEAD_MINUTES),
-        quizzes: flag("quizzes").unwrap_or(true),
-        assignments: flag("assignments").unwrap_or(true),
-    }
-}
-
-pub(crate) fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, ScheduleError> {
-    let Some(value) = settings
-        .get("assignmentLeadMinutes")
-        .filter(|value| !value.is_null())
-    else {
-        return Ok(DEFAULT_ASSIGNMENT_LEADS.to_vec());
-    };
-    let invalid = || {
-        ScheduleError::InvalidInput(format!("Choose {MIN_ASSIGNMENT_LEADS} to {MAX_ASSIGNMENT_LEADS} distinct assignment reminder times, from 1 minute to 7 days before the deadline."))
-    };
-    let values = value
-        .as_array()
-        .filter(|values| {
-            (MIN_ASSIGNMENT_LEADS as usize..=MAX_ASSIGNMENT_LEADS as usize).contains(&values.len())
-        })
-        .ok_or_else(invalid)?;
-    let mut leads = Vec::new();
-    for value in values {
-        let lead = value
-            .as_i64()
-            .filter(|lead| (1..=10080).contains(lead))
-            .ok_or_else(invalid)?;
-        if leads.contains(&lead) {
-            return Err(invalid());
-        }
-        leads.push(lead);
-    }
-    Ok(leads)
-}
 
 pub(crate) fn notification_plan(
     workspace: &Value,
@@ -516,8 +402,8 @@ fn notification_plan_with_tracked(
             "notification horizon must not precede now".into(),
         ));
     }
-    let start_date = super::parse_civil_date(&tokyo_date(now))?;
-    let through_date = super::parse_civil_date(&tokyo_date(horizon))?;
+    let start_date = parse_civil_date(&tokyo_date(now))?;
+    let through_date = parse_civil_date(&tokyo_date(horizon))?;
     let days = (through_date - start_date).num_days();
     if days > 366 {
         return Err(ScheduleError::InvalidInput(

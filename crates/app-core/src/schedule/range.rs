@@ -1,22 +1,19 @@
 //! Date-first calendar content, shared by the interactive view and ICS export.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::SchoolReads;
-
+use super::agenda_layout::finalize_agenda;
+use super::calendar::{academic_year_of, calendar_state, shown_label};
+use super::occurrence::{personal_occurrences, week_length, CourseSessions};
+use super::{DatedAgenda, Occurrence, ScheduleError, SchoolReads, TimetableAxis};
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::dates::{add_days, parse_civil_date, Term};
+use app_rules::workspace::periods::teaching_periods;
+use app_rules::workspace::records::{array, text, visible};
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
-
-use super::agenda_layout::finalize_agenda;
-use super::calendar::{academic_year_of, calendar_state, shown_label};
-use super::occurrence::{personal_occurrences, week_length, CourseSessions};
-use super::{
-    array, parse_civil_date, teaching_periods, text, visible, DatedAgenda, Occurrence,
-    ScheduleError, Term, TimetableAxis,
-};
-use crate::locale::ContentLanguage;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -39,8 +36,8 @@ pub(super) fn timetable_weeks(
         ));
     }
     let reach = 7 * i64::from(reach);
-    let first = super::add_days(monday, -reach)?;
-    let last = super::add_days(monday, reach + 6)?;
+    let first = add_days(monday, -reach)?;
+    let last = add_days(monday, reach + 6)?;
     let periods = teaching_periods(workspace)?;
     let agendas = calendar_between(workspace, school, &first, &last)?;
     agendas
@@ -77,7 +74,7 @@ pub(super) fn class_week_length(
         .map_or(5, |last| 6 + last);
     let mut terms = Vec::new();
     for offset in 0..7 {
-        let date = parse_civil_date(&super::add_days(monday, offset)?)?;
+        let date = parse_civil_date(&add_days(monday, offset)?)?;
         if let Some(term) = crate::data::current_term_for(workspace, date) {
             if !terms.contains(&term) {
                 length = length.max(usize::from(week_length(workspace, &term)));
@@ -96,20 +93,20 @@ pub(super) fn class_week_monday(
     date: &str,
 ) -> Result<String, ScheduleError> {
     let weekday = parse_civil_date(date)?.weekday().num_days_from_monday() as usize;
-    let monday = super::add_days(date, -(weekday as i64))?;
+    let monday = add_days(date, -(weekday as i64))?;
     if weekday < 5 {
         return Ok(monday);
     }
     let weekend = calendar_between(
         workspace,
         school,
-        &super::add_days(&monday, 5)?,
-        &super::add_days(&monday, 6)?,
+        &add_days(&monday, 5)?,
+        &add_days(&monday, 6)?,
     )?;
     if weekday < class_week_length(workspace, &monday, &weekend)? {
         Ok(monday)
     } else {
-        super::add_days(&monday, 7)
+        add_days(&monday, 7)
     }
 }
 

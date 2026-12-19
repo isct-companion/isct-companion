@@ -133,9 +133,7 @@ fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
     Ok(url)
 }
 
-/// The stored copy of each course file of a year: its index path, the hash
-/// it was read at and how many offerings it had.
-pub(crate) type KnownCourseFiles = BTreeMap<String, (String, usize)>;
+pub(crate) use crate::data::KnownCourseFiles;
 
 fn exam_scope(path: &str, year: i32, kind: ExamFeedKind) -> Option<(String, String)> {
     let parts: Vec<_> = path.split('/').collect();

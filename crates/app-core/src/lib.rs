@@ -16,7 +16,7 @@ pub mod about;
 pub mod agent;
 pub mod announcements;
 pub mod app_updates;
-mod backoff;
+use app_rules::freshness::backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;
@@ -30,7 +30,7 @@ pub mod facade;
 pub mod file_preview;
 pub use facade::Core;
 pub mod cloud_sync;
-pub mod contracts;
+pub use app_rules::workspace::contracts;
 pub mod course_files;
 pub mod course_materials;
 pub mod course_query;
@@ -89,7 +89,7 @@ pub mod school_service;
 pub mod school_session;
 mod secret_parts;
 pub mod storage;
-pub mod study_profile;
+pub use app_rules::workspace::study_profile;
 #[cfg(feature = "agent")]
 pub(crate) mod submissions;
 pub(crate) mod subscriptions;

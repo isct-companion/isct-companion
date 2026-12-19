@@ -5,7 +5,7 @@
 //! without `studyEnrollments` therefore stay unknown instead of becoming
 //! undergraduate profiles by accident.
 
-pub use app_rules::error::StudyProfileError;
+use crate::error::StudyProfileError;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -200,7 +200,7 @@ fn term_key(term: &str) -> Option<(i32, u8)> {
 }
 
 /// Validate and canonicalize an enrollment history before it is persisted.
-pub(crate) fn canonicalize_study_enrollments(
+pub fn canonicalize_study_enrollments(
     enrollments: &mut [StudyEnrollment],
 ) -> Result<(), StudyProfileError> {
     for enrollment in enrollments.iter() {
@@ -419,7 +419,7 @@ fn doctoral_eligibility(
 /// finite, source-linked, and limited to the academic year stated by the
 /// source. Missing facts and approvals return `Unknown` and do not hard-block
 /// planning.
-pub(crate) fn catalog_course_eligibility(
+pub fn catalog_course_eligibility(
     workspace: &Value,
     term_id: &str,
     offering: &Value,
@@ -429,7 +429,7 @@ pub(crate) fn catalog_course_eligibility(
 
 /// The study enrollment that governs one planned term, read once from the
 /// workspace so a whole catalog can be judged against it.
-pub(crate) struct PlannedTerm {
+pub struct PlannedTerm {
     /// The governing enrollment, or the result every offering gets when the
     /// history cannot decide.
     basis: Result<Basis, CourseEligibility>,
@@ -442,7 +442,7 @@ struct Basis {
 }
 
 impl PlannedTerm {
-    pub(crate) fn new(workspace: &Value, term_id: &str) -> Self {
+    pub fn new(workspace: &Value, term_id: &str) -> Self {
         Self {
             basis: Self::basis(workspace, term_id),
         }
@@ -474,12 +474,12 @@ impl PlannedTerm {
         })
     }
 
-    pub(crate) fn eligibility(&self, offering: &Value) -> CourseEligibility {
+    pub fn eligibility(&self, offering: &Value) -> CourseEligibility {
         self.eligibility_of_code(offering.get("code").and_then(Value::as_str))
     }
 
     /// The same decision from the offering's `code` field alone.
-    pub(crate) fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
+    pub fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
         let Basis {
             enrollment,
             admitted_term,
@@ -506,10 +506,7 @@ impl PlannedTerm {
     }
 }
 
-pub(crate) fn ineligibility_message(
-    offering: &Value,
-    eligibility: CourseEligibility,
-) -> Option<String> {
+pub fn ineligibility_message(offering: &Value, eligibility: CourseEligibility) -> Option<String> {
     if eligibility.status != CourseEligibilityStatus::Ineligible {
         return None;
     }
@@ -546,5 +543,5 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
 }
 
 #[cfg(test)]
-#[path = "tests/study_profile.rs"]
+#[path = "../tests/workspace__study_profile.rs"]
 mod tests;

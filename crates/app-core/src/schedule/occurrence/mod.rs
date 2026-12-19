@@ -1,10 +1,23 @@
-pub(crate) use super::profile_validation::validate_academic_profile;
+#[cfg(feature = "ts")]
+pub(crate) use planning::CourseConflict;
+pub(crate) use planning::EventCarryOver;
+pub(crate) use planning::PlanningDay;
 pub use planning::PlanningWeek;
 pub(crate) use planning::{planning_week, week_length};
-#[cfg(feature = "ts")]
-pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
-use crate::rooms::{RoomText, Rooms};
+use super::agenda_layout::finalize_agenda;
+use super::alternation::{Alternation, Resolution};
+use super::calendar::{calendar_state, quarter_range};
+use super::class_room::school_room;
+use super::course_scope::placements;
+use super::{alternation, class_room, ScheduleError, ScheduleIntensiveDay};
+use app_rules::rooms::{RoomText, Rooms};
+use app_rules::workspace::colors::{display_color, event_color};
+use app_rules::workspace::dates::{add_days, parse_civil_date, weekday};
+use app_rules::workspace::periods::{
+    canonical_clock, clock_for_periods, teaching_periods, validate_period_range, TeachingPeriod,
+};
+use app_rules::workspace::records::{array, text, visible};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -13,18 +26,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
-
-use super::agenda_layout::finalize_agenda;
-use super::alternation::{self, Alternation, Resolution};
-use super::calendar::{calendar_state, quarter_range};
-use super::civil::weekday;
-use super::class_room::{self, school_room};
-use super::colors::display_color;
-use super::course_scope::placements;
-use super::{
-    add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
-};
-use super::{clock_for_periods, teaching_periods, TeachingPeriod};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -755,8 +756,8 @@ fn personal_occurrence(
     key: impl std::fmt::Display,
 ) -> Option<Occurrence> {
     let id = text(event, "id").unwrap_or_default();
-    let start_time = super::timing::canonical_clock(text(event, "startTime")?)?;
-    let end_time = super::timing::canonical_clock(text(event, "endTime")?)?;
+    let start_time = canonical_clock(text(event, "startTime")?)?;
+    let end_time = canonical_clock(text(event, "endTime")?)?;
     if end_time <= start_time {
         return None;
     }
@@ -775,7 +776,7 @@ fn personal_occurrence(
         start_time,
         end_time,
         end_date: None,
-        color: super::event_color(event),
+        color: event_color(event),
         conflict: None,
         dim: None,
         cancelled: None,
@@ -833,7 +834,7 @@ pub(crate) fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
                         "Choose periods from 1 to 12 in ascending order.".into(),
                     )
                 })
-                .and_then(super::validate_period_range);
+                .and_then(validate_period_range);
             if let Err(error) = validation {
                 problems.push(ScheduleProblem {
                     kind: ScheduleProblemKind::ScheduleOverride,
@@ -961,8 +962,8 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         return None;
     }
     let id = exam.course_id.as_ref()?;
-    let start = super::timing::canonical_clock(exam.start_time.as_deref()?)?;
-    let end = super::timing::canonical_clock(exam.end_time.as_deref()?)?;
+    let start = canonical_clock(exam.start_time.as_deref()?)?;
+    let end = canonical_clock(exam.end_time.as_deref()?)?;
     if start >= end {
         return None;
     }
@@ -1035,7 +1036,7 @@ fn apply_override(
 ) -> Result<(), ScheduleError> {
     let clock = override_clock(row, teaching_periods)?;
     let canonical = |raw| {
-        super::timing::canonical_clock(raw)
+        canonical_clock(raw)
             .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()))
     };
     let start = text(row, "startTime")

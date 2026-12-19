@@ -1,8 +1,11 @@
 //! Personal catalog plans and their offline descriptions. The descriptions
 //! are input to draft projection only, even when a school course shares
 //! their offering key.
+
 use super::*;
-use crate::schedule::text_or_empty as text;
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::periods::TeachingPeriod;
+use app_rules::workspace::records::{array, text_or_empty as text};
 
 pub(crate) fn is_description(row: &Value) -> bool {
     row["source"]["provider"] == "kyomu" && row["offeringId"].is_string()
@@ -62,10 +65,10 @@ pub(super) fn project_courses(
     plans: &[Value],
     mut school: HashSet<(String, String)>,
     catalog: &HashMap<String, Value>,
-    teaching: &[crate::schedule::TeachingPeriod],
+    teaching: &[TeachingPeriod],
 ) -> Result<HashSet<String>, DataError> {
-    use crate::schedule::array;
-    let language = crate::locale::ContentLanguage::of(workspace);
+    use app_rules::workspace::records::array;
+    let language = ContentLanguage::of(workspace);
     school.extend(
         array(workspace, "memberships")
             .iter()

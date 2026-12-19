@@ -37,7 +37,7 @@ impl BackupService {
     }
 
     pub fn validate(document: &Value) -> Result<(), BackupError> {
-        Ok(data::validate_sync_document(document)?)
+        Ok(data::validate_sync_document(document).map_err(DataError::from)?)
     }
 
     /// Merges another copy record by record. The sync journal records

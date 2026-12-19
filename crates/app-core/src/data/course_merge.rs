@@ -9,10 +9,14 @@
 //! first. Draft descriptions then supply courses or quarters that have only a
 //! personal plan.
 use super::*;
+use app_rules::school::syllabus::lms_course_code;
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::contracts::{Course, Membership};
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::periods::{teaching_periods, TeachingPeriod};
+use app_rules::workspace::records::{array, normalize_optional_nulls, text_or_empty as text};
 use rusqlite::hooks::Action;
 use std::collections::{BTreeMap, HashMap};
-
-use crate::schedule::{array, text_or_empty as text};
 
 /// A row a transaction inserted, updated or deleted, as the update hook
 /// reported it.
@@ -262,7 +266,7 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
     workspace["terms"] = json!([]);
     workspace["courses"] = Value::Array(manual);
     let mut pushed = Vec::new();
-    let teaching = crate::schedule::teaching_periods(&workspace)?;
+    let teaching = teaching_periods(&workspace)?;
     let mut lms_links = HashMap::new();
     for lms in lms_courses {
         if let (Some(lms_id), Some(id)) = (lms["lmsId"].as_u64(), lms_course_id(transaction, lms)?)
@@ -507,7 +511,7 @@ fn project_lms_timetable(
     offerings: &HashMap<String, Value>,
     lms_courses: &[Value],
     user_courses: &HashSet<String>,
-    teaching: &[crate::schedule::TeachingPeriod],
+    teaching: &[TeachingPeriod],
     (links, pushed): (&mut HashMap<u64, String>, &mut Vec<Pushed>),
 ) -> Result<HashSet<(String, String)>, DataError> {
     let mut lms_terms = HashSet::new();
@@ -544,13 +548,13 @@ fn project_lms_timetable(
                 offering,
                 &id,
                 first_term,
-                crate::locale::ContentLanguage::of(workspace),
+                ContentLanguage::of(workspace),
                 teaching,
             )?
         } else {
             json!({"id":id,"kind":"course","termId":first_term,
                 "code":lms_course_code(text(lms,"shortname")),
-                "title":crate::locale::pick(Some(&lms["title"]), crate::locale::ContentLanguage::Ja).unwrap_or_default(),
+                "title":pick(Some(&lms["title"]), ContentLanguage::Ja).unwrap_or_default(),
                 "names":{"title":lms["title"],"instructor":{}},"instructor":"",
                 "credits":0,"creditSplit":{"lecture":0,"exercise":0,"lab":0},
                 "instructionLanguage":"other","color":"#526e91","meetings":[],"url":lms["url"]})
@@ -675,8 +679,7 @@ pub(crate) fn lms_terms(lms: &Value) -> Vec<String> {
     let mut terms: Vec<String> = captured
         .chain(category)
         .filter(|term| {
-            crate::schedule::Term::parse(term).is_ok()
-                && !timetables.get(term.as_str()).is_some_and(Value::is_null)
+            Term::parse(term).is_ok() && !timetables.get(term.as_str()).is_some_and(Value::is_null)
         })
         .collect();
     terms.sort();

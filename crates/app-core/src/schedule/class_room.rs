@@ -8,9 +8,10 @@
 //! the three each time, as for a corrected exam. Once, the room joins the
 //! session's other changes (`scheduleOverrides`).
 use super::occurrence::{session_with, weekly_meeting};
-use super::{array, text, text_or_empty, visible_by_id, ScheduleError};
-use crate::merge::{three_way, Changed};
-use crate::rooms::{RoomTable, Rooms};
+use super::ScheduleError;
+use app_rules::rooms::{RoomTable, Rooms};
+use app_rules::text::merge::{three_way, Changed};
+use app_rules::workspace::records::{array, text, text_or_empty, visible_by_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]

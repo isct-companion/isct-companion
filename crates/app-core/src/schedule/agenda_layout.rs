@@ -1,10 +1,9 @@
 //! Geometry and display metadata for resolved calendar occurrences.
 
-use chrono::{NaiveTime, Timelike};
-
-use super::alternation;
 use super::occurrence::{mark_conflicts, overlap};
-use super::{GridSlot, Occurrence, OccurrenceKind, ScheduleError, SessionMark, TeachingPeriod};
+use super::{alternation, GridSlot, Occurrence, OccurrenceKind, ScheduleError, SessionMark};
+use app_rules::workspace::periods::TeachingPeriod;
+use chrono::{NaiveTime, Timelike};
 
 pub(super) fn finalize_agenda(
     mut blocks: Vec<Occurrence>,

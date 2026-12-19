@@ -1,11 +1,13 @@
 //! The quarter's lecture list, ordered by each course's next teaching session.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::{
-    add_days, array, course_scope::lecture_courses, credits::earned_credits_by_term, exam_views,
-    range::calendar_between_with_personal, text, today::at, tokyo_date, workspace_terms, ExamView,
-    OccurrenceKind, ScheduleError, SchoolReads,
-};
+use super::course_scope::lecture_courses;
+use super::credits::earned_credits_by_term;
+use super::range::calendar_between_with_personal;
+use super::{exam_views, workspace_terms, ExamView, OccurrenceKind, ScheduleError, SchoolReads};
+use app_rules::workspace::colors::display_color;
+use app_rules::workspace::dates::{add_days, at, tokyo_date};
+use app_rules::workspace::records::{array, text};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,7 +135,7 @@ pub(super) fn lecture_list(
                 id: text(course, "id")?.into(),
                 title: text(course, "title").unwrap_or_default().into(),
                 code: text(course, "code").unwrap_or_default().into(),
-                color: super::display_color(course),
+                color: display_color(course),
             })
         })
         .collect();

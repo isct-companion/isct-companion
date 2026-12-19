@@ -1,5 +1,9 @@
 //! Course references in stored records, including the course part of a weekly session key.
+
 use super::super::*;
+use app_rules::workspace::dates::parse_civil_date;
+use app_rules::workspace::records::{content_value, string_field};
+use app_rules::workspace::versions::content_hash;
 
 const SYNCED_TABLES: &[&str] = &[
     "manual_memberships",
@@ -66,10 +70,8 @@ fn weekly_target(row: &Value) -> Option<(&str, &str)> {
     }
     let (course, session) = row["targetKey"].as_str()?.rsplit_once("-weekly-")?;
     let (index, date) = session.split_once('-')?;
-    (!course.is_empty()
-        && index.parse::<usize>().is_ok()
-        && crate::schedule::parse_civil_date(date).is_ok())
-    .then_some((course, session))
+    (!course.is_empty() && index.parse::<usize>().is_ok() && parse_civil_date(date).is_ok())
+        .then_some((course, session))
 }
 
 /// Rewrite local references in the same transaction that moves the course's keys.

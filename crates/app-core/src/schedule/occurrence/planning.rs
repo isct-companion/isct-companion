@@ -2,11 +2,12 @@ use super::{
     course_occurrence, mark_conflicts, meeting_clock, occurs_on_weekday, overlap,
     personal_occurrence, scheduled_courses, Occurrence, OccurrenceKind,
 };
-use crate::rooms::Rooms;
-use crate::schedule::{
-    add_days, agenda_layout::place_on_grid, alternation, array, teaching_periods, text, visible,
-    ScheduleError, Term, TimetableAxis,
-};
+use crate::schedule::agenda_layout::place_on_grid;
+use crate::schedule::{alternation, ScheduleError, TimetableAxis};
+use app_rules::rooms::Rooms;
+use app_rules::workspace::dates::{add_days, Term};
+use app_rules::workspace::periods::teaching_periods;
+use app_rules::workspace::records::{array, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

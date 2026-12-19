@@ -111,7 +111,7 @@ const KINDS: &[(FileKind, &[&str])] = &[
 ];
 
 /// The kind a file name says, if any.
-pub(crate) fn kind_of(name: &str) -> Option<FileKind> {
+pub fn kind_of(name: &str) -> Option<FileKind> {
     let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
     KINDS
         .iter()

@@ -6,25 +6,25 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::assignment_board::open_assignment_groups;
-use super::SchoolReads;
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-#[cfg(feature = "ts")]
-use ts_rs::TS;
-
 use super::calendar::{quarter_range, teaching_week};
-use super::course_content::{item_source, kind_of, LessonItemKind};
+use super::course_content::kind_of;
+use super::course_content::{item_source, LessonItemKind};
 use super::reminders::reminder_term;
 use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
     AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
-use super::{
-    array, display_color, parse_civil_date, teaching_periods, text, tokyo_date, visible,
-    DatedAgenda, ExamView, Occurrence, ScheduleError, TeachingPeriod,
-};
-use crate::locale::ContentLanguage;
+use super::{DatedAgenda, ExamView, Occurrence, ScheduleError, SchoolReads};
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::colors::display_color;
+use app_rules::workspace::dates::{at, jst, parse_civil_date, start_of_next_day, tokyo_date};
+use app_rules::workspace::periods::{teaching_periods, TeachingPeriod};
+use app_rules::workspace::records::{array, text, visible, visible_by_id};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+#[cfg(feature = "ts")]
+use ts_rs::TS;
 
 /// Classes the Today stack previews: the next one and two after it.
 const UPCOMING_CLASSES: usize = 3;
@@ -193,25 +193,6 @@ pub struct TodayView {
     pub next_boundary: Option<String>,
 }
 
-pub(super) fn jst() -> Result<FixedOffset, ScheduleError> {
-    FixedOffset::east_opt(9 * 3600)
-        .ok_or_else(|| ScheduleError::Compatibility("JST offset unavailable".into()))
-}
-
-pub(super) fn at(date: &str, time: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
-    let invalid = || ScheduleError::Compatibility("schedule contains an invalid time".into());
-    NaiveDateTime::parse_from_str(&format!("{date}T{time}"), "%Y-%m-%dT%H:%M")
-        .map_err(|_| invalid())?
-        .and_local_timezone(jst()?)
-        .single()
-        .ok_or_else(invalid)
-}
-
-pub(super) fn start_of_next_day(date: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
-    let next = parse_civil_date(date)? + Duration::days(1);
-    at(&next.to_string(), "00:00")
-}
-
 fn class(block: Occurrence, periods: &[TeachingPeriod]) -> Result<TodayClass, ScheduleError> {
     let starts_at = at(&block.date, &block.start_time)?;
     let ends_at = at(
@@ -248,8 +229,7 @@ pub(super) fn deadline_item(
     row: &Value,
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
-    let course =
-        text(row, "courseId").and_then(|id| super::visible_by_id(workspace, "courses", id));
+    let course = text(row, "courseId").and_then(|id| visible_by_id(workspace, "courses", id));
     deadline_item_with_course(row, course, now)
 }
 
@@ -289,7 +269,7 @@ pub(super) fn deadline_item_with_course(
 
 fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
     let course_id = text(row, "courseId")?;
-    let course = super::visible_by_id(workspace, "courses", course_id);
+    let course = visible_by_id(workspace, "courses", course_id);
     let updated_at = text(row, "updatedAt");
     Some(MaterialItem {
         material_id: text(row, "id")?.into(),

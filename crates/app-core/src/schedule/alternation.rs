@@ -12,14 +12,15 @@
 //! slot they become one block for both courses rather than a clash, which
 //! needs no published schedule.
 
+use super::occurrence::{overlap, Occurrence, OccurrenceKind};
+use super::{course_terms, ScheduleError};
+use app_rules::workspace::class_groups::{semester_terms, ClassGroup};
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::records::{array, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
-
-use super::civil::Term;
-use super::occurrence::{overlap, Occurrence, OccurrenceKind};
-use super::{array, course_terms, text, visible, ScheduleError};
 
 #[derive(PartialEq)]
 enum Half {
@@ -43,16 +44,6 @@ fn half(code: &str) -> Option<(Half, u8)> {
 
 fn alternating(course: &Value) -> bool {
     text(course, "code").and_then(half).is_some()
-}
-
-/// The two halves of a 物理学演習・実験 class, which meet in turns.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "lowercase")]
-pub enum ClassGroup {
-    Red,
-    White,
 }
 
 /// Who meets on one date: one group, or both (orientation, exam).
@@ -140,41 +131,6 @@ fn semester_of(term: &str) -> Option<String> {
     } else {
         format!("{}-3Q4Q", term.year)
     })
-}
-
-/// The two quarter ids ("2026-3Q", "2026-4Q") of a semester key.
-fn semester_terms(semester: &str) -> Option<[String; 2]> {
-    let (year, quarters) = semester.split_once('-')?;
-    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    match quarters {
-        "1Q2Q" => Some([format!("{year}-1Q"), format!("{year}-2Q")]),
-        "3Q4Q" => Some([format!("{year}-3Q"), format!("{year}-4Q")]),
-        _ => None,
-    }
-}
-
-pub(crate) fn validate_semester(semester: &str) -> Result<(), ScheduleError> {
-    semester_terms(semester)
-        .map(|_| ())
-        .ok_or_else(|| ScheduleError::InvalidInput("semester is invalid".into()))
-}
-
-/// `classGroups` maps semesters to "red" or "white".
-pub(crate) fn validate_class_groups(value: &Value) -> Result<(), ScheduleError> {
-    let groups = value
-        .as_object()
-        .ok_or_else(|| ScheduleError::InvalidInput("class groups are invalid".into()))?;
-    for (semester, group) in groups {
-        validate_semester(semester)?;
-        if !matches!(group.as_str(), Some("red" | "white")) {
-            return Err(ScheduleError::InvalidInput(
-                "class groups are invalid".into(),
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn chosen_group(workspace: &Value, semester: &str) -> Option<ClassGroup> {

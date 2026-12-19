@@ -1,6 +1,7 @@
+use super::ScheduleError;
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::records::text;
 use serde_json::Value;
-
-use super::{text, ScheduleError, Term};
 
 pub(crate) fn declared_term_credits(
     rows: &[Value],

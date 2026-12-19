@@ -1,6 +1,9 @@
 //! One lookup policy for lecture, assignment and published-exam filters.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-use super::{array, exam_views, text, visible, SchoolReads};
+use super::{exam_views, SchoolReads};
+use app_rules::school::syllabus::lms_course_code;
+use app_rules::text::html::plain_text;
+use app_rules::workspace::records::{array, text, visible, visible_by_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -95,7 +98,7 @@ fn source_course_codes(workspace: &Value, school: &SchoolReads, course: &Value) 
         .find(|lms| lms["lmsId"].is_number() && lms["lmsId"] == course["lmsCourseId"])
     {
         if let Some(shortname) = text(lms, "shortname") {
-            codes.push(course_code_key(&crate::data::lms_course_code(shortname)));
+            codes.push(course_code_key(&lms_course_code(shortname)));
         }
     }
     codes
@@ -172,7 +175,7 @@ fn matches(fields: &[Value], query: &str) -> bool {
 /// The visible text of LMS HTML, in every language it carries: `original`
 /// is the whole text when a language filter shortened `preferred`.
 fn html_field(preferred: &str, original: Option<&str>) -> Value {
-    Value::String(crate::html_text::plain_text(original.unwrap_or(preferred)))
+    Value::String(plain_text(original.unwrap_or(preferred)))
 }
 
 /// Searches one course's content: section titles and text, item titles and
@@ -187,7 +190,7 @@ pub(super) fn course_search(
         return Ok(None);
     };
     let assignment_hit = |id: &str| {
-        super::visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
+        visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
             matches(
                 &[
                     assignment["title"].clone(),

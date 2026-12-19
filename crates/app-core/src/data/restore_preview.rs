@@ -2,8 +2,14 @@
 //! course is one however many records describe it, and a record that shows
 //! nothing (an assignment neither hidden nor pinned) is none.
 use super::*;
-use crate::locale::pick;
-use crate::rooms::Rooms;
+use app_rules::rooms::Rooms;
+use app_rules::text::locale::pick;
+use app_rules::text::merge::lf;
+use app_rules::workspace::backup::USER_BACKUP_TABLES;
+use app_rules::workspace::colors::is_hex_color;
+use app_rules::workspace::contracts::Settings;
+use app_rules::workspace::records::{content_value, string_field};
+use app_rules::workspace::settings::SYNCED_PREFERENCES;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,7 +140,7 @@ fn field(name: &str) -> String {
 fn color(value: &Value) -> Option<RestoreText> {
     value
         .as_str()
-        .filter(|color| crate::schedule::is_hex_color(color))
+        .filter(|color| is_hex_color(color))
         .map(|color| RestoreText::Color {
             color: color.into(),
         })
@@ -387,7 +393,7 @@ impl Things {
                 .filter(|value| !value.is_null())
         };
         let defaults = empty_workspace();
-        for (key, pointer) in settings::SYNCED_PREFERENCES {
+        for (key, pointer) in SYNCED_PREFERENCES {
             let value = value(key)
                 .or_else(|| defaults["settings"].pointer(pointer).cloned())
                 .unwrap_or_default();
@@ -397,8 +403,7 @@ impl Things {
             // the app's later look replaces.
             let value = match key.starts_with("preference.siteStyle.") {
                 true => {
-                    let text =
-                        |part: &str| crate::merge::lf(value[part].as_str().unwrap_or_default());
+                    let text = |part: &str| lf(value[part].as_str().unwrap_or_default());
                     json!({"text": text("text"), "base": text("base")})
                 }
                 false => value,
@@ -492,7 +497,7 @@ fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     let value = change.map_or_else(
         || json!("added"),
         |change| {
-            let mut value = records::content_value(change);
+            let mut value = content_value(change);
             if let Some(value) = value.as_object_mut() {
                 for key in ["id", "targetKey", "targetKind", "sourceKey"] {
                     value.remove(key);
@@ -656,7 +661,7 @@ fn fields(table: &str, row: &Value) -> Fields {
     }
     let mut fields = Fields::new();
     let (mut groups, mut other) = (BTreeMap::<&str, Map<String, Value>>::new(), Map::new());
-    let content = records::content_value(row);
+    let content = content_value(row);
     for (key, value) in content.as_object().into_iter().flatten() {
         let empty = matches!(value, Value::Null | Value::Bool(false))
             || value == &json!("")
@@ -667,7 +672,7 @@ fn fields(table: &str, row: &Value) -> Fields {
         }
         // Parts the merge keeps together are one here too. A course's
         // meetings and lesson record are when it takes place as well.
-        let group = record_fields::group(table, key).or(match key.as_str() {
+        let group = app_rules::workspace::fields::group(table, key).or(match key.as_str() {
             "meetings" | "lessonLog" => Some("when"),
             _ => None,
         });

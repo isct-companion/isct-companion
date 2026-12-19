@@ -1,8 +1,7 @@
 use super::*;
-use crate::data::{
-    cloud_merge::compare,
-    records::{setting_version, validate_user_record},
-    settings::validate_setting,
+use crate::data::cloud_merge::compare;
+use app_rules::workspace::{
+    checks::validate_user_record, settings::validate_setting, versions::setting_version,
 };
 
 const T: &str = "course_overrides";

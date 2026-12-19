@@ -1,16 +1,13 @@
+use super::conditions::{level_filter, lower, normalized, vocabulary};
+use super::personal::{mark_strength, overlap, recommendation, weekly};
 use super::{
-    condition,
-    conditions::{level_filter, lower, normalized, vocabulary},
-    factors_of,
-    personal::{mark_strength, overlap, recommendation, weekly},
-    total_credits, Condition, Factor, FinderContext, FinderRowView, Suggestion,
+    condition, factors_of, total_credits, Condition, Factor, FinderContext, FinderRowView,
+    Suggestion,
 };
-use crate::{
-    data::course_rooms::{printed_room, slots},
-    locale::pick,
-    rooms::Rooms,
-    schedule::{array, text_or_empty as text},
-};
+use crate::data::course_rooms::{printed_room, slots};
+use app_rules::rooms::Rooms;
+use app_rules::text::locale::pick;
+use app_rules::workspace::records::{array, text_or_empty as text};
 use serde_json::{json, Value};
 use std::{collections::HashSet, sync::Arc};
 
@@ -110,7 +107,7 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .is_some_and(|needle| indexed.teachers.iter().any(|name| name.contains(needle))),
         "room" => v
             .as_str()
-            .map(crate::rooms::key)
+            .map(app_rules::rooms::key)
             .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(&needle))),
         "quarter" => array(course, "quarters").contains(&json!(format!("{}Q", v))),
         "time" => weekly(course).any(|s| {

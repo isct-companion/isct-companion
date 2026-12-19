@@ -1,4 +1,9 @@
 use super::*;
+use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
+use app_rules::workspace::checks::{current_shape, validate_user_record};
+use app_rules::workspace::records::string_field;
+use app_rules::workspace::settings::SYNCED_PREFERENCES;
+use app_rules::workspace::versions::content_hash;
 
 impl DataStore {
     /// Read every backup table from one SQLite snapshot.
@@ -163,7 +168,7 @@ fn restore_rows(
     // A synced preference the old copy lacks was at its default then
     // (it gets a record only once changed), so it goes back to it.
     let defaults = empty_workspace();
-    for (key, pointer) in settings::SYNCED_PREFERENCES {
+    for (key, pointer) in SYNCED_PREFERENCES {
         let Some(current) = local.iter().find(|row| row["key"] == *key) else {
             continue;
         };

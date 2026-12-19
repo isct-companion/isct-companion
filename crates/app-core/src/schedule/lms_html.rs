@@ -4,10 +4,10 @@
 //! https, those to LMS files marked `lmsFile`. Also what Core reads from that
 //! HTML for a lesson: its one-line summary and where the course is in a lesson
 //! schedule table.
+use app_rules::text::locale::ContentLanguage;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use crate::locale::ContentLanguage;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;

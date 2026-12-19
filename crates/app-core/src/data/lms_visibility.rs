@@ -1,4 +1,5 @@
 //! The user's visibility choices for individual LMS timetable placements.
+use app_rules::workspace::records::{array, visible};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -21,9 +22,9 @@ pub(super) fn timetable_terms(lms: &Value, year: i64) -> Vec<String> {
 /// be changed by the timetable control while that term exists in LMS.
 pub(crate) fn current_lms_placements(workspace: &Value) -> HashSet<String> {
     let mut ids = HashSet::new();
-    for lms in crate::schedule::array(workspace, "lmsCourses")
+    for lms in array(workspace, "lmsCourses")
         .iter()
-        .filter(|row| crate::schedule::visible(row) && row["hidden"] != true)
+        .filter(|row| visible(row) && row["hidden"] != true)
     {
         let (Some(id), Some(year)) = (lms["lmsId"].as_u64(), lms["year"].as_i64()) else {
             continue;

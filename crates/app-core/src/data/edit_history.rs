@@ -15,7 +15,10 @@
 //! left behind (`History::rev`). All of it then counts as written at its edit
 //! time.
 use super::cloud_merge;
-use super::record_fields::{GROUPS, LISTS, SWITCHES};
+use app_rules::workspace::course_ids::is_formal;
+use app_rules::workspace::dates::at;
+use app_rules::workspace::fields::{GROUPS, HISTORY, LISTS, SWITCHES};
+use app_rules::workspace::versions::content_hash;
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -24,8 +27,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
-/// The record field the history is kept in. Views never carry it.
-pub(super) const HISTORY: &str = "history";
 /// The record's own identity and stamps, which are no one's edit.
 const STAMPS: &[&str] = &[
     "id",
@@ -114,7 +115,7 @@ fn split(kind: &str, row: &Value) -> Units {
         if *value == false && SWITCHES.contains(&(kind, field.as_str())) {
             continue;
         }
-        if let Some(unit) = super::record_fields::group(kind, field) {
+        if let Some(unit) = app_rules::workspace::fields::group(kind, field) {
             let group = units.entry(unit.into()).or_insert_with(|| json!({}));
             group[field.as_str()] = value.clone();
         } else if let Some((_, _, key)) = LISTS
@@ -246,7 +247,7 @@ fn preferred(a: Option<&Value>, b: Option<&Value>) -> Ordering {
             .and_then(|value| value.as_str().or_else(|| value["courseId"].as_str()))
             // A weekly session's key starts with its course.
             .and_then(|reference| reference.split("-weekly-").next())
-            .is_some_and(super::course_keys::is_formal)
+            .is_some_and(is_formal)
     };
     let canonical = |value: Option<&Value>| {
         value.map(|value| {
@@ -319,7 +320,7 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     // A setting always has a value, null when it was cleared.
     if row.contains_key("key") {
         let value = row.entry("value").or_insert(Value::Null).clone();
-        if let Ok(hash) = super::content_hash(&value) {
+        if let Ok(hash) = content_hash(&value) {
             row.insert("hash".into(), hash.into());
         }
     }

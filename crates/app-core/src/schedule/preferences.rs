@@ -2,13 +2,14 @@
 //! `Preferences` query and the `SetPreference` intent. The desktop's settings
 //! forms edit the whole `Settings` contract (`WorkspaceIntent::UpdateSettings`);
 //! the phones read and set these fields only (slotledger ezxjfn).
-use super::{
-    assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
-    ScheduleError,
-};
-use crate::lifecycle::SchoolSite;
+use super::ScheduleError;
 use crate::school_browser::presets;
-use crate::study_profile::StudyEnrollment;
+use app_rules::school::site::SchoolSite;
+use app_rules::text::merge::{lf, MergedText};
+use app_rules::workspace::notifications::{
+    assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
+};
+use app_rules::workspace::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]
@@ -210,7 +211,7 @@ impl Preference {
                 };
                 // The app's own text saved unchanged on any system is no edit.
                 let own = |text: &str, preset: &str| {
-                    let [text, preset] = [text, preset].map(crate::merge::lf);
+                    let [text, preset] = [text, preset].map(lf);
                     if text == preset || text.trim().is_empty() {
                         json!({ "text": "", "base": "" })
                     } else {
@@ -296,7 +297,7 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
 }
 
 /// The person's `css` or `js` for `site`, brought up to the app's.
-fn own_site_text(settings: &Value, site: SchoolSite, field: &str) -> crate::merge::MergedText {
+fn own_site_text(settings: &Value, site: SchoolSite, field: &str) -> MergedText {
     let own = presets::settings_key(site)
         .and_then(|key| settings.pointer(&format!("/customization/sites/{key}/{field}")))
         .unwrap_or(&Value::Null);

@@ -1,0 +1,121 @@
+//! The document a backup, a cloud copy and a restore share: the person's own
+//! records and settings, and never a school cache.
+use crate::error::RuleError;
+use crate::workspace::checks::validate_user_record;
+use crate::workspace::records::{string_field, updated_at};
+use crate::workspace::settings::synced_preference;
+use crate::workspace::versions::{row_version, setting_version};
+use chrono::DateTime;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+/// Local backup payload. School/reference caches are intentionally absent:
+/// they can be fetched again and must never become user-owned by export.
+pub const USER_BACKUP_TABLES: &[&str] = &[
+    "manual_courses",
+    "manual_memberships",
+    "course_overrides",
+    "plan_items",
+    "personal_events",
+    "calendar_exceptions",
+    "assignment_marks",
+    "intensive_schedules",
+    "schedule_overrides",
+    "subscriptions",
+];
+
+/// The settings a backup and cloud sync carry: the synced preferences, one
+/// record each, and the person's academic setup.
+pub fn is_backup_setting(key: &str) -> bool {
+    matches!(key, "academicProfile" | "terms" | "classGroups") || synced_preference(key).is_some()
+}
+
+const BACKUP_KIND: &str = "IsctCompanion.local-backup";
+
+/// Schema 9 records a published course by its formal id; schemas 6 through
+/// 8 used external keys, which are resolved while importing.
+pub const BACKUP_SCHEMA_VERSION: u64 = 9;
+
+pub const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
+
+/// The one document shape for exports, cloud copies and restores.
+pub fn backup_document(exported_at: Value, tables: Value) -> Value {
+    json!({
+        "schemaVersion": BACKUP_SCHEMA_VERSION,
+        "exportedAt": exported_at,
+        "kind": BACKUP_KIND,
+        "deviceId": "local-backup",
+        "tables": tables
+    })
+}
+
+/// Checks a local backup document before anything is restored from it. The
+/// kind and schema come first so an old or foreign file is reported as such
+/// rather than by whichever field it happens to fail on.
+pub fn parse_import(document: &str) -> Result<Value, RuleError> {
+    let parsed: Value = serde_json::from_str(document)
+        .map_err(|_| RuleError::from("the file is not valid JSON".to_string()))?;
+    if parsed.get("kind").and_then(Value::as_str) != Some(BACKUP_KIND) {
+        return Err("the file is not an IsctCompanion backup".into());
+    }
+    match parsed.get("schemaVersion") {
+        Some(version)
+            if version
+                .as_u64()
+                .is_some_and(|version| (MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION).contains(&version)) => {}
+        Some(version) => {
+            return Err(RuleError::compatibility(format!(
+                "the backup uses schema version {version}; this app reads versions {MIN_BACKUP_SCHEMA_VERSION} through {BACKUP_SCHEMA_VERSION}"
+            )))
+        }
+        None => return Err("the backup has no schema version".into()),
+    }
+    let exported_at = string_field(&parsed, "exportedAt")?;
+    DateTime::parse_from_rfc3339(exported_at)
+        .map_err(|_| RuleError::from("import exportedAt must be RFC 3339".to_string()))?;
+    let tables = parsed
+        .get("tables")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "import tables must be an object".to_string())?;
+    let required: HashSet<_> = USER_BACKUP_TABLES
+        .iter()
+        .copied()
+        .chain(["settings"])
+        .collect();
+    for table in &required {
+        if !tables.get(*table).is_some_and(Value::is_array) {
+            return Err(RuleError::compatibility(format!(
+                "import table {table} must be an array"
+            )));
+        }
+    }
+    for (name, rows) in tables {
+        let rows = rows
+            .as_array()
+            .ok_or_else(|| format!("import table {name} must be an array"))?;
+        for row in rows {
+            if name == "settings" {
+                string_field(row, "key")?;
+                setting_version(row)?;
+            } else {
+                string_field(row, "id")?;
+                if matches!(name.as_str(), "course_overrides" | "assignment_marks") {
+                    updated_at(row)?;
+                }
+                row_version(row)?;
+            }
+        }
+    }
+
+    Ok(parsed)
+}
+
+pub fn validate_sync_document(document: &Value) -> Result<(), RuleError> {
+    parse_import(&document.to_string())?;
+    for table in USER_BACKUP_TABLES {
+        for row in document["tables"][table].as_array().into_iter().flatten() {
+            validate_user_record(table, row)?;
+        }
+    }
+    Ok(())
+}

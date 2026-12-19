@@ -1,5 +1,11 @@
-use crate::locale::Localized;
-use crate::schedule::ClassGroup;
+//! The workspace document's records as types. The document is JSON end to
+//! end; these say what a record must hold.
+use crate::error::RuleError;
+use crate::text::locale::Localized;
+use crate::workspace::class_groups::ClassGroup;
+use crate::workspace::dates::parse_civil_date;
+use crate::workspace::periods::{validate_period_range, TeachingPeriod};
+use crate::workspace::study_profile::StudyEnrollment;
 use adpt_isct::lms::ForumPost;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
@@ -395,28 +401,28 @@ contract!(ExamBase {
 });
 impl ScheduleOverride {
     /// Corrections must remain usable by agendas and notification planning.
-    pub fn validate(&self) -> Result<(), crate::schedule::ScheduleError> {
+    pub fn validate(&self) -> Result<(), RuleError> {
         if self
             .mark
             .as_deref()
             .is_some_and(|mark| !matches!(mark, "exam" | "quiz" | "cancelled" | "class"))
         {
-            return Err(crate::schedule::ScheduleError::InvalidInput(
+            return Err(RuleError::InvalidInput(
                 "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
             ));
         }
         self.periods
-            .map(|(first, last)| crate::schedule::validate_period_range([first, last]))
+            .map(|(first, last)| validate_period_range([first, last]))
             .transpose()?;
         if let Some(date) = &self.date {
-            crate::schedule::parse_civil_date(date)?;
+            parse_civil_date(date)?;
         }
         for clock in [&self.start_time, &self.end_time].into_iter().flatten() {
             if chrono::NaiveTime::parse_from_str(clock, "%H:%M")
                 .ok()
                 .is_none_or(|value| value.format("%H:%M").to_string() != *clock)
             {
-                return Err(crate::schedule::ScheduleError::InvalidInput(
+                return Err(RuleError::InvalidInput(
                     "Choose a valid time in HH:MM format.".into(),
                 ));
             }
@@ -427,7 +433,7 @@ impl ScheduleOverride {
             .zip(self.end_time.as_ref())
             .is_some_and(|(start, end)| start >= end)
         {
-            return Err(crate::schedule::ScheduleError::InvalidInput(
+            return Err(RuleError::InvalidInput(
                 "Exam end time must be after its start time.".into(),
             ));
         }
@@ -570,9 +576,9 @@ contract!(AcademicYearConfig { pub academic_year: i32, pub quarter_starts: Quart
 contract!(AcademicProfile {
     pub name: String, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub admission_year: Option<i32>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "StudyEnrollment[]"))]
-    pub(crate) study_enrollments: Option<Vec<crate::study_profile::StudyEnrollment>>,
+    pub(crate) study_enrollments: Option<Vec<StudyEnrollment>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "TeachingPeriod[] | null"))]
-    pub(crate) teaching_periods: Option<Vec<crate::schedule::TeachingPeriod>>,
+    pub(crate) teaching_periods: Option<Vec<TeachingPeriod>>,
     pub(crate) grade_path: Vec<GradePathEntry>, pub years: Vec<AcademicYearConfig>,
 });
 contract!(ImportStatus {
@@ -635,7 +641,7 @@ pub fn course_file_policy() -> CourseFilePolicy {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum SchoolPageAvailabilityState {
+pub enum SchoolPageAvailabilityState {
     Available,
     Unavailable,
 }
@@ -645,7 +651,7 @@ pub(crate) enum SchoolPageAvailabilityState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SchoolPageAvailability {
+pub struct SchoolPageAvailability {
     pub state: SchoolPageAvailabilityState,
     pub(crate) checked_at: String,
     pub message: String,

@@ -1,8 +1,8 @@
 //! Shell contracts for finder projections; catalog rows read in the content
 //! language.
 use super::{Condition, FinderClash, Recommendation, Value};
-use crate::contracts::{ClassFormat, CreditSplit, Quarter};
-use crate::study_profile::CourseEligibility;
+use app_rules::workspace::contracts::{ClassFormat, CreditSplit, Quarter};
+use app_rules::workspace::study_profile::CourseEligibility;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 #[cfg(feature = "ts")]

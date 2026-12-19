@@ -14,7 +14,6 @@ mod edit_history;
 mod lms_store;
 pub(crate) mod lms_visibility;
 mod overlays;
-mod record_fields;
 mod records;
 mod reset_store;
 mod restore_preview;
@@ -22,21 +21,37 @@ mod room_table_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
+pub(crate) mod table_changes;
 mod views;
 
+use app_rules::announcements::{next_boundary, DISMISSED};
+use app_rules::freshness::{Dataset, KeyState};
+use app_rules::school::site::SchoolSite;
+use app_rules::school::styles::{of_site, settings_key, updated};
 pub(crate) use app_rules::school::syllabus::lms_course_code;
+pub use app_rules::workspace::backup::parse_import;
+pub(crate) use app_rules::workspace::backup::{
+    validate_sync_document, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION, USER_BACKUP_TABLES,
+};
+use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::checks::{current_shape, validate_local_record, validate_user_record};
+use app_rules::workspace::fields::HISTORY;
+pub use app_rules::workspace::initial::initial_workspace;
+use app_rules::workspace::periods::clock_for_periods;
+use app_rules::workspace::records::{normalize_optional_nulls, string_field, text};
+pub(crate) use app_rules::workspace::settings::{apply_form_edit, apply_preferences};
+use app_rules::workspace::settings::{
+    retire_providers, settings_parts, synced_preference, validate_setting, validate_settings,
+};
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
-pub(crate) use catalog_store::known_course_files;
+pub(crate) use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
 pub(crate) use defaults::current_term_for;
-pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub(crate) use room_table_store::{put_room_table, room_table_rooms};
-use settings::*;
-pub(crate) use settings::{apply_form_edit, apply_preferences};
 
 pub(crate) mod cloud_merge;
 mod error;
@@ -56,10 +71,8 @@ pub use restore_preview::{
     RestoreChanges, RestoreEffect, RestoreField, RestoreItem, RestoreSection, RestoreText,
 };
 
-use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
-use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -68,7 +81,6 @@ use std::sync::{
     Arc, Mutex, PoisonError, RwLock,
 };
 use uuid::Uuid;
-use versioned::{content_hash, VersionedValue};
 
 const COLLECTIONS: &[(&str, &str)] = &[
     ("assignments", "assignments"),
@@ -109,151 +121,6 @@ const SCHOOL_CACHE_TABLES: &[&str] = &[
     "class_schedules",
 ];
 
-/// Local backup payload. School/reference caches are intentionally absent:
-/// they can be fetched again and must never become user-owned by export.
-pub(crate) const USER_BACKUP_TABLES: &[&str] = &[
-    "manual_courses",
-    "manual_memberships",
-    "course_overrides",
-    "plan_items",
-    "personal_events",
-    "calendar_exceptions",
-    "assignment_marks",
-    "intensive_schedules",
-    "schedule_overrides",
-    "subscriptions",
-];
-
-/// The settings a backup and cloud sync carry: the synced preferences, one
-/// record each, and the person's academic setup.
-pub(crate) fn is_backup_setting(key: &str) -> bool {
-    matches!(key, "academicProfile" | "terms" | "classGroups")
-        || settings::synced_preference(key).is_some()
-}
-const BACKUP_KIND: &str = "IsctCompanion.local-backup";
-/// Schema 9 records a published course by its formal id; schemas 6 through
-/// 8 used external keys, which are resolved while importing.
-pub(crate) const BACKUP_SCHEMA_VERSION: u64 = 9;
-pub(crate) const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
-
-/// The one document shape for exports, cloud copies and restores.
-pub(crate) fn backup_document(exported_at: Value, tables: Value) -> Value {
-    json!({
-        "schemaVersion": BACKUP_SCHEMA_VERSION,
-        "exportedAt": exported_at,
-        "kind": BACKUP_KIND,
-        "deviceId": "local-backup",
-        "tables": tables
-    })
-}
-
-fn merge_object(target: &mut Value, source: Value) {
-    let (Some(target), Value::Object(source)) = (target.as_object_mut(), source) else {
-        return;
-    };
-    for (key, value) in source {
-        if value.is_null() {
-            continue;
-        }
-        if value.is_object() && target.get(&key).is_some_and(Value::is_object) {
-            if let Some(target_value) = target.get_mut(&key) {
-                merge_object(target_value, value);
-            }
-        } else {
-            target.insert(key, value);
-        }
-    }
-}
-
-/// Optional contract fields are omitted on the wire. The two model fields
-/// whose absence has domain meaning remain explicitly nullable.
-fn normalize_optional_nulls(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            object.retain(|key, child| {
-                if child.is_null() {
-                    return matches!(key.as_str(), "dueAt" | "periods");
-                }
-                normalize_optional_nulls(child);
-                true
-            });
-        }
-        Value::Array(values) => values.iter_mut().for_each(normalize_optional_nulls),
-        _ => {}
-    }
-}
-
-/// Checks a local backup document before anything is restored from it. The
-/// kind and schema come first so an old or foreign file is reported as such
-/// rather than by whichever field it happens to fail on.
-pub fn parse_import(document: &str) -> Result<Value, DataError> {
-    let parsed: Value = serde_json::from_str(document)
-        .map_err(|_| DataError::from("the file is not valid JSON".to_string()))?;
-    if parsed.get("kind").and_then(Value::as_str) != Some(BACKUP_KIND) {
-        return Err("the file is not an IsctCompanion backup".into());
-    }
-    match parsed.get("schemaVersion") {
-        Some(version)
-            if version
-                .as_u64()
-                .is_some_and(|version| (MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION).contains(&version)) => {}
-        Some(version) => {
-            return Err(DataError::compatibility(format!(
-                "the backup uses schema version {version}; this app reads versions {MIN_BACKUP_SCHEMA_VERSION} through {BACKUP_SCHEMA_VERSION}"
-            )))
-        }
-        None => return Err("the backup has no schema version".into()),
-    }
-    let exported_at = string_field(&parsed, "exportedAt")?;
-    DateTime::parse_from_rfc3339(exported_at)
-        .map_err(|_| DataError::from("import exportedAt must be RFC 3339".to_string()))?;
-    let tables = parsed
-        .get("tables")
-        .and_then(Value::as_object)
-        .ok_or_else(|| "import tables must be an object".to_string())?;
-    let required: HashSet<_> = USER_BACKUP_TABLES
-        .iter()
-        .copied()
-        .chain(["settings"])
-        .collect();
-    for table in &required {
-        if !tables.get(*table).is_some_and(Value::is_array) {
-            return Err(DataError::compatibility(format!(
-                "import table {table} must be an array"
-            )));
-        }
-    }
-    for (name, rows) in tables {
-        let rows = rows
-            .as_array()
-            .ok_or_else(|| format!("import table {name} must be an array"))?;
-        for row in rows {
-            if name == "settings" {
-                string_field(row, "key")?;
-                setting_version(row)?;
-            } else {
-                string_field(row, "id")?;
-                if matches!(name.as_str(), "course_overrides" | "assignment_marks") {
-                    overlays::updated_at(row)?;
-                }
-                row_version(row)?;
-            }
-        }
-    }
-
-    Ok(parsed)
-}
-
-pub(crate) fn validate_sync_document(document: &Value) -> Result<(), DataError> {
-    parse_import(&document.to_string())?;
-    for table in USER_BACKUP_TABLES {
-        for row in document["tables"][table].as_array().into_iter().flatten() {
-            validate_user_record(table, row)?;
-        }
-    }
-    Ok(())
-}
-
 fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
@@ -273,7 +140,7 @@ fn put_user_record_in_transaction(
         .ok_or_else(|| "record must be an object".to_string())?;
     object.remove("editVersion");
     object.remove("overlayId");
-    object.remove(edit_history::HISTORY);
+    object.remove(HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -473,7 +340,7 @@ impl WorkspaceWrite<'_, '_> {
     }
 
     pub(crate) fn dismiss_announcement(&self, id: &str) -> Result<(), DataError> {
-        let key = crate::announcements::DISMISSED;
+        let key = DISMISSED;
         let current = read_setting(self.transaction, key)?.unwrap_or(Value::Null);
         if let Some(dismissed) =
             crate::announcements::dismissing(self.transaction, &current, id, crate::clock::now())?
@@ -498,16 +365,16 @@ impl WorkspaceWrite<'_, '_> {
                 | "cloud"
                 | "importStatus"
                 | "recentSeen"
-                | crate::announcements::DISMISSED
+                | DISMISSED
                 | "syncStatus"
                 | "logs"
-        ) && settings::synced_preference(key).is_none()
+        ) && synced_preference(key).is_none()
         {
             return Err("setting key is not writable".into());
         }
         let retired;
         let value = if key == "cloud" {
-            retired = settings::retire_providers(value);
+            retired = retire_providers(value);
             &retired
         } else {
             value
@@ -795,7 +662,11 @@ impl DataStore {
     ) -> Result<Option<chrono::DateTime<chrono::Utc>>, DataError> {
         let connection = self.open()?;
         let feed = crate::announcements::stored(&connection)?;
-        Ok(crate::announcements::next_boundary(&feed, now))
+        Ok(next_boundary(
+            &feed,
+            now,
+            crate::announcements::running_app(),
+        ))
     }
 
     /// The feed did not change, but a temporal read of it did.
@@ -874,7 +745,7 @@ impl DataStore {
     }
 
     /// Latest committed write affecting these read dependencies. No database read.
-    pub fn read_version(&self, reads: &[crate::workspace_changes::WorkspaceChange]) -> u64 {
+    pub fn read_version(&self, reads: &[WorkspaceChange]) -> u64 {
         let versions = self
             .table_versions
             .0
@@ -996,23 +867,23 @@ impl DataStore {
     /// the app has no look for (`school_browser::presets`) has no switch.
     pub fn school_page_customization(
         &self,
-        site: crate::lifecycle::SchoolSite,
+        site: SchoolSite,
     ) -> Result<crate::school_browser::SchoolPageCustomization, DataError> {
-        let Some(key) = crate::school_browser::presets::settings_key(site) else {
+        let Some(key) = settings_key(site) else {
             return Ok(Default::default());
         };
         let connection = self.open()?;
         let on = read_setting(&connection, "devicePreferences")?
             .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
             == Some(true);
-        let preset = crate::school_browser::presets::of_site(site);
+        let preset = of_site(site);
         let text = |field: &str, preset: &str| -> Result<String, DataError> {
             if !on {
                 return Ok(String::new());
             }
             let row = format!("preference.siteStyle.{key}.{field}");
             Ok(read_setting(&connection, &row)?
-                .map(|own| crate::school_browser::presets::updated(&own, preset).text)
+                .map(|own| updated(&own, preset).text)
                 .unwrap_or_default())
         };
         Ok(crate::school_browser::SchoolPageCustomization {
@@ -1051,7 +922,7 @@ impl DataStore {
     #[cfg(feature = "agent")]
     pub(crate) fn agent_write<T>(
         &self,
-        reads: &[crate::workspace_changes::WorkspaceChange],
+        reads: &[WorkspaceChange],
         action: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value) -> Result<T, DataError>,
     ) -> Result<T, AgentWriteError> {
         self.agent_commit(reads, |write, current, _| action(write, current))
@@ -1063,7 +934,7 @@ impl DataStore {
     #[cfg(feature = "agent")]
     pub(crate) fn agent_commit<T>(
         &self,
-        reads: &[crate::workspace_changes::WorkspaceChange],
+        reads: &[WorkspaceChange],
         action: impl FnOnce(
             &WorkspaceWrite<'_, '_>,
             &Value,
@@ -1128,10 +999,7 @@ impl DataStore {
     #[cfg(test)]
     /// Freshness of every key of `dataset`, or of all datasets
     /// (`crate::sync_state::list`): the only record of when data was read.
-    pub(crate) fn freshness(
-        &self,
-        dataset: Option<crate::sync_state::Dataset>,
-    ) -> Result<Vec<crate::sync_state::KeyState>, DataError> {
+    pub(crate) fn freshness(&self, dataset: Option<Dataset>) -> Result<Vec<KeyState>, DataError> {
         crate::sync_state::list(&*self.open()?, dataset)
     }
 
@@ -1150,7 +1018,7 @@ impl DataStore {
 }
 
 fn normalize_meeting_clocks(workspace: &mut Value) -> Result<(), DataError> {
-    let teaching_periods = crate::schedule::teaching_periods(workspace)?;
+    let teaching_periods = app_rules::workspace::periods::teaching_periods(workspace)?;
     let Some(courses) = workspace.get_mut("courses").and_then(Value::as_array_mut) else {
         return Ok(());
     };
@@ -1179,9 +1047,7 @@ fn normalize_meeting_clocks(workspace: &mut Value) -> Result<(), DataError> {
         let (Ok(minimum), Ok(maximum)) = (u8::try_from(minimum), u8::try_from(maximum)) else {
             continue;
         };
-        if let Ok((start, end)) =
-            crate::schedule::clock_for_periods(&teaching_periods, [minimum, maximum])
-        {
+        if let Ok((start, end)) = clock_for_periods(&teaching_periods, [minimum, maximum]) {
             if let Some(object) = meeting.as_object_mut() {
                 object.insert("startTime".into(), Value::String(start.into()));
                 object.insert("endTime".into(), Value::String(end.into()));

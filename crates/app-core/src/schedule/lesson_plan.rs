@@ -11,17 +11,17 @@
 //! (第3回 10/16) places that lesson on the class of that day; a lesson the
 //! person set for a class places it there. Every class after an anchor is
 //! the next lesson, until the next anchor.
+use super::calendar::calendar_state;
+use super::course_scope::course_terms;
+use super::exams::published_exam_views;
+use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
+use super::{ScheduleError, SchoolReads};
+use app_rules::workspace::records::{array, text, visible};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
-
-use super::calendar::calendar_state;
-use super::course_scope::course_terms;
-use super::exams::published_exam_views;
-use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
-use super::{array, text, visible, ScheduleError, SchoolReads};
 
 /// A lesson the person set for a class, as the course stores it.
 /// `SetLessonMarks` puts a list read from `CourseContent.marks` back.

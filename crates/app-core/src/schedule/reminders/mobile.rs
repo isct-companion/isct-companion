@@ -1,4 +1,6 @@
 use super::*;
+use app_rules::workspace::changes::loaded_fields;
+use app_rules::workspace::records::{array, text};
 
 const REGISTRATION_LOG: &str = "reminders-registered.json";
 const REGISTRATION_DAYS: i64 = 7;
@@ -188,8 +190,7 @@ impl ReminderService {
         now: DateTime<FixedOffset>,
         facts: ReminderPortFacts,
     ) -> Result<Reconciliation, ReminderError> {
-        let fields =
-            crate::workspace_changes::loaded_fields(super::super::REMINDER_FIELDS.iter().copied());
+        let fields = loaded_fields(super::super::REMINDER_FIELDS.iter().copied());
         let (workspace, school, _) = self.0.store.view(&fields)?;
         let registration_path = self.registration_path();
         let history = DeliveryHistory::read(&registration_path, &self.0.fired_path)?;

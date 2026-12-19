@@ -1,10 +1,12 @@
 //! The courses 過去問 › 探す lists: this quarter's enrolled courses, read
 //! from the device, each marked with whether it has an exam this quarter. Each opens its subject on ScienceTokyoExam only when
 //! tapped, so listing them asks the site nothing.
-use super::{
-    array, enrolled, search::subject_codes, text, visible, ScheduleError, SchoolReads, Term,
-};
-use crate::locale::{self, ContentLanguage};
+use super::search::subject_codes;
+use super::{ScheduleError, SchoolReads};
+use crate::locale;
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::records::{array, enrolled, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;

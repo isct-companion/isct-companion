@@ -1,11 +1,17 @@
-use super::class_room::{self, RoomConflict};
+use super::class_room::RoomConflict;
 use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
     TaskDeadlineView,
 };
-use super::{array, text, ExamView, SchoolReads};
+use super::{class_room, ExamView, SchoolReads};
 use crate::course_materials::CourseKey;
-use crate::locale::ContentLanguage;
+use app_rules::files::names::folder_name;
+use app_rules::files::viewer::catalog;
+use app_rules::school::syllabus::syllabus_offering;
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::dates::parse_timestamp;
+use app_rules::workspace::periods::teaching_periods;
+use app_rules::workspace::records::{array, not_deleted as visible, text, visible_by_id};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -184,7 +190,7 @@ fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Opti
         std::iter::once(text(course, "url"))
             .chain(materials.iter().map(|row| text(row, "resourceUrl")))
             .flatten()
-            .find_map(crate::catalog::syllabus_offering)
+            .find_map(syllabus_offering)
     };
     text(course, "offeringId")
         .map(str::to_owned)
@@ -198,7 +204,7 @@ pub(crate) fn course_detail(
     course_id: &str,
 ) -> CourseDetail {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
-    let Some(course) = super::visible_by_id(workspace, "courses", course_id) else {
+    let Some(course) = visible_by_id(workspace, "courses", course_id) else {
         return CourseDetail {
             content_language,
             ..CourseDetail::default()
@@ -251,7 +257,7 @@ pub(crate) fn course_detail(
     let mut listed = course.clone();
     listed["meetings"] = super::occurrence::covering_meetings(
         array(course, "meetings"),
-        &super::teaching_periods(workspace).unwrap_or_default(),
+        &teaching_periods(workspace).unwrap_or_default(),
     )
     .into();
     let meetings = array(&listed, "meetings");
@@ -295,8 +301,8 @@ pub(crate) fn course_detail(
 
 pub(crate) fn files_of(course: &Value) -> Option<CourseKey> {
     text(course, "termId").map(|term| CourseKey {
-        term: crate::storage::folder_name(term),
-        course: crate::storage::folder_name(
+        term: folder_name(term),
+        course: folder_name(
             text(course, "code")
                 .filter(|code| !code.is_empty())
                 .or_else(|| text(course, "id"))
@@ -350,7 +356,7 @@ pub(crate) fn assignment_detail(
     assignment_id: &str,
     now: DateTime<FixedOffset>,
 ) -> Option<AssignmentDetail> {
-    let assignment = super::visible_by_id(workspace, "assignments", assignment_id)?;
+    let assignment = visible_by_id(workspace, "assignments", assignment_id)?;
     let course_id = text(assignment, "courseId").unwrap_or_default();
     let raw = assignment_source_html(workspace, assignment);
     let owned = |key: &str| text(assignment, key).map(str::to_owned);
@@ -360,14 +366,14 @@ pub(crate) fn assignment_detail(
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
         course_id: course_id.into(),
-        course_title: super::visible_by_id(workspace, "courses", course_id)
+        course_title: visible_by_id(workspace, "courses", course_id)
             .and_then(|course| text(course, "title"))
             .unwrap_or_default()
             .into(),
         title: text(assignment, "title").unwrap_or_default().into(),
         due_at: owned("dueAt"),
         deadline: text(assignment, "dueAt")
-            .and_then(|due| super::parse_timestamp(due).ok())
+            .and_then(|due| parse_timestamp(due).ok())
             .map(|due| deadline_view(due, now)),
         state,
         hand_in_availability: hand_in_availability(assignment, state),
@@ -436,4 +442,3 @@ fn attachments(html: &str) -> Vec<AssignmentAttachment> {
 }
 
 // Course details retain cached rows until tombstoned; exam freshness is checked separately.
-use super::not_deleted as visible;

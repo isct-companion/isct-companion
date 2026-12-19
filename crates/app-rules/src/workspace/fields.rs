@@ -5,7 +5,7 @@
 /// Fields that only mean something together: merged as one, and shown as one
 /// part of a restore preview. The names are the merge history's, kept in
 /// stored records: renaming one forgets when its fields were written.
-pub(super) const GROUPS: &[(&str, &str, &[&str])] = &[
+pub const GROUPS: &[(&str, &str, &[&str])] = &[
     (
         "schedule_overrides",
         "when",
@@ -23,7 +23,7 @@ pub(super) const GROUPS: &[(&str, &str, &[&str])] = &[
 /// Lists merged item by item: the field, and what names an item (the item
 /// itself when empty; such a list is in its items' order, another in the order
 /// they were written).
-pub(super) const LISTS: &[(&str, &str, &str)] = &[
+pub const LISTS: &[(&str, &str, &str)] = &[
     ("course_overrides", "lessonLog", "occurrence"),
     ("course_overrides", "extraClasses", ""),
     ("course_overrides", "rooms", "slot"),
@@ -31,16 +31,20 @@ pub(super) const LISTS: &[(&str, &str, &str)] = &[
 ];
 /// Switches that are off until someone turns them on: a new record writing
 /// `false` is no edit of them.
-pub(super) const SWITCHES: &[(&str, &str)] = &[
+pub const SWITCHES: &[(&str, &str)] = &[
     ("assignment_marks", "hidden"),
     ("assignment_marks", "pinned"),
     ("schedule_overrides", "hidden"),
 ];
 /// The group `field` of a record of `kind` (its table, or a setting's key)
 /// belongs to.
-pub(super) fn group(kind: &str, field: &str) -> Option<&'static str> {
+pub fn group(kind: &str, field: &str) -> Option<&'static str> {
     GROUPS
         .iter()
         .find(|(table, _, fields)| *table == kind && fields.contains(&field))
         .map(|(_, unit, _)| *unit)
 }
+
+/// The record field the edit history is kept in (`merge::edit_history`). Views
+/// never carry it.
+pub const HISTORY: &str = "history";

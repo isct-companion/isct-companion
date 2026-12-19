@@ -1,3 +1,7 @@
+use super::ScheduleError;
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::dates::{add_days, parse_civil_date, Term};
+use app_rules::workspace::records::{array, text, visible};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -6,9 +10,6 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use chrono::{Datelike, Duration, NaiveDate};
-
-use super::{add_days, array, parse_civil_date, text, visible, ScheduleError, Term};
-use crate::locale::{pick, ContentLanguage};
 
 const QUARTERS: [&str; 4] = ["1Q", "2Q", "3Q", "4Q"];
 const DAY_TYPES: [&str; 4] = ["holiday", "no-class", "replacement", "break"];

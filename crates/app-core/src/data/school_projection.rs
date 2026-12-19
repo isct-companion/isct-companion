@@ -3,9 +3,9 @@
 //! catalog. Courses themselves are merged when their sources are written
 //! (`course_merge`).
 use super::*;
+use app_rules::school::departments::SyllabusDepartment;
+use app_rules::workspace::records::{array, text_or_empty as text};
 use std::collections::BTreeMap;
-
-use crate::schedule::{array, text_or_empty as text};
 
 /// Fills the department and a fresh study profile from the 教務 academic
 /// identity; choices the person made win.
@@ -15,7 +15,7 @@ pub(super) fn apply_academic_identity(
 ) -> Result<(), DataError> {
     if let Some(identity) = read_setting(connection, "kyomuAcademicIdentity")? {
         if text(&workspace["settings"], "departmentId").is_empty() {
-            if let Some(department) = crate::course_query::SyllabusDepartment::all()
+            if let Some(department) = SyllabusDepartment::all()
                 .iter()
                 .find(|d| d.name.ja.as_deref() == identity["department"].as_str())
             {

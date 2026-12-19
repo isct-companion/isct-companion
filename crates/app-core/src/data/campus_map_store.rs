@@ -2,10 +2,11 @@
 //! `.gz` bytes and the hash the index declared for them. The reference read
 //! writes it in the transaction that marks its key fresh; a cache reset drops
 //! the table with the rest, and the file is downloaded again.
+
 use super::*;
 
 /// The one row's key: the format the file has (`campus-map/v3`).
-const FORMAT: i64 = crate::campus_map::FORMAT_VERSION as i64;
+const FORMAT: i64 = app_rules::freshness::reference::CAMPUS_MAP_FORMAT as i64;
 
 /// Stores the file, replacing the previous one. Returns 1 when it changed.
 pub(crate) fn put_campus_map(

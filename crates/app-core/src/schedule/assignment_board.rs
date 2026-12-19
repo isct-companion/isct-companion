@@ -1,7 +1,9 @@
 //! Assignment timelines resolved to rows for native lists and widgets.
 use super::tasks::{task_view, AssignmentGroups, HandInAvailability};
-use super::today::{deadline_item_with_course, jst, DeadlineItem};
-use super::{array, text, visible, ScheduleError};
+use super::today::{deadline_item_with_course, DeadlineItem};
+use super::ScheduleError;
+use app_rules::workspace::dates::jst;
+use app_rules::workspace::records::{array, text, visible};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

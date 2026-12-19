@@ -1,6 +1,11 @@
 //! Pure, platform-independent merge of user-owned records: record by record,
 //! and field by field within one (`edit_history`).
 use super::{edit_history, DataError};
+use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
+use app_rules::workspace::course_ids::is_formal;
+use app_rules::workspace::records::content_value;
+use app_rules::workspace::settings::legacy_preference_rows;
+use app_rules::workspace::versions::content_hash;
 use serde_json::Value;
 use std::{cmp::Ordering, collections::BTreeMap};
 
@@ -57,7 +62,7 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
 fn formal_reference(row: &Value) -> bool {
     row.get("courseId")
         .and_then(Value::as_str)
-        .is_some_and(crate::data::course_keys::is_formal)
+        .is_some_and(is_formal)
 }
 
 pub(super) fn document_rows<'a>(doc: &'a Value, table: &str) -> &'a [Value] {
@@ -92,13 +97,10 @@ fn join(records: &mut BTreeMap<String, Value>, kind: &str, row: &Value, key: &st
 pub(super) fn backup_settings<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
     let mut records = BTreeMap::new();
     for row in rows {
-        if let Some(key) = row["key"]
-            .as_str()
-            .filter(|key| super::is_backup_setting(key))
-        {
+        if let Some(key) = row["key"].as_str().filter(|key| is_backup_setting(key)) {
             join(&mut records, key, row, "key");
         }
-        for setting in super::settings::legacy_preference_rows(row) {
+        for setting in legacy_preference_rows(row) {
             let key = setting["key"].as_str().unwrap_or_default();
             join(&mut records, key, &setting, "key");
         }
@@ -107,15 +109,14 @@ pub(super) fn backup_settings<'a>(rows: impl IntoIterator<Item = &'a Value>) -> 
 }
 
 pub(super) fn same_content(left: &Value, right: &Value) -> bool {
-    super::records::content_value(left) == super::records::content_value(right)
-        && left.get("deletedAt") == right.get("deletedAt")
+    content_value(left) == content_value(right) && left.get("deletedAt") == right.get("deletedAt")
 }
 
 /// The content fingerprint of a document. Only records count: the export time
 /// of two otherwise equal snapshots must not make them different versions.
 pub(crate) fn version(document: &Value) -> Result<String, DataError> {
     let normalized = merge(document, document);
-    crate::data::versioned::content_hash(&normalized["tables"]).map(|hash| format!("v1-{hash}"))
+    Ok(format!("v1-{}", content_hash(&normalized["tables"])?))
 }
 
 /// Every copy, from any device and after any restore, merges record by
@@ -125,7 +126,7 @@ pub(crate) fn merge(a: &Value, b: &Value) -> Value {
     let mut tables = serde_json::Map::new();
     // This whitelist is also used by backup/import: device state and school
     // caches cannot enter sync even through an older or foreign cloud copy.
-    for table in crate::data::USER_BACKUP_TABLES {
+    for table in USER_BACKUP_TABLES {
         tables.insert((*table).into(), rows(a, b, table));
     }
     let settings = document_rows(a, "settings")
@@ -137,7 +138,7 @@ pub(crate) fn merge(a: &Value, b: &Value) -> Value {
         .find(|value| value.is_string())
         .cloned()
         .unwrap_or(Value::Null);
-    crate::data::backup_document(exported_at, Value::Object(tables))
+    backup_document(exported_at, Value::Object(tables))
 }
 
 #[cfg(test)]

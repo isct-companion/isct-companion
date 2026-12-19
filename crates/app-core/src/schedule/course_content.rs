@@ -2,14 +2,6 @@
 //! desktop Lecture Desk, the mobile course page): each section's own text,
 //! its files and links, the pages, labels and announcements shown inline, and
 //! the lesson rail with its labels and where the course is.
-use super::SchoolReads;
-use chrono::{DateTime, FixedOffset};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::collections::BTreeMap;
-#[cfg(feature = "ts")]
-use ts_rs::TS;
-
 use super::course_detail::lms_record;
 use super::lesson_plan::{
     align, class_at, course_classes, next_class_date, stored_marks, with_class_draft,
@@ -19,7 +11,16 @@ use super::lms_html::{
     lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
 };
-use super::{array, text};
+use super::SchoolReads;
+use app_rules::text::html::plain_text;
+use app_rules::workspace::dates::tokyo_date;
+use app_rules::workspace::records::{array, not_deleted as visible, text};
+use chrono::{DateTime, FixedOffset};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+#[cfg(feature = "ts")]
+use ts_rs::TS;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -694,7 +695,7 @@ pub(crate) fn course_content(
         lesson_course,
         now,
     );
-    let at = class_at(&classes, &super::tokyo_date(now));
+    let at = class_at(&classes, &tokyo_date(now));
     let section_of = |class: &ClassLesson| {
         rail.iter()
             .find(|lesson| class.section_id.is_some() && lesson.section_id == class.section_id)
@@ -782,7 +783,7 @@ pub(crate) fn course_content(
         course_id: course_id.into(),
         current_section,
         class_at: at.map(|index| classes[index].occurrence.clone()),
-        class_at_today: at.is_some_and(|index| classes[index].date == super::tokyo_date(now)),
+        class_at_today: at.is_some_and(|index| classes[index].date == tokyo_date(now)),
         classes,
         marks,
         class_from: span.as_ref().map(|(from, _)| from.clone()),
@@ -802,7 +803,7 @@ fn index_text(
 ) {
     if !html.is_empty() || original.is_some() {
         let words = |s: &str| {
-            crate::html_text::plain_text(s)
+            plain_text(s)
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -816,5 +817,3 @@ fn index_text(
         );
     }
 }
-
-use super::not_deleted as visible;

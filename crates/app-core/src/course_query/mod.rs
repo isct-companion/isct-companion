@@ -11,17 +11,21 @@ pub use clash::FinderClash;
 pub(crate) use conditions::{condition, factors_of, live_text, Condition, Factor};
 pub use contracts::*;
 pub(crate) use matching::run;
+pub(crate) use matching::suggest;
+pub(crate) use matching::IndexedCourse;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
+pub(crate) use personal::total_credits;
+pub(crate) use personal::FinderPersonal;
 pub(crate) use {catalog::FinderCatalog, catalog::FinderDepartment};
-pub(crate) use {matching::suggest, matching::IndexedCourse};
-pub(crate) use {personal::total_credits, personal::FinderPersonal};
 
+use app_rules::rooms::Rooms;
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::records::{array, text_or_empty as text};
 use conditions::normalized;
 
-use crate::locale::ContentLanguage;
-use crate::rooms::Rooms;
-use crate::workspace_changes::WorkspaceChange;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -32,7 +36,6 @@ use std::{
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-use crate::schedule::{array, text_or_empty as text};
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -267,7 +270,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn validate(request: &FinderRequest) -> Result<(), FinderError> {
-    crate::schedule::Term::parse(&request.term)?;
+    Term::parse(&request.term)?;
     if !(1000..=9999).contains(&request.year)
         || request.keys.len() > 200
         || request.keys.iter().any(|k| k.len() > 2048)

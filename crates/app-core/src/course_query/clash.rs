@@ -2,12 +2,11 @@
 //! answer (`planning_week`), so the finder names exactly the classes the
 //! timetable then shows beside it.
 use super::personal::weekly;
-use crate::rooms::Rooms;
-use crate::schedule::{
-    array, clock_for_periods, planning_week, takes_turns, teaching_periods, text_or_empty as text,
-    Occurrence, PlanningWeek, ScheduleError, TeachingPeriod,
-};
+use crate::schedule::{planning_week, takes_turns, Occurrence, PlanningWeek, ScheduleError};
 use crate::workspace::catalog_plan_terms;
+use app_rules::rooms::Rooms;
+use app_rules::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
+use app_rules::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

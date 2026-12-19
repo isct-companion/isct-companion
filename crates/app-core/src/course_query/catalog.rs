@@ -1,8 +1,11 @@
-use super::{IndexedCourse, SubjectIndex, SyllabusDepartment};
-use crate::locale::{ContentLanguage, Localized};
-use crate::rooms::Rooms;
+use super::IndexedCourse;
+use app_rules::files::viewer::catalog;
+use app_rules::rooms::Rooms;
+use app_rules::school::departments::SyllabusDepartment;
+use app_rules::school::subjects::SubjectIndex;
+use app_rules::text::locale::{ContentLanguage, Localized};
+use app_rules::workspace::records::text_or_empty as text;
 #[cfg(not(feature = "demo"))]
-use crate::schedule::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

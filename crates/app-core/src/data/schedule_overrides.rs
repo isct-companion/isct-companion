@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::records::string_field;
 
 /// A device or a course alias can bring another record for the same target.
 /// Keep every id for backup and restore. The schedule reads one winning edit,
@@ -68,7 +69,7 @@ fn winner_id(connection: &Connection, key: &str) -> Result<Option<String>, DataE
     )?
     .into_iter()
     .max_by(cloud_merge::compare)
-    .map(|row| string_field(&row, "id").map(str::to_owned))
+    .map(|row| Ok(string_field(&row, "id")?.to_owned()))
     .transpose()
 }
 

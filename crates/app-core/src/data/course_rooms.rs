@@ -11,11 +11,10 @@
 //! syllabus lacks. Release builds do not compile the check, and nothing it
 //! finds leaves the device.
 use super::*;
-use crate::{
-    locale::{pick, ContentLanguage},
-    rooms::RoomTable,
-    schedule::{array, enrolled, text_or_empty as text, visible, Term},
-};
+use app_rules::rooms::RoomTable;
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::dates::Term;
+use app_rules::workspace::records::{array, enrolled, text_or_empty as text, visible};
 use serde::{Deserialize, Serialize};
 
 /// How long a change is worth telling, e.g. once notifications are allowed.

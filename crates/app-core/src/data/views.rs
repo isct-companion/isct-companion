@@ -1,9 +1,19 @@
 use super::room_table_store::ROOM_TABLE;
 use super::*;
-use crate::locale::ContentLanguage;
-use crate::rooms::{RoomTable, Rooms};
 use crate::schedule::{CatalogEntry, ExamTimetable, SchoolReads};
-use crate::workspace_changes::WorkspaceChange;
+use app_rules::announcements::{view, DISMISSED};
+use app_rules::freshness::records::freshness_records;
+use app_rules::rooms::{RoomTable, Rooms};
+use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::workspace::changes::{loaded_fields, WorkspaceChange};
+use app_rules::workspace::colors::display_color;
+use app_rules::workspace::contracts::{Exam, Workspace};
+use app_rules::workspace::dates::japan_today;
+use app_rules::workspace::notifications::{assignment_lead_minutes, notification_preferences};
+use app_rules::workspace::records::normalize_optional_nulls;
+use app_rules::workspace::settings::{
+    apply_preferences, fits_preference, retire_providers, set_at, SYNCED_PREFERENCES,
+};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::PoisonError};
@@ -51,7 +61,7 @@ impl SharedExams {
         }
         let mut rows = Value::Array(read_visible_rows(connection, EXAMS)?);
         normalize_optional_nulls(&mut rows);
-        Vec::<crate::contracts::Exam>::deserialize(&rows)
+        Vec::<Exam>::deserialize(&rows)
             .map_err(|error| format!("workspace validation failed: {error}"))?;
         let Value::Array(rows) = rows else {
             return Err(DataError::storage("exams did not read as rows"));
@@ -211,7 +221,7 @@ impl DataStore {
             .view_reader
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let today = crate::schedule::japan_today(crate::clock::now());
+        let today = japan_today(crate::clock::now());
         // Before the rows. A commit that landed but has not moved its tables'
         // versions yet stamps its rows as older than they are, which reads
         // them once more; the other way round would keep old rows for good.
@@ -331,7 +341,7 @@ impl DataStore {
                     Vec::new()
                 },
                 dismissed_announcements: if fields.contains("announcements") {
-                    read_setting(connection, crate::announcements::DISMISSED)?
+                    read_setting(connection, DISMISSED)?
                         .map(serde_json::from_value)
                         .transpose()?
                         .unwrap_or_default()
@@ -389,7 +399,7 @@ impl DataStore {
         reads: &[WorkspaceChange],
         operation: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value, &SchoolReads) -> Result<T, DataError>,
     ) -> Result<(T, u64, BTreeSet<String>), DataError> {
-        let fields = crate::workspace_changes::loaded_fields(reads.iter().copied());
+        let fields = loaded_fields(reads.iter().copied());
         let exams = fields.contains(EXAMS);
         let cached = exams
             .then(|| {
@@ -439,11 +449,9 @@ impl DataStore {
             },
             |transaction, value, tables| {
                 // Read after the courses the intent fed were merged again.
-                let fed = crate::workspace_changes::loaded_fields(
-                    crate::workspace_changes::changes_for(tables),
-                );
+                let fed = loaded_fields(crate::workspace_changes::changes_for(tables));
                 let (written, _) = Self::view_from(transaction, Some(&fed))?;
-                crate::contracts::Workspace::deserialize(&written)
+                Workspace::deserialize(&written)
                     .map_err(|error| format!("workspace validation failed: {error}"))?;
                 Ok(value)
             },
@@ -606,9 +614,9 @@ impl DataStore {
         }
         // Courses read in the content language; `names` keeps both for the
         // next switch.
-        let language = crate::locale::ContentLanguage::of(&workspace);
+        let language = ContentLanguage::of(&workspace);
         let shown = |names: Option<&Value>, stored: &Value| {
-            crate::locale::pick(names, language)
+            pick(names, language)
                 .or_else(|| stored.as_str())
                 .unwrap_or_default()
                 .to_owned()
@@ -626,10 +634,10 @@ impl DataStore {
                     course[field] = renamed.into();
                 }
             }
-            course["color"] = crate::schedule::display_color(course).into();
+            course["color"] = display_color(course).into();
             crate::schedule::class_room::apply(course);
         }
-        let today_jst = crate::schedule::japan_today(crate::clock::now());
+        let today_jst = japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(
             current_term_for(&workspace, today_jst)
                 .ok_or_else(|| "current academic term is not configured".to_string())?,
@@ -665,17 +673,17 @@ impl DataStore {
         }
         // A preference without a record, or cleared, or of another shape keeps
         // its default.
-        for (key, pointer) in super::settings::SYNCED_PREFERENCES {
+        for (key, pointer) in SYNCED_PREFERENCES {
             if let Some(value) = read_setting(connection, key)?
-                .filter(|value| !value.is_null() && super::settings::fits_preference(key, value))
+                .filter(|value| !value.is_null() && fits_preference(key, value))
             {
-                super::settings::set_at(&mut workspace["settings"], pointer, value);
+                set_at(&mut workspace["settings"], pointer, value);
             }
         }
         // Shells and reminders read one resolved value per preference.
         if let Some(notifications) = workspace.pointer_mut("/settings/notifications") {
-            let resolved = crate::schedule::notification_preferences(notifications);
-            let assignment_leads = crate::schedule::assignment_lead_minutes(notifications)?;
+            let resolved = notification_preferences(notifications);
+            let assignment_leads = assignment_lead_minutes(notifications)?;
             for (name, value) in [
                 ("classes", json!(resolved.classes)),
                 ("classLeadMinutes", json!(resolved.class_lead_minutes)),
@@ -689,74 +697,15 @@ impl DataStore {
             }
         }
         if let Some(value) = read_setting(connection, "cloud")? {
-            workspace["settings"]["cloud"] = super::settings::retire_providers(&value);
+            workspace["settings"]["cloud"] = retire_providers(&value);
         }
         Ok(())
     }
 
     /// The records dataset_state feeds, `SYNC_RECORDS`.
     fn sync_records_from(connection: &Connection) -> Result<Value, DataError> {
-        let freshness = crate::sync_state::list(connection, None)?;
-        Ok(json!({
-            "freshness": Self::freshness_from(&freshness),
-            "pageAvailability": Self::page_availability_from(&freshness)?,
-        }))
-    }
-
-    /// `dataset/key` → when the key was last read in full and how its latest
-    /// attempt went, for shells that show data age.
-    fn freshness_from(states: &[crate::sync_state::KeyState]) -> Value {
-        let time = |at: Option<DateTime<Utc>>| at.map(|at| at.to_rfc3339());
-        Value::Object(
-            states
-                .iter()
-                .map(|state| {
-                    (
-                        format!("{}/{}", state.dataset, state.key),
-                        json!({
-                            "fetchedAt": time(state.fetched_at),
-                            "outcome": state.outcome,
-                            "message": state.message,
-                            "failures": state.failures,
-                            "nextEligible": time(state.next_eligible),
-                            "lastError": state.last_error.as_ref().map(ToString::to_string),
-                            "source": crate::reference_refresh::source_of(state),
-                        }),
-                    )
-                })
-                .collect(),
-        )
-    }
-
-    /// The latest complete read of each 教務Web page, keyed `kyomu:<kind>`.
-    fn page_availability_from(states: &[crate::sync_state::KeyState]) -> Result<Value, DataError> {
-        let mut availability = Map::new();
-        for state in states
-            .iter()
-            .filter(|state| state.dataset == crate::sync_state::Dataset::KyomuPage.name())
-        {
-            let Some(checked_at) = state.fetched_at else {
-                continue;
-            };
-            let unavailable = state.outcome == Some(crate::sync_state::Outcome::Unavailable);
-            availability.insert(
-                format!("kyomu:{}", state.key),
-                serde_json::to_value(SchoolPageAvailability {
-                    state: if unavailable {
-                        SchoolPageAvailabilityState::Unavailable
-                    } else {
-                        SchoolPageAvailabilityState::Available
-                    },
-                    checked_at: checked_at.to_rfc3339(),
-                    message: if unavailable {
-                        state.message.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                })
-                .map_err(DataError::from)?,
-            );
-        }
-        Ok(Value::Object(availability))
+        Ok(freshness_records(&crate::sync_state::list(
+            connection, None,
+        )?)?)
     }
 }

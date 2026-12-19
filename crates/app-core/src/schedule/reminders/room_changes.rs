@@ -1,6 +1,10 @@
 //! The notice that the school changed the room of one of the person's courses.
+
 use super::*;
 use crate::data::course_rooms::{taken_courses, RoomChange, ROOM_CHANGE_DAYS};
+use app_rules::text::locale::ContentLanguage;
+use app_rules::workspace::dates::tokyo_date;
+use app_rules::workspace::records::{array, text, visible};
 
 /// A notice for each room the school changed for a course the person still
 /// takes, due from the change until it is told or [`ROOM_CHANGE_DAYS`] old. Two

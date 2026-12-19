@@ -4,9 +4,7 @@ mod agenda_layout;
 pub(crate) mod alternation;
 mod assignment_board;
 mod calendar;
-mod civil;
 pub(crate) mod class_room;
-mod colors;
 mod course_content;
 mod course_detail;
 mod course_scope;
@@ -19,9 +17,13 @@ mod ics;
 pub(crate) mod lms_html;
 mod occurrence;
 mod preferences;
-mod profile_validation;
 mod range;
 mod reminders;
+pub(crate) use app_rules::workspace::notifications::{
+    assignment_lead_minutes, notification_preferences, DEFAULT_ASSIGNMENT_LEADS,
+    DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES,
+};
+pub use app_rules::workspace::notifications::{reminder_lead_options, ReminderLeadOptions};
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
 #[cfg(test)]
@@ -29,8 +31,6 @@ pub(crate) use preferences::site_style_source;
 pub use preferences::{
     NotificationChoices, Preference, Preferences, SiteStyle, SiteStyleSource, StudyProfileView,
 };
-pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
-pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
 mod lesson_plan;
 #[cfg(test)]
@@ -63,11 +63,15 @@ use serde_json::Value;
 use ts_rs::TS;
 
 pub use app_rules::error::RuleError as ScheduleError;
+pub(crate) use app_rules::workspace::checks::{course_check, event_problem};
+pub use app_rules::workspace::checks::{CourseCheck, EventCheck, EventProblem, MeetingProblem};
+pub use app_rules::workspace::colors::COURSE_PALETTE;
+pub(crate) use app_rules::workspace::colors::{display_color, event_color, is_hex_color};
+pub(crate) use app_rules::workspace::dates::{
+    add_days, japan_today, parse_civil_date, parse_timestamp, tokyo_date, Term,
+};
 pub use calendar::TimetableYear;
-pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
 pub use class_room::{ClassRoom, RoomConflict, RoomScope, RoomSlot};
-pub(crate) use colors::is_hex_color;
-pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
 pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
@@ -75,8 +79,7 @@ pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
-pub(crate) use event_draft::event_problem;
-pub use event_draft::{EventCheck, EventDraft, EventProblem, NewEventDraft};
+pub use event_draft::{EventDraft, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 #[cfg(feature = "agent")]
 pub(crate) use exams::exam_terms;
@@ -95,6 +98,8 @@ pub use occurrence::PlanningWeek;
 pub(crate) use occurrence::{key_date, session_with};
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
+pub(crate) use app_rules::workspace::periods::{clock_for_periods, validate_period_range};
+pub use app_rules::workspace::periods::{default_teaching_periods, TeachingPeriod};
 pub(crate) use assignment_board::assignment_board;
 pub use assignment_board::AssignmentBoard;
 #[cfg(any(test, feature = "agent"))]
@@ -104,6 +109,7 @@ pub(crate) use occurrence::ScheduleProblem;
 #[cfg(test)]
 pub(crate) use reminders::notification_plan;
 pub(crate) use reminders::ReminderChanges;
+pub(crate) use reminders::ReminderService;
 pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;
@@ -116,31 +122,35 @@ pub(crate) use tasks::{assignment_submitted, due_at};
 pub(crate) use tasks::{deadline_passed, missed_lately};
 #[cfg(test)]
 use timing::timetable_axis;
-pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
-pub use timing::{CourseCheck, MeetingProblem};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
-    alternation::class_group_choices, alternation::takes_turns, alternation::validate_class_groups,
-    alternation::validate_semester, alternation::ClassGroup, alternation::ClassGroupChoice,
+    alternation::class_group_choices, alternation::takes_turns, alternation::ClassGroupChoice,
+    app_rules::workspace::class_groups::validate_class_groups,
+    app_rules::workspace::class_groups::validate_semester,
+    app_rules::workspace::class_groups::ClassGroup,
 };
 #[cfg(feature = "agent")]
 pub(crate) use {
     alternation::Alternation, alternation::PairedCourse, exams::ExamConflict, exams::ExamSchedule,
 };
 pub(crate) use {
+    app_rules::workspace::academic_profile::validate_academic_profile, occurrence::intensive_days,
+    occurrence::planning_week, occurrence::scheduled_courses, occurrence::AgendaOptions,
+    occurrence::GridSlot, occurrence::Occurrence, occurrence::OccurrenceKind,
+    occurrence::SessionMark,
+};
+pub(crate) use {
+    app_rules::workspace::periods::teaching_periods,
+    app_rules::workspace::periods::validate_teaching_periods, timing::TimetableAxis,
+};
+pub(crate) use {
     calendar::academic_year_calendar, calendar::AcademicYearCalendar, calendar::QuarterRange,
 };
-pub(crate) use {colors::display_color, colors::event_color};
 pub(crate) use {
     course_detail::assignment_detail, course_detail::course_detail, course_detail::AssignmentDetail,
-};
-pub(crate) use {
-    occurrence::intensive_days, occurrence::planning_week, occurrence::scheduled_courses,
-    occurrence::validate_academic_profile, occurrence::AgendaOptions, occurrence::GridSlot,
-    occurrence::Occurrence, occurrence::OccurrenceKind, occurrence::SessionMark,
 };
 pub use {
     reminders::NotificationItem, reminders::NotificationPlan, reminders::NotificationSink,
@@ -152,17 +162,8 @@ pub use {
     reminders::ReminderReceipt,
 };
 pub(crate) use {
-    reminders::ReminderService,
-    reminders::DEFAULT_ASSIGNMENT_LEADS,
-    reminders::{DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES},
-};
-pub(crate) use {
     tasks::deadline_view, tasks::task_view, tasks::AssignmentState, tasks::HandInAvailability,
     tasks::TaskDeadlineView,
-};
-pub use {timing::default_teaching_periods, timing::TeachingPeriod};
-pub(crate) use {
-    timing::teaching_periods, timing::validate_teaching_periods, timing::TimetableAxis,
 };
 pub(crate) use {
     today::today_view, today::RecentKind, today::TodayClass, today::TodayPhase, today::TodayView,
@@ -319,6 +320,9 @@ pub enum WorkspaceQuery {
 use crate::announcements::AnnouncementsView;
 use crate::lifecycle::SchoolSite;
 use crate::workspace_changes::WorkspaceChange::{self, *};
+pub(crate) use app_rules::workspace::records::{
+    array, enrolled, not_deleted, text, text_or_empty, visible, visible_by_id,
+};
 
 /// Dated agendas: courses and everything else placed on a day.
 const AGENDA: &[WorkspaceChange] = &[
@@ -727,6 +731,7 @@ pub fn query(
                 workspace,
                 &school.dismissed_announcements,
                 crate::clock::now(),
+                crate::announcements::running_app(),
             ),
         )),
         WorkspaceQuery::Today { now } => Ok(WorkspaceQueryResult::Today(today_view(
@@ -1027,64 +1032,6 @@ const ALWAYS_RECORDS: [&str; 6] = [
     "terms",
 ];
 
-pub(crate) fn parse_timestamp(raw: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
-    static RFC3339: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
-        std::sync::LazyLock::new(|| {
-            regex::Regex::new(
-                r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$",
-            )
-        });
-    let valid_shape = RFC3339
-        .as_ref()
-        .map_err(|error| ScheduleError::Compatibility(error.to_string()))?
-        .is_match(raw);
-    if !valid_shape {
-        return Err(ScheduleError::InvalidInput(
-            "timestamp must be RFC 3339".into(),
-        ));
-    }
-    DateTime::parse_from_rfc3339(raw)
-        .map_err(|_| ScheduleError::InvalidInput("timestamp must be RFC 3339".into()))
-}
-
-pub(crate) fn array<'a>(workspace: &'a Value, key: &str) -> &'a [Value] {
-    workspace
-        .get(key)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-}
-
-pub(crate) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
-/// A string field, or "" when it is missing or not a string.
-pub(crate) fn text_or_empty<'a>(value: &'a Value, key: &str) -> &'a str {
-    text(value, key).unwrap_or_default()
-}
-
-/// Not tombstoned. Unlike [`visible`], a row the school no longer lists
-/// still counts: course details keep cached rows until they are deleted.
-pub(crate) fn not_deleted(row: &Value) -> bool {
-    row.get("deletedAt").is_none_or(Value::is_null)
-}
-
-pub(crate) fn visible(value: &Value) -> bool {
-    not_deleted(value) && value.get("missingSince").is_none_or(Value::is_null)
-}
-
-/// A membership of a course the person takes: one they did not withdraw from.
-pub(crate) fn enrolled(membership: &Value) -> bool {
-    visible(membership) && text(membership, "status") != Some("withdrawn")
-}
-
-pub(crate) fn visible_by_id<'a>(workspace: &'a Value, table: &str, id: &str) -> Option<&'a Value> {
-    array(workspace, table)
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(id))
-}
-
 #[cfg(feature = "ts")]
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
@@ -1121,7 +1068,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         preferences::SiteStyle::decl(cfg),
         preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
-        reminders::AssignmentLeadOptions::decl(cfg),
+        app_rules::workspace::notifications::AssignmentLeadOptions::decl(cfg),
         DatedAgenda::decl(cfg),
         occurrence::PlanningDay::decl(cfg),
         occurrence::CourseConflict::decl(cfg),

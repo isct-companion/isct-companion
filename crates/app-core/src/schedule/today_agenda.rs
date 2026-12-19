@@ -1,21 +1,19 @@
 //! The browsable Today agenda, including row labels and their refresh time.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use super::tasks::{next_assignment_boundary, task_view, TaskView};
+use super::today::{class_moment, timed_classes, today_agenda_between, LOOKAHEAD_DAYS};
+use super::{ExamView, Occurrence, ScheduleError, SchoolReads};
+use app_rules::workspace::dates::{
+    add_days, at, jst, parse_civil_date, start_of_next_day, tokyo_date,
+};
+use app_rules::workspace::periods::teaching_periods;
+use app_rules::workspace::records::text;
 use chrono::{DateTime, Datelike, Duration, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
-
-use super::tasks::{next_assignment_boundary, task_view, TaskView};
-use super::today::{
-    at, class_moment, jst, start_of_next_day, timed_classes, today_agenda_between, LOOKAHEAD_DAYS,
-};
-use super::ExamView;
-use super::{
-    add_days, parse_civil_date, teaching_periods, tokyo_date, Occurrence, ScheduleError,
-    SchoolReads,
-};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -162,7 +160,7 @@ pub(super) fn read(
         calendar_notice: day
             .calendar_state
             .as_ref()
-            .and_then(|state| super::text(state, "label"))
+            .and_then(|state| text(state, "label"))
             .filter(|label| !label.is_empty())
             .map(str::to_owned),
         day_kind: if weekday >= 5 {

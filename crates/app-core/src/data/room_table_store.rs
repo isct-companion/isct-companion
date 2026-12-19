@@ -1,8 +1,9 @@
 //! Isct-Data's room table (`crate::rooms`) as published: one cache row with
 //! the file's text. The reference read writes it in the transaction that marks
 //! its key fresh; a cache reset drops it, and the file is downloaded again.
+
 use super::*;
-use crate::rooms::{RoomTable, FORMAT_VERSION};
+use app_rules::rooms::{RoomTable, RoomTableFile, FORMAT_VERSION};
 
 /// The table the room table is stored in. A view that names rooms does not
 /// read it itself, yet depends on it (`DataStore::shared_rooms`).
@@ -11,7 +12,7 @@ pub(super) const ROOM_TABLE: &str = "room_table";
 /// Stores the file, replacing the previous one. Returns 1 when it changed.
 pub(crate) fn put_room_table(
     transaction: &Transaction<'_>,
-    file: &crate::rooms::RoomTableFile,
+    file: &RoomTableFile,
 ) -> Result<usize, DataError> {
     Ok(transaction.execute(
         "INSERT INTO room_table(format, data, rooms) VALUES(?1, ?2, ?3)

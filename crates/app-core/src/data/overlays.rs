@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::records::{string_field, updated_at};
 
 /// The winning personal row for a course or assignment, including a deletion.
 pub(super) fn effective_overlay<'a>(
@@ -60,11 +61,6 @@ fn compare_rows(a: &Value, b: &Value) -> std::cmp::Ordering {
         .cmp(&b["deletedAt"].is_null())
         .then_with(|| updated_at(a).ok().cmp(&updated_at(b).ok()))
         .then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
-}
-
-pub(super) fn updated_at(row: &Value) -> Result<DateTime<chrono::FixedOffset>, DataError> {
-    DateTime::parse_from_rfc3339(string_field(row, "updatedAt")?)
-        .map_err(|_| DataError::from("overlay updatedAt must be RFC 3339"))
 }
 
 /// A local edit to the chosen alias must stay visible if its writer's clock

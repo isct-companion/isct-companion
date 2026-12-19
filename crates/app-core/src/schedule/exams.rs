@@ -5,13 +5,16 @@
 //! not change. The course link is stored beside those fields but edited apart.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::occurrence::{key_date, names_session, CourseSessions};
-use super::SchoolReads;
-use super::{
-    array, clock_for_periods, display_color, teaching_periods, term_courses, text, visible,
-    OccurrenceKind, ScheduleError, TeachingPeriod,
+use super::{term_courses, OccurrenceKind, ScheduleError, SchoolReads};
+use app_rules::rooms::Rooms;
+use app_rules::text::locale::pick;
+use app_rules::workspace::colors::display_color;
+use app_rules::workspace::dates::{add_days, at, parse_civil_date, start_of_next_day};
+use app_rules::workspace::notifications::notification_preferences;
+use app_rules::workspace::periods::{
+    canonical_clock, clock_for_periods, teaching_periods, TeachingPeriod,
 };
-use crate::locale::pick;
-use crate::rooms::Rooms;
+use app_rules::workspace::records::{array, enrolled, text, visible};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -85,8 +88,8 @@ impl ExamView {
     /// Its end time, or with no time the start of the next day.
     pub(super) fn end_at(&self) -> Result<DateTime<FixedOffset>, ScheduleError> {
         match self.end_time.as_deref() {
-            Some(end) => super::today::at(&self.date, end),
-            None => super::today::start_of_next_day(&self.date),
+            Some(end) => at(&self.date, end),
+            None => start_of_next_day(&self.date),
         }
     }
 
@@ -217,7 +220,7 @@ fn correction_fields(
 ) -> Result<Map<String, Value>, ScheduleError> {
     let mut row = Map::new();
     if let Some(date) = filled(correction.date).filter(|date| *date != source.date) {
-        super::parse_civil_date(&date)?;
+        parse_civil_date(&date)?;
         row.insert("date".into(), date.into());
     }
     match (filled(correction.start_time), filled(correction.end_time)) {
@@ -503,7 +506,7 @@ pub(crate) fn exam_terms(
 
 /// Whether quizzes count as exams for Today and reminders.
 pub(super) fn quizzes_count(workspace: &Value) -> bool {
-    super::reminders::notification_preferences(
+    notification_preferences(
         workspace
             .pointer("/settings/notifications")
             .unwrap_or(&Value::Null),
@@ -546,7 +549,7 @@ pub(super) fn today_exams(
     now: DateTime<FixedOffset>,
     from: &str,
 ) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, ScheduleError> {
-    let last = super::add_days(from, 14)?;
+    let last = add_days(from, 14)?;
     Ok(upcoming_exams(workspace, school, now, from, Some(&last)))
 }
 
@@ -827,8 +830,8 @@ fn removed_view(change: &Value, rooms: &Rooms, term: &str, courses: &[&Value]) -
     let base = change.get("base")?;
     let schedule = ExamSchedule {
         date: text(base, "date")?.into(),
-        start_time: text(base, "startTime").and_then(super::timing::canonical_clock),
-        end_time: text(base, "endTime").and_then(super::timing::canonical_clock),
+        start_time: text(base, "startTime").and_then(canonical_clock),
+        end_time: text(base, "endTime").and_then(canonical_clock),
         room: text(base, "room").unwrap_or_default().into(),
     };
     let course = text(base, "courseId").and_then(|id| {
@@ -957,8 +960,8 @@ fn source_view_with(
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
         Some((start, end)) => (Some(start), Some(end)),
         None => (
-            text(exam, "startTime").and_then(super::timing::canonical_clock),
-            text(exam, "endTime").and_then(super::timing::canonical_clock),
+            text(exam, "startTime").and_then(canonical_clock),
+            text(exam, "endTime").and_then(canonical_clock),
         ),
     };
     let source = ExamSchedule {
@@ -1024,7 +1027,7 @@ fn apply_override(
             .unwrap_or_else(|| "#c98245".into());
     }
     let filled = |name| text(change, name).filter(|value| !value.trim().is_empty());
-    let clock_value = |name| filled(name).and_then(super::timing::canonical_clock);
+    let clock_value = |name| filled(name).and_then(canonical_clock);
     if let Some(date) = filled("date") {
         view.date = date.into();
     }
@@ -1070,7 +1073,8 @@ fn apply_override(
     // Another spelling of a room is the same room (`crate::rooms`).
     if view.conflict.is_none() {
         if let Some(base) = change.get("base").and_then(base_schedule) {
-            use crate::merge::{three_way, Changed::Conflict};
+            use app_rules::text::merge::three_way;
+            use app_rules::text::merge::Changed::Conflict;
             let source = &view.source;
             let clock = |start: &Option<String>, end: &Option<String>| (start.clone(), end.clone());
             let date = filled("date").is_some()
@@ -1146,7 +1150,7 @@ fn matched_course<'a>(
             } else {
                 !code.is_empty() && **course_code == code
             }) && array(workspace, "memberships").iter().any(|row| {
-                super::enrolled(row)
+                enrolled(row)
                     && text(row, "termId") == Some(term)
                     && text(row, "courseId") == text(course, "id")
                     && row.pointer("/evidence/provider").and_then(Value::as_str) != Some("manual")

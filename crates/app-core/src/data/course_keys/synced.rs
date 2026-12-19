@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::records::string_field;
 
 /// A personal record may refer to a saved catalog description by its own
 /// record ID. Its offering still identifies the course after a device change.

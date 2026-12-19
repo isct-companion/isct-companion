@@ -26,73 +26,22 @@ mod registry;
 mod settlement;
 mod synced;
 
+use super::*;
+pub(crate) use app_rules::workspace::course_ids::{
+    catalog_key, formal_id, is_formal, kyomu_key, lms_key, manual_key, offering_key, subject_of,
+};
+use app_rules::workspace::course_ids::{internal_key, offering_of_key};
 use registry::formal_of_keys;
 use settlement::move_edited_course;
 pub(crate) use settlement::settle;
 pub(super) use synced::external_of;
 pub(crate) use synced::{from_synced, to_synced};
 
-use super::*;
 use std::collections::HashMap;
-
-/// The key of a catalog offering, when `offering` is a 9-digit offering id.
-pub(crate) fn offering_key(year: i32, offering: &str) -> Option<String> {
-    ((1000..=9999).contains(&year)
-        && offering.len() == 9
-        && offering.bytes().all(|byte| byte.is_ascii_digit()))
-    .then(|| format!("offering:{year}:{offering}"))
-}
-
-/// The key used by the catalog, including offerings without a school-wide ID.
-pub(super) fn catalog_key(year: i32, offering: &str) -> String {
-    offering_key(year, offering).unwrap_or_else(|| format!("catalog:{year}:{offering}"))
-}
-
-pub(crate) fn lms_key(lms_id: impl std::fmt::Display) -> String {
-    format!("lms:{lms_id}")
-}
-
-pub(crate) fn kyomu_key(year: i32, external: &str) -> String {
-    format!("kyomu:{year}:{external}")
-}
-
-/// The id of an offering whose subject the registry names.
-pub(crate) fn formal_id(subject: &str, year: i32, offering: &str) -> String {
-    format!("{subject}.{year}.{offering}")
-}
-
-/// Whether `id` is a formal course id: an 8-hex subject, a year and a
-/// 9-digit offering.
-pub(crate) fn is_formal(id: &str) -> bool {
-    let mut parts = id.split('.');
-    let (Some(subject), Some(year), Some(offering), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    subject.len() == 8
-        && subject
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        && year.len() == 4
-        && year.bytes().all(|byte| byte.is_ascii_digit())
-        && crate::catalog::valid_offering(offering)
-}
-
-/// The subject a formal course id names; `None` for any other id.
-pub(crate) fn subject_of(id: &str) -> Option<&str> {
-    is_formal(id).then(|| &id[..8])
-}
 
 /// A new temporary id: `u` marks it, so no formal id is ever one.
 fn temporary_id() -> String {
     format!("u{}", Uuid::now_v7().simple())
-}
-
-/// The year and offering of an `offering:` key.
-fn offering_of_key(key: &str) -> Option<(i32, &str)> {
-    let (year, offering) = key.strip_prefix("offering:")?.split_once(':')?;
-    Some((year.parse().ok()?, offering))
 }
 
 /// Whether `id` is a course the person made: a course of their own, with no
@@ -108,16 +57,6 @@ fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError
         )
         .optional()?
         .is_some())
-}
-
-/// The key a course made on a device keeps everywhere: its own id.
-pub(crate) fn manual_key(id: &str) -> String {
-    format!("manual:{id}")
-}
-
-/// An internal id another one absorbed.
-fn internal_key(id: &str) -> String {
-    format!("internal:{id}")
 }
 
 /// The internal id `key` names on this device.
