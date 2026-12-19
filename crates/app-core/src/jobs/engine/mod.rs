@@ -165,6 +165,13 @@ impl<J: ReadJob> PlanHints<J> {
         }
     }
 
+    /// `PlanEngine::reevaluate`.
+    pub(crate) fn reevaluate(&self) {
+        if let Some(engine) = self.engine() {
+            engine.reevaluate();
+        }
+    }
+
     /// The engine while something else still owns it.
     pub(crate) fn engine(&self) -> Option<PlanEngine<J>> {
         self.0.upgrade().map(PlanEngine)

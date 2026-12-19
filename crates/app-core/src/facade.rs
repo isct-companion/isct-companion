@@ -165,6 +165,12 @@ impl CommitObserver for StoreChanges {
         let changes = workspace_changes::changes_for(tables);
         if changes
             .iter()
+            .any(|change| crate::jobs::school::inputs::READS.contains(change))
+        {
+            self.plan.reevaluate();
+        }
+        if changes
+            .iter()
             .any(|change| self.reminder_reads.contains(change))
         {
             self.reminders.changed();

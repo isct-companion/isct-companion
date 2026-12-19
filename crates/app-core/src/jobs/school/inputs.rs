@@ -3,9 +3,16 @@ use crate::{
     lms_ingest::StoredLmsCourse,
     school_auth::SchoolAuthProfile,
     sync_state::{Due, Key, KeyState},
+    workspace_changes::WorkspaceChange,
 };
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
+
+/// The changes [`Inputs`] is loaded from that another part of Core commits:
+/// the cellular switch, the term and study profile, and the followed
+/// datasets. What the sync's own reads commit it plans from as they end.
+pub(crate) const READS: [WorkspaceChange; 2] =
+    [WorkspaceChange::Settings, WorkspaceChange::Subscriptions];
 
 /// One reference file the person follows.
 #[derive(Clone, Debug)]
