@@ -139,6 +139,15 @@
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
 
+/* Pictures in the text: the teacher's size, within the text's width. Until one
+   is there its place is as tall as its size says, or a few lines. */
+.lmsPicture { max-width: 100%; height: auto; vertical-align: middle; border-radius: var(--radius-chip); background: var(--paper); }
+.lmsPicture[data-loading] { background: var(--surface-2); }
+.lmsPicture[data-loading]:not([height]) { min-width: min(100%, 220px); min-height: 100px; }
+/* Labels of nothing but pictures, side by side where there is room. */
+.lmsPictureRun { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); align-items: start; padding: var(--space-8) 0; border-top: 1px solid var(--line); }
+.lmsPictureRun .lmsRichContent > * { margin: 0; }
+
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11); }
 .lmsDocumentHeading { margin-bottom: var(--space-9); padding-bottom: var(--space-8); border-bottom: 1px solid var(--line); }

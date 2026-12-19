@@ -135,6 +135,7 @@ export function LmsAssignmentCard({
           {body ? (
             <RichContent
               html={body}
+              courseId={a.courseId}
               openLink={openLink}
               folders={linkedFolders}
             />

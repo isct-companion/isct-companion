@@ -422,15 +422,7 @@ fn attachments(html: &str) -> Vec<AssignmentAttachment> {
         {
             continue;
         }
-        let file = url
-            .path_segments()
-            .and_then(|mut segments| segments.next_back())
-            .map(|segment| {
-                percent_encoding::percent_decode_str(segment)
-                    .decode_utf8_lossy()
-                    .into_owned()
-            })
-            .filter(|name| !name.is_empty());
+        let file = Some(crate::school::lms::file_name(&url)).filter(|name| !name.is_empty());
         let label = link.text().collect::<String>().trim().to_owned();
         found.push(AssignmentAttachment {
             name: file
