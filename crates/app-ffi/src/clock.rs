@@ -6,7 +6,7 @@
 /// show.
 #[uniffi::export]
 pub fn clock_offset_ms() -> i64 {
-    app_core::clock::offset().num_milliseconds()
+    app_core::process::clock::offset().num_milliseconds()
 }
 
 use crate::SdkError;
@@ -18,7 +18,7 @@ pub fn wake_delay_ms(at: String) -> Result<i64, SdkError> {
     let deadline = at
         .parse::<chrono::DateTime<chrono::Utc>>()
         .map_err(|e| SdkError::new(crate::types::ErrorCode::InvalidInput, e))?;
-    Ok(app_core::clock::until(deadline)
+    Ok(app_core::process::clock::until(deadline)
         .as_nanos()
         .div_ceil(1_000_000) as i64)
 }

@@ -34,10 +34,7 @@
 //!   completion handler. A read is `GetCookies` for every URL, through its
 //!   completion handler.
 
-use app_core::{
-    net::BoxFuture,
-    school_session::{WebCookie, WebCookieRead, WebCookieSeed},
-};
+use app_core::ports::{BoxFuture, WebCookie, WebCookieRead, WebCookieSeed};
 #[cfg(windows)]
 use std::sync::Arc;
 use tauri::AppHandle;
@@ -236,7 +233,7 @@ fn answer<T>(done: &Done<T>, result: Result<T, String>) {
 mod native {
     use super::{answer, Done, WebCookie, WebCookieRead};
     use crate::school_browser_native::SCHOOL_DATA_STORE;
-    use app_core::school_session::is_school_domain;
+    use app_core::school::is_school_domain;
     use block2::RcBlock;
     use objc2::{rc::Retained, MainThreadMarker};
     use objc2_foundation::{NSArray, NSDictionary, NSHTTPCookie, NSString, NSURL, NSUUID};
@@ -481,7 +478,7 @@ mod native {
                         get(&mut value).map(|()| take_pwstr(value))
                     };
                 let domain = text(&|out| cookie.Domain(out)).map_err(error)?;
-                if !app_core::school_session::is_school_domain(&domain) {
+                if !app_core::school::is_school_domain(&domain) {
                     continue;
                 }
                 let flag = |get: &dyn Fn(*mut windows::core::BOOL) -> windows::core::Result<()>| {

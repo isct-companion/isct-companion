@@ -10,6 +10,7 @@
 //! personal plan.
 use super::*;
 use app_rules::merge::courses::{merged_rows, Sources};
+use app_rules::workspace::course_ids;
 use app_rules::workspace::records::{array, normalize_optional_nulls, text_or_empty as text};
 use rusqlite::hooks::Action;
 use std::collections::{BTreeMap, HashMap};
@@ -174,7 +175,7 @@ fn courses_fed_by(
                 .or_else(|| offering.get(..4).and_then(|year| year.parse().ok()));
             ids.extend(keyed(
                 year.filter(|_| !offering.is_empty())
-                    .map(|year| course_keys::catalog_key(year, offering)),
+                    .map(|year| course_ids::catalog_key(year, offering)),
             )?);
         }
         "manual_courses" if app_rules::merge::drafts::is_description(value) => {
@@ -184,7 +185,7 @@ fn courses_fed_by(
         "manual_courses" => {
             ids.push(text(value, "id").to_owned());
             ids.extend(keyed(year_of(value, "year").and_then(|year| {
-                course_keys::offering_key(year, text(value, "offeringId"))
+                course_ids::offering_key(year, text(value, "offeringId"))
             }))?);
         }
         _ => ids.push(text(value, "courseId").to_owned()),

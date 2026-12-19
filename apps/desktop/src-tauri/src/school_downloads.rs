@@ -6,13 +6,12 @@ use crate::downloads::file_name;
 #[cfg(target_os = "macos")]
 use crate::downloads::write_unique;
 #[cfg(target_os = "macos")]
-use app_core::download_names::{name_candidates, safe_name};
+use app_core::files::{name_candidates, safe_name};
 use app_core::{
     events::{CoreEvent, SchoolDownloadEvent, SchoolDownloadState},
-    lifecycle::SchoolSite,
     ports::EventSink,
-    runtime_tasks::RuntimeTasks,
-    school_browser::download_permitted,
+    process::RuntimeTasks,
+    school::{download_permitted, SchoolSite},
 };
 use std::{
     path::{Path, PathBuf},

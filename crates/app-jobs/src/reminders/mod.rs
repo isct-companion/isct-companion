@@ -23,7 +23,7 @@ use serde_json::Value;
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
 #[cfg(any(test, feature = "mobile-reminders"))]
-pub use mobile::{ReminderDeliveryPlan, ReminderPort, ReminderPortFacts, ReminderReceipt};
+pub use mobile::ReminderPort;
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum NotificationSinkError {
@@ -327,7 +327,7 @@ fn write_history(path: &Path, history: &impl Serialize) -> Result<(), ReminderEr
     }
     let bytes =
         serde_json::to_vec(history).map_err(|error| ReminderError::Storage(error.to_string()))?;
-    app_local::files::storage::durable_replace(path, &bytes)
+    app_infra::files::durable_replace(path, &bytes)
         .map_err(|error| ReminderError::Storage(error.to_string()))
 }
 

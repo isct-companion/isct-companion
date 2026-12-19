@@ -33,7 +33,7 @@
 //! token's `MoodleClient::token_fact`) and is told when any of it changes
 //! (`CredentialSignal`); it keeps none of it itself.
 
-pub(crate) mod address;
+pub mod address;
 pub mod auth;
 mod cookies;
 mod exchange;

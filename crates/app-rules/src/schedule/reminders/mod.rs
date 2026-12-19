@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+pub mod content;
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub mod delivery;
 mod room_changes;

@@ -1,5 +1,5 @@
 //! The form post that switches a 教務Web session to English: the English
-//! site instance is set up with it (`school_session`), so the Japanese
+//! site instance is set up with it (`app_school::session`), so the Japanese
 //! session never changes language.
 
 use super::html::{closest, disabled, is, select, text_content};

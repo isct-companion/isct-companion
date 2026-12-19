@@ -1,19 +1,23 @@
-use super::*;
-use crate::{
-    data::DataStore,
-    workspace::{WorkspaceIntent, WorkspaceService},
+use crate::workspace::{WorkspaceIntent, WorkspaceService};
+use app_infra::clock;
+use app_local::store::{
+    announcements::{running_app, store},
+    DataStore,
 };
-use app_rules::announcements::{
-    feed::{parse, Format},
-    view,
+use app_rules::{
+    announcements::{
+        feed::{parse, Announcement, Format},
+        view, AnnouncementsView,
+    },
+    workspace::changes,
 };
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 
 /// An alert active from `minutes_ago` until `until`, as the file publishes it.
 fn alert(id: &str, minutes_ago: i64, until: DateTime<Utc>, closable: bool) -> Announcement {
     let file = serde_json::json!({"formatVersion": 2, "announcements": [{
         "id": id, "severity": "info",
-        "startsAt": crate::clock::now() - Duration::minutes(minutes_ago), "endsAt": until,
+        "startsAt": clock::now() - Duration::minutes(minutes_ago), "endsAt": until,
         "title": {"en": id}, "body": {"en": id}, "closable": closable
     }]});
     parse(&file.to_string(), Format::Current).unwrap().remove(0)
@@ -26,14 +30,12 @@ fn ids(view: &AnnouncementsView) -> Vec<&str> {
 #[test]
 fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stays() {
     let directory = crate::test_support::folder("isct-announcements");
-    let now = crate::clock::now();
+    let now = clock::now();
     let until = now + Duration::minutes(5);
     // Exercise the domain with records in storage. Publication schema checks
     // belong to isct-data-ops and the Isct-Data feed.
     let view_at = |data: &DataStore, at| {
-        let fields = crate::workspace_changes::loaded_fields([
-            crate::workspace_changes::WorkspaceChange::Announcements,
-        ]);
+        let fields = changes::loaded_fields([changes::WorkspaceChange::Announcements]);
         let (workspace, school, _) = data.view(&fields).unwrap();
         view(
             &school.announcements,

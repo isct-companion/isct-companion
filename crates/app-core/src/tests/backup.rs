@@ -1,8 +1,10 @@
+use app_jobs::cleanup;
 use app_local::{
     backup::BackupService,
     store::{DataStore, WorkspaceChangeSource},
     test_support::backup::Fixture,
 };
+use app_rules::merge::cloud;
 use serde_json::{json, Value};
 
 /// A settings edit without a form.
@@ -277,7 +279,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .unwrap();
     assert_eq!(
         preview(),
-        crate::data::RestoreChanges::default(),
+        app_local::store::RestoreChanges::default(),
         "it did what it said"
     );
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
@@ -289,8 +291,8 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert_eq!(
-        crate::data::cloud_merge::version(&laptop.backup.snapshot().unwrap()).unwrap(),
-        crate::data::cloud_merge::version(&restored).unwrap()
+        cloud::version(&laptop.backup.snapshot().unwrap()).unwrap(),
+        cloud::version(&restored).unwrap()
     );
 
     phone.sync_in(&restored);
@@ -321,15 +323,17 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
                VALUES('lms-course:42','{}','hash','2026-10-01T00:00:00Z','school',1);",
         )
         .unwrap();
-    crate::deadlines::Maintenance::new(fixture.store.clone(), Vec::new())
-        .pass(crate::clock::now())
+    cleanup::Maintenance::new(fixture.store.clone(), Vec::new())
+        .pass(app_infra::clock::now())
         .unwrap();
     let path = fixture
         .store
         .paths()
-        .local(crate::deadlines::USER_SNAPSHOT_DIR)
+        .local(cleanup::USER_SNAPSHOT_DIR)
         .join("workspace-latest.json");
-    let document = app_local::store::parse_import(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let document =
+        app_rules::workspace::backup::parse_import(&std::fs::read_to_string(path).unwrap())
+            .unwrap();
     assert_eq!(
         document["tables"]["personal_events"][0]["title"],
         "kept outside the store"

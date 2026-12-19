@@ -1,9 +1,9 @@
 //! The phone's side of reminders: what Core handed the OS, kept on disk, and
 //! the passes that bring the OS's requests in line with the plan.
 use super::*;
-use app_rules::schedule::reminders::delivery::{self, due_at, DeliveryLogs, Reconciliation};
-pub use app_rules::schedule::reminders::delivery::{
-    ReminderDeliveryPlan, ReminderPortFacts, ReminderReceipt,
+use app_rules::schedule::reminders::delivery::{
+    self, due_at, DeliveryLogs, Reconciliation, ReminderDeliveryPlan, ReminderPortFacts,
+    ReminderReceipt,
 };
 #[cfg(feature = "mobile-reminders")]
 use app_rules::schedule::reminders::REMINDER_FIELDS;

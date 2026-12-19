@@ -8,7 +8,7 @@ mod bundle;
 mod config;
 
 use crate::{agent_server::ConnectionInfo, command_error::failed, CommandError};
-use app_core::{error_code::ErrorCode, storage::durable_replace};
+use app_core::{error::ErrorCode, process::durable_replace};
 use serde::{Deserialize, Serialize};
 use std::{
     io::ErrorKind,

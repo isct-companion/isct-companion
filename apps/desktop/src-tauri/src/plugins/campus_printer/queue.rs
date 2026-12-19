@@ -20,11 +20,13 @@ use ::windows::{
         },
     },
 };
-use app_core::campus_printer::{
-    ipp::{CampusPrintQueue, Failure},
-    CampusPrintMessage, PrinterAccount, CAPABILITIES,
+use app_core::{
+    campus_printer::{
+        ipp::{CampusPrintQueue, Failure},
+        CampusPrintMessage, PrinterAccount, CAPABILITIES,
+    },
+    error::ErrorCode,
 };
-use app_core::error_code::ErrorCode;
 use axum::{
     body::to_bytes,
     extract::{Request, State},

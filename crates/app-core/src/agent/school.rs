@@ -8,9 +8,12 @@
 //! person on every call, and is never repeated after a lost session.
 use super::registry::{Effect, Tool};
 use super::{AgentError, Context};
-use crate::net::{kyomu, Body, BoxFuture, Host, Limits, NetError, NetRequest, Response};
-use crate::plan::AccountWait;
-use crate::school_session::{Attempt, Blocked, OpError, Operation, RunError, Site};
+use app_infra::http::{Body, BoxFuture, Limits};
+use app_school::{
+    hosts::{Host, NetError, NetRequest, Response},
+    kyomu,
+    session::{AccountWait, Attempt, Blocked, OpError, Operation, RunError, Site},
+};
 use base64::Engine as _;
 use reqwest::header::{HeaderName, LOCATION, SET_COOKIE};
 use reqwest::Method;

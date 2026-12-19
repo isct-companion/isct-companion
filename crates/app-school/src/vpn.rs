@@ -4,8 +4,6 @@
 //! The helper socket and the desktop shell live behind
 //! `VpnPort` and `VpnListener`; nothing here does IO.
 
-pub use crate::session::f5;
-
 use crate::session::CampusVpnError;
 use chrono::Duration;
 use chrono::{DateTime, Utc};

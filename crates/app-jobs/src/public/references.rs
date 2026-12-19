@@ -3,22 +3,31 @@
 //! chosen by a year, `campus-map/v3` for the map, or `subjects/v1` for the
 //! subject registry.
 
-use super::subscriptions::{
-    self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
-    KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
-    SubscriptionError,
-};
+use super::subscriptions::{ReferenceFetch, SubscriptionClient};
 use crate::school::{Gated, KeyEnd, Lease};
-use app_local::store::sync_state::{self, Commit};
-use app_local::store::{DataError, WorkspaceChangeSource};
+use app_local::{
+    ingest::subscriptions::{
+        self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
+        PublishedExamFeed, SubjectRegistry, SubscriptionError,
+    },
+    store::{
+        sync_state::{self, Commit},
+        DataError, KnownCourseFiles, WorkspaceChangeSource,
+    },
+};
 #[cfg(feature = "campus-map")]
 use app_rules::campus_map::CampusMapFile;
-use app_rules::error::{Coded, ErrorCode};
-use app_rules::freshness::failure::ReadFailure;
-use app_rules::freshness::reference::{parse_key, FileScope, Validator, COURSES_KIND};
-pub use app_rules::freshness::reference::{PUBLIC_INDEX, REFERENCE_KINDS};
-use app_rules::freshness::{Due, Key, KeyState, Outcome, RunOutcome, Term};
-use app_rules::rooms::RoomTableFile;
+use app_rules::freshness::reference::PUBLIC_INDEX;
+use app_rules::{
+    error::{Coded, ErrorCode},
+    freshness::{
+        self,
+        failure::ReadFailure,
+        reference::{parse_key, FileScope, Validator, COURSES_KIND},
+        Due, Key, KeyState, Outcome, RunOutcome, Term,
+    },
+    rooms::RoomTableFile,
+};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction};
 use std::{
@@ -328,9 +337,9 @@ pub(crate) fn reference_due(
     let ttl = if kind == "departments" {
         Some(DEPARTMENTS_TTL)
     } else {
-        sync_state::ttl(key, Term::Current)
+        freshness::ttl(key, Term::Current)
     };
-    let due = match sync_state::due(stored.state.as_ref(), ttl, now) {
+    let due = match freshness::due(stored.state.as_ref(), ttl, now) {
         Due::Fresh if stored.validator(index_url).is_none() => Due::Stale,
         due => due,
     };
@@ -340,7 +349,7 @@ pub(crate) fn reference_due(
                 .state
                 .as_ref()
                 .and_then(|state| state.fetched_at)
-                .and_then(|fetched| sync_state::expires_at(fetched, ttl))
+                .and_then(|fetched| freshness::expires_at(fetched, ttl))
         })
         .flatten();
     Ok((due, stale_at))

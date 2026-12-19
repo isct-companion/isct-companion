@@ -1,4 +1,5 @@
 //! Native school-view transport and presentation. Core owns every domain transition.
+use crate::school_web::{apply_bounds, create_webview, NativeWebview};
 /// The platform's school-view host: the engine's own delegates or event
 /// handlers, and the popups they open.
 #[cfg(target_os = "macos")]
@@ -6,11 +7,17 @@ use crate::school_webkit as host;
 #[cfg(windows)]
 use crate::school_webview2 as host;
 use crate::{failed, CommandError};
-use crate::{
-    lifecycle::SchoolSite,
-    school_web::{apply_bounds, create_webview, NativeWebview},
+use app_core::{
+    error::ErrorCode,
+    ports::{
+        BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserFuture, BrowserId,
+        DenyReason, DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision,
+        NavigationKind, NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded,
+        SchoolBrowser, SchoolBrowserListener, SchoolWebSurface, WindowFeatures,
+    },
+    process::RuntimeTasks,
+    school::{SchoolBrowserEngine, SchoolSite, SchoolWebEntry},
 };
-use app_core::{error_code::ErrorCode, runtime_tasks::RuntimeTasks, school_browser::*};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -24,7 +31,7 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::mpsc;
 use url::Url;
 
-pub(crate) use app_core::school_browser::SchoolWebResult;
+pub(crate) use app_core::school::SchoolWebResult;
 #[cfg(target_os = "macos")]
 pub(crate) const SCHOOL_DATA_STORE: [u8; 16] = [
     0x63, 0x61, 0x6d, 0x70, 0x75, 0x73, 0x2d, 0x6c, 0x69, 0x66, 0x65, 0x2d, 0x77, 0x65, 0x62, 0x31,
@@ -888,7 +895,7 @@ impl SchoolBrowser for NativeBrowser {
     fn apart_cookies(
         &self,
         id: BrowserId,
-    ) -> BrowserFuture<'_, Vec<app_core::school_session::WebCookieRead>> {
+    ) -> BrowserFuture<'_, Vec<app_core::ports::WebCookieRead>> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let asked = self.with_view(id, |view| {
             view.with_webview(move |platform| crate::school_cookies::read_view(platform, sender))

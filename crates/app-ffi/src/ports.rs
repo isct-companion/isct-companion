@@ -4,18 +4,20 @@ use crate::{
     types::*,
     SdkError,
 };
-use app_core::cloud_sync::document::{
-    BoxFuture, DocumentCloud, DocumentError, ObjectStore, Providers, StoredObject, TaggedWorkspace,
-};
-use app_core::cloud_sync::google_drive::{DriveAuthorization, GoogleDrive};
 #[cfg(not(target_os = "ios"))]
-use app_core::cloud_sync::google_drive::{SCOPE, VAULT_ACCOUNT};
-use app_core::cloud_sync::{CloudFuture, CloudSignIn, CloudSyncError};
+use app_core::cloud::google_drive::{SCOPE, VAULT_ACCOUNT};
 #[cfg(any(target_os = "ios", not(feature = "demo")))]
-use app_core::oauth::{BrowserCallback, OAuthError};
+use app_core::ports::{BrowserCallback, OAuthError};
 #[cfg(target_os = "ios")]
-use app_core::{cloud_sync::google_drive::Pkce, oauth::code_exchange::OAuthClient};
-use app_core::{ports as core, school_browser as browser};
+use app_core::{cloud::google_drive::Pkce, ports::OAuthClient};
+use app_core::{
+    cloud::{google_drive::GoogleDrive, CloudSyncError, DocumentCloud, Providers, TaggedWorkspace},
+    ports as core,
+    ports::{
+        CloudFuture, CloudSignIn, DocumentError, DocumentFuture, DriveAuthorization, ObjectStore,
+        StoredObject,
+    },
+};
 use std::sync::{Arc, Mutex, Weak};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -96,7 +98,7 @@ pub enum NavigationKind {
     Other,
     Unknown,
 }
-impl From<NavigationKind> for browser::NavigationKind {
+impl From<NavigationKind> for core::NavigationKind {
     fn from(kind: NavigationKind) -> Self {
         match kind {
             NavigationKind::Link => Self::Link,
@@ -143,9 +145,9 @@ pub enum DenyReason {
     Resubmission,
     TooManyPopups,
 }
-impl From<browser::DenyReason> for DenyReason {
-    fn from(reason: browser::DenyReason) -> Self {
-        use browser::DenyReason as R;
+impl From<core::DenyReason> for DenyReason {
+    fn from(reason: core::DenyReason) -> Self {
+        use core::DenyReason as R;
         match reason {
             R::Closed => Self::Closed,
             R::Background => Self::Background,
@@ -225,10 +227,10 @@ pub trait NativeBrowser: Send + Sync {
 }
 #[derive(uniffi::Object)]
 pub struct BrowserEvents {
-    listener: Mutex<Option<Weak<dyn browser::SchoolBrowserListener>>>,
+    listener: Mutex<Option<Weak<dyn core::SchoolBrowserListener>>>,
 }
 impl BrowserEvents {
-    fn listener(&self) -> Result<Arc<dyn browser::SchoolBrowserListener>, SdkError> {
+    fn listener(&self) -> Result<Arc<dyn core::SchoolBrowserListener>, SdkError> {
         self.listener
             .lock()
             .map_err(|_| SdkError::closed())?
@@ -249,9 +251,9 @@ impl BrowserEvents {
         cause: Option<u64>,
         url: String,
     ) -> Result<(), SdkError> {
-        self.listener()?.page_loaded(browser::PageLoaded {
+        self.listener()?.page_loaded(core::PageLoaded {
             page: project_input(page)?,
-            cause: cause.map(browser::ActionId),
+            cause: cause.map(core::ActionId),
             url: parse_url(&url)?,
         });
         Ok(())
@@ -265,7 +267,7 @@ impl BrowserEvents {
     ) -> Result<bool, SdkError> {
         Ok(self.listener()?.otp_script_allowed(
             project_input(page)?,
-            browser::ActionId(action_id),
+            core::ActionId(action_id),
             &parse_url(&url)?,
         ))
     }
@@ -276,11 +278,8 @@ impl BrowserEvents {
         action_id: u64,
         result: Option<String>,
     ) -> Result<(), SdkError> {
-        self.listener()?.otp_script_result(
-            project_input(page)?,
-            browser::ActionId(action_id),
-            result,
-        );
+        self.listener()?
+            .otp_script_result(project_input(page)?, core::ActionId(action_id), result);
         Ok(())
     }
     /// `reason` is `Cancelled` for loads the engine replaced or policy
@@ -293,9 +292,9 @@ impl BrowserEvents {
         reason: LoadFailure,
         detail: String,
     ) -> Result<(), SdkError> {
-        self.listener()?.load_failed(browser::LoadFailed {
+        self.listener()?.load_failed(core::LoadFailed {
             page: project_input(page)?,
-            cause: cause.map(browser::ActionId),
+            cause: cause.map(core::ActionId),
             url: url.map(|v| parse_url(&v)).transpose()?,
             reason: project_input(reason)?,
             message: detail,
@@ -312,7 +311,7 @@ impl BrowserEvents {
     ) -> Result<(), SdkError> {
         self.listener()?.history_changed(
             project_input(browser)?,
-            browser::History {
+            core::History {
                 back: can_go_back,
                 forward: can_go_forward,
             },
@@ -320,47 +319,45 @@ impl BrowserEvents {
         Ok(())
     }
     pub fn navigation(&self, request: NavigationRequest) -> Result<NavigationDecision, SdkError> {
-        let decision = self
-            .listener()?
-            .decide_navigation(browser::NavigationRequest {
-                page: project_input(request.page)?,
-                url: parse_url(&request.url)?,
-                main_frame: request.main_frame,
-                kind: request.kind.into(),
-                user_gesture: request.user_gesture,
-                elsewhere: request.elsewhere,
-            });
+        let decision = self.listener()?.decide_navigation(core::NavigationRequest {
+            page: project_input(request.page)?,
+            url: parse_url(&request.url)?,
+            main_frame: request.main_frame,
+            kind: request.kind.into(),
+            user_gesture: request.user_gesture,
+            elsewhere: request.elsewhere,
+        });
         Ok(match decision {
-            browser::NavigationDecision::Allow => NavigationDecision::Allow,
-            browser::NavigationDecision::External(url) => {
+            core::NavigationDecision::Allow => NavigationDecision::Allow,
+            core::NavigationDecision::External(url) => {
                 NavigationDecision::External { url: url.into() }
             }
-            browser::NavigationDecision::Deny(reason) => NavigationDecision::Deny {
+            core::NavigationDecision::Deny(reason) => NavigationDecision::Deny {
                 reason: reason.into(),
             },
-            browser::NavigationDecision::SkipEntry => NavigationDecision::SkipEntry,
+            core::NavigationDecision::SkipEntry => NavigationDecision::SkipEntry,
         })
     }
     pub fn new_window(&self, request: NewWindowRequest) -> Result<NewWindowDecision, SdkError> {
-        let decision = self.listener()?.new_window(browser::NewWindowRequest {
+        let decision = self.listener()?.new_window(core::NewWindowRequest {
             opener: project_input(request.opener)?,
             url: parse_url(&request.url)?,
             kind: request.kind.into(),
             user_gesture: request.user_gesture,
             name: request.name,
-            features: browser::WindowFeatures {
+            features: core::WindowFeatures {
                 width: request.width,
                 height: request.height,
             },
         });
         Ok(match decision {
-            browser::NewWindowDecision::Popup(id) => NewWindowDecision::Popup {
+            core::NewWindowDecision::Popup(id) => NewWindowDecision::Popup {
                 browser: project(id)?,
             },
-            browser::NewWindowDecision::External(url) => {
+            core::NewWindowDecision::External(url) => {
                 NewWindowDecision::External { url: url.into() }
             }
-            browser::NewWindowDecision::Deny(reason) => NewWindowDecision::Deny {
+            core::NewWindowDecision::Deny(reason) => NewWindowDecision::Deny {
                 reason: reason.into(),
             },
         })
@@ -374,7 +371,7 @@ impl BrowserEvents {
         had_page: bool,
         disposition: DownloadDisposition,
     ) -> Result<(), SdkError> {
-        self.listener()?.became_download(browser::BecameDownload {
+        self.listener()?.became_download(core::BecameDownload {
             page: project_input(page)?,
             had_page,
             disposition: project_input(disposition)?,
@@ -402,42 +399,39 @@ impl Browser {
         }
     }
 }
-fn dispatch_error(e: SdkError) -> browser::BrowserError {
-    browser::BrowserError::Dispatch(e.to_string())
+fn dispatch_error(e: SdkError) -> core::BrowserError {
+    core::BrowserError::Dispatch(e.to_string())
 }
-impl browser::SchoolBrowser for Browser {
+impl core::SchoolBrowser for Browser {
     fn attach(
         &self,
-        listener: Weak<dyn browser::SchoolBrowserListener>,
-    ) -> Result<(), browser::BrowserError> {
+        listener: Weak<dyn core::SchoolBrowserListener>,
+    ) -> Result<(), core::BrowserError> {
         *self
             .events
             .listener
             .lock()
-            .map_err(|_| browser::BrowserError::Stopped)? = Some(listener);
+            .map_err(|_| core::BrowserError::Stopped)? = Some(listener);
         self.native
             .attach(self.events.clone())
             .map_err(dispatch_error)
     }
-    fn present(
-        &self,
-        front: Option<browser::SchoolWebSurface>,
-    ) -> Result<(), browser::BrowserError> {
+    fn present(&self, front: Option<core::SchoolWebSurface>) -> Result<(), core::BrowserError> {
         self.native
             .present(project(front).map_err(dispatch_error)?)
             .map_err(dispatch_error)
     }
-    fn ensure(&self, id: browser::BrowserId, initial: Url) -> Result<(), browser::BrowserError> {
+    fn ensure(&self, id: core::BrowserId, initial: Url) -> Result<(), core::BrowserError> {
         self.native
             .ensure(project(id).map_err(dispatch_error)?, initial.into())
             .map_err(dispatch_error)
     }
     fn ensure_apart(
         &self,
-        id: browser::BrowserId,
+        id: core::BrowserId,
         initial: Url,
-        over: Vec<app_core::lifecycle::SchoolSite>,
-    ) -> Result<(), browser::BrowserError> {
+        over: Vec<app_core::school::SchoolSite>,
+    ) -> Result<(), core::BrowserError> {
         self.native
             .ensure_apart(
                 project(id).map_err(dispatch_error)?,
@@ -448,8 +442,8 @@ impl browser::SchoolBrowser for Browser {
     }
     fn apart_cookies(
         &self,
-        id: browser::BrowserId,
-    ) -> browser::BrowserFuture<'_, Vec<app_core::school_session::WebCookieRead>> {
+        id: core::BrowserId,
+    ) -> core::BrowserFuture<'_, Vec<app_core::ports::WebCookieRead>> {
         Box::pin(async move {
             let id = project(id).map_err(dispatch_error)?;
             let reads = self
@@ -460,13 +454,13 @@ impl browser::SchoolBrowser for Browser {
             Ok(reads.into_iter().map(Into::into).collect())
         })
     }
-    fn dispatch(&self, command: browser::BrowserCommand) -> Result<(), browser::BrowserError> {
+    fn dispatch(&self, command: core::BrowserCommand) -> Result<(), core::BrowserError> {
         let action = match command.command {
-            browser::BrowserAction::Navigate(url) => BrowserAction::Navigate { url: url.into() },
-            browser::BrowserAction::GoBack => BrowserAction::GoBack,
-            browser::BrowserAction::GoForward => BrowserAction::GoForward,
-            browser::BrowserAction::Eval(script) => BrowserAction::Evaluate { script },
-            browser::BrowserAction::EvalOtp { page, script } => BrowserAction::EvaluateOtp {
+            core::BrowserAction::Navigate(url) => BrowserAction::Navigate { url: url.into() },
+            core::BrowserAction::GoBack => BrowserAction::GoBack,
+            core::BrowserAction::GoForward => BrowserAction::GoForward,
+            core::BrowserAction::Eval(script) => BrowserAction::Evaluate { script },
+            core::BrowserAction::EvalOtp { page, script } => BrowserAction::EvaluateOtp {
                 page: project(page).map_err(dispatch_error)?,
                 script: script.0,
             },
@@ -479,32 +473,32 @@ impl browser::SchoolBrowser for Browser {
             })
             .map_err(dispatch_error)
     }
-    fn dispose(&self, id: browser::BrowserId) -> Result<(), browser::BrowserError> {
+    fn dispose(&self, id: core::BrowserId) -> Result<(), core::BrowserError> {
         self.native
             .dispose(project(id).map_err(dispatch_error)?)
             .map_err(dispatch_error)
     }
-    fn cover(&self, id: browser::BrowserId, covered: bool) -> Result<(), browser::BrowserError> {
+    fn cover(&self, id: core::BrowserId, covered: bool) -> Result<(), core::BrowserError> {
         self.native
             .cover(project(id).map_err(dispatch_error)?, covered)
             .map_err(dispatch_error)
     }
-    fn set_look(&self, scripts: Vec<String>) -> Result<(), browser::BrowserError> {
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), core::BrowserError> {
         self.native.set_look(scripts).map_err(dispatch_error)
     }
-    fn shutdown(&self) -> browser::BrowserFuture<'_, ()> {
+    fn shutdown(&self) -> core::BrowserFuture<'_, ()> {
         Box::pin(async move {
             *self
                 .events
                 .listener
                 .lock()
-                .map_err(|_| browser::BrowserError::Stopped)? = None;
+                .map_err(|_| core::BrowserError::Stopped)? = None;
             let result = self.native.shutdown();
             if let Err(error) = &result {
                 *self
                     .shutdown_error
                     .lock()
-                    .map_err(|_| browser::BrowserError::Stopped)? = Some(error.clone());
+                    .map_err(|_| core::BrowserError::Stopped)? = Some(error.clone());
             }
             result.map_err(dispatch_error)
         })
@@ -539,7 +533,7 @@ pub struct WebCookieRead {
     pub expires: Option<i64>,
 }
 
-impl From<WebCookieRead> for app_core::school_session::WebCookieRead {
+impl From<WebCookieRead> for app_core::ports::WebCookieRead {
     fn from(read: WebCookieRead) -> Self {
         Self {
             name: read.name,
@@ -555,8 +549,8 @@ impl From<WebCookieRead> for app_core::school_session::WebCookieRead {
 }
 
 #[cfg(not(feature = "volatile-web-sessions"))]
-impl From<app_core::school_session::WebCookieRead> for WebCookieRead {
-    fn from(read: app_core::school_session::WebCookieRead) -> Self {
+impl From<app_core::ports::WebCookieRead> for WebCookieRead {
+    fn from(read: app_core::ports::WebCookieRead) -> Self {
         Self {
             name: read.name,
             value: read.value,
@@ -575,14 +569,14 @@ impl From<app_core::school_session::WebCookieRead> for WebCookieRead {
 /// of no school site, which shows its host.
 #[uniffi::export]
 pub fn school_site_name(url: String) -> Option<String> {
-    app_core::lifecycle::school_site_name_key(&url).map(str::to_owned)
+    app_core::school::school_site_name_key(&url).map(str::to_owned)
 }
 
 /// Whether a cookie's or a website data record's domain is a school
 /// website's, which the shell's `NativeWebCookies::clear` removes.
 #[uniffi::export]
 pub fn is_school_domain(domain: String) -> bool {
-    app_core::school_session::is_school_domain(&domain)
+    app_core::school::is_school_domain(&domain)
 }
 
 /// The addresses whose cookies `NativeBrowser::apart_cookies` answers for a
@@ -590,7 +584,7 @@ pub fn is_school_domain(domain: String) -> bool {
 #[cfg(not(feature = "volatile-web-sessions"))]
 #[uniffi::export]
 pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, SdkError> {
-    let pages = app_core::school_browser::identity_pages(project_input(site)?);
+    let pages = app_core::school::identity_pages(project_input(site)?);
     Ok(pages.iter().map(|page| (*page).to_owned()).collect())
 }
 
@@ -598,7 +592,7 @@ pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, Sdk
 #[cfg(not(feature = "volatile-web-sessions"))]
 #[uniffi::export]
 pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
-    app_core::school_session::WebCookieRead::from_cookie_info(&line).map(Into::into)
+    app_core::ports::WebCookieRead::from_cookie_info(&line).map(Into::into)
 }
 
 /// Whether a school attachment (`Content-Disposition: attachment`) of
@@ -606,7 +600,7 @@ pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
 /// password field included) opens it, instead of saved.
 #[uniffi::export]
 pub fn attachment_shown_in_place(mime: String) -> bool {
-    app_core::school_browser::attachment_shown_in_place(&mime)
+    app_core::school::attachment_shown_in_place(&mime)
 }
 
 /// The shell's web cookie store. Core writes an account's identity before it
@@ -628,11 +622,11 @@ pub trait NativeWebCookies: Send + Sync {
 
 pub(crate) struct WebCookies(pub Arc<dyn NativeWebCookies>);
 
-impl app_core::school_session::WebCookieSeed for WebCookies {
+impl app_core::ports::WebCookieSeed for WebCookies {
     fn write(
         &self,
-        cookies: Vec<app_core::school_session::WebCookie>,
-    ) -> app_core::net::BoxFuture<'_, Result<(), String>> {
+        cookies: Vec<app_core::ports::WebCookie>,
+    ) -> app_core::ports::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             self.0
                 .write(
@@ -649,7 +643,7 @@ impl app_core::school_session::WebCookieSeed for WebCookies {
         })
     }
 
-    fn clear(&self) -> app_core::net::BoxFuture<'_, Result<(), String>> {
+    fn clear(&self) -> app_core::ports::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move { self.0.clear().await.map_err(|error| error.to_string()) })
     }
 }
@@ -687,8 +681,8 @@ fn cloud_error(e: SdkError) -> DocumentError {
 impl ObjectStore for Cloud {
     fn read<'a>(
         &'a self,
-        p: app_core::cloud_sync::CloudProvider,
-    ) -> BoxFuture<'a, Option<StoredObject>> {
+        p: app_core::cloud::CloudProvider,
+    ) -> DocumentFuture<'a, Option<StoredObject>> {
         Box::pin(async move {
             Ok(self
                 .0
@@ -703,10 +697,10 @@ impl ObjectStore for Cloud {
     }
     fn write<'a>(
         &'a self,
-        p: app_core::cloud_sync::CloudProvider,
+        p: app_core::cloud::CloudProvider,
         bytes: Vec<u8>,
         expected: Option<String>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         Box::pin(async move {
             self.0
                 .write(project(p).map_err(cloud_error)?, bytes, expected)
@@ -714,7 +708,7 @@ impl ObjectStore for Cloud {
                 .map_err(cloud_error)
         })
     }
-    fn disconnect(&self, p: app_core::cloud_sync::CloudProvider) -> Result<(), DocumentError> {
+    fn disconnect(&self, p: app_core::cloud::CloudProvider) -> Result<(), DocumentError> {
         self.0
             .disconnect(project(p).map_err(cloud_error)?)
             .map_err(cloud_error)
@@ -753,12 +747,12 @@ pub(crate) struct BrowserAuth(pub Arc<dyn NativeWebAuthSession>);
 pub(crate) struct BrowserAuth(pub Arc<dyn NativeBrowserOpener>);
 
 #[cfg(target_os = "ios")]
-impl app_core::oauth::NativeBrowserAuth for BrowserAuth {
+impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     fn authenticate<'a>(
         &'a self,
         url: &'a Url,
         BrowserCallback::Scheme(scheme): BrowserCallback<'a>,
-    ) -> app_core::net::BoxFuture<'a, Result<String, OAuthError>> {
+    ) -> app_core::ports::BoxFuture<'a, Result<String, OAuthError>> {
         Box::pin(async move {
             self.0
                 .authenticate(url.to_string(), scheme.into())
@@ -766,17 +760,17 @@ impl app_core::oauth::NativeBrowserAuth for BrowserAuth {
                 .map_err(browser_error)
         })
     }
-    fn cancel(&self) -> app_core::net::BoxFuture<'_, ()> {
+    fn cancel(&self) -> app_core::ports::BoxFuture<'_, ()> {
         Box::pin(self.0.cancel())
     }
 }
 #[cfg(all(not(target_os = "ios"), not(feature = "demo")))]
-impl app_core::oauth::NativeBrowserAuth for BrowserAuth {
+impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     fn authenticate<'a>(
         &'a self,
         url: &'a Url,
         _: BrowserCallback,
-    ) -> app_core::net::BoxFuture<'a, Result<(), OAuthError>> {
+    ) -> app_core::ports::BoxFuture<'a, Result<(), OAuthError>> {
         Box::pin(async move {
             self.0
                 .open_url(url.to_string())
@@ -883,7 +877,7 @@ fn sign_in_error(e: SdkError) -> CloudSyncError {
 }
 
 impl DriveAuthorization for DriveAuth {
-    fn access_token<'a>(&'a self, _refresh: bool) -> BoxFuture<'a, String> {
+    fn access_token<'a>(&'a self, _refresh: bool) -> DocumentFuture<'a, String> {
         match self {
             #[cfg(target_os = "ios")]
             Self::Pkce { pkce, .. } => pkce.access_token(_refresh),
@@ -914,12 +908,12 @@ impl DriveAuthorization for DriveAuth {
 
 pub(crate) struct DriveSignIn<'a>(pub Option<&'a DriveAuth>, pub &'a CancellationToken);
 impl CloudSignIn for DriveSignIn<'_> {
-    fn signed_in(&self, _: app_core::cloud_sync::CloudProvider) -> Result<bool, CloudSyncError> {
+    fn signed_in(&self, _: app_core::cloud::CloudProvider) -> Result<bool, CloudSyncError> {
         self.0
             .ok_or(CloudSyncError::UnsupportedProvider)?
             .authorized()
     }
-    fn sign_in(&self, _: app_core::cloud_sync::CloudProvider) -> CloudFuture<'_, ()> {
+    fn sign_in(&self, _: app_core::cloud::CloudProvider) -> CloudFuture<'_, ()> {
         Box::pin(async move {
             self.0
                 .ok_or(CloudSyncError::UnsupportedProvider)?
@@ -932,7 +926,7 @@ impl CloudSignIn for DriveSignIn<'_> {
 /// store, inside the transport, uses the same one.
 pub(crate) struct SharedDrive(pub Arc<DriveAuth>);
 impl DriveAuthorization for SharedDrive {
-    fn access_token<'a>(&'a self, refresh: bool) -> BoxFuture<'a, String> {
+    fn access_token<'a>(&'a self, refresh: bool) -> DocumentFuture<'a, String> {
         self.0.access_token(refresh)
     }
     fn disconnect(&self) -> Result<(), DocumentError> {
@@ -949,13 +943,13 @@ pub(crate) fn cloud_stores(
     let mut stores = Providers::default();
     if let Some(native) = native {
         stores = stores.with(
-            app_core::cloud_sync::CloudProvider::Icloud,
+            app_core::cloud::CloudProvider::Icloud,
             TaggedWorkspace::new(Cloud(native)),
         );
     }
     if let Some(drive) = drive {
         stores = stores.with(
-            app_core::cloud_sync::CloudProvider::GoogleDrive,
+            app_core::cloud::CloudProvider::GoogleDrive,
             GoogleDrive::new(SharedDrive(drive))?,
         );
     }
@@ -964,38 +958,38 @@ pub(crate) fn cloud_stores(
 /// Stands in when the shell has no cloud store: the journal still owns
 /// imports, and no provider can be enabled.
 pub(crate) struct NoCloud;
-impl app_core::cloud_sync::CloudTransport for NoCloud {
+impl app_core::ports::CloudTransport for NoCloud {
     fn disconnect(
         &self,
-        _: app_core::cloud_sync::CloudProvider,
-    ) -> Result<(), app_core::cloud_sync::CloudSyncError> {
+        _: app_core::cloud::CloudProvider,
+    ) -> Result<(), app_core::cloud::CloudSyncError> {
         Ok(())
     }
     fn read_workspace<'a>(
         &'a self,
-        _: app_core::cloud_sync::CloudProvider,
-    ) -> app_core::cloud_sync::CloudFuture<'a, Option<serde_json::Value>> {
+        _: app_core::cloud::CloudProvider,
+    ) -> app_core::ports::CloudFuture<'a, Option<serde_json::Value>> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn merge_and_push<'a>(
         &'a self,
-        _: app_core::cloud_sync::CloudProvider,
+        _: app_core::cloud::CloudProvider,
         _: &'a serde_json::Value,
         _: &'a str,
-    ) -> app_core::cloud_sync::CloudFuture<'a, serde_json::Value> {
+    ) -> app_core::ports::CloudFuture<'a, serde_json::Value> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn versions<'a>(
         &'a self,
-        _: app_core::cloud_sync::CloudProvider,
-    ) -> app_core::cloud_sync::CloudFuture<'a, Vec<app_core::cloud_sync::CloudVersion>> {
+        _: app_core::cloud::CloudProvider,
+    ) -> app_core::ports::CloudFuture<'a, Vec<app_core::ports::CloudVersion>> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
     fn restore_documents<'a>(
         &'a self,
-        _: app_core::cloud_sync::CloudProvider,
+        _: app_core::cloud::CloudProvider,
         _: u64,
-    ) -> app_core::cloud_sync::CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
+    ) -> app_core::ports::CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }
 }
@@ -1020,7 +1014,7 @@ pub struct CloudKitRecord {
 
 #[uniffi::export]
 pub fn cloudkit_record() -> CloudKitRecord {
-    use app_core::cloud_sync::document as d;
+    use app_core::cloud as d;
     CloudKitRecord {
         container: d::CLOUDKIT_CONTAINER.into(),
         record_type: d::CLOUDKIT_RECORD_TYPE.into(),
@@ -1032,7 +1026,7 @@ pub fn cloudkit_record() -> CloudKitRecord {
 /// The page a school site opens at, for "back to this site's start".
 #[uniffi::export]
 pub fn school_start_url(site: crate::types::SchoolSite) -> Result<String, SdkError> {
-    let site: app_core::lifecycle::SchoolSite = project_input(site)?;
+    let site: app_core::school::SchoolSite = project_input(site)?;
     Ok(site.start_url().to_string())
 }
 
@@ -1060,7 +1054,7 @@ pub struct OtpImportAccount {
 /// camera stay in the shell.
 #[uniffi::export]
 pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, SdkError> {
-    Ok(app_core::school_auth::import_otp(&payload)?
+    Ok(app_core::school::import_otp(&payload)?
         .into_iter()
         .map(|a| OtpImportAccount {
             label: a.label,
@@ -1074,5 +1068,5 @@ pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, SdkError> {
 /// rows, or titech-app's export (a JSON array down columns).
 #[uniffi::export]
 pub fn parse_matrix_text(text: String) -> Result<crate::types::MatrixPaste, SdkError> {
-    project(app_core::school_auth::parse_matrix_text(&text)?)
+    project(app_core::school::parse_matrix_text(&text)?)
 }

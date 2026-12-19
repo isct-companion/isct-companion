@@ -5,9 +5,13 @@ use super::{
     intents::{Scope, View},
 };
 use crate::engine::Priority;
-use app_local::ingest::lms::{current_lms_term, lms_course_term};
-use app_rules::freshness::{Dataset, Key, Term};
-use app_rules::school::site::SchoolSite;
+use app_rules::{
+    freshness::{
+        lms::{current_lms_term, lms_course_term},
+        Dataset, Key, Term,
+    },
+    school::site::SchoolSite,
+};
 use app_school::hosts::Host;
 use app_school::session::auth::SchoolAuthProfile;
 use chrono::{DateTime, Utc};
@@ -251,7 +255,7 @@ pub(super) fn view_keys(
         // up. A year never read is what the finder waits for (`first_read`).
         View::Finder { year } => (catalog_keys(*year), Priority::Background, Rule::Ttl),
         // Grades answer what is new; the GPA and requirements follow them
-        // (`sync_state::dependents`).
+        // (`freshness::dependents`).
         View::Grades => (
             unscoped(
                 ["grades", "gpa", "requirements"]

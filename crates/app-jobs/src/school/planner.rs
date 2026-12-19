@@ -12,9 +12,10 @@ use super::{
     },
 };
 use crate::engine::{self, Depth, Priority, Tier};
-use app_local::ingest::lms::{current_lms_term, lms_course_term};
-use app_local::store::sync_state;
-use app_rules::freshness::{Dataset, Due, Key, KeyState, Term};
+use app_rules::freshness::{
+    lms::{current_lms_term, lms_course_term},
+    Dataset, Due, Key, KeyState, Term,
+};
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::AccountWait;
 use chrono::{DateTime, Duration, Utc};
@@ -250,7 +251,7 @@ fn evaluate(
     }
     let due = watch
         .due
-        .unwrap_or_else(|| sync_state::due(state, ttl, now));
+        .unwrap_or_else(|| app_rules::freshness::due(state, ttl, now));
     match due {
         Due::Missing => Some((0, None)),
         Due::Stale => Some((1, None)),

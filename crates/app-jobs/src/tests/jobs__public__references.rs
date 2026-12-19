@@ -167,3 +167,13 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
     assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
 }
+
+/// The Isct-Data lane's pause and backoff, and the demo's network gate, key on
+/// `Host::IsctData`: the public index has to live on that host, or moving the
+/// data leaves both pointing at a host nothing reads from.
+#[test]
+fn the_public_index_lives_on_the_isct_data_host() {
+    use app_school::hosts::Host;
+    let index = url::Url::parse(app_rules::freshness::reference::PUBLIC_INDEX).unwrap();
+    assert_eq!(Host::of(&index), Some(Host::IsctData));
+}

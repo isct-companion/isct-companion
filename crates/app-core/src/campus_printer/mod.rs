@@ -14,7 +14,14 @@
 
 use crate::Core;
 use app_school::printer;
-pub use app_school::printer::*;
+#[cfg(any(windows, target_os = "android"))]
+pub use app_school::printer::{
+    CampusPrintMessage, CampusPrintOutcome, ColorMode, Media, PrintOptions, Settings, Sides,
+    CAPABILITIES,
+};
+pub use app_school::printer::{CampusPrinterStatus, PrinterAccount};
+#[cfg(target_os = "macos")]
+pub use app_school::printer::{CupsInstall, CupsRefusal};
 
 #[cfg(windows)]
 pub mod ipp;
@@ -66,7 +73,7 @@ impl Core {
         title: String,
         options: PrintOptions,
     ) -> CampusPrintOutcome {
-        use crate::runtime_tasks::RuntimeTaskError;
+        use app_infra::tasks::RuntimeTaskError;
         if document.len() > CAPABILITIES.max_document_bytes {
             return CampusPrintOutcome::TooLarge;
         }

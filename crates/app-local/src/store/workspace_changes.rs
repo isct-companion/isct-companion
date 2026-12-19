@@ -4,8 +4,7 @@
 //! `store::table_changes`'s.
 pub use crate::store::table_changes::{changes_for, touches_user_data};
 use crate::store::WorkspaceChangeSource;
-pub use app_rules::workspace::changes::loaded_fields;
-pub use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::changes::WorkspaceChange;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

@@ -269,14 +269,16 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
 #[cfg(not(feature = "demo"))]
 #[tokio::test]
 async fn a_connect_without_an_answer_saves_nothing_and_shows_no_secret() {
-    use crate::{school_auth::SchoolAuthService, test_support};
+    use crate::test_support;
+    use app_school::session::auth::SchoolAuthService;
     let vault = test_support::MemoryVault::default();
     let core = Core::new(
         test_support::data("connect"),
         std::sync::Arc::new(SchoolAuthService::new(vault.clone())),
     );
     // Offline from the start: nothing typed here may leave for the school.
-    core.sessions().network(crate::plan::Network::Offline);
+    core.sessions()
+        .network(app_school::session::Network::Offline);
     let connect = operations()
         .into_iter()
         .find(|operation| operation.name() == "accounts.connect")

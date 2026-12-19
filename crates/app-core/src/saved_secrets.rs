@@ -1,5 +1,5 @@
 //! Showing or copying a saved secret. Every shell reads one through
-//! [`Core::read_saved_secret`], which first has the operating system check
+//! `Core::read_saved_secret`, which first has the operating system check
 //! that the device's owner is there, so no shell can leave the check out.
 //!
 //! The check guards against someone else at an unlocked device. The vault
@@ -10,14 +10,12 @@
 //! the device does not end that: unlocking it takes the same finger, face or
 //! passcode.
 
-use crate::{
-    cloud_credentials,
-    facade::Core,
-    net::BoxFuture,
-    ports::SecretError,
-    runtime_tasks::RuntimeTaskError,
-    school_auth::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService},
-    school_session::SchoolSessions,
+use app_infra::{http::BoxFuture, tasks::RuntimeTaskError, vault::SecretError};
+use app_jobs::cloud::credentials;
+use app_rules::error::{Coded, ErrorCode};
+use app_school::session::{
+    auth::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService},
+    SchoolSessions,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -76,6 +74,16 @@ pub enum OwnerCheckError {
     Failed(String),
 }
 
+impl Coded for OwnerCheckError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Cancelled => ErrorCode::Cancelled,
+            Self::NoDeviceLock => ErrorCode::DeviceLockMissing,
+            Self::Failed(_) => ErrorCode::DeviceCheckFailed,
+        }
+    }
+}
+
 /// The operating system's own check that the device's owner is there:
 /// biometrics, or the device's passcode instead.
 pub trait OwnerCheck: Send + Sync {
@@ -127,6 +135,10 @@ impl OwnerGate {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn install(&self, check: Arc<dyn OwnerCheck>) {
+        let _ = self.check.set(check);
+    }
+
     /// Asks the system, unless a check passed within [`CONFIRMED_FOR`].
     async fn pass(&self) -> Result<(), OwnerCheckError> {
         let closings = {
@@ -174,28 +186,30 @@ pub enum SavedSecretError {
     Missing,
 }
 
-impl Core {
-    /// Installs the shell's device check, once. Without it every saved
-    /// secret stays closed.
-    pub fn attach_owner_check(&self, check: Arc<dyn OwnerCheck>) {
-        let _ = self.owner_gate.check.set(check);
+impl Coded for SavedSecretError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Check(error) => error.code(),
+            Self::School(error) => error.code(),
+            Self::Vault(error) => error.code(),
+            Self::Task(error) => error.code(),
+            Self::Missing => ErrorCode::InvalidInput,
+        }
     }
+}
 
-    /// The person put the app away while it keeps running (the desktop's
-    /// closed window): the next saved secret asks for the check again.
-    pub fn lock_saved_secrets(&self) {
-        self.owner_gate.close();
-    }
-
-    /// The saved secret in plain text, behind the device check. It is read
-    /// only once that passed, so a sign-out meanwhile leaves nothing to show.
-    pub async fn read_saved_secret(&self, secret: SavedSecret) -> Result<String, SavedSecretError> {
-        self.owner_gate.pass().await?;
-        let (auth, sessions) = (self.auth.clone(), self.sessions().clone());
-        tokio::task::spawn_blocking(move || read(secret, &auth, &sessions))
-            .await
-            .map_err(RuntimeTaskError::from)?
-    }
+/// The saved secret in plain text, once the device check passed
+/// (`Core::read_saved_secret`).
+pub(crate) async fn reveal(
+    gate: &OwnerGate,
+    secret: SavedSecret,
+    auth: Arc<SchoolAuthService>,
+    sessions: SchoolSessions,
+) -> Result<String, SavedSecretError> {
+    gate.pass().await?;
+    tokio::task::spawn_blocking(move || read(secret, &auth, &sessions))
+        .await
+        .map_err(RuntimeTaskError::from)?
 }
 
 fn read(
@@ -223,7 +237,7 @@ fn read(
         SavedSecret::OtpLink => Ok(auth.otp_setup_link()?),
         SavedSecret::OtpQr => Ok(auth.otp_setup_qr()?),
         SavedSecret::BackupPassword => {
-            cloud_credentials::saved_password(auth.vault())?.ok_or(SavedSecretError::Missing)
+            credentials::saved_password(auth.vault())?.ok_or(SavedSecretError::Missing)
         }
     }
 }

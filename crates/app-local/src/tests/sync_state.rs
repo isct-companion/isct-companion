@@ -1,6 +1,6 @@
 use super::*;
 use crate::store::migrations;
-use app_rules::freshness::{Due, Term};
+use app_rules::freshness::{due, ttl, Due, Term};
 use chrono::Duration;
 
 fn database() -> Connection {

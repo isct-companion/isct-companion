@@ -1,11 +1,14 @@
 //! Backup command adapters and saving exported files.
-use crate::{cloud_sync, data, require_local_main};
+use crate::{cloud_sync, require_local_main};
 use crate::{failed, CommandError};
-use app_core::{backup::BackupService, error_code::ErrorCode};
+use app_core::{
+    error::ErrorCode,
+    store::{parse_import, BackupService, DataStore},
+};
 use tauri::Manager;
 
 pub(crate) fn service(app: &tauri::AppHandle) -> BackupService {
-    BackupService::new(app.state::<data::DataStore>().inner().clone())
+    BackupService::new(app.state::<DataStore>().inner().clone())
 }
 
 #[tauri::command]
@@ -60,7 +63,7 @@ pub(crate) async fn import_backup(
     document: String,
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
-    let parsed = data::parse_import(&document)?;
+    let parsed = parse_import(&document)?;
     // The restore's own commit tells the window what to query again.
     app.state::<cloud_sync::CloudSync>()
         .restore_document(&app, &parsed)

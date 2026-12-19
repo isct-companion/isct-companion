@@ -597,8 +597,6 @@ impl SmallPool {
     }
 }
 
-pub use app_rules::files::names::partial_download_owner;
-
 struct TempPath {
     path: PathBuf,
     armed: bool,

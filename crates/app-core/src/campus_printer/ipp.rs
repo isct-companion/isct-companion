@@ -11,9 +11,11 @@
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
-use super::{CampusPrintMessage, ColorMode, PrintOptions, Settings, Sides, CAPABILITIES};
 use crate::Core;
 use ::ipp::{parser::IppParser, prelude::*};
+use app_school::printer::{
+    CampusPrintMessage, ColorMode, PrintOptions, Settings, Sides, CAPABILITIES,
+};
 use bytes::Bytes;
 use std::{
     collections::BTreeMap,

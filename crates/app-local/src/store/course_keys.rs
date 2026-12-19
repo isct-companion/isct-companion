@@ -28,9 +28,7 @@ mod synced;
 
 use super::*;
 use app_rules::workspace::course_ids::internal_key;
-pub(crate) use app_rules::workspace::course_ids::{
-    catalog_key, is_formal, kyomu_key, lms_key, manual_key, offering_key,
-};
+use app_rules::workspace::course_ids::is_formal;
 use registry::formal_of_keys;
 use settlement::move_edited_course;
 pub(crate) use settlement::settle;

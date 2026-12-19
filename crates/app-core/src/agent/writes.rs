@@ -5,7 +5,7 @@
 use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
-use crate::data::DataError;
+use app_local::store::DataError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -217,7 +217,7 @@ impl Tool for WeeklyEventUpdate {
         cx.store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
                 let mut row = live_event(current, id)?;
-                let editing = crate::workspace::EditedRow::current(&row)?;
+                let editing = app_rules::workspace::records::EditedRow::current(&row)?;
                 let fields = [
                     ("title", change.title.clone().map(Value::from)),
                     ("days", change.days.clone().map(Value::from)),

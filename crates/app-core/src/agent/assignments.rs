@@ -3,7 +3,8 @@
 //! `ASSIGNMENT.md` written) and then writes its own files into `submit/`.
 use super::registry::{Effect, Tool};
 use super::{non_empty, runtime, AgentError, Context};
-use crate::workspaces::{SubmitFile, WorkspaceError};
+use app_local::files::workspaces::{SubmitFile, WorkspaceError};
+use app_rules::text::html;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -94,8 +95,8 @@ impl Tool for Assignment {
             submission: detail.submission,
             submission_status: detail.submission_status,
             grade: detail.grade,
-            description: crate::html_text::plain_text(&detail.body_html),
-            notes: crate::html_text::plain_text(&detail.details),
+            description: html::plain_text(&detail.body_html),
+            notes: html::plain_text(&detail.details),
             attachments: detail
                 .attachments
                 .into_iter()

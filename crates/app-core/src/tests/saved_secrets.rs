@@ -1,5 +1,8 @@
 use super::*;
-use crate::{error_code::Coded, ports::SecretVault, school_auth::SchoolCredentials};
+use crate::Core;
+use app_infra::vault::SecretVault;
+use app_rules::error::Coded;
+use app_school::session::auth::SchoolCredentials;
 
 struct Answer(Mutex<Result<(), OwnerCheckError>>);
 
@@ -49,7 +52,7 @@ async fn every_saved_secret_waits_for_the_device_check() {
         auth.promote(profile, &credentials).unwrap();
     }
     vault
-        .store(cloud_credentials::PASSWORD_ACCOUNT, "backup-password")
+        .store(credentials::PASSWORD_ACCOUNT, "backup-password")
         .unwrap();
     let core = Core::new(store, auth);
 

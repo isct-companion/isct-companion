@@ -98,7 +98,7 @@ pub fn ttl(key: &Key, term: Term) -> Option<Duration> {
         (Dataset::KyomuPage, _) => 7 * DAY,
         (Dataset::Reference, _) => DAY,
         // Checked while the app is in the foreground only
-        // (`plan::planner::automatic_keys`).
+        // (`app_jobs::school::planner::automatic_keys`).
         (Dataset::Announcements, _) => 55 * 60,
     };
     Some(Duration::seconds(seconds))
@@ -221,7 +221,7 @@ pub fn backoff(failures: u32) -> Duration {
 
 /// Which keys fall due when `key`'s content changes, and after how long:
 /// the one table of these dependencies (`d/azfvr2`, beside the read-order
-/// table `plan::planner::prerequisite`). The school can compute the GPA and
+/// table `app_jobs::school::keys::prerequisite`). The school can compute the GPA and
 /// requirements after the grades land, so they are read at once and a day
 /// later (`d/aa17ta`). A deadline that moved marks its own course's
 /// assignments, by row, in the deadline ingest.

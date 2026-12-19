@@ -7,9 +7,6 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::sync::OnceLock;
 
 use app_rules::announcements::{closing, RunningApp};
-pub use app_rules::announcements::{
-    AnnouncementLink, AnnouncementSeverity, AnnouncementView, AnnouncementsView,
-};
 
 /// The cache row the alerts are kept in, whichever file they came from.
 pub const STORED: u32 = 2;

@@ -234,7 +234,7 @@ impl std::fmt::Display for KeyError {
 
 /// The token functions a read of `dataset` calls (`site_info` proves the
 /// token first). When the token is known unable to serve any of them, the
-/// key reads with the session cookie only (`plan::planner::usable_path`).
+/// key reads with the session cookie only (`app_jobs::school::holds::usable_path`).
 pub fn token_functions(dataset: Dataset) -> &'static [MoodleFunction] {
     use MoodleFunction as F;
     match dataset {

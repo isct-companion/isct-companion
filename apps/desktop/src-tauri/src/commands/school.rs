@@ -1,18 +1,18 @@
 use crate::{failed, CommandError};
 use crate::{
-    kyomu_guide,
-    lifecycle::SchoolSite,
     require_local_main,
     school_web::{SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds},
 };
-use app_core::error_code::ErrorCode;
-use app_core::school_browser::{SchoolWebEntry, SchoolWebPage};
+use app_core::{
+    error::ErrorCode,
+    school::{GuideItem, SchoolSite, SchoolWebEntry, SchoolWebPage},
+};
 use tauri_plugin_opener::OpenerExt;
 
 /// Explicit user browsing preserves the full web address, including search
 /// state. Core automation uses its separate official-origin sanitizer.
 pub(crate) fn external_url(raw: &str) -> Option<String> {
-    app_core::school_browser::browsing_url(raw)
+    app_core::school::browsing_url(raw)
 }
 
 #[tauri::command]
@@ -20,9 +20,9 @@ pub(crate) fn resolve_school_url(
     webview: tauri::Webview,
     url: String,
     site: SchoolSite,
-) -> Result<app_core::school_browser::SchoolWebTarget, CommandError> {
+) -> Result<app_core::school::SchoolWebTarget, CommandError> {
     require_local_main(&webview)?;
-    app_core::school_browser::browsing_target(&url, site).map_err(CommandError::from)
+    app_core::school::browsing_target(&url, site).map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -102,7 +102,7 @@ pub(crate) fn school_otp_intent(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
     id: u64,
-    intent: app_core::school_browser::SchoolOtpIntent,
+    intent: app_core::school::SchoolOtpIntent,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
     controller
@@ -229,7 +229,7 @@ pub(crate) fn set_school_web_zoom(
 pub(crate) fn set_kyomu_guide(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
-    items: Vec<kyomu_guide::GuideItem>,
+    items: Vec<GuideItem>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
     controller

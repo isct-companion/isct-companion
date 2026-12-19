@@ -6,8 +6,10 @@
 //! tunnel left unused. Decisions are app-core's; this plugin carries them to
 //! the webview and does the IO (`helper`).
 use crate::{core_ports::core, failed, require_local_main, CommandError};
-use app_core::error_code::ErrorCode;
-use app_core::vpn::{VpnError, VpnService, VpnState};
+use app_core::{
+    campus_vpn::{VpnError, VpnService, VpnState},
+    error::ErrorCode,
+};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::Manager;
@@ -152,7 +154,7 @@ fn report(service: &VpnService, state: VpnState) -> VpnStatus {
         publishers: service.publishers(),
         publishers_default: service.publishers_are_default(),
         demand_paused_until: service
-            .demand_paused_until(app_core::clock::now())
+            .demand_paused_until(app_core::process::clock::now())
             .map(|at| at.to_rfc3339()),
         ..state.into()
     }

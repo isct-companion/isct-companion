@@ -1,7 +1,7 @@
 //! The encrypted school-credential backup in Google Drive: its file
 //! contract and the one flow every shell drives through [`CredentialBackup`].
 
-use super::document::{BoxFuture, DocumentError};
+use super::document::{DocumentError, DocumentFuture};
 use super::google_drive::{DriveAuthorization, GoogleDrive};
 use app_infra::vault::{SecretError, SecretVault};
 use app_rules::error::{named, Coded, ErrorCode};
@@ -312,22 +312,22 @@ pub enum CredentialBackupState {
 /// Where the encrypted file is kept: Google Drive's app-data folder. iCloud
 /// has none, since Apple devices share logins through iCloud Keychain.
 pub trait CredentialFiles: Send + Sync {
-    fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>>;
-    fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()>;
+    fn read<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, Option<Vec<u8>>>;
+    fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> DocumentFuture<'a, ()>;
     /// Deletes the file; one that is already gone is no error.
-    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()>;
+    fn delete<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, ()>;
 }
 
 impl<A: DriveAuthorization> CredentialFiles for GoogleDrive<A> {
-    fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>> {
+    fn read<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, Option<Vec<u8>>> {
         Box::pin(self.read_file(name))
     }
 
-    fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
+    fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> DocumentFuture<'a, ()> {
         Box::pin(self.write_file(name, bytes))
     }
 
-    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
+    fn delete<'a>(&'a self, name: &'a str) -> DocumentFuture<'a, ()> {
         Box::pin(self.delete_file(name))
     }
 }

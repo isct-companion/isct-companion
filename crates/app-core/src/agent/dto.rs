@@ -3,7 +3,14 @@
 //! later, never reaches a client unless it is named here. School HTML
 //! arrives as plain text.
 use super::AgentError;
-use crate::html_text::plain_text;
+use app_rules::{
+    schedule::{
+        alternation, exams,
+        occurrence::{self, problems},
+    },
+    text::html::plain_text,
+    views::timetable,
+};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -261,8 +268,8 @@ pub(super) struct Day {
 }
 
 impl Day {
-    pub(crate) fn from_agenda(agenda: crate::schedule::DatedAgenda) -> Result<Self, AgentError> {
-        let crate::schedule::DatedAgenda {
+    pub(crate) fn from_agenda(agenda: timetable::DatedAgenda) -> Result<Self, AgentError> {
+        let timetable::DatedAgenda {
             date,
             occurrences,
             calendar_state,
@@ -340,11 +347,11 @@ pub(super) struct Occurrence {
     pub(crate) alternation: Option<Alternation>,
 }
 
-impl From<crate::schedule::Occurrence> for Occurrence {
-    fn from(occurrence: crate::schedule::Occurrence) -> Self {
+impl From<occurrence::Occurrence> for Occurrence {
+    fn from(occurrence: occurrence::Occurrence) -> Self {
         // Every field is named, so a field Core adds stops the build until
         // it is shown here or left out on purpose.
-        let crate::schedule::Occurrence {
+        let occurrence::Occurrence {
             key,
             id,
             kind,
@@ -424,9 +431,9 @@ pub(super) struct Alternation {
     pub(crate) pair: Vec<PairedCourse>,
 }
 
-impl From<crate::schedule::Alternation> for Alternation {
-    fn from(alternation: crate::schedule::Alternation) -> Self {
-        let crate::schedule::Alternation {
+impl From<alternation::Alternation> for Alternation {
+    fn from(alternation: alternation::Alternation) -> Self {
+        let alternation::Alternation {
             turn,
             scheduled,
             group,
@@ -462,9 +469,9 @@ pub(super) struct PairedCourse {
     pub(crate) end_time: String,
 }
 
-impl From<crate::schedule::PairedCourse> for PairedCourse {
-    fn from(course: crate::schedule::PairedCourse) -> Self {
-        let crate::schedule::PairedCourse {
+impl From<alternation::PairedCourse> for PairedCourse {
+    fn from(course: alternation::PairedCourse) -> Self {
+        let alternation::PairedCourse {
             course_id,
             title,
             code,
@@ -497,9 +504,9 @@ pub(super) struct ScheduleProblem {
     pub message: String,
 }
 
-impl From<crate::schedule::ScheduleProblem> for ScheduleProblem {
-    fn from(problem: crate::schedule::ScheduleProblem) -> Self {
-        let crate::schedule::ScheduleProblem {
+impl From<problems::ScheduleProblem> for ScheduleProblem {
+    fn from(problem: problems::ScheduleProblem) -> Self {
+        let problems::ScheduleProblem {
             kind,
             id,
             title,
@@ -563,9 +570,9 @@ pub(super) struct Exam {
     pub conflict: Option<ExamConflict>,
 }
 
-impl From<crate::schedule::ExamView> for Exam {
-    fn from(exam: crate::schedule::ExamView) -> Self {
-        let crate::schedule::ExamView {
+impl From<exams::ExamView> for Exam {
+    fn from(exam: exams::ExamView) -> Self {
+        let exams::ExamView {
             id,
             key,
             kind,
@@ -611,7 +618,7 @@ impl From<crate::schedule::ExamView> for Exam {
             edited,
             mark,
             conflict: conflict.map(|conflict| {
-                let crate::schedule::ExamConflict { base, removed } = conflict;
+                let exams::ExamConflict { base, removed } = conflict;
                 ExamConflict {
                     base: base.into(),
                     removed,
@@ -632,9 +639,9 @@ pub(super) struct ExamSchedule {
     pub room: String,
 }
 
-impl From<crate::schedule::ExamSchedule> for ExamSchedule {
-    fn from(schedule: crate::schedule::ExamSchedule) -> Self {
-        let crate::schedule::ExamSchedule {
+impl From<exams::ExamSchedule> for ExamSchedule {
+    fn from(schedule: exams::ExamSchedule) -> Self {
+        let exams::ExamSchedule {
             date,
             start_time,
             end_time,

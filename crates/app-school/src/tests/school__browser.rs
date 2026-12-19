@@ -3,9 +3,8 @@ use crate::{
     session::auth::{SchoolAuthProfile, SchoolAuthService},
     session::{SchoolSessions, WebCookie, WebCookieSeed},
 };
-use app_infra::http::BoxFuture;
-use app_infra::vault::test_support::NoVault;
-use app_rules::school::site::SchoolSite;
+use app_infra::{http::BoxFuture, vault::test_support::NoVault};
+use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use std::{
     collections::HashMap,
     sync::{
@@ -290,7 +289,7 @@ async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
 // through page callbacks.
 #[tokio::test(start_paused = true)]
 async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinations() {
-    use crate::browser::SubmissionFile;
+    use app_rules::files::submission::SubmissionFile;
     let (engine, browser, _) = engine();
     let files = || {
         vec![SubmissionFile::from_bytes(

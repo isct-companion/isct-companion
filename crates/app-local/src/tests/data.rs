@@ -1,5 +1,12 @@
 use super::*;
 use crate::{store::assignments::insert_school_assignment, test_support::school_row};
+use app_rules::{
+    merge::cloud,
+    workspace::{
+        backup::{parse_import, BACKUP_SCHEMA_VERSION},
+        course_ids,
+    },
+};
 
 // A read holds its snapshot of every table without holding a commit up. A commit
 // across the three groups lands while the read is open and the read still sees
@@ -120,7 +127,7 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
     a.delete_user_record("personal_events", row_a["id"].as_str().unwrap())
         .unwrap();
     a.merge_cloud_data(
-        &cloud_merge::merge(&exported_a, &exported_b),
+        &cloud::merge(&exported_a, &exported_b),
         crate::store::WorkspaceChangeSource::CloudSync,
     )
     .unwrap();
@@ -332,7 +339,7 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     let early = resolve_course_id(&transaction, "lms", "42", 2026, None, None).unwrap();
     // No offering: a temporary id, marked so no formal id is one.
     assert!(
-        early.starts_with('u') && !course_keys::is_formal(&early),
+        early.starts_with('u') && !course_ids::is_formal(&early),
         "{early}"
     );
     let record = |table: &str, id: &str, value: Value| {
@@ -1034,7 +1041,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
     };
     let early = resolve("lms", "7", 2026, Some("202601691"), None);
     assert!(
-        early.starts_with('u') && !course_keys::is_formal(&early),
+        early.starts_with('u') && !course_ids::is_formal(&early),
         "{early}"
     );
     store
@@ -1101,7 +1108,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
         .find(|offering| offering.code == "PHY.M205" || offering.code.starts_with("MTH."))
         .unwrap();
     let other_course = resolve("kyomu", &other.id, 2026, Some(&other.id), None);
-    assert!(course_keys::is_formal(&other_course));
+    assert!(course_ids::is_formal(&other_course));
     assert_ne!(other_course, PHY_M204_2026);
     assert_eq!(
         resolve("lms", "7", 2026, Some(&other.id), None),
@@ -1289,7 +1296,7 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
         Some("1257a844.2025.202509876")
     );
     let described = lookup("offering:2026:202600572").unwrap();
-    assert!(course_keys::is_formal(&described), "{described}");
+    assert!(course_ids::is_formal(&described), "{described}");
     // A saved catalog description keeps its own record id
     // (`catalog_drafts`): only the course its offering names moves.
     assert!(copy("catalog-description:2026:202600572")["deletedAt"].is_null());
@@ -1382,7 +1389,7 @@ fn isct_data_synced_copies_name_registry_courses_by_formal_id() {
             resolve_course_id(transaction, "lms", "7", 2026, Some("202601691"), None)
         })
         .unwrap();
-    assert!(!course_keys::is_formal(&temporary));
+    assert!(!course_ids::is_formal(&temporary));
     receiver
         .merge_cloud_data(&document, WorkspaceChangeSource::CloudSync)
         .unwrap();

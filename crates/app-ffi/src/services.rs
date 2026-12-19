@@ -6,7 +6,7 @@ use crate::{
     types::*,
     Operation, OperationResult, SdkError, Session,
 };
-use app_core::cloud_credentials::CredentialBackup;
+use app_core::cloud::CredentialBackup;
 use std::sync::Arc;
 #[uniffi::export]
 impl Session {
@@ -45,7 +45,7 @@ impl Session {
         directory: String,
     ) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
-            let request = app_core::school_files::SchoolFileRequest {
+            let request = app_core::school::SchoolFileRequest {
                 url,
                 referer,
                 content_disposition,
@@ -59,7 +59,7 @@ impl Session {
                 .await?;
             Ok(OperationResult::SchoolFile {
                 file: match file {
-                    app_core::school_files::SchoolFile::Saved {
+                    app_core::school::SchoolFile::Saved {
                         path,
                         name,
                         mime_type,
@@ -70,9 +70,7 @@ impl Session {
                         mime_type,
                         viewer: crate::json::project_input(viewer)?,
                     },
-                    app_core::school_files::SchoolFile::External { url } => {
-                        SchoolFile::External { url }
-                    }
+                    app_core::school::SchoolFile::External { url } => SchoolFile::External { url },
                 },
             })
         })
@@ -176,7 +174,7 @@ impl Session {
                     })
                 })
                 .await
-                .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+                .map_err(app_core::process::RuntimeTaskError::from)?
             })
         }
         #[cfg(not(feature = "ocr"))]
@@ -325,7 +323,7 @@ pub(crate) struct CredentialPasswordLength {
 
 #[uniffi::export]
 pub(crate) fn credential_password_length() -> CredentialPasswordLength {
-    let length = app_core::cloud_credentials::PASSWORD_LENGTH;
+    let length = app_core::cloud::PASSWORD_LENGTH;
     CredentialPasswordLength {
         min: u32::try_from(length.min).unwrap_or(u32::MAX),
         max: u32::try_from(length.max).unwrap_or(u32::MAX),

@@ -156,7 +156,7 @@ impl CampusMapService {
             sha256: &sha256,
         };
         let signature = sign(&key, &meta).ok_or(CampusMapError::PhotoUnavailable)?;
-        let client = crate::net::client_builder()
+        let client = app_infra::http::client_builder()
             .timeout(TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()

@@ -1,6 +1,7 @@
 //! Revision-checked user records and settings within a single workspace transaction.
 use super::catalog_store::catalog_offering_in;
 use super::*;
+use app_rules::workspace::course_ids;
 
 pub(super) fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
@@ -54,7 +55,7 @@ pub(super) fn put_user_record_in_transaction(
         .unwrap_or_else(|| Uuid::now_v7().to_string());
     if table == "manual_courses" && !catalog_description {
         // Known everywhere by its own id (`course_keys`).
-        course_keys::resolve_or(transaction, &[course_keys::manual_key(&id)], Some(&id))?;
+        course_keys::resolve_or(transaction, &[course_ids::manual_key(&id)], Some(&id))?;
     }
     let stored: Option<(String, u64)> = transaction
         .query_row(

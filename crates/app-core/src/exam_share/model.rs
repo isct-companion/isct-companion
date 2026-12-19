@@ -1,4 +1,4 @@
-use crate::file_preview::Viewer;
+use app_rules::files::viewer::Viewer;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;

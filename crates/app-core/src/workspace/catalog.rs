@@ -1,8 +1,12 @@
 use super::*;
-use app_rules::merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course};
-use app_rules::text::locale::ContentLanguage;
-use app_rules::workspace::records::string;
-use app_rules::workspace::study_profile::{catalog_course_eligibility, ineligibility_message};
+use app_rules::{
+    merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
+    text::locale::ContentLanguage,
+    workspace::{
+        records::string,
+        study_profile::{catalog_course_eligibility, ineligibility_message},
+    },
+};
 
 #[derive(Clone)]
 pub(crate) struct CatalogAddReceipt {

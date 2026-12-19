@@ -173,7 +173,7 @@ fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::err
         _ => None,
     });
     Ok(quote! {
-        pub use app_core::error_code::ErrorCode;
+        pub use app_core::error::ErrorCode;
         #[uniffi::remote(Enum)]
         pub enum ErrorCode { #(#variants,)* }
     })
@@ -241,7 +241,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../app-jobs/src/status/mod.rs",
         "reset.rs",
         "../../app-jobs/src/public/updates/model.rs",
-        "course_materials.rs",
+        "course_files/materials.rs",
         "../../app-rules/src/files/viewer.rs",
         "../../app-local/src/files/storage.rs",
         "../../adpt-isct/src/lms.rs",

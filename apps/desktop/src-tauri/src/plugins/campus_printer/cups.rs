@@ -11,8 +11,10 @@
 //! the child's exit status reliably.
 use super::{CampusPrinterSetup, Setup};
 use crate::{core_ports, failed, CommandError};
-use app_core::campus_printer::{CupsInstall, CupsRefusal};
-use app_core::error_code::ErrorCode;
+use app_core::{
+    campus_printer::{CupsInstall, CupsRefusal},
+    error::ErrorCode,
+};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};

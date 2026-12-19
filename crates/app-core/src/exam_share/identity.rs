@@ -47,7 +47,7 @@ impl SessionToken {
         if claims.sub != saved.uid
             || claims.aud != FIREBASE_PROJECT
             || claims.iss != format!("https://securetoken.google.com/{FIREBASE_PROJECT}")
-            || claims.exp <= crate::clock::now().timestamp()
+            || claims.exp <= app_infra::clock::now().timestamp()
         {
             return Err(ExamError::Response);
         }

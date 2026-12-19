@@ -7,7 +7,7 @@
 //! (crates/tool-vpn-helper/src/unix.rs). The app reaches it on a root:staff Unix
 //! socket.
 use super::helper::{converse, io_error, Install};
-use app_core::vpn::{HelperReport, VpnError};
+use app_core::{campus_vpn::VpnError, ports::HelperReport};
 use block2::RcBlock;
 use objc2_foundation::{NSError, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};

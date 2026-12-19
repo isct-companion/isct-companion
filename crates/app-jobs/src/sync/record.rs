@@ -6,8 +6,7 @@ use super::super::{
     school::{Gated, KeyEnd, Lease, LeaseWriter},
 };
 use app_local::store::sync_state::{self, RunRecord};
-use app_rules::freshness::failure::ReadFailure;
-use app_rules::freshness::{Dataset, Key, KeyState, RunOutcome};
+use app_rules::freshness::{self, failure::ReadFailure, Dataset, Key, KeyState, RunOutcome};
 use chrono::{DateTime, Utc};
 
 /// Records how `lease` ended, on a blocking thread, and returns its key's
@@ -139,7 +138,7 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
         | Dataset::LmsHistory => app_school::moodle::source(key.dataset).into(),
         Dataset::KyomuPage => adpt_isct::kyomu::page_url(&key.key)
             .and_then(|url| url::Url::parse(&url).ok())
-            .map(|url| sync_state::source_of_url(&url))
+            .map(|url| freshness::source_of_url(&url))
             .unwrap_or_default(),
         Dataset::Reference => locator.unwrap_or_default().into(),
         Dataset::Announcements => announcements::URL.into(),

@@ -1,5 +1,5 @@
 //! The executor of the leased announcements key: which file is asked for,
-//! and what of its answer is stored (`crate::announcements`).
+//! and what of its answer is stored (`app_local::store::announcements`).
 use crate::school::{Gated, KeyEnd, Lease};
 use app_local::store::announcements::{store, STORED};
 use app_local::store::sync_state::{self, Commit};
@@ -11,7 +11,7 @@ use app_school::hosts::NetError;
 use rusqlite::OptionalExtension;
 
 /// The apps' run-time API, which serves the announcements and the iOS
-/// version (`app_updates`). Builds up to
+/// version (`super::updates`). Builds up to
 /// 1.4.2 read format 1 from GitHub's raw copy in Isct-Data instead, which ops
 /// keeps writing while they are in use.
 #[cfg(test)]

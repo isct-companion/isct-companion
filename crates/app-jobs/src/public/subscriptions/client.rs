@@ -1,8 +1,10 @@
-use super::{
-    AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
-    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
+use app_local::{
+    ingest::subscriptions::{
+        AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
+        ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
+    },
+    store::{versioned::content_hash, KnownCourseFiles},
 };
-use app_local::store::versioned::content_hash;
 use app_rules::rooms::RoomTableFile;
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -136,8 +138,6 @@ fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
     }
     Ok(url)
 }
-
-pub(crate) use app_local::store::KnownCourseFiles;
 
 fn exam_scope(path: &str, year: i32, kind: ExamFeedKind) -> Option<(String, String)> {
     let parts: Vec<_> = path.split('/').collect();

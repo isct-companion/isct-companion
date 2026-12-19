@@ -1,20 +1,42 @@
-//! Domain changes; native adapters deliver these through their own event bridge.
-use crate::ports::EventSink;
-use app_jobs::events::{JobEvent, JobEvents};
+//! What Core tells a shell without being asked, and the port it tells it
+//! through. An event is a hint: the value it names can always be read again.
+use app_jobs::{
+    cloud::SyncState,
+    engine::WakeDirective,
+    events::{IngestOutcome, JobEvent, JobEvents},
+    public::updates,
+    status::SyncSnapshot,
+};
+use app_local::store::WorkspaceChangeSource;
+use app_rules::{
+    error::{Coded, ErrorCode},
+    school::site::SchoolSite,
+    workspace::changes::WorkspaceChange,
+};
+use app_school::{
+    browser::{SchoolWebEvent, SchoolWebNotice, SchoolWebPage},
+    session::SchoolSessionSnapshot,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-use crate::{
-    cloud_sync::SyncState,
-    data::WorkspaceChangeSource,
-    lifecycle::SchoolSite,
-    plan::{SyncSnapshot, WakeDirective},
-    school_browser::{SchoolWebEvent, SchoolWebNotice, SchoolWebPage},
-    school_service::IngestOutcome,
-    school_session::SchoolSessionSnapshot,
-    workspace_changes::WorkspaceChange,
-};
+#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
+pub enum EventError {
+    #[error("{0}")]
+    Delivery(String),
+}
+
+impl Coded for EventError {
+    fn code(&self) -> ErrorCode {
+        ErrorCode::Callback
+    }
+}
+
+/// The shell's own event bridge.
+pub trait EventSink: Send + Sync {
+    fn emit(&self, event: CoreEvent) -> Result<(), EventError>;
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -86,7 +108,7 @@ pub enum CoreEvent {
     ExamAccount(crate::exam_share::ExamAccount),
     /// What the update checks found; read `Core::app_update` for the
     /// current value.
-    AppUpdate(crate::app_updates::AppUpdate),
+    AppUpdate(updates::AppUpdate),
 }
 
 impl CoreEvent {
@@ -179,7 +201,7 @@ pub fn cloud_events(sink: Arc<dyn EventSink>) -> Arc<dyn Fn(SyncState) + Send + 
 
 pub(crate) fn update_events(
     sink: Arc<dyn EventSink>,
-) -> Arc<dyn Fn(crate::app_updates::AppUpdate) + Send + Sync> {
+) -> Arc<dyn Fn(updates::AppUpdate) + Send + Sync> {
     let events = job_events(sink);
     Arc::new(move |update| events(JobEvent::AppUpdate(update)))
 }

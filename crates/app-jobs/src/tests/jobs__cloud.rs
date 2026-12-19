@@ -373,7 +373,7 @@ impl document::WorkspaceTransport for MemoryClouds {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> document::BoxFuture<'a, Option<document::CloudWorkspaceFile>> {
+    ) -> document::DocumentFuture<'a, Option<document::CloudWorkspaceFile>> {
         // Read back as a provider's bytes are, so the envelope checks run.
         Box::pin(async move {
             let stored = self.0.lock().unwrap().get(&provider).cloned();
@@ -388,7 +388,7 @@ impl document::WorkspaceTransport for MemoryClouds {
         provider: CloudProvider,
         file: &'a document::CloudWorkspaceFile,
         expected: Option<&'a document::CloudWorkspaceFile>,
-    ) -> document::BoxFuture<'a, ()> {
+    ) -> document::DocumentFuture<'a, ()> {
         Box::pin(async move {
             let mut clouds = self.0.lock().unwrap();
             if clouds.get(&provider).map(|file| file.revision) != expected.map(|old| old.revision) {
@@ -571,7 +571,7 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> document::BoxFuture<'a, Option<document::CloudWorkspaceFile>> {
+    ) -> document::DocumentFuture<'a, Option<document::CloudWorkspaceFile>> {
         self.0.read(provider)
     }
 
@@ -580,7 +580,7 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
         provider: CloudProvider,
         file: &'a document::CloudWorkspaceFile,
         expected: Option<&'a document::CloudWorkspaceFile>,
-    ) -> document::BoxFuture<'a, ()> {
+    ) -> document::DocumentFuture<'a, ()> {
         self.0.write(provider, file, expected)
     }
 

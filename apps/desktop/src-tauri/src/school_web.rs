@@ -7,7 +7,7 @@ use crate::school_browser_native::SCHOOL_DATA_STORE;
 pub(crate) use crate::school_browser_native::{
     SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds,
 };
-use app_core::school_browser::BrowserId;
+use app_core::ports::BrowserId;
 #[cfg(target_os = "macos")]
 use tauri::webview::PageLoadEvent;
 use tauri::webview::WebviewBuilder;

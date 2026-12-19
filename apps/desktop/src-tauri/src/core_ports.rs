@@ -1,12 +1,10 @@
 //! Desktop adapters. Domain services and their task lifetime belong to Core.
 use app_core::{
-    backup::BackupError,
     events::CoreEvent,
-    plan::Hint,
-    ports::{EventError, EventSink},
-    runtime::CoreRuntime,
-    runtime_tasks::RuntimeTasks,
-    scheduler::ScheduledExporter,
+    ports::{EventError, EventSink, ScheduledExporter},
+    process::{CoreRuntime, RuntimeTasks},
+    store::BackupError,
+    sync::Hint,
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -90,7 +88,7 @@ impl DesktopRuntime {
         let core = core(app);
         core.sync_hint(lifecycle_hint(focused));
         // Core's duties keep these ports until it shuts down.
-        core.attach_ports(app_core::facade::PlatformPorts {
+        core.attach_ports(app_core::ports::PlatformPorts {
             exporter: Some(Arc::new(DesktopExport(app.clone()))),
             notifications: Some(Arc::new(
                 crate::commands::notifications::DesktopNotifications(app.clone()),
@@ -175,7 +173,7 @@ async fn deadline_timer(
         let wait = directive
             .at
             .filter(|_| reported != Some(directive.revision))
-            .map(app_core::clock::until);
+            .map(app_core::process::clock::until);
         let sleep = async {
             match wait {
                 Some(wait) => tokio::time::sleep(wait).await,

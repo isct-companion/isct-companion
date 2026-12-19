@@ -1,12 +1,15 @@
 //! Native cloud ports; queue, restore and retry policy live in Core.
 use crate::cloud::DesktopCloudService;
 use crate::CommandError;
-use app_core::cloud_sync::document::{
-    BoxFuture, CloudWorkspaceFile, DocumentCloud, DocumentError, WorkspaceTransport,
+pub(crate) use app_core::cloud::{CloudProvider, Direction, SyncState};
+use app_core::{
+    cloud::{DocumentCloud, RestorePreview},
+    os_vault::OsVault,
+    ports::{
+        CloudServices, CloudSignIn, CloudWorkspaceFile, DocumentError, DocumentFuture,
+        WorkspaceTransport,
+    },
 };
-pub(crate) use app_core::cloud_sync::{CloudProvider, Direction, SyncState};
-use app_core::cloud_sync::{CloudServices, CloudSignIn, RestorePreview};
-use app_core::os_vault::OsVault;
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager};
@@ -14,7 +17,10 @@ use tauri::{AppHandle, Manager};
 /// Reads the managed service on each call so the transport never outlives it.
 struct NativeCloud(AppHandle);
 impl WorkspaceTransport for NativeCloud {
-    fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    fn read<'a>(
+        &'a self,
+        provider: CloudProvider,
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         WorkspaceTransport::read(self.service(), provider)
     }
     fn write<'a>(
@@ -22,7 +28,7 @@ impl WorkspaceTransport for NativeCloud {
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         WorkspaceTransport::write(self.service(), provider, file, expected)
     }
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
@@ -64,7 +70,7 @@ fn device_name() -> Option<String> {
     std::env::var("COMPUTERNAME").ok()
 }
 
-pub(crate) struct CloudSync(pub(crate) app_core::cloud_sync::CloudSync);
+pub(crate) struct CloudSync(pub(crate) app_core::cloud::CloudSync);
 impl CloudSync {
     pub(crate) fn new(
         journal: PathBuf,
@@ -80,7 +86,7 @@ impl CloudSync {
             #[cfg(icloud)]
             CloudProvider::Icloud,
         ];
-        app_core::cloud_sync::CloudSync::new(journal, &supported, authorized)
+        app_core::cloud::CloudSync::new(journal, &supported, authorized)
             .map(Self)
             .map_err(CommandError::from)
     }

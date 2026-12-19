@@ -5,7 +5,7 @@
 //! only a handle and the summary to compare.
 use super::registry::{Effect, Tool};
 use super::{non_empty, runtime, AgentError, Context};
-use crate::submissions::{
+use crate::assignments::submissions::{
     ExecuteRequest, Preparation, SubmissionAction, SubmissionError, SubmissionOperation,
     SubmissionService, SubmissionSummary,
 };

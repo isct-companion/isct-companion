@@ -2,18 +2,20 @@
 //! caller's transaction, writes its key's rows, marks what its inventory no
 //! longer lists as missing and records the key fresh, so a key lands whole
 //! or not at all.
-use crate::store::sync_state::{self, Commit, Dataset, Key, Outcome};
 use crate::store::{
     resolve_course_id,
+    sync_state::{self, Commit},
     versioned::{content_hash, keep_unchanged},
     DataError,
 };
-use app_rules::error::{Coded, ErrorCode as C};
-use app_rules::freshness::lms::stored_course;
-pub use app_rules::freshness::lms::{current_lms_term, lms_course_term, StoredLmsCourse};
-use app_rules::school::lms::{
-    id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
-    LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
+use app_rules::freshness::lms::StoredLmsCourse;
+use app_rules::{
+    error::{Coded, ErrorCode as C},
+    freshness::{lms::stored_course, Dataset, Key, Outcome},
+    school::lms::{
+        id_of, lms_url, quarter_of, split_title, year_of, LmsAssignStates, LmsCourseContent,
+        LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
+    },
 };
 use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};

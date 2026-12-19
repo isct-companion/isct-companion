@@ -4,11 +4,13 @@
 //! folder once at start; the person's choice is a file of the data folder, so
 //! every entry to Core finds the same one.
 use crate::{
-    files::materials::MaterialError,
-    files::notes::{NoteStore, Notes},
-    files::storage::{durable_replace, StorageError},
+    files::{
+        materials::MaterialError,
+        notes::{NoteStore, Notes},
+    },
     store::DataStore,
 };
+use app_infra::files::{durable_replace, StorageError};
 use app_rules::workspace::contracts::course_file_policy;
 use serde_json::Value;
 use std::{
@@ -69,9 +71,9 @@ impl CourseFiles {
             StorageError::Storage(format!("course storage settings are unreadable: {error}"))
         };
         match fs::read_to_string(self.choice()) {
-            // Releases before `storage::canonical` saved a `\\?\` path on Windows.
+            // Releases before `app_infra::files::canonical` saved a `\\?\` path on Windows.
             Ok(raw) => serde_json::from_str::<PathBuf>(&raw)
-                .map(|path| Some(crate::files::storage::plain(&path).to_path_buf()))
+                .map(|path| Some(app_infra::files::plain(&path).to_path_buf()))
                 .map_err(|error| unreadable(error.to_string())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(unreadable(error.to_string())),
@@ -97,8 +99,9 @@ impl CourseFiles {
         let failed = StorageError::Storage;
         let choice = self.choice();
         let root = match folder {
-            Some(folder) => crate::files::storage::canonical(folder)
-                .map_err(|error| failed(error.to_string()))?,
+            Some(folder) => {
+                app_infra::files::canonical(folder).map_err(|error| failed(error.to_string()))?
+            }
             None => self
                 .own
                 .get()

@@ -7,11 +7,11 @@ use crate::{
     JsonValue, SdkError,
 };
 use app_core::{
-    backup::BackupService,
-    cloud_sync::{CloudServices, CloudSync},
-    data::DataStore,
-    runtime_tasks::RuntimeTasks,
-    school_auth::SchoolAuthService,
+    cloud::CloudSync,
+    ports::CloudServices,
+    process::RuntimeTasks,
+    school::SchoolAuthService,
+    store::{BackupService, DataStore},
     Core,
 };
 use futures_util::FutureExt;
@@ -75,7 +75,7 @@ pub(crate) struct Inner {
     sync_services: CloudServices,
     /// Drive's sign-in, when the shell installed a Drive port.
     drive: Option<Arc<DriveAuth>>,
-    /// Holds the school-login backup's password (`cloud_credentials`).
+    /// Holds the school-login backup's password (`app_core::cloud::CredentialBackup`).
     pub(crate) credential_vault: crate::ports::Vault,
     backup_directory: PathBuf,
     capabilities: Capabilities,
@@ -96,13 +96,13 @@ impl Inner {
     /// Drive's app-data folder, where the encrypted school-login backup is.
     pub(crate) fn credential_files(
         &self,
-    ) -> Result<app_core::cloud_sync::google_drive::GoogleDrive<crate::ports::SharedDrive>, SdkError>
+    ) -> Result<app_core::cloud::google_drive::GoogleDrive<crate::ports::SharedDrive>, SdkError>
     {
         let drive = self
             .drive
             .clone()
             .ok_or_else(|| unavailable("Google Drive"))?;
-        Ok(app_core::cloud_sync::google_drive::GoogleDrive::new(
+        Ok(app_core::cloud::google_drive::GoogleDrive::new(
             crate::ports::SharedDrive(drive),
         )?)
     }
@@ -185,10 +185,10 @@ impl Session {
                             "Shutdown is still draining owned work; retry shutdown to wait again",
                         )
                     })?
-                    .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+                    .map_err(app_core::process::RuntimeTaskError::from)?
             })
             .await
-            .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+            .map_err(app_core::process::RuntimeTaskError::from)?
     }
 
     pub(crate) fn start<F, Fut>(
@@ -251,7 +251,7 @@ impl Session {
         self.start(false, move |inner, _| async move {
             tokio::task::spawn_blocking(move || work(inner))
                 .await
-                .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+                .map_err(app_core::process::RuntimeTaskError::from)?
         })
     }
 }
@@ -278,7 +278,7 @@ impl Session {
     ) -> Result<Arc<Self>, SdkError> {
         // The first session installs Core's logger for the process; later
         // sessions find it in place, which is not an error.
-        let _ = app_core::diagnostics::initialize();
+        let _ = app_core::process::diagnostics::initialize();
         let data = PathBuf::from(&config.data_directory);
         let files = PathBuf::from(&config.files_directory);
         if !data.is_absolute() || !files.is_absolute() {
@@ -315,7 +315,7 @@ impl Session {
                 },
             ))
             .await
-            .map_err(app_core::runtime_tasks::RuntimeTaskError::from)??;
+            .map_err(app_core::process::RuntimeTaskError::from)??;
         Ok(Arc::new(Self {
             inner,
             runtime: Mutex::new(owner),
@@ -353,7 +353,7 @@ impl Session {
         if *gate {
             return Err(SdkError::closed());
         }
-        let reads: Vec<app_core::workspace_changes::WorkspaceChange> = project_input(reads)?;
+        let reads: Vec<app_core::store::WorkspaceChange> = project_input(reads)?;
         Ok(self.inner.core.store.read_version(&reads))
     }
 
@@ -583,7 +583,7 @@ impl Session {
             let quiet = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
-                    i.core.end_background_opportunity(&id, app_core::plan::OpportunityEnd::Expired);
+                    i.core.end_background_opportunity(&id, app_core::sync::OpportunityEnd::Expired);
                     false
                 }
                 quiet = i.core.background_opportunity(id.clone(), budget, network) => quiet,
@@ -595,7 +595,7 @@ impl Session {
     pub fn end_background_opportunity(&self, id: String) -> Result<(), SdkError> {
         self.inner
             .core
-            .end_background_opportunity(&id, app_core::plan::OpportunityEnd::Expired);
+            .end_background_opportunity(&id, app_core::sync::OpportunityEnd::Expired);
         Ok(())
     }
     pub fn export_backup(&self) -> Result<Arc<Operation>, SdkError> {
@@ -696,8 +696,8 @@ pub(crate) fn unavailable(name: &str) -> SdkError {
     SdkError::new(ErrorCode::Unavailable, format!("{name} is not installed"))
 }
 struct Exporter(BackupService, PathBuf);
-impl app_core::scheduler::ScheduledExporter for Exporter {
-    fn export(&self) -> Result<(), app_core::backup::BackupError> {
+impl app_core::ports::ScheduledExporter for Exporter {
+    fn export(&self) -> Result<(), app_core::store::BackupError> {
         self.0.write_scheduled(&self.1).map(|_| ())
     }
 }
@@ -768,7 +768,7 @@ async fn initialize(
         cloud: cloud.is_some() || drive.is_some(),
         ocr: ocr_available(),
     };
-    let initial_network: app_core::plan::Network = project_input(config.initial_network)?;
+    let initial_network: app_core::sync::Network = project_input(config.initial_network)?;
     let start_suspended = config.start_suspended;
     let native_cloud = cloud.clone();
     let store_drive = drive.clone();
@@ -783,7 +783,7 @@ async fn initialize(
         #[cfg(not(feature = "demo"))]
         let auth = Arc::new(SchoolAuthService::with_status_cache(
             Vault(vault),
-            data.join(app_core::school_auth::STATUS_FILE),
+            data.join(app_core::school::STATUS_FILE),
         ));
         // A provider runs only with its store: iCloud needs `NativeCloud`,
         // Drive a Drive port. Core reads Drive's saved authorization itself.
@@ -810,15 +810,15 @@ async fn initialize(
         }
         let sync = CloudSync::new(
             data.join("cloud-sync-state.sqlite"),
-            &project_input::<_, Vec<app_core::cloud_sync::CloudProvider>>(supported)?,
-            &project_input::<_, Vec<app_core::cloud_sync::CloudProvider>>(authorized)?,
+            &project_input::<_, Vec<app_core::cloud::CloudProvider>>(supported)?,
+            &project_input::<_, Vec<app_core::cloud::CloudProvider>>(authorized)?,
         )?;
         Ok::<_, SdkError>((store, auth, sync))
     })
     .await
-    .map_err(app_core::runtime_tasks::RuntimeTaskError::from)??;
+    .map_err(app_core::process::RuntimeTaskError::from)??;
     let events = Events::new();
-    app_core::announcements::set_app_version(&config.app_version);
+    app_core::updates::set_app_version(&config.app_version);
     let core = Arc::new(Core::with_events(store, auth, events.clone()));
     #[cfg(not(feature = "demo"))]
     core.open_exam_share(exam_vault, exam_sign_in, config.app_version.clone());
@@ -836,7 +836,7 @@ async fn initialize(
     core.course_files.start(files)?;
     let backup = BackupService::new(core.store.clone());
     core.runtime.attach_cloud(sync.clone())?;
-    let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
+    let transport: Arc<dyn app_core::ports::CloudTransport> =
         if native_cloud.is_some() || drive.is_some() {
             Arc::new(cloud_stores(
                 native_cloud,
@@ -886,13 +886,13 @@ async fn initialize(
         let core = inner.core.clone();
         tokio::task::spawn_blocking(move || app_core::demo::seed(&core))
             .await
-            .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+            .map_err(app_core::process::RuntimeTaskError::from)?
             .map_err(|detail| {
                 SdkError::new(ErrorCode::Internal, format!("demo scene: {detail}"))
             })?;
     }
     // Core's deadline duties use these ports from now on.
-    inner.core.attach_ports(app_core::facade::PlatformPorts {
+    inner.core.attach_ports(app_core::ports::PlatformPorts {
         exporter: Some(Arc::new(Exporter(
             inner.backup.clone(),
             inner.backup_directory.clone(),
@@ -907,7 +907,7 @@ async fn initialize(
     if start_suspended {
         inner.core.prepare_background_start();
     }
-    inner.core.sync_hint(app_core::plan::Hint::Network {
+    inner.core.sync_hint(app_core::sync::Hint::Network {
         network: initial_network,
     });
     inner.core.start(&Handle::current())?;

@@ -1,6 +1,6 @@
 use super::*;
-use app_local::store::sync_state::{Commit, Outcome};
-use app_rules::freshness::Due;
+use app_local::store::sync_state::Commit;
+use app_rules::freshness::{due, Due, Outcome};
 use serde_json::json;
 
 fn commit(connection: &Connection, key: &Key, at: DateTime<Utc>) {
@@ -114,9 +114,8 @@ fn gc_drops_unused_content_and_invalidates_its_key_but_keeps_recently_used_keys(
             .unwrap()
             .unwrap()
     };
-    let missing = |dataset: Dataset, key: &str| {
-        sync_state::due(Some(&state(dataset, key)), None, now) == Due::Missing
-    };
+    let missing =
+        |dataset: Dataset, key: &str| due(Some(&state(dataset, key)), None, now) == Due::Missing;
     assert!(missing(Dataset::LmsCourse, "7"));
 
     // Recently opened keys keep their content and freshness.

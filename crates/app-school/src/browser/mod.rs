@@ -11,15 +11,10 @@ mod port;
 pub mod presets;
 mod submission;
 
-pub use super::session::address::automation_target;
-pub use super::session::address::browsing_url;
-#[cfg(feature = "desktop-workspaces")]
-pub use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
 pub use port::*;
-pub use submission::SubmissionFile;
 pub use submission::{selected_files, submission_url};
 pub use {
     policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted,
@@ -201,8 +196,6 @@ pub struct SchoolWebResult {
     pub url: String,
     pub phase: &'static str,
 }
-
-pub use app_rules::school::styles::SchoolPageCustomization;
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum SchoolBrowserError {

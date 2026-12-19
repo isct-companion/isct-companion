@@ -1,5 +1,5 @@
 use crate::core_ports;
-use app_core::plan::{Hint, Network};
+use app_core::sync::{Hint, Network};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 

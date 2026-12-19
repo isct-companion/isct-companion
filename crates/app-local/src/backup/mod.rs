@@ -1,7 +1,6 @@
 //! Exports and restores the store's user records, leaving cloud transport to callers.
 use crate::store::{DataError, DataStore, WorkspaceChangeSource};
 use app_rules::error::{Coded, ErrorCode as C};
-pub use app_rules::workspace::retention;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

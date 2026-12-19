@@ -260,7 +260,7 @@ fn quiz_config(quiz: &Value, now: i64) -> Value {
 }
 
 /// `2026-3Q` from the course's `[2026]` shortname suffix and its category,
-/// which names the starting quarter (`lms_ingest::quarter_of`).
+/// which names the starting quarter (`app_rules::school::lms::quarter_of`).
 fn course_term(course: &Value) -> Option<String> {
     let year = crate::moodle::mapping::course_year(course)?;
     let quarter = int(course, "coursecategory");

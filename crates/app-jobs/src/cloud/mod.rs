@@ -10,9 +10,14 @@ pub use duty::{Cloud, CloudSlot};
 
 use app_infra::oauth::OAuthError;
 use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
-use app_local::backup::{BackupError, BackupService};
-use app_local::store::{cloud_merge, RestoreChanges, WorkspaceChangeSource};
-use app_rules::error::{Coded, CoreFailure, ErrorCode};
+use app_local::{
+    backup::{BackupError, BackupService},
+    store::{RestoreChanges, WorkspaceChangeSource},
+};
+use app_rules::{
+    error::{Coded, CoreFailure, ErrorCode},
+    merge::cloud,
+};
 use document::DocumentError;
 use journal::{version, Job, Journal, JournalStore};
 use serde::{Deserialize, Serialize};
@@ -197,7 +202,7 @@ pub(crate) fn history(
             )),
         }
     }
-    let expired = app_local::backup::retention::expired(
+    let expired = app_rules::workspace::retention::expired(
         entries.iter().map(|(_, entry)| entry.saved_at.as_str()),
         now,
     );
@@ -889,7 +894,7 @@ impl CloudSync {
                         )
                         .await
                     {
-                        job.document = cloud_merge::merge(&job.document, &remote);
+                        job.document = cloud::merge(&job.document, &remote);
                     }
                 }
                 job.task.version = version(&job.document)?;
@@ -932,7 +937,7 @@ impl CloudSync {
                 let outcome = self.deliver(services, &job, delivery.provider).await;
                 if let Ok(Some((document, _))) = &outcome {
                     delivered = true;
-                    convergence = cloud_merge::merge(&convergence, document);
+                    convergence = cloud::merge(&convergence, document);
                 }
                 let stopped = matches!(&outcome, Err(CloudSyncError::Stopped));
                 if outcome.is_err() {
@@ -1143,7 +1148,7 @@ impl CloudSync {
         let migrate = remote
             .as_ref()
             .and_then(|document| document["schemaVersion"].as_u64())
-            .is_some_and(|schema| schema < app_local::store::BACKUP_SCHEMA_VERSION);
+            .is_some_and(|schema| schema < app_rules::workspace::backup::BACKUP_SCHEMA_VERSION);
         if let Some(document) = remote.as_ref().filter(|_| migrate) {
             self.apply_document(services, document, WorkspaceChangeSource::CloudSync)
                 .await?;
@@ -1169,7 +1174,7 @@ impl CloudSync {
         // Re-read after every remote await. Applying a stale snapshot must not
         // overwrite local edits made while the provider was in flight.
         let latest = snapshot(&services.backup).await?;
-        let merged = cloud_merge::merge(&latest, &document);
+        let merged = cloud::merge(&latest, &document);
         self.apply_document(services, &merged, WorkspaceChangeSource::CloudSync)
             .await?;
         self.capture_inner(services, false).await?;
@@ -1240,10 +1245,9 @@ impl CloudSync {
             .read(|journal| journal.pending_apply.clone())?;
         if let Some(document) = pending {
             // Pending commits from a readable older build still need applying.
-            if document["schemaVersion"]
-                .as_u64()
-                .is_some_and(|schema| schema < app_local::store::MIN_BACKUP_SCHEMA_VERSION)
-            {
+            if document["schemaVersion"].as_u64().is_some_and(|schema| {
+                schema < app_rules::workspace::backup::MIN_BACKUP_SCHEMA_VERSION
+            }) {
                 return self.0.journal.change(|journal| {
                     journal.pending_apply = None;
                     Ok(())

@@ -236,8 +236,7 @@ impl UpdateChecks {
                 }
                 Err(error) => {
                     state.failures += 1;
-                    state.retry_at =
-                        Some(now + app_local::store::sync_state::backoff(state.failures));
+                    state.retry_at = Some(now + app_rules::freshness::backoff(state.failures));
                     // The person hears their check failed; an automatic
                     // failure leaves the last answer as it was.
                     if asked {
@@ -291,8 +290,7 @@ impl Duty for UpdateChecks {
                     let mut state = self.state();
                     state.failures += 1;
                     state.retry_at = Some(
-                        app_infra::clock::now()
-                            + app_local::store::sync_state::backoff(state.failures),
+                        app_infra::clock::now() + app_rules::freshness::backoff(state.failures),
                     );
                     return;
                 }

@@ -4,8 +4,7 @@
 //! as `error.<code>` in the shared `resources/locales` catalogs. The error's
 //! `Display` text stays for logs and bug reports. Several failures share a
 //! code when a person would act on them the same way. Each error type says
-//! its code where it is defined, or, for the crates above, in `app-core`'s
-//! `error_code`.
+//! its code where it is defined.
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};

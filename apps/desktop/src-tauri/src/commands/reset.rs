@@ -2,7 +2,7 @@
 //! views' cookies through its web cookie port (`school_cookies`).
 use crate::CommandError;
 use crate::{core_ports, require_local_main};
-use app_core::plan::{ResetReport, ResetScope};
+use app_core::reset::{ResetReport, ResetScope};
 use tauri::AppHandle;
 
 #[tauri::command]

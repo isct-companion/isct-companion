@@ -1,4 +1,4 @@
-use app_core::plan::Network;
+use app_core::sync::Network;
 use std::ffi::c_void;
 use windows::core::{w, PCWSTR};
 use windows::Networking::Connectivity::{
@@ -142,7 +142,7 @@ unsafe extern "system" fn interfaces(
     _row: *const MIB_IPINTERFACE_ROW,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    super::report_path(app_core::plan::Hint::NetworkPath);
+    super::report_path(app_core::sync::Hint::NetworkPath);
 }
 
 fn report_network() {

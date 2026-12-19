@@ -1,3 +1,4 @@
+use app_infra::clock;
 use app_local::{
     store::{assignments::*, DataError, WorkspaceChangeSource},
     test_support::{data as store, school_row},
@@ -9,12 +10,12 @@ use std::{collections::BTreeSet, sync::Arc};
 fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() {
     let store = store("recent-seen");
     insert_school_assignment(&store);
-    let fresh = crate::clock::now().to_rfc3339();
+    let fresh = clock::now().to_rfc3339();
     insert_assignment(&store, "assignment-2", 43, &fresh);
     let service = crate::workspace::WorkspaceService::new(store.clone());
     let mark = |id: &str| {
         service.apply(crate::workspace::WorkspaceIntent::MarkRecentSeen {
-            list: crate::schedule::RecentKind::Grade,
+            list: app_rules::views::today::RecentKind::Grade,
             id: id.into(),
         })
     };
@@ -40,7 +41,8 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
 /// names `exams` reads the exam timetable and follows its commits.
 #[test]
 fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
-    use crate::sync_state::{Commit, Dataset, Key, Outcome};
+    use app_local::store::sync_state::Commit;
+    use app_rules::freshness::{Dataset, Key, Outcome};
     let store = store("sync-records");
     let records: BTreeSet<&'static str> = ["grades"].into_iter().collect();
     let freshness: BTreeSet<&'static str> = ["freshness", "pageAvailability"].into_iter().collect();
@@ -52,11 +54,11 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
                 outcome: Outcome::Complete,
                 message: None,
             };
-            crate::sync_state::commit(
+            app_local::store::sync_state::commit(
                 transaction,
                 &Key::new(Dataset::KyomuPage, "grades"),
                 commit,
-                crate::clock::now(),
+                clock::now(),
             )
         })
         .unwrap();
