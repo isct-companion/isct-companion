@@ -594,6 +594,27 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(moved[0].room, "Moved");
     assert_eq!(moved[0].start_time, "13:30");
     assert_eq!(moved[0].overridden, Some(true));
+
+    // Classes moved to one day come in the order of their keys, so what they
+    // clash with names them in the same order on every read.
+    let mut meetings = Vec::new();
+    let mut moves = Vec::new();
+    for index in 0..6 {
+        meetings.push(json!({"days":[1],"periods":[1,2],"room":format!("M-10{index}")}));
+        moves.push(json!({"id":format!("move-{index}"),"targetKey":format!("course-weekly-{index}-2026-04-13"),"targetKind":"course","date":"2026-04-14","title":format!("Class {index}"),"hidden":false}));
+    }
+    moves.reverse();
+    data["courses"][0]["meetings"] = json!(meetings);
+    data["scheduleOverrides"] = json!(moves);
+    data["events"] = json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[2],"room":"Online","startTime":"08:50","endTime":"10:30"}]);
+    let day = resolve_day_agenda(&data, "2026-1Q", "2026-04-14");
+    let interview = day.iter().find(|row| row.id == "event").unwrap();
+    assert_eq!(
+        interview.conflict_with.as_deref().unwrap(),
+        (0..6)
+            .map(|index| format!("Class {index}"))
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

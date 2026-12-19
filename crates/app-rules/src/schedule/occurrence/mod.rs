@@ -20,7 +20,7 @@ use crate::workspace::periods::{
     canonical_clock, clock_for_periods, teaching_periods, TeachingPeriod,
 };
 use crate::workspace::records::{array, text, visible};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Duration, NaiveTime};
@@ -272,7 +272,8 @@ pub(crate) struct CourseSessions<'a> {
     courses: Arc<[Value]>,
     pub(crate) range: Option<QuarterRange>,
     periods: Vec<TeachingPeriod>,
-    changes: HashMap<&'a str, &'a Value>,
+    /// By session key, in order: sessions moved to one day keep that order.
+    changes: BTreeMap<&'a str, &'a Value>,
     moved: HashMap<&'a str, Vec<(&'a str, &'a Value)>>,
     enrolled: HashSet<&'a str>,
 }
@@ -283,7 +284,7 @@ impl<'a> CourseSessions<'a> {
         rooms: &'a Rooms,
         term: &'a str,
     ) -> Result<Self, RuleError> {
-        let changes: HashMap<_, _> = array(workspace, "scheduleOverrides")
+        let changes: BTreeMap<_, _> = array(workspace, "scheduleOverrides")
             .iter()
             .filter(|row| visible(row) && names_session(row))
             .filter_map(|row| Some((text(row, "targetKey")?, row)))
