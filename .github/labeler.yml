@@ -79,7 +79,8 @@ area:course-catalog:
 area:exam-schedule:
   - changed-files:
       - any-glob-to-any-file:
-          - 'crates/app-rules/src/{schedule/exams,views/exam_courses}.rs'
+          - crates/app-rules/src/schedule/exams/**
+          - crates/app-rules/src/views/exam_courses.rs
           - apps/desktop/src/components/exams/**
           - apps/desktop/src/pages/lectures/LectureExams.tsx
 
