@@ -1,4 +1,6 @@
 //! Own the durable cloud sync queue and provider transfers, leaving local transactions to the store.
+mod apply;
+mod capture;
 pub mod credentials;
 pub mod document;
 mod duty;
@@ -21,7 +23,7 @@ pub use state::{
 use app_infra::tasks::RuntimeTasks;
 use app_local::{backup::BackupService, store::WorkspaceChangeSource};
 use app_rules::{error::CoreFailure, merge::cloud};
-use error::{backup_compatibility, backup_storage};
+use error::backup_storage;
 use journal::{version, Job, Journal, JournalStore};
 use serde_json::Value;
 use std::{
@@ -31,8 +33,6 @@ use std::{
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(45);
-/// How long after a local change its capture waits for more.
-const CAPTURE_DELAY: chrono::Duration = chrono::Duration::seconds(5);
 /// Automatic mode asks every provider for other devices' changes at launch,
 /// at most this often while the app stays open, and on a return to front
 /// that comes at least `FOREGROUND_CHECK_SPACING` after the last check.
@@ -207,23 +207,6 @@ impl CloudSync {
         self.0
             .interrupted
             .store(true, std::sync::atomic::Ordering::Release);
-    }
-
-    /// Local content changed: a pass a few seconds on captures it, so a
-    /// burst of commits makes one capture.
-    pub(crate) fn request_capture(&self) {
-        let soon = app_infra::clock::now() + CAPTURE_DELAY;
-        if let Ok(mut at) = self.0.capture_at.lock() {
-            *at = Some(at.map_or(soon, |at| at.min(soon)));
-        }
-    }
-
-    pub async fn changed(&self, services: CloudServices) -> Result<(), CloudSyncError> {
-        let service = self.clone();
-        self.0
-            .tasks
-            .run(async move { service.capture_inner(&services, true).await })
-            .await?
     }
 
     async fn provider_result(
@@ -447,46 +430,6 @@ impl CloudSync {
         }
         self.publish(services)?;
         self.state()
-    }
-
-    async fn capture_inner(
-        &self,
-        services: &CloudServices,
-        schedule: bool,
-    ) -> Result<(), CloudSyncError> {
-        let service = self.clone();
-        let backup = services.backup.clone();
-        let changed = blocking(move || service.capture_blocking(&backup, schedule)).await?;
-        if changed {
-            self.publish(services)?;
-        }
-        Ok(())
-    }
-
-    fn capture_blocking(
-        &self,
-        backup: &BackupService,
-        schedule: bool,
-    ) -> Result<bool, CloudSyncError> {
-        if self
-            .0
-            .journal
-            .read(|journal| journal.pending_apply.is_some())?
-        {
-            return Ok(false);
-        }
-        let document = backup.snapshot().map_err(backup_storage)?;
-        let current = version(&document)?;
-        if self.0.journal.read(|journal| journal.observed == current)? {
-            return Ok(false);
-        }
-        self.0.journal.change(|journal| {
-            if journal.pending_apply.is_some() {
-                Ok(false)
-            } else {
-                journal.observe(document, schedule)
-            }
-        })
     }
 
     async fn resume_inner(&self, services: &CloudServices) -> Result<SyncState, CloudSyncError> {
@@ -922,56 +865,6 @@ impl CloudSync {
                 result.unwrap_or(Err(timeout_error))
             }
         }
-    }
-
-    async fn apply_document(
-        &self,
-        services: &CloudServices,
-        document: &Value,
-        source: WorkspaceChangeSource,
-    ) -> Result<(), CloudSyncError> {
-        let validated = document.clone();
-        blocking(move || BackupService::validate(&validated).map_err(backup_compatibility)).await?;
-        self.0.journal.change(|journal| {
-            journal.pending_apply = Some(document.clone());
-            Ok(())
-        })?;
-        self.apply_pending(services, source).await
-    }
-
-    /// Replays an apply interrupted before it was recorded as finished.
-    async fn finish_apply(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
-        self.apply_pending(services, WorkspaceChangeSource::CloudSync)
-            .await
-    }
-
-    async fn apply_pending(
-        &self,
-        services: &CloudServices,
-        source: WorkspaceChangeSource,
-    ) -> Result<(), CloudSyncError> {
-        let pending = self
-            .0
-            .journal
-            .read(|journal| journal.pending_apply.clone())?;
-        if let Some(document) = pending {
-            // Pending commits from a readable older build still need applying.
-            if document["schemaVersion"].as_u64().is_some_and(|schema| {
-                schema < app_rules::workspace::backup::MIN_BACKUP_SCHEMA_VERSION
-            }) {
-                return self.0.journal.change(|journal| {
-                    journal.pending_apply = None;
-                    Ok(())
-                });
-            }
-            let backup = services.backup.clone();
-            blocking(move || backup.apply(&document, source).map_err(backup_storage)).await?;
-            self.0.journal.change(|journal| {
-                journal.pending_apply = None;
-                Ok(())
-            })?;
-        }
-        Ok(())
     }
 
     async fn prepare_reset_inner(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
