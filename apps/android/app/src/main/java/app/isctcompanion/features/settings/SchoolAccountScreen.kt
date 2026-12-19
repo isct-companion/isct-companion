@@ -114,7 +114,7 @@ internal fun AccountRow(
         Column(Modifier.weight(1f)) {
             Text(name, color = Theme.colors.ink)
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
-            session?.maintenance?.takeIf { connected }?.let {
+            session?.maintenance?.let {
                 Text(AppModel.maintenanceText(profile, it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn)
             }
         }

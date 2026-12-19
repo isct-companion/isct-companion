@@ -618,7 +618,7 @@ impl Identity {
                 Err(Ended::Unavailable(problem))
             }
             End::Maintenance { left } => {
-                let problem = problem(Kind::Network, "the school's site is under maintenance");
+                let problem = problem(Kind::Maintenance, "the school's site is under maintenance");
                 if !connect {
                     state.hold_for(left, problem.clone());
                 }
