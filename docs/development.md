@@ -48,7 +48,7 @@ desktop app.
 | Crate | Responsibility |
 | --- | --- |
 | `app-rules` | Computes domain results and read models from supplied data and time. |
-| `app-infra` | Provides the clock, task ownership, durable writes, vault port and HTTP base. |
+| `app-infra` | Provides the clock, task ownership, durable writes, vault port, HTTP base and embedded web views. |
 | `app-local` | Owns SQLite and local files, and writes imported records with their source and version. |
 | `app-school` | Signs in, manages sessions, reads and writes school sites, and drives embedded school pages. |
 | `app-jobs` | Runs background work through a plan engine concerned only with scheduling. |

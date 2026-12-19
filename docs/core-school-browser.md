@@ -1,7 +1,9 @@
 # School browser host contract
 
-How a shell hosts school web views for Core. The browser module in
-`app-school` decides which navigation and windows may open, which view
+How a shell hosts school web views for Core. The port a host implements and
+the record of open views and popups are in `app_infra::web_view`, which knows
+no site. The browser module in `app-school` fills both in with `SchoolSite`
+and decides which navigation and windows may open, which view
 receives a command and what the shell shows about a page.
 A host is a browser engine adapter. It
 reports what the engine knows, carries out what Core decides, and keeps no
@@ -332,7 +334,7 @@ the same page a Reload elsewhere would: the visit's last page, with a GET,
 else the site's entry (`adpt_isct::urls::entry`), on every host.
 
 While it signs in, the page's `access` is `signing-in`: the host covers the
-view (`SchoolBrowser::cover`) and the surface offers "Cancel, I'll sign in
+view (`Browser::cover`) and the surface offers "Cancel, I'll sign in
 myself"; the view comes back only once a write already handed to the
 platform ended. A write still queued when the operation stops is dropped at
 its turn. A write the platform was handed is the view's fact, not the
