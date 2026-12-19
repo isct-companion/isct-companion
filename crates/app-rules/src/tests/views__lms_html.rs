@@ -2,13 +2,14 @@ use super::*;
 
 #[test]
 fn language_filter_keeps_readable_text_and_only_inert_links_in_both_versions() {
-    let source = r#"<p lang="en">English <a href="https://example.org/">link</a></p><p lang="ja">日本語</p><form>hidden</form><a href="data:text/plain,hidden" onclick="unused">plain</a>"#;
+    let source = r#"<p lang="en">English <a href="https://example.org/">link</a></p><p lang="ja">日本語</p><form>hidden</form><a href="data:text/plain,hidden" onclick="unused">plain</a><p>before<img src="https://lms.s.isct.ac.jp/2025/pluginfile.php/1/mod_label/intro/a.png">after</p>"#;
     let view = project_html(source, false, Some(ContentLanguage::En));
     let original = view.original.unwrap();
     assert!(original.contains("日本語") && !view.preferred.contains("日本語"));
     for html in [&original, &view.preferred] {
         assert!(html.contains("English") && html.contains(r#"href="https://example.org/""#));
         assert!(html.contains("plain") && !html.contains("hidden") && !html.contains("onclick"));
+        assert!(html.contains("<p>beforeafter</p>"), "{html}");
     }
 }
 

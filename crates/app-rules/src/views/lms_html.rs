@@ -403,16 +403,7 @@ fn write(
         Node::Text(text) => escape(text, false, out),
         Node::Element(element) => {
             let name = element.name();
-            // LMS text carries no pictures, only the theme's icons and links to
-            // files, so no shell draws one.
-            debug_assert!(
-                name != "img"
-                    || element
-                        .attr("src")
-                        .is_some_and(|src| src.contains("/theme/image.php/")),
-                "an LMS text holds a picture: {:?}",
-                element.attr("src")
-            );
+            // A picture goes like every element not kept: no shell draws one.
             if !KEPT.contains(&name) {
                 for child in node.children() {
                     write(child, skip, marks, out);
