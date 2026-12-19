@@ -14,6 +14,7 @@ pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
 pub use port::*;
 pub use submission::SubmissionFile;
+pub(crate) use submission::{selected_files, submission_url};
 pub use {
     policy::attachment_shown_in_place, policy::browsing_target, policy::download_permitted,
     policy::DenyReason,
@@ -21,9 +22,6 @@ pub use {
 pub use {submission::DraftUpload, submission::SubmissionError, submission::SubmissionMessages};
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FILES};
-
-#[cfg(feature = "desktop-workspaces")]
-pub(crate) use submission::{assignment_detail_in, draft_page};
 
 use crate::{lifecycle::SchoolSite, school::session::auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};

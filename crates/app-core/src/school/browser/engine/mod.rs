@@ -823,22 +823,15 @@ impl SchoolBrowserEngine {
         Ok(url)
     }
 
-    /// Re-read the assignment before any file is opened and once more before
-    /// queuing it for the LMS page. No workspace is needed for this selection.
-    pub fn prepare_assignment_submission(
+    /// Queues `files` for the LMS draft page `page` under a request of its
+    /// own, whose page load alone takes them.
+    pub fn prepare_draft_upload(
         &self,
-        store: &crate::data::DataStore,
-        assignment: &str,
-        paths: Vec<(std::path::PathBuf, String)>,
+        page: &str,
+        files: Vec<super::SubmissionFile>,
         messages: super::SubmissionMessages,
     ) -> Result<super::DraftUpload, super::SubmissionError> {
-        use super::submission::{current_draft_page, selected_files, PendingSubmission};
-        let page = current_draft_page(store, assignment)?;
-        let files = selected_files(paths)?;
-        if current_draft_page(store, assignment)? != page {
-            return Err(super::SubmissionError::AssignmentUnavailable);
-        }
-        let mut pending = PendingSubmission::new(&page, files, messages)?;
+        let mut pending = super::submission::PendingSubmission::new(page, files, messages)?;
         let upload = pending.scope_to_request()?;
         let expiry = upload.wait_for_expiry();
         let id = upload.id.clone();

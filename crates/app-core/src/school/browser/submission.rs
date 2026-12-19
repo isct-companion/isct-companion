@@ -3,13 +3,9 @@
 //! phones from what was shared into the app.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::{
-    data::{DataError, DataStore},
-    schedule::{self, AssignmentDetail, HandInAvailability, WorkspaceQuery},
-};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Read, path::PathBuf, sync::Arc, time::Duration};
+use std::{fs::File, io::Read, path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::Instant};
 use url::Url;
 
@@ -52,57 +48,6 @@ pub enum SubmissionError {
     #[cfg(feature = "desktop-workspaces")]
     #[error("The workspace folder no longer exists")]
     WorkspaceMissing,
-}
-
-#[cfg(feature = "desktop-workspaces")]
-impl From<crate::workspaces::WorkspaceError> for SubmissionError {
-    fn from(error: crate::workspaces::WorkspaceError) -> Self {
-        use crate::workspaces::WorkspaceError;
-        match error {
-            WorkspaceError::Input(message) => Self::InvalidInput(message),
-            WorkspaceError::Storage(message) | WorkspaceError::Archive(message) => {
-                Self::Storage(message)
-            }
-            WorkspaceError::Missing => Self::WorkspaceMissing,
-        }
-    }
-}
-
-/// Reads the same current detail used for the assignment page and the desktop workspace.
-pub(crate) fn assignment_detail_in(
-    store: &DataStore,
-    assignment: &str,
-) -> Result<(Arc<serde_json::Value>, Option<AssignmentDetail>), DataError> {
-    let fields = crate::workspace_changes::loaded_fields(schedule::reads_of(&[
-        WorkspaceQuery::AssignmentDetail {
-            assignment_id: assignment.into(),
-        },
-    ]));
-    let (workspace, _, _) = store.view(&fields)?;
-    let detail =
-        schedule::assignment_detail(&workspace, assignment, crate::clock::now().fixed_offset());
-    Ok((workspace, detail))
-}
-
-pub(crate) fn draft_page(detail: &AssignmentDetail) -> Option<String> {
-    if detail.hand_in_availability == HandInAvailability::PrepareDraft {
-        detail.source_url.clone()
-    } else {
-        None
-    }
-}
-
-pub(crate) fn current_draft_page(
-    store: &DataStore,
-    assignment: &str,
-) -> Result<String, SubmissionError> {
-    let (_, detail) = assignment_detail_in(store, assignment)
-        .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-    let page = detail
-        .as_ref()
-        .and_then(draft_page)
-        .ok_or(SubmissionError::AssignmentUnavailable)?;
-    submission_url(&page).map(|url| url.to_string())
 }
 
 /// Reads an entire selection without changing its files or any other stored data.
@@ -322,7 +267,9 @@ pub(super) fn handing_in(url: &Url) -> Option<u64> {
     id?.parse().ok()
 }
 
-fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
+/// The draft page of the LMS assignment `raw` names, in the one form Core
+/// compares and opens.
+pub(crate) fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
     let invalid = || {
         SubmissionError::InvalidInput(
             "This assignment has no supported LMS submission page.".into(),

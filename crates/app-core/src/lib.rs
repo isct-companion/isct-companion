@@ -52,6 +52,7 @@ pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
+pub mod hand_in;
 pub(crate) mod html_text;
 pub(crate) mod kyomu_ingest;
 pub mod lifecycle;

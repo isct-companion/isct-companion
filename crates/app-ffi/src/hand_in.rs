@@ -50,7 +50,9 @@ impl Session {
                 .into_iter()
                 .map(|file| (std::path::PathBuf::from(file.path), file.name))
                 .collect();
-            let upload = i.core.school_browser()?.prepare_assignment_submission(
+            let browser = i.core.school_browser()?;
+            let upload = app_core::hand_in::prepare_assignment_submission(
+                &browser,
                 &i.core.store,
                 &assignment_id,
                 paths,

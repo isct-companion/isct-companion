@@ -293,7 +293,6 @@ async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
 async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinations() {
     use crate::school::browser::SubmissionFile;
     let (engine, browser, _) = engine();
-    let store = crate::test_support::data("isct-browser");
     let files = || {
         vec![SubmissionFile::from_bytes(
             "report.txt".into(),
@@ -350,39 +349,10 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         tokio::task::yield_now().await;
         assert_eq!(count_uploads(), if sequence == 1 { 0 } else { 1 });
     }
-    // The phone starts with a selection rather than a workspace. Use the
-    // real stored local assignment state and the same native load callbacks.
-    let update_availability = |accepts: bool| {
-        let row = serde_json::json!({
-            "id": "a", "sourceUrl": "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
-            "dueAt": "2025-01-01T00:00:00Z", "acceptsSubmission": accepts
-        });
-        store
-            .write(None, |transaction| {
-                transaction
-                    .execute(
-                        "INSERT INTO assignments (id,value,hash,updated_at,updated_by,rev)
-                         VALUES ('a',?1,?2,'2025-01-01T00:00:00Z','seed',1)
-                         ON CONFLICT (id) DO UPDATE SET value=excluded.value, hash=excluded.hash, rev=rev+1",
-                        rusqlite::params![row.to_string(), accepts.to_string()],
-                    )
-                    .map_err(crate::data::DataError::from)?;
-                Ok::<_, crate::data::DataError>(())
-            })
-            .unwrap();
-    };
-    let source = crate::test_support::folder("isct-hand-in");
-    let selection = || vec![(source.clone(), "report.txt".into())];
-    let prepare = || engine.prepare_assignment_submission(&store, "a", selection(), messages());
-    update_availability(false);
-    // This selection does not yet exist: the stale target has to fail before
-    // Core even tries to open a file.
-    assert!(matches!(
-        prepare(),
-        Err(SubmissionError::AssignmentUnavailable)
-    ));
-    std::fs::write(&source, b"my report").unwrap();
-    update_availability(true);
+    // The phone hands over a selection rather than a workspace, under a
+    // request of its own.
+    let page = "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100";
+    let prepare = || engine.prepare_draft_upload(page, files(), messages());
     let cancelled = prepare().unwrap();
     engine.cancel_submission(&cancelled.id);
     assert!(!cancelled.dispatched().await);
@@ -427,8 +397,6 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
     listener.page_loaded(loaded(id, 8, &failed.url));
     assert!(!failed.dispatched().await);
     assert!(!browser.unavailable.load(Ordering::Acquire));
-    assert_eq!(std::fs::read(&source).unwrap(), b"my report");
-    std::fs::remove_file(source).unwrap();
     engine.shutdown().await;
 }
 
