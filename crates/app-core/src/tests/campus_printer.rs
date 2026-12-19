@@ -61,17 +61,20 @@ fn the_student_id_comes_only_from_a_verified_account_name() {
         assert_eq!(account, PrinterAccount::Unverified);
         assert_eq!(account.student(), None);
     }
+    let status = serde_json::to_value(CampusPrinterStatus {
+        account: PrinterAccount::of(Ok("24B12345".into())),
+        reach: PrinterReach::Unreachable,
+        #[cfg(any(target_os = "macos", windows))]
+        installed: false,
+    })
+    .unwrap();
     assert_eq!(
-        serde_json::to_value(CampusPrinterStatus {
-            account: PrinterAccount::of(Ok("24B12345".into())),
-            reach: PrinterReach::Unreachable,
-        })
-        .unwrap(),
-        serde_json::json!({
-            "account": { "kind": "ready", "studentId": "24B12345" },
-            "reach": "unreachable"
-        })
+        status["account"],
+        serde_json::json!({ "kind": "ready", "studentId": "24B12345" })
     );
+    assert_eq!(status["reach"], "unreachable");
+    #[cfg(any(target_os = "macos", windows))]
+    assert_eq!(status["installed"], false);
 }
 
 // Every shell words a print's end from this one mapping: each key must have

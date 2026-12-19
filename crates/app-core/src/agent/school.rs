@@ -7,7 +7,7 @@
 //! lost session once; `school_send` takes every other method, asks the
 //! person on every call, and is never repeated after a lost session.
 use super::registry::{Effect, Tool};
-use super::{AgentError, Context};
+use super::{runtime, AgentError, Context};
 use crate::net::{kyomu, Body, BoxFuture, Host, Limits, NetError, NetRequest, Response};
 use crate::plan::AccountWait;
 use crate::school_session::{Attempt, Blocked, OpError, Operation, RunError, Site};
@@ -345,8 +345,7 @@ fn exchange(
                 .into(),
         )
     })?;
-    let runtime = tokio::runtime::Handle::try_current()
-        .map_err(|_| AgentError::Compatibility("no async runtime for school requests".into()))?;
+    let runtime = runtime()?;
     let replayable = matches!(request.method, Method::GET | Method::HEAD);
     let mut operation = Exchange {
         request: &request,

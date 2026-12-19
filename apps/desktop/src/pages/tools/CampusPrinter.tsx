@@ -12,6 +12,7 @@ import { InfoTip, UiButton } from "../../components/ui";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
 import { useToolStatus } from "./useToolStatus";
+import { useBriefFlag } from "../../components/use-brief-flag";
 
 /** What the last Add said, kept as data so it follows a language switch. */
 type Result =
@@ -27,9 +28,12 @@ const resultText = (result: Result) =>
       : result.text;
 
 /**
- * The campus printer: Core verifies the Tokyo Tech account and tries the
- * printer each time the page or the window is shown again and on Check,
- * never in the background. The system print dialog sends jobs through the queue.
+ * The campus printer: Core verifies the Tokyo Tech account, tries the
+ * printer and asks the system for its queue each time the page or the window
+ * is shown again and on Check, never in the background. The system print
+ * dialog sends jobs through the queue. Adding again stays possible once the
+ * queue is there: it updates the queue in place, and the button says "Added"
+ * for a moment after it worked.
  */
 export function CampusPrinter({
   notify,
@@ -37,6 +41,7 @@ export function CampusPrinter({
   notify: (message: string) => void;
 }) {
   const windows = nativeOs() === "windows";
+  const [added, setAdded] = useBriefFlag();
   const { status, setStatus, checking, check } =
     useToolStatus<CampusPrinterStatus>(async () =>
       desktopBridge?.campusPrinterStatus?.(),
@@ -57,23 +62,17 @@ export function CampusPrinter({
           current ? { ...current, account: outcome.account } : current,
         );
         setResult({ kind: "account", account: outcome.account });
-      } else {
-        if (outcome.kind === "added")
-          setStatus((current) =>
-            current ? { ...current, installed: true } : current,
-          );
+      } else if (outcome.kind === "added") {
+        setAdded(true);
+        void check();
+      } else
         setResult({
           kind: "key",
           key:
-            outcome.kind === "added"
-              ? windows
-                ? "tools.campusPrinter.printerAdded"
-                : "tools.campusPrinter.added"
-              : outcome.kind === "cancelled"
-                ? "tools.campusPrinter.cancelled"
-                : "tools.campusPrinter.couldNotAdd",
+            outcome.kind === "cancelled"
+              ? "tools.campusPrinter.cancelled"
+              : "tools.campusPrinter.couldNotAdd",
         });
-      }
     } catch (error) {
       const message = errorText(error);
       setResult({ kind: "error", text: message });
@@ -86,7 +85,8 @@ export function CampusPrinter({
   const ready = status?.account.kind === "ready";
   const reachable = status?.reach === "reachable";
   // One line: what stops printing first, else that it can print and whose
-  // ID it bills. An Add outcome takes its place until the next check.
+  // ID it bills. An Add that did not work takes its place until the next
+  // check.
   const line = checking
     ? t("settings.academicCalendar.checking")
     : result
@@ -97,13 +97,17 @@ export function CampusPrinter({
           ? accountText(status.account)
           : !reachable
             ? t("tools.campusPrinter.connectScienceTokyo")
-            : `${t("tools.campusPrinter.readyToPrint")} · ${accountText(status.account)}`;
+            : `${t(
+                status.installed
+                  ? "tools.campusPrinter.readyToPrint"
+                  : "tools.campusPrinter.addToPrint",
+              )} · ${accountText(status.account)}`;
   // Ready to print is the one good state; an account problem asks for
   // something from the person. An Add outcome stays neutral.
   const tone =
     checking || result || !status
       ? undefined
-      : ready && reachable
+      : ready && reachable && status.installed
         ? "ok"
         : !ready
           ? "warn"
@@ -142,12 +146,12 @@ export function CampusPrinter({
           {ready && (
             <UiButton
               className="button small primary"
-              disabled={adding || checking || status.installed}
+              disabled={adding || checking}
               aria-busy={adding || undefined}
               onClick={() => void add()}
             >
               {t(
-                status.installed
+                added
                   ? "tools.campusPrinter.added"
                   : "tools.campusPrinter.addSystemPrinter",
               )}

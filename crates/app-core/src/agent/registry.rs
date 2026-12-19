@@ -4,7 +4,7 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{assignments, logs, reads, submissions, writes, AgentError, Context};
+use super::{assignments, campus_printer, logs, reads, submissions, writes, AgentError, Context};
 use crate::operation_schema::{input_schema, schema};
 use crate::workspace_changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
@@ -107,6 +107,7 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
         entry::<logs::ApplicationLogs>(),
+        entry::<campus_printer::CampusPrinter>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),
         entry::<writes::WeeklyEventCreate>(),

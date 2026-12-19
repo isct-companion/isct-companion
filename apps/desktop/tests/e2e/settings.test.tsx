@@ -1955,54 +1955,6 @@ describe("Campus VPN", () => {
     TIMEOUT,
   );
 
-  // Adding replaces the queue behind an administrator prompt, so a printer
-  // the system already has must not be added again, until the person removes
-  // it in the system's settings.
-  it(
-    "offers the system printer only while the system does not have it",
-    async () => {
-      let installed = false;
-      const mounted = await mountSettings(paths.tools(), {
-        handle: (command) => {
-          if (command === "plugin:campus-printer|status")
-            return {
-              account: { kind: "ready", studentId: "24M12345" },
-              reach: "reachable",
-              installed,
-            };
-          if (command === "plugin:campus-printer|install") {
-            installed = true;
-            return { kind: "added" };
-          }
-          return undefined;
-        },
-      });
-      app = mounted;
-      const pane = mounted.host.querySelector<HTMLElement>(".page.tools")!;
-      const enabled = (label: string) =>
-        wait(() => {
-          const button = buttonIn(pane, label);
-          expect(button.disabled).toBe(false);
-          return button;
-        });
-      const addedIsOff = () =>
-        wait(() => expect(buttonIn(pane, "Added").disabled).toBe(true));
-
-      await click(await enabled("Add system printer"));
-      await addedIsOff();
-      await click(await enabled("Check again"));
-      await addedIsOff();
-
-      installed = false;
-      await click(await enabled("Check again"));
-      await enabled("Add system printer");
-      expect(
-        mounted.core.commands("plugin:campus-printer|install"),
-      ).toHaveLength(1);
-    },
-    TIMEOUT,
-  );
-
   // A macOS helper waits for the person to allow it in Login Items. Connect
   // must ask for that again rather than spend a one-time APM login on a
   // helper that cannot start the tunnel, and connect once it is allowed.

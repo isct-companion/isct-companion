@@ -4,7 +4,7 @@
 //! unique and settles one whose outcome is unknown; what an agent passes is
 //! only a handle and the summary to compare.
 use super::registry::{Effect, Tool};
-use super::{non_empty, AgentError, Context};
+use super::{non_empty, runtime, AgentError, Context};
 use crate::submissions::{
     ExecuteRequest, Preparation, SubmissionAction, SubmissionError, SubmissionOperation,
     SubmissionService, SubmissionSummary,
@@ -28,12 +28,6 @@ fn service<'a>(cx: &Context<'a>) -> Result<&'a SubmissionService, AgentError> {
     })
 }
 
-/// LMS requests are async; a tool runs on a blocking thread of the shell's
-/// runtime, so it waits for them there.
-fn runtime() -> Result<tokio::runtime::Handle, AgentError> {
-    tokio::runtime::Handle::try_current()
-        .map_err(|_| AgentError::Compatibility("no async runtime for LMS requests".into()))
-}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

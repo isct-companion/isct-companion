@@ -10,8 +10,7 @@ use crate::{core_ports, failed, native_text, CommandError};
 use ::windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_INVALID_PRINTER_NAME, WAIT_OBJECT_0},
-        Graphics::Printing::{ClosePrinter, OpenPrinterW, PRINTER_HANDLE},
+        Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0},
         System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::{
             Shell::{
@@ -51,9 +50,9 @@ use tokio_util::sync::CancellationToken;
 const PORT: u16 = if cfg!(isolated_dev) { 24_762 } else { 24_761 };
 const IPP_PATH: &str = "/ipp/print";
 const PRINTER_NAME: &str = if cfg!(isolated_dev) {
-    "IsctCompanion Dev Campus Printer"
+    app_core::campus_printer::DEV_WINDOWS_QUEUE
 } else {
-    "IsctCompanion Campus Printer"
+    app_core::campus_printer::WINDOWS_QUEUE
 };
 const PRINTER_UUID: &str = if cfg!(isolated_dev) {
     "urn:uuid:4f0c1a3e-6a52-4d1f-9a8e-2b7f0d6c5e19"
@@ -172,6 +171,7 @@ fn message_text(app: &tauri::AppHandle, message: &CampusPrintMessage) -> String 
 /// Starts after Core is available. Keep the binding result for the install
 /// command so a busy port is reported there as well as in the startup log.
 pub(crate) fn start(app: &tauri::AppHandle) {
+    app_core::campus_printer::use_windows_queue(PRINTER_NAME);
     let result = async_runtime::block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)));
     let stop = CancellationToken::new();
     let task = match result {
@@ -214,31 +214,6 @@ pub(crate) fn stop(app: &tauri::AppHandle) {
     if let Some(server) = app.try_state::<PrintServer>() {
         server.stop.cancel();
     }
-}
-
-/// Whether Windows has this build's printer. A failed look leaves adding
-/// possible.
-pub(super) async fn installed() -> bool {
-    // The spooler may take its time to answer.
-    async_runtime::spawn_blocking(|| {
-        let mut printer = PRINTER_HANDLE::default();
-        // SAFETY: the name and the handle's slot outlive the call, and the
-        // handle it opened is closed once.
-        match unsafe { OpenPrinterW(&HSTRING::from(PRINTER_NAME), &mut printer, None) } {
-            Ok(()) => {
-                let _ = unsafe { ClosePrinter(printer) };
-                true
-            }
-            Err(error) => {
-                if error.code() != ERROR_INVALID_PRINTER_NAME.to_hresult() {
-                    log::warn!("[campus-printer] could not look for the printer: {error}");
-                }
-                false
-            }
-        }
-    })
-    .await
-    .unwrap_or(false)
 }
 
 /// Adds or replaces the system printer behind UAC, for the verified student.

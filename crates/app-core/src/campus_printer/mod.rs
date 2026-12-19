@@ -27,7 +27,7 @@
 )]
 
 use crate::school_auth::SchoolAuthProfile;
-use crate::school_session::WebStop;
+use crate::school_session::{SchoolSessions, WebStop};
 use crate::Core;
 use adpt_printer::StudentId;
 use serde::Serialize;
@@ -47,6 +47,7 @@ pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Whose jobs the printer would bill, as the setting shows it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PrinterAccount {
     /// Verified now: jobs bill this student ID.
@@ -91,6 +92,7 @@ impl PrinterAccount {
 
 /// Whether the printer answered just now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum PrinterReach {
     Reachable,
@@ -100,21 +102,105 @@ pub(crate) enum PrinterReach {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CampusPrinterStatus {
     pub account: PrinterAccount,
     pub(crate) reach: PrinterReach,
+    /// Whether the system has the app's queue: on macOS one that bills this
+    /// account's student ID, on Windows the app's own, which bills whoever is
+    /// verified at each job. Adding it again stays possible either way: that
+    /// updates the queue in place.
+    #[cfg(any(target_os = "macos", windows))]
+    pub installed: bool,
 }
 
+/// The Windows queue's name, and the development app's, which runs beside
+/// the release app with a queue of its own.
+#[cfg(windows)]
+pub const WINDOWS_QUEUE: &str = "IsctCompanion Campus Printer";
+#[cfg(windows)]
+pub const DEV_WINDOWS_QUEUE: &str = "IsctCompanion Dev Campus Printer";
+
+/// The queue this process's app installs, named once by its entry.
+#[cfg(windows)]
+static QUEUE_NAME: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Names the queue this process's app installs, [`WINDOWS_QUEUE`] or
+/// [`DEV_WINDOWS_QUEUE`]; only the first name given counts.
+#[cfg(windows)]
+pub fn use_windows_queue(name: &'static str) {
+    QUEUE_NAME.get_or_init(|| name);
+}
+
+/// Whether CUPS has the queue that bills `account`'s student ID.
 #[cfg(target_os = "macos")]
-impl CampusPrinterStatus {
-    /// Whether `devices`, what `lpstat -v` printed, lists the queue that
-    /// bills this account.
-    pub fn queue_installed(&self, devices: &str) -> bool {
-        self.account
-            .student()
-            .is_some_and(|student| adpt_printer::cups::lists_queue(&student, devices))
+async fn installed(account: &PrinterAccount) -> bool {
+    let Some(student) = account.student() else {
+        return false;
+    };
+    looked(
+        tokio::task::spawn_blocking(move || {
+            adpt_printer::cups::has_queue(&student).map_err(|error| error.to_string())
+        })
+        .await,
+    )
+}
+
+/// Whether the spooler has the app's queue, which bills whoever is verified
+/// at each job.
+#[cfg(windows)]
+async fn installed(_: &PrinterAccount) -> bool {
+    let Some(&name) = QUEUE_NAME.get() else {
+        log::error!("[campus-printer] the entry named no Windows queue");
+        return false;
+    };
+    looked(
+        tokio::task::spawn_blocking(move || {
+            adpt_printer::spooler::has_queue(name).map_err(|error| error.to_string())
+        })
+        .await,
+    )
+}
+
+/// A queue lookup's answer. One that failed reads as missing, which leaves
+/// adding possible; the log has why.
+#[cfg(any(target_os = "macos", windows))]
+fn looked(found: Result<Result<bool, String>, tokio::task::JoinError>) -> bool {
+    match found {
+        Ok(Ok(found)) => found,
+        Ok(Err(error)) => {
+            log::warn!("[campus-printer] could not look for the queue: {error}");
+            false
+        }
+        Err(error) => {
+            log::warn!("[campus-printer] the queue lookup stopped: {error}");
+            false
+        }
     }
+}
+
+/// What the printer setting, `campus-printer.status` and the agent show: the
+/// verified student ID and whether the printer answers, found together, and
+/// on the desktops whether the system has the app's queue.
+pub(crate) async fn status(sessions: &SchoolSessions) -> CampusPrinterStatus {
+    let (account, reach) = tokio::join!(
+        account(sessions),
+        probe_at(adpt_printer::ADDRESS, PROBE_TIMEOUT)
+    );
+    let status = CampusPrinterStatus {
+        #[cfg(any(target_os = "macos", windows))]
+        installed: installed(&account).await,
+        account,
+        reach,
+    };
+    log::info!("[campus-printer] status {status:?}");
+    status
+}
+
+/// Whose jobs the printer would bill now, verified for this call.
+async fn account(sessions: &SchoolSessions) -> PrinterAccount {
+    PrinterAccount::of(sessions.verified_account_name(STUDENT_ACCOUNT).await)
 }
 
 /// One TCP connect to `address` within `within`.
@@ -330,26 +416,20 @@ pub const CAPABILITIES: Capabilities = Capabilities {
 };
 
 impl Core {
-    /// What the printer setting shows when it opens or the person clicks
-    /// it: the verified student ID and whether the printer answers, found
-    /// together.
+    /// The printer's status ([`status`]), when the person opens or clicks
+    /// the setting or an entry asks, never in the background.
     pub async fn campus_printer_status(&self) -> CampusPrinterStatus {
-        let (account, reach) = tokio::join!(
-            self.campus_printer_account(),
-            probe_at(adpt_printer::ADDRESS, PROBE_TIMEOUT)
-        );
-        log::info!("[campus-printer] status {account:?} {reach:?}");
-        CampusPrinterStatus { account, reach }
+        status(self.sessions()).await
     }
 
     /// Whose jobs the printer would bill now, verified for this call.
     pub async fn campus_printer_account(&self) -> PrinterAccount {
-        PrinterAccount::of(self.sessions().verified_account_name(STUDENT_ACCOUNT).await)
+        account(self.sessions()).await
     }
 
     /// The queue's root step for the verified student ID, printable only by
     /// `login` (the system account installing it), with its PPD at
-    /// `ppd_path`. Installing again updates the same queue.
+    /// `ppd_path`. Installing again updates the same queue in place.
     #[cfg(target_os = "macos")]
     pub async fn campus_printer_install(
         &self,

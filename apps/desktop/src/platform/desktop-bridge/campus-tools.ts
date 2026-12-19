@@ -52,7 +52,8 @@ export type PrinterAccount =
 export type CampusPrinterStatus = {
   account: PrinterAccount;
   reach: "reachable" | "unreachable";
-  /** The system has this build's printer, for this account. */
+  /** The system has the app's queue: on macOS one billing this account's
+   * student ID, on Windows the app's own. */
   installed: boolean;
 };
 /** How adding the printer to the system ended. */
@@ -88,7 +89,8 @@ export interface CampusToolsBridge {
     leaveScienceTokyoX: boolean,
     onStep: (step: CampusWifiStep) => void,
   ): Promise<CampusWifiOutcome>;
-  /** The verified student ID and whether the printer answers, found once. */
+  /** Core's `campus-printer.status`: the verified student ID, whether the
+   * printer answers and whether the system has the queue, found once. */
   campusPrinterStatus?(): Promise<CampusPrinterStatus>;
   /** Adds the system printer, or replaces it, behind the system's administrator
    * prompt, which shows `prompt` on macOS. */

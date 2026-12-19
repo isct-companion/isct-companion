@@ -4,8 +4,9 @@
 //! arguments, calls Core and prints; it decides nothing itself.
 //!
 //! Answers go to stdout as JSON, failures to stderr with Core's code. It
-//! starts no background work, reads nothing from the network, and the school
-//! accounts are out of its reach.
+//! starts no background work, reads no school data from the network (an
+//! operation such as `campus-printer status` may try a campus device), and the
+//! school accounts are out of its reach.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
@@ -77,6 +78,13 @@ fn open(folder: Option<&PathBuf>) -> Result<Core, CoreFailure> {
     core.course_files
         .start(documents)
         .map_err(|error| CoreFailure::of(&error))?;
+    // The same app's printer queue as its data folder.
+    #[cfg(windows)]
+    app_core::campus_printer::use_windows_queue(if cfg!(debug_assertions) {
+        app_core::campus_printer::DEV_WINDOWS_QUEUE
+    } else {
+        app_core::campus_printer::WINDOWS_QUEUE
+    });
     Ok(core)
 }
 

@@ -30,6 +30,7 @@ name = "adpt-printer"
 version = "1.0.0-rc.1"
 dependencies = [
  "socket2",
+ "windows",
 ]
 
 [[package]]
