@@ -783,7 +783,7 @@ async fn initialize(
         #[cfg(not(feature = "demo"))]
         let auth = Arc::new(SchoolAuthService::with_status_cache(
             Vault(vault),
-            data.join("school-credential-status.json"),
+            data.join(app_core::school_auth::STATUS_FILE),
         ));
         // A provider runs only with its store: iCloud needs `NativeCloud`,
         // Drive a Drive port. Core reads Drive's saved authorization itself.

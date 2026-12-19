@@ -65,10 +65,12 @@ pub mod net;
 pub mod notes;
 pub mod notification;
 pub mod oauth;
-#[cfg(any(feature = "cli", feature = "agent"))]
+#[cfg(feature = "operations")]
 mod operation_schema;
-#[cfg(feature = "cli")]
+#[cfg(feature = "operations")]
 pub mod operations;
+#[cfg(feature = "os-vault")]
+pub mod os_vault;
 pub mod plan;
 pub mod ports;
 pub(crate) mod read_failure;

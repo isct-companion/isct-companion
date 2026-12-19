@@ -1,7 +1,9 @@
 #[cfg(not(feature = "demo"))]
-use crate::{commands::cloud::SystemBrowser, secrets::OsSecretVault};
+use crate::commands::cloud::SystemBrowser;
 use crate::{require_local_main, CommandError};
 use app_core::exam_share::{ExamAction, ExamAnswer, ExamError, ExamUploadFile};
+#[cfg(not(feature = "demo"))]
+use app_core::os_vault::OsVault;
 #[cfg(not(feature = "demo"))]
 use app_core::{exam_share::ExamSignIn, oauth::code_exchange};
 use std::{
@@ -14,7 +16,7 @@ use uuid::Uuid;
 
 /// Open Core's ScienceTokyoExam client with the system browser for sign-in.
 #[cfg(not(feature = "demo"))]
-pub(crate) fn open(app: &tauri::AppHandle, vault: OsSecretVault) {
+pub(crate) fn open(app: &tauri::AppHandle, vault: OsVault) {
     let sign_in = code_exchange::installed_client().map(|client| ExamSignIn {
         client,
         browser: Arc::new(SystemBrowser(app.clone())),

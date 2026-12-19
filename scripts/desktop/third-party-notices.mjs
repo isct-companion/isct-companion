@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { targetOs } from "./desktop-target.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)/i;
@@ -65,7 +66,29 @@ function npmComponents(moduleIds) {
   });
 }
 
+/** The crates linked into the programs the app ships for `target`. */
 function crateComponents(target) {
+  const programs = [["apps/desktop/src-tauri/Cargo.toml"]];
+  // The command line inside the Mac app (`macos-cli.mjs`).
+  if (targetOs(target) === "macos")
+    programs.push(["crates/app-core/Cargo.toml", "cli-app-login"]);
+  const shipped = new Map(
+    programs
+      .flatMap(([manifest, features]) => linkedCrates(target, manifest, features))
+      .map((pkg) => [pkg.id, pkg]),
+  );
+  return [...shipped.values()].map((pkg) => ({
+    group: "native",
+    name: pkg.name,
+    version: pkg.version,
+    license: pkg.license ?? "UNKNOWN",
+    url: pkg.repository ?? pkg.homepage ?? undefined,
+    authors: pkg.authors?.length ? pkg.authors : undefined,
+    texts: licenseTexts(path.dirname(pkg.manifest_path)),
+  }));
+}
+
+function linkedCrates(target, manifest, features) {
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
@@ -75,7 +98,8 @@ function crateComponents(target) {
         "1",
         "--locked",
         "--manifest-path",
-        path.join(root, "apps/desktop/src-tauri/Cargo.toml"),
+        path.join(root, manifest),
+        ...(features ? ["--features", features] : []),
         "--filter-platform",
         target,
       ],
@@ -94,17 +118,9 @@ function crateComponents(target) {
     for (const dep of nodes.get(id)?.deps ?? [])
       if (dep.dep_kinds.some((kind) => kind.kind === null)) stack.push(dep.pkg);
   }
-  return metadata.packages
-    .filter((pkg) => shipped.has(pkg.id) && pkg.id !== own)
-    .map((pkg) => ({
-      group: "native",
-      name: pkg.name,
-      version: pkg.version,
-      license: pkg.license ?? "UNKNOWN",
-      url: pkg.repository ?? pkg.homepage ?? undefined,
-      authors: pkg.authors?.length ? pkg.authors : undefined,
-      texts: licenseTexts(path.dirname(pkg.manifest_path)),
-    }));
+  return metadata.packages.filter(
+    (pkg) => shipped.has(pkg.id) && pkg.id !== own,
+  );
 }
 
 function modelComponents() {

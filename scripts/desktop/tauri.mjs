@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { nativeOAuthEnv } from "../lib/oauth-config.mjs";
 import { macosBuildSigning } from "./macos-signing.mjs";
+import { withMacCli } from "./macos-cli.mjs";
 import { macWidgets } from "./macos-widgets.mjs";
 import { developmentVersion } from "../lib/build-version.mjs";
 import { campusVpnBundle } from "./bundle-vpn.mjs";
@@ -55,9 +56,18 @@ const isolatedApp = isolated
   : undefined;
 if (isolated)
   console.log(`Development app: ${host}, separate from the release app.`);
+// Only a build signed as the release app may open its saved school accounts.
+const macSigning =
+  signing.entitled && packagesApp
+    ? withMacCli(root, flags, signing.macOS, {
+        version: version ?? packageVersion,
+        host,
+        debug,
+      })
+    : signing.macOS;
 const macConfig =
   macOS && packagesApp && !noSign
-    ? macWidgets(root, target, signing.macOS, {
+    ? macWidgets(root, target, macSigning, {
         version: packageVersion,
         host,
         debug,

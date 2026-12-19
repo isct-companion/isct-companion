@@ -316,6 +316,9 @@ pub(super) struct CourseAnswer {
     assignments: Vec<dto::Assignment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     syllabus_url: Option<String>,
+    /// The dates set for an intensive course.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intensive: Option<dto::Intensive>,
 }
 
 impl Tool for Course {
@@ -361,6 +364,11 @@ impl Tool for Course {
                 .map(dto::Assignment::from_row)
                 .collect::<Result<_, _>>()?,
             syllabus_url: crate::schedule::course_detail(&workspace, &school, id).syllabus_url,
+            intensive: visible_rows(&workspace, "intensiveSchedules")
+                .iter()
+                .find(of_course)
+                .map(pick)
+                .transpose()?,
         })
     }
 }

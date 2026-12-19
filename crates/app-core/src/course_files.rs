@@ -70,8 +70,9 @@ impl CourseFiles {
             StorageError::Storage(format!("course storage settings are unreadable: {error}"))
         };
         match fs::read_to_string(self.choice()) {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map(Some)
+            // Releases before `storage::canonical` saved a `\\?\` path on Windows.
+            Ok(raw) => serde_json::from_str::<PathBuf>(&raw)
+                .map(|path| Some(crate::storage::plain(&path).to_path_buf()))
                 .map_err(|error| unreadable(error.to_string())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(unreadable(error.to_string())),
@@ -97,9 +98,9 @@ impl CourseFiles {
         let failed = StorageError::Storage;
         let choice = self.choice();
         let root = match folder {
-            Some(folder) => folder
-                .canonicalize()
-                .map_err(|error| failed(error.to_string()))?,
+            Some(folder) => {
+                crate::storage::canonical(folder).map_err(|error| failed(error.to_string()))?
+            }
             None => self
                 .own
                 .get()

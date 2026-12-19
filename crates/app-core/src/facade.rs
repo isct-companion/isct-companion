@@ -378,6 +378,8 @@ impl Core {
         #[cfg(feature = "agent")]
         let agent = AgentService::new(
             store.clone(),
+            course_files.clone(),
+            plan_hints.clone(),
             assignment_workspaces.clone(),
             submissions.clone(),
             #[cfg(debug_assertions)]

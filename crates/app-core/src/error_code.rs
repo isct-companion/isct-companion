@@ -96,6 +96,7 @@ codes! {
     OtpImportUnsupported => "otp-import-unsupported",
     AgentDisabled => "agent-disabled",
     AgentPortInUse => "agent-port-in-use",
+    AgentClientSetup => "agent-client-setup",
     CopyFailed => "copy-failed",
     ShareFailed => "share-failed",
     OpenFailed => "open-failed",
