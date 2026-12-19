@@ -1,12 +1,7 @@
 //! Restore records for the last visible school page.
 use super::*;
 use crate::browser::policy::restore_record;
-
-#[derive(Deserialize, Serialize)]
-pub(super) struct RestoreRecord {
-    pub(super) site: SchoolSite,
-    pub(super) url: String,
-}
+use app_infra::web_view::{forget_last_page, LastPage};
 
 impl SchoolBrowserEngine {
     pub fn configure_restore(
@@ -16,11 +11,8 @@ impl SchoolBrowserEngine {
     ) -> Result<bool, SchoolBrowserError> {
         let _restore_io = self.0.restore_io.guard();
         if !enabled {
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(SchoolBrowserError::Storage(error.to_string())),
-            }
+            forget_last_page(&path)
+                .map_err(|error| SchoolBrowserError::Storage(error.to_string()))?;
         }
         let current = {
             let mut state = self.0.state.guard();
@@ -34,9 +26,7 @@ impl SchoolBrowserEngine {
         };
         if enabled {
             if let Some((site, url)) = current {
-                let bytes = serde_json::to_vec(&RestoreRecord { site, url })
-                    .map_err(|error| SchoolBrowserError::Storage(error.to_string()))?;
-                app_infra::files::durable_replace(&path, &bytes).map_err(|error| {
+                LastPage { site, url }.write(&path).map_err(|error| {
                     SchoolBrowserError::Storage(app_infra::files::failure_text(&error))
                 })?;
             }
@@ -46,8 +36,7 @@ impl SchoolBrowserEngine {
 
     pub(super) fn restored_target(&self, site: SchoolSite) -> Option<String> {
         let path = self.0.state.guard().restore.clone()?.0;
-        let bytes = std::fs::read(path).ok()?;
-        let record: RestoreRecord = serde_json::from_slice(&bytes).ok()?;
+        let record = LastPage::<SchoolSite>::read(&path)?;
         (record.site == site)
             .then(|| restore_record(&record.url))
             .flatten()
@@ -66,21 +55,17 @@ impl Inner {
         site: SchoolSite,
         url: String,
     ) {
-        let record = RestoreRecord { site, url };
-        if let Ok(bytes) = serde_json::to_vec(&record) {
-            let owner = self.clone();
-            let tasks = self.tasks.clone();
-            let _entered = self.runtime.enter();
-            tasks.spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _io = owner.restore_io.guard();
-                    let current = owner.state.with(|state| state.restore.clone());
-                    if current == Some((path.clone(), epoch)) {
-                        let _ = app_infra::files::durable_replace(&path, &bytes);
-                    }
-                })
-                .await;
-            });
-        }
+        let record = LastPage { site, url };
+        let owner = self.clone();
+        self.tasks.spawn_on(&self.runtime, async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _io = owner.restore_io.guard();
+                let current = owner.state.with(|state| state.restore.clone());
+                if current == Some((path.clone(), epoch)) {
+                    let _ = record.write(&path);
+                }
+            })
+            .await;
+        });
     }
 }

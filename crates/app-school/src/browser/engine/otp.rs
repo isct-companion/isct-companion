@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::{session::auth::EnrollmentError, session::fresh_otp};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;

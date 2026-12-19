@@ -98,13 +98,6 @@ impl State {
         }
         seats
     }
-
-    /// Where the person's own page goes on a reopen, with the moment it is
-    /// waited from: its last page and whether it failed.
-    fn page_mark(&self, browser: BrowserId) -> Option<(u64, bool)> {
-        let page = self.views.window(browser)?.page();
-        Some((page.sequence(), page.failure().is_some()))
-    }
 }
 
 impl Inner {
@@ -126,36 +119,23 @@ impl Inner {
         let inner = self.clone();
         self.tasks.spawn_on(&self.runtime, async move {
             let _turn = inner.reopen_turn.lock().await;
-            let mut done = Vec::new();
-            loop {
-                let next = inner.state.with(|state| {
+            let reopen = |done: &[BrowserId]| {
+                let (page, target) = inner.state.with(|state| {
                     let browser = to_reopen(&state.seats(profile), except)
                         .into_iter()
                         .find(|browser| !done.contains(browser))?;
+                    let sequence = state.views.window(browser)?.page().sequence();
                     let target = state.visit(browser)?.reopen(browser.site)?;
-                    Some((browser, target, state.page_mark(browser)))
-                });
-                let Some((browser, target, mark)) = next else {
-                    break;
-                };
-                done.push(browser);
-                let mut moved = inner.page_moves.subscribe();
+                    Some((PageId { browser, sequence }, target))
+                })?;
+                let browser = page.browser;
                 log::info!(target: "app_school::browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
-                if inner
-                    .dispatch(browser, BrowserAction::Navigate(target))
-                    .is_err()
-                {
-                    continue;
-                }
-                let _ = tokio::time::timeout(REOPEN_WAIT, async {
-                    while moved.changed().await.is_ok() {
-                        if inner.state.with(|state| state.page_mark(browser)) != mark {
-                            break;
-                        }
-                    }
-                })
-                .await;
-            }
+                let sent = inner.dispatch(browser, BrowserAction::Navigate(target));
+                Some((page, sent.is_ok()))
+            };
+            let moved_on = |page| inner.state.with(|state| state.views.moved_on(page));
+            let moves = &inner.page_moves;
+            moves.open_in_turn(REOPEN_WAIT, reopen, moved_on).await;
         });
     }
 
@@ -197,10 +177,6 @@ impl Inner {
         self.tasks.spawn_on(&self.runtime, async move {
             sessions.passed_on_web(profile, &url).await;
         });
-    }
-
-    pub(super) fn page_moved(&self) {
-        self.page_moves.send_modify(|moves| *moves += 1);
     }
 }
 

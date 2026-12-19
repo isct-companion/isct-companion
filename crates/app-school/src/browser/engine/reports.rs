@@ -117,7 +117,7 @@ impl Inner {
             Some((visit.arrived(&event.url), signed_in, None))
         });
         if let Some((left, signed_in, own)) = moved {
-            self.page_moved();
+            self.page_moves.moved();
             if let Some(own) = own {
                 self.publish_page(browser.site);
                 self.return_to(browser, own);
@@ -176,7 +176,7 @@ impl Inner {
             return;
         };
         if let Some(own) = own {
-            self.page_moved();
+            self.page_moves.moved();
             if foreground {
                 self.publish_page(site);
             }
@@ -184,7 +184,7 @@ impl Inner {
             return;
         }
         self.left_hand_in(left);
-        self.page_moved();
+        self.page_moves.moved();
         if signed_in {
             self.signed_in(browser);
         }
@@ -258,7 +258,7 @@ impl Inner {
                 }
             }
         });
-        self.page_moved();
+        self.page_moves.moved();
         self.publish_page(browser.site);
         self.landed(browser, event.cause, Landing::Failed);
     }

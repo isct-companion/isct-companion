@@ -21,11 +21,10 @@ use crate::{
 use app_infra::{
     lock::Guarded,
     tasks::RuntimeTasks,
-    web_view::{bare_path, browsing_url, PageState, Views},
+    web_view::{bare_path, browsing_url, PageMoves, PageState, Views},
 };
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{
@@ -83,9 +82,8 @@ struct Inner {
     /// is the last sent.
     look: Mutex<Vec<String>>,
     clock: Clock,
-    /// Moves whenever a view's or popup's page arrives or fails
-    /// (`shared::reopen_stuck` waits on it).
-    page_moves: tokio::sync::watch::Sender<u64>,
+    /// What waits for a page to arrive or fail hears it here.
+    page_moves: PageMoves,
     /// One pass of `shared::reopen_stuck` at a time.
     reopen_turn: tokio::sync::Mutex<()>,
 }
@@ -221,7 +219,7 @@ impl SchoolBrowserEngine {
             hand_in_left: Mutex::new(None),
             look: Mutex::new(Vec::new()),
             clock,
-            page_moves: tokio::sync::watch::channel(0).0,
+            page_moves: PageMoves::default(),
             reopen_turn: tokio::sync::Mutex::new(()),
         });
         let listener: Arc<dyn BrowserListener<SchoolSite>> =

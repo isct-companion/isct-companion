@@ -37,13 +37,9 @@ impl Inner {
             })?;
             return Ok(action);
         }
-        let navigation = matches!(
-            command,
-            BrowserAction::Navigate(_) | BrowserAction::GoBack | BrowserAction::GoForward
-        );
         let mut superseded = None;
         // A navigation Core sends leaves the failure it may fix behind.
-        let cleared = navigation
+        let cleared = command.navigates()
             && self.state.with(|state| {
                 if let Some(view) = state.views.get_mut(browser.site).filter(|_| op.is_none()) {
                     superseded = view.own.op.take();

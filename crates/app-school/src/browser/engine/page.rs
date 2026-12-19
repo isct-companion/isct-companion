@@ -1,6 +1,7 @@
 //! What the person sees of a site, published as `SchoolWebPage`, and the look
 //! its pages take.
 use super::*;
+use app_infra::web_view::send_look;
 
 impl State {
     /// Whose styles the page the person sees of `site` takes: a view passes
@@ -151,11 +152,7 @@ impl Inner {
         let scripts = self
             .state
             .with(|state| crate::browser::presets::document_scripts(&state.customizations));
-        if *sent != scripts {
-            self.browser.set_look(scripts.clone())?;
-            *sent = scripts;
-        }
-        Ok(())
+        send_look(self.browser.as_ref(), &mut sent, scripts)
     }
 
     pub(super) fn notice(&self, site: SchoolSite, notice: SchoolWebNotice) {

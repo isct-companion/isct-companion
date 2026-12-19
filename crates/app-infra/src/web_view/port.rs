@@ -43,6 +43,13 @@ pub enum BrowserAction<S> {
     },
 }
 
+impl<S> BrowserAction<S> {
+    /// Whether it sends the view somewhere.
+    pub fn navigates(&self) -> bool {
+        matches!(self, Self::Navigate(_) | Self::GoBack | Self::GoForward)
+    }
+}
+
 /// A script that can contain a secret, so it has no `Debug`.
 #[derive(Clone, Eq, PartialEq)]
 pub struct PageScript(pub String);

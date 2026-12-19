@@ -435,6 +435,7 @@ checks:
     covers:
       - crates/app-school/src/session/exchange.rs
       - crates/app-school/src/session/cookies.rs
+      - crates/app-infra/src/web_view/stores.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
@@ -1890,6 +1891,7 @@ checks:
       Core's and tested there.
     covers:
       - crates/app-school/src/browser/policy.rs
+      - crates/app-infra/src/web_view/rules.rs
       - crates/app-school/src/session/address.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_webview2/**
@@ -4331,6 +4333,7 @@ checks:
     covers:
       - crates/app-core/src/assignments/workspaces.rs
       - crates/app-school/src/browser/policy.rs
+      - crates/app-infra/src/web_view/rules.rs
       - crates/app-school/src/session/address.rs
       - crates/app-school/src/browser/engine/requests.rs
       - crates/app-school/src/browser/engine/uploads.rs
@@ -5187,7 +5190,7 @@ checks:
       is written again on its next page; the platform stores are not
       reachable from them.
     covers:
-      - crates/app-school/src/session/web.rs
+      - crates/app-infra/src/web_view/stores.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
@@ -10079,5 +10082,6 @@ checks:
       rule itself is covered by Core's school-browser suite.
     covers:
       - crates/app-school/src/browser/policy.rs
+      - crates/app-infra/src/web_view/rules.rs
       - crates/app-school/src/session/address.rs
     verified: null

@@ -809,7 +809,7 @@ impl Inner {
             self.sync_cover(site);
             self.publish_page(site);
             {
-                self.page_moved();
+                self.page_moves.moved();
                 self.hand_over(site);
             }
         }

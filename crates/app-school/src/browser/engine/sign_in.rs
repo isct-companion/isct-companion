@@ -302,16 +302,13 @@ impl SchoolBrowserEngine {
                 break;
             };
             self.0.close_popups(site);
-            let mut moved = self.0.page_moves.subscribe();
+            let arrival = self.0.page_moves.watch();
             self.0.start(site, browser, profile, Start::Go(url.clone()));
-            let _ = tokio::time::timeout(ARRIVE_WAIT, async {
-                while self.0.state.with(|state| state.op(site).is_some()) {
-                    if moved.changed().await.is_err() {
-                        break;
-                    }
-                }
-            })
-            .await;
+            arrival
+                .until(ARRIVE_WAIT, || {
+                    self.0.state.with(|state| state.op(site).is_none())
+                })
+                .await;
             shown = Some((browser, (site, url)));
         }
         shown.map(|(browser, _)| browser)
