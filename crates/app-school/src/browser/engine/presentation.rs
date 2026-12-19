@@ -1,12 +1,6 @@
 use super::*;
 use crate::browser::SchoolWebSurface;
 
-impl State {
-    pub(super) fn browsing(&self) -> Option<SchoolSite> {
-        self.foreground.as_ref().map(|front| front.site)
-    }
-}
-
 impl SchoolBrowserEngine {
     /// Puts `surface` in front with `site`'s view. Returns the site when its
     /// page came back into the person's sight after `REFRESH_AFTER_AWAY`; the
@@ -44,25 +38,18 @@ impl SchoolBrowserEngine {
         let site = front.as_ref().map(|front| front.site);
         let (previous, back) = {
             let mut state = self.0.state.guard();
-            if releasing.is_some()
-                && releasing != state.foreground.as_ref().map(|front| front.id.as_str())
-            {
+            if releasing.is_some_and(|surface| !state.views.presents(surface)) {
                 return Ok(None);
             }
-            if let Some(front) = &front {
-                if let Some(view) = state.views.get_mut(&front.site) {
-                    view.presenter = Some(front.id.clone());
-                }
-            }
-            if state.foreground == front {
+            if !state.views.claim(front.as_ref()) {
                 return Ok(None);
             }
-            let previous = state.browsing();
+            let previous = state.views.on_screen();
             let before = state.seen();
             // All hosts enqueue this port on their UI transport. Ordering the
             // command with the ownership change also orders a late leave.
             self.0.browser.present(front.clone())?;
-            state.foreground = front;
+            state.views.bring_to_front(front);
             let back = state.sight_changed(before, (self.0.clock)());
             if previous == site {
                 return Ok(back);

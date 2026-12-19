@@ -75,19 +75,16 @@ pub(super) fn by_hand(seats: &[Seat], except: Option<BrowserId>) -> bool {
 impl State {
     pub(super) fn seats(&self, profile: SchoolAuthProfile) -> Vec<Seat> {
         let mut seats = Vec::new();
-        for (site, view) in &self.views {
-            if site_profile(*site) != Some(profile) {
+        for (site, view) in self.views.iter() {
+            if site_profile(site) != Some(profile) {
                 continue;
             }
-            let browsers = std::iter::once(view.id).chain(view.popups.iter().map(|popup| popup.id));
-            for browser in browsers {
-                let Some(url) = self
-                    .known_url(browser)
-                    .and_then(|url| Url::parse(&url).ok())
-                else {
+            for window in view.windows() {
+                let browser = window.id();
+                let Some(url) = self.url_of(browser) else {
                     continue;
                 };
-                let visit = self.visit(browser).cloned().unwrap_or_default();
+                let visit = &window.own;
                 seats.push(Seat {
                     browser,
                     url,
@@ -95,7 +92,7 @@ impl State {
                     spent: visit.spent(),
                     offer: visit.offer,
                     shown: self.shown(browser),
-                    busy: view.op.as_ref().is_some_and(|op| op.browser == browser),
+                    busy: view.own.op.as_ref().is_some_and(|op| op.browser == browser),
                 });
             }
         }
@@ -105,14 +102,8 @@ impl State {
     /// Where the person's own page goes on a reopen, with the moment it is
     /// waited from: its last page and whether it failed.
     fn page_mark(&self, browser: BrowserId) -> Option<(u64, bool)> {
-        let view = self.views.get(&browser.site)?;
-        if view.id == browser {
-            return Some((view.last_page, view.failure.is_some()));
-        }
-        view.popups
-            .iter()
-            .find(|popup| popup.id == browser)
-            .map(|popup| (popup.last_page, popup.failure.is_some()))
+        let page = self.views.window(browser)?.page();
+        Some((page.sequence(), page.failure().is_some()))
     }
 }
 
@@ -176,9 +167,7 @@ impl Inner {
         log::info!(target: "app_school::browser", "{:?} signed in; opening its own page host={} path={}", browser.site, own.host_str().unwrap_or("-"), bare_path(&own));
         let op = self.state.with(|state| {
             state
-                .views
-                .get(&browser.site)
-                .and_then(|view| view.op.as_ref())
+                .op(browser.site)
                 .filter(|op| op.browser == browser)
                 .map(WebOp::id)
         });

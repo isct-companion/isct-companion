@@ -24,7 +24,7 @@ impl State {
     /// The site whose page the person sees: the one on screen while the app
     /// is in front.
     pub(super) fn seen(&self) -> Option<SchoolSite> {
-        self.browsing().filter(|_| !self.app_away)
+        self.views.on_screen().filter(|_| !self.app_away)
     }
 
     /// What the person sees may have changed from `before` at `now`: a page
@@ -89,21 +89,23 @@ impl SchoolBrowserEngine {
     /// recovery and button decide), and a page outside the school sites.
     pub(super) fn refresh_after_away(&self, site: SchoolSite) {
         let due = self.0.state.with(|state| {
-            let Some(view) = state.views.get(&site) else {
+            let Some(view) = state.views.get(site) else {
                 return false;
             };
-            if state.hand(site).is_some() {
+            if state.hand(site).is_some() || view.popups() > 0 {
                 return false;
             }
+            let page = view.main().page();
+            let Some(url) = page.url() else {
+                return false;
+            };
             state.seen() == Some(site)
                 && site_profile(site).is_some()
-                && view.last_page > 0
-                && view.popups.is_empty()
-                && view.op.is_none()
+                && view.own.op.is_none()
                 && !state.enrolling(site)
-                && view.failure.is_none()
-                && !outside_school(&view.url)
-                && Url::parse(&view.url).is_ok_and(|url| !is_sign_in_page(&url))
+                && page.failure().is_none()
+                && !outside_school(url)
+                && Url::parse(url).is_ok_and(|url| !is_sign_in_page(&url))
         });
         if due {
             log::info!(target: "app_school::browser", "reopening after time away site={site:?}");

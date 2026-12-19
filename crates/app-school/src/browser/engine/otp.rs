@@ -118,17 +118,14 @@ impl State {
     }
 
     fn otp_document(&self, page: PageId) -> bool {
-        self.browsing() == Some(SITE)
+        self.views.on_screen() == Some(SITE)
             && self.hand(SITE).is_none()
             && page.browser.site == SITE
-            && self.views.get(&SITE).is_some_and(|view| {
-                view.id == page.browser
-                    && view.last_page == page.sequence
-                    && view.navigation.is_none()
-                    && !view.otp_loading
-                    && !view.covered
-                    && view.popups.is_empty()
-            })
+            && self.views.settled(page)
+            && self
+                .views
+                .get(SITE)
+                .is_some_and(|view| !view.own.otp_loading && !view.own.covered)
     }
 }
 
@@ -151,13 +148,13 @@ impl SchoolBrowserEngine {
             if state.otp.as_ref().is_some_and(Enrollment::prevents_restart) {
                 return false;
             }
-            let Some(view) = state.views.get(&SITE) else {
+            let Some(view) = state.views.get(SITE) else {
                 return false;
             };
             if let Some(old) = state.otp.as_mut() {
                 old.stop();
             }
-            let first_page = view.last_page;
+            let first_page = view.main().page().sequence();
             state.otp = Some(Enrollment {
                 view: SchoolOtpEnrollment {
                     id,
@@ -261,8 +258,8 @@ impl Inner {
             otp_path(url).is_some()
                 && state
                     .views
-                    .get(&SITE)
-                    .is_some_and(|view| view.url == url.as_str())
+                    .get(SITE)
+                    .is_some_and(|view| view.main().page().url() == Some(url.as_str()))
                 && state.otp_document(page)
                 && state.otp.as_ref().is_some_and(|otp| {
                     otp.request == Some((page, action))
@@ -411,10 +408,10 @@ impl Inner {
     pub(super) fn resume_otp(&self) {
         let waiting = self.state.with(|state| {
             let otp = state.otp.as_ref().filter(|otp| otp.active())?;
-            let view = state.views.get(&SITE)?;
+            let main = state.views.get(SITE)?.main();
             let page = PageId {
-                browser: view.id,
-                sequence: view.last_page,
+                browser: main.id(),
+                sequence: main.page().sequence(),
             };
             Some((otp.view.id, page))
         });
@@ -438,8 +435,7 @@ impl Inner {
             {
                 return None;
             }
-            let view = state.views.get_mut(&SITE)?;
-            view.navigation = Some(action);
+            state.views.sent(page.browser, action);
             Some(BrowserCommand {
                 browser: page.browser,
                 action,

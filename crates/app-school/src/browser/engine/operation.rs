@@ -397,7 +397,7 @@ impl SchoolWebProblem {
     }
 }
 
-impl ViewState {
+impl Signing {
     pub(super) fn signing_in(&self) -> bool {
         self.op.as_ref().is_some_and(|op| op.covering)
     }
@@ -441,9 +441,9 @@ impl Inner {
                 Start::Go(url) => url,
                 Start::Reload | Start::Landed => visit.reopen(site)?,
             };
-            let view = state.views.get_mut(&site)?;
-            view.problem = None;
-            let previous = view.op.replace(WebOp {
+            let signing = &mut state.views.get_mut(site)?.own;
+            signing.problem = None;
+            let previous = signing.op.replace(WebOp {
                 id,
                 browser,
                 cancel: cancel.clone(),
@@ -503,9 +503,7 @@ impl Inner {
                 .state
                 .with(|state| {
                     state
-                        .views
-                        .get(&plan.site)
-                        .and_then(|view| view.op.as_ref())
+                        .op(plan.site)
                         .is_some_and(|op| op.id == plan.id && op.covering)
                 })
                 .then_some(SchoolWebProblem::Unreachable),
@@ -741,12 +739,7 @@ impl Inner {
             && self.sessions.account_generation(plan.profile) == plan.account
             && self.sessions.web_storage() == plan.storage
             && self.state.with(|state| {
-                state.alive(plan.browser)
-                    && state
-                        .views
-                        .get(&plan.site)
-                        .and_then(|view| view.op.as_ref())
-                        .is_some_and(|op| op.id == plan.id)
+                state.alive(plan.browser) && state.op(plan.site).is_some_and(|op| op.id == plan.id)
             })
     }
 
@@ -764,8 +757,8 @@ impl Inner {
         self.state.with(|state| {
             if let Some(op) = state
                 .views
-                .get_mut(&browser.site)
-                .and_then(|view| view.op.as_mut())
+                .get_mut(browser.site)
+                .and_then(|view| view.own.op.as_mut())
                 .filter(|running| Some(running.id) == op)
             {
                 op.action = Some(action);
@@ -778,7 +771,8 @@ impl Inner {
         let changed = self.state.with(|state| {
             let op = state
                 .views
-                .get_mut(&plan.site)?
+                .get_mut(plan.site)?
+                .own
                 .op
                 .as_mut()
                 .filter(|op| op.id == plan.id)?;
@@ -795,12 +789,12 @@ impl Inner {
         let generation =
             site_profile(site).map(|profile| self.sessions.identity_generation(profile));
         let ended = self.state.with(|state| {
-            let view = state.views.get_mut(&site)?;
-            if view.op.as_ref()?.id != id {
+            let signing = &mut state.views.get_mut(site)?.own;
+            if signing.op.as_ref()?.id != id {
                 return None;
             }
-            let op = view.op.take()?;
-            view.problem = problem;
+            let op = signing.op.take()?;
+            signing.problem = problem;
             // The identity it got itself is no newer one.
             let visit = state.visit_mut(op.browser).filter(|visit| visit.spent());
             if let (Some(visit), Some(generation)) = (visit, generation) {
@@ -823,11 +817,11 @@ impl Inner {
     /// wants it.
     pub(super) fn sync_cover(&self, site: SchoolSite) {
         let change = self.state.with(|state| {
-            let view = state.views.get_mut(&site)?;
-            let wanted = view.wants_cover();
-            (view.covered != wanted).then(|| {
-                view.covered = wanted;
-                (view.id, wanted)
+            let view = state.views.get_mut(site)?;
+            let wanted = view.own.wants_cover();
+            (view.own.covered != wanted).then(|| {
+                view.own.covered = wanted;
+                (view.main().id(), wanted)
             })
         });
         if let Some((view, covered)) = change {
@@ -865,12 +859,15 @@ impl Inner {
         let generation = self.sessions.identity_generation(profile);
         let recover = self.state.with(|state| {
             let shown = state.shown(browser);
-            let idle = state.views.get(&site).is_some_and(|view| view.op.is_none());
+            let idle = state
+                .views
+                .get(site)
+                .is_some_and(|view| view.own.op.is_none());
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;
             let recover = idle && shown && signs_in && visit.recovers(generation);
             if idle && !visit.by_hand {
-                state.views.get_mut(&site)?.problem = problem;
+                state.views.get_mut(site)?.own.problem = problem;
             }
             Some(recover)
         });
@@ -888,11 +885,7 @@ impl Inner {
     /// the operation waiting for it hears it.
     pub(super) fn landed(&self, browser: BrowserId, cause: Option<ActionId>, landing: Landing) {
         self.state.with(|state| {
-            let Some(op) = state
-                .views
-                .get(&browser.site)
-                .and_then(|view| view.op.as_ref())
-            else {
+            let Some(op) = state.op(browser.site) else {
                 return;
             };
             // A page script's form (a SAML hand-off) has no cause; another
@@ -924,13 +917,13 @@ impl SchoolBrowserEngine {
     /// opens the account's sign-in by hand in its place.
     pub(super) fn stop_sign_in(&self, site: SchoolSite, apart: bool) -> bool {
         let stopped = self.0.state.with(|state| {
-            let view = state.views.get_mut(&site)?;
-            let problem = view.problem;
-            let (browser, cancel) = match view.op.as_ref() {
+            let view = state.views.get_mut(site)?;
+            let problem = view.own.problem;
+            let (browser, cancel) = match view.own.op.as_ref() {
                 Some(op) => (op.browser, Some(op.cancel.clone())),
                 None => {
-                    view.problem.take()?;
-                    (view.popups.last().map_or(view.id, |popup| popup.id), None)
+                    view.own.problem.take()?;
+                    (view.front().id(), None)
                 }
             };
             if let Some(visit) = state.visit_mut(browser) {
@@ -958,7 +951,7 @@ impl SchoolBrowserEngine {
 impl AccountViews for Inner {
     /// The view on screen says again until when nobody signs it in.
     fn holds_changed(&self) {
-        if let Some(site) = self.state.with(|state| state.browsing()) {
+        if let Some(site) = self.state.with(|state| state.views.on_screen()) {
             self.publish_page(site);
         }
     }
@@ -973,16 +966,17 @@ impl AccountViews for Inner {
             }
             #[cfg(feature = "volatile-web-sessions")]
             state.warm.clear();
-            std::mem::take(&mut state.views)
+            state.views.close_all()
         });
         self.end_hands();
-        for view in gone.into_values() {
-            if let Some(op) = &view.op {
+        for view in gone {
+            if let Some(op) = &view.own.op {
                 op.cancel();
             }
-            log::info!(target: "app_school::browser", "{:?} view closed for a sign-out", view.id.site);
-            let _ = self.browser.dispose(view.id);
-            self.publish_page(view.id.site);
+            let id = view.main().id();
+            log::info!(target: "app_school::browser", "{:?} view closed for a sign-out", id.site);
+            let _ = self.browser.dispose(id);
+            self.publish_page(id.site);
         }
     }
 }

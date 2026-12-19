@@ -18,7 +18,10 @@ use crate::{
     session::auth::SchoolAuthProfile,
     session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
-use app_infra::tasks::RuntimeTasks;
+use app_infra::{
+    tasks::RuntimeTasks,
+    web_view::{PageState, Views},
+};
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -45,9 +48,6 @@ use away::Clock;
 #[cfg(test)]
 pub(super) use away::REFRESH_AFTER_AWAY;
 use operation::{Landing, Start, Visit, WebOp};
-
-/// Popups one view may hold at once, nested ones included.
-const MAX_POPUPS: usize = 8;
 
 #[derive(Clone)]
 pub struct SchoolBrowserEngine(Arc<Inner>);
@@ -77,7 +77,6 @@ struct Inner {
     state: Mutex<State>,
     tasks: RuntimeTasks,
     runtime: tokio::runtime::Handle,
-    next_generation: AtomicU64,
     next_action: AtomicU64,
     listener: Mutex<Option<Arc<dyn BrowserListener<SchoolSite>>>>,
     restore_io: Mutex<()>,
@@ -102,9 +101,9 @@ type HandInLeft = Arc<dyn Fn(u64) + Send + Sync>;
 
 #[derive(Default)]
 struct State {
-    views: HashMap<SchoolSite, ViewState>,
-    /// The surface on screen; only its site's page is published.
-    foreground: Option<super::SchoolWebSurface>,
+    /// The resident views with their popups, and the surface on screen; only
+    /// its site's page is published.
+    views: Views<SchoolSite, Signing, Visit>,
     /// The app is out of the person's sight (the shells' `Hint::Background`),
     /// so the site on screen is not seen either.
     app_away: bool,
@@ -130,13 +129,9 @@ struct State {
     hand_sign_ins: HashMap<SchoolAuthProfile, sign_in::HandSignIn>,
 }
 
-struct ViewState {
-    id: BrowserId,
-    last_page: u64,
-    otp_loading: bool,
-    url: String,
-    /// The navigation Core sent last, until a page arrives or it fails.
-    navigation: Option<ActionId>,
+/// What Core does about a view's sign-in.
+#[derive(Default)]
+struct Signing {
     /// The web operation signing the view in (`operation`).
     op: Option<WebOp>,
     /// What the last operation left to say, until the view shows another
@@ -144,77 +139,40 @@ struct ViewState {
     problem: Option<SchoolWebProblem>,
     /// The host was told to cover the view.
     covered: bool,
-    visit: Visit,
-    /// Windows its pages opened, in opening order: a popup's parent is the
-    /// view or a popup before it. They live and close with the view.
-    popups: Vec<Popup>,
-    /// Nowhere to go until the host reports otherwise.
-    history: History,
-    failure: Option<SchoolWebFailure>,
-    /// The surface that last brought the view on screen (`open`).
-    presenter: Option<String>,
-}
-
-struct Popup {
-    id: BrowserId,
-    parent: BrowserId,
-    last_page: u64,
-    url: Option<String>,
-    history: History,
-    failure: Option<SchoolWebFailure>,
-    visit: Visit,
+    /// A page of the view is loading, which no setup script may run over
+    /// (`otp`).
+    otp_loading: bool,
 }
 
 impl State {
     /// Whether the view or popup `browser` still exists.
     fn alive(&self, browser: BrowserId) -> bool {
-        if self.is_hand(browser) {
-            return true;
-        }
-        self.views.get(&browser.site).is_some_and(|view| {
-            view.id == browser || view.popups.iter().any(|popup| popup.id == browser)
-        })
+        self.is_hand(browser) || self.views.window(browser).is_some()
     }
 
     /// The visit of the view or popup `browser`.
     fn visit(&self, browser: BrowserId) -> Option<&Visit> {
-        let view = self.views.get(&browser.site)?;
-        if view.id == browser {
-            return Some(&view.visit);
-        }
-        view.popups
-            .iter()
-            .find(|popup| popup.id == browser)
-            .map(|popup| &popup.visit)
+        self.views.window(browser).map(|window| &window.own)
     }
 
     fn visit_mut(&mut self, browser: BrowserId) -> Option<&mut Visit> {
-        let view = self.views.get_mut(&browser.site)?;
-        if view.id == browser {
-            return Some(&mut view.visit);
-        }
-        view.popups
-            .iter_mut()
-            .find(|popup| popup.id == browser)
-            .map(|popup| &mut popup.visit)
+        self.views.window_mut(browser).map(|window| &mut window.own)
     }
 
-    /// The address Core last saw in the view or popup `browser`.
-    fn known_url(&self, browser: BrowserId) -> Option<String> {
-        let view = self.views.get(&browser.site)?;
-        if view.id == browser {
-            return (view.last_page > 0).then(|| view.url.clone());
-        }
-        view.popups
-            .iter()
-            .find(|popup| popup.id == browser)
-            .and_then(|popup| popup.url.clone())
+    /// The web operation running for `site`'s view.
+    fn op(&self, site: SchoolSite) -> Option<&WebOp> {
+        self.views.get(site)?.own.op.as_ref()
     }
 
     /// The view or popup the app's toolbar acts on for `site`.
     fn front(&self, site: SchoolSite) -> Option<BrowserId> {
-        let view = self.views.get(&site)?;
-        Some(view.popups.last().map_or(view.id, |popup| popup.id))
+        self.views.get(site).map(|view| view.front().id())
+    }
+
+    /// The address of the page in the view or popup `browser`, once it has
+    /// one.
+    fn url_of(&self, browser: BrowserId) -> Option<Url> {
+        Url::parse(self.views.window(browser)?.page().url()?).ok()
     }
 
     /// Whose styles the page the person sees of `site` takes: a view passes
@@ -222,11 +180,8 @@ impl State {
     /// the page takes none.
     fn styled_site(&self, site: SchoolSite) -> SchoolSite {
         self.views
-            .get(&site)
-            .and_then(|view| match view.popups.last() {
-                Some(popup) => popup.url.as_deref(),
-                None => Some(view.url.as_str()),
-            })
+            .get(site)
+            .and_then(|view| view.front().page().address())
             .and_then(|url| Url::parse(url).ok())
             .and_then(|url| super::presets::site_of_page(&url))
             .unwrap_or(site)
@@ -236,7 +191,7 @@ impl State {
         if self.hand(browser.site).is_some() {
             return self.hand_shown(browser);
         }
-        self.browsing() == Some(browser.site) && self.front(browser.site) == Some(browser)
+        self.views.shown(browser)
     }
 
     /// Whether `browser` belongs to what is on screen: the site in front, or
@@ -245,7 +200,7 @@ impl State {
         if self.is_hand(browser) {
             return self.hand_shown(browser);
         }
-        self.browsing() == Some(browser.site)
+        self.views.on_screen() == Some(browser.site)
     }
 
     /// The page the person sees of `site`, with the revision left for the
@@ -276,32 +231,23 @@ impl State {
             hand.show(&mut page, self.enrolling(site));
             return page;
         }
-        let Some(view) = self.views.get(&site) else {
+        let Some(view) = self.views.get(site) else {
             return page;
         };
-        page.access = if view.signing_in() {
+        page.access = if view.own.signing_in() {
             Some(SchoolWebAccess::SigningIn)
         } else {
-            view.problem.map(|problem| problem.panel(hold))
+            view.own.problem.map(|problem| problem.panel(hold))
         };
-        match view.popups.last() {
-            Some(popup) => {
-                page.url = popup.url.clone();
-                page.popups = view.popups.len();
-                // Back closes a popup at the start of its history.
-                page.back = true;
-                page.forward = popup.history.forward;
-                page.notice = popup.failure.clone();
-                page.sign_in = view.op.is_none() && popup.visit.offer;
-            }
-            None => {
-                page.url = (view.last_page > 0).then(|| view.url.clone());
-                page.back = view.history.back;
-                page.forward = view.history.forward;
-                page.notice = view.failure.clone();
-                page.sign_in = view.op.is_none() && view.visit.offer;
-            }
-        }
+        let front = view.front();
+        let shown = front.page();
+        page.url = shown.url().map(String::from);
+        page.popups = view.popups();
+        // Back closes a popup at the start of its history.
+        page.back = front.is_popup() || shown.history().back;
+        page.forward = shown.history().forward;
+        page.notice = shown.failure().cloned();
+        page.sign_in = view.own.op.is_none() && front.own.offer;
         if page
             .otp
             .as_ref()
@@ -327,26 +273,6 @@ impl State {
         page.revision = self.page_revision;
         self.pages.insert(site, page.clone());
         (page, true)
-    }
-
-    /// Removes `popup` and every popup opened from it, returning their ids.
-    fn remove_popup(&mut self, popup: BrowserId) -> Vec<BrowserId> {
-        let Some(view) = self.views.get_mut(&popup.site) else {
-            return Vec::new();
-        };
-        let mut removed = Vec::new();
-        if view.popups.iter().any(|open| open.id == popup) {
-            removed.push(popup);
-        }
-        // Opening order puts every descendant after its parent.
-        view.popups.retain(|open| {
-            let gone = open.id == popup || removed.contains(&open.parent);
-            if gone && open.id != popup {
-                removed.push(open.id);
-            }
-            !gone
-        });
-        removed
     }
 }
 
@@ -414,7 +340,6 @@ impl SchoolBrowserEngine {
             state: Mutex::new(State::default()),
             tasks: RuntimeTasks::default(),
             runtime,
-            next_generation: AtomicU64::new(1),
             next_action: AtomicU64::new(1),
             listener: Mutex::new(None),
             restore_io: Mutex::new(()),
@@ -456,11 +381,11 @@ impl SchoolBrowserEngine {
         let _entered = self.0.runtime.enter();
         let (view, current, presenter) = {
             let state = self.0.state.guard();
-            let view = state.views.get(&site);
+            let view = state.views.get(site);
             (
-                view.map(|v| v.id),
-                view.filter(|v| v.last_page > 0).map(|v| v.url.clone()),
-                view.and_then(|v| v.presenter.clone()),
+                view.map(|view| view.main().id()),
+                view.and_then(|view| view.main().page().url().map(String::from)),
+                view.and_then(|view| view.presenter().map(String::from)),
             )
         };
         let already_open = view.is_some();
@@ -557,8 +482,7 @@ impl SchoolBrowserEngine {
                 None => {
                     let front = self.0.state.with(|state| {
                         let front = state.front(site)?;
-                        let url = Url::parse(&state.known_url(front)?).ok()?;
-                        is_sign_in_page(&url).then_some(front)
+                        is_sign_in_page(&state.url_of(front)?).then_some(front)
                     });
                     if let Some(front) = front {
                         self.0.sign_in_page(front);
@@ -610,8 +534,8 @@ impl SchoolBrowserEngine {
             let showing: Vec<_> = state
                 .views
                 .iter()
-                .filter(|(view, _)| state.styled_site(**view) == site)
-                .map(|(view, open)| (*view, open.last_page > 0))
+                .filter(|(on, _)| state.styled_site(*on) == site)
+                .map(|(on, view)| (on, view.main().page().url().is_some()))
                 .collect();
             (
                 previous.is_some_and(|previous| previous != customization),
@@ -642,7 +566,7 @@ impl SchoolBrowserEngine {
     /// surface opens that site (`open`) as itself.
     pub fn navigate(&self, site: SchoolSite, raw: &str) -> Result<bool, SchoolBrowserError> {
         let url = interactive_url(raw)?;
-        if self.0.state.with(|state| state.browsing()) != Some(site) {
+        if self.0.state.with(|state| state.views.on_screen()) != Some(site) {
             return Ok(false);
         }
         if site == SchoolSite::SciencePortal {
@@ -682,17 +606,12 @@ impl SchoolBrowserEngine {
         };
         let (joins, on_sign_in, reopen) = self.0.state.with(|state| {
             let on_sign_in = state
-                .known_url(browser)
-                .and_then(|url| Url::parse(&url).ok())
+                .url_of(browser)
                 .is_some_and(|url| is_sign_in_page(&url));
             // An operation signing the view in, or one whose page is the
             // sign-in page, takes the Reload in; one only loading its target
             // gives way to it.
-            let joins = state
-                .views
-                .get(&site)
-                .and_then(|view| view.op.as_ref())
-                .is_some_and(|op| op.covering || on_sign_in);
+            let joins = state.op(site).is_some_and(|op| op.covering || on_sign_in);
             let reopen = state
                 .visit(browser)
                 .cloned()
@@ -761,11 +680,8 @@ impl SchoolBrowserEngine {
     /// history.
     fn front_history(&self, site: SchoolSite) -> Option<(BrowserId, bool, History)> {
         self.0.state.with(|state| {
-            let view = state.views.get(&site)?;
-            Some(match view.popups.last() {
-                Some(popup) => (popup.id, true, popup.history),
-                None => (view.id, false, view.history),
-            })
+            let front = state.views.get(site)?.front();
+            Some((front.id(), front.is_popup(), front.page().history()))
         })
     }
 
@@ -776,10 +692,8 @@ impl SchoolBrowserEngine {
             return Ok(true);
         }
         let popup = self.0.state.with(|state| {
-            state
-                .views
-                .get(&site)
-                .and_then(|view| view.popups.last().map(|popup| popup.id))
+            let front = state.views.get(site)?.front();
+            front.is_popup().then(|| front.id())
         });
         let Some(popup) = popup else {
             return Ok(false);
@@ -811,9 +725,14 @@ impl SchoolBrowserEngine {
             let mut state = self.0.state.guard();
             let browser = state
                 .views
-                .get(&SchoolSite::ScienceLms)
-                .filter(|view| view.navigation.is_none() && pending.matches(&view.url))
-                .map(|view| view.id);
+                .get(SchoolSite::ScienceLms)
+                .filter(|view| !view.navigating())
+                .map(|view| view.main())
+                .filter(|main| {
+                    let address = main.page().address();
+                    address.is_some_and(|address| pending.matches(address))
+                })
+                .map(|main| main.id());
             state.submission = Some(pending);
             browser
         };
@@ -927,38 +846,13 @@ impl SchoolBrowserEngine {
             if self.0.sessions.web_cleanup_pending() {
                 return Err(SchoolBrowserError::SignOutIncomplete);
             }
-            if let Some(view) = state.views.get(&site) {
-                return Ok(view.id);
+            if let Some(view) = state.views.get(site) {
+                return Ok(view.main().id());
             }
-            let id = BrowserId {
-                site,
-                generation: self.0.next_generation.fetch_add(1, Ordering::Relaxed),
-            };
-            state.views.insert(
-                site,
-                ViewState {
-                    id,
-                    last_page: 0,
-                    otp_loading: false,
-                    url: initial.to_string(),
-                    navigation: None,
-                    op: None,
-                    problem: None,
-                    covered: false,
-                    visit: Visit::default(),
-                    popups: Vec::new(),
-                    history: History::default(),
-                    failure: None,
-                    presenter: None,
-                },
-            );
-            id
+            state.views.open(site, initial.to_string())
         };
         if let Err(error) = self.0.browser.ensure(created, initial) {
-            {
-                let mut state = self.0.state.guard();
-                state.views.remove(&site);
-            }
+            self.0.state.guard().views.close(created);
             return Err(error.into());
         }
         Ok(created)
@@ -989,11 +883,8 @@ impl BrowserListener<SchoolSite> for Listener {
                     if state.is_hand(browser) {
                         return state.hand_shown(browser);
                     }
-                    state.shown(browser)
-                        && state
-                            .views
-                            .get(&browser.site)
-                            .is_some_and(|view| !view.covered)
+                    let view = state.views.get(browser.site);
+                    state.views.shown(browser) && view.is_some_and(|view| !view.own.covered)
                 })
         })
     }
@@ -1058,30 +949,22 @@ impl BrowserListener<SchoolSite> for Listener {
 }
 
 impl Inner {
-    fn current(&self, browser: BrowserId) -> bool {
-        if self.tasks.is_closed() {
-            return false;
-        }
-        self.state
-            .with(|state| {
-                state
-                    .views
-                    .get(&browser.site)
-                    .map(|view| view.id == browser)
-            })
-            .unwrap_or(false)
-    }
-
     fn page_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.state.with(|state| state.is_hand(event.page.browser)) {
             self.hand_loaded(event);
             return;
         }
-        if !self.current(event.page.browser) {
-            self.popup_loaded(event);
+        if self.tasks.is_closed() {
             return;
         }
-        self.page_available(event);
+        if self
+            .state
+            .with(|state| state.views.is_view(event.page.browser))
+        {
+            self.page_available(event);
+        } else {
+            self.popup_loaded(event);
+        }
     }
 
     fn send_look(&self) -> Result<(), BrowserError> {
@@ -1110,31 +993,20 @@ impl Inner {
     /// the document, `send_look`); Core runs nothing else in it, keeps no
     /// restore record, and only recovers its sign-in page.
     fn popup_loaded(self: &Arc<Self>, event: PageLoaded) {
-        if self.tasks.is_closed() {
-            return;
-        }
         let browser = event.page.browser;
         let Some(url) = browsing_url(event.url.as_str()) else {
             return;
         };
         let moved = self.state.with(|state| {
-            let popup = state
-                .views
-                .get_mut(&browser.site)?
-                .popups
-                .iter_mut()
-                .find(|popup| popup.id == browser)?;
-            if event.page.sequence <= popup.last_page {
+            if !state.views.arrived(event.page, event.cause, url) {
                 return None;
             }
-            popup.last_page = event.page.sequence;
-            popup.url = Some(url);
-            popup.failure = None;
-            if let Some(own) = popup.visit.landed(browser.site, &event.url) {
+            let visit = state.visit_mut(browser)?;
+            if let Some(own) = visit.landed(browser.site, &event.url) {
                 return Some((None, false, Some(own)));
             }
-            let signed_in = popup.visit.signs_in(browser.site, &event.url);
-            Some((popup.visit.arrived(&event.url), signed_in, None))
+            let signed_in = visit.signs_in(browser.site, &event.url);
+            Some((visit.arrived(&event.url), signed_in, None))
         });
         if let Some((left, signed_in, own)) = moved {
             self.page_moved();
@@ -1159,75 +1031,58 @@ impl Inner {
     }
 
     fn page_available(self: &Arc<Self>, event: PageLoaded) {
-        if !self.current(event.page.browser) {
-            return;
-        }
+        let browser = event.page.browser;
+        let site = browser.site;
         let official_loaded = restore_record(event.url.as_str());
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left, signed_in, own) = {
-            let mut state = self.state.guard();
-            let foreground = state.browsing() == Some(event.page.browser.site);
-            let Some(view) = state.views.get_mut(&event.page.browser.site) else {
-                return;
-            };
-            if event
-                .cause
-                .is_some_and(|cause| view.navigation != Some(cause))
+        let moved = self.state.with(|state| {
+            if !state
+                .views
+                .arrived(event.page, event.cause, safe_loaded.clone())
             {
-                return;
+                return None;
             }
-            if event.page.sequence <= view.last_page {
-                return;
-            }
-            view.last_page = event.page.sequence;
-            {
-                view.otp_loading = false;
-            }
-            view.navigation = None;
-            view.url = safe_loaded.clone();
-            view.failure = None;
+            let foreground = state.views.on_screen() == Some(site);
+            state.views.get_mut(site)?.own.otp_loading = false;
             // A finished sign-in opens the view's own page, and that page is
             // the landing.
-            let site = event.page.browser.site;
-            if let Some(own) = view.visit.landed(site, &event.url) {
-                (None, None, foreground, None, false, Some(own))
-            } else {
-                let signed_in = view.visit.signs_in(site, &event.url);
-                let left = view.visit.arrived(&event.url);
-                // Another page: what an operation left to say is over.
-                if view.op.is_none() {
-                    view.problem = None;
-                }
-                (
-                    (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
-                        .then(|| crate::browser::kyomu_guide::script(&state.guide))
-                        .flatten(),
-                    foreground.then(|| state.restore.clone()).flatten(),
-                    foreground,
-                    left,
-                    signed_in,
-                    None,
-                )
+            let visit = state.visit_mut(browser)?;
+            if let Some(own) = visit.landed(site, &event.url) {
+                return Some((None, None, foreground, None, false, Some(own)));
             }
+            let signed_in = visit.signs_in(site, &event.url);
+            let left = visit.arrived(&event.url);
+            // Another page: what an operation left to say is over.
+            let signing = &mut state.views.get_mut(site)?.own;
+            if signing.op.is_none() {
+                signing.problem = None;
+            }
+            let guide = (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
+                .then(|| crate::browser::kyomu_guide::script(&state.guide))
+                .flatten();
+            let restore = foreground.then(|| state.restore.clone()).flatten();
+            Some((guide, restore, foreground, left, signed_in, None))
+        });
+        let Some((guide, restore, foreground, left, signed_in, own)) = moved else {
+            return;
         };
         if let Some(own) = own {
             self.page_moved();
             if foreground {
-                self.publish_page(event.page.browser.site);
+                self.publish_page(site);
             }
-            self.return_to(event.page.browser, own);
+            self.return_to(browser, own);
             return;
         }
         self.left_hand_in(left);
         self.page_moved();
         if signed_in {
-            self.signed_in(event.page.browser);
+            self.signed_in(browser);
         }
-        self.arrived(event.page.browser, &event.url);
+        self.arrived(browser, &event.url);
         // Under a sign-in by hand it is the page that sign-in ends on.
-        let site = event.page.browser.site;
         if self
             .state
             .with(|state| state.enrolling(site) && state.hand(site).is_none())
@@ -1237,17 +1092,17 @@ impl Inner {
         }
         // The opener behind a popup does not move the page on screen.
         if foreground {
-            self.publish_page(event.page.browser.site);
+            self.publish_page(site);
         }
         // A sign-in page is nowhere to come back to.
         let restore = restore.filter(|_| !is_sign_in_page(&event.url));
         if let (Some((path, epoch)), Some(official)) = (restore, official_loaded.as_ref()) {
-            self.write_restore(path, epoch, event.page.browser.site, official.clone());
+            self.write_restore(path, epoch, site, official.clone());
         }
-        if let Some(landing) = Landing::of(event.page.browser.site, &event.url) {
-            self.landed(event.page.browser, event.cause, landing);
+        if let Some(landing) = Landing::of(site, &event.url) {
+            self.landed(browser, event.cause, landing);
             if matches!(landing, Landing::SignIn | Landing::SignedOut) {
-                self.sign_in_page(event.page.browser);
+                self.sign_in_page(browser);
             }
         }
         // External browsing gets history/address updates, never school
@@ -1255,9 +1110,9 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        let _ = self.inject_submission(event.page.browser, event.url.as_str());
+        let _ = self.inject_submission(browser, event.url.as_str());
         if let Some(guide) = guide {
-            let _ = self.dispatch_eval(event.page.browser, guide);
+            let _ = self.dispatch_eval(browser, guide);
         }
     }
 
@@ -1289,32 +1144,8 @@ impl Inner {
             return;
         }
         self.state.with(|state| {
-            let Some(view) = state.views.get_mut(&browser.site) else {
-                return;
-            };
-            if view.id != browser {
-                if let Some(popup) = view.popups.iter_mut().find(|popup| popup.id == browser) {
-                    if event.page.sequence > popup.last_page {
-                        popup.last_page = event.page.sequence;
-                        popup.failure = Some(failure);
-                    }
-                }
-                return;
-            }
-            // A script, or a navigation another replaced.
-            if event
-                .cause
-                .is_some_and(|cause| view.navigation != Some(cause))
-            {
-                return;
-            }
-            if event.page.sequence <= view.last_page {
-                return;
-            }
-            view.last_page = event.page.sequence;
-            view.navigation = None;
-            view.failure = Some(failure);
-            if browser.site == SchoolSite::SciencePortal {
+            let failed = state.views.failed(event.page, event.cause, failure);
+            if failed && browser.site == SchoolSite::SciencePortal && state.views.is_view(browser) {
                 if let Some(otp) = state.otp.as_mut() {
                     otp.stop();
                 }
@@ -1333,19 +1164,10 @@ impl Inner {
     /// popup's failure.
     fn refused(&self, page: PageId, failure: SchoolWebFailure) {
         let browser = page.browser;
-        let recorded = self.state.with(|state| {
-            let view = state.views.get_mut(&browser.site)?;
-            if view.id == browser {
-                view.failure = Some(failure);
-            } else {
-                view.popups
-                    .iter_mut()
-                    .find(|popup| popup.id == browser)?
-                    .failure = Some(failure);
-            }
-            Some(())
-        });
-        if recorded.is_some() {
+        if self
+            .state
+            .with(|state| state.views.refused(browser, failure))
+        {
             self.publish_page(browser.site);
         }
     }
@@ -1368,12 +1190,9 @@ impl Inner {
             Verdict::Allow | Verdict::Popup => {
                 self.state.with(|state| {
                     if request.main_frame && browser.site == SchoolSite::SciencePortal {
-                        if let Some(view) = state
-                            .views
-                            .get_mut(&browser.site)
-                            .filter(|view| view.id == browser)
-                        {
-                            view.otp_loading = true;
+                        let view = state.views.get_mut(browser.site);
+                        if let Some(view) = view.filter(|view| view.main().id() == browser) {
+                            view.own.otp_loading = true;
                         }
                     }
                     if let Some(visit) = state.visit_mut(browser) {
@@ -1439,27 +1258,7 @@ impl Inner {
                 NewWindowDecision::Deny(DenyReason::TooManyPopups)
             }
             Verdict::Popup => {
-                let id = BrowserId {
-                    site: opener.site,
-                    generation: self.next_generation.fetch_add(1, Ordering::Relaxed),
-                };
-                let open = self.state.with(|state| {
-                    let view = state.views.get_mut(&opener.site)?;
-                    if view.popups.len() >= MAX_POPUPS {
-                        return None;
-                    }
-                    view.popups.push(Popup {
-                        id,
-                        parent: opener,
-                        last_page: 0,
-                        url: None,
-                        history: History::default(),
-                        failure: None,
-                        visit: Visit::default(),
-                    });
-                    Some(())
-                });
-                let Some(()) = open else {
+                let Some(id) = self.state.with(|state| state.views.open_popup(opener)) else {
                     denied(opener.site, DenyReason::TooManyPopups, &request.url);
                     return NewWindowDecision::Deny(DenyReason::TooManyPopups);
                 };
@@ -1490,10 +1289,8 @@ impl Inner {
             if let Some(visit) = state.visit_mut(popup) {
                 visit.stayed();
             }
-            state
-                .views
-                .get(&popup.site)
-                .is_some_and(|view| view.popups.iter().any(|open| open.id == popup))
+            let window = state.views.window(popup);
+            window.is_some_and(|window| window.is_popup())
         });
         if is_popup && !event.had_page && event.disposition == DownloadDisposition::Saved {
             log::info!(target: "app_school::browser", "closing a popup that became a download site={:?}", popup.site);
@@ -1505,12 +1302,10 @@ impl Inner {
     /// close it; a host that reported the close itself has done so.
     fn popup_closed(&self, popup: BrowserId, dispose: bool) {
         let removed = self.state.with(|state| {
-            let removed = state.remove_popup(popup);
+            let removed = state.views.close_popup(popup);
             // An operation on a popup that closed ends with it.
             if let Some(op) = state
-                .views
-                .get(&popup.site)
-                .and_then(|view| view.op.as_ref())
+                .op(popup.site)
                 .filter(|op| removed.contains(&op.browser))
             {
                 op.cancel();
@@ -1531,17 +1326,8 @@ impl Inner {
     /// Closes every popup over `site`'s view.
     fn close_popups(&self, site: SchoolSite) {
         let opened = self.state.with(|state| {
-            state
-                .views
-                .get(&site)
-                .map(|view| {
-                    view.popups
-                        .iter()
-                        .filter(|popup| popup.parent == view.id)
-                        .map(|popup| popup.id)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
+            let view = state.views.get(site).map(|view| view.main().id());
+            view.map_or_else(Vec::new, |view| state.views.opened_by(view))
         });
         for popup in opened {
             self.popup_closed(popup, true);
@@ -1553,19 +1339,10 @@ impl Inner {
             self.hand_history(browser, history);
             return;
         }
-        let known = self.state.with(|state| {
-            let view = state.views.get_mut(&browser.site)?;
-            if view.id == browser {
-                view.history = history;
-                return Some(());
-            }
-            view.popups
-                .iter_mut()
-                .find(|popup| popup.id == browser)?
-                .history = history;
-            Some(())
-        });
-        if known.is_some() {
+        if self
+            .state
+            .with(|state| state.views.history_changed(browser, history))
+        {
             self.publish_page(browser.site);
         }
     }
@@ -1582,7 +1359,7 @@ impl Inner {
         self.sync_cover(site);
         let hold = self.held_firm(site);
         let page = self.state.with(|state| {
-            if state.browsing() != Some(site) {
+            if state.views.on_screen() != Some(site) {
                 return None;
             }
             let (page, changed) = state.stamp_page(site, hold.as_ref());
@@ -1596,32 +1373,27 @@ impl Inner {
     /// Forgets a view generation the shell closed or could not create, so the
     /// next request creates a new view instead of dispatching into nothing.
     fn closed(&self, browser: BrowserId) {
-        let view = {
-            let mut state = self.state.guard();
-            match state.views.get(&browser.site) {
-                Some(view) if view.id == browser => {
-                    if state
-                        .active_submission
-                        .as_ref()
-                        .is_some_and(|(_, owner)| *owner == browser)
-                    {
-                        state.active_submission = None;
-                    }
-                    if browser.site == SchoolSite::SciencePortal {
-                        if let Some(otp) = state.otp.as_mut() {
-                            otp.stop();
-                        }
-                    }
-                    state.views.remove(&browser.site)
-                }
-                _ => None,
+        let view = self.state.with(|state| {
+            let view = state.views.close(browser)?;
+            if state
+                .active_submission
+                .as_ref()
+                .is_some_and(|(_, owner)| *owner == browser)
+            {
+                state.active_submission = None;
             }
-        };
+            if browser.site == SchoolSite::SciencePortal {
+                if let Some(otp) = state.otp.as_mut() {
+                    otp.stop();
+                }
+            }
+            Some(view)
+        });
         let Some(view) = view else {
             self.popup_closed(browser, false);
             return;
         };
-        if let Some(op) = &view.op {
+        if let Some(op) = &view.own.op {
             op.cancel();
         }
         // The host closes a view's popups with it.
@@ -1672,25 +1444,14 @@ impl Inner {
         // A navigation Core sends leaves the failure it may fix behind.
         let cleared = navigation
             && self.state.with(|state| {
-                let Some(view) = state.views.get_mut(&browser.site) else {
-                    return false;
-                };
-                if op.is_none() {
-                    superseded = view.op.take();
-                    view.problem = None;
+                if let Some(view) = state.views.get_mut(browser.site).filter(|_| op.is_none()) {
+                    superseded = view.own.op.take();
+                    view.own.problem = None;
                 }
-                let failure = if view.id == browser {
-                    view.navigation = Some(action);
-                    view.visit.sent();
-                    &mut view.failure
-                } else if let Some(popup) = view.popups.iter_mut().find(|popup| popup.id == browser)
-                {
-                    popup.visit.sent();
-                    &mut popup.failure
-                } else {
-                    return false;
-                };
-                failure.take().is_some()
+                if let Some(visit) = state.visit_mut(browser) {
+                    visit.sent();
+                }
+                state.views.sent(browser, action)
             });
         if let Some(superseded) = &superseded {
             superseded.cancel();
