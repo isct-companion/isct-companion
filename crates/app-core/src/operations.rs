@@ -49,8 +49,8 @@ pub enum Level {
 /// in messages about what was wrong with them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Question {
-    Username,
-    Password,
+    Username(SchoolAuthProfile),
+    Password(SchoolAuthProfile),
     OtpSetup,
     /// One row of the Matrix card, from 1.
     MatrixRow(usize),
@@ -59,15 +59,24 @@ pub enum Question {
 impl Question {
     /// Whether what is typed must not show.
     pub fn hidden(self) -> bool {
-        self != Self::Username
+        !matches!(self, Self::Username(_))
     }
 }
 
 impl std::fmt::Display for Question {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A person has two school accounts, so a question says whose it is.
+        let account = |profile: &SchoolAuthProfile| match profile {
+            SchoolAuthProfile::Science => "Science Tokyo account (LMS)",
+            SchoolAuthProfile::TokyoTech => "Tokyo Tech account (教務Web)",
+        };
         match self {
-            Self::Username => write!(f, "Username (blank: as saved)"),
-            Self::Password => write!(f, "Password (blank: as saved)"),
+            Self::Username(profile) => {
+                write!(f, "{}: username (blank: as saved)", account(profile))
+            }
+            Self::Password(profile) => {
+                write!(f, "{}: password (blank: as saved)", account(profile))
+            }
             Self::OtpSetup => write!(f, "OTP setup link or secret (blank: as saved, or none)"),
             Self::MatrixRow(1) => write!(f, "Matrix row 1, A to J (blank: as saved)"),
             Self::MatrixRow(row) => write!(f, "Matrix row {row}"),
@@ -418,7 +427,8 @@ struct Account {
 
 #[derive(Deserialize, JsonSchema)]
 struct AccountLogin {
-    /// The account, Science Tokyo's when left out: the LMS is behind it.
+    /// The account: `science`, Science Tokyo's for the LMS, when left out, or
+    /// `tokyo-tech`, Tokyo Tech's for 教務Web.
     #[serde(default = "science")]
     profile: SchoolAuthProfile,
     /// Asked for when left out.
@@ -438,9 +448,9 @@ fn typed(
 ) -> Result<SchoolCredentials, CoreFailure> {
     let username = match username {
         Some(username) => username,
-        None => person.ask(Question::Username)?,
+        None => person.ask(Question::Username(profile))?,
     };
-    let password = person.ask(Question::Password)?;
+    let password = person.ask(Question::Password(profile))?;
     let (otp_secret, matrix) = match profile {
         SchoolAuthProfile::Science => (otp_setup(person)?, String::new()),
         SchoolAuthProfile::TokyoTech => (String::new(), matrix(person)?),

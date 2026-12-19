@@ -79,9 +79,10 @@ cargo run -p app-core --features cli --bin isctcomp -- accounts connect
 cargo run -p app-core --features cli --bin isctcomp -- materials open --course-id <id> --source <address>
 ```
 
-`accounts connect` asks for the username, the password and the OTP setup link
-or secret at the terminal; `--profile tokyo-tech` asks for the Matrix instead,
-row by row or pasted whole. Secrets are no arguments, do not show while typed,
+`accounts connect` signs in to the Science Tokyo account, for the LMS: it asks
+for the username, the password and the OTP setup link or secret at the
+terminal. `--profile tokyo-tech` signs in to the Tokyo Tech account, for
+教務Web, and asks for the Matrix instead, row by row or pasted whole. Secrets are no arguments, do not show while typed,
 and are in no answer or failure. Only the answer `"kind": "connected"` saved
 the account: `refused`, `needs-web` and the others are answers too, so check
 `kind`, not the exit code. Without an account, or with a refused one,
