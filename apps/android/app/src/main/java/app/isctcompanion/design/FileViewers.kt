@@ -5,8 +5,8 @@ import app.isctcompanion.core.openInAnotherApp
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.graphics.pdf.LoadParams
 import android.os.Build
@@ -146,20 +146,19 @@ private fun TextFile(file: File, fallback: @Composable () -> Unit, content: @Com
     }
 }
 
+/** The picture in `file`, upright and no larger than about `longestSide`
+ * pixels. */
+suspend fun readPicture(file: File, longestSide: Int): Bitmap = withContext(Dispatchers.IO) {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        decoder.setTargetSampleSize(maxOf(1, maxOf(info.size.width, info.size.height) / longestSide))
+    }
+}
+
 /** A photo fitted to the screen; pinch zooms, drag pans while zoomed. */
 @Composable
 fun ImageReader(file: File, fallback: @Composable () -> Unit) {
     val bitmap by produceState<Result<Bitmap>?>(null, file) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, bounds)
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 3000)
-                }
-                checkNotNull(BitmapFactory.decodeFile(file.path, options))
-            }
-        }
+        value = runCatching { readPicture(file, 3000) }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }

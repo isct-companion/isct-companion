@@ -7709,6 +7709,15 @@ checks:
       - action: Open a lesson containing labels and a page activity.
         reason: Label and page text should remain inline without opening a document panel.
       - action: |
+          On desktop, iPhone or iPad, and Android, open a course whose LMS text
+          holds pictures, signed out of the LMS account and with none of them
+          downloaded. Tap one, sign in again without leaving the course, then
+          tap a picture.
+        reason: |
+          LMS serves a picture only to a signed-in session, so a file stands in
+          its place until the sign-in and the picture must then load by itself.
+          Teachers rarely use pictures, so a loss easily goes unnoticed.
+      - action: |
           On desktop, open the mixed lecture/recitation course in Lectures.
           Compare its lesson rail with the iPad's, click the first lesson, then
           double-click the next lesson in the rail and reopen the course.
@@ -7743,19 +7752,23 @@ checks:
     observe: Desktop lesson rail and course pane, iPad course page, and iPhone course page.
     expected: Desktop and iPad labels and marks agree; exam states are correct; lessons move
       as a single card with working bounds and gestures, no crash, and matching current
-      lesson marks across devices. Consecutive images form a grid and page activity text is
-      inline.
+      lesson marks across devices. Page activity text is inline. Pictures are no wider
+      than the text nor enlarged, and open in the file viewer; on desktop, labels of
+      nothing but pictures that follow one another lie side by side.
     why_manual: Real LMS data, native gestures, haptics and cross-device rendering are
       required; Core tests cover lesson marks and HTML sanitising.
     covers:
       - crates/app-rules/src/views/course_content.rs
       - crates/app-rules/src/views/lms_html.rs
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
+      - apps/desktop/src/features/lms/RichContent.tsx
       - apps/desktop/src/features/lms/content.ts
       - apps/desktop/src/features/lms/lms.css
       - apps/desktop/src/features/lms/useOutlineReading.ts
       - apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift
       - apps/ios/IsctCompanion/Design/HTMLText.swift
+      - apps/ios/IsctCompanion/Design/LMSPicture.swift
+      - apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt
       - apps/ios/IsctCompanion/Design/PageDrag.swift
     verified: null
 
