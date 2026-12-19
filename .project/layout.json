@@ -213,8 +213,9 @@
     "approach/core-deadline-plan",
     "approach/agent-tool-registry",
     "d/9ghrzq",
-    "d/ygjage",
-    "d/p8pkm3"
+    "d/p8pkm3",
+    "d/cb2zxj",
+    "d/ygjage"
    ],
    "names": [
     {
@@ -361,6 +362,26 @@
      "kind": "object",
      "name": "迁移期的转发",
      "def": "搬走的代码在旧路径上留下的 pub use"
+    },
+    {
+     "kind": "object",
+     "name": "网页视图管理",
+     "def": "app-infra 里不含学校业务的网页视图部分：浏览器接口和视图、弹窗的状态管理"
+    },
+    {
+     "kind": "object",
+     "name": "隔离的 Cookie 存储",
+     "def": "只属于一个网页视图、和其他视图分开的 Cookie 存储"
+    },
+    {
+     "kind": "cond",
+     "name": "功能需要",
+     "def": "是否有功能需要可命名或长期保存的隔离存储"
+    },
+    {
+     "kind": "object",
+     "name": "app-local 之外的 crate",
+     "def": "除 app-local 以外的所有自有 crate，测试除外"
     }
    ]
   },
@@ -452,14 +473,75 @@
    "kind": "behavior",
    "desc": "LMS token 与 cookie 读取、学校页面的解析边界和入库规则",
    "members": [
-    "approach/school-provider-boundary",
     "constraint/lms-generic-structure",
     "d/sgfx8a",
     "approach/lms-timetable-read-depth",
     "approach/lms-token-rest-transport",
-    "assum/lms-token-lifetime"
+    "assum/lms-token-lifetime",
+    "approach/school-provider-boundary"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "app-school 的学校部分",
+     "def": "app-school 里登录本校、解析本校页面的代码"
+    },
+    {
+     "kind": "object",
+     "name": "学校解析器",
+     "def": "app-school 里读取学校页面内容的代码"
+    },
+    {
+     "kind": "object",
+     "name": "网页脚本的输出",
+     "def": "注入学校网页的脚本交回的内容"
+    },
+    {
+     "kind": "object",
+     "name": "页面匹配",
+     "def": "在学校页面里找元素的方式"
+    },
+    {
+     "kind": "object",
+     "name": "正则",
+     "def": "解析学校页面时用的正则表达式"
+    },
+    {
+     "kind": "object",
+     "name": "学校页面字段",
+     "def": "从学校页面读出并展示给用户的字段"
+    },
+    {
+     "kind": "object",
+     "name": "课程关联",
+     "def": "把 LMS、教务等来源的课程对应到同一门课"
+    },
+    {
+     "kind": "object",
+     "name": "日志和测试数据",
+     "def": "App 日志和仓库里的测试数据"
+    },
+    {
+     "kind": "object",
+     "name": "第二所学校的抽象",
+     "def": "为支持其他学校而设的接口、配置或注入点"
+    },
+    {
+     "kind": "object",
+     "name": "两个账号",
+     "def": "Science Tokyo 账号和 Tokyo Tech 账号"
+    },
+    {
+     "kind": "cond",
+     "name": "场景",
+     "def": "产品是否要换到另一所学校"
+    },
+    {
+     "kind": "cond",
+     "name": "脚本输出",
+     "def": "网页脚本的输出是否已被解析器接受"
+    }
+   ]
   },
   {
    "id": "t29",
