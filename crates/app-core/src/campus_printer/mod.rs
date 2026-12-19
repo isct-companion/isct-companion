@@ -107,10 +107,9 @@ pub(crate) enum PrinterReach {
 pub struct CampusPrinterStatus {
     pub account: PrinterAccount,
     pub(crate) reach: PrinterReach,
-    /// Whether the system has the app's queue: on macOS one that bills this
-    /// account's student ID, on Windows the app's own, which bills whoever is
-    /// verified at each job. Adding it again stays possible either way: that
-    /// updates the queue in place.
+    /// Whether the system has the app's queue, by its name. Adding it again
+    /// stays possible: that updates the queue in place, for the student ID
+    /// verified then.
     #[cfg(any(target_os = "macos", windows))]
     pub installed: bool,
 }
@@ -133,24 +132,20 @@ pub fn use_windows_queue(name: &'static str) {
     QUEUE_NAME.get_or_init(|| name);
 }
 
-/// Whether CUPS has the queue that bills `account`'s student ID.
+/// Whether CUPS has the queue.
 #[cfg(target_os = "macos")]
-async fn installed(account: &PrinterAccount) -> bool {
-    let Some(student) = account.student() else {
-        return false;
-    };
+async fn installed() -> bool {
     looked(
-        tokio::task::spawn_blocking(move || {
-            adpt_printer::cups::has_queue(&student).map_err(|error| error.to_string())
+        tokio::task::spawn_blocking(|| {
+            adpt_printer::cups::has_queue().map_err(|error| error.to_string())
         })
         .await,
     )
 }
 
-/// Whether the spooler has the app's queue, which bills whoever is verified
-/// at each job.
+/// Whether the spooler has the app's queue.
 #[cfg(windows)]
-async fn installed(_: &PrinterAccount) -> bool {
+async fn installed() -> bool {
     let Some(&name) = QUEUE_NAME.get() else {
         log::error!("[campus-printer] the entry named no Windows queue");
         return false;
@@ -189,10 +184,10 @@ pub(crate) async fn status(sessions: &SchoolSessions) -> CampusPrinterStatus {
         probe_at(adpt_printer::ADDRESS, PROBE_TIMEOUT)
     );
     let status = CampusPrinterStatus {
-        #[cfg(any(target_os = "macos", windows))]
-        installed: installed(&account).await,
         account,
         reach,
+        #[cfg(any(target_os = "macos", windows))]
+        installed: installed().await,
     };
     log::info!("[campus-printer] status {status:?}");
     status

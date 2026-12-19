@@ -200,7 +200,7 @@ private struct RecentFeed: View {
                     Color.clear
                         .frame(height: 1)
                         .listRowBackground(Color.clear)
-                        .onAppear { shown += recentPage }
+                        .onAppear { shown = min(shown + recentPage, more.count) }
                 }
             }
         }

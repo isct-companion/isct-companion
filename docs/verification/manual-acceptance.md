@@ -2808,16 +2808,17 @@ ScienceTokyo Wi-Fi for the printing steps.
      text. Cancelling must say キャンセルしました. If InstitutePrinter
      already exists, its device URI must stay the same.
 3. Press it again and authenticate, read the card, then run
-   `lpstat -v InstitutePrinter` and `lpstat -l -p InstitutePrinter`
-   in Terminal.
+   `sudo grep DeviceURI /etc/cups/printers.conf` and
+   `lpstat -l -p InstitutePrinter` in Terminal.
    - *Why:* One root `lpadmin` step creates the queue, and the button must say
      追加しました for a moment and the card 印刷できます: `-E` already
      enables it, and macOS's CUPS refuses `cupsenable` to root, which
      would report a working queue as failed. The card reads CUPS's own
      answer for the queue, which only a real CUPS gives.
      The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
-     system lpd backend bills the user it names; the queue must allow
-     only this login and must not be shared.
+     system lpd backend bills the user it names; CUPS shows the user only
+     to root, so `lpstat -v` leaves it out. The queue must allow only this
+     login and must not be shared.
 4. Print the PDF from Preview to InstitutePrinter,
    two copies, two-sided, black and white, then check the billing page.
    - *Why:* Only the real printer shows that the job is billed to the student
@@ -2847,8 +2848,7 @@ The page reports the network correctly, the admin prompt cancels
 cleanly, the queue bills the master's student ID, prints two
 two-sided black-and-white copies, keeps a waiting job through a
 reinstall, refuses the other login, and the system settings remove it.
-The card says 印刷できます only while the queue for this student ID
-exists.
+The card says 印刷できます only while the queue exists.
 
 **Why this is manual**
 

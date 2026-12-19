@@ -237,7 +237,7 @@ private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
             // Its clipped bounds are empty until the page scrolls to it.
             Box(
                 Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
-                    if (spot.boundsInWindow().height > 0f) shown += RECENT_PAGE
+                    if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
                 },
             )
         }

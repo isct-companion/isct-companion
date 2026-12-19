@@ -52,8 +52,7 @@ export type PrinterAccount =
 export type CampusPrinterStatus = {
   account: PrinterAccount;
   reach: "reachable" | "unreachable";
-  /** The system has the app's queue: on macOS one billing this account's
-   * student ID, on Windows the app's own. */
+  /** The system has the app's queue, by its name. */
   installed: boolean;
 };
 /** How adding the printer to the system ended. */
