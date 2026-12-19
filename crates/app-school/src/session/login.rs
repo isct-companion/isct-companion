@@ -19,7 +19,7 @@
 use super::{
     jar::Jar,
     walk::{is_lms_acs, is_lms_policy, is_rejection, Page, Step, Walk, WalkError},
-    Snapshot, Transport, WebCookie, OTP_MARGIN,
+    Snapshot, Transport, OTP_MARGIN,
 };
 use crate::{
     hosts::{Host, NetError},
@@ -29,6 +29,7 @@ use crate::{
     session::SchoolSignInProblemKind as Kind,
 };
 use adpt_isct::login::{self, Form, ResourceList, SciencePage, TokyoPage};
+use app_infra::web_view::WebCookie;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,

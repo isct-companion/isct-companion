@@ -2,8 +2,8 @@
 //! `cookie_store`. A sign-in attempt, each site instance and nothing else
 //! has one; they never share.
 
-use super::WebCookie;
 use crate::hosts::Host;
+use app_infra::web_view::WebCookie;
 use cookie_store::CookieStore;
 use std::sync::{Mutex, PoisonError};
 use url::Url;

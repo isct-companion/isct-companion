@@ -5,9 +5,16 @@
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;
+use crate::hosts::NetError;
 use crate::session::address::is_school_domain;
+use crate::session::auth::SchoolAuthError;
+use app_infra::http::BoxFuture;
 use app_infra::vault::test_support::{MemoryVault, NoVault};
+use app_infra::web_view::WebCookie;
+use chrono::DateTime;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
+use url::Url;
 
 pub(super) const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
 

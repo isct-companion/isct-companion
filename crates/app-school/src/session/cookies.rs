@@ -1,13 +1,93 @@
-//! The rules for the cookies a web view holds: which of them are an
-//! account's identity, and when two identities are one. Core reads them from
-//! the store a person signed in by hand in.
+//! The cookies that are an account's identity: what a sign-in captured, which
+//! of the cookies a web view holds are it, and when two identities are one.
+//! Core reads a web view's from the store a person signed in by hand in.
 
+use super::jar::Jar;
 use crate::session::auth::SchoolAuthProfile;
-use app_infra::web_view::WebCookie;
 #[cfg(any(test, not(feature = "volatile-web-sessions")))]
 use app_infra::web_view::WebCookieRead;
-use std::collections::BTreeMap;
+use app_infra::web_view::{WebCookie, HTTP_DATE};
+use chrono::{DateTime, Utc};
+use std::collections::{BTreeMap, HashSet};
 use url::Url;
+
+/// The identity cookies of one sign-in, as the providers sent them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Snapshot {
+    pub(crate) cookies: Vec<WebCookie>,
+}
+
+impl Snapshot {
+    /// The last value of each cookie the identity hosts set, in the order
+    /// they set them, leaving out the deleted ones. A lifetime becomes an
+    /// absolute `Expires`, so writing it later never extends it.
+    pub(crate) fn from_responses(lines: Vec<WebCookie>, now: DateTime<Utc>) -> Self {
+        let mut seen = HashSet::new();
+        let mut kept = Vec::new();
+        for cookie in lines.into_iter().rev() {
+            let Ok(url) = Url::parse(&cookie.url) else {
+                continue;
+            };
+            let Ok(parsed) = cookie_store::Cookie::parse(cookie.set_cookie.as_str(), &url) else {
+                continue;
+            };
+            let key = (
+                parsed.name().to_owned(),
+                format!("{:?}", parsed.domain),
+                String::from(&parsed.path),
+            );
+            if !seen.insert(key) || parsed.is_expired() || parsed.value().is_empty() {
+                continue;
+            }
+            kept.push(WebCookie {
+                set_cookie: absolute_expiry(&cookie.set_cookie, now),
+                url: cookie.url,
+            });
+        }
+        kept.reverse();
+        Self { cookies: kept }
+    }
+
+    /// A new jar holding exactly these cookies.
+    pub(crate) fn jar(&self) -> Jar {
+        let mut jar = Jar::default();
+        for cookie in &self.cookies {
+            jar.restore(cookie);
+        }
+        jar
+    }
+}
+
+/// `line` with `Max-Age` or `Expires` replaced by one absolute `Expires`.
+fn absolute_expiry(line: &str, now: DateTime<Utc>) -> String {
+    let mut attributes = line.split(';');
+    let mut kept = vec![attributes.next().unwrap_or("").trim().to_owned()];
+    let (mut max_age, mut expires) = (None, None);
+    for attribute in attributes {
+        let (name, value) = attribute
+            .split_once('=')
+            .map(|(name, value)| (name.trim(), value.trim()))
+            .unwrap_or((attribute.trim(), ""));
+        match name.to_ascii_lowercase().as_str() {
+            "max-age" => max_age = value.parse::<i64>().ok(),
+            "expires" => expires = Some(value.to_owned()),
+            "" => {}
+            _ => kept.push(attribute.trim().to_owned()),
+        }
+    }
+    let until = match (max_age, expires) {
+        (Some(seconds), _) => Some(
+            (now + chrono::Duration::seconds(seconds))
+                .format(HTTP_DATE)
+                .to_string(),
+        ),
+        (None, expires) => expires,
+    };
+    if let Some(until) = until {
+        kept.push(format!("Expires={until}"));
+    }
+    kept.join("; ")
+}
 
 /// The cookie a line of Android's `CookieManagerCompat.getCookieInfo`
 /// names. It is written as a `Set-Cookie` value, except that a host-only

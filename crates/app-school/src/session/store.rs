@@ -10,9 +10,10 @@
 use super::{
     hold::{Failures, Hold},
     jar::Jar,
-    Inner, Snapshot, WebCookie,
+    Inner, Snapshot,
 };
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::web_view::WebCookie;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
