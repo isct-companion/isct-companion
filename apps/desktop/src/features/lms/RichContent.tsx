@@ -2,7 +2,6 @@ import {
   createContext,
   memo,
   use,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -17,9 +16,8 @@ import parse, {
 import { t } from "../../i18n";
 import { extension, fileFamily } from "../../lib/file-types";
 import { safeUrl } from "./content";
-import { lmsFileUrl } from "./files";
+import { CoursePicture, PictureTile, useLostPicture } from "./CoursePicture";
 import { FileTile } from "./LmsIcon";
-import { onSignedIn } from "./signed-in";
 
 /**
  * Links that are folders in the outline (a ZIP): `of` names the folder a
@@ -56,23 +54,20 @@ const within = (node: DOMNode, name: string): Element[] =>
 const fileOf = (link: Element) =>
   link.attribs.class === "lmsFile" ? safeUrl(link.attribs.href) : undefined;
 
-/** A picture in the text: as wide as the text has room for, never enlarged.
- * Core's file scheme answers it from the course folder or downloads it. */
+/** A picture in the text: as wide as the text has room for, never enlarged. */
 function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
   const { courseId } = use(Reading)!;
-  const { src, ...shown } = attributesToProps(node.attribs);
   const [natural, setNatural] = useState<number>();
+  const { src, ...shown } = node.attribs;
   return (
-    <img
-      {...shown}
+    <CoursePicture
+      {...attributesToProps(shown)}
       className="lmsPicture"
-      data-loading={natural === undefined || undefined}
       style={natural ? { maxWidth: `min(100%, ${natural}px)` } : undefined}
-      loading="lazy"
-      decoding="async"
-      src={lmsFileUrl(String(src), courseId)}
+      source={src}
+      courseId={courseId}
       onLoad={(event) => setNatural(event.currentTarget.naturalWidth)}
-      onError={onLost}
+      onLost={onLost}
     />
   );
 }
@@ -81,12 +76,8 @@ function Picture({ node, onLost }: { node: Element; onLost: () => void }) {
  * ZIP's folder row, or the link as written. A picture that cannot be loaded
  * leaves the file's card, until the LMS account signs in again. */
 function ContentLink({ node }: { node: Element }) {
-  const { openLink, folders } = use(Reading)!;
-  const [lost, setLost] = useState(false);
-  useEffect(
-    () => (lost ? onSignedIn(() => setLost(false)) : undefined),
-    [lost],
-  );
+  const { courseId, openLink, folders } = use(Reading)!;
+  const [lost, onLost] = useLostPicture();
   const url = safeUrl(node.attribs.href);
   const pictures = within(node, "img");
   const text =
@@ -114,7 +105,11 @@ function ContentLink({ node }: { node: Element }) {
     >
       {card ? (
         <>
-          <FileTile family={fileFamily(file)} />
+          {!lost && fileFamily(file) === "image" ? (
+            <PictureTile source={file} courseId={courseId} />
+          ) : (
+            <FileTile family={fileFamily(file)} />
+          )}
           <span className="lmsAttachmentName">{title}</span>
           <small>{extension(file).toUpperCase() || "FILE"}</small>
         </>
@@ -124,7 +119,7 @@ function ContentLink({ node }: { node: Element }) {
         domToReact(children(node), {
           replace: (inner) =>
             inner instanceof Element && inner.name === "img" ? (
-              <Picture node={inner} onLost={() => setLost(true)} />
+              <Picture node={inner} onLost={onLost} />
             ) : (
               replace(inner)
             ),

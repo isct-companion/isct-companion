@@ -5,6 +5,7 @@ import { extension, fileFamily } from "../../lib/file-types";
 import type { LessonItem } from "../../generated/persistence";
 import type { Material, Workspace } from "../../lib/model";
 import { safeUrl } from "./content";
+import { PictureTile } from "./CoursePicture";
 import type { LocalFile } from "./files";
 import { FolderRow } from "./FolderRow";
 import { ForumActivity } from "./ForumActivity";
@@ -48,6 +49,7 @@ function MaterialRow({
       : archive
         ? safeUrl(m.resourceUrl || m.url)
         : undefined;
+  const picture = family === "image" ? resourceFile(m) : undefined;
   if (listed)
     return (
       <FolderRow
@@ -68,7 +70,11 @@ function MaterialRow({
       className={`lmsItemRow${selected ? " selected" : ""}`}
       onClick={(event) => openMaterial(m, event.currentTarget)}
     >
-      <FileTile family={family} />
+      {picture ? (
+        <PictureTile source={picture} courseId={courseId} />
+      ) : (
+        <FileTile family={family} />
+      )}
       <span>
         <b>{m.title}</b>
         <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>

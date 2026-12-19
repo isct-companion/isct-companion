@@ -7754,7 +7754,8 @@ checks:
       as a single card with working bounds and gestures, no crash, and matching current
       lesson marks across devices. Page activity text is inline. Pictures are no wider
       than the text nor enlarged, and open in the file viewer; on desktop, labels of
-      nothing but pictures that follow one another lie side by side.
+      nothing but pictures that follow one another lie side by side, and a picture
+      file's row and card show it in their tile.
     why_manual: Real LMS data, native gestures, haptics and cross-device rendering are
       required; Core tests cover lesson marks and HTML sanitising.
     covers:
@@ -7762,6 +7763,7 @@ checks:
       - crates/app-rules/src/views/lms_html.rs
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
       - apps/desktop/src/features/lms/RichContent.tsx
+      - apps/desktop/src/features/lms/CoursePicture.tsx
       - apps/desktop/src/features/lms/content.ts
       - apps/desktop/src/features/lms/lms.css
       - apps/desktop/src/features/lms/useOutlineReading.ts

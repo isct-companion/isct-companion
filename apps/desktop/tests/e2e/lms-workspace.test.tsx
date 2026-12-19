@@ -893,6 +893,24 @@ describe("course links", () => {
 
     await act(async () => report(session("normal")));
     expect(picture()).not.toBeNull();
+
+    // A link to a picture file is its card, whose tile is the same picture.
+    const linked = await view(
+      <RichContent
+        courseId={COURSE_ID}
+        html={`<a href="${source}" class="lmsFile">Board</a> <a href="${source}.pdf" class="lmsFile">Notes</a>`}
+        openLink={() => {}}
+      />,
+    );
+    const tiles = () => linked.host.querySelectorAll("img");
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0].src).toBe(asked.href);
+    await act(async () => void tiles()[0].dispatchEvent(new Event("error")));
+    expect(tiles()).toHaveLength(0);
+    expect(linked.host.querySelectorAll("svg")).toHaveLength(2);
+    await act(async () => report(session("signing-in")));
+    await act(async () => report(session("normal")));
+    expect(tiles()).toHaveLength(1);
     schoolSessions.reset();
   });
 });
