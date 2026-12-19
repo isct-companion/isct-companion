@@ -26,7 +26,7 @@ import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
  * Today and the lecture desk, driven through the real shell over a scripted
  * Core. Each test walks a path and checks where it ends: the route, or the
  * intents the shell committed. Which assignments Core groups where is Core's
- * task view (`crates/app-core/src/tests/schedule.rs`); how the rows look is
+ * task view (`crates/app-rules/src/tests/views.rs`); how the rows look is
  * the manual check DESKTOP-TODAY-LECTURE-ASSIGNMENTS.
  */
 
