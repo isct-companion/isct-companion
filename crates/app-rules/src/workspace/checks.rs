@@ -3,10 +3,7 @@
 use crate::error::RuleError;
 use crate::workspace::colors::is_hex_color;
 use crate::workspace::contracts;
-use crate::workspace::contracts::{
-    AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
-    PersonalEvent, PlanItem, ScheduleOverride, ScheduledTask, Subscription,
-};
+use crate::workspace::contracts::Subscription;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::fields::HISTORY;
 use crate::workspace::periods::validate_period_range;

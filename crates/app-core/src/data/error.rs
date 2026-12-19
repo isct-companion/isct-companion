@@ -39,10 +39,6 @@ impl DataError {
         Self::Conflict(message.into())
     }
 
-    pub(crate) fn compatibility(message: impl Into<String>) -> Self {
-        Self::Compatibility(message.into())
-    }
-
     pub(crate) fn storage(message: impl Into<String>) -> Self {
         Self::Storage(message.into())
     }

@@ -1,7 +1,6 @@
 //! The version of a stored record: its content, the content's hash, and when
 //! and by whom it was written.
 use crate::error::RuleError;
-use crate::rooms::key;
 use crate::workspace::records::{content_value, string_field};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};

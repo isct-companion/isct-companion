@@ -1,6 +1,7 @@
 use super::*;
 use app_rules::school::subjects::{follow_merges, printed_codes};
 use app_rules::school::syllabus::lms_course_code;
+use app_rules::workspace::course_ids::{formal_id, offering_of_key};
 
 /// The subject the registry names for a code as a source prints it
 /// (`LAS.P106-01`, `ENT.B101(LAS.F101)-02`): its class suffix dropped, each

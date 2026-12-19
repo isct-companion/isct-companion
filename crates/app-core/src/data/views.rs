@@ -1,15 +1,16 @@
 use super::room_table_store::ROOM_TABLE;
 use super::*;
-use crate::schedule::{CatalogEntry, ExamTimetable, SchoolReads};
-use app_rules::announcements::{view, DISMISSED};
+use app_rules::announcements::DISMISSED;
 use app_rules::freshness::records::freshness_records;
+use app_rules::merge::overlays::{edit_courses, mark_assignments};
+use app_rules::merge::shown::complete;
 use app_rules::rooms::{RoomTable, Rooms};
-use app_rules::text::locale::{pick, ContentLanguage};
+use app_rules::schedule::school_reads::{CatalogEntry, ExamTimetable, SchoolReads};
+use app_rules::text::locale::ContentLanguage;
 use app_rules::workspace::changes::{loaded_fields, WorkspaceChange};
-use app_rules::workspace::colors::display_color;
 use app_rules::workspace::contracts::{Exam, Workspace};
 use app_rules::workspace::dates::japan_today;
-use app_rules::workspace::notifications::{assignment_lead_minutes, notification_preferences};
+use app_rules::workspace::notifications::resolve;
 use app_rules::workspace::records::normalize_optional_nulls;
 use app_rules::workspace::settings::{
     apply_preferences, fits_preference, retire_providers, set_at, SYNCED_PREFERENCES,
@@ -449,7 +450,7 @@ impl DataStore {
             },
             |transaction, value, tables| {
                 // Read after the courses the intent fed were merged again.
-                let fed = loaded_fields(crate::workspace_changes::changes_for(tables));
+                let fed = loaded_fields(table_changes::changes_for(tables));
                 let (written, _) = Self::view_from(transaction, Some(&fed))?;
                 Workspace::deserialize(&written)
                     .map_err(|error| format!("workspace validation failed: {error}"))?;
@@ -509,7 +510,9 @@ impl DataStore {
                 .and_then(Value::as_array_mut)
             {
                 let choices = read_rows(connection, "manual_memberships")?;
-                memberships.extend(lms_visibility::visible_choices(&choices).cloned());
+                memberships.extend(
+                    app_rules::schedule::lms_placements::visible_choices(&choices).cloned(),
+                );
                 memberships.extend(course_merge::read(connection, "membership")?);
             }
         }
@@ -518,33 +521,7 @@ impl DataStore {
         } else {
             Vec::new()
         };
-        if let Some(assignments) = workspace
-            .get_mut("assignments")
-            .and_then(Value::as_array_mut)
-        {
-            for assignment in assignments {
-                let Some(mark) = overlays::effective_overlay(&marks, assignment, "assignmentId")
-                else {
-                    continue;
-                };
-                assignment["overlayId"] = mark["id"].clone();
-                if !mark["deletedAt"].is_null() {
-                    continue;
-                }
-                if let Some(object) = assignment.as_object_mut() {
-                    if mark.get("hidden").and_then(Value::as_bool) == Some(true) {
-                        object.insert("hidden".into(), Value::Bool(true));
-                    }
-                    object.insert(
-                        "pinned".into(),
-                        json!(mark.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
-                    );
-                    if let Some(completed) = mark.get("completedAt").and_then(Value::as_str) {
-                        object.insert("completedAt".into(), Value::String(completed.to_string()));
-                    }
-                }
-            }
-        }
+        mark_assignments(&mut workspace, &marks);
         Self::settings_into(connection, &mut workspace)?;
         if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
             for term in course_merge::read(connection, "term")? {
@@ -569,81 +546,8 @@ impl DataStore {
         } else {
             Vec::new()
         };
-        if let Some(courses) = workspace.get_mut("courses").and_then(Value::as_array_mut) {
-            for course in courses {
-                let overlay = overlays::effective_overlay(&overrides, course, "courseId");
-                if let Some(overlay) = overlay.filter(|row| row["deletedAt"].is_null()) {
-                    if let Some(object) = course.as_object_mut() {
-                        object.insert(
-                            "overrides".into(),
-                            json!({
-                                "title": overlay.get("title"),
-                                "instructor": overlay.get("instructor"),
-                                "color": overlay.get("color"),
-                                "lessonLog": overlay.get("lessonLog"),
-                                "extraClasses": overlay.get("extraClasses"),
-                                "rooms": overlay.get("rooms")
-                            }),
-                        );
-                    }
-                }
-                if course
-                    .pointer("/overrides/color")
-                    .and_then(Value::as_str)
-                    .is_none()
-                {
-                    if let Some(color) = overlays::subject_color(&overrides, course)? {
-                        if !course["overrides"].is_object() {
-                            course["overrides"] = json!({});
-                        }
-                        course["overrides"]["color"] = color.clone();
-                    }
-                }
-                if let Some(row) = overlay {
-                    course["overlayId"] = row["id"].clone();
-                }
-                // The course editor writes a catalog or LMS course's
-                // effective overlay, including its deletion or absence.
-                if course.pointer("/source/provider").and_then(Value::as_str) != Some("manual") {
-                    course["editVersion"] =
-                        overlay.map_or_else(|| json!("missing"), |row| row["editVersion"].clone());
-                    let rev = overlay.as_ref().and_then(|row| row["rev"].as_u64());
-                    course["rev"] = rev.unwrap_or(0).into();
-                }
-            }
-        }
-        // Courses read in the content language; `names` keeps both for the
-        // next switch.
-        let language = ContentLanguage::of(&workspace);
-        let shown = |names: Option<&Value>, stored: &Value| {
-            pick(names, language)
-                .or_else(|| stored.as_str())
-                .unwrap_or_default()
-                .to_owned()
-        };
-        for course in workspace["courses"].as_array_mut().into_iter().flatten() {
-            for field in ["title", "instructor"] {
-                let text = shown(course.pointer(&format!("/names/{field}")), &course[field]);
-                course[field] = adpt_isct::lms::decode_entities(&text).into();
-                // The person's own name for it wins; every shell shows this.
-                if let Some(renamed) = course
-                    .pointer(&format!("/overrides/{field}"))
-                    .and_then(Value::as_str)
-                    .filter(|renamed| !renamed.is_empty())
-                {
-                    course[field] = renamed.into();
-                }
-            }
-            course["color"] = display_color(course).into();
-            crate::schedule::class_room::apply(course);
-        }
-        let today_jst = japan_today(crate::clock::now());
-        workspace["currentTerm"] = Value::String(
-            current_term_for(&workspace, today_jst)
-                .ok_or_else(|| "current academic term is not configured".to_string())?,
-        );
-        normalize_optional_nulls(&mut workspace);
-        normalize_meeting_clocks(&mut workspace)?;
+        edit_courses(&mut workspace, &overrides)?;
+        complete(&mut workspace, japan_today(crate::clock::now()))?;
         Ok((workspace, catalog))
     }
 
@@ -682,19 +586,7 @@ impl DataStore {
         }
         // Shells and reminders read one resolved value per preference.
         if let Some(notifications) = workspace.pointer_mut("/settings/notifications") {
-            let resolved = notification_preferences(notifications);
-            let assignment_leads = assignment_lead_minutes(notifications)?;
-            for (name, value) in [
-                ("classes", json!(resolved.classes)),
-                ("classLeadMinutes", json!(resolved.class_lead_minutes)),
-                ("exams", json!(resolved.exams)),
-                ("examLeadMinutes", json!(resolved.exam_lead_minutes)),
-                ("quizzes", json!(resolved.quizzes)),
-                ("assignments", json!(resolved.assignments)),
-                ("assignmentLeadMinutes", json!(assignment_leads)),
-            ] {
-                notifications[name] = value;
-            }
+            resolve(notifications)?;
         }
         if let Some(value) = read_setting(connection, "cloud")? {
             workspace["settings"]["cloud"] = retire_providers(&value);

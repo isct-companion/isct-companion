@@ -15,20 +15,16 @@ use crate::{
         KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
         SubscriptionError,
     },
-    sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome, RunOutcome, Term},
+    sync_state::{self, Commit, Due, Key, KeyState, Outcome, RunOutcome, Term},
 };
 use app_rules::freshness::reference::Validator;
-#[cfg(feature = "campus-map")]
-pub(crate) use app_rules::freshness::reference::CAMPUS_MAP_KIND;
 pub use app_rules::freshness::reference::REFERENCE_KINDS;
 pub(crate) use app_rules::freshness::reference::{
-    academic_year, followed, parse_key, raised, reference_key, source_of, subscription_views,
-    subscription_year, subscriptions, year_scope, FileScope, Subscription, COURSES_KIND,
-    PUBLIC_INDEX, ROOMS_KIND, SUBJECTS_KIND,
+    followed, parse_key, raised, reference_key, subscriptions, FileScope, Subscription,
+    COURSES_KIND, PUBLIC_INDEX, SUBJECTS_KIND,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, Transaction};
-use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},

@@ -3,11 +3,12 @@
 //! nothing (an assignment neither hidden nor pinned) is none.
 use super::*;
 use app_rules::rooms::Rooms;
+use app_rules::schedule::exams::recorded_exam;
+use app_rules::schedule::occurrence::{key_date, session_with, OccurrenceKind};
 use app_rules::text::locale::pick;
 use app_rules::text::merge::lf;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::colors::is_hex_color;
-use app_rules::workspace::contracts::Settings;
 use app_rules::workspace::records::{content_value, string_field};
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
 use serde::{Deserialize, Serialize};
@@ -258,7 +259,7 @@ pub(super) fn shown(
         // Aliases can leave several rows for one target; the view shows one.
         let rows = match *table {
             "course_overrides" | "assignment_marks" | "schedule_overrides" => {
-                overlays::winners_by_target(table, rows)?
+                app_rules::merge::overlays::winners_by_target(table, rows)?
                     .into_iter()
                     .collect::<Vec<_>>()
             }
@@ -480,7 +481,7 @@ type Held = Result<Day, &'static str>;
 /// The day of a class or exam with the person's `change` to it, against the
 /// day without it.
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
-    let day = crate::schedule::key_date(key);
+    let day = key_date(key);
     let recorded = change.filter(|change| change["base"].is_object());
     let held = |change: Option<&Value>| match recorded {
         Some(record) => exam(names, record, change),
@@ -526,14 +527,12 @@ fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
     if change.is_some_and(|change| change["hidden"] == true) {
         return Err("restorePreview.noClass");
     }
-    let Ok(Some(session)) =
-        crate::schedule::session_with(names.workspace, names.rooms, key, change)
-    else {
+    let Ok(Some(session)) = session_with(names.workspace, names.rooms, key, change) else {
         return Err("restorePreview.class");
     };
     let kind = match (session.kind, session.quiz) {
-        (crate::schedule::OccurrenceKind::Exam, Some(true)) => "quiz",
-        (crate::schedule::OccurrenceKind::Exam, _) => "exam",
+        (OccurrenceKind::Exam, Some(true)) => "quiz",
+        (OccurrenceKind::Exam, _) => "exam",
         _ => "class",
     };
     Ok(Day {
@@ -554,9 +553,7 @@ fn exam(names: &Names<'_>, record: &Value, change: Option<&Value>) -> Held {
     if change.is_some_and(|change| change["hidden"] == true) {
         return Err("assignments.hidden");
     }
-    let Some(view) =
-        crate::schedule::recorded_exam(names.workspace, names.rooms, record, change.is_some())
-    else {
+    let Some(view) = recorded_exam(names.workspace, names.rooms, record, change.is_some()) else {
         return Err("restorePreview.class");
     };
     let kind = match view.kind.as_str() {

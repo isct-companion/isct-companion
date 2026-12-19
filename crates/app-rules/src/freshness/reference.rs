@@ -2,7 +2,7 @@
 //! and `{kind}/v1` for one the whole campus shares: which of them the person
 //! follows, and from which index.
 use crate::freshness::{Dataset, Key, KeyState};
-use crate::rooms::{key, Rooms, FORMAT_VERSION};
+use crate::rooms::FORMAT_VERSION;
 use serde_json::{json, Value};
 
 /// The campus map's file format, and its key's segment.

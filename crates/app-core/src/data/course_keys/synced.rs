@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::course_ids::{is_formal, lms_key, manual_key, offering_key};
 use app_rules::workspace::records::string_field;
 
 /// A personal record may refer to a saved catalog description by its own
@@ -12,7 +13,9 @@ fn described_offering(connection: &Connection, id: &str) -> Result<Option<String
         )
         .optional()?;
     match raw {
-        Some(raw) => Ok(catalog_drafts::offering_key(&serde_json::from_str(&raw)?)),
+        Some(raw) => Ok(app_rules::merge::drafts::offering_key(
+            &serde_json::from_str(&raw)?,
+        )),
         None => Ok(None),
     }
 }
@@ -107,8 +110,8 @@ pub(crate) fn from_synced(
     row: &mut Value,
 ) -> Result<(), DataError> {
     if table == "manual_courses" {
-        if catalog_drafts::is_description(row) {
-            if let Some(key) = catalog_drafts::offering_key(row) {
+        if app_rules::merge::drafts::is_description(row) {
+            if let Some(key) = app_rules::merge::drafts::offering_key(row) {
                 resolve(transaction, &[key])?;
             }
         } else {

@@ -30,3 +30,11 @@ pub mod workspace;
 pub mod freshness;
 
 pub mod announcements;
+
+pub mod schedule;
+
+pub mod merge;
+
+pub mod views;
+
+pub mod finder;

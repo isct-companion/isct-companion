@@ -535,7 +535,7 @@ fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
         saved["academicProfile"]["studyEnrollments"],
     );
     assert_eq!(
-        crate::schedule::teaching_periods(&calendar).unwrap(),
+        app_rules::workspace::periods::teaching_periods(&calendar).unwrap(),
         crate::schedule::default_teaching_periods()
     );
     // A field changed since the form opened is not overwritten.
@@ -668,7 +668,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let first = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-CSC.T261-final";
     let second = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
     let view = |snapshot: &ReadBack, key: &str| {
-        crate::schedule::exam_views(&snapshot.workspace, &snapshot.school, "2026-3Q")
+        app_rules::schedule::exams::exam_views(&snapshot.workspace, &snapshot.school, "2026-3Q")
             .into_iter()
             .find(|exam| exam.key == key)
             .unwrap()
@@ -701,7 +701,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     };
     let before = mutate(&service, link(first, Some(&course_id)));
     // Linking reports the course's other exam but no longer blocks.
-    let preview = crate::schedule::exam_association(
+    let preview = app_rules::schedule::exams::exam_association(
         &before.workspace,
         &before.school,
         second,
@@ -719,9 +719,13 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     assert_eq!(exam.course_id.as_deref(), Some(course_id.as_str()));
     assert!(!exam.auto_linked && !exam.edited);
     assert_eq!(
-        crate::schedule::course_detail(&linked.workspace, &linked.school, &course_id)
-            .exams
-            .len(),
+        app_rules::views::course_detail::course_detail(
+            &linked.workspace,
+            &linked.school,
+            &course_id
+        )
+        .exams
+        .len(),
         2
     );
 
@@ -854,9 +858,13 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let removed = mutate(&service, remove_plan("2026-3Q", &course_id));
     assert_eq!(view(&removed, first).course_id, None);
     assert_eq!(view(&removed, second).course_id, None);
-    let choices =
-        crate::schedule::exam_association(&removed.workspace, &removed.school, second, None)
-            .unwrap();
+    let choices = app_rules::schedule::exams::exam_association(
+        &removed.workspace,
+        &removed.school,
+        second,
+        None,
+    )
+    .unwrap();
     assert!(choices.courses.iter().all(|course| course.id != course_id));
     assert!(matches!(
         service.apply(link(second, Some(&course_id))),
@@ -879,7 +887,9 @@ fn a_course_form_is_judged_as_saving_judges_it() {
     let original = service.read_back().unwrap();
     let meeting = |periods: Value, start: &str, end: &str| json!({"days":[1],"periods":periods,"startTime":start,"endTime":end,"room":""});
     let check = |meetings: Vec<Value>| {
-        crate::schedule::course_check(&serde_json::from_value::<Vec<_>>(json!(meetings)).unwrap())
+        app_rules::workspace::checks::course_check(
+            &serde_json::from_value::<Vec<_>>(json!(meetings)).unwrap(),
+        )
     };
     let save = |meetings: Vec<Value>| {
         service.apply(WorkspaceIntent::SaveCourse {
@@ -1178,7 +1188,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         .unwrap()
         .any(|row| row["courseId"] == manual_id && is_live(row)));
     assert!(
-        crate::schedule::scheduled_courses(&removed.workspace, "2026-3Q")
+        app_rules::schedule::occurrence::scheduled_courses(&removed.workspace, "2026-3Q")
             .iter()
             .any(|row| row["id"] == manual_id && row["instructor"] == "Me")
     );
@@ -1189,7 +1199,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         },
     );
     assert!(
-        !crate::schedule::scheduled_courses(&deleted.workspace, "2026-3Q")
+        !app_rules::schedule::occurrence::scheduled_courses(&deleted.workspace, "2026-3Q")
             .iter()
             .any(|row| row["id"] == manual_id)
     );
@@ -1433,7 +1443,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
         key: key.into(),
         mark,
     };
-    use crate::schedule::SessionMark;
+    use app_rules::schedule::occurrence::SessionMark;
     let draft = crate::schedule::ClassDayDraft {
         add: vec![free.clone()],
         marks: vec![
@@ -1622,8 +1632,11 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     );
     // The snapshot reads the offering an added course names from the catalog.
     let snapshot = service.read_back().unwrap();
-    let detail =
-        crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, &id("202630020"));
+    let detail = app_rules::views::course_detail::course_detail(
+        &snapshot.workspace,
+        &snapshot.school,
+        &id("202630020"),
+    );
     assert_eq!(detail.format.unwrap().kinds, ["lecture"]);
 
     // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
@@ -1781,7 +1794,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     revised["schedule"][0]["day"] = 2.into();
     let refreshed = mutate(&other_device, add_courses("2026-3Q", vec![revised]));
     let check_tuesday = |workspace: &Value| {
-        let courses = crate::schedule::scheduled_courses(workspace, "2026-3Q");
+        let courses = app_rules::schedule::occurrence::scheduled_courses(workspace, "2026-3Q");
         assert_eq!(courses.len(), 1);
         assert_eq!(courses[0]["offeringId"], "202630010");
         assert_eq!(courses[0]["meetings"][0]["days"], json!([2]));
@@ -1804,7 +1817,9 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         )
         .unwrap();
     let old = offline.read_back().unwrap();
-    assert!(crate::schedule::scheduled_courses(&old.workspace, "2026-3Q").is_empty());
+    assert!(
+        app_rules::schedule::occurrence::scheduled_courses(&old.workspace, "2026-3Q").is_empty()
+    );
 }
 
 #[test]
@@ -1843,7 +1858,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     let live_ids = || {
         let view = device.read_back().unwrap();
         assert_eq!(
-            crate::schedule::scheduled_courses(&view.workspace, term).len(),
+            app_rules::schedule::occurrence::scheduled_courses(&view.workspace, term).len(),
             1
         );
         live_plans(&view.workspace)
@@ -2063,7 +2078,7 @@ fn class_room(snapshot: &ReadBack, key: &str) -> crate::schedule::ClassRoom {
 
 /// Each class of the course on its page, with the room it shows.
 fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
-    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+    app_rules::views::course_detail::course_detail(&snapshot.workspace, &snapshot.school, id)
         .meetings
         .into_iter()
         .map(|meeting| meeting.room)
@@ -2205,7 +2220,11 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
         let id = ids[0].as_str();
         let key = format!("{id}-weekly-0-2026-12-11");
         let flagged = |snapshot: &ReadBack| {
-            let detail = crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id);
+            let detail = app_rules::views::course_detail::course_detail(
+                &snapshot.workspace,
+                &snapshot.school,
+                id,
+            );
             let form = class_room(snapshot, &key).conflict;
             assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
             form.map(|conflict| (conflict.room, conflict.school_room))
@@ -2237,7 +2256,8 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
     let offering = crate::subscriptions::tests::science("202630177");
     let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
     let classes = |snapshot: &ReadBack| {
-        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]["meetings"]
+        app_rules::schedule::occurrence::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]
+            ["meetings"]
             .as_array()
             .unwrap()
             .iter()

@@ -32,7 +32,8 @@ fn map() -> Arc<Map> {
     let path = env!("ISCT_CAMPUS_MAP_EXPORT");
     let gz = std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {path}: {error}"));
     let export = export::read(&gz).expect("format 3");
-    let rooms = Arc::new(crate::rooms::published());
+    let rooms =
+        Arc::new(crate::rooms::RoomTable::parse(include_str!(env!("ISCT_ROOMS_EXPORT"))).unwrap());
     Arc::new(Map::new(export, rooms, String::new()))
 }
 

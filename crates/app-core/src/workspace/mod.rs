@@ -16,10 +16,6 @@ pub use app_rules::workspace::records::EditedRow;
 pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
-pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
-    planned_catalog_course,
-};
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
@@ -849,15 +845,6 @@ fn apply_intent(
             }
             write.save_setting("classGroups", &groups)
         }
-    }
-}
-
-fn normalize_language(value: Option<&str>) -> &'static str {
-    match value.unwrap_or_default().to_ascii_lowercase().as_str() {
-        "ja" | "japanese" | "日本語" => "ja",
-        "en" | "english" | "英語" => "en",
-        "ja-en" => "ja-en",
-        _ => "other",
     }
 }
 

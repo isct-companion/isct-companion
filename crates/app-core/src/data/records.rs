@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::merge::overlays::target_key;
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::string_field;
@@ -200,7 +201,7 @@ pub(super) fn upsert_row(
         .map_err(DataError::from)?;
     index_overlay_columns(transaction, Some((table, id)))?;
     if table == "schedule_overrides" {
-        let target = schedule_overrides::target_key(value)?;
+        let target = target_key(value)?;
         if let Some(previous) = previous_target
             .as_deref()
             .filter(|previous| *previous != target)
@@ -425,7 +426,7 @@ pub(super) fn save_setting(
         "source": "user"
     });
     if is_backup_setting(key) {
-        edit_history::record(key, previous.as_ref(), &mut row);
+        app_rules::merge::edit_history::record(key, previous.as_ref(), &mut row);
     }
     write_setting(transaction, &row)?;
     Ok(true)

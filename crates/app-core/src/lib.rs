@@ -53,6 +53,7 @@ pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
+#[cfg(any(feature = "agent", feature = "desktop-workspaces"))]
 pub(crate) use app_rules::text::html as html_text;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
@@ -60,7 +61,6 @@ pub use app_rules::school::site as lifecycle;
 pub mod lms_ingest;
 pub use app_rules::text::locale;
 pub mod matrix_scan;
-pub(crate) use app_rules::text::merge;
 pub mod net;
 pub mod notes;
 pub mod notification;

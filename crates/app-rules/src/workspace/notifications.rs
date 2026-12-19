@@ -2,7 +2,7 @@
 //! what may be chosen, and the one resolved value of each.
 use crate::error::RuleError;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -122,4 +122,23 @@ pub fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, RuleError> 
         leads.push(lead);
     }
     Ok(leads)
+}
+
+/// Writes the resolved value of each preference into `notifications`, so shells
+/// and reminders read one.
+pub fn resolve(notifications: &mut Value) -> Result<(), RuleError> {
+    let resolved = notification_preferences(notifications);
+    let assignment_leads = assignment_lead_minutes(notifications)?;
+    for (name, value) in [
+        ("classes", json!(resolved.classes)),
+        ("classLeadMinutes", json!(resolved.class_lead_minutes)),
+        ("exams", json!(resolved.exams)),
+        ("examLeadMinutes", json!(resolved.exam_lead_minutes)),
+        ("quizzes", json!(resolved.quizzes)),
+        ("assignments", json!(resolved.assignments)),
+        ("assignmentLeadMinutes", json!(assignment_leads)),
+    ] {
+        notifications[name] = value;
+    }
+    Ok(())
 }

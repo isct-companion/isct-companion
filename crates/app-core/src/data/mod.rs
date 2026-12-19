@@ -8,11 +8,8 @@ mod connection;
 pub(crate) mod course_keys;
 mod course_merge;
 pub(crate) mod course_rooms;
-pub(crate) use course_merge::lms_terms;
 mod defaults;
-mod edit_history;
 mod lms_store;
-pub(crate) mod lms_visibility;
 mod overlays;
 mod records;
 mod reset_store;
@@ -25,10 +22,8 @@ pub(crate) mod table_changes;
 mod views;
 
 use app_rules::announcements::{next_boundary, DISMISSED};
-use app_rules::freshness::{Dataset, KeyState};
 use app_rules::school::site::SchoolSite;
 use app_rules::school::styles::{of_site, settings_key, updated};
-pub(crate) use app_rules::school::syllabus::lms_course_code;
 pub use app_rules::workspace::backup::parse_import;
 pub(crate) use app_rules::workspace::backup::{
     validate_sync_document, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION, USER_BACKUP_TABLES,
@@ -37,8 +32,7 @@ use app_rules::workspace::changes::WorkspaceChange;
 use app_rules::workspace::checks::{current_shape, validate_local_record, validate_user_record};
 use app_rules::workspace::fields::HISTORY;
 pub use app_rules::workspace::initial::initial_workspace;
-use app_rules::workspace::periods::clock_for_periods;
-use app_rules::workspace::records::{normalize_optional_nulls, string_field, text};
+use app_rules::workspace::records::{normalize_optional_nulls, string_field};
 pub(crate) use app_rules::workspace::settings::{apply_form_edit, apply_preferences};
 use app_rules::workspace::settings::{
     retire_providers, settings_parts, synced_preference, validate_setting, validate_settings,
@@ -47,13 +41,12 @@ use app_rules::workspace::settings::{
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
-pub(crate) use defaults::current_term_for;
 use defaults::*;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub(crate) use room_table_store::{put_room_table, room_table_rooms};
 
-pub(crate) mod cloud_merge;
+pub(crate) use app_rules::merge::cloud as cloud_merge;
 mod error;
 pub mod migrations;
 pub(crate) mod root;
@@ -61,7 +54,9 @@ pub mod versioned;
 
 #[cfg(feature = "agent")]
 pub(crate) use root::StoreKind;
-pub(crate) use {root::StoreOpenError, root::StorePaths, root::StoreRoot};
+pub(crate) use root::StoreOpenError;
+pub(crate) use root::StorePaths;
+pub(crate) use root::StoreRoot;
 
 pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
@@ -71,10 +66,10 @@ pub use restore_preview::{
     RestoreChanges, RestoreEffect, RestoreField, RestoreItem, RestoreSection, RestoreText,
 };
 
-use chrono::{DateTime, Datelike, Utc};
+use chrono::Datelike;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -131,9 +126,10 @@ fn put_user_record_in_transaction(
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
     }
-    let catalog_description = table == "manual_courses" && catalog_drafts::is_description(&value);
+    let catalog_description =
+        table == "manual_courses" && app_rules::merge::drafts::is_description(&value);
     let offering_key = (table == "manual_courses" && !catalog_description)
-        .then(|| catalog_drafts::offering_key(&value))
+        .then(|| app_rules::merge::drafts::offering_key(&value))
         .flatten();
     let object = value
         .as_object_mut()
@@ -193,7 +189,9 @@ fn put_user_record_in_transaction(
     object.insert("id".into(), Value::String(id.clone()));
     object.insert("rev".into(), Value::from(actual + 1));
     let updated_at = match (&previous, table) {
-        (Some(old), "course_overrides" | "assignment_marks") => overlays::edited_after(old)?,
+        (Some(old), "course_overrides" | "assignment_marks") => {
+            app_rules::merge::overlays::edited_after(old, crate::clock::now())?
+        }
         _ => now(),
     };
     object.insert("updatedAt".into(), Value::String(updated_at));
@@ -216,7 +214,7 @@ fn put_user_record_in_transaction(
     validate_local_record(table, &value)?;
     if let Some(old) = previous
         .as_ref()
-        .filter(|old| cloud_merge::same_content(old, &value))
+        .filter(|old| app_rules::merge::cloud::same_content(old, &value))
     {
         return Ok(old.clone());
     }
@@ -228,7 +226,7 @@ fn put_user_record_in_transaction(
 /// Records which fields an edit changed, for the tables that sync.
 fn record_edit(table: &str, previous: Option<&Value>, next: &mut Value) {
     if USER_BACKUP_TABLES.contains(&table) {
-        edit_history::record(table, previous, next);
+        app_rules::merge::edit_history::record(table, previous, next);
     }
 }
 
@@ -725,7 +723,7 @@ impl DataStore {
         if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
-        let beside = crate::workspace_changes::beside_catalog(tables);
+        let beside = table_changes::beside_catalog(tables);
         self.observer
             .committed(WorkspaceChangeSource::ReferencePull, seq, &beside);
         Ok(value)
@@ -754,7 +752,7 @@ impl DataStore {
         versions
             .iter()
             .filter_map(|(table, seq)| {
-                crate::workspace_changes::table_changes(table)
+                table_changes::table_changes(table)
                     .iter()
                     .any(|change| reads.contains(change))
                     .then_some(*seq)
@@ -938,7 +936,7 @@ impl DataStore {
         action: impl FnOnce(
             &WorkspaceWrite<'_, '_>,
             &Value,
-            &crate::schedule::SchoolReads,
+            &app_rules::schedule::school_reads::SchoolReads,
         ) -> Result<T, DataError>,
     ) -> Result<(T, bool), AgentWriteError> {
         let disabled = std::cell::Cell::new(false);
@@ -999,7 +997,10 @@ impl DataStore {
     #[cfg(test)]
     /// Freshness of every key of `dataset`, or of all datasets
     /// (`crate::sync_state::list`): the only record of when data was read.
-    pub(crate) fn freshness(&self, dataset: Option<Dataset>) -> Result<Vec<KeyState>, DataError> {
+    pub(crate) fn freshness(
+        &self,
+        dataset: Option<app_rules::freshness::Dataset>,
+    ) -> Result<Vec<app_rules::freshness::KeyState>, DataError> {
         crate::sync_state::list(&*self.open()?, dataset)
     }
 
@@ -1015,46 +1016,6 @@ impl DataStore {
     pub(crate) fn directory(&self) -> &std::path::Path {
         self.paths().root()
     }
-}
-
-fn normalize_meeting_clocks(workspace: &mut Value) -> Result<(), DataError> {
-    let teaching_periods = app_rules::workspace::periods::teaching_periods(workspace)?;
-    let Some(courses) = workspace.get_mut("courses").and_then(Value::as_array_mut) else {
-        return Ok(());
-    };
-    for meeting in courses
-        .iter_mut()
-        .filter_map(|course| course.get_mut("meetings"))
-        .filter_map(Value::as_array_mut)
-        .flatten()
-    {
-        let Some(periods) = meeting.get("periods").and_then(Value::as_array) else {
-            continue;
-        };
-        // An empty period list is an explicit custom clock. Period-backed
-        // rows are projected through the current profile table even when an
-        // older generated clock is still present in storage.
-        if periods.is_empty() {
-            continue;
-        }
-        let mut periods = periods.iter().filter_map(Value::as_u64);
-        let Some(first) = periods.next() else {
-            continue;
-        };
-        let (minimum, maximum) = periods.fold((first, first), |(minimum, maximum), value| {
-            (minimum.min(value), maximum.max(value))
-        });
-        let (Ok(minimum), Ok(maximum)) = (u8::try_from(minimum), u8::try_from(maximum)) else {
-            continue;
-        };
-        if let Ok((start, end)) = clock_for_periods(&teaching_periods, [minimum, maximum]) {
-            if let Some(object) = meeting.as_object_mut() {
-                object.insert("startTime".into(), Value::String(start.into()));
-                object.insert("endTime".into(), Value::String(end.into()));
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

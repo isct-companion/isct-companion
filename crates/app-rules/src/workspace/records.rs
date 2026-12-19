@@ -4,7 +4,7 @@ use crate::error::RuleError;
 use crate::workspace::fields::HISTORY;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 

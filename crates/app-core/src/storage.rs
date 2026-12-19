@@ -12,7 +12,6 @@
 //! ```
 
 use crate::file_preview::Viewer;
-pub(crate) use app_rules::files::names::folder_name;
 use serde::Serialize;
 use std::{
     fs,

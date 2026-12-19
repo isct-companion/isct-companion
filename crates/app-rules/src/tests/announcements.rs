@@ -1,3 +1,4 @@
+use super::feed::{parse, Format, Link};
 use super::*;
 use chrono::{Duration, TimeZone};
 

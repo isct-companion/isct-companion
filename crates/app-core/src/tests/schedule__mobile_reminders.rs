@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::schedule::reminders::delivery::{PendingReminder, PendingReminderState};
 use serde_json::json;
 
 const KEY: &str = "assignment:report:60";
@@ -328,10 +329,26 @@ fn moved_reminder_catches_up_only_after_timely_confirmed_cancellation() {
     }
 }
 
+/// A term with one class on Mondays and class reminders on.
+fn term() -> Value {
+    json!({
+        "currentTerm":"2026-1Q", "selectedTerm":"2026-1Q", "terms":[],
+        "settings":{"contentLanguage":"en","notifications":{"classes":true,"assignments":true,"classLeadMinutes":10}},
+        "academicProfile":{"years":[]},
+        "courses":[{"id":"course","termId":"2026-1Q","title":"授業, A; B","code":"CSC.T241","color":"#526e91","meetings":[{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101"}]}],
+        "memberships":[{"id":"member","termId":"2026-1Q","courseId":"course","status":"registered","evidence":{"provider":"school"}}],
+        "planItems":[], "events":[], "intensiveSchedules":[], "exceptions":[], "scheduleOverrides":[], "exams":[], "assignments":[], "registrations":[], "importantDates":[],
+        "academicCalendar":[
+          {"id":"calendar:2026:quarter-start:1Q","academicYear":2026,"quarter":"1Q","date":"2026-04-07","type":"quarter-start","label":{"en":"start"},"teachingRanges":[{"start":"2026-04-07","end":"2026-05-27"}]},
+          {"id":"calendar:2026:quarter-end:1Q","academicYear":2026,"quarter":"1Q","date":"2026-06-09","type":"quarter-end","label":{"en":"end"}}
+        ]
+    })
+}
+
 #[test]
 fn same_instant_with_changed_payload_replaces_the_request() {
     let history = History::new();
-    let mut workspace = crate::schedule::tests::workspace();
+    let mut workspace = term();
     let now = "2026-04-13T08:39:00+09:00";
     let original = history.reconcile(now, facts(), &workspace);
     let old = &original.delivery.register[0];

@@ -18,12 +18,9 @@ use crate::{
     read_failure::ReadFailure,
     sync_state::{self, Commit, Dataset, Key, Outcome, RunOutcome},
 };
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
-use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
-#[cfg(feature = "ts")]
-use ts_rs::TS;
 
 /// The apps' run-time API, which serves the announcements and the iOS
 /// version (`app_updates`). Builds up to
@@ -41,11 +38,10 @@ const STORED: u32 = 2;
 /// The longest file Core accepts.
 const LIMIT: usize = 256 * 1024;
 
+use app_rules::announcements::feed::{parse, parse_version, Announcement, Format};
 /// The shell's app version, which Core cannot know at build time: releases
 /// stamp it into each native bundle.
-pub(crate) use app_rules::announcements::{
-    closing, next_boundary, parse, parse_version, view, Announcement, Format, RunningApp, DISMISSED,
-};
+pub(crate) use app_rules::announcements::{closing, RunningApp};
 pub use app_rules::announcements::{
     AnnouncementLink, AnnouncementSeverity, AnnouncementView, AnnouncementsView,
 };

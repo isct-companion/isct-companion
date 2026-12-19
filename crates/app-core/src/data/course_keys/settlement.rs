@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::workspace::course_ids::{is_formal, manual_key, offering_key};
 
 /// Gives every temporary course its formal id where the registry now names
 /// its subject (`approach/course-internal-id`), keeping the old id as an
@@ -27,7 +28,7 @@ pub(crate) fn settle(transaction: &Transaction<'_>) -> Result<usize, DataError> 
     };
     for raw in described {
         let row: Value = serde_json::from_str(&raw)?;
-        if let Some(key) = catalog_drafts::offering_key(&row) {
+        if let Some(key) = app_rules::merge::drafts::offering_key(&row) {
             resolve(transaction, &[key])?;
         }
     }
@@ -142,7 +143,7 @@ pub(super) fn move_edited_course(
     let mut moved = value.clone();
     moved["id"] = into.into();
     if let Some(held) = &held {
-        moved = edit_history::merge("manual_courses", held, &moved);
+        moved = app_rules::merge::edit_history::merge("manual_courses", held, &moved);
     }
     if held.as_ref() != Some(&moved) {
         upsert_row(transaction, "manual_courses", &moved, true)?;
@@ -163,7 +164,7 @@ pub(super) fn move_edited_course(
     value["updatedAt"] = timestamp.clone().into();
     value["updatedBy"] = device.into();
     value["deletedAt"] = timestamp.into();
-    edit_history::record("manual_courses", Some(&previous), &mut value);
+    app_rules::merge::edit_history::record("manual_courses", Some(&previous), &mut value);
     upsert_row(transaction, "manual_courses", &value, true)?;
     Ok(())
 }

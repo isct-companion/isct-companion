@@ -3,6 +3,7 @@ use crate::{
     data::DataStore,
     workspace::{WorkspaceIntent, WorkspaceService},
 };
+use app_rules::announcements::view;
 use chrono::Duration;
 
 /// An alert active from `minutes_ago` until `until`, as the file publishes it.

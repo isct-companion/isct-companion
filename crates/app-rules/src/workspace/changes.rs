@@ -2,7 +2,6 @@
 //! names a `workspace-changed` event carries and the workspace fields each
 //! feeds, which decide what a query loads ([`loaded_fields`]) and when it is
 //! asked again ([`feeding`]). Which tables make a change is the store's.
-use crate::workspace::contracts::Settings;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

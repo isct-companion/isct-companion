@@ -49,8 +49,9 @@ area:native-sdk:
 area:schedule:
   - changed-files:
       - any-glob-to-any-file:
-          - 'crates/app-core/src/schedule/{agenda_layout,alternation,calendar,ics,range,school,timing,today}.rs'
-          - crates/app-core/src/schedule/occurrence/**
+          - 'crates/app-rules/src/schedule/{agenda_layout,alternation,axis,calendar,school_reads}.rs'
+          - crates/app-rules/src/schedule/occurrence/**
+          - 'crates/app-rules/src/views/{ics,timetable,today,today_agenda}.rs'
           - crates/app-core/src/data/schedule_overrides.rs
           - apps/desktop/src/components/timetable/**
           - apps/desktop/src/pages/today/{CalendarView,TodayAgenda,TodayPage}.tsx
@@ -61,7 +62,9 @@ area:course-catalog:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/course_query/**
-          - crates/app-core/src/{catalog,study_profile,workspace/catalog}.rs
+          - crates/app-core/src/{catalog,workspace/catalog}.rs
+          - crates/app-rules/src/finder/**
+          - 'crates/app-rules/src/{merge/catalog,merge/drafts,workspace/study_profile}.rs'
           - crates/app-core/src/data/{catalog_store,catalog_drafts}.rs
           - crates/app-core/src/data/catalog_drafts/**
           - apps/desktop/src/pages/courses/**
@@ -71,7 +74,7 @@ area:course-catalog:
 area:exam-schedule:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/schedule/{exam_courses,exams}.rs
+          - 'crates/app-rules/src/{schedule/exams,views/exam_courses}.rs'
           - apps/desktop/src/components/exams/**
           - apps/desktop/src/pages/lectures/LectureExams.tsx
 
@@ -88,7 +91,8 @@ area:past-exams:
 area:assignments:
   - changed-files:
       - any-glob-to-any-file:
-          - crates/app-core/src/{deadlines,lms_ingest,schedule/tasks}.rs
+          - crates/app-core/src/{deadlines,lms_ingest}.rs
+          - crates/app-rules/src/schedule/tasks.rs
           - apps/desktop/src/pages/today/TodayAssignments.tsx
           - apps/desktop/src/pages/lectures/LectureAssignments.tsx
           - apps/ios/IsctCompanion/Features/{Assignments/**,Course/AssignmentViews.swift}
@@ -118,6 +122,7 @@ area:file-preview:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/file_preview/**
+          - crates/app-rules/src/files/viewer.rs
           - apps/desktop/src/{components/files,features/markdown-viewer}/**
           - apps/desktop/src/features/lms/FilePreview.tsx
           - apps/ios/IsctCompanion/Design/MarkdownView.swift
@@ -153,7 +158,8 @@ area:cloud-sync:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-core/src/cloud_sync/**
-          - crates/app-core/src/{cloud_credentials,data/cloud_merge}.rs
+          - crates/app-core/src/cloud_credentials.rs
+          - 'crates/app-rules/src/merge/{cloud,edit_history,order}.rs'
           - apps/desktop/src-tauri/src/{cloud,cloud_sync,icloud,commands/cloud}.rs
           - apps/ios/IsctCompanion/Core/{AppModelCloud,CloudKitStore}.swift
           - apps/android/app/src/main/java/app/isctcompanion/core/{AppModelCloud,DriveTokens}.kt
@@ -215,6 +221,7 @@ area:notifications:
       - any-glob-to-any-file:
           - crates/app-core/src/notification.rs
           - crates/app-core/src/schedule/reminders/**
+          - crates/app-rules/src/schedule/reminders/**
           - crates/app-ffi/src/reminders.rs
           - apps/desktop/src-tauri/src/{commands/notifications,notifications_macos}.rs
           - apps/desktop/src/pages/settings/NotificationSettings.tsx

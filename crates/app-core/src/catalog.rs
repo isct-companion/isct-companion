@@ -14,9 +14,6 @@ pub enum CatalogError {
 
 pub(crate) use adpt_isct::urls::syllabus_url;
 pub(crate) use adpt_isct::urls::KYOMU_SEARCH_PATH;
-#[cfg(not(feature = "demo"))]
-pub(crate) use app_rules::school::syllabus::syllabus_offering;
-pub(crate) use app_rules::school::syllabus::valid_offering;
 
 /// Stored offerings for one year.
 pub(crate) fn offerings(

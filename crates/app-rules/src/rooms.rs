@@ -442,7 +442,7 @@ impl Rooms {
     }
 }
 
-/// The table published with the map the campus-map tests read.
+/// The table the tests over the published one read.
 #[cfg(all(test, rooms_export))]
 pub(crate) fn published() -> RoomTable {
     RoomTable::parse(include_str!(env!("ISCT_ROOMS_EXPORT"))).expect("the published room table")

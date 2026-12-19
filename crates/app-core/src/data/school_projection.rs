@@ -3,7 +3,8 @@
 //! catalog. Courses themselves are merged when their sources are written
 //! (`course_merge`).
 use super::*;
-use app_rules::school::departments::SyllabusDepartment;
+use app_rules::schedule::school_reads::CatalogEntry;
+use app_rules::workspace::academic_profile::apply_school_identity;
 use app_rules::workspace::records::{array, text_or_empty as text};
 use std::collections::BTreeMap;
 
@@ -14,61 +15,7 @@ pub(super) fn apply_academic_identity(
     workspace: &mut Value,
 ) -> Result<(), DataError> {
     if let Some(identity) = read_setting(connection, "kyomuAcademicIdentity")? {
-        if text(&workspace["settings"], "departmentId").is_empty() {
-            if let Some(department) = SyllabusDepartment::all()
-                .iter()
-                .find(|d| d.name.ja.as_deref() == identity["department"].as_str())
-            {
-                workspace["settings"]["departmentId"] = department.id.clone().into();
-            }
-        }
-        if let Ok(date) =
-            chrono::NaiveDate::parse_from_str(text(&identity, "admittedOn"), "%Y-%m-%d")
-        {
-            let programme = text(&identity, "programme");
-            let stage = if programme.contains("学士") {
-                "undergraduate"
-            } else if programme.contains("修士") {
-                "master"
-            } else if programme.contains("博士") {
-                "doctoral"
-            } else if programme.contains("専門職") {
-                "professional"
-            } else {
-                "unknown"
-            };
-            // Existing user choices win; a fresh profile uses the official entry date.
-            if workspace["academicProfile"]["admissionYear"].is_null() {
-                workspace["academicProfile"]["admissionYear"] = date.year().into();
-            }
-            if array(&workspace["academicProfile"], "studyEnrollments").is_empty()
-                && stage != "unknown"
-            {
-                let quarter = match date.month() {
-                    4..=6 => 1,
-                    7..=9 => 2,
-                    10..=12 => 3,
-                    _ => 4,
-                };
-                let year = date.year() - i32::from(date.month() < 4);
-                let category = text(&identity, "entryCategory");
-                let kind = if category.contains("編入") {
-                    "transfer"
-                } else if ["前期日程", "後期日程", "一般", "推薦", "総合型"]
-                    .iter()
-                    .any(|v| category.contains(v))
-                {
-                    "regular"
-                } else {
-                    "unknown"
-                };
-                let mut enrollment = json!({"stage":stage,"entryKind":kind,"admittedTerm":format!("{year}-{quarter}Q")});
-                if kind == "regular" {
-                    enrollment["entryGrade"] = json!(1);
-                }
-                workspace["academicProfile"]["studyEnrollments"] = json!([enrollment]);
-            }
-        }
+        apply_school_identity(workspace, &identity);
     }
     Ok(())
 }
@@ -78,7 +25,7 @@ pub(super) fn apply_academic_identity(
 pub(super) fn catalog_entries(
     connection: &Connection,
     workspace: &Value,
-) -> Result<BTreeMap<String, crate::schedule::CatalogEntry>, DataError> {
+) -> Result<BTreeMap<String, CatalogEntry>, DataError> {
     let catalog = super::course_merge::offerings_by_id(
         connection,
         array(workspace, "courses")
@@ -92,10 +39,10 @@ pub(super) fn catalog_entries(
         if let Some(offering) = catalog.get(id).filter(|_| !named.contains_key(id)) {
             named.insert(
                 id.to_owned(),
-                crate::schedule::CatalogEntry {
+                CatalogEntry {
                     code: text(offering, "code").to_owned(),
                     format: serde_json::from_value(offering["format"].clone())?,
-                    untimed_rooms: super::course_rooms::untimed_rooms(offering),
+                    untimed_rooms: app_rules::schedule::course_rooms::untimed_rooms(offering),
                 },
             );
         }

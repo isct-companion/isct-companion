@@ -2,12 +2,10 @@
 //! seconds, and a shell should hear them as a few events, not dozens. The
 //! change names are `app_rules::workspace::changes`'s, which tables make one
 //! `data::table_changes`'s.
-pub(crate) use crate::data::table_changes::{
-    beside_catalog, changes_for, table_changes, touches_user_data,
-};
+pub(crate) use crate::data::table_changes::{changes_for, touches_user_data};
 use crate::data::WorkspaceChangeSource;
+pub(crate) use app_rules::workspace::changes::loaded_fields;
 pub use app_rules::workspace::changes::WorkspaceChange;
-pub(crate) use app_rules::workspace::changes::{fed_fields, feeding, loadable, loaded_fields};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};

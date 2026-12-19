@@ -1,7 +1,6 @@
 //! Which changes shells hear of when a commit touched a table, and whose data
 //! the table holds: the store's own list of its tables.
 use app_rules::workspace::changes::WorkspaceChange::{self, *};
-use app_rules::workspace::contracts::Settings;
 use std::collections::BTreeSet;
 
 /// Which group of tables a table belongs to. Only user-owned rows reach cloud

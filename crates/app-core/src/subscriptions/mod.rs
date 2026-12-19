@@ -3,7 +3,6 @@ mod client;
 mod courses;
 pub(crate) mod feeds;
 
-pub(crate) use app_rules::school::subjects::printed_codes;
 pub(crate) use apply::{
     apply_class_schedules, apply_courses, apply_exam_feed, apply_important_dates, apply_reference,
     apply_subjects,

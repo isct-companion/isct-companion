@@ -7,7 +7,7 @@ use crate::data::{
     versioned::{content_hash, keep_unchanged},
     DataError,
 };
-use crate::sync_state::{self, Commit, Dataset, Key, Outcome, Term};
+use crate::sync_state::{self, Commit, Dataset, Key, Outcome};
 use adpt_isct::lms::{
     id_of, lms_url, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
     StoredModule,

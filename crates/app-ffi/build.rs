@@ -176,40 +176,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "workspace/mod.rs",
         "exam_share/model.rs",
         "../../app-rules/src/workspace/changes.rs",
-        "../../app-rules/src/announcements.rs",
+        "../../app-rules/src/announcements/mod.rs",
         "../../app-rules/src/workspace/study_profile.rs",
-        "schedule/mod.rs",
+        "../../app-rules/src/views/query.rs",
+        "../../app-rules/src/views/overview.rs",
+        "../../app-rules/src/schedule/course_scope.rs",
         "../../app-rules/src/workspace/records.rs",
         "../../app-rules/src/workspace/periods.rs",
         "../../app-rules/src/workspace/checks.rs",
         "../../app-rules/src/workspace/class_groups.rs",
         "../../app-rules/src/workspace/notifications.rs",
-        "schedule/timing.rs",
-        "schedule/course_detail.rs",
-        "schedule/preferences.rs",
-        "schedule/course_content.rs",
-        "schedule/lesson_plan.rs",
-        "schedule/lms_html.rs",
-        "schedule/exam_courses.rs",
-        "schedule/exams.rs",
-        "schedule/search.rs",
-        "schedule/event_draft.rs",
-        "schedule/class_room.rs",
-        "schedule/lecture_list.rs",
-        "schedule/calendar.rs",
-        "schedule/occurrence/mod.rs",
-        "schedule/alternation.rs",
-        "schedule/tasks.rs",
-        "schedule/assignment_board.rs",
-        "schedule/today.rs",
-        "schedule/today_agenda.rs",
-        "schedule/range.rs",
-        "schedule/reminders/mod.rs",
-        "schedule/reminders/mobile.rs",
-        "schedule/ics.rs",
-        "course_query/mod.rs",
-        "catalog.rs",
-        "course_query/contracts.rs",
+        "../../app-rules/src/schedule/axis.rs",
+        "../../app-rules/src/views/course_detail.rs",
+        "../../app-rules/src/views/preferences.rs",
+        "../../app-rules/src/views/course_content.rs",
+        "../../app-rules/src/schedule/lesson_plan.rs",
+        "../../app-rules/src/views/lms_html.rs",
+        "../../app-rules/src/views/exam_courses.rs",
+        "../../app-rules/src/schedule/exams.rs",
+        "../../app-rules/src/views/search.rs",
+        "../../app-rules/src/views/event_form.rs",
+        "../../app-rules/src/schedule/class_room.rs",
+        "../../app-rules/src/views/lecture_list.rs",
+        "../../app-rules/src/schedule/calendar.rs",
+        "../../app-rules/src/schedule/occurrence/mod.rs",
+        "../../app-rules/src/schedule/alternation.rs",
+        "../../app-rules/src/schedule/tasks.rs",
+        "../../app-rules/src/views/assignment_board.rs",
+        "../../app-rules/src/views/today.rs",
+        "../../app-rules/src/views/today_agenda.rs",
+        "../../app-rules/src/views/timetable.rs",
+        "../../app-rules/src/schedule/reminders/mod.rs",
+        "../../app-rules/src/schedule/reminders/delivery.rs",
+        "../../app-rules/src/views/ics.rs",
+        "../../app-rules/src/finder/mod.rs",
+        "../../app-rules/src/finder/contracts.rs",
         "school_auth/mod.rs",
         "saved_secrets.rs",
         "school_service.rs",
@@ -247,8 +248,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let child = module.ident.to_string();
                 if matches!(
                     (name, child.as_str()),
-                    ("schedule/occurrence/mod.rs", "planning")
-                        | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
+                    ("../../app-rules/src/schedule/occurrence/mod.rs", "planning")
+                        | (
+                            "../../app-rules/src/finder/mod.rs",
+                            "catalog" | "clash" | "conditions"
+                        )
                         | ("school_auth/mod.rs", "matrix")
                         | ("school_session/mod.rs", "presentation" | "snapshot")
                 ) {
@@ -270,7 +274,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     && a.to_token_stream().to_string().contains("Deserialize")
                         }) =>
                 {
-                    if name == "course_query/contracts.rs" && item.ident != "FinderRowView" {
+                    if name == "../../app-rules/src/finder/contracts.rs"
+                        && item.ident != "FinderRowView"
+                    {
                         continue;
                     }
                     if name == "../../adpt-isct/src/lms.rs" && item.ident != "ResolvedFile" {
@@ -321,7 +327,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         a.path().is_ident("derive")
                             && a.to_token_stream().to_string().contains("Default")
                     });
-                    if name == "course_query/contracts.rs" && item.ident != "Suggestion" {
+                    if name == "../../app-rules/src/finder/contracts.rs"
+                        && item.ident != "Suggestion"
+                    {
                         continue;
                     }
                     if name.starts_with("../../adpt-isct/") {

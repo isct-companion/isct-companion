@@ -122,7 +122,7 @@ fn restore_rows(
     };
     for table in USER_BACKUP_TABLES {
         let mut restored = Vec::new();
-        for incoming in cloud_merge::document_rows(old, table) {
+        for incoming in app_rules::merge::cloud::document_rows(old, table) {
             validate_user_record(table, incoming)?;
             let mut row = incoming.clone();
             course_keys::from_synced(transaction, table, &mut row)?;
@@ -132,7 +132,9 @@ fn restore_rows(
         let local = read_rows(transaction, table)?;
         for incoming in &restored {
             let current = local.iter().find(|row| row["id"] == incoming["id"]);
-            if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
+            if current
+                .is_some_and(|current| app_rules::merge::cloud::same_content(current, incoming))
+            {
                 continue;
             }
             let mut stored = incoming.clone();
@@ -140,7 +142,7 @@ fn restore_rows(
                 &mut stored,
                 revision(incoming).max(current.map_or(0, revision)),
             );
-            edit_history::record(table, current, &mut stored);
+            app_rules::merge::edit_history::record(table, current, &mut stored);
             upsert_row(transaction, table, &stored, true)?;
         }
         for current in &local {
@@ -152,7 +154,7 @@ fn restore_rows(
             let mut stored = current.clone();
             stamp(&mut stored, revision(current));
             stored["deletedAt"] = Value::String(timestamp.clone());
-            edit_history::record(table, Some(current), &mut stored);
+            app_rules::merge::edit_history::record(table, Some(current), &mut stored);
             upsert_row(transaction, table, &stored, true)?;
         }
         if matches!(
@@ -181,7 +183,7 @@ fn restore_rows(
         }
         let mut row = json!({"key": key, "value": default, "source": "user"});
         stamp(&mut row, revision(current));
-        edit_history::record(key, Some(current), &mut row);
+        app_rules::merge::edit_history::record(key, Some(current), &mut row);
         import_setting(transaction, &row)?;
     }
     // Any other setting the old copy lacks keeps its current value.
@@ -193,7 +195,7 @@ fn restore_rows(
         }
         let rev = revision(&incoming).max(current.map_or(0, revision));
         stamp(&mut incoming, rev);
-        edit_history::record(&key, current, &mut incoming);
+        app_rules::merge::edit_history::record(&key, current, &mut incoming);
         import_setting(transaction, &incoming)?;
     }
     course_keys::settle(transaction)?;
@@ -208,8 +210,9 @@ fn restore_winners(
     restored: Vec<Value>,
     stamp: impl Fn(&mut Value, u64),
 ) -> Result<(), DataError> {
-    let current = overlays::winners_by_target(table, read_rows(transaction, table)?)?;
-    for (key, mut desired) in overlays::winners_by_target(table, restored)? {
+    let current =
+        app_rules::merge::overlays::winners_by_target(table, read_rows(transaction, table)?)?;
+    for (key, mut desired) in app_rules::merge::overlays::winners_by_target(table, restored)? {
         let actual = current
             .get(&key)
             .ok_or_else(|| DataError::storage("restored target is missing"))?;
@@ -222,12 +225,13 @@ fn restore_winners(
             let rev = revision(actual).max(restored_rev);
             stamp(&mut desired, rev);
             if table != "schedule_overrides" {
-                desired["updatedAt"] = overlays::edited_after(actual)?.into();
+                desired["updatedAt"] =
+                    app_rules::merge::overlays::edited_after(actual, crate::clock::now())?.into();
             }
             let held = read_rows(transaction, table)?
                 .into_iter()
                 .find(|row| row["id"] == desired["id"]);
-            edit_history::record(table, held.as_ref(), &mut desired);
+            app_rules::merge::edit_history::record(table, held.as_ref(), &mut desired);
             upsert_row(transaction, table, &desired, true)?;
         }
     }
@@ -238,12 +242,12 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
     for table in USER_BACKUP_TABLES {
         // Compared as synced copies, which name courses by external key.
         let local = synced_rows(transaction, table)?;
-        for incoming in cloud_merge::document_rows(remote, table) {
+        for incoming in app_rules::merge::cloud::document_rows(remote, table) {
             validate_user_record(table, incoming)?;
             let old = local.iter().find(|row| row["id"] == incoming["id"]);
             let mut stored = old.map_or_else(
                 || incoming.clone(),
-                |old| edit_history::merge(table, old, incoming),
+                |old| app_rules::merge::edit_history::merge(table, old, incoming),
             );
             if old != Some(&stored) {
                 course_keys::from_synced(transaction, table, &mut stored)?;
@@ -257,7 +261,7 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
         let old = local.iter().find(|row| row["key"] == key);
         let merged = old.map_or_else(
             || incoming.clone(),
-            |old| edit_history::merge(key, old, &incoming),
+            |old| app_rules::merge::edit_history::merge(key, old, &incoming),
         );
         if old != Some(&merged) {
             import_setting(transaction, &merged)?;
@@ -267,8 +271,9 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
 }
 
 fn backup_settings(document: &Value) -> Vec<Value> {
-    let mut settings =
-        cloud_merge::backup_settings(cloud_merge::document_rows(document, "settings"));
+    let mut settings = app_rules::merge::cloud::backup_settings(
+        app_rules::merge::cloud::document_rows(document, "settings"),
+    );
     for row in &mut settings {
         if let Ok(hash) = content_hash(&row["value"]) {
             row["hash"] = Value::String(hash);

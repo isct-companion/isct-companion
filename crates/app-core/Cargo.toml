@@ -8,9 +8,9 @@ description = "Shared IsctCompanion domain logic and state"
 [features]
 default = []
 # Desktop assignment workspaces, including attachments and ZIP packing.
-desktop-workspaces = []
+desktop-workspaces = ["app-rules/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
-mobile-reminders = []
+mobile-reminders = ["app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
 operations = ["dep:schemars", "app-rules/operations"]
@@ -122,6 +122,8 @@ capture-gate = { path = "../capture-gate" }
 serde_json = "1"
 
 [dev-dependencies]
+# The phones' reminder passes are tested on every build.
+app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

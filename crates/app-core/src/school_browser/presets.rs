@@ -13,7 +13,7 @@ use super::policy::{
 };
 use super::SchoolPageCustomization;
 use crate::lifecycle::SchoolSite;
-pub(crate) use app_rules::school::styles::{of_site, settings_key, updated, SITES};
+pub(crate) use app_rules::school::styles::{of_site, SITES};
 use std::collections::HashMap;
 use url::Url;
 

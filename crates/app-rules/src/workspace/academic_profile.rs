@@ -1,12 +1,15 @@
 //! The academic profile: what a saved one must be, and what the school's own
 //! record of the person fills into a fresh one.
 use crate::error::RuleError;
+use crate::school::departments::SyllabusDepartment;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
+use crate::workspace::records::{array, text_or_empty};
 use crate::workspace::study_profile::{
     canonicalize_study_enrollments, StudyEnrollment, ADMISSION_YEARS,
 };
-use serde_json::{Map, Value};
+use chrono::{Datelike, NaiveDate};
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 pub fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
@@ -180,4 +183,62 @@ fn required_array<'a>(
         .get(key)
         .and_then(Value::as_array)
         .ok_or_else(|| RuleError::InvalidInput(message.into()))
+}
+
+/// Fills the department and a fresh study profile from the 教務 academic
+/// identity; choices the person made win.
+pub fn apply_school_identity(workspace: &mut Value, identity: &Value) {
+    if text_or_empty(&workspace["settings"], "departmentId").is_empty() {
+        if let Some(department) = SyllabusDepartment::all()
+            .iter()
+            .find(|d| d.name.ja.as_deref() == identity["department"].as_str())
+        {
+            workspace["settings"]["departmentId"] = department.id.clone().into();
+        }
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(text_or_empty(identity, "admittedOn"), "%Y-%m-%d") {
+        let programme = text_or_empty(identity, "programme");
+        let stage = if programme.contains("学士") {
+            "undergraduate"
+        } else if programme.contains("修士") {
+            "master"
+        } else if programme.contains("博士") {
+            "doctoral"
+        } else if programme.contains("専門職") {
+            "professional"
+        } else {
+            "unknown"
+        };
+        // Existing user choices win; a fresh profile uses the official entry date.
+        if workspace["academicProfile"]["admissionYear"].is_null() {
+            workspace["academicProfile"]["admissionYear"] = date.year().into();
+        }
+        if array(&workspace["academicProfile"], "studyEnrollments").is_empty() && stage != "unknown"
+        {
+            let quarter = match date.month() {
+                4..=6 => 1,
+                7..=9 => 2,
+                10..=12 => 3,
+                _ => 4,
+            };
+            let year = date.year() - i32::from(date.month() < 4);
+            let category = text_or_empty(identity, "entryCategory");
+            let kind = if category.contains("編入") {
+                "transfer"
+            } else if ["前期日程", "後期日程", "一般", "推薦", "総合型"]
+                .iter()
+                .any(|v| category.contains(v))
+            {
+                "regular"
+            } else {
+                "unknown"
+            };
+            let mut enrollment =
+                json!({"stage":stage,"entryKind":kind,"admittedTerm":format!("{year}-{quarter}Q")});
+            if kind == "regular" {
+                enrollment["entryGrade"] = json!(1);
+            }
+            workspace["academicProfile"]["studyEnrollments"] = json!([enrollment]);
+        }
+    }
 }
