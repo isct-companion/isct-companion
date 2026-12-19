@@ -97,6 +97,55 @@ impl CloudTransport for NoopCloud {
     }
 }
 
+/// A cloud that takes every request and answers none.
+#[derive(Default)]
+struct SilentCloud(tokio::sync::Notify);
+impl SilentCloud {
+    fn asked<T: Send + 'static>(&self) -> CloudFuture<'_, T> {
+        self.0.notify_one();
+        Box::pin(std::future::pending())
+    }
+}
+impl CloudTransport for SilentCloud {
+    fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
+        Ok(())
+    }
+    fn read_workspace<'a>(
+        &'a self,
+        _provider: CloudProvider,
+    ) -> CloudFuture<'a, Option<serde_json::Value>> {
+        self.asked()
+    }
+    fn merge_and_push<'a>(
+        &'a self,
+        _provider: CloudProvider,
+        _document: &'a serde_json::Value,
+        _device: &'a str,
+    ) -> CloudFuture<'a, serde_json::Value> {
+        self.asked()
+    }
+    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
+        self.asked()
+    }
+    fn restore_documents<'a>(
+        &'a self,
+        _provider: CloudProvider,
+        _revision: u64,
+    ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
+        self.asked()
+    }
+}
+
+struct SignedIn;
+impl cloud::CloudSignIn for SignedIn {
+    fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+        Ok(true)
+    }
+    fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 struct DropEvents(Arc<AtomicBool>);
 impl EventSink for DropEvents {
     fn emit(&self, _event: crate::events::CoreEvent) -> Result<(), EventError> {
@@ -858,15 +907,6 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
 /// the queued first upload would wait for the next local change.
 #[tokio::test]
 async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
-    struct SignedIn;
-    impl cloud::CloudSignIn for SignedIn {
-        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
-            Ok(true)
-        }
-        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
-            Box::pin(async { Ok(()) })
-        }
-    }
     let store = store("turn-on");
     let core = Core::new(store.clone(), auth());
     let (cloud, services) = cloud("turn-on", store);
@@ -896,6 +936,32 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
     .expect("the first upload ran");
 
     core.shutdown().await;
+}
+
+/// The driver runs the cloud pass, and only cloud sync's own shutdown ends a
+/// request under way: waiting for the driver first held quitting up for as
+/// long as the cloud did not answer.
+#[tokio::test]
+async fn a_cloud_that_does_not_answer_does_not_hold_shutdown_up() {
+    let store = store("silent-cloud");
+    let core = Core::new(store.clone(), auth());
+    let (cloud, mut services) = cloud("silent-cloud", store);
+    let silent = Arc::new(SilentCloud::default());
+    services.transport = silent.clone();
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(services.clone());
+    start_offline(&core);
+    cloud
+        .set_enabled(services, CloudProvider::GoogleDrive, true, &SignedIn)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), silent.0.notified())
+        .await
+        .expect("the pass asks the cloud");
+
+    tokio::time::timeout(Duration::from_secs(5), core.shutdown())
+        .await
+        .expect("shutdown ends the request");
 }
 
 /// The id of LMS course 42 in a `seeded_store`.

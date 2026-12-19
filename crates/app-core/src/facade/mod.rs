@@ -165,8 +165,14 @@ impl Core {
         #[cfg(feature = "agent")]
         self.agent_access.detach();
         self.reminders.shutdown().await;
-        // Reads stop before the sessions they read with.
-        self.sync.shutdown().await;
+        // Reads stop before the sessions they read with. The cloud pass is one
+        // of the driver's tasks, and only cloud sync ends a request under way.
+        let cloud = async {
+            if let Some(cloud) = self.runtime.cloud() {
+                cloud.shutdown().await;
+            }
+        };
+        tokio::join!(self.sync.shutdown(), cloud);
         if let Ok(browser) = self.school_browser() {
             browser.shutdown().await;
         }
