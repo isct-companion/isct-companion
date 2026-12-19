@@ -26,10 +26,11 @@ use super::{
     AccountWait, Ended, Inner, Permit, Snapshot, RETRY_NOT_BEFORE,
 };
 use crate::{
-    net::{BoxFuture, Host, NetError, NetRequest, Response},
+    school::hosts::{Host, NetError, NetRequest, Response},
     school::session::auth::SchoolAuthProfile,
 };
 use adpt_isct::login::SciencePage;
+use app_infra::http::BoxFuture;
 use reqwest::header::COOKIE;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -564,7 +565,7 @@ impl Inner {
             until_unix: self
                 .transport
                 .paused_until(host)
-                .unwrap_or_else(|| crate::clock::now().timestamp() + 5 * 60),
+                .unwrap_or_else(|| app_infra::clock::now().timestamp() + 5 * 60),
         }
     }
 
@@ -684,7 +685,7 @@ impl Inner {
                 .identity
                 .held_until()
                 .unwrap_or_else(|| {
-                    crate::clock::now()
+                    app_infra::clock::now()
                         + chrono::Duration::from_std(RETRY_NOT_BEFORE).unwrap_or_default()
                 }),
         }
@@ -718,7 +719,7 @@ impl Inner {
                 let lines = captured
                     .into_inner()
                     .unwrap_or_else(PoisonError::into_inner);
-                Walked::Ready(Snapshot::from_responses(lines, crate::clock::now()))
+                Walked::Ready(Snapshot::from_responses(lines, app_infra::clock::now()))
             }
             Err(SsoError::SignIn) => Walked::SignIn,
             Ok(Some(notice)) => {

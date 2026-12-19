@@ -83,8 +83,6 @@ pub mod schedule;
 pub mod scheduler;
 mod school;
 pub mod school_service;
-use app_infra::vault::secret_parts;
-
 // The old paths of what moved into `school`.
 pub use school::browser as school_browser;
 pub use school::browser::kyomu_guide;

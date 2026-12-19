@@ -15,9 +15,9 @@ use totp::current_otp_at;
 use totp::otp_config;
 pub(crate) use totp::upcoming_otps;
 
-use crate::ports::{SecretError, SecretVault};
 use crate::school::session::SchoolSignInProblem;
-use crate::secret_parts;
+use app_infra::vault::secret_parts;
+use app_infra::vault::{SecretError, SecretVault};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -406,7 +406,7 @@ impl SchoolAuthService {
     #[cfg(feature = "demo")]
     pub fn demo() -> Result<Self, SchoolAuthError> {
         let service = Self {
-            vault: Arc::new(crate::ports::MemoryVault::default()),
+            vault: Arc::new(app_infra::vault::MemoryVault::default()),
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
@@ -477,7 +477,7 @@ impl SchoolAuthService {
                     std::fs::create_dir_all(parent)
                         .map_err(|error| SchoolAuthError::storage(error.to_string()))?;
                 }
-                return crate::storage::durable_replace(&path, b"1")
+                return app_infra::files::durable_replace(&path, b"1")
                     .map_err(|error| SchoolAuthError::storage(error.to_string()));
             }
             return match std::fs::remove_file(path) {
@@ -584,7 +584,7 @@ impl SchoolAuthService {
                 std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }
             let bytes = serde_json::to_vec(&status).map_err(|error| error.to_string())?;
-            crate::storage::durable_replace(path, &bytes).map_err(|error| error.to_string())
+            app_infra::files::durable_replace(path, &bytes).map_err(|error| error.to_string())
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(path);

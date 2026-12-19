@@ -26,11 +26,11 @@
 //!
 //! `MOODLE_ENVELOPE_CAPTURES=/path/to/dir cargo test -p app-core --lib captured_maintenance_html`
 use super::*;
-use crate::net::Http;
-use crate::ports::vault_item;
+use crate::school::hosts::Http;
 use crate::school::session::auth::SchoolAuthService;
 use crate::school::session::{Attempt, SchoolSessions, Site};
 use crate::test_support::NoVault;
+use app_infra::vault::vault_item;
 use serde_json::Map;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -308,7 +308,7 @@ async fn write_surface_survey() {
         client,
         relaunched: AtomicBool::new(true),
     };
-    let now = crate::clock::now().timestamp();
+    let now = app_infra::clock::now().timestamp();
 
     // What the service grants.
     let info = transport
@@ -530,7 +530,7 @@ async fn write_surface_survey() {
         .collect();
 
     let summary = json!({
-        "observedAt": crate::clock::now().to_rfc3339(),
+        "observedAt": app_infra::clock::now().to_rfc3339(),
         "terms": terms,
         "siteInfo": {
             "release": info.get("release"),
@@ -574,7 +574,7 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
     let answering = |status, content_type, body| {
         let auth = Arc::new(SchoolAuthService::new(NoVault));
         let sessions = SchoolSessions::with_transport(
-            Arc::new(crate::net::one_answer::OneAnswer {
+            Arc::new(crate::school::session::one_answer::OneAnswer {
                 status,
                 content_type,
                 body,

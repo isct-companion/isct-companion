@@ -38,8 +38,8 @@ pub(crate) use reader::{LmsReader, Via};
 pub(crate) use submission::LmsSubmissions;
 
 use crate::{
-    net::{Body, Host, Limits, NetError, NetRequest, Response},
     read_failure::ReadFailure,
+    school::hosts::{Host, NetError, NetRequest, Response},
     school::session::auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService},
     school::session::{Attempt, CredentialSignal, OpError},
     sync_state::Dataset,
@@ -51,6 +51,7 @@ use adpt_isct::{
     },
     SchoolParseError,
 };
+use app_infra::http::{Body, Limits};
 use envelope::EnvelopeError;
 use reqwest::Method;
 use serde_json::Value;
@@ -111,7 +112,7 @@ impl MoodleError {
             // A gateway or a disabled web service answering the REST path;
             // a busy host is retried, not read another way.
             self,
-            Self::Net(NetError::Http(status @ 400..=499)) if !crate::net::host_failing(*status)
+            Self::Net(NetError::Http(status @ 400..=499)) if !app_infra::http::host_failing(*status)
         )
     }
 }
@@ -798,7 +799,7 @@ impl MoodleClient {
         // any other LMS read (`approach/kyomu-maintenance-handling`). Only an answer of the launch
         // itself (a page instead of the redirect, a redirect elsewhere, a bad
         // signature) says the LMS offers none.
-        if crate::net::host_failing(response.status) {
+        if app_infra::http::host_failing(response.status) {
             return Err(MoodleError::Net(NetError::Http(response.status)));
         }
         if !(300..400).contains(&response.status) {

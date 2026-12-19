@@ -15,7 +15,7 @@
 use super::*;
 use crate::test_support::MemoryVault;
 use crate::{
-    net::Http,
+    school::hosts::Http,
     school::session::auth::{SchoolAuthProfile, SchoolAuthService},
     school::session::{Operation, SchoolSessions, Site, KEY_DEADLINE},
 };
@@ -98,11 +98,13 @@ impl Operation for Page {
     fn attempt(
         &mut self,
         attempt: crate::school::session::Attempt,
-    ) -> crate::net::BoxFuture<'_, Result<String, NetError>> {
+    ) -> app_infra::http::BoxFuture<'_, Result<String, NetError>> {
         Box::pin(async move {
             let url = Url::parse(self.0).map_err(|_| NetError::Invalid("url".into()))?;
             let host = Host::of(&url).ok_or_else(|| NetError::Invalid("host".into()))?;
-            let response = attempt.send(crate::net::NetRequest::get(host, url)).await?;
+            let response = attempt
+                .send(crate::school::hosts::NetRequest::get(host, url))
+                .await?;
             match response.status {
                 200 => response.text(),
                 300..=399 => Err(NetError::SignInRequired),

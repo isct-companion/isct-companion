@@ -83,12 +83,13 @@ use self::{
     web::{WebError, WebQueue},
 };
 use crate::{
-    net::{BoxFuture, Host, Http, Limits, NetError, NetRequest, Response},
-    runtime_tasks::RuntimeTasks,
+    school::hosts::{Host, Http, NetError, NetRequest, Response},
     school::session::auth::{
         SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
     },
 };
+use app_infra::http::{BoxFuture, Limits};
+use app_infra::tasks::RuntimeTasks;
 use chrono::{DateTime, Utc};
 #[cfg(not(feature = "demo"))]
 use std::sync::atomic::AtomicBool;
@@ -283,7 +284,7 @@ impl Default for AccountFacts {
     }
 }
 
-/// How Core reaches the school: `net::Http`, or nothing (`Offline`).
+/// How Core reaches the school: `hosts::Http`, or nothing (`Offline`).
 pub(crate) trait Transport: Send + Sync {
     fn send(&self, request: NetRequest) -> BoxFuture<'_, Result<Response, NetError>>;
     /// A maintenance page: pause the host now.
@@ -1487,6 +1488,10 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         SchoolSessionSnapshot::decl(cfg),
     ]
 }
+
+#[cfg(test)]
+#[path = "../../tests/school__session__one_answer.rs"]
+pub(crate) mod one_answer;
 
 #[cfg(test)]
 #[path = "../../tests/school__session.rs"]

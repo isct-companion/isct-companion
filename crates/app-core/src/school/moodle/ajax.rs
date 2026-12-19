@@ -9,15 +9,13 @@ use super::{
     required_list, sign_in_redirect, Dashboard, KeyError, MoodleClient, MoodleError,
     MoodleFunction,
 };
-use crate::{
-    net::{Body, Limits, NetError},
-    school::session::Attempt,
-};
+use crate::{school::hosts::NetError, school::session::Attempt};
 use adpt_isct::lms::{
     course_page_bodies, forum_discussion_links, forum_posts, id_of, is_lms_origin, module_body,
     module_page_matches, page_assign_state, parse_resource_page, ResolvedResource, StoredModule,
     LMS_PATH,
 };
+use app_infra::http::{Body, Limits};
 use futures_util::stream::{self, StreamExt};
 use reqwest::Method;
 use serde_json::{json, Value};

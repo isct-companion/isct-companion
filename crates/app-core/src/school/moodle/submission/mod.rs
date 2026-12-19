@@ -6,7 +6,7 @@
 //! and every method that sends one takes the submission service's
 //! `WriteGrant`, which only who makes the transport gets. Writes follow the read rules:
 //! a POST form with the token in the body, redirects off, TLS verified, the
-//! app User-Agent (all from `net::Http`), the error envelope and any warning
+//! app User-Agent (all from `hosts::Http`), the error envelope and any warning
 //! taken as failure, and no token in a URL or a log line. Reads run as
 //! operations of the LMS site session under the write's account permit
 //! (`WritePermit`), which the service holds from its preflight read through
@@ -28,13 +28,14 @@ use super::{
     MoodleClient, MoodleError, MoodleFunction,
 };
 use crate::{
-    net::{Body, BoxFuture, Host, Limits, NetError, NetRequest, Response},
+    school::hosts::{Host, NetError, NetRequest, Response},
     school::session::auth::SchoolAuthProfile,
     school::session::{
         AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site,
     },
 };
 use adpt_isct::lms::{id_of, LMS_WWWROOT};
+use app_infra::http::{Body, BoxFuture, Limits};
 use reqwest::Method;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

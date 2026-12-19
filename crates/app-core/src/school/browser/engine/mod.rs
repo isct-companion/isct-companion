@@ -13,7 +13,6 @@ use super::{
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
     lifecycle::SchoolSite,
-    runtime_tasks::RuntimeTasks,
     school::session::address::{
         bare_path, browsing_url, is_identity_login, is_login_url, is_sign_in_page, outside_school,
         signed_out_site,
@@ -21,6 +20,7 @@ use crate::{
     school::session::auth::SchoolAuthProfile,
     school::session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
+use app_infra::tasks::RuntimeTasks;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -396,7 +396,7 @@ impl SchoolBrowserEngine {
         events: SchoolWebEvents,
         browser: Arc<dyn SchoolBrowser>,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
-        Self::with_clock(sessions, events, browser, Arc::new(crate::clock::now))
+        Self::with_clock(sessions, events, browser, Arc::new(app_infra::clock::now))
     }
 
     pub(super) fn with_clock(

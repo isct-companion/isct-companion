@@ -7,6 +7,8 @@
 //! The modules are declared lowest first: each uses those before it, never
 //! one after it.
 
+pub(crate) mod hosts;
+
 pub mod session;
 
 pub(crate) mod moodle;

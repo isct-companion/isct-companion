@@ -8313,7 +8313,7 @@ checks:
       each OS verifier; no test can reach the school server.
     covers:
       - crates/app-infra/src/http/tls.rs
-      - crates/app-core/src/net/mod.rs
+      - crates/app-core/src/school/hosts.rs
       - crates/app-core/src/school/session/site.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift

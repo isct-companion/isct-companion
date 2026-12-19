@@ -509,7 +509,7 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
 
     // The pause over.
     identity.assume_hold(Hold {
-        until: crate::clock::now(),
+        until: app_infra::clock::now(),
         ..identity.limits().0.unwrap()
     });
     sessions.lift_holds();
@@ -525,7 +525,7 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
 #[tokio::test]
 async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let profile = SchoolAuthProfile::Science;
-    let vault = crate::secret_parts::tests::LimitedVault::with_limit(Some(1280));
+    let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(Some(1280));
     let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
     let sessions = launch();
     sessions.0.restore(profile).await;
@@ -559,7 +559,7 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
     assert_eq!(
-        crate::ports::SecretVault::load(&vault, "school-session-science"),
+        app_infra::vault::SecretVault::load(&vault, "school-session-science"),
         Ok(None)
     );
 }
@@ -585,11 +585,11 @@ impl HeldVault {
     }
 }
 
-impl crate::ports::SecretVault for HeldVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
+impl app_infra::vault::SecretVault for HeldVault {
+    fn store(&self, account: &str, secret: &str) -> Result<(), app_infra::vault::SecretError> {
         self.0.items.store(account, secret)
     }
-    fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
+    fn load(&self, account: &str) -> Result<Option<String>, app_infra::vault::SecretError> {
         if account == "school-accounts" {
             self.0.reading.store(true, Ordering::SeqCst);
             let mut held = self.0.held.lock().unwrap();
@@ -597,12 +597,12 @@ impl crate::ports::SecretVault for HeldVault {
                 held = self.0.released.wait(held).unwrap();
             }
             if self.0.denied.load(Ordering::SeqCst) {
-                return Err(crate::ports::SecretError::Access("denied".into()));
+                return Err(app_infra::vault::SecretError::Access("denied".into()));
             }
         }
         self.0.items.load(account)
     }
-    fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
+    fn delete(&self, account: &str) -> Result<(), app_infra::vault::SecretError> {
         self.0.items.delete(account)
     }
 }
@@ -728,7 +728,7 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
     let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     auth.promote(profile, &saved_credentials()).unwrap();
     let sessions = SchoolSessions::with_transport(
-        Arc::new(crate::net::one_answer::OneAnswer {
+        Arc::new(crate::school::session::one_answer::OneAnswer {
             status: 403,
             content_type: "text/html; charset=utf-8",
             body: "",
@@ -765,7 +765,7 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
 #[tokio::test]
 async fn the_lms_past_its_policies_lifts_only_that_refusal() {
     let profile = SchoolAuthProfile::Science;
-    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     auth.promote(profile, &saved_credentials()).unwrap();
     let sessions = SchoolSessions::new(None, auth.clone());
@@ -815,22 +815,22 @@ struct RefusingVault {
     credential_writes: Arc<Mutex<Option<usize>>>,
 }
 
-impl crate::ports::SecretVault for RefusingVault {
-    fn store(&self, account: &str, secret: &str) -> Result<(), crate::ports::SecretError> {
+impl app_infra::vault::SecretVault for RefusingVault {
+    fn store(&self, account: &str, secret: &str) -> Result<(), app_infra::vault::SecretError> {
         if account == "school-accounts" {
             if let Some(left) = self.credential_writes.lock().unwrap().as_mut() {
                 if *left == 0 {
-                    return Err(crate::ports::SecretError::Access("denied".into()));
+                    return Err(app_infra::vault::SecretError::Access("denied".into()));
                 }
                 *left -= 1;
             }
         }
         self.items.store(account, secret)
     }
-    fn load(&self, account: &str) -> Result<Option<String>, crate::ports::SecretError> {
+    fn load(&self, account: &str) -> Result<Option<String>, app_infra::vault::SecretError> {
         self.items.load(account)
     }
-    fn delete(&self, account: &str) -> Result<(), crate::ports::SecretError> {
+    fn delete(&self, account: &str) -> Result<(), app_infra::vault::SecretError> {
         self.items.delete(account)
     }
 }
@@ -950,7 +950,7 @@ fn a_school_session_revision_always_carries_its_own_view() {
 #[tokio::test]
 async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     let profile = SchoolAuthProfile::Science;
-    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     SchoolAuthService::new(vault.clone())
         .promote(profile, &saved_credentials())
         .unwrap();
@@ -965,7 +965,7 @@ async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     let account = sessions.0.account(profile);
     account.identity.set_configured(true);
 
-    let now = crate::clock::now();
+    let now = app_infra::clock::now();
     let minutes = chrono::Duration::minutes;
     assert_eq!(hold::retry_after(None, now), now + minutes(5));
     assert_eq!(hold::retry_after(Some("120"), now), now + minutes(2));

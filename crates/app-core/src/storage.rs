@@ -14,7 +14,7 @@
 use crate::file_preview::Viewer;
 use app_infra::files::storage_error;
 pub(crate) use app_infra::files::{
-    canonical, denied, failure_text, plain, sync_directory, sync_file, WRITE_DENIED,
+    canonical, denied, failure_text, plain, sync_directory, sync_file,
 };
 pub use app_infra::files::{durable_replace, StorageError};
 use serde::Serialize;

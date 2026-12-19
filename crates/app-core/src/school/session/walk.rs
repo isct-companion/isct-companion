@@ -5,9 +5,12 @@
 //! Logs carry the host, the path, the status and page markers only: never a
 //! query string, a form body, a cookie or a SAML parameter.
 
-use super::{jar::Cookies, Transport, WebCookie};
-use crate::net::cookies::storable;
-use crate::net::{Body, Host, Limits, NetError, NetRequest, Response};
+use super::{
+    jar::{storable, Cookies},
+    Transport, WebCookie,
+};
+use crate::school::hosts::{Host, NetError, NetRequest, Response};
+use app_infra::http::{Body, Limits};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
 use reqwest::header::{ACCEPT, COOKIE, ORIGIN, REFERER};
@@ -96,7 +99,7 @@ impl<'a> Walk<'a> {
 
     #[cfg(feature = "campus-vpn")]
     pub(super) fn browser(mut self) -> Self {
-        self.agent = Some(crate::net::BROWSER_USER_AGENT);
+        self.agent = Some(crate::school::hosts::BROWSER_USER_AGENT);
         self
     }
 

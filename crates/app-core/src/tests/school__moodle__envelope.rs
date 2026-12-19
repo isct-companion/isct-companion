@@ -12,7 +12,7 @@
 //!
 //! None carries an account's data.
 //!
-//! `MOODLE_ENVELOPE_CAPTURES=/path/to/dir cargo test -p app-core --lib net::moodle::envelope`
+//! `MOODLE_ENVELOPE_CAPTURES=/path/to/dir cargo test -p app-core --lib school::moodle::envelope`
 use super::*;
 use serde_json::json;
 

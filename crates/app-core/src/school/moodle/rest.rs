@@ -10,10 +10,11 @@ use super::{
     reader::{remove_detail, set_detail, MAX_STATES, WORKERS},
     KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
-use crate::net::{Body, Host, Limits, NetError, NetRequest};
+use crate::school::hosts::{Host, NetError, NetRequest};
 use crate::school::session::auth::MoodleToken;
 use crate::school::session::Attempt;
 use adpt_isct::lms::{id_of, StoredModule};
+use app_infra::http::{Body, Limits};
 use futures_util::stream::{self, StreamExt};
 use reqwest::Method;
 use serde_json::{json, Value};

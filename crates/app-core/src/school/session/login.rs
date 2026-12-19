@@ -22,7 +22,7 @@ use super::{
     Snapshot, Transport, WebCookie, OTP_MARGIN,
 };
 use crate::{
-    net::{Host, NetError},
+    school::hosts::{Host, NetError},
     school::session::auth::{
         upcoming_otps, OtpWindow, SchoolAuthError, SchoolAuthProfile, SchoolCredentials,
     },
@@ -172,13 +172,13 @@ fn finish(
                 .lock()
                 .map(|lines| lines.clone())
                 .unwrap_or_default();
-            LoginEnd::SignedIn(Snapshot::from_responses(lines, crate::clock::now()))
+            LoginEnd::SignedIn(Snapshot::from_responses(lines, app_infra::clock::now()))
         }
         Err(Fail::Rejected(kind, what)) => LoginEnd::Rejected(kind, what.into()),
         Err(Fail::NeedsWeb(kind, what)) => LoginEnd::NeedsWeb(kind, what.into()),
         Err(Fail::Maintenance(notice)) => LoginEnd::Maintenance(notice),
         Err(Fail::Walk(WalkError::RateLimited(after))) => LoginEnd::RateLimited(
-            super::hold::retry_after(after.as_deref(), crate::clock::now()),
+            super::hold::retry_after(after.as_deref(), app_infra::clock::now()),
         ),
         Err(Fail::Walk(WalkError::Http(status))) if status < 500 => LoginEnd::NeedsWeb(
             Kind::UnknownPage,

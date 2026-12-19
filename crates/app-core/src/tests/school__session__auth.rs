@@ -193,7 +193,7 @@ fn a_refusal_stays_local_and_holds_only_the_credentials_it_is_about() {
         Some(failure.clone())
     );
     assert!(
-        !crate::ports::vault_item(SCHOOL_REFUSAL_ACCOUNT)
+        !app_infra::vault::vault_item(SCHOOL_REFUSAL_ACCOUNT)
             .unwrap()
             .synchronized
     );
@@ -685,7 +685,7 @@ fn lms_token_stays_on_this_device_until_the_account_is_forgotten() {
     service.store_moodle_token(science, &token).unwrap();
     // Its own device-only vault item.
     assert!(
-        !crate::ports::vault_item("lms-token-science")
+        !app_infra::vault::vault_item("lms-token-science")
             .unwrap()
             .synchronized
     );

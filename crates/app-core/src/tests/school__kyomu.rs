@@ -6,10 +6,10 @@
 //! compiled only when `KYOMU_CAPTURES` names a directory (`kyomu_captures`,
 //! `build.rs`); a page missing from it fails its test.
 //!
-//! `KYOMU_CAPTURES=/path/to/dir cargo test -p app-core --lib net::kyomu::tests`
+//! `KYOMU_CAPTURES=/path/to/dir cargo test -p app-core --lib school::kyomu::tests`
 use super::*;
 #[cfg(kyomu_captures)]
-use crate::net::Response;
+use crate::school::hosts::Response;
 use crate::school::session::auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
 use crate::school::session::{SchoolSessions, Site, Transport};
 use crate::test_support::NoVault;
@@ -86,7 +86,7 @@ fn a_redirect_to_getaccess_or_the_kyomu_entry_means_the_session_expired() {
 // is over: that is when Core tries again, not when the school is back.
 #[tokio::test]
 async fn a_bare_maintenance_sentence_pauses_the_host_with_its_notice() {
-    use crate::net::one_answer::OneAnswer;
+    use crate::school::session::one_answer::OneAnswer;
     const CLOSED: &str =
         "The system is currently undergoing maintenance. We apologize for the inconvenience.";
     /// The pause is already over.
@@ -94,8 +94,9 @@ async fn a_bare_maintenance_sentence_pauses_the_host_with_its_notice() {
     impl Transport for PauseOver {
         fn send(
             &self,
-            request: crate::net::NetRequest,
-        ) -> crate::net::BoxFuture<'_, Result<crate::net::Response, NetError>> {
+            request: crate::school::hosts::NetRequest,
+        ) -> app_infra::http::BoxFuture<'_, Result<crate::school::hosts::Response, NetError>>
+        {
             self.0.send(request)
         }
         fn report_maintenance(&self, _host: Host) {}
@@ -126,7 +127,7 @@ async fn a_bare_maintenance_sentence_pauses_the_host_with_its_notice() {
 #[tokio::test]
 #[cfg(kyomu_captures)]
 async fn a_captured_maintenance_page_with_an_error_status_pauses_the_host() {
-    use crate::net::one_answer::OneAnswer;
+    use crate::school::session::one_answer::OneAnswer;
     let answering = |name: &str| {
         // `OneAnswer` serves a body that lives as long as the test.
         let body: &'static str = Box::leak(capture(name).into_boxed_str());
@@ -165,7 +166,10 @@ struct Captured(HashMap<String, String>);
 
 #[cfg(kyomu_captures)]
 impl Transport for Captured {
-    fn send(&self, request: NetRequest) -> crate::net::BoxFuture<'_, Result<Response, NetError>> {
+    fn send(
+        &self,
+        request: NetRequest,
+    ) -> app_infra::http::BoxFuture<'_, Result<Response, NetError>> {
         let (status, body) = match self.0.get(request.url.path()) {
             Some(html) => (200, html.clone()),
             None => (404, String::new()),

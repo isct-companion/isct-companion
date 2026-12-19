@@ -15,7 +15,7 @@ use super::*;
 pub(in crate::school::browser) const REFRESH_AFTER_AWAY: std::time::Duration =
     std::time::Duration::from_secs(5 * 60);
 
-/// Reads the time. Core's wall clock (`crate::clock::now`), not a monotonic
+/// Reads the time. Core's wall clock (`app_infra::clock::now`), not a monotonic
 /// one: that stops while the computer sleeps, and a laptop closed overnight
 /// was away for the whole night. Tests set their own.
 pub(in crate::school::browser) type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;

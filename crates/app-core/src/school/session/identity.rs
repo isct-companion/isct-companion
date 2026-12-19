@@ -216,7 +216,7 @@ impl State {
     fn held(&self) -> Option<&Hold> {
         self.hold
             .as_ref()
-            .filter(|hold| hold.active(crate::clock::now()))
+            .filter(|hold| hold.active(app_infra::clock::now()))
     }
 
     fn held_firm(&self) -> Option<&Hold> {
@@ -231,7 +231,7 @@ impl State {
 
     fn hold_for(&mut self, left: std::time::Duration, problem: SchoolSignInProblem) {
         self.set_hold(Hold {
-            until: crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
+            until: app_infra::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
             problem,
         });
     }
@@ -587,7 +587,7 @@ impl Identity {
     /// counts toward a firm hold, whether or not another replaced it.
     fn count_failure(&self) {
         let mut state = guard(&self.state);
-        if let Some(hold) = state.failures.record(crate::clock::now()) {
+        if let Some(hold) = state.failures.record(app_infra::clock::now()) {
             log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures");
             state.set_hold(hold);
         }
@@ -823,7 +823,7 @@ impl Inner {
             Err(Ended::Unavailable(_)) => SignInAdmission::Paused {
                 until: state
                     .held()
-                    .map_or_else(crate::clock::now, |hold| hold.until),
+                    .map_or_else(app_infra::clock::now, |hold| hold.until),
             },
             Err(_) => SignInAdmission::Person,
         };
@@ -996,8 +996,9 @@ impl Inner {
                 // maintenance pauses the sign-in, never 教務Web.
                 let left = match profile {
                     SchoolAuthProfile::Science => match self.under_maintenance(Site::Lms, notice) {
-                        crate::net::NetError::HostPaused { until_unix, .. } => {
-                            u64::try_from(until_unix - crate::clock::now().timestamp()).unwrap_or(0)
+                        crate::school::hosts::NetError::HostPaused { until_unix, .. } => {
+                            u64::try_from(until_unix - app_infra::clock::now().timestamp())
+                                .unwrap_or(0)
                         }
                         _ => 0,
                     },

@@ -2,11 +2,10 @@ use super::*;
 use crate::test_support::NoVault;
 use crate::{
     lifecycle::SchoolSite,
-    net::BoxFuture,
-    school::session::auth::SchoolAuthProfile,
-    school::session::auth::SchoolAuthService,
+    school::session::auth::{SchoolAuthProfile, SchoolAuthService},
     school::session::{SchoolSessions, WebCookie, WebCookieSeed},
 };
+use app_infra::http::BoxFuture;
 use std::{
     collections::HashMap,
     sync::{
@@ -1004,7 +1003,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     sessions.assume_hold(
         SchoolAuthProfile::Science,
         Hold {
-            until: crate::clock::now() + chrono::Duration::minutes(5),
+            until: app_infra::clock::now() + chrono::Duration::minutes(5),
             problem: SchoolSignInProblem {
                 kind: SchoolSignInProblemKind::Network,
                 message: String::new(),
@@ -2336,7 +2335,7 @@ struct HandClock(Arc<Mutex<chrono::DateTime<chrono::Utc>>>);
 
 impl HandClock {
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(crate::clock::now())))
+        Self(Arc::new(Mutex::new(app_infra::clock::now())))
     }
 
     fn pass(&self, by: std::time::Duration) {

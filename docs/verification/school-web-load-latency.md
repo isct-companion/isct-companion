@@ -251,7 +251,7 @@ dispatch, outside Core's HTTP exchange. An engineering issue worth keeping
 separate is the classification of HTTP 408/429. The transport counts them as
 transient, while a response reaching the login walk as HTTP below 500 can
 become an unknown page and, after sending credentials, a recorded refusal.
-Neither status occurred in the two LMS opens. [Transport classifications](../../crates/app-core/src/net/mod.rs)
+Neither status occurred in the two LMS opens. [Transport classifications](../../crates/app-infra/src/http/response.rs)
 · [Login outcomes](../../crates/app-core/src/school/session/login.rs)
 
 ## Measurement method used in the December 1 runs

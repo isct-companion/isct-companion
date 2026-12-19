@@ -13,7 +13,7 @@ use super::{
     SchoolSessions, WebStop,
 };
 use crate::{
-    net::{Host, NetError},
+    school::hosts::{Host, NetError},
     school::session::auth::SchoolAuthProfile,
 };
 use adpt_isct::login::{self as pages, TokyoPage, VpnPage};

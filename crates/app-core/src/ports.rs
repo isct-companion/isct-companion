@@ -1,6 +1,4 @@
 use crate::events::CoreEvent;
-#[cfg(feature = "demo")]
-pub(crate) use app_infra::vault::MemoryVault;
 use thiserror::Error;
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]

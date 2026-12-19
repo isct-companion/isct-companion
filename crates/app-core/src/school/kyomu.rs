@@ -7,9 +7,10 @@
 //! menu's answer, read once per site instance. A session found gone is
 //! `NetError::SignInRequired`; recovering it is `session::run`'s.
 
-use crate::net::{Body, Host, Limits, NetError, NetRequest};
+use crate::school::hosts::{Host, NetError, NetRequest};
 use crate::school::session::Attempt;
 use adpt_isct::kyomu::{self, KyomuPayload, KyomuStage};
+use app_infra::http::{Body, Limits};
 use reqwest::header::REFERER;
 use reqwest::Method;
 use std::sync::Arc;

@@ -36,7 +36,7 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         }
         assert_eq!(named, presentation.time.is_some(), "{presentation:?}");
     };
-    let soon = Some(crate::clock::now() + chrono::Duration::minutes(4));
+    let soon = Some(app_infra::clock::now() + chrono::Duration::minutes(4));
 
     for (state, reason, actions) in [
         (NeedsWeb, EmailOtp, vec![SetUpOtpOnPortal]),

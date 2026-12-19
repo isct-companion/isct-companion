@@ -2,7 +2,8 @@
 //! the values that cross it. Whether a write may go out, that it goes out
 //! once and what became of it are the service's, never the transport's.
 
-use crate::{net::BoxFuture, school::session::Permit};
+use crate::school::session::Permit;
+use app_infra::http::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 

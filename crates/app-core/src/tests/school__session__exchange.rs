@@ -3,9 +3,8 @@
 use super::*;
 use crate::{
     school::session::auth::SchoolAuthService,
-    school::session::{
-        tests::WebStore, Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind,
-    },
+    school::session::tests::WebStore,
+    school::session::{Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind},
 };
 
 const PROFILE: SchoolAuthProfile = SchoolAuthProfile::Science;
@@ -37,7 +36,7 @@ fn holds(idp: &str) -> Vec<WebCookie> {
 
 fn hold(kind: SchoolSignInProblemKind) -> Hold {
     Hold {
-        until: crate::clock::now() + chrono::Duration::minutes(5),
+        until: app_infra::clock::now() + chrono::Duration::minutes(5),
         problem: SchoolSignInProblem {
             kind,
             message: String::new(),
@@ -74,7 +73,7 @@ async fn cold(
 // dropped.
 #[tokio::test]
 async fn the_identity_of_a_sign_in_by_hand_opens_the_first_page_of_the_next_process() {
-    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     let store = WebStore::open();
     let launch = || {
         let auth = Arc::new(SchoolAuthService::new(vault.clone()));

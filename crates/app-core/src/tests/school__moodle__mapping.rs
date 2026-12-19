@@ -23,7 +23,7 @@
 //! `MOODLE_COURSE_ID` is set (`moodle_course_id`); an answer missing from the
 //! directory fails its test.
 //!
-//! `MOODLE_WS_CAPTURES=/path/to/dir MOODLE_COURSE_ID=<id> cargo test -p app-core --lib net::moodle::mapping`
+//! `MOODLE_WS_CAPTURES=/path/to/dir MOODLE_COURSE_ID=<id> cargo test -p app-core --lib school::moodle::mapping`
 use super::*;
 #[cfg(moodle_ws_captures)]
 use crate::school::moodle::envelope::has_warnings;
@@ -229,7 +229,7 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
     );
 
     let mut connection = migrations::open_in_memory().unwrap();
-    let now = crate::clock::now();
+    let now = app_infra::clock::now();
     commit_on(&mut connection, |tx| {
         apply_lms_enrolment(tx, &enrolment(courses.clone()), now)
     })

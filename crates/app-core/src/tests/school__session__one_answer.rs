@@ -1,5 +1,6 @@
 //! One school answer for every request, as a maintenance window serves it.
-use crate::net::{BoxFuture, Host, NetError, NetRequest, Response};
+use crate::school::hosts::{Host, NetError, NetRequest, Response};
+use app_infra::http::BoxFuture;
 
 pub(crate) struct OneAnswer {
     pub(crate) status: u16,
@@ -25,6 +26,6 @@ impl crate::school_session::Transport for OneAnswer {
     }
     fn report_maintenance(&self, _host: Host) {}
     fn paused_until(&self, _host: Host) -> Option<i64> {
-        Some(crate::clock::now().timestamp() + 300)
+        Some(app_infra::clock::now().timestamp() + 300)
     }
 }

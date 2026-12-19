@@ -19,9 +19,9 @@ use super::{
     address::{domain_under, school_domains},
     guard, WEB_STORE_LIMIT,
 };
-use crate::{
-    net::BoxFuture, runtime_tasks::RuntimeTasks, school::session::auth::SchoolAuthProfile,
-};
+use crate::school::session::auth::SchoolAuthProfile;
+use app_infra::http::BoxFuture;
+use app_infra::tasks::RuntimeTasks;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{mpsc, oneshot};

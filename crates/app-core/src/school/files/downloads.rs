@@ -5,9 +5,9 @@
 //! lands under its name only while the account's permit holds.
 
 use crate::{
-    net::{BoxFuture, NetError, USER_AGENT},
-    runtime_tasks::RuntimeTasks,
-    school::files::handed_over::{self, SchoolFile, SchoolFileRequest},
+    school::files::handed_over,
+    school::files::handed_over::{SchoolFile, SchoolFileRequest},
+    school::hosts::NetError,
     school::session::address::{automation_target, browsing_url, is_login_url, school_file_url},
     school::session::auth::SchoolAuthProfile,
     school::session::{
@@ -16,6 +16,8 @@ use crate::{
 };
 pub(crate) use adpt_isct::lms::ResolvedResource;
 use adpt_isct::lms::{is_lms_origin, is_plugin_file_url, parse_resource_page};
+use app_infra::http::{BoxFuture, USER_AGENT};
+use app_infra::tasks::RuntimeTasks;
 use reqwest::header::{
     CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, LOCATION, RANGE,
     REFERER, SET_COOKIE,
@@ -66,7 +68,7 @@ pub enum FetchError {
     Timeout,
     #[error("LMS resource request was cancelled")]
     Cancelled,
-    #[error("{}", crate::storage::WRITE_DENIED)]
+    #[error("{}", app_infra::files::WRITE_DENIED)]
     WriteDenied,
 }
 
@@ -106,7 +108,7 @@ fn session_error(error: NetError) -> FetchError {
 /// The course folder refused the file; any other local failure stays a
 /// failed request the user can retry.
 fn write_error(error: std::io::Error) -> FetchError {
-    if crate::storage::denied(&error) {
+    if app_infra::files::denied(&error) {
         FetchError::WriteDenied
     } else {
         FetchError::Network
@@ -210,7 +212,7 @@ impl HttpTransport {
         if let Some(client) = clients.get(host) {
             return Ok(client.clone());
         }
-        let client = crate::net::client_builder()
+        let client = app_infra::http::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(USER_AGENT)
             .build()
@@ -462,7 +464,7 @@ impl DownloadTransport for HttpTransport {
             if Scope::School.signed_out(&final_url) {
                 return Err(FetchError::Login);
             }
-            if crate::net::host_failing(status.as_u16()) {
+            if app_infra::http::host_failing(status.as_u16()) {
                 return Err(FetchError::Network);
             }
             if !status.is_success() {

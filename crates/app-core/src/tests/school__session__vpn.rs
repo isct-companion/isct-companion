@@ -9,7 +9,7 @@
 use super::*;
 use crate::test_support::MemoryVault;
 use crate::{
-    net::Http,
+    school::hosts::Http,
     school::session::auth::{SchoolAuthService, SchoolCredentials},
     school::session::SchoolConnectOutcome,
 };

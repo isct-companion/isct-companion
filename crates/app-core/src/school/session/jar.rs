@@ -3,10 +3,26 @@
 //! has one; they never share.
 
 use super::WebCookie;
-use crate::net::cookies::storable;
+use crate::school::hosts::Host;
 use cookie_store::CookieStore;
 use std::sync::{Mutex, PoisonError};
 use url::Url;
+
+/// The cookies a school response from `url` may store. A cookie without
+/// `Domain` is host-only and always kept. A `Domain` must cover the response
+/// host and name at least a site (`isct.ac.jp`), never a suffix shared by
+/// unrelated sites (`ac.jp`). Anything else, and every cookie from a
+/// non-school host, is dropped: a jar must not take cookies a browser would
+/// refuse.
+pub(super) fn storable(url: &Url, set_cookie: &[String]) -> Vec<String> {
+    let Some(host) = Host::of(url)
+        .filter(|host| *host != Host::IsctData)
+        .map(Host::name)
+    else {
+        return Vec::new();
+    };
+    app_infra::http::cookies::storable(host, set_cookie)
+}
 
 pub(crate) struct Jar(CookieStore);
 
@@ -28,7 +44,7 @@ impl Jar {
     }
 
     /// Takes the `Set-Cookie` values of a response from `url`, only those a
-    /// school response may set (`net::cookies::storable`).
+    /// school response may set (`storable`).
     pub(crate) fn store(&mut self, url: &Url, set_cookie: &[String]) {
         for line in storable(url, set_cookie) {
             // A value the store refuses (a foreign domain, a bad path) is

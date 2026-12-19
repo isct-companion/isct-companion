@@ -594,10 +594,10 @@ impl VpnService {
     /// Core itself signs in to and reads, so neither the sign-in a demand
     /// starts nor the app's own refreshes wait on a tunnel.
     pub fn standby_bypass_hosts() -> impl Iterator<Item = &'static str> {
-        crate::net::Host::ALL
+        crate::school::hosts::Host::ALL
             .iter()
             .copied()
-            .map(crate::net::Host::name)
+            .map(crate::school::hosts::Host::name)
     }
 
     pub fn next_due(&self) -> Option<DateTime<Utc>> {
@@ -606,7 +606,7 @@ impl VpnService {
                 expires_at: Some(end),
                 ..
             } => {
-                if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
+                if *lock(&self.warned) != Some(end) && app_infra::clock::now() < end {
                     Some(end - Duration::minutes(ENDING_NOTICE_MINUTES))
                 } else {
                     (*lock(&self.end_checked) != Some(end)).then_some(end)
@@ -712,7 +712,7 @@ impl VpnService {
             #[cfg(target_os = "macos")]
             {
                 *lock(&self.status_due) = matches!(next, VpnState::Connected { .. })
-                    .then(|| crate::clock::now() + Duration::seconds(15));
+                    .then(|| app_infra::clock::now() + Duration::seconds(15));
             }
             *state = next.clone();
         }
