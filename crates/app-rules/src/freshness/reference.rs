@@ -199,7 +199,7 @@ impl Validator {
 }
 
 /// The file a reference key was last read from, for the Settings view's
-/// link (`DataStore::freshness_from`).
+/// link (`freshness::records`).
 pub(crate) fn source_of(state: &KeyState) -> Option<String> {
     (state.dataset == Dataset::Reference.name())
         .then(|| state.validator.as_deref().and_then(Validator::parse))

@@ -83,7 +83,7 @@ pub(crate) struct NotificationPreferences {
 pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPreferences {
     let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
     let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
-    // Every reminder is on by default (`data::defaults`).
+    // Every reminder is on by default (`workspace::initial`).
     NotificationPreferences {
         classes: flag("classes").unwrap_or(true),
         class_lead_minutes: minutes("classLeadMinutes").unwrap_or(DEFAULT_CLASS_LEAD_MINUTES),

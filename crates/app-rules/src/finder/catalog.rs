@@ -1,3 +1,5 @@
+//! One year's catalog prepared for searching, and its departments as a search
+//! names them.
 use crate::finder::matching::IndexedCourse;
 use crate::rooms::Rooms;
 use crate::school::departments::SyllabusDepartment;

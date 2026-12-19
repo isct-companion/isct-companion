@@ -1,6 +1,6 @@
 //! What the fields of a person's records are, for each reader that has to
 //! know which belong together: the merge (`edit_history`) and the restore
-//! preview (`restore_preview`).
+//! preview.
 
 /// Fields that only mean something together: merged as one, and shown as one
 /// part of a restore preview. The names are the merge history's, kept in

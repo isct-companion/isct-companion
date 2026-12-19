@@ -54,9 +54,7 @@ pub mod versioned;
 
 #[cfg(feature = "agent")]
 pub(crate) use root::StoreKind;
-pub(crate) use root::StoreOpenError;
-pub(crate) use root::StorePaths;
-pub(crate) use root::StoreRoot;
+pub(crate) use {root::StoreOpenError, root::StorePaths, root::StoreRoot};
 
 pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;

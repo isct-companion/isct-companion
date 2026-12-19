@@ -338,7 +338,7 @@ impl WorkspaceQuery {
 /// `Records` answer copies only the fields it names, besides those every
 /// view carries, so it loads only those: a page asking for its settings or
 /// its scheduled tasks does not merge every course again. Every other query
-/// loads what its reads feed (`workspace_changes::loaded_fields`). What an
+/// loads what its reads feed (`workspace::changes::loaded_fields`). What an
 /// answer reads, and so when it is read again, is `WorkspaceQuery::reads`
 /// either way.
 pub fn loaded_fields(queries: &[WorkspaceQuery]) -> std::collections::BTreeSet<&'static str> {

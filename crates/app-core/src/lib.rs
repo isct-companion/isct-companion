@@ -60,6 +60,10 @@ pub(crate) mod kyomu_ingest;
 pub use app_rules::school::site as lifecycle;
 pub mod lms_ingest;
 pub use app_rules::text::locale;
+// The school browser's looks are being moved apart from this change and may
+// still name it.
+#[allow(unused_imports)]
+pub(crate) use app_rules::text::merge;
 pub mod matrix_scan;
 pub mod net;
 pub mod notes;

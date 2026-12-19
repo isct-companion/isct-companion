@@ -165,7 +165,7 @@ pub enum Preference {
 
 impl Preference {
     /// The settings fields this change sets, nested as in `Settings`; a null
-    /// clears its field (`data::apply_preferences`).
+    /// clears its field (`workspace::settings`).
     pub fn patch(&self) -> Value {
         let notification = |name: &str, value: Value| json!({ "notifications": { name: value } });
         match self {

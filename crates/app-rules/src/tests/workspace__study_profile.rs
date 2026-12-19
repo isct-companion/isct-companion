@@ -15,7 +15,7 @@ fn history(entries: &[(&str, &str)]) -> Value {
 
 /// Each row is one decision the 2026 study guides fix for a study history, a
 /// planned term and a course code. The undergraduate first-year rule is also
-/// walked through the finder (`course_query`) and the catalog add path
+/// walked through the finder (`finder`) and the catalog add path
 /// (`workspace`); its rows here are only the level boundary.
 #[test]
 fn eligibility_follows_the_2026_guides_for_each_stage_and_term() {
