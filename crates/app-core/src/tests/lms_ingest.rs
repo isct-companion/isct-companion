@@ -1,5 +1,5 @@
 //! The course and enrolment commits are guarded over captured REST answers
-//! by the capture path test in `net__moodle__mapping.rs`.
+//! by the capture path test in `school__moodle__mapping.rs`.
 use super::*;
 use chrono::TimeZone;
 

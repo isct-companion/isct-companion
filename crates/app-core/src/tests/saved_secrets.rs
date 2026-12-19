@@ -24,7 +24,7 @@ const ALL: [SavedSecret; 7] = [
 #[tokio::test]
 async fn every_saved_secret_waits_for_the_device_check() {
     let store = crate::test_support::data("app-core-secrets");
-    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let vault = app_infra::vault::secret_parts::tests::LimitedVault::with_limit(None);
     let auth = Arc::new(SchoolAuthService::new(vault.clone()));
     for (profile, password, otp, matrix) in [
         (

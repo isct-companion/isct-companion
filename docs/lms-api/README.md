@@ -140,7 +140,7 @@ REST 的无效 token 实测也是 HTTP 200，JSON 带 `exception`、`errorcode`�
 
 需要真实账户的复核登记为 `SCHOOL-LMS-TOKEN-HTTP`；证据文件不包含 token、
 账号资料或课程正文。应用的 LMS 读取已经使用这套协议：Core 的 `TokenTransport`
-（`crates/app-core/src/net/moodle/`）为主，token 路径不可用时才由 Cookie 传输接管。
+（`crates/app-core/src/school/moodle/`）为主，token 路径不可用时才由 Cookie 传输接管。
 
 ## 写入面调查（2026-10-31）
 
@@ -152,7 +152,7 @@ Build 20260227；相关文件与 4.5 分支最新版只差评分分配的权限�
 标「已实测」的条目之外都只是推断。
 
 探针是被忽略的实时测试 `write_surface_survey`
-（`crates/app-core/src/tests/net__moodle__rest.rs`）。它从登录钥匙串读取桌面端
+（`crates/app-core/src/tests/school__moodle__rest.rs`）。它从登录钥匙串读取桌面端
 已存的 token（macOS 会请用户确认），所有账户请求都经 Core 的
 `TokenTransport::call` 发出；这个接口只接受只读的 `MoodleFunction`，探针里写不出
 写调用，token 失效时也不会重新授权。读取了 `core_webservice_get_site_info`、

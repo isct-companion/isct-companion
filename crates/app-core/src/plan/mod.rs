@@ -39,7 +39,8 @@ pub(crate) use planner::Depth;
 pub(crate) use runner::{Gated, KeyEnd, Lease};
 pub(crate) use school::SchoolReaders;
 
-use crate::school_session::SignInPresentation;
+use crate::school::session::SignInPresentation;
+pub use crate::school::session::{AccountWait, Network};
 use crate::{
     lifecycle::SchoolSite, school_auth::SchoolAuthProfile, school_session::SchoolSessionState,
 };
@@ -56,17 +57,6 @@ pub enum Priority {
     Background,
     Visible,
     Interactive,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(rename = "SyncNetwork"))]
-#[serde(rename_all = "kebab-case")]
-pub enum Network {
-    Offline,
-    Wifi,
-    Cellular,
-    Unknown,
 }
 
 /// Facts and intents from a shell. None of them decides anything.
@@ -205,23 +195,6 @@ pub enum Held {
     /// a course after the enrolment list, its assignments after the course.
     /// Not a failure.
     Prerequisite,
-}
-
-/// What lets an account's waiting reads go on. Waiting for the network is
-/// `Held::Offline`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum AccountWait {
-    /// The person: no credentials, the school refused them or wants its own
-    /// page, or a sign-out is pending. Until the credentials change, or the
-    /// person's Retry or Connect.
-    Person,
-    /// The account signs in no earlier than `until`.
-    Paused {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        until: DateTime<Utc>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -513,7 +486,9 @@ pub enum OpportunityEnd {
     Expired,
 }
 
-pub(crate) use runner::{PlanEngine, PlanHints, KEY_DEADLINE};
+#[cfg(test)]
+pub(crate) use runner::KEY_DEADLINE;
+pub(crate) use runner::{PlanEngine, PlanHints};
 
 #[cfg(test)]
 #[path = "../tests/plan.rs"]

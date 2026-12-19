@@ -205,13 +205,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "course_query/mod.rs",
         "catalog.rs",
         "course_query/contracts.rs",
-        "school_auth/mod.rs",
+        "school/session/auth/mod.rs",
         "saved_secrets.rs",
         "school_service.rs",
-        "school_session/mod.rs",
-        "school_browser/mod.rs",
-        "school_browser/port.rs",
-        "school_browser/otp_types.rs",
+        "school/session/mod.rs",
+        "school/session/reach.rs",
+        "school/browser/mod.rs",
+        "school/browser/port.rs",
+        "school/browser/otp_types.rs",
         "lifecycle.rs",
         "cloud_sync/mod.rs",
         "cloud_credentials.rs",
@@ -244,8 +245,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     (name, child.as_str()),
                     ("schedule/occurrence/mod.rs", "planning")
                         | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
-                        | ("school_auth/mod.rs", "matrix")
-                        | ("school_session/mod.rs", "presentation" | "snapshot")
+                        | ("school/session/auth/mod.rs", "matrix")
+                        | ("school/session/mod.rs", "presentation" | "snapshot")
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;
@@ -284,7 +285,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if name == "plan/mod.rs" {
+                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -322,7 +323,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if name.starts_with("../../adpt-isct/") {
                         continue;
                     }
-                    if name == "plan/mod.rs" {
+                    if matches!(name, "plan/mod.rs" | "school/session/reach.rs") {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
