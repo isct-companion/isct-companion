@@ -249,7 +249,7 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
     workspace["memberships"] = Value::Array(memberships);
     workspace["terms"] = json!([]);
     workspace["courses"] = Value::Array(manual);
-    let mut lms_links = HashMap::new();
+    let mut lms_links = BTreeMap::new();
     for lms in &lms_courses {
         if let (Some(lms_id), Some(id)) = (lms["lmsId"].as_u64(), lms_course_id(transaction, lms)?)
         {

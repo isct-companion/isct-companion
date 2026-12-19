@@ -11,7 +11,7 @@ use crate::text::locale::{pick, ContentLanguage};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What courses are merged from, for the courses to merge.
 pub struct Sources<'a> {
@@ -23,8 +23,9 @@ pub struct Sources<'a> {
     /// The live plans, each naming its course.
     pub plans: &'a [Value],
     pub lms_courses: &'a [Value],
-    /// The course each LMS course is.
-    pub lms_links: HashMap<u64, String>,
+    /// The course each LMS course is, in order: several may be one course, and
+    /// which of them names it must not change from one merge to the next.
+    pub lms_links: BTreeMap<u64, String>,
     /// The offerings any of them names, by id.
     pub catalog: &'a HashMap<String, Value>,
 }
@@ -209,7 +210,7 @@ fn project_lms_timetable(
     lms_courses: &[Value],
     user_courses: &HashSet<String>,
     teaching: &[TeachingPeriod],
-    (links, pushed): (&mut HashMap<u64, String>, &mut Vec<Pushed>),
+    (links, pushed): (&mut BTreeMap<u64, String>, &mut Vec<Pushed>),
 ) -> Result<HashSet<(String, String)>, RuleError> {
     let mut lms_terms = HashSet::new();
     for lms in lms_courses
@@ -354,3 +355,7 @@ fn project_lms_timetable(
     }
     Ok(lms_terms)
 }
+
+#[cfg(test)]
+#[path = "../tests/merge__courses.rs"]
+mod tests;
