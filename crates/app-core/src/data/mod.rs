@@ -651,11 +651,18 @@ fn retire_builtin_refresh_tasks(
         if !retired || task["deletedAt"].is_string() {
             continue;
         }
+        let previous = task.clone();
         let now = defaults::now();
-        task["rev"] = json!(task["rev"].as_u64().unwrap_or(0) + 1);
-        task["updatedAt"] = json!(now);
-        task["updatedBy"] = json!(device_id);
         task["deletedAt"] = json!(now);
+        let rev = previous["rev"].as_u64().unwrap_or(0) + 1;
+        local_edit::edit(
+            "scheduled_tasks",
+            Some(&previous),
+            &mut task,
+            rev,
+            &now,
+            device_id,
+        )?;
         upsert_row(transaction, "scheduled_tasks", &task, false)?;
     }
     Ok(())
