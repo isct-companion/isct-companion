@@ -11,11 +11,11 @@ use crate::{
     files::handed_over::{self, SchoolFile, SchoolFileRequest},
     session::{Attempt, Operation, Permit},
 };
-use adpt_isct::lms::ResolvedResource;
 use app_infra::{
     files::partial::{self, TempPath},
     http::BoxFuture,
 };
+use app_rules::school::lms::ResolvedResource;
 use std::path::Path;
 use url::Url;
 

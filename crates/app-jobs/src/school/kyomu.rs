@@ -4,7 +4,6 @@ use super::{
     reads::{Gated, KeyEnd, Lease},
     sessions::{denied_read, ingest_end, net_end, session_end, SchoolReaders},
 };
-use adpt_isct::kyomu::KyomuPayload;
 use app_infra::http::BoxFuture;
 use app_local::{
     ingest::{
@@ -18,7 +17,7 @@ use app_local::{
 };
 use app_rules::{
     freshness::{self, failure::ReadFailure, Dataset, Key, RunOutcome},
-    school::kyomu::registration_scope,
+    school::kyomu::{page_url, registration_scope, KyomuPayload, PAGES},
 };
 use app_school::hosts::NetError;
 use app_school::kyomu;
@@ -57,11 +56,11 @@ pub(crate) async fn read_kyomu_page(
     emit: &(dyn Fn(IngestState, usize, String) + Sync),
     lease: &Lease,
 ) -> KeyEnd {
-    let source = adpt_isct::kyomu::page_url(&lease.key.key)
+    let source = page_url(&lease.key.key)
         .and_then(|url| Url::parse(&url).ok())
         .map(|url| freshness::source_of_url(&url))
         .unwrap_or_default();
-    let Some(kind) = adpt_isct::kyomu::PAGES
+    let Some(kind) = PAGES
         .iter()
         .map(|page| page.kind)
         .find(|kind| *kind == lease.key.key)
@@ -151,7 +150,7 @@ pub(crate) async fn read_kyomu_page(
                         apply_kyomu_payload(transaction, registered)?
                     };
                     let registrations = Key::new(Dataset::KyomuPage, "registrations");
-                    let source = adpt_isct::kyomu::page_url("registrations")
+                    let source = page_url("registrations")
                         .and_then(|url| Url::parse(&url).ok())
                         .map(|url| freshness::source_of_url(&url))
                         .unwrap_or_default();
@@ -231,3 +230,7 @@ pub(crate) async fn read_kyomu_page(
         Err(error) => KeyEnd::failed(ReadFailure::Stopped, source, error),
     }
 }
+
+#[cfg(all(test, kyomu_captures))]
+#[path = "../tests/jobs__school__kyomu.rs"]
+mod tests;

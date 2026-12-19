@@ -1,6 +1,7 @@
 //! Pure mapping from Moodle results to the raw per-key shapes that
-//! `adpt_isct::lms` validates. No I/O.
-use adpt_isct::lms::{id_of, is_lms_origin, read_timetable, LMS_PATH, LMS_WWWROOT};
+//! `validate` checks. No I/O.
+use crate::pages::lms::read_timetable;
+use app_rules::school::lms::{id_of, is_lms_origin, ForumPost, LMS_PATH, LMS_WWWROOT};
 use chrono::NaiveDate;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -479,7 +480,7 @@ pub(crate) fn quiz_state(cmid: u64, attempts: &Value, best: &Value, quiz: Option
 }
 
 /// Preserve the REST post's identity and timestamp through the course cache.
-pub(crate) fn forum_post(discussion: &Value) -> Option<adpt_isct::lms::ForumPost> {
+pub(crate) fn forum_post(discussion: &Value) -> Option<ForumPost> {
     let post = id_of(discussion.get("id"))?;
     let thread = id_of(discussion.get("discussion"))?;
     let title = ["subject", "name"]
@@ -499,7 +500,7 @@ pub(crate) fn forum_post(discussion: &Value) -> Option<adpt_isct::lms::ForumPost
             .unwrap_or_default(),
     );
     body_html.push_str(&attachment_links(discussion.get("attachments")));
-    Some(adpt_isct::lms::ForumPost {
+    Some(ForumPost {
         id: format!("announcement-p{post}"),
         title: title.to_owned(),
         posted_at,
@@ -529,8 +530,8 @@ impl BodyBudget {
     pub(crate) fn forum(
         &self,
         intro: &str,
-        posts: Vec<adpt_isct::lms::ForumPost>,
-    ) -> Option<(String, Vec<adpt_isct::lms::ForumPost>)> {
+        posts: Vec<ForumPost>,
+    ) -> Option<(String, Vec<ForumPost>)> {
         let mut remaining = self.0.lock().ok()?;
         if *remaining == 0 {
             return None;

@@ -1,4 +1,4 @@
-//! Reader for the six approved 教務Web pages, fetched by `app_school::kyomu`.
+//! Reader for the six approved 教務Web pages, fetched by `crate::kyomu`.
 //!
 //! It produces the same `KyomuPayload` the former injected reader produced,
 //! so validation (`parse_payload`) and persistence (`apply_kyomu_payload`)
@@ -12,7 +12,7 @@ use super::html::{
     next_element_sibling, nine_digits, select, table_data, table_rows, text_at, text_content,
     thead_rows,
 };
-use super::{expected_kind, KyomuPayload, HOST};
+use app_rules::school::kyomu::{expected_kind, KyomuPayload, HOST};
 use scraper::{ElementRef, Html};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -40,7 +40,7 @@ fn complete(shape: &'static str, data: Value, empty: bool) -> Read {
 /// that posts to a login action, or one holding a password field, served
 /// by 教務Web or the identity providers it sends people to. A 200 answer
 /// can be one; whoever reads 教務 treats it as the session gone.
-pub fn is_login_page(url: &url::Url, html: &str) -> bool {
+pub(crate) fn is_login_page(url: &url::Url, html: &str) -> bool {
     login_document(url, &Html::parse_document(html))
 }
 
@@ -65,7 +65,7 @@ fn login_document(url: &url::Url, document: &Html) -> bool {
 
 /// Reads one fetched page; `source_url` is the URL that was requested. The
 /// caller has already turned maintenance and sign-in answers into errors.
-pub fn extract_page(source_url: &str, html: &str) -> KyomuPayload {
+pub(crate) fn extract_page(source_url: &str, html: &str) -> KyomuPayload {
     let document = Html::parse_document(html);
     let url = url::Url::parse(source_url).ok();
     let kind = url.as_ref().and_then(|url| expected_kind(url.path()));

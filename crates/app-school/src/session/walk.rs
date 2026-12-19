@@ -10,6 +10,7 @@ use super::{
     Transport,
 };
 use crate::hosts::{Host, NetError, NetRequest, Response};
+use crate::pages::maintenance_notice;
 use app_infra::http::{Body, Limits};
 use app_infra::web_view::{bare_path, WebCookie};
 #[cfg(feature = "campus-vpn")]
@@ -140,7 +141,7 @@ impl<'a> Walk<'a> {
                 // page, for the caller's maintenance check.
                 status => {
                     return match response.text() {
-                        Ok(html) if adpt_isct::maintenance_notice(&url, &html).is_some() => {
+                        Ok(html) if maintenance_notice(&url, &html).is_some() => {
                             Ok(Page { url, html })
                         }
                         _ => Err(WalkError::Http(status)),
@@ -173,12 +174,10 @@ impl<'a> Walk<'a> {
             )?)),
             429 => Err(rate_limited(&response)),
             status => match response.text() {
-                Ok(html) if adpt_isct::maintenance_notice(action, &html).is_some() => {
-                    Ok(Step::Page(Page {
-                        url: action.clone(),
-                        html,
-                    }))
-                }
+                Ok(html) if maintenance_notice(action, &html).is_some() => Ok(Step::Page(Page {
+                    url: action.clone(),
+                    html,
+                })),
                 _ => Err(WalkError::Http(status)),
             },
         }

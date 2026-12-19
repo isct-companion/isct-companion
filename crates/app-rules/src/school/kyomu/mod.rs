@@ -1,15 +1,28 @@
-//! Parsed records and their identifiers, independent of the pages that supplied them.
-pub use adpt_isct::kyomu::KyomuPayload;
+//! What 教務Web's pages give as records, and (`pages`) which pages those are.
+//! Reading a page into them is `app_school`'s.
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 
-pub fn supported_kyomu_kind(kind: &str) -> bool {
-    adpt_isct::kyomu::page_url(kind).is_some()
+mod pages;
+pub use pages::{expected_kind, page, page_url, Page, HOST, KYOMU_SEARCH_PATH, PAGES, STUDENT_TOP};
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KyomuPayload {
+    pub status: String,
+    pub source_url: String,
+    pub kind: String,
+    #[serde(default)]
+    pub data: Value,
+    #[serde(default)]
+    pub message: String,
 }
 
-#[cfg(feature = "test-support")]
-pub use adpt_isct::kyomu::{extract_page, parse_payload, KyomuStage, Menu, PAGES, STUDENT_TOP};
+pub fn supported_kyomu_kind(kind: &str) -> bool {
+    page_url(kind).is_some()
+}
 
 fn number(raw: &str) -> Option<f64> {
     let cleaned: String = raw

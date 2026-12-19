@@ -24,11 +24,11 @@ pub(super) fn group<'t>(captures: &regex::Captures<'t>, index: usize) -> &'t str
 }
 
 /// `element.textContent`.
-pub(crate) fn text_content(element: ElementRef<'_>) -> String {
+pub(super) fn text_content(element: ElementRef<'_>) -> String {
     element.text().collect()
 }
 
-pub(crate) fn clean_text(element: ElementRef<'_>) -> String {
+pub(super) fn clean_text(element: ElementRef<'_>) -> String {
     clean(&text_content(element))
 }
 
@@ -48,12 +48,12 @@ pub(super) fn first<'a>(root: ElementRef<'a>, css: &str) -> Option<ElementRef<'a
 }
 
 /// `clean(root.querySelector(css)?.textContent)`.
-pub(crate) fn text_at(root: ElementRef<'_>, css: &str) -> String {
+pub(super) fn text_at(root: ElementRef<'_>, css: &str) -> String {
     first(root, css).map(clean_text).unwrap_or_default()
 }
 
 /// `document.getElementById(id)`.
-pub(crate) fn by_id<'a>(document: &'a Html, id: &str) -> Option<ElementRef<'a>> {
+pub(super) fn by_id<'a>(document: &'a Html, id: &str) -> Option<ElementRef<'a>> {
     document
         .root_element()
         .descendent_elements()
@@ -85,17 +85,17 @@ pub(super) fn closest<'a>(
         .find(|candidate| test(*candidate))
 }
 
-pub(crate) fn next_element_sibling(element: ElementRef<'_>) -> Option<ElementRef<'_>> {
+pub(super) fn next_element_sibling(element: ElementRef<'_>) -> Option<ElementRef<'_>> {
     element.next_siblings().find_map(ElementRef::wrap)
 }
 
 /// `/対象データはありません/` over the cleaned text: the page says in words that
 /// a list is empty, which is the only thing that proves an empty result.
-pub(crate) fn explicit_empty(text: &str) -> bool {
+pub(super) fn explicit_empty(text: &str) -> bool {
     clean(text).contains("対象データはありません")
 }
 
-pub(crate) fn explicit_empty_element(element: ElementRef<'_>) -> bool {
+pub(super) fn explicit_empty_element(element: ElementRef<'_>) -> bool {
     explicit_empty(&text_content(element))
 }
 
@@ -156,7 +156,7 @@ const BLOCK_ELEMENTS: [&str; 30] = [
 
 /// An approximation of `innerText`: no script, style or form-control text,
 /// and block boundaries separate words the way rendered lines do.
-pub(crate) fn rendered_text(element: ElementRef<'_>) -> String {
+pub(super) fn rendered_text(element: ElementRef<'_>) -> String {
     let mut out = String::new();
     let mut stack: Vec<_> = element.children().rev().map(|node| (node, false)).collect();
     while let Some((node, closing)) = stack.pop() {
@@ -243,7 +243,7 @@ pub(super) fn table_rows(table: ElementRef<'_>) -> Vec<ElementRef<'_>> {
 }
 
 /// `table.tHead?.rows.length || 0`.
-pub(crate) fn thead_rows(table: ElementRef<'_>) -> usize {
+pub(super) fn thead_rows(table: ElementRef<'_>) -> usize {
     table
         .child_elements()
         .find(|child| is(*child, "thead"))
@@ -313,14 +313,14 @@ pub(super) fn matrix(table: ElementRef<'_>) -> Vec<Vec<String>> {
         .collect()
 }
 
-pub(crate) struct TableData {
+pub(super) struct TableData {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
 }
 
 /// `tableData(table, knownHeaderRows)`: the semantic header of each column
 /// and the data rows below the header.
-pub(crate) fn table_data(table: ElementRef<'_>, known_header_rows: usize) -> TableData {
+pub(super) fn table_data(table: ElementRef<'_>, known_header_rows: usize) -> TableData {
     let first_data_row = table_rows(table)
         .iter()
         .position(|row| first(*row, "td").is_some());
@@ -329,7 +329,7 @@ pub(crate) fn table_data(table: ElementRef<'_>, known_header_rows: usize) -> Tab
 }
 
 /// `knownHeaderRows || tHead?.rows.length || (firstDataRow > 0 ? firstDataRow : 1)`.
-pub(crate) fn header_depth(known: usize, thead: usize, first_data_row: Option<usize>) -> usize {
+pub(super) fn header_depth(known: usize, thead: usize, first_data_row: Option<usize>) -> usize {
     if known > 0 {
         known
     } else if thead > 0 {
@@ -341,7 +341,7 @@ pub(crate) fn header_depth(known: usize, thead: usize, first_data_row: Option<us
 
 /// Each column's header is the distinct non-empty values of the header rows
 /// above it, joined with " / ".
-pub(crate) fn split_header(mut grid: Vec<Vec<String>>, depth: usize) -> TableData {
+pub(super) fn split_header(mut grid: Vec<Vec<String>>, depth: usize) -> TableData {
     let width = grid.iter().map(Vec::len).max().unwrap_or(0);
     let rows = grid.split_off(depth.min(grid.len()));
     let headers = (0..width)
@@ -361,7 +361,7 @@ pub(crate) fn split_header(mut grid: Vec<Vec<String>>, depth: usize) -> TableDat
 /// The live requirement tables have no `<thead>`, and their first row
 /// already contains a `<td>`; the header is as deep as the top-left corner
 /// cell spans. Zero when the corner does not span (no evidence of depth).
-pub(crate) fn corner_depth(grid: &[Vec<String>]) -> usize {
+pub(super) fn corner_depth(grid: &[Vec<String>]) -> usize {
     let corner = grid.first().and_then(|row| row.first());
     grid.iter()
         .position(|row| row.first() != corner)
@@ -369,7 +369,7 @@ pub(crate) fn corner_depth(grid: &[Vec<String>]) -> usize {
 }
 
 /// The caption, else the text of the last `h1`–`h5` before the table.
-pub(crate) fn heading_before(document: &Html, table: ElementRef<'_>) -> String {
+pub(super) fn heading_before(document: &Html, table: ElementRef<'_>) -> String {
     if let Some(caption) = table.child_elements().find(|child| is(*child, "caption")) {
         let caption = clean_text(caption);
         if !caption.is_empty() {
@@ -392,7 +392,7 @@ pub(crate) fn heading_before(document: &Html, table: ElementRef<'_>) -> String {
 
 /// `Number(raw)` as JSON: an integer when integral, `null` when not a number
 /// (JSON.stringify(NaN) is null), so stored rows keep the shape they had.
-pub(crate) fn js_number(raw: &str) -> Value {
+pub(super) fn js_number(raw: &str) -> Value {
     let trimmed = raw.trim();
     let parsed = if trimmed.is_empty() {
         Some(0.0)
@@ -419,7 +419,7 @@ pub(super) fn jwc(base: Option<&url::Url>, href: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn nine_digits(value: &str) -> bool {
+pub(super) fn nine_digits(value: &str) -> bool {
     value.len() == 9 && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
@@ -440,5 +440,5 @@ pub(super) fn disabled(element: ElementRef<'_>) -> bool {
 }
 
 #[cfg(test)]
-#[path = "../tests/kyomu__html.rs"]
+#[path = "../../tests/school__pages__kyomu__html.rs"]
 mod tests;

@@ -1,5 +1,4 @@
-use adpt_isct::lms::{aggregate_slots, decode_entities};
-use serde_json::json;
+use super::*;
 
 #[test]
 fn dashboard_grid_cells_aggregate_into_contiguous_meetings() {
@@ -22,15 +21,4 @@ fn dashboard_grid_cells_aggregate_into_contiguous_meetings() {
         ]
     );
     assert_eq!(meetings[&9], vec![json!({"day": 3, "periods": [1, 1]})]);
-}
-
-#[test]
-fn moodle_names_are_unescaped_once() {
-    assert_eq!(
-        decode_entities("Archaeology &amp; Biological Anthropology C"),
-        "Archaeology & Biological Anthropology C"
-    );
-    assert_eq!(decode_entities("&lt;b&gt; &#39;x&#39; &#x41;"), "<b> 'x' A");
-    // Not an entity, and double escaping is undone only one level.
-    assert_eq!(decode_entities("R&D & more &amp;amp;"), "R&D & more &amp;");
 }

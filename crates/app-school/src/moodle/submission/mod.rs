@@ -32,8 +32,8 @@ use crate::{
     session::auth::SchoolAuthProfile,
     session::{AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site},
 };
-use adpt_isct::lms::{id_of, LMS_WWWROOT};
 use app_infra::http::{Body, BoxFuture, Limits};
+use app_rules::school::lms::{id_of, LMS_WWWROOT};
 use reqwest::Method;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

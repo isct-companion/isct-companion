@@ -321,7 +321,7 @@ checks:
       web view landing signed in.
     covers:
       - crates/app-school/src/session/**
-      - crates/adpt-isct/src/login.rs
+      - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
     verified: null
@@ -574,8 +574,8 @@ checks:
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
       - crates/app-school/src/session/site.rs
-      - crates/adpt-isct/src/lms.rs
-      - crates/adpt-isct/src/lms/pages.rs
+      - crates/app-school/src/moodle/validate.rs
+      - crates/app-school/src/pages/lms/**
       - crates/app-school/src/moodle/reader.rs
       - crates/app-school/src/moodle/ajax.rs
       - crates/app-core/src/read_models/finder.rs
@@ -879,8 +879,8 @@ checks:
       checkpoint; a borrowed account is the intended verification.
     covers:
       - crates/app-local/src/ingest/kyomu.rs
-      - crates/app-rules/src/school/kyomu.rs
-      - crates/adpt-isct/src/kyomu.rs
+      - crates/app-rules/src/school/kyomu/**
+      - crates/app-school/src/pages/kyomu/**
       - crates/app-rules/src/workspace/study_profile.rs
     verified:
       version: 1.0.0-rc.3
@@ -998,10 +998,9 @@ checks:
       portal serves while registration is open.
     covers:
       - crates/app-school/src/kyomu.rs
-      - crates/adpt-isct/src/kyomu/pages.rs
-      - crates/adpt-isct/src/kyomu.rs
+      - crates/app-school/src/pages/kyomu/**
       - crates/app-local/src/ingest/kyomu.rs
-      - crates/app-rules/src/school/kyomu.rs
+      - crates/app-rules/src/school/kyomu/**
       - crates/app-jobs/src/school/kyomu.rs
       - crates/app-school/src/browser/engine/presentation.rs
     verified: null
@@ -2715,7 +2714,7 @@ checks:
       - crates/app-school/src/session/f5.rs
       - crates/app-school/src/session/vpn.rs
       - crates/app-school/src/tests/school__session__vpn.rs
-      - crates/adpt-isct/src/login.rs
+      - crates/app-school/src/pages/login.rs
       - crates/tool-vpn-helper/src/unix.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs
@@ -3883,7 +3882,7 @@ checks:
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/features/lms/useLmsReader.ts
       - crates/app-school/src/kyomu.rs
-      - crates/adpt-isct/src/urls.rs
+      - crates/app-rules/src/school/syllabus.rs
     verified: null
 
   - id: NATIVE-DEVICE-FLOWS
@@ -4341,7 +4340,7 @@ checks:
       - crates/app-school/src/browser/engine/uploads.rs
       - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/assignments/hand_in.rs
-      - crates/adpt-isct/assets/assignment-upload.js
+      - crates/app-school/assets/assignment-upload.js
       - apps/desktop/src-tauri/src/workspaces.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
       - apps/desktop/src/features/lms/LmsAssignmentCard.tsx
@@ -4419,7 +4418,7 @@ checks:
       window is in the background. The typed missing-folder path itself is
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
-      - crates/adpt-isct/src/lms/pages.rs
+      - crates/app-school/src/pages/lms/content.rs
       - crates/app-school/src/moodle/mapping.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
     verified: null
@@ -4600,7 +4599,7 @@ checks:
     covers:
       - crates/app-jobs/src/school/lms.rs
       - crates/app-local/src/ingest/subscriptions/courses.rs
-      - crates/adpt-isct/src/kyomu/pages.rs
+      - crates/app-school/src/pages/kyomu/student_pages.rs
       - crates/app-school/src/kyomu.rs
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
@@ -4886,7 +4885,7 @@ checks:
       signed in.
     covers:
       - crates/app-school/src/session/**
-      - crates/adpt-isct/src/login.rs
+      - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
     verified: null
@@ -6157,7 +6156,7 @@ checks:
       - crates/app-ffi/src/hand_in.rs
       - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/assignments/hand_in.rs
-      - crates/adpt-isct/assets/assignment-upload.js
+      - crates/app-school/assets/assignment-upload.js
     verified: null
 
   - id: ANDROID-SHARE-HAND-IN
@@ -6211,7 +6210,7 @@ checks:
       - crates/app-ffi/src/hand_in.rs
       - crates/app-school/src/browser/submission.rs
       - crates/app-core/src/assignments/hand_in.rs
-      - crates/adpt-isct/assets/assignment-upload.js
+      - crates/app-school/assets/assignment-upload.js
     verified: null
 
   - id: ANDROID-APP-UPDATE
@@ -9450,8 +9449,8 @@ checks:
       Only the school's real maintenance pages show the shape the adapter
       matches; nothing in the suites fakes the school.
     covers:
-      - crates/adpt-isct/src/lib.rs
-      - crates/adpt-isct/src/lms.rs
+      - crates/app-school/src/pages/mod.rs
+      - crates/app-school/src/pages/lms/mod.rs
       - crates/app-school/src/session/login.rs
       - crates/app-school/src/session/site.rs
       - crates/app-school/src/session/walk.rs
@@ -9653,7 +9652,7 @@ checks:
       confirmation dialogs, and a working code require a real school account.
       Offline tests cover only vault and authority checks.
     covers:
-      - crates/adpt-isct/assets/otp-enrollment.js
+      - crates/app-school/assets/otp-enrollment.js
       - crates/app-school/src/browser/engine/otp.rs
       - crates/app-school/src/session/auth/otp_enrollment.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs

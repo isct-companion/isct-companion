@@ -1,7 +1,7 @@
 //! Which term an LMS course's keys age by.
 use crate::freshness::Term;
+use crate::school::lms::id_of;
 use crate::workspace::dates::japan_today;
-use adpt_isct::lms::id_of;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 

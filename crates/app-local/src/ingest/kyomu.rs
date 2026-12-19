@@ -354,10 +354,6 @@ fn commit_page(
     Ok(())
 }
 
-#[cfg(all(test, kyomu_captures))]
-#[path = "../tests/kyomu_ingest.rs"]
-mod tests;
-
 fn registration_quarters(course: &Value) -> Vec<String> {
     let mut quarters = course
         .get("quarters")

@@ -13,13 +13,12 @@ agent = ["app-infra/agent"]
 ts = ["dep:ts-rs"]
 demo = ["app-infra/demo"]
 campus-printer = ["dep:tool-printer", "dep:bytes", "tokio/net"]
-campus-vpn = ["dep:tool-vpn", "adpt-isct/campus-vpn"]
+campus-vpn = ["dep:tool-vpn"]
 volatile-web-sessions = []
 # Vault-backed accounts and captured course data for Core's tests.
 test-support = []
 
 [dependencies]
-adpt-isct = { path = "../adpt-isct" }
 app-rules = { path = "../app-rules" }
 app-infra = { path = "../app-infra" }
 tool-printer = { path = "../tool-printer", optional = true }
@@ -38,6 +37,9 @@ encoding_rs = "0.8"
 md-5 = "0.11"
 sha2 = "0.11"
 scraper = "0.29"
+ego-tree = "0.11"
+regex = "1"
+unicode-normalization = "0.1"
 ring = "0.17"
 percent-encoding = "2"
 base64 = "0.23"

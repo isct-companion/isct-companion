@@ -56,7 +56,7 @@ describe.skipIf(!enabled)("live Science Tokyo school sites", () => {
 
     // Every LMS path literal in the Rust readers must agree with the same
     // year; a stale one silently breaks reading instead of failing loudly.
-    const parser = readRepoFile("crates/adpt-isct/src/lms.rs");
+    const parser = readRepoFile("crates/app-rules/src/school/lms.rs");
     const pinned = new Set(
       [...parser.matchAll(/\/(\d{4})\//g)].map((match) => match[1]),
     );

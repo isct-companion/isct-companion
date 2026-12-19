@@ -149,7 +149,7 @@ fn lms_url(workspace: &Value, course: &Value) -> Option<String> {
     let provider = course.pointer("/source/provider").and_then(Value::as_str);
     if let Some(url) = text(course, "url").filter(|url| {
         provider == Some("lms")
-            && url::Url::parse(url).is_ok_and(|url| adpt_isct::lms::is_lms_origin(&url))
+            && url::Url::parse(url).is_ok_and(|url| crate::school::lms::is_lms_origin(&url))
     }) {
         return Some(url.into());
     }
@@ -200,7 +200,7 @@ fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Opti
     text(course, "offeringId")
         .map(str::to_owned)
         .or_else(linked)
-        .map(|id| adpt_isct::urls::syllabus_url(&id, ContentLanguage::of(workspace).code()))
+        .map(|id| crate::school::syllabus::syllabus_url(&id, ContentLanguage::of(workspace).code()))
 }
 
 pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
@@ -417,7 +417,8 @@ fn attachments(html: &str) -> Vec<AssignmentAttachment> {
         let Ok(url) = url::Url::parse(href) else {
             continue;
         };
-        if !adpt_isct::lms::is_plugin_file_url(&url) || found.iter().any(|known| known.url == href)
+        if !crate::school::lms::is_plugin_file_url(&url)
+            || found.iter().any(|known| known.url == href)
         {
             continue;
         }

@@ -1,8 +1,12 @@
 //! The school: signing in, the sessions, what is read from and written to its
 //! sites, and the school pages shown inside the app. It never touches the
 //! store and never decides when to read; it hands out what the school
-//! answered and what its accounts allow. It uses the rules, infrastructure,
-//! school parsers and optional campus tools.
+//! answered and what its accounts allow. It uses the rules, infrastructure
+//! and optional campus tools.
+//!
+//! `moodle` and `pages::lms` read Moodle, with this school's one addition, the
+//! dashboard's timetable block. The other `pages`, `kyomu` and the sign-ins in
+//! `session` are this school's own.
 //!
 //! The modules are declared lowest first: each uses those before it, never
 //! one after it.
@@ -21,6 +25,8 @@
 
 pub mod hosts;
 
+mod pages;
+
 pub mod session;
 
 pub mod moodle;
@@ -36,3 +42,6 @@ pub mod vpn;
 
 #[cfg(feature = "campus-printer")]
 pub mod printer;
+
+#[cfg(feature = "test-support")]
+pub mod test_support;

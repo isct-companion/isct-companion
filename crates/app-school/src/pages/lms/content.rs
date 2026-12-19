@@ -1,35 +1,17 @@
-//! Moodle pages read with the school session cookie: the dashboard's custom
-//! timetable block, course pages and activity pages. These are the Rust ports
-//! of the DOM reading the injected LMS script used to do. The transport owns
-//! HTTP; this module only reads bounded HTML.
-use super::{is_lms_origin, LMS_PATH};
+//! What a course page and an activity page show, read with the school session
+//! cookie: the teacher's text, forum posts and one's own work. These are the
+//! Rust ports of the DOM reading the injected LMS script used to do.
+use super::{child_elements, config_pattern, lms_path, select_all, text_of};
+use app_rules::school::lms::{id_of, is_lms_origin, ForumPost};
 use ego_tree::{NodeId, NodeRef};
 use regex::Regex;
-use scraper::{ElementRef, Html, Node, Selector};
+use scraper::{ElementRef, Html, Node};
 use serde_json::{json, Value};
 use std::{borrow::Cow, collections::HashSet, sync::OnceLock};
 use url::Url;
 
-fn selector(raw: &str) -> Option<Selector> {
-    Selector::parse(raw).ok()
-}
-
-fn select_all<'a>(scope: ElementRef<'a>, raw: &str) -> Vec<ElementRef<'a>> {
-    selector(raw)
-        .map(|selector| scope.select(&selector).collect())
-        .unwrap_or_default()
-}
-
-fn text_of(element: ElementRef<'_>) -> String {
-    element.text().collect()
-}
-
 fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn child_elements<'a>(element: ElementRef<'a>) -> impl Iterator<Item = ElementRef<'a>> {
-    element.children().filter_map(ElementRef::wrap)
 }
 
 fn element_by_id<'a>(page: &'a Html, id: &str) -> Option<ElementRef<'a>> {
@@ -37,55 +19,6 @@ fn element_by_id<'a>(page: &'a Html, id: &str) -> Option<ElementRef<'a>> {
         .descendants()
         .filter_map(ElementRef::wrap)
         .find(|element| element.value().id() == Some(id))
-}
-
-fn lms_path(rest: &str) -> String {
-    format!("{LMS_PATH}{rest}")
-}
-
-/// The `M.cfg` values a transport needs from any signed-in Moodle page.
-#[derive(Clone, Default)]
-pub struct PageConfig {
-    pub sesskey: Option<String>,
-    pub language: String,
-}
-
-impl std::fmt::Debug for PageConfig {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PageConfig")
-            .field("sesskey", &self.sesskey.as_ref().map(|_| "[redacted]"))
-            .field("language", &self.language)
-            .finish()
-    }
-}
-
-fn config_pattern(cell: &'static OnceLock<Option<Regex>>, raw: &str) -> Option<&'static Regex> {
-    cell.get_or_init(|| Regex::new(raw).ok()).as_ref()
-}
-
-/// Reads `sesskey` and `language` from the page's `M.cfg` script. Both are
-/// leaf values in a JSON object literal, so a pattern is enough.
-pub fn page_config(html: &str) -> PageConfig {
-    static SESSKEY: OnceLock<Option<Regex>> = OnceLock::new();
-    static LANGUAGE: OnceLock<Option<Regex>> = OnceLock::new();
-    let capture = |pattern: Option<&Regex>| {
-        pattern
-            .and_then(|pattern| pattern.captures(html))
-            .and_then(|captures| captures.get(1))
-            .map(|value| value.as_str().to_string())
-    };
-    PageConfig {
-        sesskey: capture(config_pattern(
-            &SESSKEY,
-            r#""sesskey":"([A-Za-z0-9]{1,64})""#,
-        )),
-        language: capture(config_pattern(
-            &LANGUAGE,
-            r#""language":"([A-Za-z_-]{1,16})""#,
-        ))
-        .unwrap_or_default(),
-    }
 }
 
 fn login_form(page: &Html) -> bool {
@@ -96,174 +29,6 @@ fn login_form(page: &Html) -> bool {
                 .attr("action")
                 .is_some_and(|action| action.to_ascii_lowercase().contains("login"))
         })
-}
-
-// ---------------------------------------------------------------------------
-// Dashboard timetable block (`data-block="tttimetable"`)
-
-/// The year and quarter choices of the timetable block, and the hidden
-/// search flag its form posts back.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TimetableFilters {
-    /// `(value, label)` of every offered year.
-    pub years: Vec<(String, String)>,
-    /// `(value, label)` of every offered quarter.
-    pub quarters: Vec<(String, String)>,
-    pub search: String,
-}
-
-fn timetable_block(page: &Html) -> Option<ElementRef<'_>> {
-    select_all(page.root_element(), r#"[data-block="tttimetable"]"#)
-        .into_iter()
-        .next()
-}
-
-/// Rows of this table only, as `HTMLTableElement.rows` lists them.
-fn table_rows(table: ElementRef<'_>) -> Vec<ElementRef<'_>> {
-    let mut rows = Vec::new();
-    for child in child_elements(table) {
-        match child.value().name() {
-            "tr" => rows.push(child),
-            "thead" | "tbody" | "tfoot" => {
-                rows.extend(child_elements(child).filter(|row| row.value().name() == "tr"))
-            }
-            _ => {}
-        }
-    }
-    rows
-}
-
-fn row_cells(row: ElementRef<'_>) -> Vec<ElementRef<'_>> {
-    child_elements(row)
-        .filter(|cell| matches!(cell.value().name(), "td" | "th"))
-        .collect()
-}
-
-/// The option a single `<select>` submits: the `selected` one, else the first.
-fn selected_label(block: ElementRef<'_>, name: &str) -> String {
-    let Some(select) = select_all(block, &format!(r#"select[name="{name}"]"#))
-        .into_iter()
-        .next()
-    else {
-        return String::new();
-    };
-    let options = select_all(select, "option");
-    options
-        .iter()
-        .find(|option| option.value().attr("selected").is_some())
-        .or_else(|| options.first())
-        .map(|option| text_of(*option).trim().to_string())
-        .unwrap_or_default()
-}
-
-fn course_link_id(link: ElementRef<'_>, page_url: &Url) -> Option<u64> {
-    let url = page_url.join(link.value().attr("href")?).ok()?;
-    if !is_lms_origin(&url) || url.path() != lms_path("course/view.php") {
-        return None;
-    }
-    url.query_pairs()
-        .find(|(key, _)| key == "id")
-        .and_then(|(_, value)| value.parse::<u64>().ok())
-        .filter(|id| *id > 0)
-}
-
-/// The grid of the selected year and quarter, in the raw shape
-/// `validate_enrolment` accepts: `{year, quarter, slots:[{courseId, day,
-/// period}], unscheduled}`. `None` when the block is missing or is not the
-/// shape this reader knows; one unknown row rejects the whole grid.
-pub fn read_timetable(html: &str, page_url: &Url) -> Option<Value> {
-    let page = Html::parse_document(html);
-    let block = timetable_block(&page)?;
-    let tables = select_all(block, "table");
-    let (grid, other) = (*tables.first()?, *tables.get(1)?);
-    let rows = table_rows(grid);
-    if rows.len() < 2 || row_cells(rows[0]).len() < 6 {
-        return None;
-    }
-    let year = selected_label(block, "year")
-        .parse::<u64>()
-        .ok()
-        .filter(|year| (2000..2100).contains(year))?;
-    let quarter = selected_label(block, "quota");
-    if !matches!(quarter.as_str(), "1" | "2" | "3" | "4") {
-        return None;
-    }
-    let links = r#"a[href*="/course/view.php?id="]"#;
-    let mut slots = Vec::new();
-    for row in rows.iter().skip(1) {
-        let cells = row_cells(*row);
-        let period = cells
-            .first()
-            .and_then(|cell| text_of(*cell).trim().parse::<u64>().ok())
-            .filter(|period| (1..=12).contains(period))?;
-        for (index, cell) in cells.iter().skip(1).enumerate().take(7) {
-            for link in select_all(*cell, links) {
-                if let Some(id) = course_link_id(link, page_url) {
-                    slots.push(json!({"courseId": id, "day": index + 1, "period": period}));
-                }
-            }
-        }
-    }
-    let unscheduled: Vec<u64> = select_all(other, links)
-        .into_iter()
-        .filter_map(|link| course_link_id(link, page_url))
-        .collect();
-    Some(json!({"year": year, "quarter": quarter, "slots": slots, "unscheduled": unscheduled}))
-}
-
-/// The block's year and quarter choices; `None` without the block.
-pub fn timetable_filters(html: &str) -> Option<TimetableFilters> {
-    let page = Html::parse_document(html);
-    let block = timetable_block(&page)?;
-    let options = |name: &str, accept: fn(&str) -> bool| {
-        select_all(block, &format!(r#"select[name="{name}"] option"#))
-            .into_iter()
-            .filter_map(|option| {
-                let label = text_of(option).trim().to_string();
-                accept(&label).then(|| {
-                    let value = option.value().attr("value").unwrap_or(&label).to_string();
-                    (value, label)
-                })
-            })
-            .collect::<Vec<_>>()
-    };
-    Some(TimetableFilters {
-        years: options("year", |label| {
-            label.len() == 4 && label.starts_with("20") && label.bytes().all(|b| b.is_ascii_digit())
-        }),
-        quarters: options("quota", |label| matches!(label, "1" | "2" | "3" | "4")),
-        search: select_all(block, r#"input[name="search"]"#)
-            .first()
-            .and_then(|input| input.value().attr("value"))
-            .unwrap_or_default()
-            .to_string(),
-    })
-}
-
-/// What an unreadable grid looked like, for the timetable error list.
-pub fn timetable_shape(html: &str) -> String {
-    let page = Html::parse_document(html);
-    let Some(block) = timetable_block(&page) else {
-        return "tables=0, rows=, selection=".into();
-    };
-    let tables = select_all(block, "table");
-    let rows = tables
-        .iter()
-        .map(|table| table_rows(*table).len().to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    let selection = select_all(block, "select")
-        .into_iter()
-        .map(|select| {
-            let name = select.value().attr("name").unwrap_or_default();
-            format!("{name}={}", selected_label(block, name))
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    format!(
-        "tables={}, rows={rows}, selection={selection}",
-        tables.len()
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +138,7 @@ impl Writer<'_> {
 
 /// Bodies read from `course/view.php`, keyed by section id and cmid.
 #[derive(Clone, Debug, Default)]
-pub struct CoursePageBodies {
+pub(crate) struct CoursePageBodies {
     pub sections: Vec<(u64, String)>,
     pub modules: Vec<(u64, String)>,
 }
@@ -415,13 +180,9 @@ fn chrome(root: ElementRef<'_>, base: &Url) -> HashSet<NodeId> {
     skip
 }
 
-fn id_of(value: Option<&Value>) -> Option<u64> {
-    super::id_of(value)
-}
-
 /// Port of the course-content reader: activity identity comes from Moodle's
 /// API state (`cm[].anchor`, `section[].anchor`), never from theme classes.
-pub fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> CoursePageBodies {
+pub(crate) fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> CoursePageBodies {
     let page = Html::parse_document(html);
     let mut bodies = CoursePageBodies::default();
     let list = |key: &str| {
@@ -532,7 +293,7 @@ pub fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> CoursePa
 // Activity pages (`mod/*/view.php`).
 
 /// The page is the activity `cmid` and not a sign-in form.
-pub fn module_page_matches(html: &str, cmid: u64) -> bool {
+pub(crate) fn module_page_matches(html: &str, cmid: u64) -> bool {
     let page = Html::parse_document(html);
     let class = format!("cmid-{cmid}");
     !login_form(&page)
@@ -543,7 +304,7 @@ pub fn module_page_matches(html: &str, cmid: u64) -> bool {
 
 /// The description and module content an activity page shows, as the
 /// injected reader collected them (`#intro` plus the folder tree or page box).
-pub fn module_body(html: &str, page_url: &Url, module: &str) -> String {
+pub(crate) fn module_body(html: &str, page_url: &Url, module: &str) -> String {
     let page = Html::parse_document(html);
     let nodes = match module {
         "folder" => "#intro, .foldertree",
@@ -563,7 +324,7 @@ pub fn module_body(html: &str, page_url: &Url, module: &str) -> String {
 
 /// Discussion links of a forum page in page order, each once, as
 /// `discuss.php?d=<id>`.
-pub fn forum_discussion_links(html: &str, page_url: &Url) -> Vec<Url> {
+pub(crate) fn forum_discussion_links(html: &str, page_url: &Url) -> Vec<Url> {
     let page = Html::parse_document(html);
     let mut seen = HashSet::new();
     let mut links = Vec::new();
@@ -619,7 +380,7 @@ fn japanese_post_date(label: &str) -> Option<String> {
 }
 
 /// Read post identity and metadata separately from the teacher's HTML.
-pub fn forum_posts(html: &str, page_url: &Url) -> Vec<super::ForumPost> {
+pub(crate) fn forum_posts(html: &str, page_url: &Url) -> Vec<ForumPost> {
     let page = Html::parse_document(html);
     let writer = Writer {
         base: page_url,
@@ -665,7 +426,7 @@ pub fn forum_posts(html: &str, page_url: &Url) -> Vec<super::ForumPost> {
                 body_html.push_str(&writer.outer(*link));
             }
         }
-        posts.push(super::ForumPost {
+        posts.push(ForumPost {
             id: format!("announcement-p{number}"),
             title,
             source_url: page_url.to_string(),
@@ -678,7 +439,7 @@ pub fn forum_posts(html: &str, page_url: &Url) -> Vec<super::ForumPost> {
 
 /// One's own work as an assignment or quiz page shows it, in the raw
 /// `assignStatus` row shape: `{cmid, submission, grade, acceptsSubmission}`.
-pub fn page_assign_state(html: &str, cmid: u64, module: &str) -> Option<Value> {
+pub(crate) fn page_assign_state(html: &str, cmid: u64, module: &str) -> Option<Value> {
     if !module_page_matches(html, cmid) {
         return None;
     }

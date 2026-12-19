@@ -257,11 +257,11 @@ each group sits behind a cfg that the crate's `build.rs` turns on, through
 `crates/capture-gate`, only when its variable is set and the directory (or
 file) it names exists. Without them the tests are not compiled; with them they
 run in a plain `cargo test`, for example
-`KYOMU_CAPTURES=/path/to/dir cargo test -p adpt-isct`, and a file missing from
+`KYOMU_CAPTURES=/path/to/dir cargo test -p app-school`, and a file missing from
 the directory fails its test. Each test file's header names its variable and
 the files it reads.
 
 Integration tests are the exception cargo dictates: `apps/desktop/src-tauri/tests/`
 holds the ones that link the crate from outside, named for their behaviour
-(`school_ingest_boundaries.rs`, `subscriptions_acceptance.rs`) rather than for
+(`subscriptions_acceptance.rs`) rather than for
 the plan item that produced them.

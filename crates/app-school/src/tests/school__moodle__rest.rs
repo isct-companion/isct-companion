@@ -598,7 +598,7 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
         super::super::ajax::CookieTransport::new(&super::super::Dashboard {
             html: String::new(),
             url: lms_url("my/").unwrap(),
-            config: adpt_isct::lms::PageConfig {
+            config: crate::pages::lms::PageConfig {
                 sesskey: Some("key".into()),
                 language: String::new(),
             },

@@ -17,7 +17,7 @@
 //!   <https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList> in a
 //!   browser not signed in, through the agreement page's button.
 //!
-//! `VPN_CAPTURES=/path/to/dir cargo test -p adpt-isct --features campus-vpn --lib login::tests`
+//! `VPN_CAPTURES=/path/to/dir cargo test -p app-school --features campus-vpn --lib pages::login::tests`
 use super::*;
 
 const APM_POLICY: &str = "https://apm.nap.gsic.titech.ac.jp/my.policy";
@@ -46,7 +46,8 @@ fn captured_vpn_pages_are_the_hand_off_the_password_step_and_not_the_portal() {
         panic!("the proxy's page was not read as the password step");
     };
     assert!(form.action.starts_with(PROXY), "{}", form.action);
-    assert_eq!(form.get("password"), Some(""));
+    let password = form.fields().iter().find(|(name, _)| name == "password");
+    assert_eq!(password.map(|(_, value)| value.as_str()), Some(""));
 
     let portal = capture("getaccess-login.html");
     assert_eq!(vpn(&portal, PORTAL_LOGIN), VpnPage::Other);

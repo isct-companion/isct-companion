@@ -3,14 +3,18 @@
 //!
 //! These are operations: each GETs one of the six server-rendered student
 //! pages with the attempt's cookies, and parses the HTML in
-//! `adpt_isct::kyomu`. Which address of a page an account has is its student
+//! `pages::kyomu`. Which address of a page an account has is its student
 //! menu's answer, read once per site instance. A session found gone is
 //! `NetError::SignInRequired`; recovering it is `session::run`'s.
 
 use crate::hosts::{Host, NetError, NetRequest};
+use crate::pages::{
+    kyomu::{extract_page, is_login_page, parse_payload, KyomuStage, Menu},
+    maintenance_notice,
+};
 use crate::session::Attempt;
-use adpt_isct::kyomu::{self, KyomuPayload, KyomuStage};
 use app_infra::http::{Body, Limits};
+use app_rules::school::kyomu::{KyomuPayload, HOST, STUDENT_TOP};
 use reqwest::header::REFERER;
 use reqwest::Method;
 use std::sync::Arc;
@@ -43,6 +47,12 @@ pub fn classify(status: u16, location: Option<&str>) -> Reply {
     }
 }
 
+/// Whether `html`, the page `url` answered with, is 教務Web's sign-in served
+/// with a 200 instead of a redirect.
+pub fn shows_sign_in(url: &Url, html: &str) -> bool {
+    is_login_page(url, html)
+}
+
 /// Where a redirect points, resolved against 教務Web (a relative `Location`
 /// stays on it).
 fn target(location: &str) -> Option<Url> {
@@ -60,7 +70,7 @@ fn session_gone(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     match url.host_str() {
         Some(GETACCESS_HOST) => path.starts_with("/getaccess/"),
-        Some(kyomu::HOST) => path == "/titech/default.aspx",
+        Some(HOST) => path == "/titech/default.aspx",
         _ => false,
     }
 }
@@ -85,11 +95,11 @@ fn invalid(error: impl std::fmt::Display) -> NetError {
 pub struct MenuCache(Arc<tokio::sync::Mutex<Option<ReadMenu>>>);
 
 /// A student menu and the site instance it was read with.
-type ReadMenu = (u64, Arc<kyomu::Menu>);
+type ReadMenu = (u64, Arc<Menu>);
 
 /// This instance's student menu: the cached one, or the student top's,
 /// read now.
-async fn menu(attempt: &Attempt, cache: &MenuCache) -> Result<Arc<kyomu::Menu>, NetError> {
+async fn menu(attempt: &Attempt, cache: &MenuCache) -> Result<Arc<Menu>, NetError> {
     let instance = attempt.instance().await?;
     // Held across the read: 教務Web runs one operation per instance anyway.
     let mut slot = cache.0.lock().await;
@@ -98,15 +108,15 @@ async fn menu(attempt: &Attempt, cache: &MenuCache) -> Result<Arc<kyomu::Menu>, 
             return Ok(menu.clone());
         }
     }
-    let url = Url::parse(kyomu::STUDENT_TOP).map_err(invalid)?;
+    let url = Url::parse(STUDENT_TOP).map_err(invalid)?;
     let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
-    let menu = Arc::new(kyomu::Menu::read(url.as_str(), &html).map_err(invalid)?);
+    let menu = Arc::new(Menu::read(url.as_str(), &html).map_err(invalid)?);
     *slot = Some((instance, menu.clone()));
     Ok(menu)
 }
 
-/// One of the six pages in `adpt_isct::kyomu::PAGES`, at the address the
-/// account's student menu links.
+/// One of the six pages in `app_rules::school::kyomu::PAGES`, at the address
+/// the account's student menu links.
 ///
 /// The payload `parse_payload` accepted: status `"ok"` (persist with
 /// `apply_kyomu_payload`) or `"unavailable"`, the school saying in words that
@@ -122,11 +132,11 @@ pub async fn page(
     let address = menu(attempt, cache).await?.url(kind).map_err(invalid)?;
     let url = Url::parse(&address).map_err(invalid)?;
     let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
-    let payload = kyomu::extract_page(url.as_str(), &html);
+    let payload = extract_page(url.as_str(), &html);
     // The same trust boundary every 教務 payload has always passed:
     // source identity, completeness, size and record caps.
     let raw = serde_json::to_string(&payload).map_err(invalid)?;
-    match kyomu::parse_payload(&raw).map_err(invalid)? {
+    match parse_payload(&raw).map_err(invalid)? {
         (KyomuStage::Ready | KyomuStage::Unavailable, Some(payload)) => Ok(payload),
         _ => Err(NetError::Invalid("kyomu extraction was incomplete".into())),
     }
@@ -169,14 +179,14 @@ async fn send(
         }
         // A maintenance page may come with an error status.
         Reply::Unexpected(status) => match response.text() {
-            Ok(html) if adpt_isct::maintenance_notice(url, &html).is_some() => html,
+            Ok(html) if maintenance_notice(url, &html).is_some() => html,
             _ => return Err(NetError::Http(status)),
         },
     };
-    if let Some(notice) = adpt_isct::maintenance_notice(url, &html) {
+    if let Some(notice) = maintenance_notice(url, &html) {
         return Err(attempt.maintenance(Some(notice)));
     }
-    if kyomu::is_login_page(url, &html) {
+    if shows_sign_in(url, &html) {
         return Err(NetError::SignInRequired);
     }
     Ok(html)

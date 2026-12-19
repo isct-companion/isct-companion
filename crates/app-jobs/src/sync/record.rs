@@ -136,7 +136,7 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
         | Dataset::LmsCourse
         | Dataset::LmsAssign
         | Dataset::LmsHistory => app_school::moodle::source(key.dataset).into(),
-        Dataset::KyomuPage => adpt_isct::kyomu::page_url(&key.key)
+        Dataset::KyomuPage => app_rules::school::kyomu::page_url(&key.key)
             .and_then(|url| url::Url::parse(&url).ok())
             .map(|url| freshness::source_of_url(&url))
             .unwrap_or_default(),

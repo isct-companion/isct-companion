@@ -121,7 +121,7 @@ pub(super) fn extic(value: &str) -> Snapshot {
     }
 }
 
-// A clear covers both accounts' websites (adpt-isct's table), and no
+// A clear covers both accounts' websites (`app_rules::school::site`), and no
 // other site.
 #[test]
 fn a_clear_covers_every_school_website_and_no_other() {

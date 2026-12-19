@@ -1,6 +1,5 @@
 //! Cross-platform course material resolution, download and cache ownership.
 
-use adpt_isct::lms::{ResolvedFile, ResolvedResource};
 use app_infra::web_view::browsing_url;
 use app_local::{
     files::{
@@ -9,6 +8,7 @@ use app_local::{
     },
     store::DataStore,
 };
+use app_rules::school::lms::{ResolvedFile, ResolvedResource};
 use app_rules::{school::site::SchoolSite, workspace::contracts::FolderFile};
 use app_school::{
     browser::SchoolWebTarget,
@@ -322,7 +322,7 @@ impl CourseMaterials {
             );
             return Ok(failed(MaterialFailure::Invalid, None));
         };
-        if !adpt_isct::lms::is_lms_origin(&source_url) {
+        if !app_rules::school::lms::is_lms_origin(&source_url) {
             return Ok(link(source));
         }
         // An LMS address that is not a download (forum, feedback, page, an LTI
@@ -553,7 +553,7 @@ fn bounded_download_limit(limit: Option<u64>) -> Option<u64> {
 /// download (`lms_page`, `link`).
 fn lms_resource_url(raw: &str) -> Option<(Url, LmsResourceKind)> {
     let url = Url::parse(raw).ok()?;
-    if !adpt_isct::lms::is_lms_origin(&url) {
+    if !app_rules::school::lms::is_lms_origin(&url) {
         return None;
     }
     let segments = url

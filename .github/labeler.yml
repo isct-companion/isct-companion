@@ -112,7 +112,7 @@ area:submission:
           - crates/app-core/src/assignments/submissions/**
           - crates/app-school/src/moodle/submission/**
           - crates/app-core/src/assignments/hand_in.rs
-          - crates/adpt-isct/assets/assignment-upload.js
+          - crates/app-school/assets/assignment-upload.js
           - crates/app-ffi/src/hand_in.rs
           - apps/desktop/src/features/lms/assignment-workspace.ts
           - apps/ios/IsctCompanion/Features/HandIn/**
@@ -148,7 +148,7 @@ area:school-auth:
   - changed-files:
       - any-glob-to-any-file:
           - crates/app-school/src/session/**
-          - crates/adpt-isct/src/login.rs
+          - crates/app-school/src/pages/login.rs
           - apps/desktop/src-tauri/src/commands/school_auth.rs
           - apps/desktop/src/pages/settings/SchoolAccounts.tsx
           - apps/ios/IsctCompanion/Features/Settings/{SchoolAccountScreen,SchoolOtpCode,OtpGuide}.swift

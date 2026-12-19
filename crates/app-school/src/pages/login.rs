@@ -8,33 +8,26 @@
 //! This module only reads a page: it names the step and hands back the form a
 //! browser would send (action, every control in document order, the option a
 //! browser would have selected). Which step to take, how often and when to
-//! stop belong to Core, which also owns the requests and the cookies.
+//! stop belong to `session`, which also owns the requests and the cookies.
 
 use scraper::{ElementRef, Html, Selector};
 
 /// A form as a browser would submit it: the action resolved against the page
 /// and the `name=value` pairs of its controls.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Form {
+pub(crate) struct Form {
     pub action: String,
     fields: Vec<(String, String)>,
 }
 
 impl Form {
-    pub fn fields(&self) -> &[(String, String)] {
+    pub(crate) fn fields(&self) -> &[(String, String)] {
         &self.fields
-    }
-
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.fields
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
     }
 
     /// Replaces the value of `name`, or adds it when the page has no such
     /// control.
-    pub fn set(&mut self, name: &str, value: &str) {
+    pub(crate) fn set(&mut self, name: &str, value: &str) {
         match self.fields.iter_mut().find(|(key, _)| key == name) {
             Some((_, slot)) => *slot = value.to_owned(),
             None => self.fields.push((name.to_owned(), value.to_owned())),
@@ -44,7 +37,7 @@ impl Form {
 
 /// What an Extic page asks for next.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SciencePage {
+pub(crate) enum SciencePage {
     /// The ID and password form (`form#login`).
     Credentials(Form),
     /// The App one-time password form (`form#totp-form`). Choosing App OTP on
@@ -59,7 +52,7 @@ pub enum SciencePage {
 }
 
 /// Reads an Extic page fetched from `base`.
-pub fn science(html: &str, base: &str) -> SciencePage {
+pub(crate) fn science(html: &str, base: &str) -> SciencePage {
     let document = Html::parse_document(html);
     // SAML hand-off pages auto-submit a form on load; a client sends it too.
     if let Some(form) = select(&document, "form").into_iter().find(|form| {
@@ -83,7 +76,7 @@ pub fn science(html: &str, base: &str) -> SciencePage {
 
 /// One GetAccess step.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TokyoPage {
+pub(crate) enum TokyoPage {
     /// The agreement page, with the address of the password/Matrix login the
     /// page's own button opens.
     Agreement { password_url: String },
@@ -103,7 +96,7 @@ pub enum TokyoPage {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MatrixChallenge {
+pub(crate) struct MatrixChallenge {
     /// The form as the page sent it, before the cells are filled.
     pub form: Form,
     pub cells: Vec<MatrixCell>,
@@ -112,7 +105,7 @@ pub struct MatrixChallenge {
 impl MatrixChallenge {
     /// Fills every requested cell from the 70-letter matrix, row-major
     /// (A1…J1, A2…J2, …, A7…J7 as on the editor).
-    pub fn answer(&mut self, matrix: &str) -> bool {
+    pub(crate) fn answer(&mut self, matrix: &str) -> bool {
         let cells: Vec<char> = matrix.chars().collect();
         if cells.len() != 70 {
             return false;
@@ -128,7 +121,7 @@ impl MatrixChallenge {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MatrixCell {
+pub(crate) struct MatrixCell {
     pub name: String,
     /// 0-based row (1–7 on the page) and column (A–J).
     pub row: usize,
@@ -136,7 +129,7 @@ pub struct MatrixCell {
 }
 
 /// Reads a GetAccess page fetched from `base`.
-pub fn tokyo(html: &str, base: &str) -> TokyoPage {
+pub(crate) fn tokyo(html: &str, base: &str) -> TokyoPage {
     let document = Html::parse_document(html);
     let login = select_one(&document, "form[name=\"login\"]");
     if let Some(form) = login {
@@ -170,7 +163,7 @@ pub fn tokyo(html: &str, base: &str) -> TokyoPage {
 /// (`approach/getaccess-cert-page-redirect`): GetAccess alone decides whether the account is signed in,
 /// whatever 教務Web answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ResourceList {
+pub(crate) enum ResourceList {
     SignedIn,
     /// Sent back to `portal.pl`, the portal's own rejection page or a
     /// GetAccess sign-in step: the identity is gone.
@@ -178,7 +171,7 @@ pub enum ResourceList {
     Unknown,
 }
 
-pub fn resource_list(html: &str, url: &str) -> ResourceList {
+pub(crate) fn resource_list(html: &str, url: &str) -> ResourceList {
     let Ok(address) = url::Url::parse(url) else {
         return ResourceList::Unknown;
     };
@@ -206,7 +199,7 @@ pub fn resource_list(html: &str, url: &str) -> ResourceList {
 /// the account comes from the portal session.
 #[cfg(feature = "campus-vpn")]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum VpnPage {
+pub(crate) enum VpnPage {
     /// The proxy's form with a single password field and no account field.
     Password(Form),
     /// A page whose only form posts hidden fields onward: a hand-off a
@@ -220,7 +213,7 @@ pub enum VpnPage {
 
 /// Reads a page met on the way into the campus VPN, fetched from `base`.
 #[cfg(feature = "campus-vpn")]
-pub fn vpn(html: &str, base: &str) -> VpnPage {
+pub(crate) fn vpn(html: &str, base: &str) -> VpnPage {
     let document = Html::parse_document(html);
     for form in select(&document, "form") {
         let passwords = select_in(form, "input[type=\"password\"]");
@@ -513,9 +506,9 @@ fn select_in<'a>(root: ElementRef<'a>, raw: &str) -> Vec<ElementRef<'a>> {
 }
 
 #[cfg(test)]
-#[path = "tests/login__resource_list.rs"]
+#[path = "../tests/school__pages__login__resource_list.rs"]
 mod resource_list_tests;
 
 #[cfg(all(test, feature = "campus-vpn", vpn_captures))]
-#[path = "tests/login.rs"]
+#[path = "../tests/school__pages__login.rs"]
 mod tests;

@@ -30,9 +30,11 @@ mod rest;
 #[cfg(feature = "agent")]
 pub mod submission;
 mod token;
+pub(crate) mod validate;
 
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::Dataset;
+use app_rules::school::lms::{is_lms_origin, LMS_WWWROOT};
 pub use functions::MoodleFunction;
 pub use mapping::months_to_read;
 pub use reader::{LmsReader, Via};
@@ -41,15 +43,12 @@ pub use submission::LmsSubmissions;
 
 use crate::{
     hosts::{Host, NetError, NetRequest, Response},
+    pages::{
+        lms::{page_config, read_timetable, timetable_filters, timetable_shape, PageConfig},
+        maintenance_notice, SchoolParseError,
+    },
     session::auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService},
     session::{Attempt, CredentialSignal, OpError},
-};
-use adpt_isct::{
-    lms::{
-        is_lms_origin, page_config, read_timetable, timetable_filters, timetable_shape, PageConfig,
-        LMS_WWWROOT,
-    },
-    SchoolParseError,
 };
 use app_infra::http::{Body, Limits};
 use envelope::EnvelopeError;
@@ -515,7 +514,7 @@ impl MoodleClient {
         match response
             .text()
             .ok()
-            .and_then(|html| adpt_isct::maintenance_notice(&response.url, &html))
+            .and_then(|html| maintenance_notice(&response.url, &html))
         {
             Some(notice) => Err(MoodleError::Net(attempt.maintenance(Some(notice)))),
             None => Ok(()),

@@ -17,7 +17,6 @@ campus-map = ["app-rules/campus-map", "app-local/campus-map"]
 [dependencies]
 app-local = { path = "../app-local" }
 app-school = { path = "../app-school" }
-adpt-isct = { path = "../adpt-isct" }
 app-rules = { path = "../app-rules" }
 app-infra = { path = "../app-infra" }
 log = "0.4"
@@ -39,6 +38,10 @@ base64 = "0.23"
 data-encoding = "2"
 futures-util = "0.3"
 semver = "1"
+
+[build-dependencies]
+# Switches on the tests over captures kept outside the repository.
+capture-gate = { path = "../capture-gate" }
 
 [dev-dependencies]
 app-local = { path = "../app-local", features = ["test-support"] }

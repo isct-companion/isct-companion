@@ -1,5 +1,5 @@
 //! The form post that switches a 教務Web session to English: the English
-//! site instance is set up with it (`app_school::session`), so the Japanese
+//! site instance is set up with it (`session`), so the Japanese
 //! session never changes language.
 
 use super::html::{closest, disabled, is, select, text_content};
@@ -7,12 +7,12 @@ use scraper::{ElementRef, Html};
 
 /// The header link that switches a session's language to English for
 /// every later page.
-pub const TO_ENGLISH: &str = "ctl00$ToEnglish";
+pub(crate) const TO_ENGLISH: &str = "ctl00$ToEnglish";
 
 /// The form post that runs the page's `target` postback (a LinkButton's
 /// `__doPostBack` or `WebForm_DoPostBackWithOptions`, or a submit input named
 /// `target`), or `None` when the page offers no such control.
-pub fn language_postback(html: &str, target: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn language_postback(html: &str, target: &str) -> Option<Vec<(String, String)>> {
     let document = Html::parse_document(html);
     let id = target.replace('$', "_");
     let control = select(document.root_element(), "a[href], input[name]")
@@ -234,5 +234,5 @@ fn set_field(fields: &mut Vec<(String, String)>, name: &str, value: &str) {
 }
 
 #[cfg(test)]
-#[path = "../tests/kyomu__form.rs"]
+#[path = "../../tests/school__pages__kyomu__form.rs"]
 mod tests;

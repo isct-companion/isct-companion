@@ -1,8 +1,8 @@
 //! How the school names an offering: its id, its syllabus link and the code
 //! the LMS prints. What an offering holds is Isct-Data's catalog.
-#[cfg(not(feature = "demo"))]
-use adpt_isct::urls::SYLLABUS_ORIGIN;
 use unicode_normalization::UnicodeNormalization;
+
+const SYLLABUS_ORIGIN: &str = "https://syllabus.s.isct.ac.jp";
 
 /// The offering a シラバス link names, by its `jwc` query value or its last
 /// path segment. Offering IDs contain nine digits.
@@ -41,4 +41,13 @@ pub fn lms_course_code(shortname: &str) -> String {
         .to_ascii_uppercase()
 }
 
-pub use adpt_isct::urls::syllabus_url;
+/// The school's シラバス page of one offering, in English when `language` is
+/// `en`. The one place a syllabus link is built; shells open it as given.
+pub fn syllabus_url(offering_id: &str, language: &str) -> String {
+    let url = format!("{SYLLABUS_ORIGIN}/courses/-/-/-/{offering_id}");
+    if language == "en" {
+        format!("{url}?hl=en")
+    } else {
+        url
+    }
+}

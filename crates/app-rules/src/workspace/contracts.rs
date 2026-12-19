@@ -1,12 +1,12 @@
 //! The workspace document's records as types. The document is JSON end to
 //! end; these say what a record must hold.
 use crate::error::RuleError;
+use crate::school::lms::ForumPost;
 use crate::text::locale::Localized;
 use crate::workspace::class_groups::ClassGroup;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::{validate_period_range, TeachingPeriod};
 use crate::workspace::study_profile::StudyEnrollment;
-use adpt_isct::lms::ForumPost;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;

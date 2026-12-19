@@ -19,7 +19,6 @@ use crate::{
     files::handed_over::{SchoolFile, SchoolFileRequest},
     session::{address::school_file_url, Operation, Permit, SchoolSessions, Site},
 };
-use adpt_isct::lms::{is_lms_origin, ResolvedResource};
 use app_infra::{
     files::partial::PartialFiles,
     tasks::{
@@ -29,6 +28,7 @@ use app_infra::{
     },
     web_view::browsing_url,
 };
+use app_rules::school::lms::{is_lms_origin, ResolvedResource};
 use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},

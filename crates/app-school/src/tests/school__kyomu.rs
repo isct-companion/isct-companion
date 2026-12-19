@@ -1,6 +1,6 @@
 //! The capture tests read 教務Web pages from `KYOMU_CAPTURES`, the directory
-//! `crates/adpt-isct/src/tests/kyomu.rs` describes (`student-top.html` and
-//! `<kind>.html` for each kind in `adpt_isct::kyomu::PAGES`), and from it
+//! `school__pages__kyomu.rs` describes (`student-top.html` and
+//! `<kind>.html` for each kind in `app_rules::school::kyomu::PAGES`), and from it
 //! `maintenance.html`: the page 教務Web answers during a maintenance window,
 //! which carries no account data, saved as the server sent it. They are
 //! compiled only when `KYOMU_CAPTURES` names a directory (`kyomu_captures`,
@@ -13,6 +13,8 @@ use crate::hosts::Response;
 use crate::session::auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
 use crate::session::{SchoolSessions, Site, Transport};
 use app_infra::vault::test_support::NoVault;
+#[cfg(kyomu_captures)]
+use app_rules::school::kyomu::PAGES;
 #[cfg(kyomu_captures)]
 use std::collections::HashMap;
 
@@ -202,12 +204,9 @@ impl Transport for Captured {
 #[cfg(kyomu_captures)]
 async fn each_captured_page_is_read_at_the_address_its_student_menu_links() {
     let top = capture("student-top.html");
-    let menu = kyomu::Menu::read(kyomu::STUDENT_TOP, &top).unwrap();
-    let mut pages = HashMap::from([(
-        Url::parse(kyomu::STUDENT_TOP).unwrap().path().to_string(),
-        top,
-    )]);
-    for listed in &kyomu::PAGES {
+    let menu = Menu::read(STUDENT_TOP, &top).unwrap();
+    let mut pages = HashMap::from([(Url::parse(STUDENT_TOP).unwrap().path().to_string(), top)]);
+    for listed in &PAGES {
         let url = Url::parse(&menu.url(listed.kind).unwrap()).unwrap();
         pages.insert(
             url.path().to_string(),
@@ -216,7 +215,7 @@ async fn each_captured_page_is_read_at_the_address_its_student_menu_links() {
     }
     let (_sessions, attempt) = offline_attempt(Arc::new(Captured(pages)));
     let cache = MenuCache::default();
-    for kind in kyomu::PAGES.iter().map(|listed| listed.kind) {
+    for kind in PAGES.iter().map(|listed| listed.kind) {
         let payload = page(&attempt, &cache, kind)
             .await
             .unwrap_or_else(|error| panic!("{kind}: {error:?}"));

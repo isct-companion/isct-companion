@@ -13,9 +13,6 @@ use super::{
     sessions::{denied_read, ingest_end, paused_at, session_end, SchoolReaders},
 };
 use crate::engine::Depth;
-use adpt_isct::lms::{
-    LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
-};
 use app_infra::http::BoxFuture;
 use app_local::ingest::lms::{
     self as lms_ingest, apply_lms_assign, apply_lms_course, apply_lms_deadlines,
@@ -25,6 +22,9 @@ use app_local::store::sync_state::{self, RunRecord};
 use app_local::store::WorkspaceChangeSource;
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::{Dataset, Key, RunOutcome};
+use app_rules::school::lms::{
+    LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth, StoredModule,
+};
 use app_school::hosts::Host;
 use app_school::moodle::{self, KeyError, LmsReader, MoodleClient, TokenFact, Via};
 use app_school::session::auth::SchoolAuthProfile;
