@@ -1,0 +1,15 @@
+[package]
+name = "app-infra"
+version = "1.0.0-rc.1"
+edition = "2021"
+rust-version = "1.90"
+description = "IsctCompanion's infrastructure, with no business rule: the clock, tasks, durable files, the secret vault port and HTTP"
+
+[features]
+default = []
+
+[dependencies]
+app-rules = { path = "../app-rules" }
+
+[lints]
+workspace = true

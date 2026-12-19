@@ -106,8 +106,8 @@ version = "1.0.0-rc.1"
 dependencies = [
  "adpt-isct",
  "adpt-printer",
- "app-domain",
- "app-runtime",
+ "app-infra",
+ "app-rules",
  "base64 0.23.1",
  "bytes",
  "capture-gate",
@@ -163,10 +163,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-domain"
-version = "1.0.0-rc.1"
-
-[[package]]
 name = "app-ffi"
 version = "1.0.0-rc.1"
 dependencies = [
@@ -189,6 +185,13 @@ dependencies = [
  "tokio-util",
  "uniffi",
  "url",
+]
+
+[[package]]
+name = "app-infra"
+version = "1.0.0-rc.1"
+dependencies = [
+ "app-rules",
 ]
 
 [[package]]
@@ -224,11 +227,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-runtime"
+name = "app-rules"
 version = "1.0.0-rc.1"
-dependencies = [
- "app-domain",
-]
 
 [[package]]
 name = "apple-native-keyring-store"

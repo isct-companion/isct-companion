@@ -275,6 +275,31 @@
      "kind": "object",
      "name": "app-remote",
      "def": "外部状态网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-local",
+     "def": "本地状态的 crate：数据库和用户文件"
+    },
+    {
+     "kind": "object",
+     "name": "app-school",
+     "def": "学校网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "app-cloud",
+     "def": "云端网关的 crate"
+    },
+    {
+     "kind": "object",
+     "name": "L3 三个 crate",
+     "def": "app-school、app-cloud、app-local"
+    },
+    {
+     "kind": "object",
+     "name": "Matrix 扫描 crate",
+     "def": "从相机帧到读数的独立工具 crate"
     }
    ]
   },

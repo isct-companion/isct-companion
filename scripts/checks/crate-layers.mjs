@@ -11,28 +11,30 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 // Our crates each layer may name. A crate missing here is not layered yet.
 const allowed = {
-  "app-domain": ["adpt-isct"],
-  "app-runtime": ["app-domain"],
-  "app-local": ["app-domain", "app-runtime"],
-  "app-school": ["app-domain", "app-runtime", "adpt-isct", "adpt-printer", "vpn-protocol"],
-  "app-cloud": ["app-domain", "app-runtime"],
-  "app-background": ["app-domain", "app-runtime", "app-local", "app-school", "app-cloud", "adpt-isct"],
+  "app-rules": ["adpt-isct"],
+  "app-infra": ["app-rules"],
+  "app-local": ["app-rules", "app-infra"],
+  "app-school": ["app-rules", "app-infra", "adpt-isct", "tool-printer", "tool-vpn"],
+  "app-jobs": ["app-rules", "app-infra", "app-local", "app-school", "adpt-isct"],
+  // The tools stand apart from Core's layers.
+  "tool-matrix": [],
+  "tool-vpn": [],
+  "tool-vpn-helper": ["tool-vpn"],
+  "tool-printer": [],
 };
 
 // Outside crates a layer must not carry: they are how it would do the IO
 // that belongs to another layer.
 const refused = {
-  "app-domain": ["tokio", "tokio-util", "rusqlite", "reqwest", "rustls", "keyring"],
-  "app-runtime": ["rusqlite"],
+  "app-rules": ["tokio", "tokio-util", "rusqlite", "reqwest", "rustls", "keyring"],
+  "app-infra": ["rusqlite"],
   "app-local": ["reqwest", "rustls"],
   "app-school": ["rusqlite"],
-  "app-cloud": ["rusqlite"],
 };
 
-// `app-runtime` is the one way out to the world, HTTP included, and the
-// store depends on it for the clock and durable files. The compiler cannot
+// `app-infra` holds HTTP beside the clock and durable files the store needs. The compiler cannot
 // keep the store off its HTTP client, so this does.
-const storeMayNotName = /\bapp_runtime::http\b/;
+const storeMayNotName = /\bapp_infra::http\b/;
 
 // What the pure rules may not call. Types such as `Instant` may pass through
 // as arguments; only reading the world is refused.
@@ -77,7 +79,7 @@ function sources(dir) {
   });
 }
 
-for (const file of sources(join(root, "crates/app-domain/src"))) {
+for (const file of sources(join(root, "crates/app-rules/src"))) {
   readFileSync(file, "utf8")
     .split("\n")
     .forEach((line, index) => {
