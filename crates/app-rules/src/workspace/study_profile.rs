@@ -6,6 +6,7 @@
 //! undergraduate profiles by accident.
 
 use crate::error::StudyProfileError;
+use crate::workspace::dates::Term;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -181,22 +182,8 @@ impl CourseEligibilityRuleId {
 
 /// A sortable `YYYY-nQ` key. Invalid terms stay outside eligibility decisions.
 fn term_key(term: &str) -> Option<(i32, u8)> {
-    let (year, quarter) = term.split_once('-')?;
-    if year.len() != 4 || !year.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let year = year
-        .parse()
-        .ok()
-        .filter(|year| (1000..=9999).contains(year))?;
-    let quarter = match quarter {
-        "1Q" => 1,
-        "2Q" => 2,
-        "3Q" => 3,
-        "4Q" => 4,
-        _ => return None,
-    };
-    Some((year, quarter))
+    let term = Term::parse(term).ok()?;
+    Some((term.year, term.quarter))
 }
 
 /// Validate and canonicalize an enrollment history before it is persisted.

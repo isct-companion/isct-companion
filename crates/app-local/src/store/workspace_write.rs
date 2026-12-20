@@ -1,7 +1,7 @@
 //! Revision-checked user records and settings within a single workspace transaction.
 use super::catalog_store::catalog_offering_in;
 use super::*;
-use app_rules::workspace::course_ids;
+use app_rules::workspace::{course_ids, dates::Term};
 
 pub(super) fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
@@ -267,6 +267,19 @@ impl WorkspaceWrite<'_, '_> {
         } else {
             value
         };
+        // New selections must be readable. Imports still accept the old
+        // settings so merge::shown can recover the rest of the workspace.
+        match key {
+            "selectedTerm" => {
+                Term::parse(value.as_str().unwrap_or_default())?;
+            }
+            "terms" => {
+                for term in value.as_array().ok_or("terms must be an array")? {
+                    Term::parse(term.as_str().unwrap_or_default())?;
+                }
+            }
+            _ => {}
+        }
         validate_setting(key, value)?;
         let actor = read_setting(self.transaction, "deviceId")?
             .and_then(|value| value.as_str().map(str::to_string))

@@ -64,7 +64,9 @@ pub(crate) fn workspace_terms(
         .or_else(|| (!requested.is_empty()).then_some(requested))
         .ok_or_else(|| RuleError::InvalidInput("Current term is unavailable.".into()))?;
     let current_term = Term::parse(current)?;
-    let selected = text(workspace, "selectedTerm").unwrap_or(current);
+    let selected = text(workspace, "selectedTerm")
+        .filter(|term| Term::parse(term).is_ok())
+        .unwrap_or(current);
     let mut available = exams::exam_terms(workspace, school);
     available.extend(graded_terms);
     available.extend(
@@ -73,6 +75,7 @@ pub(crate) fn workspace_terms(
             .filter_map(Value::as_str)
             .map(str::to_owned),
     );
+    available.retain(|term| Term::parse(term).is_ok());
     available.insert(current.to_owned());
     let planning = if available.contains(selected) {
         selected

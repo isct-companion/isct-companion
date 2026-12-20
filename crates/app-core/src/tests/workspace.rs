@@ -1388,7 +1388,20 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 #[test]
 fn the_empty_quarter_on_screen_can_be_removed() {
     let service = service("remove-shown-term");
-    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let before = service.read_back().unwrap();
+    let today = before.workspace["currentTerm"].clone();
+    for id in ["0000-1Q", "0999-1Q", "2026-01Q", "+2026-1Q", "2026-5Q"] {
+        let term_id = id.to_owned();
+        assert!(matches!(
+            service.commit(WorkspaceIntent::AddTerm { term_id }),
+            Err(DataError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            service.commit(WorkspaceIntent::SelectTerm { term_id: id.into() }),
+            Err(DataError::InvalidInput(_))
+        ));
+    }
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
     let added = mutate(
         &service,
         WorkspaceIntent::AddTerm {
@@ -1408,6 +1421,38 @@ fn the_empty_quarter_on_screen_can_be_removed() {
         .unwrap()
         .contains(&json!("2030-1Q")));
     assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
+fn overview_recovers_an_unreadable_saved_quarter_without_a_calendar() {
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+    let service = service("legacy-term");
+    // An older AddTerm wrote both rows. Today's write checks reject them.
+    service
+        .store
+        .test_connection()
+        .execute_batch(
+            "UPDATE settings SET value = json_quote('0999-1Q') WHERE key = 'selectedTerm';
+             UPDATE settings SET value = json_array('0999-1Q', '2026-3Q') WHERE key = 'terms';",
+        )
+        .unwrap();
+    let current = service.read_back().unwrap();
+    let overview = |term: &str| {
+        crate::read_models::schedule::query(
+            &current.workspace,
+            &current.school,
+            WorkspaceQuery::WorkspaceOverview { term: term.into() },
+        )
+    };
+    let WorkspaceQueryResult::WorkspaceOverview(view) = overview("").unwrap() else {
+        panic!("workspace overview expected")
+    };
+    assert_eq!(view.term, view.current_term);
+    assert_eq!(view.selected_term, view.current_term);
+    assert!(view.all_terms.iter().any(|term| term == "2026-3Q"));
+    assert!(!view.all_terms.iter().any(|term| term == "0999-1Q"));
+    assert!(overview("2026-01Q").is_err());
+    assert!(overview("2026-1Q").is_ok());
 }
 
 #[test]

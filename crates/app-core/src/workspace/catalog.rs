@@ -52,10 +52,11 @@ pub(crate) fn plan_catalog_courses(
     term_id: &str,
     offerings: Vec<Value>,
 ) -> Result<CatalogAddReceipt, DataError> {
-    validate_term(term_id)?;
+    let plan_year = validate_term(term_id)?.year;
     let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
     for offering in &offerings {
         for plan_term in catalog_plan_terms(offering, term_id) {
+            validate_term(&plan_term)?;
             let eligibility = catalog_course_eligibility(current, &plan_term, offering);
             if let Some(message) = ineligibility_message(offering, eligibility) {
                 return Err(DataError::InvalidInput(message));
@@ -63,7 +64,6 @@ pub(crate) fn plan_catalog_courses(
         }
     }
     let language = ContentLanguage::of(current);
-    let plan_year = &term_id[..4];
     let mut offering_ids = offerings
         .iter()
         .map(|offering| string(offering, "id").map(str::to_string))
@@ -82,8 +82,7 @@ pub(crate) fn plan_catalog_courses(
         let year = offering
             .get("year")
             .and_then(Value::as_i64)
-            .or_else(|| plan_year.parse().ok())
-            .ok_or_else(|| "catalog offering is missing academic year".to_string())?;
+            .unwrap_or(i64::from(plan_year));
         let course_id = write.offering_course_id(
             i32::try_from(year).map_err(|_| "academic year is invalid")?,
             offering_id,

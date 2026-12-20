@@ -5,6 +5,7 @@ use crate::schedule::calendar::current_term_for;
 use crate::schedule::class_room::apply;
 use crate::text::locale::{pick, ContentLanguage};
 use crate::workspace::colors::display_color;
+use crate::workspace::dates::Term;
 use crate::workspace::periods::{clock_for_periods, teaching_periods};
 use crate::workspace::records::normalize_optional_nulls;
 use chrono::NaiveDate;
@@ -39,10 +40,24 @@ pub fn complete(workspace: &mut Value, today: NaiveDate) -> Result<(), RuleError
         apply(course);
     }
 
-    workspace["currentTerm"] = Value::String(
-        current_term_for(workspace, today)
-            .ok_or_else(|| "current academic term is not configured".to_string())?,
-    );
+    let mut current = current_term_for(workspace, today)
+        .ok_or_else(|| "current academic term is not configured".to_string())?;
+    // Older clients could save 0999-1Q. With no calendar the selection also
+    // supplied the current term. Repair the view only, using the first-launch
+    // default when the calendar supplied no usable term.
+    if let Some(selected) = workspace["selectedTerm"]
+        .as_str()
+        .filter(|term| Term::parse(term).is_err())
+    {
+        if current == selected {
+            current = Term::by_month(today).to_string();
+        }
+        workspace["selectedTerm"] = Value::String(current.clone());
+    }
+    workspace["currentTerm"] = Value::String(current);
+    if let Some(terms) = workspace.get_mut("terms").and_then(Value::as_array_mut) {
+        terms.retain(|term| term.as_str().is_some_and(|id| Term::parse(id).is_ok()));
+    }
     normalize_optional_nulls(workspace);
     normalize_meeting_clocks(workspace)?;
     Ok(())

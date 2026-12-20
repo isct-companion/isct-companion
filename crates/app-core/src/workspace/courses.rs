@@ -1,17 +1,9 @@
 use super::*;
 use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
+use app_rules::workspace::dates::Term;
 
-pub(super) fn validate_term(term: &str) -> Result<(), DataError> {
-    let bytes = term.as_bytes();
-    let valid = bytes.len() == 7
-        && bytes[..4].iter().all(u8::is_ascii_digit)
-        && bytes[4] == b'-'
-        && matches!(&bytes[5..], b"1Q" | b"2Q" | b"3Q" | b"4Q");
-    if valid {
-        Ok(())
-    } else {
-        Err("term must use YYYY-1Q..4Q".into())
-    }
+pub(super) fn validate_term(term: &str) -> Result<Term, DataError> {
+    Term::parse(term).map_err(|_| "term must use YYYY-1Q..4Q".into())
 }
 
 pub(super) fn edit_terms(

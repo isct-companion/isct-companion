@@ -33,6 +33,7 @@ use app_rules::{
     error::{Coded, CoreFailure, ErrorCode, RuleError},
     workspace::{
         changes::WorkspaceChange,
+        dates::Term,
         records::{self, text},
     },
 };
@@ -259,19 +260,8 @@ fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
         .collect()
 }
 
-/// `YYYY-nQ` → (year, quarter).
-fn parse_term(term: &str) -> Result<(i64, &str), AgentError> {
-    let invalid = || format!("term must look like 2026-3Q, got {term}");
-    let (year, quarter) = term.split_once('-').ok_or_else(invalid)?;
-    let year = year
-        .parse::<i64>()
-        .ok()
-        .filter(|year| (1000..=9999).contains(year))
-        .ok_or_else(invalid)?;
-    if !matches!(quarter, "1Q" | "2Q" | "3Q" | "4Q") {
-        return Err(invalid().into());
-    }
-    Ok((year, quarter))
+fn parse_term(term: &str) -> Result<Term, AgentError> {
+    Term::parse(term).map_err(|_| format!("term must look like 2026-3Q, got {term}").into())
 }
 
 fn jst(
@@ -283,7 +273,7 @@ fn jst(
 }
 
 fn fallback_term(date: chrono::NaiveDate) -> String {
-    app_rules::workspace::dates::Term::by_month(date).to_string()
+    Term::by_month(date).to_string()
 }
 
 #[cfg(test)]

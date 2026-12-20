@@ -62,20 +62,19 @@ impl FromStr for Term {
     type Err = RuleError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        let Some((year, quarter)) = raw.split_once('-') else {
-            return Err(RuleError::InvalidInput("Invalid quarter.".into()));
-        };
+        let invalid = || RuleError::InvalidInput("Invalid quarter.".into());
+        let (year, quarter) = raw.split_once('-').ok_or_else(invalid)?;
         let year = year
             .parse::<i32>()
-            .map_err(|_| RuleError::InvalidInput("Invalid quarter.".into()))?;
+            .ok()
+            .filter(|value| year.len() == 4 && (1000..=9999).contains(value))
+            .ok_or_else(invalid)?;
         let quarter = quarter
             .strip_suffix('Q')
+            .filter(|value| value.len() == 1)
             .and_then(|value| value.parse::<u8>().ok())
             .filter(|value| (1..=4).contains(value))
-            .ok_or_else(|| RuleError::InvalidInput("Invalid quarter.".into()))?;
-        if year.to_string().len() != 4 {
-            return Err(RuleError::InvalidInput("Invalid quarter.".into()));
-        }
+            .ok_or_else(invalid)?;
         Ok(Self { year, quarter })
     }
 }
