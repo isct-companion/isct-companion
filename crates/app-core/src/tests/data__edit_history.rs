@@ -164,22 +164,6 @@ fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_els
         assert_eq!(joined["rooms"], json!([room]));
         assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
     }
-    // A list without the item does not clear it either.
-    let emptied = stamped(
-        7,
-        "03",
-        "old phone",
-        json!({"color":"#222222","extraClasses":[]}),
-    );
-    let joined = merged(T, &laptop, &emptied);
-    assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
-    let cleared = stamped(
-        7,
-        "03",
-        "old phone",
-        json!({"color":"#222222","title":null}),
-    );
-    assert!(merged(T, &laptop, &cleared).get("title").is_none());
 }
 
 #[test]

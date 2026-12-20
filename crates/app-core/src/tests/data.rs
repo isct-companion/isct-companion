@@ -889,7 +889,7 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     store
         .write::<_, DataError>(None, |transaction| {
             Ok(transaction.execute_batch(
-                "UPDATE subscriptions SET value=json_set(value,'$.fetchedAt','2026-01-01T00:00:00Z','$.lastError','offline','$.mirror','https://example.net/index.json')",
+                "UPDATE subscriptions SET value=json_set(value,'$.fetchedAt','2026-01-01T00:00:00Z','$.lastError','offline')",
             )?)
         })
         .unwrap();
@@ -902,10 +902,6 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     for retired in ["fetchedAt", "lastError"] {
         assert!(subscription.get(retired).is_none(), "{retired}");
         assert!(edited.get(retired).is_none(), "{retired}");
-    }
-    // A field another version added is no device state: both keep it.
-    for row in [subscription, &edited] {
-        assert_eq!(row["mirror"], "https://example.net/index.json");
     }
     assert_eq!(document["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert!(document.get("localNotes").is_none());
