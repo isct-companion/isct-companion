@@ -28,34 +28,15 @@
 
 - <!-- Concise bullet list of what changed and why -->
 
-## ✅ Verification
+## ✅ Manual &amp; Cross-Platform Verification
 
-<table>
-  <thead>
-    <tr>
-      <th>Platform / Layer</th>
-      <th>Status</th>
-      <th>Notes (commands / device / simulator)</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>Automated (local / CI)</strong></td>
-      <td><!-- ✅ / ⏳ / ⏭️ --></td>
-      <td><!-- e.g. yarn test, yarn backend:test, yarn verify:manual stale --></td>
-    </tr>
-    <tr>
-      <td><strong>Desktop (macOS / Windows)</strong></td>
-      <td><!-- ✅ / ⏳ / ⏭️ --></td>
-      <td><!-- e.g. macOS Apple silicon verified; Windows pending CI --></td>
-    </tr>
-    <tr>
-      <td><strong>Mobile (iOS / Android)</strong></td>
-      <td><!-- ✅ / ⏳ / ⏭️ --></td>
-      <td><!-- e.g. iPhone simulator / Android arm64 device --></td>
-    </tr>
-  </tbody>
-</table>
+<!-- Check off each platform as you verify it (or mark N/A for unaffected platforms). -->
+
+- [ ] **Local automated tests** — <!-- e.g. yarn test, yarn backend:test, yarn verify:manual stale -->
+- [ ] **macOS** — <!-- device / simulator / N/A -->
+- [ ] **Windows** — <!-- device / N/A -->
+- [ ] **iOS / iPadOS** — <!-- device / simulator / N/A -->
+- [ ] **Android** — <!-- device / emulator / N/A -->
 
 <details>
 <summary><strong>📸 Screenshots &amp; Visual States</strong> (required for UI changes)</summary>

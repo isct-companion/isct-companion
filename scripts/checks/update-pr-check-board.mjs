@@ -33,36 +33,42 @@ const deferred = new Set(
 const ROWS = [
   {
     key: "rust",
-    label: "Core & FFI (Rust)",
+    alwaysShow: true,
+    label: "Core &amp; FFI (Rust)",
     detail: () =>
       route["core-contracts"] === "true"
-        ? "Crate layers + Core & FFI unit contracts"
+        ? "Crate layers + Core &amp; FFI unit contracts"
         : "Crate layers + portable FFI check",
   },
   {
     key: "frontend",
+    alwaysShow: true,
     label: "Desktop Frontend",
     detail: () => "Build + Vitest + typecheck",
   },
   {
     key: "apple",
+    alwaysShow: true,
     label: "macOS (Desktop Rust)",
     detail: () => "Desktop check + Core CLI contracts",
   },
   {
     key: "windows",
+    alwaysShow: true,
     label: "Windows (Desktop Rust)",
     detail: () => "isct-companion + tool-vpn-helper check",
   },
   {
     key: "ios-types",
+    alwaysShow: true,
     label: "iOS (Swift vs Core)",
-    detail: () => "Swift bindings & app type-check",
+    detail: () => "Swift bindings &amp; app type-check",
   },
   {
     key: "native-sdk",
+    alwaysShow: true,
     deferredKeys: ["native-android", "native-ios"],
-    label: "Mobile SDK (Android / iOS)",
+    label: "Android / Mobile SDK",
     detail: () => {
       const parts = [];
       if (route["native-android"] === "true" || deferred.has("native-android")) {
@@ -71,26 +77,30 @@ const ROWS = [
       if (route["native-ios"] === "true" || deferred.has("native-ios")) {
         parts.push("iOS Simulator smoke");
       }
-      return parts.length > 0 ? parts.join(" + ") : "Native SDK checks";
+      return parts.length > 0 ? parts.join(" + ") : "Android AAR + Kotlin compile";
     },
   },
   {
     key: "android-config",
+    alwaysShow: false,
     label: "Android Gradle Config",
     detail: () => "Gradle configuration check",
   },
   {
     key: "isct-data",
+    alwaysShow: false,
     label: "Isct-Data Contracts",
     detail: () => "Pinned data contract tests",
   },
   {
     key: "campus-map",
+    alwaysShow: false,
     label: "Campus Map Rules",
     detail: () => "Campus map rule suite",
   },
   {
     key: "app-store-tools",
+    alwaysShow: false,
     label: "App Store Tooling",
     detail: () => "Fastlane lane check",
   },
@@ -111,9 +121,9 @@ function rowState(row) {
       };
     }
     return {
-      kind: "not-affected",
-      badge: "⏭️ Not affected",
-      note: "No matching paths changed",
+      kind: "skipped",
+      badge: "⏭️ Skipped",
+      note: "Not affected by this diff",
     };
   }
 
@@ -133,20 +143,24 @@ function rowState(row) {
       return { kind: "failed", badge: "❌ Failed", note: row.detail() };
     case "cancelled":
       return { kind: "cancelled", badge: "🚫 Cancelled", note: row.detail() };
+    case "skipped":
+      return { kind: "skipped", badge: "⏭️ Skipped", note: row.detail() };
     default:
       return { kind: "other", badge: `⚠️ ${result}`, note: row.detail() };
   }
 }
 
 function progressBar(done, total, width = 10) {
-  if (total === 0) return `[${"█".repeat(width)}] 0 / 0 (docs/meta only)`;
+  if (total === 0) {
+    return `<code>[${"█".repeat(width)}]</code> <strong>0 / 0</strong> (docs/meta only)`;
+  }
   const filled = Math.round((done / total) * width);
-  return `\`[${"█".repeat(filled)}${"░".repeat(width - filled)}]\` **${done} / ${total}**`;
+  return `<code>[${"█".repeat(filled)}${"░".repeat(width - filled)}]</code> <strong>${done} / ${total}</strong>`;
 }
 
 const evaluated = ROWS.map((row) => ({ row, state: rowState(row) }));
 const active = evaluated.filter(
-  ({ state }) => state.kind !== "not-affected" && state.kind !== "deferred",
+  ({ state }) => state.kind !== "skipped" && state.kind !== "deferred",
 );
 const deferredRows = evaluated.filter(({ state }) => state.kind === "deferred");
 const passedCount = active.filter(({ state }) => state.kind === "passed").length;
@@ -168,37 +182,34 @@ if (PHASE === "running") {
   headline =
     active.length === 0
       ? "⚡ Fast-path check running (no build targets affected)"
-      : `⏳ Running ${active.length} check(s)`;
+      : `⏳ Running <strong>${active.length}</strong> check(s)`;
 } else if (failedCount > 0) {
-  headline = `❌ ${failedCount} check(s) failed · ${progressBar(passedCount, active.length)}`;
+  headline = `❌ <strong>${failedCount}</strong> check(s) failed · ${progressBar(passedCount, active.length)}`;
 } else if (route.mode === "draft" && deferredRows.length > 0) {
-  headline = `✅ Fast checks passed · ${progressBar(passedCount, active.length)} · ⏸️ ${deferredRows.length} platform check(s) deferred until Ready`;
+  headline = `✅ Fast checks passed · ${progressBar(passedCount, active.length)} · ⏸️ <strong>${deferredRows.length}</strong> platform check(s) deferred until Ready`;
 } else {
   headline = `✅ All required checks passed · ${progressBar(passedCount, active.length)}`;
 }
 
-// Show all affected + deferred rows; collapse unaffected rows into one summary line
-// so the top of the PR stays compact and easy to scan.
+// Always show core platform rows (even when skipped) so the 4-platform status
+// is immediately scannable; collapse unaffected auxiliary checks into one line.
 const visibleRows = evaluated.filter(
-  ({ state }) => state.kind !== "not-affected",
+  ({ row, state }) => row.alwaysShow || state.kind !== "skipped",
 );
-const unaffectedLabels = evaluated
-  .filter(({ state }) => state.kind === "not-affected")
+const hiddenSkippedLabels = evaluated
+  .filter(({ row, state }) => !row.alwaysShow && state.kind === "skipped")
   .map(({ row }) => row.label);
 
-const tableRows =
-  visibleRows.length > 0
-    ? visibleRows
-        .map(
-          ({ row, state }) =>
-            `<tr><td><strong>${row.label}</strong></td><td>${state.badge}</td><td>${state.note}</td></tr>`,
-        )
-        .join("\n")
-    : `<tr><td colspan="3"><em>No build or test targets affected (docs / metadata only).</em></td></tr>`;
+const tableRows = visibleRows
+  .map(
+    ({ row, state }) =>
+      `<tr><td><strong>${row.label}</strong></td><td>${state.badge}</td><td>${state.note}</td></tr>`,
+  )
+  .join("\n");
 
-const unaffectedNote =
-  unaffectedLabels.length > 0
-    ? `<p><sub>⏭️ Not affected: ${unaffectedLabels.join(" · ")}</sub></p>`
+const skippedFooter =
+  hiddenSkippedLabels.length > 0
+    ? `<p><sub>⏭️ Skipped auxiliary checks: ${hiddenSkippedLabels.join(" · ")}</sub></p>`
     : "";
 
 const runLink = runUrl ? ` · <a href="${runUrl}">View CI run</a>` : "";
@@ -207,7 +218,6 @@ const board = [
   START_MARKER,
   `<details open>`,
   `<summary><strong>🧭 CI Scope &amp; Platform Checks</strong> · <code>${modeLabel}</code>${runLink}</summary>`,
-  ``,
   `<p>${headline}</p>`,
   `<table>`,
   `<thead><tr><th>Scope / Platform</th><th>Status</th><th>Checks</th></tr></thead>`,
@@ -215,7 +225,7 @@ const board = [
   tableRows,
   `</tbody>`,
   `</table>`,
-  unaffectedNote,
+  skippedFooter,
   `</details>`,
   END_MARKER,
 ]
