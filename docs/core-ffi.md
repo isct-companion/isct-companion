@@ -88,18 +88,23 @@ row the shell showed carries that row's `rev`, which Core checks;
 
 ## Services
 
-| Surface               | Main methods                                                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace/read models | `commit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                                                                |
-| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                                                        |
-| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload                                               |
-| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                                                       |
-| Files/notes           | `openMaterial`, `loadPicture` for a picture in LMS text, which `lmsBlocks` cuts out of the text                                                     |
-| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                                                     |
-| Backup/cloud          | `exportBackup`, `importBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud`                                   |
-| Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate` |
-| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                                                      |
+| Surface               | Main methods                                                                                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace/read models | `commit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                                                                                                    |
+| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                                                                                            |
+| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload                                                                                   |
+| Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                                                                                           |
+| Files/notes           | `openMaterial`, `loadPicture` for a picture in LMS text, which `lmsBlocks` cuts out of the text                                                                                         |
+| Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                                                                                         |
+| Backup/cloud          | `exportBackup`, `importBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud`                                                                       |
+| Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate`                                     |
+| Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                                                                                          |
 | Campus printer        | `campusPrinterState`, `campusPrinterCapabilities`, `campusPrintIsPdf`, `campusPrintImageLayout`, `campusPrintSelection`, `campusPrint`, `campusPrintProgress`, `acknowledgeCampusPrint` |
+
+Both phones submit a native document reader to `campusPrint`. The session
+retains the operation from file preparation through delivery. Opening a print
+screen reads `campusPrintProgress`; dismissing the result acknowledges its ID.
+The result lives for the current process.
 
 Core decides due work and when it is next due. The shell supplies
 network/foreground/browser facts and keeps one timer from Core's

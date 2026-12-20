@@ -334,7 +334,7 @@ pub enum Media {
 impl Media {
     /// Its IPP `media` keyword (PWG 5101.1).
     #[cfg(windows)]
-    pub(crate) fn keyword(self) -> &'static str {
+    pub fn keyword(self) -> &'static str {
         match self {
             Self::A4 => "iso_a4_210x297mm",
             Self::Letter => "na_letter_8.5x11in",
@@ -419,27 +419,30 @@ pub fn cups_install(
 
 /// The printer cannot select pages itself. Give it a PDF with just the requested pages.
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub async fn select_pages(document: bytes::Bytes, pages: Vec<u32>) -> Result<bytes::Bytes, CampusPrintOutcome> {
-        if document.len() > CAPABILITIES.max_document_bytes {
-            return Err(CampusPrintOutcome::TooLarge);
+pub async fn select_pages(
+    document: bytes::Bytes,
+    pages: Vec<u32>,
+) -> Result<bytes::Bytes, CampusPrintOutcome> {
+    if document.len() > CAPABILITIES.max_document_bytes {
+        return Err(CampusPrintOutcome::TooLarge);
+    }
+    match tool_printer::pjl::Language::detect(&document) {
+        None => return Err(CampusPrintOutcome::NotPrintable),
+        Some(tool_printer::pjl::Language::PostScript) => {
+            return Err(CampusPrintOutcome::PagesNotSelectable)
         }
-        match tool_printer::pjl::Language::detect(&document) {
-            None => return Err(CampusPrintOutcome::NotPrintable),
-            Some(tool_printer::pjl::Language::PostScript) => {
-                return Err(CampusPrintOutcome::PagesNotSelectable)
-            }
-            Some(tool_printer::pjl::Language::Pdf) => {}
+        Some(tool_printer::pjl::Language::Pdf) => {}
+    }
+    let kept =
+        tokio::task::spawn_blocking(move || tool_printer::pages::keep(&document, &pages)).await;
+    match kept {
+        Ok(Ok(kept)) => Ok(kept.into()),
+        Ok(Err(error)) => {
+            log::info!("[campus-printer] pages not kept: {error}");
+            Err(CampusPrintOutcome::PagesNotSelectable)
         }
-        let kept =
-            tokio::task::spawn_blocking(move || tool_printer::pages::keep(&document, &pages)).await;
-        match kept {
-            Ok(Ok(kept)) => Ok(kept.into()),
-            Ok(Err(error)) => {
-                log::info!("[campus-printer] pages not kept: {error}");
-                Err(CampusPrintOutcome::PagesNotSelectable)
-            }
-            Err(_) => Err(CampusPrintOutcome::PagesNotSelectable),
-        }
+        Err(_) => Err(CampusPrintOutcome::PagesNotSelectable),
+    }
 }
 
 /// Sends `document`, billed to `student`, one upload per copy, once every

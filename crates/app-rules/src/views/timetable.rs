@@ -4,7 +4,7 @@
 use crate::error::RuleError;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::schedule::calendar::{academic_year_of, calendar_state, current_term_for, shown_label};
+use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
 use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reaching};
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;

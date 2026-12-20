@@ -51,7 +51,8 @@ fn write(
     *next = current_shape(kind, std::mem::take(next));
     if let Some(previous) = previous {
         if kind == "academicProfile" {
-            let known = read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
+            let known =
+                read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
             carry(
                 &previous["value"],
                 known,

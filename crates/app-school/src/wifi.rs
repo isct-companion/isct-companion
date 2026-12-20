@@ -2,10 +2,10 @@
 //! step: which network the device is on, whether to join, the portal's
 //! redirects, form and verification. Each platform supplies `WifiPorts`: what
 //! the Wi-Fi is on, how to join, and HTTP bound to that one connection.
+use crate::pages::login::{campus_wifi_form, campus_wifi_rejected};
 use crate::session::auth::{
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
 };
-use crate::pages::login::{campus_wifi_form, campus_wifi_rejected};
 use serde::Serialize;
 use std::{future::Future, net::Ipv4Addr, sync::Arc, time::Duration};
 use url::Url;

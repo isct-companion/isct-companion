@@ -248,10 +248,11 @@ async fn claude() -> Result<Command, String> {
         .get_or_try_init(|| async {
             const MARK: &str = "isct-path:";
             let shell = std::env::var("SHELL").map_err(|_| "SHELL is not set")?;
-            let shown = run(Command::new(shell)
-                .args(["-lic", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]))
-            .await?
-            .stdout;
+            let shown =
+                run(Command::new(shell)
+                    .args(["-lic", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]))
+                .await?
+                .stdout;
             String::from_utf8_lossy(&shown)
                 .lines()
                 .rev()

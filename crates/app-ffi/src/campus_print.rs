@@ -10,6 +10,7 @@
 //! them.
 
 use crate::{Operation, SdkError, Session};
+#[cfg(any(target_os = "android", target_os = "ios"))]
 use app_core::error::ErrorCode;
 use std::{collections::HashMap, sync::Arc};
 

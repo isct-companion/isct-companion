@@ -17,6 +17,7 @@ use crate::schedule::tasks::{
     assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
     shows_when_pinned, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
+use crate::school::lms::ForumPost;
 use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignment_groups;
 use crate::views::course_content::{item_source, kind_of, LessonItemKind};
@@ -25,8 +26,7 @@ use crate::workspace::colors::display_color;
 use crate::workspace::dates::{at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text, visible, visible_by_id};
-use crate::school::lms::ForumPost;
-use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, Utc};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

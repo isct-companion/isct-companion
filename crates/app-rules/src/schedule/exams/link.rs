@@ -5,8 +5,8 @@ use super::stored_row::{finish_override, override_base, published_source};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::records::text;
 use crate::workspace::dates::Term;
+use crate::workspace::records::text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]

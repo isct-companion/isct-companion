@@ -3,7 +3,7 @@ use app_local::{
     store::{assignments::*, DataError, WorkspaceChangeSource},
     test_support::{data as store, school_row},
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{collections::BTreeSet, sync::Arc};
 
 #[test]

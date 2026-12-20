@@ -6,7 +6,9 @@ use crate::schedule::exams::{today_exams, ExamView};
 use crate::schedule::occurrence::Occurrence;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{next_assignment_boundary, task_view, TaskView};
-use crate::views::today::{recent_items, RecentItem, class_moment, timed_classes, today_agenda_between, LOOKAHEAD_DAYS};
+use crate::views::today::{
+    class_moment, recent_items, timed_classes, today_agenda_between, RecentItem, LOOKAHEAD_DAYS,
+};
 use crate::workspace::dates::{add_days, at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::text;

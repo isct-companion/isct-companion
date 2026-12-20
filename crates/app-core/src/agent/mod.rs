@@ -242,7 +242,6 @@ fn load_view(store: &DataStore, reads: &[WorkspaceChange]) -> Result<View, Agent
     Ok((workspace, school))
 }
 
-
 /// `value`, or an error naming the empty argument.
 fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
     if value.trim().is_empty() {

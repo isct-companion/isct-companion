@@ -410,8 +410,7 @@ pub(super) fn save_setting(
         .as_ref()
         .map_or(0, |row| row["rev"].as_u64().unwrap_or(0))
         + 1;
-    let changed =
-        local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
+    let changed = local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
     let live = previous
         .as_ref()
         .is_some_and(|row| row["deletedAt"].is_null());

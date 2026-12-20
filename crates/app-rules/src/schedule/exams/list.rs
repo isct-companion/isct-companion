@@ -6,9 +6,9 @@ use super::published::{course_code_keys, source_view_with};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::course_scope::{placement_terms, term_courses};
+use crate::schedule::occurrence::{key_date, names_session};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::{add_days, Term};
-use crate::schedule::occurrence::{names_session, key_date};
 use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, text, visible};
@@ -104,9 +104,10 @@ pub(crate) fn years_reaching(
     from: &str,
     to: &str,
 ) -> Result<std::collections::BTreeSet<i32>, RuleError> {
-    let mut years: std::collections::BTreeSet<i32> = (crate::schedule::calendar::academic_year_of(from)?
-        ..=crate::schedule::calendar::academic_year_of(to)?)
-        .collect();
+    let mut years: std::collections::BTreeSet<i32> =
+        (crate::schedule::calendar::academic_year_of(from)?
+            ..=crate::schedule::calendar::academic_year_of(to)?)
+            .collect();
     for row in array(workspace, "scheduleOverrides")
         .iter()
         .filter(|row| visible(row))

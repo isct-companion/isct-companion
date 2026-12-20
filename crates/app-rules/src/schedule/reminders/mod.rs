@@ -144,9 +144,7 @@ fn notification_plan_with_tracked(
         if exams {
             // The years the reminder dates reach; older years are never walked.
             if let (Some(first), Some(last)) = (dates.first(), dates.last()) {
-                terms.extend(exam_terms_reaching(
-                    workspace, school, first, last,
-                )?);
+                terms.extend(exam_terms_reaching(workspace, school, first, last)?);
             }
         }
         for source_term in terms {

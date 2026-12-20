@@ -97,7 +97,11 @@ fn the_claude_extension_starts_its_proxy_and_is_found_once_installed() {
         serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
     let entry = manifest["server"]["entry_point"].as_str().unwrap();
     let proxy = std::io::read_to_string(archive.by_name(entry).unwrap()).unwrap();
-    for variable in manifest["server"]["mcp_config"]["env"].as_object().unwrap().keys() {
+    for variable in manifest["server"]["mcp_config"]["env"]
+        .as_object()
+        .unwrap()
+        .keys()
+    {
         assert!(proxy.contains(variable.as_str()), "{variable}");
     }
     // As Claude unpacks it, among others and with other files about.
