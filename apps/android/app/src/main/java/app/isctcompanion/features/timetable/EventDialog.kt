@@ -42,8 +42,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.launch
 
-/** What a weekly event's form opens on: a new event from 「＋」 (today) or a
- * long press on an empty cell (that day and its periods), or the stored
+/** What a weekly event's form opens on: a new event from a long press on an
+ * empty cell (that day and its periods), or the stored
  * event a long press on its block names. */
 internal sealed interface EventRequest {
     class New(val day: LocalDate, val periods: ByteArray? = null) : EventRequest

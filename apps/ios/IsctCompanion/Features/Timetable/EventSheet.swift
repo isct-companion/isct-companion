@@ -1,8 +1,8 @@
 import IsctCore
 import SwiftUI
 
-/// What a weekly event's form opens on: a new event from 「＋」 (today) or a
-/// long press on an empty cell (that day and its periods), or the stored
+/// What a weekly event's form opens on: a new event from a long press on an
+/// empty cell (that day and its periods), or the stored
 /// event a long press on its block names.
 struct EventRequest: Identifiable {
     enum Source {

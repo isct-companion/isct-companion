@@ -138,8 +138,8 @@ private const val weekCenter = weekPages / 2
  * e6w43h). The week chip opens a picker that names each week's quarter
  * (`TimetableYear`). A long press marks one session as an exam, a quiz or
  * 休講 (choosing the checked mark again makes it a plain class); the header
- * exports the quarter as an .ics. A weekly event is added from 「＋」
- * (today) or a long press on an empty cell (that day and periods), and a
+ * exports the quarter as an .ics. A weekly event is added from a long press
+ * on an empty cell (that day and periods), and a
  * long press on one opens it to edit or delete; adding and planning courses
  * stay on desktop. */
 @Composable
