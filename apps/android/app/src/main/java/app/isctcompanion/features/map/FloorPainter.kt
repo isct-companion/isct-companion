@@ -276,14 +276,16 @@ internal class FloorPainter(private val view: MapView) {
     }
 
     /** The current appearance without a base map: its background colour,
-     * and the provider's glyphs for Core's labels while they can be read. */
+     * and the provider's glyphs for Core's labels, or offline the few the
+     * app carries (ASCII and the map's other non-CJK characters; MapLibre
+     * draws CJK with the system font). */
     private fun plain() {
         val next = appearance ?: return
         if (scenery != null || plainFor == next) return
         plainFor = next
         val background = "#" + (next.first.palette.bg.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0')
         show(next, Style.Builder().fromJson(
-            "{\"version\":8,\"glyphs\":\"$GLYPHS\",\"sources\":{},\"layers\":" +
+            "{\"version\":8,\"glyphs\":\"${if (MapLibre.isConnected() == false) OFFLINE_GLYPHS else GLYPHS}\",\"sources\":{},\"layers\":" +
                 "[{\"id\":\"background\",\"type\":\"background\",\"paint\":{\"background-color\":\"$background\"}}]}"
         ))
     }
@@ -466,5 +468,7 @@ internal class FloorPainter(private val view: MapView) {
         const val LIGHT_STYLE = "https://api.isctcomp.app/basemap/light"
         const val DARK_STYLE = "https://api.isctcomp.app/basemap/dark"
         const val GLYPHS = "https://api.isctcomp.app/basemap/fonts/{fontstack}/{range}.pbf"
+        /** `resources/map-glyphs`, written by `scripts/android/map-glyphs.mjs`. */
+        const val OFFLINE_GLYPHS = "asset://glyphs/{fontstack}/{range}.pbf"
     }
 }
