@@ -865,13 +865,16 @@ describe("course links", () => {
     });
     const source = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/board.png";
     const opened: string[][] = [];
-    const { host } = await view(
-      <RichContent
-        courseId={COURSE_ID}
-        html={`<p>Plan <a href="${source}" class="lmsFile"><img src="${source}" alt="Board" width="640" height="480"></a></p>`}
-        openLink={(url, title) => opened.push([url, title])}
-      />,
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <RichContent
+          courseId={COURSE_ID}
+          html={`<p>Plan <a href="${source}" class="lmsFile"><img src="${source}" alt="Board" width="640" height="480"></a></p>`}
+          openLink={(url, title) => opened.push([url, title])}
+        />
+      </Activity>
     );
+    const { host, root } = await view(page("visible"));
     const picture = () => host.querySelector("img");
     expect(picture()?.alt).toBe("Board");
     const asked = new URL(picture()!.src);
@@ -891,7 +894,10 @@ describe("course links", () => {
       [source, "Board"],
     ]);
 
+    // Signing in happens in Settings, with the course page hidden.
+    await act(async () => root.render(page("hidden")));
     await act(async () => report(session("normal")));
+    await act(async () => root.render(page("visible")));
     expect(picture()).not.toBeNull();
 
     // A link to a picture file is its card, whose tile is the same picture.

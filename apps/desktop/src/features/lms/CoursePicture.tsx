@@ -1,24 +1,39 @@
-import { useCallback, useEffect, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { schoolSessions } from "../../platform/school-session";
 import { lmsFileUrl } from "./files";
 import { FileTile } from "./LmsIcon";
+
+const signedIn = () => schoolSessions.get("science")?.state === "normal";
 
 /** Whether a picture could not be loaded, and what says so. It may be tried
  * again when the LMS account turns `normal`: a sign-in finished, or what
  * stood in its way was cleared. */
 export function useLostPicture() {
   const [lost, setLost] = useState(false);
+  // Outlives the effect, which stops while the page is hidden: the person
+  // signs in from Settings.
+  const before = useRef(false);
   useEffect(() => {
     if (!lost) return;
-    const signedIn = () => schoolSessions.get("science")?.state === "normal";
-    let before = signedIn();
-    return schoolSessions.subscribe(() => {
+    const check = () => {
       const now = signedIn();
-      if (now && !before) setLost(false);
-      before = now;
-    });
+      if (now && !before.current) setLost(false);
+      before.current = now;
+    };
+    check();
+    return schoolSessions.subscribe(check);
   }, [lost]);
-  return [lost, useCallback(() => setLost(true), [])] as const;
+  const onLost = useCallback(() => {
+    before.current = signedIn();
+    setLost(true);
+  }, []);
+  return [lost, onLost] as const;
 }
 
 /** A picture file of a course, loaded when it comes near the screen. Core's
