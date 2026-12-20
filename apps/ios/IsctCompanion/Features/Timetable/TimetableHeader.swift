@@ -122,7 +122,7 @@ struct TimetableHeader: View, Equatable {
 
 /// Monday to the week's last shown day: Friday, or a weekend day the week
 /// shows (`days` from Monday).
-func weekDateRange(from monday: Date, days: Int = 5) -> String {
+func weekDateRange(from monday: Date, days: Int) -> String {
     let last = Calendar.tokyo.date(byAdding: .day, value: days - 1, to: monday) ?? monday
     return "\(Format.shownDate(monday)) – \(Format.shownDate(last))"
 }

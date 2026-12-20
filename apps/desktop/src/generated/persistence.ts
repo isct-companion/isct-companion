@@ -789,7 +789,12 @@ week: number | null,
 /**
  * A weekday of this week falls in the quarter's exam period.
  */
-exams: boolean, };
+exams: boolean, 
+/**
+ * The days from Monday the class timetable shows for this week: 5 to 7,
+ * the timetable's own count (`views::timetable::timetable_year`).
+ */
+days: number, };
 
 export type TimetableQuarter = { term: string, 
 /**

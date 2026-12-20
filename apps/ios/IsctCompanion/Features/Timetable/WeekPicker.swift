@@ -86,7 +86,7 @@ struct WeekPicker: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(tone)
                     .frame(width: 110, alignment: .leading)
-                Text(Format.civilDate(week.monday).map { weekDateRange(from: $0) } ?? week.monday)
+                Text(Format.civilDate(week.monday).map { weekDateRange(from: $0, days: Int(week.days)) } ?? week.monday)
                     .font(.body.monospacedDigit())
                     .foregroundStyle(selected ? Theme.accentInk : Theme.ink)
                     .padding(.horizontal, Theme.space5)

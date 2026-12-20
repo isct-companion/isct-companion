@@ -106,6 +106,9 @@ pub struct TimetableWeek {
     pub week: Option<u32>,
     /// A weekday of this week falls in the quarter's exam period.
     pub exams: bool,
+    /// The days from Monday the class timetable shows for this week: 5 to 7,
+    /// the timetable's own count (`views::timetable::timetable_year`).
+    pub days: u8,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -201,6 +204,8 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
             term: found.map(|(term, _)| term.clone()),
             week: found.map(|(_, week)| week),
             exams,
+            // Monday to Friday; the timetable view adds the weekend days.
+            days: 5,
         });
         monday += Duration::days(7);
     }

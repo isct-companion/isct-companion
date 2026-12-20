@@ -131,7 +131,7 @@ private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit, add
 private fun rollingSize(style: TextStyle, width: Int, floor: TextUnit): TextUnit {
     val measurer = rememberTextMeasurer()
     return remember(style, width, floor, measurer) {
-        val longest = weekDateRange(LocalDate.of(2026, 12, 14))
+        val longest = weekDateRange(LocalDate.of(2026, 12, 14), 5)
         val figures = longest.toSet().map(Char::toString)
         generateSequence(style.fontSize.value) { it - 1f }
             .takeWhile { it >= floor.value }
@@ -153,7 +153,7 @@ private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
 
 /** Monday to the week's last shown day: Friday, or a weekend day the week
  * shows ([days] from Monday). */
-internal fun weekDateRange(monday: LocalDate, days: Int = 5): String {
+internal fun weekDateRange(monday: LocalDate, days: Int): String {
     val last = monday.plusDays(days - 1L)
     return "${Format.shownDate(monday)} – ${Format.shownDate(last)}"
 }
