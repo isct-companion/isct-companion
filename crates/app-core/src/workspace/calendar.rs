@@ -105,16 +105,11 @@ pub(super) fn set_subscription(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     subscription_kind: String,
-    enabled: Option<bool>,
-    url: Option<String>,
+    enabled: bool,
 ) -> Result<(), DataError> {
     if !reference::REFERENCE_KINDS.contains(&subscription_kind.as_str()) {
         return Err("subscription kind is invalid".into());
     }
-    let url = url
-        .as_deref()
-        .map(|url| reference::normalized_index(url).ok_or("invalid HTTPS subscription URL"))
-        .transpose()?;
     let existing = rows(current, "subscriptions")?.find(|row| {
         row.get("kind").and_then(Value::as_str) == Some(&subscription_kind)
             && row.get("deletedAt").is_none_or(Value::is_null)
@@ -123,17 +118,14 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
+            // Not read by this version. 1.4.2 requires the field and rejects
+            // the whole synced document without it; stop writing it once no
+            // 1.4.2 device syncs (slotledger n5v4q6).
             "url":reference::PUBLIC_INDEX,
             "enabled":true
         })
     });
-    let object = object_mut(&mut row, "subscription")?;
-    if let Some(enabled) = enabled {
-        object.insert("enabled".into(), Value::Bool(enabled));
-    }
-    if let Some(url) = url {
-        object.insert("url".into(), Value::String(url));
-    }
+    object_mut(&mut row, "subscription")?.insert("enabled".into(), Value::Bool(enabled));
     write
         .put("subscriptions", row, existing.and_then(revision))
         .map(|_| ())

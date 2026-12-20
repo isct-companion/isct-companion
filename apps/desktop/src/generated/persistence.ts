@@ -186,7 +186,12 @@ export type SessionExam = { date?: string, startTime?: string, endTime?: string,
 
 export type ExamBase = { date: string, startTime?: string, endTime?: string, room: string, term: string, code: string, kind: "exam" | "class", title: string, courseId?: string, };
 
-export type Subscription = { url: string, kind: (typeof REFERENCE_KINDS)[number], enabled: boolean, 
+export type Subscription = { 
+/**
+ * Always `PUBLIC_INDEX` and never read; kept only because 1.4.2 rejects
+ * a synced row without it (slotledger n5v4q6).
+ */
+url: string, kind: (typeof REFERENCE_KINDS)[number], enabled: boolean, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -1755,7 +1760,7 @@ changes: Array<WorkspaceChange>,
  */
 seq: number, };
 
-export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled?: boolean, url?: string, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
+export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**
  * Only when the values differ from what the exam shows: an unchanged
  * form saved for another reason must not settle a published-timetable

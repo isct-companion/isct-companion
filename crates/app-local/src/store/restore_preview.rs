@@ -2,7 +2,6 @@
 //! course is one however many records describe it, and a record that shows
 //! nothing (an assignment neither hidden nor pinned) is none.
 use super::*;
-use app_rules::freshness::reference;
 use app_rules::rooms::Rooms;
 use app_rules::schedule::exams::recorded_exam;
 use app_rules::schedule::occurrence::{key_date, session_with, OccurrenceKind};
@@ -126,7 +125,6 @@ type Defaults = BTreeMap<Option<String>, Vec<RestoreText>>;
 type Part = (Value, Vec<RestoreText>);
 type Fields = BTreeMap<Option<String>, Part>;
 pub(super) struct Things(BTreeMap<(RestoreKind, String), Thing>);
-const SUBSCRIPTION_SOURCE: &str = "settings.developer.dataSourceURLs";
 
 fn text(text: impl Into<String>) -> RestoreText {
     RestoreText::Text { text: text.into() }
@@ -372,13 +370,7 @@ impl Things {
                 names.defaults.get(&key).cloned().unwrap_or_default()
             }
             "assignment_marks" => Defaults::from([(None, vec![label("restorePreview.unmarked")])]),
-            "subscriptions" => Defaults::from([
-                (None, vec![switch(true)]),
-                (
-                    Some(SUBSCRIPTION_SOURCE.into()),
-                    vec![text(reference::PUBLIC_INDEX)],
-                ),
-            ]),
+            "subscriptions" => Defaults::from([(None, vec![switch(true)])]),
             _ => Defaults::new(),
         };
         let thing = self.0.entry((kind, key)).or_insert(Thing {
@@ -644,18 +636,10 @@ fn fields(table: &str, row: &Value) -> Fields {
     let on = |key: &str| !matches!(row[key], Value::Null | Value::Bool(false));
     let mut fields = Fields::new();
     match table {
-        // A missing row follows the public index with the switch on.
+        // A missing row has the switch on; its `url` is never read.
         "subscriptions" => {
             if row["enabled"] == false {
                 fields.insert(None, (json!(false), vec![switch(false)]));
-            }
-            let index = reference::subscription_index(Some(row));
-            if index != reference::PUBLIC_INDEX {
-                let shown = text(reference::visible_url(&index));
-                fields.insert(
-                    Some(SUBSCRIPTION_SOURCE.into()),
-                    (Value::String(index), vec![shown]),
-                );
             }
             return fields;
         }

@@ -32,9 +32,8 @@ async fn read(
     year: i32,
     index: &str,
 ) -> KeyEnd {
-    let lease =
-        Lease::detached(store, reference_key(kind, year_scope(kind, year))).with_locator(index);
-    let end = read_reference(&lease, probes).await;
+    let lease = Lease::detached(store, reference_key(kind, year_scope(kind, year)));
+    let end = read_from_index(&lease, index, probes).await;
     lease.ending(&end).write();
     end
 }
@@ -45,11 +44,10 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
     let store = store("refresh");
     let probes = IndexProbes::default();
     let kind = "calendar";
-    let lease = Lease::detached(&store, reference_key(kind, FileScope::AcademicYear(2026)))
-        .with_locator(INDEX);
+    let lease = Lease::detached(&store, reference_key(kind, FileScope::AcademicYear(2026)));
     lease.cancel.cancel();
     assert!(matches!(
-        read_reference(&lease, &probes).await,
+        read_from_index(&lease, INDEX, &probes).await,
         KeyEnd::Cancelled { .. }
     ));
     assert!(state(&store, kind, 2026).is_none());
@@ -107,7 +105,7 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
     let followed_kinds = |store: &DataStore| {
         followed(&store.load_workspace().unwrap())
             .into_iter()
-            .filter_map(|(kind, scope, _)| Some((kind, scope.year()?)))
+            .filter_map(|(kind, scope)| Some((kind, scope.year()?)))
             .collect::<Vec<_>>()
     };
     assert!(!followed_kinds(&store)
@@ -135,7 +133,6 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
                     &reference_key("departments", FileScope::AdmissionYear(2025)),
                     "departments",
                     FileScope::AdmissionYear(2025),
-                    INDEX,
                     now,
                 )
                 .map(|(due, _)| due)
@@ -152,19 +149,14 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
     store
         .put_workspace_setting("selectedTerm", json!("2031-1Q"))
         .unwrap();
-    store.put_user_record("subscriptions",json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,"url":INDEX})).unwrap();
-    // Stored by a build that read the index from GitHub.
-    store.put_user_record("subscriptions",json!({"id":"subscription:public:exams","kind":"exams","enabled":true,"url":"https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json"})).unwrap();
+    store.put_user_record("subscriptions",json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,"url":PUBLIC_INDEX})).unwrap();
     let workspace = store.load_workspace().unwrap();
     let keys = followed(&workspace);
-    assert!(!keys.iter().any(|(kind, _, _)| kind == "calendar"));
+    assert!(!keys.iter().any(|(kind, _)| kind == "calendar"));
+    assert!(keys.iter().any(|(kind, _)| kind == "exams"));
     assert!(keys
         .iter()
-        .any(|(kind, _, index)| kind == "exams" && index == PUBLIC_INDEX));
-    assert_eq!(subscription_views(&workspace)["exams"]["url"], PUBLIC_INDEX);
-    assert!(keys
-        .iter()
-        .any(|(kind, scope, _)| kind == COURSES_KIND && scope.year() == Some(2031)));
+        .any(|(kind, scope)| kind == COURSES_KIND && scope.year() == Some(2031)));
     assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
 }
 

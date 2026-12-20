@@ -502,7 +502,6 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
     let subjects = reference_key(SUBJECTS_KIND, FileScope::Subjects);
     let watch = |key: &Key, due: Due| ReferenceWatch {
         key: key.clone(),
-        index_url: app_rules::freshness::reference::PUBLIC_INDEX.into(),
         due,
         stale_at: None,
     };
@@ -542,13 +541,7 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
     let next_year = reference_key(COURSES_KIND, FileScope::AcademicYear(2027));
     let previewed = plan(&inputs, &facts(), &[View::Finder { year: 2027 }], &[]);
     let read_next = find(&previewed, &next_year).unwrap();
-    assert_eq!(
-        (read_next.priority, read_next.locator.as_deref()),
-        (
-            Priority::Interactive,
-            Some(app_rules::freshness::reference::PUBLIC_INDEX)
-        )
-    );
+    assert_eq!(read_next.priority, Priority::Interactive);
     assert!(find(&plan(&inputs, &facts(), &[], &[]), &next_year).is_none());
     // A day-old catalog is renewed in the background.
     let (state_key, state) = stored(
@@ -657,7 +650,6 @@ fn held_reasons_follow_the_shell_facts() {
     inputs.states.remove(&key(Dataset::KyomuPage, "grades"));
     inputs.references = vec![ReferenceWatch {
         key: key(Dataset::Reference, "calendar/2026"),
-        index_url: app_rules::freshness::reference::PUBLIC_INDEX.into(),
         due: Due::Missing,
         stale_at: None,
     }];
@@ -1106,15 +1098,13 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
 }
 
 /// The plan follows what the person follows: a dataset they turned off is not
-/// read and its row says so, and one with an address of its own is read from
-/// there. The rows once were not loaded, so every dataset was followed at the
-/// public index whatever Settings said.
+/// read and its row says so. The rows once were not loaded, so every dataset
+/// was followed whatever Settings said.
 #[tokio::test]
 async fn the_plan_follows_the_stored_subscriptions() {
     let (engine, store) = engine("subscriptions");
     let followed = |plan: &[Candidate], kind: &str| {
-        let wanted = key(Dataset::Reference, &format!("{kind}/2026"));
-        find(plan, &wanted).map(|candidate| candidate.locator.clone().unwrap())
+        find(plan, &key(Dataset::Reference, &format!("{kind}/2026"))).is_some()
     };
     let plan = engine.evaluate_now().await;
     #[cfg(feature = "campus-map")]
@@ -1153,36 +1143,18 @@ async fn the_plan_follows_the_stored_subscriptions() {
             .unwrap();
         assert!(find(&engine.evaluate_now().await, &map).is_none());
     }
-    for kind in ["calendar", "exams"] {
-        assert_eq!(
-            followed(&plan, kind).as_deref(),
-            Some(app_rules::freshness::reference::PUBLIC_INDEX)
-        );
-    }
-    for (kind, url, enabled) in [
-        (
-            "calendar",
-            app_rules::freshness::reference::PUBLIC_INDEX,
-            false,
-        ),
-        ("exams", "https://example.test/index.json", true),
-    ] {
-        store
-            .put_user_record(
-                "subscriptions",
-                serde_json::json!({
-                    "id": format!("subscription:public:{kind}"),
-                    "kind": kind, "url": url, "enabled": enabled
-                }),
-            )
-            .unwrap();
-    }
+    assert!(followed(&plan, "calendar") && followed(&plan, "exams"));
+    store
+        .put_user_record(
+            "subscriptions",
+            serde_json::json!({
+                "id": "subscription:public:calendar", "kind": "calendar",
+                "url": app_rules::freshness::reference::PUBLIC_INDEX, "enabled": false
+            }),
+        )
+        .unwrap();
     let plan = engine.evaluate_now().await;
-    assert_eq!(followed(&plan, "calendar"), None);
-    assert_eq!(
-        followed(&plan, "exams").as_deref(),
-        Some("https://example.test/index.json")
-    );
+    assert!(!followed(&plan, "calendar") && followed(&plan, "exams"));
     let calendar = engine
         .snapshot()
         .references

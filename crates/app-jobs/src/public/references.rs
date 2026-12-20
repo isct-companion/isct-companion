@@ -329,7 +329,6 @@ pub(crate) fn reference_due(
     key: &Key,
     kind: &str,
     scope: FileScope,
-    index_url: &str,
     now: DateTime<Utc>,
 ) -> Result<(Due, Option<DateTime<Utc>>), DataError> {
     let stored = StoredFile::read(connection, key, kind, scope)?;
@@ -339,7 +338,7 @@ pub(crate) fn reference_due(
         freshness::ttl(key, Term::Current)
     };
     let due = match freshness::due(stored.state.as_ref(), ttl, now) {
-        Due::Fresh if stored.validator(index_url).is_none() => Due::Stale,
+        Due::Fresh if stored.validator(PUBLIC_INDEX).is_none() => Due::Stale,
         due => due,
     };
     let stale_at = (due == Due::Fresh)
@@ -356,10 +355,16 @@ pub(crate) fn reference_due(
 
 /// Reads one leased reference key over Isct-Data.
 pub(crate) async fn read_reference(lease: &Lease, probes: &IndexProbes) -> KeyEnd {
-    let index_url = lease
-        .locator
-        .clone()
-        .unwrap_or_else(|| PUBLIC_INDEX.to_string());
+    read_from_index(lease, PUBLIC_INDEX, probes).await
+}
+
+/// [`read_reference`] from a given index: tests pin a published release.
+pub(crate) async fn read_from_index(
+    lease: &Lease,
+    index_url: &str,
+    probes: &IndexProbes,
+) -> KeyEnd {
+    let index_url = index_url.to_string();
     let Some((kind, scope)) = parse_key(&lease.key.key) else {
         return KeyEnd::failed(
             ReadFailure::Unsupported,

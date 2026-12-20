@@ -172,15 +172,10 @@ pub enum WorkspaceIntent {
     },
     /// Deletes the exception as the editor opened on it.
     DeleteCalendarException { exception: EditedRow },
-    /// Follows published data or stops, or reads it from another address.
+    /// Follows a kind of published data or stops.
     SetSubscription {
         subscription_kind: String,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        enabled: Option<bool>,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        url: Option<String>,
+        enabled: bool,
     },
     /// Replaces an exam's personal date, time and room. A field that is
     /// empty or equals the published value follows the source.
@@ -689,8 +684,7 @@ fn apply_intent(
         WorkspaceIntent::SetSubscription {
             subscription_kind,
             enabled,
-            url,
-        } => set_subscription(write, current, subscription_kind, enabled, url),
+        } => set_subscription(write, current, subscription_kind, enabled),
         WorkspaceIntent::EditExam {
             exam_key,
             date,

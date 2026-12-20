@@ -9,13 +9,9 @@ use serde_json::{json, Value};
 #[cfg(feature = "campus-map")]
 pub const CAMPUS_MAP_FORMAT: u32 = 3;
 
-/// The public Isct-Data index every reference subscription starts from.
+/// The Isct-Data index every reference file is read from. A subscription
+/// row's `url` is not read: everyone follows the same public data.
 pub const PUBLIC_INDEX: &str = "https://data.isctcomp.app/index.json";
-/// Where builds up to 1.4.2 read it, and what they stored with a
-/// subscription. It is read as [`PUBLIC_INDEX`] each time, not rewritten once:
-/// a synced device still on such a build can store it again.
-const FORMER_PUBLIC_INDEX: &str =
-    "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json";
 
 /// Every reference dataset kind a subscription can follow.
 pub const REFERENCE_KINDS: [&str; 5] = [
@@ -125,19 +121,17 @@ pub fn raised(key: &Key) -> bool {
 }
 
 /// The reference files the person follows: every enabled kind for its
-/// year (`subscription_year`), from its subscription's index; and from the
-/// public index, always, the subject registry, the course catalog of the
-/// academic year being viewed and the campus map.
-pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
+/// year (`subscription_year`); and always the subject registry, the course
+/// catalog of the academic year being viewed and the campus map.
+pub fn followed(workspace: &Value) -> Vec<(String, FileScope)> {
     let followed = subscriptions(workspace)
         .into_iter()
         .filter_map(|subscription| {
             let key = subscription.key()?;
             let (_, scope) = parse_key(&key.key)?;
-            let index_url = subscription_index(subscription_row(workspace, subscription.kind));
-            Some((subscription.kind.to_string(), scope, index_url))
+            Some((subscription.kind.to_string(), scope))
         });
-    let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
+    let public = |kind: &str, scope| (kind.to_string(), scope);
     let followed = followed
         .chain([
             public(SUBJECTS_KIND, FileScope::Subjects),
@@ -150,32 +144,6 @@ pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
     #[cfg(feature = "campus-map")]
     let followed = followed.chain(std::iter::once(public(CAMPUS_MAP_KIND, FileScope::Campus)));
     followed.collect()
-}
-
-/// Read old or malformed synced rows as the public index. New edits must
-/// pass `normalized_index` before reaching storage.
-pub fn subscription_index(row: Option<&Value>) -> String {
-    row.and_then(|row| row["url"].as_str())
-        .and_then(normalized_index)
-        .unwrap_or_else(|| PUBLIC_INDEX.to_string())
-}
-
-/// An HTTPS index URL without credentials or fragment.
-pub fn normalized_index(raw: &str) -> Option<String> {
-    let mut url = url::Url::parse(raw.trim()).ok()?;
-    if url.scheme() != "https"
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    url.set_fragment(None);
-    Some(if url.as_str() == FORMER_PUBLIC_INDEX {
-        PUBLIC_INDEX.to_owned()
-    } else {
-        url.into()
-    })
 }
 
 /// The public part of a validated index or file address. Query strings
@@ -287,7 +255,8 @@ pub fn subscriptions(workspace: &Value) -> Vec<Subscription> {
         .collect()
 }
 
-/// The settings view of each subscription: its year, switch and addresses.
+/// The settings view of each subscription: its year, switch and the
+/// address its file was last read from.
 /// How its file was last read is the sync snapshot's `references` status.
 pub fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
@@ -296,11 +265,10 @@ pub fn subscription_views(workspace: &Value) -> Value {
         let fresh = subscription.year.and_then(|year| {
             workspace["freshness"].get(format!("{}/{kind}/{year}", Dataset::Reference.name()))
         });
-        let url = subscription_index(subscription_row(workspace, kind));
         let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();
         views.insert(
             kind.into(),
-            json!({"year":subscription.year,"enabled":subscription.enabled,"url":url,"dataUrl":data_url}),
+            json!({"year":subscription.year,"enabled":subscription.enabled,"dataUrl":data_url}),
         );
     }
     Value::Object(views)

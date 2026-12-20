@@ -1235,7 +1235,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
 
 #[test]
 fn subscription_toggle_is_one_checked_intent() {
-    use app_rules::freshness::reference::{followed, subscription_views, REFERENCE_KINDS};
+    use app_rules::freshness::reference::{followed, PUBLIC_INDEX, REFERENCE_KINDS};
 
     let service = service("subscription");
     service
@@ -1244,14 +1244,12 @@ fn subscription_toggle_is_one_checked_intent() {
             study_enrollments: Vec::new(),
         })
         .unwrap();
-    let edit = |kind: &str, enabled, url: Option<&str>| WorkspaceIntent::SetSubscription {
+    let edit = |kind: &str, enabled| WorkspaceIntent::SetSubscription {
         subscription_kind: kind.into(),
         enabled,
-        url: url.map(str::to_owned),
     };
     for kind in REFERENCE_KINDS {
-        let url = "https://EXAMPLE.test/index.json#fragment";
-        let off = service.apply(edit(kind, Some(false), Some(url))).unwrap();
+        let off = service.apply(edit(kind, false)).unwrap();
         let row = off.workspace["subscriptions"]
             .as_array()
             .unwrap()
@@ -1260,27 +1258,17 @@ fn subscription_toggle_is_one_checked_intent() {
             .unwrap();
         assert_eq!(row["id"], format!("subscription:public:{kind}"));
         assert_eq!(row["enabled"], false);
-        assert_eq!(row["url"], "https://example.test/index.json");
-        assert!(!followed(&off.workspace).iter().any(|(k, _, _)| k == kind));
+        // 1.4.2 rejects a synced document whose subscription has no `url`
+        // (slotledger n5v4q6).
+        assert_eq!(row["url"], PUBLIC_INDEX);
+        assert!(!followed(&off.workspace).iter().any(|(k, _)| k == kind));
 
-        let on = service.apply(edit(kind, Some(true), None)).unwrap();
-        let views = subscription_views(&on.workspace);
-        assert_eq!(views[kind]["enabled"], true);
-        assert_eq!(views[kind]["url"], row["url"]);
-        assert!(followed(&on.workspace)
-            .iter()
-            .any(|(k, _, url)| k == kind && views[kind]["url"] == url.as_str()));
+        let on = service.apply(edit(kind, true)).unwrap();
+        assert!(followed(&on.workspace).iter().any(|(k, _)| k == kind));
     }
 
-    for (kind, url) in [
-        ("calendar", "http://insecure.test/index.json"),
-        ("calendar", "https://"),
-        ("calendar", "https://user@example.test/index.json"),
-        ("unknown", "https://example.test/index.json"),
-    ] {
-        let error = service.apply(edit(kind, None, Some(url))).unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-    }
+    let error = service.apply(edit("unknown", false)).unwrap_err();
+    assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
 /// A task of the person's own; a new store has none.
