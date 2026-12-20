@@ -382,6 +382,16 @@
      "kind": "object",
      "name": "app-local 之外的 crate",
      "def": "除 app-local 以外的所有自有 crate，测试除外"
+    },
+    {
+     "kind": "object",
+     "name": "app-jobs",
+     "def": "后台任务的 crate：没人点也会发生的事"
+    },
+    {
+     "kind": "object",
+     "name": "app-core",
+     "def": "意图与装配的 crate：门面、用户命令、查询"
     }
    ]
   },
