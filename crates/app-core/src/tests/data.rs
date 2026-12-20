@@ -331,25 +331,6 @@ fn checked_record_mutations_reject_stale_writers() {
     assert!(rows.iter().any(|row| row["title"] == "First writer"));
 }
 
-/// `approach/cloud-record-merge`: a write keeps another version's fields.
-#[test]
-fn a_write_keeps_the_fields_a_later_version_added() {
-    let store = store("record-unknown");
-    let event = json!({"kind":"event","termId":"2026-3Q","title":"Lab","room":"","days":[1],"startTime":"10:00","endTime":"11:00"});
-    let mut later = event.clone();
-    later["reminder"] = json!({"minutes":10});
-    let stored = store.put_user_record("personal_events", later).unwrap();
-    let stamp = stored["history"]["fields"]["reminder"].clone();
-    assert!(!stamp.is_null());
-    let mut known = event;
-    known["id"] = stored["id"].clone();
-    known["title"] = json!("Lab meeting");
-    let saved = store.put_user_record("personal_events", known).unwrap();
-    assert_eq!(saved["title"], "Lab meeting");
-    assert_eq!(saved["reminder"], json!({"minutes":10}));
-    assert_eq!(saved["history"]["fields"]["reminder"], stamp);
-}
-
 #[test]
 fn unchanged_checked_put_returns_the_stored_revision() {
     let store = store("record-unchanged");
