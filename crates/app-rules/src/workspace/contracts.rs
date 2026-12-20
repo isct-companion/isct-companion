@@ -39,8 +39,9 @@ pub enum Quarter {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum InstructionLanguage {
+pub enum InstructionLanguage {
     Ja,
     En,
     JaEn,

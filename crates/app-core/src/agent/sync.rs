@@ -55,29 +55,14 @@ impl Source {
         };
         Self {
             source,
-            state: state_name(&status.state).into(),
+            state: serde_json::to_value(&status.state)
+                .ok()
+                .and_then(|state| state["kind"].as_str().map(str::to_owned))
+                .unwrap_or_default(),
             checked_at: status.checked_at.map(|at| at.to_rfc3339()),
             changed_at: status.changed_at.map(|at| at.to_rfc3339()),
             failure,
         }
-    }
-}
-
-/// `DataState`'s own names, without what else a state carries.
-fn state_name(state: &DataState) -> &'static str {
-    match state {
-        DataState::Off => "off",
-        DataState::NeedsYear => "needs-year",
-        DataState::Resetting => "resetting",
-        DataState::Checking => "checking",
-        DataState::Maintenance { .. } => "maintenance",
-        DataState::NotConnected => "not-connected",
-        DataState::NeedsYou => "needs-you",
-        DataState::Offline => "offline",
-        DataState::Failed { .. } => "failed",
-        DataState::Waiting { .. } => "waiting",
-        DataState::NeverChecked => "never-checked",
-        DataState::Current => "current",
     }
 }
 

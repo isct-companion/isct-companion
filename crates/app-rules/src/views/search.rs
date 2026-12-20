@@ -264,7 +264,7 @@ pub(crate) fn course_search(
     Ok(Some(result))
 }
 
-pub(crate) fn lecture_search(
+pub fn lecture_search(
     workspace: &Value,
     school: &SchoolReads,
     term: Option<&str>,

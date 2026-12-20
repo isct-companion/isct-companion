@@ -31,7 +31,6 @@ const SERVER: &str = if cfg!(isolated_dev) {
     "isct-companion"
 };
 
-/// How long another program may take to answer.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,12 +44,20 @@ pub(crate) enum AgentClient {
     Cursor,
 }
 
+impl AgentClient {
+    /// Claude Desktop takes an extension out only in its own settings.
+    fn removable(self) -> bool {
+        self != Self::ClaudeDesktop
+    }
+}
+
 /// An assistant found on this computer.
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct AgentClientStatus {
     client: AgentClient,
     /// It has the server, at today's address and token.
     installed: bool,
+    removable: bool,
 }
 
 pub(crate) struct AgentClients {
@@ -99,7 +106,11 @@ impl AgentClients {
         }
         found
             .into_iter()
-            .map(|(client, installed)| AgentClientStatus { client, installed })
+            .map(|(client, installed)| AgentClientStatus {
+                client,
+                installed,
+                removable: client.removable(),
+            })
             .collect()
     }
 
@@ -228,20 +239,26 @@ async fn run_claude(args: &[&str]) -> Result<Output, String> {
 }
 
 /// `claude` as the person's terminal finds it: a macOS app starts without the
-/// PATH their shell sets.
+/// PATH their shell sets. The shell is asked once per run: Settings lists the
+/// assistants every time the window regains focus.
 #[cfg(target_os = "macos")]
 async fn claude() -> Result<Command, String> {
-    const MARK: &str = "isct-path:";
-    let shell = std::env::var("SHELL").map_err(|_| "SHELL is not set")?;
-    let shown =
-        run(Command::new(shell).args(["-lic", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]))
+    static PATH: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    let path = PATH
+        .get_or_try_init(|| async {
+            const MARK: &str = "isct-path:";
+            let shell = std::env::var("SHELL").map_err(|_| "SHELL is not set")?;
+            let shown = run(Command::new(shell)
+                .args(["-lic", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]))
             .await?
             .stdout;
-    let path = String::from_utf8_lossy(&shown)
-        .lines()
-        .rev()
-        .find_map(|line| line.strip_prefix(MARK).map(str::to_owned))
-        .ok_or("the shell did not say its PATH")?;
+            String::from_utf8_lossy(&shown)
+                .lines()
+                .rev()
+                .find_map(|line| line.strip_prefix(MARK).map(str::to_owned))
+                .ok_or_else(|| "the shell did not say its PATH".to_owned())
+        })
+        .await?;
     let mut command = Command::new("claude");
     command.env("PATH", path);
     Ok(command)
@@ -265,7 +282,7 @@ async fn claude() -> Result<Command, String> {
 
 async fn run(command: &mut Command) -> Result<Output, String> {
     #[cfg(target_os = "windows")]
-    command.creation_flags(0x0800_0000);
+    command.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
     command
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);

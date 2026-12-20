@@ -211,7 +211,11 @@ export type AgentConnection =
 /** An AI assistant this build can set up itself (`agent_clients`). */
 export type AgentClient = "claude-code" | "codex" | "claude-desktop" | "cursor";
 /** One found on this computer, and whether it has the MCP server. */
-export type AgentClientStatus = { client: AgentClient; installed: boolean };
+export type AgentClientStatus = {
+  client: AgentClient;
+  installed: boolean;
+  removable: boolean;
+};
 
 export interface AppUpdateStatus {
   phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";

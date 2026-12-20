@@ -34,7 +34,6 @@ use app_rules::{
         study_profile::StudyEnrollment,
     },
 };
-pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 #[cfg(feature = "agent")]

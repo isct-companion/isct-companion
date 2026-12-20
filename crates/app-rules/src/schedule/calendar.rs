@@ -375,7 +375,7 @@ pub(crate) fn academic_year_of(date: &str) -> Result<i32, RuleError> {
     })
 }
 
-pub(crate) fn academic_year_calendar(
+pub fn academic_year_calendar(
     workspace: &Value,
     year: i32,
 ) -> Result<AcademicYearCalendar, RuleError> {

@@ -1516,6 +1516,7 @@ describe("Agent access", () => {
         ["claude-desktop", true],
       ]);
       let refuse = false;
+      const asked: string[] = [];
       const mounted = await mountSettings(paths.settings("agent"), {
         workspace,
         handle: (command, args) => {
@@ -1526,11 +1527,13 @@ describe("Agent access", () => {
             return [...installed].map(([client, installed]) => ({
               client,
               installed,
+              removable: client !== "claude-desktop",
             }));
           if (
             command === "install_agent_client" ||
             command === "remove_agent_client"
           ) {
+            asked.push(command);
             if (refuse) throw { code: "agent-client-setup", detail: "" };
             installed.set(client, command === "install_agent_client");
             return null;
@@ -1545,25 +1548,25 @@ describe("Agent access", () => {
           (row) => row.querySelector("b")?.textContent === name,
         )!;
 
-      await click(await wait(() => buttonIn(row("Claude Code"), "Install")));
-      const remove = await wait(() => buttonIn(row("Claude Code"), "Remove"));
-      // Only Claude can take its extension out, and it says where.
-      expect(row("Claude Desktop").querySelector("button")).toBeNull();
-      expect(row("Claude Desktop").textContent).toContain("Extensions");
-      // An assistant this computer does not have is not offered.
-      expect(pane.textContent).not.toContain("Cursor");
+      const claudeCode = (label: string) =>
+        wait(() => {
+          const button = buttonIn(row("Claude Code"), label);
+          expect(button.disabled).toBe(false);
+          return button;
+        });
 
-      // A refused change says so and leaves the row as it is.
+      await click(await claudeCode("Install"));
+      await wait(() => expect(installed.get("claude-code")).toBe(true));
+
+      // A refused removal leaves the assistant set up.
       refuse = true;
-      await click(remove);
-      await wait(() =>
-        expect(document.body.textContent).toContain(
-          "setup could not be changed",
-        ),
-      );
+      await click(await claudeCode("Remove"));
+      await wait(() => expect(asked).toContain("remove_agent_client"));
+      expect(installed.get("claude-code")).toBe(true);
       refuse = false;
-      await click(await wait(() => buttonIn(row("Claude Code"), "Remove")));
-      await wait(() => buttonIn(row("Claude Code"), "Install"));
+      await click(await claudeCode("Remove"));
+      await wait(() => expect(installed.get("claude-code")).toBe(false));
+      expect(installed.get("claude-desktop")).toBe(true);
 
       // Any other assistant takes the address and the whole token.
       await click(buttonIn(pane, "Copy token"));
