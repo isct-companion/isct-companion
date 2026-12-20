@@ -24,7 +24,7 @@
     "markdown-viewer": "vite build --config apps/desktop/vite.markdown-viewer.config.ts",
     "icons:desktop": "node scripts/desktop/generate-desktop-icons.mjs",
     "core:types": "cargo run -p app-core --features ts --example export-types",
-    "backend:test": "cargo test --workspace --exclude app-ffi --locked",
+    "backend:test": "cargo test --workspace --locked --features app-core/agent,app-core/campus-printer,app-core/campus-map,app-core/ts,app-core/cli,app-ffi/ocr,app-ffi/campus-map,app-ffi/volatile-web-sessions",
     "backend:check": "cargo check --workspace --exclude app-ffi --locked",
     "rust:prune": "node scripts/rust/prune-incremental.mjs",
     "core:layers": "node scripts/checks/crate-layers.mjs",
