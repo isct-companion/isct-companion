@@ -39,8 +39,11 @@ pub mod types {
 }
 pub use about::{project_link_url, ProjectLink};
 pub use campus_print::{
-    campus_printer_capabilities, CampusPrintColor, CampusPrintJob, CampusPrintMedia,
-    CampusPrintMessage, CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities,
+    campus_print_image_layout, campus_print_is_pdf, campus_print_selection,
+    campus_printer_capabilities, CampusPrintColor, CampusPrintDocument, CampusPrintImageLayout,
+    CampusPrintJob, CampusPrintMedia, CampusPrintMessage, CampusPrintProgress, CampusPrintReport,
+    CampusPrintSelection, CampusPrintSides, CampusPrinterCapabilities, CampusPrinterState,
+    NativePrintSource,
 };
 pub use clock::{clock_offset_ms, wake_delay_ms};
 pub use credential_import::{import_otp, parse_matrix_text, OtpImportAccount};

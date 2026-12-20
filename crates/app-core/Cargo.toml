@@ -21,8 +21,8 @@ ts = ["app-jobs/ts", "dep:ts-rs", "tool-matrix/ts", "app-rules/ts", "app-school/
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
 demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
-# The campus printer: the desktops, and Android through its print service
-# (app-ffi turns it on for that target only). iOS never prints to it.
+# The campus printer: the desktops, and the phones through their own print
+# screen (app-ffi turns it on for those targets).
 campus-printer = ["app-school/campus-printer", "dep:ipp"]
 campus-vpn = ["app-school/campus-vpn"]
 # Campus Wi-Fi portal sign-in: the desktops and the phones. Apple and Windows

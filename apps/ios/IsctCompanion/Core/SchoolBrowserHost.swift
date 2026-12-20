@@ -714,7 +714,7 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         webView.reload()
     }
 
-    // MARK: Windows, dialogs, printing
+    // MARK: Windows and dialogs
 
     func webView(
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -822,19 +822,6 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         let tracker = SchoolPromptVisibility(frame: .zero)
         tracker.report = { [weak host = host] shown in host?.onNativeDialog?(id, shown) }
         alert.view.addSubview(tracker)
-    }
-
-    /// `window.print()` reaches WebKit's private
-    /// `_webView:printFrame:pdfFirstPageSize:completionHandler:`; without it
-    /// nothing happens. The page goes on at once and the panel follows, so
-    /// the print formatter never waits on a page held in `print()`.
-    @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
-    func printFrame(_ webView: WKWebView, frame: AnyObject?, pdfFirstPageSize: CGSize, completionHandler: @escaping () -> Void) {
-        completionHandler()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.host?.printPage(self)
-        }
     }
 
     // MARK: Downloads

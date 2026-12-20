@@ -3,8 +3,14 @@ name = "tool-printer"
 version = "1.0.0-rc.1"
 edition = "2021"
 rust-version = "1.90"
-description = "The campus Kyocera printer for IsctCompanion Core: student IDs, the CUPS queue for macOS, the spooler's queue on Windows, and LPD and PJL for Windows and Android"
+description = "The campus Kyocera printer for IsctCompanion Core: student IDs, the CUPS queue for macOS, the spooler's queue on Windows, and LPD and PJL for Windows, Android and iOS"
 publish = false
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# Keeping only the chosen pages of a PDF before it is sent (`pages`). No
+# default features: they add a thread pool and the local time zone, which
+# page selection never uses.
+lopdf = { version = "0.47", default-features = false }
 
 # RFC 1179 clients send from a port below 1024; std cannot bind before
 # connecting. Android gives an app no such port, so only Windows binds one.
@@ -12,7 +18,11 @@ publish = false
 socket2 = "0.6"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing"] }
 
-[target.'cfg(target_os = "android")'.dev-dependencies]
+[dev-dependencies]
+# The desktop CI hosts exercise the same PDF page-selection tests.
+lopdf = { version = "0.47", default-features = false }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dev-dependencies]
 socket2 = "0.6"
 
 [lints]

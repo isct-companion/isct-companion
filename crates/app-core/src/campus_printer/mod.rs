@@ -4,9 +4,9 @@
 //!
 //! On macOS the shell writes the PPD and runs the system's `lpadmin`
 //! with the arguments Core supplies, behind the system's admin prompt.
-//! On Windows and Android every document reaches the printer through one call,
+//! On Windows and both phones every document reaches the printer through one call,
 //! `Core::campus_print`: Windows renders to PDF for the system queue
-//! (`ipp`) and Android renders to PDF for its print service.
+//! (`ipp`) and the phones prepare a PDF on their print screen.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
@@ -16,7 +16,7 @@ use crate::Core;
 use app_school::printer;
 #[cfg(windows)]
 pub use app_school::printer::WINDOWS_QUEUE;
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub use app_school::printer::{
     CampusPrintMessage, CampusPrintOutcome, ColorMode, Media, PrintOptions, Settings, Sides,
     CAPABILITIES,
@@ -25,11 +25,13 @@ pub use app_school::printer::{CampusPrinterStatus, PrinterAccount};
 #[cfg(target_os = "macos")]
 pub use app_school::printer::{CupsInstall, CupsRefusal};
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use app_school::printer::{image, selection, Language, PDF_HEADER_WINDOW};
 #[cfg(windows)]
 pub mod ipp;
 
 impl Core {
-    /// The printer's status ([`status`]), when the person opens or clicks
+    /// The printer's status ([`printer::status`]), when the person opens or clicks
     /// the setting or an entry asks, never in the background.
     pub async fn campus_printer_status(&self) -> CampusPrinterStatus {
         printer::status(self.sessions()).await
@@ -54,8 +56,8 @@ impl Core {
 
     /// Sends `document` to the printer, billed to the verified student ID,
     /// one upload per copy: the one way a document reaches the printer on
-    /// Windows and Android. Sends run one at a time.
-    #[cfg(any(windows, target_os = "android"))]
+    /// Windows and both phones. Sends run one at a time.
+    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     pub async fn campus_print(
         &self,
         document: bytes::Bytes,
@@ -67,7 +69,28 @@ impl Core {
         outcome
     }
 
-    #[cfg(any(windows, target_os = "android"))]
+    /// Sends only `pages` (1-based) of `document`, as [`Core::campus_print`]
+    /// sends a whole one; no pages means every page. The phones' own print
+    /// screen chooses pages, which the printer cannot pick out of a PDF it
+    /// renders itself, so the document sent holds just those pages.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub async fn campus_print_pages(
+        &self,
+        document: bytes::Bytes,
+        title: String,
+        options: PrintOptions,
+        pages: Vec<u32>,
+    ) -> CampusPrintOutcome {
+        if pages.is_empty() {
+            return self.campus_print(document, title, options).await;
+        }
+        match printer::select_pages(document, pages).await {
+            Ok(kept) => self.campus_print(kept, title, options).await,
+            Err(outcome) => outcome,
+        }
+    }
+
+    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     async fn send_campus_print(
         &self,
         document: bytes::Bytes,

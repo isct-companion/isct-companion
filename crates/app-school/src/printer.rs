@@ -1,4 +1,4 @@
-//! The campus printer (lpd://172.20.83.212/kyocera): the desktops and Android.
+//! The campus printer (lpd://172.20.83.212/kyocera): the desktops and both phones.
 //!
 //! The printer bills each job to the student ID in the LPD user field and
 //! authenticates nothing, so what Core guarantees is where the ID comes
@@ -23,11 +23,18 @@
 
 use super::session::{auth::SchoolAuthProfile, SchoolSessions, WebStop};
 use serde::Serialize;
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tool_printer::StudentId;
+
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+pub mod image;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use tool_printer::pjl::{Language, PDF_HEADER_WINDOW};
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+pub mod selection;
 
 /// The account whose name is the student ID.
 const STUDENT_ACCOUNT: SchoolAuthProfile = SchoolAuthProfile::TokyoTech;
@@ -135,6 +142,20 @@ async fn installed() -> bool {
     })
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+impl CampusPrinterStatus {
+    /// A print can go ahead only with a verified account and a reachable printer.
+    pub fn readiness(self) -> Result<String, CampusPrintMessage> {
+        match (self.account, self.reach) {
+            (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => Ok(student_id),
+            (PrinterAccount::Ready { .. }, PrinterReach::Unreachable) => {
+                Err(CampusPrintOutcome::Unreachable { printed: 0 }.message())
+            }
+            (account, _) => Err(CampusPrintOutcome::Account { account }.message()),
+        }
+    }
+}
+
 /// One TCP connect to `address` within `within`.
 async fn probe_at(address: SocketAddr, within: Duration) -> PrinterReach {
     match tokio::time::timeout(within, tokio::net::TcpStream::connect(address)).await {
@@ -162,8 +183,8 @@ pub enum CupsRefusal {
     Login,
 }
 
-/// How a print from the Windows system queue or Android's print service ended.
-#[cfg(any(windows, target_os = "android"))]
+/// How a print from the Windows system queue or a phone's print screen ended.
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CampusPrintOutcome {
     /// LPD acknowledged every copy; physical printing is not reported.
@@ -176,6 +197,11 @@ pub enum CampusPrintOutcome {
     InvalidCopies,
     /// Larger than `CAPABILITIES.max_document_bytes`: nothing was sent.
     TooLarge,
+    /// Only some pages were chosen and they could not be taken out of the
+    /// document (PostScript, or a PDF whose pages cannot be read): nothing
+    /// was sent.
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    PagesNotSelectable,
     /// No connection for the next copy: it and the later ones were not
     /// sent. `printed` copies before it were accepted.
     Unreachable { printed: u32 },
@@ -192,14 +218,14 @@ pub enum CampusPrintOutcome {
 /// Words for the person: a key in the shared catalogs
 /// (`resources/locales`) and the values its `{{name}}` placeholders take.
 /// Every shell shows a print's end through this one mapping.
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CampusPrintMessage {
     pub key: &'static str,
     pub args: BTreeMap<&'static str, u32>,
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 impl CampusPrintMessage {
     fn new(key: &'static str) -> Self {
         Self {
@@ -224,15 +250,15 @@ impl CampusPrintMessage {
     }
 }
 
-/// How a print ended, with its message for the print service.
-#[cfg(any(windows, target_os = "android"))]
+/// How a print ended, with its message for the shell.
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CampusPrintReport {
     pub printed: bool,
     pub message: CampusPrintMessage,
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 impl CampusPrintOutcome {
     pub fn printed(&self) -> bool {
         matches!(self, Self::Printed { .. })
@@ -251,6 +277,8 @@ impl CampusPrintOutcome {
                 }
             }),
             Self::NotPrintable => M::new("campusPrint.result.notAPdf"),
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            Self::PagesNotSelectable => M::new("campusPrint.result.pagesNotApplied"),
             Self::InvalidCopies => M::with(
                 "campusPrint.result.copiesRange",
                 "max",
@@ -279,6 +307,7 @@ impl CampusPrintOutcome {
         }
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn report(&self) -> CampusPrintReport {
         CampusPrintReport {
             printed: self.printed(),
@@ -287,24 +316,25 @@ impl CampusPrintOutcome {
     }
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub use tool_printer::{
     document::PrintOptions,
     pjl::{ColorMode, Settings, Sides},
 };
 
 /// A sheet the printer takes.
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Media {
     A4,
     Letter,
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 impl Media {
     /// Its IPP `media` keyword (PWG 5101.1).
-    pub fn keyword(self) -> &'static str {
+    #[cfg(windows)]
+    pub(crate) fn keyword(self) -> &'static str {
         match self {
             Self::A4 => "iso_a4_210x297mm",
             Self::Letter => "na_letter_8.5x11in",
@@ -319,8 +349,8 @@ impl Media {
     }
 }
 
-/// The capabilities shared by the Windows IPP queue and Android's print service.
-#[cfg(any(windows, target_os = "android"))]
+/// The capabilities shared by the Windows IPP queue and the phones' print screen.
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub struct Capabilities {
     /// The paper it takes; the first is the default.
     pub media: [Media; 2],
@@ -335,7 +365,7 @@ pub struct Capabilities {
     pub margin: i32,
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub const CAPABILITIES: Capabilities = Capabilities {
     media: [Media::A4, Media::Letter],
     defaults: Settings {
@@ -343,7 +373,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
         color: ColorMode::Mono,
     },
     max_copies: tool_printer::document::MAX_COPIES,
-    max_document_bytes: 64 * 1024 * 1024,
+    max_document_bytes: include!("printer/max-document-mib.json") * 1024 * 1024,
     margin: 423,
 };
 
@@ -387,9 +417,34 @@ pub fn cups_install(
     })
 }
 
+/// The printer cannot select pages itself. Give it a PDF with just the requested pages.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub async fn select_pages(document: bytes::Bytes, pages: Vec<u32>) -> Result<bytes::Bytes, CampusPrintOutcome> {
+        if document.len() > CAPABILITIES.max_document_bytes {
+            return Err(CampusPrintOutcome::TooLarge);
+        }
+        match tool_printer::pjl::Language::detect(&document) {
+            None => return Err(CampusPrintOutcome::NotPrintable),
+            Some(tool_printer::pjl::Language::PostScript) => {
+                return Err(CampusPrintOutcome::PagesNotSelectable)
+            }
+            Some(tool_printer::pjl::Language::Pdf) => {}
+        }
+        let kept =
+            tokio::task::spawn_blocking(move || tool_printer::pages::keep(&document, &pages)).await;
+        match kept {
+            Ok(Ok(kept)) => Ok(kept.into()),
+            Ok(Err(error)) => {
+                log::info!("[campus-printer] pages not kept: {error}");
+                Err(CampusPrintOutcome::PagesNotSelectable)
+            }
+            Err(_) => Err(CampusPrintOutcome::PagesNotSelectable),
+        }
+}
+
 /// Sends `document`, billed to `student`, one upload per copy, once every
 /// earlier send holding `turn` has ended.
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub async fn send(
     turn: std::sync::Arc<tokio::sync::Mutex<()>>,
     student: StudentId,
@@ -409,7 +464,7 @@ pub async fn send(
 }
 
 /// Sends once every earlier send holding `turn` has ended.
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 async fn send_in_turn(
     turn: std::sync::Arc<tokio::sync::Mutex<()>>,
     server: SocketAddr,
@@ -426,7 +481,7 @@ async fn send_in_turn(
     map_send_result(sent)
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 fn map_send_result(
     sent: Result<Result<u32, tool_printer::document::PrintError>, tokio::task::JoinError>,
 ) -> CampusPrintOutcome {

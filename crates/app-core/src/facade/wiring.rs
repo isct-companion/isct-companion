@@ -201,7 +201,7 @@ impl Core {
             finder: Default::default(),
             widgets,
             app_updates,
-            #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
+            #[cfg(all(feature = "campus-printer", any(windows, target_os = "android", target_os = "ios")))]
             campus_print_turn: Default::default(),
         }
     }
