@@ -19,8 +19,6 @@ struct TimetableScreen: View {
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
     @State private var eventForm: EventRequest?
-    /// Long presses on empty cells, for their haptic.
-    @State private var cellPresses = 0
     @State private var dragOffset: CGFloat = 0
     /// How far the shown week's days have scrolled past Monday; a neighbour
     /// always rests at Monday.
@@ -105,7 +103,6 @@ struct TimetableScreen: View {
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .background(Theme.bg)
         .sensoryFeedback(.selection, trigger: ticks.count)
-        .sensoryFeedback(.impact(weight: .medium), trigger: cellPresses)
         .toolbar(.hidden, for: .navigationBar)
         // The page opens on Core's week for today, and follows it when that
         // changes (midnight, a weekend day the week now shows) unless the
@@ -336,10 +333,7 @@ struct TimetableScreen: View {
                     maxShift: maxShift(week), today: today, current: current,
                     openExam: { examDetails = TimetableExamSelection(block: $0) },
                     openEvent: { eventForm = .stored($0.id) },
-                    addEvent: { day, periods in
-                        cellPresses += 1
-                        eventForm = .new(day: day, periods: periods)
-                    },
+                    addEvent: { day, periods in eventForm = .new(day: day, periods: periods) },
                     turn: { turn($0) },
                     weekdayRow: { if weekdayRowHeight != $0 { weekdayRowHeight = $0 } }
                 )

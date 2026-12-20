@@ -182,15 +182,19 @@ struct WeekGrid: View, Equatable {
         }
     }
 
-    /// One cell per teaching block under the classes: a long press opens a
-    /// new weekly event there.
+    /// One cell per teaching block under the classes: a long press adds a
+    /// weekly event there, as a right click on the desktop timetable does.
     private func emptyCells(_ day: Date, axis: TimetableAxis) -> some View {
         ZStack(alignment: .top) {
             ForEach(axis.rows.filter { $0.periods?.count == 2 }, id: \.top) { row in
                 Color.clear
                     .frame(height: CGFloat(row.bottom - row.top) * rowHeight)
                     .contentShape(.rect)
-                    .onLongPressGesture { addEvent(day, row.periods) }
+                    .contextMenu {
+                        Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus") {
+                            addEvent(day, row.periods)
+                        }
+                    }
                     .padding(.top, CGFloat(row.top) * rowHeight)
                     .frame(maxHeight: .infinity, alignment: .top)
             }

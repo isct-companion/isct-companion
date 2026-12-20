@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -625,6 +626,7 @@ private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray)
             val periods = row.periods?.takeIf { it.size == 2 } ?: continue
             key(row.top) {
                 val haptics = LocalHapticFeedback.current
+                val addLabel = t("timetable.addWeeklyEventHere")
                 Box(
                     Modifier
                         .offset(y = rowHeight * row.top.toFloat())
@@ -636,6 +638,15 @@ private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray)
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 addEvent(periods)
                             })
+                        }
+                        // The gesture alone is out of TalkBack's reach, and
+                        // this is the phones' only way to add a weekly event.
+                        .semantics {
+                            Format.periods(periods)?.let { contentDescription = it }
+                            onLongClick(addLabel) {
+                                addEvent(periods)
+                                true
+                            }
                         },
                 )
             }
