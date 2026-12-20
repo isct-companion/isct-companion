@@ -3602,8 +3602,8 @@ checks:
       - crates/app-jobs/src/engine/lease.rs
       - crates/app-jobs/src/engine/gate.rs
       - crates/app-jobs/src/school/reads.rs
-      - crates/app-jobs/src/engine/driver.rs
-      - crates/app-jobs/src/engine/runs.rs
+      - crates/app-jobs/src/sync/driver.rs
+      - crates/app-jobs/src/sync/runs.rs
       - crates/app-jobs/src/sync/mod.rs
     verified: null
 
