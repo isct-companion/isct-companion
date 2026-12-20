@@ -82,8 +82,8 @@ impl Ledger {
 
     /// In one transaction: reads the preparation, checks it has not expired
     /// and that `check` accepts it, refuses while a write for its account and
-    /// assignment is not settled, and records the write `operation` makes of
-    /// it with its snapshot references. Once it commits, the preparation's
+    /// assignment is not settled, and records the operation with its snapshot
+    /// references. Once it commits, the preparation's
     /// expiry no longer matters.
     pub(super) fn claim(
         &self,
@@ -91,7 +91,6 @@ impl Ledger {
         now: i64,
         owner: &str,
         check: impl FnOnce(&Preparation) -> Result<(), SubmissionError>,
-        operation: impl FnOnce(&Preparation) -> Operation,
     ) -> Result<Claim, SubmissionError> {
         let claimed = self.0.claim(preparation_id, owner, |recorded| {
             let recorded = recorded
@@ -101,7 +100,7 @@ impl Ledger {
                 return Ok(None);
             };
             check(&preparation)?;
-            let operation = operation(&preparation);
+            let operation = Operation::new(&preparation, now);
             let row = operation_row(&operation)?;
             Ok::<_, SubmissionError>(Some((row, (preparation, operation))))
         })?;
@@ -110,7 +109,7 @@ impl Ledger {
                 Claim::Claimed(Box::new(preparation), Box::new(operation))
             }
             Claimed::Unsettled((_, operation), unsettled) => {
-                let mut busy: Vec<Operation> = decode_all(&unsettled)?;
+                let mut busy: Vec<Operation> = decode_operations(&unsettled)?;
                 // The same write, when it is among them, answers for itself.
                 let same = busy.iter().position(|other| other.key == operation.key);
                 Claim::Busy(Box::new(busy.swap_remove(same.unwrap_or(0))))
@@ -172,7 +171,7 @@ impl Ledger {
         identity: &LmsIdentity,
         assign_id: u64,
     ) -> Result<Vec<Operation>, SubmissionError> {
-        decode_all(
+        decode_operations(
             &self
                 .0
                 .unsettled(&identity.site, identity.user_id, assign_id)?,
@@ -181,7 +180,7 @@ impl Ledger {
 
     /// Unsettled writes another run owned: their executor is gone.
     pub(super) fn orphaned(&self, owner: &str) -> Result<Vec<Operation>, SubmissionError> {
-        decode_all(&self.0.orphaned(owner)?)
+        decode_operations(&self.0.orphaned(owner)?)
     }
 
     /// A write of the same content Core confirmed, while the LMS still
@@ -191,7 +190,7 @@ impl Ledger {
         key: &str,
         state: &RemoteState,
     ) -> Result<Option<Operation>, SubmissionError> {
-        Ok(decode_all::<Operation>(&self.0.succeeded(key)?)?
+        Ok(decode_operations(&self.0.succeeded(key)?)?
             .into_iter()
             .find(|operation| operation.verified.as_ref() == Some(state)))
     }
@@ -218,8 +217,8 @@ impl Ledger {
     }
 
     /// When the next check or refresh is due, in Unix seconds.
-    pub(super) fn next_due(&self) -> Result<Option<i64>, SubmissionError> {
-        Ok(self.0.next_due()?)
+    pub(super) fn next_due(&self) -> Option<i64> {
+        self.0.next_due()
     }
 
     pub(super) fn refreshes_due(&self, now: i64) -> Result<Vec<Refresh>, SubmissionError> {
@@ -274,6 +273,6 @@ fn decode<T: DeserializeOwned>(value: &str) -> Result<T, SubmissionError> {
     Ok(serde_json::from_str(value)?)
 }
 
-fn decode_all<T: DeserializeOwned>(values: &[String]) -> Result<Vec<T>, SubmissionError> {
+fn decode_operations(values: &[String]) -> Result<Vec<Operation>, SubmissionError> {
     values.iter().map(|value| decode(value)).collect()
 }

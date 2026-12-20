@@ -110,11 +110,17 @@ pub struct RemoteSubmission {
 /// The right to act on the LMS account for one account generation. A write
 /// holds one from its preflight read through its upload and save, so the
 /// account cannot change between them unnoticed.
-pub struct WritePermit {
-    /// The account generation it was taken at.
-    pub generation: u64,
-    /// The school sessions' permit; absent in a test transport.
-    pub inner: Option<Permit>,
+pub struct WritePermit(pub(super) Permit);
+
+impl WritePermit {
+    pub fn generation(&self) -> u64 {
+        self.0.generation()
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn for_test(generation: u64) -> Self {
+        Self(Permit::for_test(generation))
+    }
 }
 
 /// A snapshot file the transport uploads, read from the app data directory.

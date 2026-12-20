@@ -237,6 +237,7 @@ fn account_hold(
 /// Why a one-off read (`sync::ReadRequest`) on `lane` over `path` may
 /// not run now: the rules of [`hold`] at Interactive priority, with the
 /// account's facts for `path` when `credentials` are the sessions'.
+#[cfg(any(test, feature = "agent"))]
 pub(crate) fn request_hold(
     lane: Lane,
     account: Option<(SchoolAuthProfile, &[Credential])>,

@@ -1,5 +1,5 @@
 //! The commit gate: whether what a lease read may still be written.
-use super::guard;
+use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
 use std::{
     collections::HashMap,
@@ -37,23 +37,23 @@ impl Default for Gate {
 
 impl Gate {
     pub(crate) fn generation(&self) -> u64 {
-        guard(&self.state).generation
+        self.state.guard().generation
     }
 
     pub(crate) fn bump(&self) -> u64 {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         state.generation = state.generation.saturating_add(1);
         state.generation
     }
 
     pub(crate) fn resource(&self, key: &Key) -> u64 {
-        guard(&self.state).resources.get(key).copied().unwrap_or(0)
+        self.state.guard().resources.get(key).copied().unwrap_or(0)
     }
 
     /// Moves every key's resource under one lock, so no commit lands
     /// between them; returns their new revisions in order.
     pub(crate) fn bump_resources(&self, keys: &[Key]) -> Vec<u64> {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         keys.iter()
             .map(|key| {
                 let revision = state.resources.entry(key.clone()).or_default();
@@ -64,7 +64,7 @@ impl Gate {
     }
 
     fn enter(self: &Arc<Self>, generation: u64, resources: &[(Key, u64)]) -> Option<GateGuard> {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state.generation != generation {
             return None;
         }
@@ -87,7 +87,7 @@ pub(crate) struct GateGuard(Arc<Gate>);
 
 impl Drop for GateGuard {
     fn drop(&mut self) {
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         state.committing = state.committing.saturating_sub(1);
         self.0.committing.send_replace(state.committing);
     }

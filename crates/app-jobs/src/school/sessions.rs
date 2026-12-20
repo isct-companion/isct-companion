@@ -43,9 +43,7 @@ pub(crate) fn credentials(readers: &SchoolReaders) -> Credentials {
 
 /// A sign-in's pause without a verdict ends: the account may sign in again
 /// and the reads waiting on it go on.
-pub struct SessionPauses(pub SchoolSessions);
-
-impl Duty for SessionPauses {
+impl Duty for SchoolSessions {
     fn name(&self) -> &'static str {
         "session-pauses"
     }
@@ -53,10 +51,10 @@ impl Duty for SessionPauses {
         BackgroundWork::Network
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.0.next_hold_end()
+        self.next_hold_end()
     }
     fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
-        Box::pin(async move { self.0.lift_holds() })
+        Box::pin(async move { self.lift_holds() })
     }
 }
 

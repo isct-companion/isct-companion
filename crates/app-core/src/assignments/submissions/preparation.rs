@@ -153,7 +153,7 @@ impl SubmissionService {
         let (detail, _) = self.workspaces.detail(assignment)?;
         let module = self.workspaces.lms_module(assignment)?;
         let permit = Arc::new(self.transport.permit()?);
-        let account_generation = permit.generation;
+        let account_generation = permit.generation();
         let remote = self.read(Purpose::Prepare, module, permit, false).await?;
         // An earlier write still decides what the LMS holds; an unknown one
         // is read on its schedule, and soon.

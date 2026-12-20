@@ -7,7 +7,7 @@ use app_rules::schedule::reminders::{
     notification_plan, NotificationItem, FIRED_TTL_SECONDS, REMINDER_FIELDS, REMINDER_GRACE_SECONDS,
 };
 use app_rules::workspace::changes::loaded_fields;
-pub use duty::Reminders;
+
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -118,24 +118,6 @@ impl ReminderService {
 
     pub(crate) fn sink(&self) -> Option<Arc<dyn NotificationSink>> {
         self.0.sink.lock().ok().and_then(|sink| sink.clone())
-    }
-
-    /// When the next pass is due. `None` without a notification port.
-    pub(crate) fn next_due(&self) -> Option<DateTime<Utc>> {
-        #[cfg(not(feature = "mobile-reminders"))]
-        self.sink()?;
-        #[cfg(feature = "mobile-reminders")]
-        if self.sink().is_none() && self.mobile_port().is_none() {
-            return None;
-        }
-        Some(
-            self.0
-                .next
-                .lock()
-                .ok()
-                .and_then(|next| *next)
-                .unwrap_or_else(app_infra::clock::now),
-        )
     }
 
     /// A handle for the store's commit observer, which must not keep the

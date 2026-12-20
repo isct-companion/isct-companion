@@ -2,7 +2,7 @@
 //! whoever waits for a key's read (`d/cy7j2w`).
 #[cfg(any(test, feature = "agent"))]
 use super::super::{
-    engine::{guard, Depth},
+    engine::Depth,
     school::{
         holds::{credential_path, request_hold},
         keys::{profile_of, Lane},
@@ -11,14 +11,34 @@ use super::super::{
 use super::{
     super::{
         engine::{Lease, Priority},
-        school::KeyEnd,
+        school::{Held, KeyEnd},
     },
     plan_engine::State,
-    PlanEngine, ReadRefused,
+    PlanEngine,
 };
-use app_rules::freshness::Key;
+#[cfg(any(test, feature = "agent"))]
+use app_infra::lock::Guarded;
+use app_rules::freshness::{failure::ReadFailure, Key};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
+
+/// Why a requested read did not complete.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ReadRefused {
+    /// It cannot run now, for this reason; nothing was sent.
+    #[error("The read waits ({0:?})")]
+    Held(Held),
+    /// A reset or the account's barrier ended it.
+    #[error("The read was cancelled")]
+    Cancelled,
+    #[error("The read timed out")]
+    Deadline,
+    /// The read ran and failed (a refreshed key's error kind).
+    #[error("The read failed ({0})")]
+    Failed(ReadFailure),
+    #[error("Core has stopped")]
+    Stopped,
+}
 
 /// A second press of a refresh button within this time joins the first.
 pub(super) const MANUAL_JOIN: Duration = Duration::from_secs(30);
@@ -70,13 +90,13 @@ impl PlanEngine {
     /// key cannot end yet lasts until it can; the caller bounds it.
     #[cfg(any(test, feature = "agent"))]
     pub async fn refresh_key(&self, key: Key, revision: u64) -> Result<(), ReadRefused> {
-        let credentials = self.job().live();
+        let credentials = self.0.job.live();
         let account =
             profile_of(key.dataset).map(|profile| (profile, credential_path(&key, Depth::Full)));
         self.ensure_started();
         let (reply, answer) = oneshot::channel();
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             if state.stopped {
                 return Err(ReadRefused::Stopped);
             }

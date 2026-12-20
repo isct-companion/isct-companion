@@ -1,9 +1,10 @@
 //! The duties the engine holds, and starting those that are due.
 use super::{
-    super::engine::{guard, BackgroundWork, Duty},
+    super::engine::{BackgroundWork, Duty},
     plan_engine::State,
     PlanEngine,
 };
+use app_infra::lock::Guarded;
 use std::sync::Arc;
 
 /// One duty as the engine holds it.
@@ -38,7 +39,7 @@ pub(super) fn allowed_work(state: &State) -> impl Fn(BackgroundWork) -> bool {
 impl PlanEngine {
     /// Adds a deadline duty; the engine runs it whenever it is due.
     pub fn register(&self, duty: Arc<dyn Duty>) {
-        guard(&self.0.state).duties.push(Slot::new(duty));
+        self.0.state.guard().duties.push(Slot::new(duty));
         self.0.wake.notify_one();
     }
 
@@ -54,7 +55,7 @@ impl PlanEngine {
             return;
         };
         let idle = {
-            let state = guard(&self.0.state);
+            let state = self.0.state.guard();
             if state.stopped {
                 return;
             }
@@ -75,7 +76,7 @@ impl PlanEngine {
                 continue;
             }
             {
-                let mut state = guard(&self.0.state);
+                let mut state = self.0.state.guard();
                 let Some(slot) = state.duties.get_mut(index) else {
                     continue;
                 };
@@ -89,13 +90,13 @@ impl PlanEngine {
             let started = self.0.tasks.spawn_on(&handle, async move {
                 log::debug!(target: "app_jobs::engine", "{name} runs");
                 duty.run().await;
-                if let Some(slot) = guard(&engine.0.state).duties.get_mut(index) {
+                if let Some(slot) = engine.0.state.guard().duties.get_mut(index) {
                     slot.running = false;
                 }
                 engine.0.wake.notify_one();
             });
             if !started {
-                if let Some(slot) = guard(&self.0.state).duties.get_mut(index) {
+                if let Some(slot) = self.0.state.guard().duties.get_mut(index) {
                     slot.running = false;
                 }
             }

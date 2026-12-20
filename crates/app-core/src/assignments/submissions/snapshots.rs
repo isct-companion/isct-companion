@@ -11,7 +11,7 @@
 //! commit. A crash in between leaves objects nobody names, never a name
 //! without its object. Collection runs in maintenance only, under the same
 //! lock, after the references it drops have committed.
-use super::{SnapshotFile, SubmissionError};
+use super::{Preparation, SnapshotFile, SubmissionError};
 use app_infra::files;
 use app_local::{files::workspaces::HandInError, store::StoreRoot};
 use app_school::moodle::submission::UploadFile;
@@ -119,11 +119,11 @@ impl Snapshots {
     /// Places the capture's objects, then runs `commit`, the ledger
     /// transaction that records the references to them, all under the
     /// publication lock.
-    pub(super) fn publish<T>(
+    pub(super) fn publish(
         &self,
         capture: Option<Capture>,
-        commit: impl FnOnce() -> Result<T, SubmissionError>,
-    ) -> Result<T, SubmissionError> {
+        commit: impl FnOnce() -> Result<Preparation, SubmissionError>,
+    ) -> Result<Preparation, SubmissionError> {
         let _publication = self
             .publication
             .lock()

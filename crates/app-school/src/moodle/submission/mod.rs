@@ -136,14 +136,6 @@ impl LmsSubmissions {
         (Self { client, sessions }, WriteGrant { _sealed: () })
     }
 
-    /// The school sessions' permit a write holds.
-    fn inner(permit: &WritePermit) -> Result<&Permit, TransportError> {
-        permit
-            .inner
-            .as_ref()
-            .ok_or_else(|| TransportError::NotSent("no account permit".into()))
-    }
-
     /// A write's attempt: nothing sent yet. Its token writes need no site
     /// session; only a token launch gets one.
     async fn write_attempt(&self, permit: &Permit) -> Attempt {
@@ -278,7 +270,7 @@ impl LmsSubmissions {
         permit: &WritePermit,
         files: &[UploadFile],
     ) -> Result<u64, TransportError> {
-        let attempt = self.write_attempt(Self::inner(permit)?).await;
+        let attempt = self.write_attempt(&permit.0).await;
         let token = self.client.token(&attempt).await.map_err(read_error)?;
         let url = lms_url(MoodleWrite::UploadDraftFile.name()).map_err(read_error)?;
         let mut draft = 0_u64;
@@ -356,7 +348,7 @@ impl LmsSubmissions {
         write: MoodleWrite,
         args: &Value,
     ) -> Result<Value, TransportError> {
-        let attempt = self.write_attempt(Self::inner(permit)?).await;
+        let attempt = self.write_attempt(&permit.0).await;
         let token = self.client.token(&attempt).await.map_err(read_error)?;
         let mut form = vec![
             ("wstoken".to_string(), token.expose().to_string()),
@@ -383,7 +375,7 @@ impl LmsSubmissions {
         self.sessions
             .run(
                 Site::Lms,
-                Self::inner(permit)?,
+                &permit.0,
                 tokio::time::Instant::now() + READ_DEADLINE,
                 &mut ReadUser(self),
             )
@@ -398,10 +390,7 @@ impl SubmissionTransport for LmsSubmissions {
             .sessions
             .permit(SchoolAuthProfile::Science)
             .ok_or_else(|| TransportError::NotSent("signing out or resetting".into()))?;
-        Ok(WritePermit {
-            generation: permit.generation(),
-            inner: Some(permit),
-        })
+        Ok(WritePermit(permit))
     }
 
     fn read(
@@ -414,7 +403,7 @@ impl SubmissionTransport for LmsSubmissions {
             self.sessions
                 .run(
                     Site::Lms,
-                    Self::inner(&permit)?,
+                    &permit.0,
                     tokio::time::Instant::now() + READ_DEADLINE,
                     &mut ReadSubmission {
                         submissions: &self,

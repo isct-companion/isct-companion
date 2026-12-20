@@ -8,17 +8,21 @@ mod duties;
 mod hints;
 mod inputs;
 mod lanes;
+#[cfg(feature = "agent")]
 mod one_off;
 mod plan_engine;
 mod presses;
 mod record;
 mod runs;
 
-pub use one_off::{ReadRefused, ReadRequest};
+use app_infra::lock::Guarded;
+#[cfg(feature = "agent")]
+pub use one_off::ReadRequest;
 pub use plan_engine::{AdmissionGuard, PlanEngine, PlanHints};
+pub use presses::ReadRefused;
 
 use super::{
-    engine::{guard, Lease, WakeDirective},
+    engine::{Lease, WakeDirective},
     public::{announcements, references},
     school::{
         self,
@@ -62,7 +66,7 @@ struct Accounts {
 }
 
 /// What the keyed reads share while Core runs.
-pub struct SyncJob {
+struct SyncJob {
     store: DataStore,
     auth: Arc<SchoolAuthService>,
     events: OnceLock<JobEvents>,
@@ -121,7 +125,7 @@ impl SyncJob {
     }
 
     fn readers(&self) -> Option<SchoolReaders> {
-        guard(&self.school).clone()
+        self.school.guard().clone()
     }
 
     /// The credential facts as the school sessions hold them now. Read before
@@ -204,6 +208,7 @@ impl SyncJob {
     }
 
     /// Why a one-off read queued for `lane` may not run after all.
+    #[cfg(feature = "agent")]
     fn lane_hold(lane: Lane, state: &Planning, now: DateTime<Utc>) -> Option<Held> {
         holds::request_hold(lane, None, &state.facts, None, now)
     }
@@ -341,7 +346,7 @@ impl SyncJob {
     fn publish(&self, engine: &PlanEngine, directive: Option<WakeDirective>) {
         let snapshot = engine.snapshot();
         let changed = {
-            let mut published = guard(&self.published);
+            let mut published = self.published.guard();
             let changed = published.as_ref() != Some(&snapshot);
             if changed {
                 *published = Some(snapshot.clone());
@@ -384,7 +389,7 @@ fn shown(snapshot: &SchoolSessionSnapshot) -> HashMap<SchoolAuthProfile, Shown> 
 impl PlanEngine {
     /// Where snapshots go. Set once, by the facade.
     pub fn set_events(&self, events: JobEvents) {
-        let _ = self.job().events.set(events);
+        let _ = self.0.job.events.set(events);
     }
 
     /// The school sessions and clients LMS and 教務Web keys read with. The
@@ -400,9 +405,9 @@ impl PlanEngine {
                     engine.reevaluate();
                 }
             }));
-        *guard(&self.job().school) = Some(readers);
+        *self.0.job.school.guard() = Some(readers);
         {
-            let mut accounts = guard(&self.job().accounts);
+            let mut accounts = self.0.job.accounts.guard();
             if snapshot.revision >= accounts.revision {
                 accounts.shown = shown(&snapshot);
                 accounts.revision = snapshot.revision;
@@ -416,7 +421,7 @@ impl PlanEngine {
     pub(crate) fn observe(&self, snapshot: &SchoolSessionSnapshot) {
         let sessions = shown(snapshot);
         {
-            let mut accounts = guard(&self.job().accounts);
+            let mut accounts = self.0.job.accounts.guard();
             if snapshot.revision < accounts.revision {
                 return;
             }
@@ -431,14 +436,14 @@ impl PlanEngine {
 
     /// The current snapshot, as last sent or newer.
     pub fn snapshot(&self) -> SyncSnapshot {
-        let state = guard(&self.0.state);
+        let state = self.0.state.guard();
         snapshot::build(snapshot::Parts {
             generation: self.generation(),
             resetting: state.closed > 0,
             batches: &state.batches,
             leased: &state.leases.keys().cloned().collect(),
             plan: &state.plan,
-            sessions: &guard(&self.job().accounts).shown,
+            sessions: &self.0.job.accounts.guard().shown,
             inputs: &state.job.inputs,
             now: app_infra::clock::now(),
         })
@@ -454,7 +459,7 @@ impl PlanEngine {
         work: impl FnOnce(&app_local::store::Transaction<'_>) -> Result<(), app_local::store::DataError>,
     ) -> bool {
         school::LeaseWriter {
-            store: self.job().store.clone(),
+            store: self.0.job.store.clone(),
             pass: super::engine::Pass {
                 gate: self.0.gate.clone(),
                 generation,

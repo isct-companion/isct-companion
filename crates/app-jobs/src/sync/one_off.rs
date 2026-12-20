@@ -1,48 +1,23 @@
 //! One-off reads of a school account, for the LMS writes: admitted or refused
 //! at once, run in a lane's slot, never queued behind a fact and never tried
 //! again.
-#[cfg(any(test, feature = "agent"))]
 use super::super::school::{credentials, holds::request_hold};
 use super::{
-    super::{
-        engine::guard,
-        school::{holds::Credential, keys::Lane, Held},
-    },
-    plan_engine::State,
-    PlanEngine,
+    super::school::{holds::Credential, keys::Lane},
+    PlanEngine, ReadRefused,
 };
 use app_infra::http::BoxFuture;
-use app_rules::freshness::failure::ReadFailure;
-#[cfg(any(test, feature = "agent"))]
+use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
+use app_school::moodle::submission::{RemoteSubmission, TransportError};
 use app_school::session::auth::SchoolAuthProfile;
-use std::{any::Any, sync::Arc, time::Duration};
-#[cfg(any(test, feature = "agent"))]
+use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-/// Why a one-off read did not run. Only the desktop's LMS writes read
-/// this way today (`approach/desktop-only-features-compiled-out`).
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
-pub enum ReadRefused {
-    /// It cannot run now, for this reason; nothing was sent.
-    #[error("The read waits ({0:?})")]
-    Held(Held),
-    /// A reset or the account's barrier ended it.
-    #[error("The read was cancelled")]
-    Cancelled,
-    #[error("The read timed out")]
-    Deadline,
-    /// The read ran and failed (a refreshed key's error kind).
-    #[error("The read failed ({0})")]
-    Failed(ReadFailure),
-    #[error("Core has stopped")]
-    Stopped,
-}
-
-type Output = Arc<dyn Any + Send + Sync>;
-pub(super) type Outcome = Result<Output, ReadRefused>;
-type Work = Box<dyn FnOnce(CancellationToken) -> BoxFuture<'static, Output> + Send>;
+type Output = Result<RemoteSubmission, TransportError>;
+type Outcome = Result<Output, ReadRefused>;
+type Work = Box<dyn FnOnce() -> BoxFuture<'static, Output> + Send>;
 
 /// A one-off read the engine admits like a key: the same holds, the lane's
 /// slots, the engine's ownership and a reset's cancellation. Requests with
@@ -57,25 +32,32 @@ pub struct ReadRequest {
     pub deadline: Duration,
 }
 
+#[derive(Default)]
+pub(super) struct Queue {
+    pub(super) waiting: std::collections::VecDeque<Pending>,
+    pub(super) answers: std::collections::HashMap<String, watch::Sender<Option<Outcome>>>,
+    pub(super) running: std::collections::HashMap<String, CancellationToken>,
+}
+
 pub(super) struct Pending {
     pub(super) request: ReadRequest,
     work: Work,
 }
 
-/// Ends every one-off read: the queued ones answered, the running ones
-/// cancelled (they answer themselves).
-pub(super) fn cancel_requests(state: &mut State) {
-    for pending in std::mem::take(&mut state.reads) {
-        if let Some(sender) = state.answers.remove(&pending.request.key) {
-            sender.send_replace(Some(Err(ReadRefused::Cancelled)));
+impl Queue {
+    /// Answer queued reads and cancel running ones, which answer themselves.
+    pub(super) fn cancel(&mut self) {
+        for pending in self.waiting.drain(..) {
+            if let Some(sender) = self.answers.remove(&pending.request.key) {
+                sender.send_replace(Some(Err(ReadRefused::Cancelled)));
+            }
         }
-    }
-    for cancel in state.running.values() {
-        cancel.cancel();
+        for cancel in self.running.values() {
+            cancel.cancel();
+        }
     }
 }
 
-#[cfg(any(test, feature = "agent"))]
 impl PlanEngine {
     /// A write starts on `key`'s resource: a read leased before now does not
     /// commit. Returns the revision a read after the write has.
@@ -86,17 +68,20 @@ impl PlanEngine {
     /// Runs `work` once the request's lane has a slot. One held now is refused
     /// at once with the reason. The engine owns the read: a caller that stops
     /// waiting leaves it running, and a reset cancels it.
-    pub async fn read<T, F>(&self, request: ReadRequest, work: F) -> Result<T, ReadRefused>
+    pub async fn read_submission<F>(
+        &self,
+        request: ReadRequest,
+        work: F,
+    ) -> Result<Output, ReadRefused>
     where
-        T: Clone + Send + Sync + 'static,
-        F: FnOnce(CancellationToken) -> BoxFuture<'static, T> + Send + 'static,
+        F: FnOnce() -> BoxFuture<'static, Output> + Send + 'static,
     {
         // Without sessions (an engine built alone) the read's own
         // transport decides what it can reach: no credentials, no account.
-        let credentials = self.job().readers().as_ref().map(credentials);
+        let credentials = self.0.job.readers().as_ref().map(credentials);
         self.ensure_started();
         let mut answer = {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             if state.stopped {
                 return Err(ReadRefused::Stopped);
             }
@@ -109,16 +94,13 @@ impl PlanEngine {
             ) {
                 return Err(ReadRefused::Held(held));
             }
-            match state.answers.get(&request.key) {
+            match state.requests.answers.get(&request.key) {
                 Some(sender) => sender.subscribe(),
                 None => {
                     let (sender, answer) = watch::channel(None);
-                    state.answers.insert(request.key.clone(), sender);
-                    let work: Work = Box::new(move |cancel| {
-                        let read = work(cancel);
-                        Box::pin(async move { Arc::new(read.await) as Output })
-                    });
-                    state.reads.push_back(Pending { request, work });
+                    state.requests.answers.insert(request.key.clone(), sender);
+                    let work: Work = Box::new(work);
+                    state.requests.waiting.push_back(Pending { request, work });
                     answer
                 }
             }
@@ -127,22 +109,15 @@ impl PlanEngine {
         let outcome = answer
             .wait_for(Option::is_some)
             .await
-            .map_err(|_| ReadRefused::Stopped)?
-            .clone()
-            .ok_or(ReadRefused::Stopped)?;
-        outcome?
-            .downcast_ref::<T>()
-            .cloned()
-            .ok_or(ReadRefused::Stopped)
+            .map_err(|_| ReadRefused::Stopped)?;
+        outcome.clone().ok_or(ReadRefused::Stopped)?
     }
-}
 
-impl PlanEngine {
     /// One one-off read, from its slot to its answer.
     pub(super) async fn run_request(self, pending: Pending, cancel: CancellationToken) {
         let Pending { request, work } = pending;
         let generation = self.0.gate.generation();
-        let read = work(cancel.clone());
+        let read = work();
         let outcome = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(ReadRefused::Cancelled),
@@ -157,10 +132,10 @@ impl PlanEngine {
             Err(ReadRefused::Cancelled)
         };
         {
-            let mut state = guard(&self.0.state);
-            state.running.remove(&request.key);
+            let mut state = self.0.state.guard();
+            state.requests.running.remove(&request.key);
             state.free_slot(request.lane);
-            if let Some(sender) = state.answers.remove(&request.key) {
+            if let Some(sender) = state.requests.answers.remove(&request.key) {
                 sender.send_replace(Some(outcome));
             }
         }

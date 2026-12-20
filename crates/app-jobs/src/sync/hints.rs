@@ -1,17 +1,15 @@
 //! What shells and the school pages tell the sync, as engine facts and keys
 //! asked for by hand.
 use super::{
-    super::{
-        engine::guard,
-        school::{
-            inputs::Inputs,
-            keys::{current_course_keys, scope_keys},
-            Hint, Scope, View,
-        },
+    super::school::{
+        inputs::Inputs,
+        keys::{current_course_keys, scope_keys},
+        Hint, Scope, View,
     },
     presses::Asked,
     PlanEngine, PlanHints,
 };
+use app_infra::lock::Guarded;
 use app_rules::freshness::{Dataset, Key};
 use app_rules::school::site::SchoolSite;
 use app_school::session::auth::SchoolAuthProfile;
@@ -167,7 +165,7 @@ impl PlanEngine {
             }
             Hint::Open { view } => {
                 if let View::Course { lms_course_id } = &view {
-                    guard(&self.job().shown).extend(
+                    self.0.job.shown.guard().extend(
                         [Dataset::LmsCourse, Dataset::LmsAssign]
                             .map(|dataset| Key::new(dataset, lms_course_id.to_string())),
                     );
@@ -192,7 +190,7 @@ impl PlanEngine {
     /// lock: the sessions never call back under it. Returns whether any
     /// host was let through.
     fn probe_paused_hosts(&self) -> bool {
-        let Some(readers) = self.job().readers() else {
+        let Some(readers) = self.0.job.readers() else {
             return false;
         };
         let mut paused = Vec::new();

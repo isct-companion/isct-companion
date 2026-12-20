@@ -2,7 +2,7 @@
 //! and a worker's way through its lane's keys.
 use super::{
     super::{
-        engine::{guard, Lease},
+        engine::Lease,
         school::{holds::Credentials, keys::Lane, KeyEnd},
         status::snapshot::FailedKey,
     },
@@ -13,6 +13,7 @@ use super::{
     runs::update_batches,
     Ended, PlanEngine, SyncJob,
 };
+use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
 use std::{
     collections::{HashMap, HashSet},
@@ -26,7 +27,7 @@ impl PlanEngine {
                 _ = self.0.wake.notified() => {}
                 _ = self.0.tasks.closed() => break,
             }
-            let evaluate = std::mem::take(&mut guard(&self.0.state).evaluate);
+            let evaluate = std::mem::take(&mut self.0.state.guard().evaluate);
             if evaluate {
                 self.evaluate().await;
             }
@@ -37,13 +38,13 @@ impl PlanEngine {
     }
 
     pub(super) async fn evaluate(&self) {
-        let Some(inputs) = self.job().load_inputs().await else {
+        let Some(inputs) = self.0.job.load_inputs().await else {
             return;
         };
         let live = self.0.job.live();
         let now = app_infra::clock::now();
         let instant = Instant::now();
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         state.last_evaluated = Some(instant);
         let fresh =
             |at: Instant, lifetime: Duration| instant.saturating_duration_since(at) < lifetime;
@@ -85,7 +86,7 @@ impl PlanEngine {
         let mut reader = None;
         loop {
             let end = lease
-                .bounded(self.job().read(&mut reader, &lease))
+                .bounded(self.0.job.read(&mut reader, &lease))
                 .await
                 .unwrap_or_else(KeyEnd::cut);
             match self.finish(lane, lease, end).await {
@@ -100,7 +101,7 @@ impl PlanEngine {
         let written = record_end(&lease, &end).await;
         let live = self.0.job.live();
         let next = {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             // A read cancelled while paused holds no slot.
             let held_slot = !state
                 .leases
@@ -109,13 +110,15 @@ impl PlanEngine {
             settle(&mut state, &lease, &end, &written, &live);
             // A queued one-off read or a paused read takes the slot first
             // (`pump`).
-            let next = if !held_slot
+            let yield_slot = !held_slot || first_paused(&state, lane).is_some();
+            #[cfg(feature = "agent")]
+            let yield_slot = yield_slot
                 || state
-                    .reads
+                    .requests
+                    .waiting
                     .iter()
-                    .any(|pending| pending.request.lane == lane)
-                || first_paused(&state, lane).is_some()
-            {
+                    .any(|pending| pending.request.lane == lane);
+            let next = if yield_slot {
                 None
             } else {
                 self.lease_next(&mut state, lane, &live)

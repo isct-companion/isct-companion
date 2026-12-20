@@ -20,7 +20,9 @@ use super::super::{
     engine::{Depth, Lease},
     school::{freshness, holds::Waited, SchoolReaders},
 };
-use super::{PlanEngine, ReadRefused, ReadRequest};
+use super::PlanEngine;
+#[cfg(feature = "agent")]
+use super::{ReadRefused, ReadRequest};
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
@@ -33,12 +35,14 @@ use app_rules::{
     school::site::SchoolSite,
 };
 use app_school::hosts::Host;
+#[cfg(feature = "agent")]
+use app_school::moodle::submission::TransportError;
 use app_school::moodle::TokenFact;
 use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService};
 use app_school::session::{
     AccountFacts, SchoolSessionState, SignInAdmission, SignInPresentation, Site,
 };
-use app_school::session::{AccountWait, Network, KEY_DEADLINE};
+use app_school::session::{AccountWait, Network};
 #[cfg(not(feature = "demo"))]
 use app_school::{
     hosts::Http,
@@ -1574,6 +1578,7 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
 /// A one-off read is admitted by the engine's rules: held now (offline, a
 /// reset) it is refused at once with the reason, never queued behind a
 /// fact. Two equal reads share one run of the work, which the engine owns.
+#[cfg(feature = "agent")]
 #[tokio::test]
 async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
     let (engine, _store) = engine("read");
@@ -1586,8 +1591,10 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
     engine.hint(Hint::Network {
         network: Network::Offline,
     });
-    let held = engine.read(request("a"), |_| Box::pin(async { 1 })).await;
-    assert_eq!(held, Err(ReadRefused::Held(Held::Offline)));
+    let held = engine
+        .read_submission(request("a"), || Box::pin(std::future::pending()))
+        .await;
+    assert!(matches!(held, Err(ReadRefused::Held(Held::Offline))));
 
     engine.hint(Hint::Network {
         network: Network::Wifi,
@@ -1599,11 +1606,11 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
         let release = release.clone();
         async move {
             engine
-                .read(request("b"), move |_| {
+                .read_submission(request("b"), move || {
                     Box::pin(async move {
                         runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         release.notified().await;
-                        7
+                        Err(TransportError::SignInRequired)
                     })
                 })
                 .await
@@ -1613,15 +1620,23 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
     let second = tokio::spawn(read(engine.clone()));
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     release.notify_one();
-    assert_eq!(first.await.unwrap(), Ok(7));
-    assert_eq!(second.await.unwrap(), Ok(7));
+    assert!(matches!(
+        first.await.unwrap(),
+        Ok(Err(TransportError::SignInRequired))
+    ));
+    assert!(matches!(
+        second.await.unwrap(),
+        Ok(Err(TransportError::SignInRequired))
+    ));
     assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
 
     let _admission = engine.close_admission().await;
-    assert_eq!(
-        engine.read(request("c"), |_| Box::pin(async { 1 })).await,
+    assert!(matches!(
+        engine
+            .read_submission(request("c"), || Box::pin(std::future::pending()))
+            .await,
         Err(ReadRefused::Held(Held::Resetting))
-    );
+    ));
 }
 
 /// A background 教務 read gives the lane to a page the person opened at its
@@ -1707,6 +1722,7 @@ async fn a_background_read_gives_the_lane_to_an_opened_page_at_its_safe_point() 
 /// A mobile network window can end before the worker's deadline. It must
 /// cancel that read, refuse new reads while suspended and free the slot
 /// for the first foreground request, even when it asks for the same key.
+#[cfg(feature = "agent")]
 #[tokio::test(start_paused = true)]
 async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
     use std::time::Duration as Elapsed;
@@ -1722,16 +1738,16 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
         key: "same-kyomu-read".into(),
         lane: Lane::Kyomu,
         account: None,
-        deadline: KEY_DEADLINE,
+        deadline: app_school::session::KEY_DEADLINE,
     };
     let (started, entered) = tokio::sync::oneshot::channel();
     let worker = engine.clone();
     let running = tokio::spawn(async move {
         worker
-            .read(request(), |_| {
+            .read_submission(request(), || {
                 Box::pin(async move {
                     started.send(()).unwrap();
-                    std::future::pending::<()>().await
+                    std::future::pending().await
                 })
             })
             .await
@@ -1739,20 +1755,31 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
     entered.await.unwrap();
     assert!(!engine.wait_quiet(Elapsed::from_secs(25)).await);
     assert!(engine.end_opportunity("mobile", OpportunityEnd::Finished));
-    assert_eq!(running.await.unwrap(), Err(ReadRefused::Cancelled));
-    assert_eq!(
-        engine.read(request(), |_| Box::pin(async {})).await,
+    assert!(matches!(
+        running.await.unwrap(),
+        Err(ReadRefused::Cancelled)
+    ));
+    assert!(matches!(
+        engine
+            .read_submission(request(), || Box::pin(std::future::pending()))
+            .await,
         Err(ReadRefused::Held(Held::Background))
-    );
+    ));
     advance(Elapsed::from_secs(5)).await;
     engine.hint(Hint::Resume);
     engine.hint(Hint::Foreground);
     let resumed = Instant::now();
+    let (began, at) = tokio::sync::oneshot::channel();
     let next = engine
-        .read(request(), |_| Box::pin(async { Instant::now() }))
-        .await
-        .unwrap();
-    assert_eq!(next, resumed);
+        .read_submission(request(), move || {
+            Box::pin(async move {
+                began.send(Instant::now()).unwrap();
+                Err(TransportError::SignInRequired)
+            })
+        })
+        .await;
+    assert!(matches!(next, Ok(Err(TransportError::SignInRequired))));
+    assert_eq!(at.await.unwrap(), resumed);
     engine.shutdown().await;
 }
 

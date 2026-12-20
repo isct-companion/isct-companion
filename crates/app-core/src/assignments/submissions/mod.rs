@@ -36,7 +36,6 @@ mod ledger;
 mod preparation;
 mod snapshots;
 
-pub(crate) use checks::SubmissionChecks;
 pub(crate) use preparation::{Preparation, SubmissionSummary};
 
 use super::workspaces::AssignmentWorkspaces;
@@ -638,13 +637,6 @@ impl SubmissionService {
         Ok(())
     }
 
-    /// When the `PlanEngine` next reads an unknown write or an assignment
-    /// a settled write changed.
-    pub(crate) fn next_due(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        let at = self.ledger.next_due().ok().flatten()?;
-        chrono::DateTime::from_timestamp(at, 0)
-    }
-
     /// The `PlanEngine`'s pass: reads every unknown write whose check has
     /// come, then the assignments settled writes changed.
     pub(crate) async fn run_due(&self) -> Result<(), SubmissionError> {
@@ -706,13 +698,11 @@ impl SubmissionService {
         if prepared.action == SubmissionAction::Save {
             self.check_files(&prepared).await?;
         }
-        let claimed = self.ledger.claim(
-            &request.preparation_id,
-            now,
-            &self.owner,
-            |preparation| confirm(&preparation.summary(), &request.summary),
-            |preparation| Operation::new(preparation, now),
-        )?;
+        let claimed =
+            self.ledger
+                .claim(&request.preparation_id, now, &self.owner, |preparation| {
+                    confirm(&preparation.summary(), &request.summary)
+                })?;
         let (preparation, operation) = match claimed {
             Claim::Claimed(preparation, operation) => (*preparation, *operation),
             Claim::Busy(existing) if existing.key == Operation::new(&prepared, now).key => {
@@ -771,7 +761,7 @@ impl SubmissionService {
         content: bool,
     ) -> Result<RemoteSubmission, TransportError> {
         let fence = match purpose {
-            Purpose::Prepare => format!("prepare:{}", permit.generation),
+            Purpose::Prepare => format!("prepare:{}", permit.generation()),
             Purpose::Preflight { operation } => format!("preflight:{operation}"),
             Purpose::Verify { operation, check } => format!("verify:{operation}:{check}"),
         };
@@ -780,7 +770,7 @@ impl SubmissionService {
             return Err(TransportError::NotSent("Core has stopped".into()));
         };
         let read = plan
-            .read(
+            .read_submission(
                 ReadRequest {
                     key: format!(
                         "submission:{}:{}:{fence}",
@@ -791,7 +781,7 @@ impl SubmissionService {
                     account: Some((SchoolAuthProfile::Science, TOKEN_PATH)),
                     deadline: READ_DEADLINE,
                 },
-                move |_cancel| transport.read(permit, module, content),
+                move || transport.read(permit, module, content),
             )
             .await;
         let mut remote = match read {
@@ -817,7 +807,7 @@ impl SubmissionService {
         mut operation: Operation,
     ) -> Result<SubmissionOperation, SubmissionError> {
         let permit = match self.transport.permit() {
-            Ok(permit) if permit.generation == preparation.account_generation => Arc::new(permit),
+            Ok(permit) if permit.generation() == preparation.account_generation => Arc::new(permit),
             Ok(_) => {
                 self.ledger.withdraw(&operation.id)?;
                 return Err(SubmissionError::IdentityChanged);

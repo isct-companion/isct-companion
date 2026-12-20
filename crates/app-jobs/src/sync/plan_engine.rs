@@ -19,23 +19,23 @@ use super::{
 };
 use super::{
     super::{
-        engine::{guard, Gate, WakeDirective},
+        engine::{Gate, WakeDirective},
         school::{holds::Facts, keys::Lane, planner::Candidate},
         status::snapshot::Batch,
     },
     duties::{self, Slot},
     lanes::LeaseEntry,
-    one_off::{self, Outcome, Pending, ReadRefused},
     presses::{Intent, Waiter},
-    Planning, SyncJob,
+    Planning, ReadRefused, SyncJob,
 };
+use app_infra::lock::Guarded;
 use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use app_local::store::DataStore;
 use app_rules::freshness::Key;
 use app_school::session::{auth::SchoolAuthService, Network};
 use chrono::{DateTime, Utc};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock, Weak,
@@ -43,7 +43,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{watch, Notify};
-use tokio_util::sync::CancellationToken;
 
 pub(super) struct State {
     /// What the job plans from, the app's presence included.
@@ -67,11 +66,8 @@ pub(super) struct State {
     pub(super) background_next: Option<DateTime<Utc>>,
     pub(super) duties: Vec<Slot>,
     pub(super) last_deadline_wake: Option<DateTime<Utc>>,
-    /// One-off reads waiting for a slot of their lane.
-    pub(super) reads: VecDeque<Pending>,
-    /// Every queued or running one-off read, by key, with its answer.
-    pub(super) answers: HashMap<String, watch::Sender<Option<Outcome>>>,
-    pub(super) running: HashMap<String, CancellationToken>,
+    #[cfg(feature = "agent")]
+    pub(super) requests: super::one_off::Queue,
     pub(super) waiters: HashMap<Key, Vec<Waiter>>,
     /// OS background opportunities in progress, by id: whether each
     /// allows the network. Android runs a network and a local one at once.
@@ -135,7 +131,7 @@ pub struct AdmissionGuard {
 impl Drop for AdmissionGuard {
     fn drop(&mut self) {
         {
-            let mut state = guard(&self.engine.0.state);
+            let mut state = self.engine.0.state.guard();
             state.closed = state.closed.saturating_sub(1);
             state.job.facts.presence.resetting = state.closed > 0;
             state.evaluate = true;
@@ -170,9 +166,8 @@ impl PlanEngine {
                 background_next: None,
                 duties: Vec::new(),
                 last_deadline_wake: None,
-                reads: VecDeque::new(),
-                answers: HashMap::new(),
-                running: HashMap::new(),
+                #[cfg(feature = "agent")]
+                requests: Default::default(),
                 waiters: HashMap::new(),
                 opportunities: HashMap::new(),
             }),
@@ -186,10 +181,6 @@ impl PlanEngine {
         }))
     }
 
-    pub(crate) fn job(&self) -> &SyncJob {
-        &self.0.job
-    }
-
     pub fn hints(&self) -> PlanHints {
         PlanHints(Arc::downgrade(&self.0))
     }
@@ -197,7 +188,7 @@ impl PlanEngine {
     /// Changes what the job plans from; when `change` answers true the next
     /// driver turn evaluates again. The caller wakes the driver (`wake`).
     pub(crate) fn update(&self, change: impl FnOnce(&mut Planning) -> bool) -> bool {
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         let evaluate = change(&mut state.job);
         if evaluate {
             state.evaluate = true;
@@ -214,7 +205,7 @@ impl PlanEngine {
     /// Stored facts changed outside a key (saved credentials, settings):
     /// evaluate again on the next driver turn.
     pub(crate) fn reevaluate(&self) {
-        guard(&self.0.state).evaluate = true;
+        self.0.state.guard().evaluate = true;
         self.0.wake.notify_one();
     }
 
@@ -222,7 +213,7 @@ impl PlanEngine {
     /// the foreground makes stop.
     pub(crate) fn set_foreground(&self, foreground: bool) {
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             state.job.facts.presence.foreground = foreground;
             if !foreground {
                 for lease in state.leases.values().filter(|lease| lease.front_only) {
@@ -237,7 +228,7 @@ impl PlanEngine {
     /// The OS suspended the app or let it run again.
     pub(crate) fn set_suspended(&self, suspended: bool) {
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             state.job.facts.presence.suspended = suspended;
             state.evaluate = true;
         }
@@ -245,7 +236,7 @@ impl PlanEngine {
     }
 
     pub fn prepare_background_start(&self) {
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         let presence = &mut state.job.facts.presence;
         presence.foreground = false;
         presence.suspended = true;
@@ -254,7 +245,7 @@ impl PlanEngine {
     /// Foreground is reported synchronously; a process resume can still be in flight.
     #[cfg(test)]
     pub(crate) fn in_front(&self) -> bool {
-        guard(&self.0.state).job.facts.presence.foreground
+        self.0.state.guard().job.facts.presence.foreground
     }
 
     /// Starts the driver on the shell's runtime. Later calls do nothing.
@@ -269,7 +260,7 @@ impl PlanEngine {
             return Err(RuntimeTaskError::Stopped);
         }
         // The planner evaluates once at start.
-        guard(&self.0.state).evaluate = true;
+        self.0.state.guard().evaluate = true;
         self.0.wake.notify_one();
         Ok(())
     }
@@ -296,7 +287,7 @@ impl PlanEngine {
         {
             // Bumped under the state lock: no lease of the new generation
             // can start before admission is closed.
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             state.closed += 1;
             state.job.facts.presence.resetting = true;
             self.0.gate.bump();
@@ -307,7 +298,8 @@ impl PlanEngine {
             for lease in state.leases.values() {
                 lease.cancel.cancel();
             }
-            one_off::cancel_requests(&mut state);
+            #[cfg(feature = "agent")]
+            state.requests.cancel();
             state.plan.clear();
             state.batches.clear();
             state.manual.clear();
@@ -345,13 +337,15 @@ impl PlanEngine {
     fn quiet(&self, since: Instant) -> bool {
         let live = self.0.job.live();
         let duties = {
-            let state = guard(&self.0.state);
+            let state = self.0.state.guard();
             let now = app_infra::clock::now();
+            #[cfg(feature = "agent")]
+            if !state.requests.answers.is_empty() {
+                return false;
+            }
             let reads_quiet = !state.evaluate
                 && state.last_evaluated.is_some_and(|at| at >= since)
                 && state.leases.is_empty()
-                && state.reads.is_empty()
-                && state.running.is_empty()
                 && !state.plan.iter().any(|candidate| {
                     candidate.held.is_none()
                         && SyncJob::hold(candidate, &state.job, &live, now).is_none()
@@ -391,12 +385,13 @@ impl PlanEngine {
     /// a Core dropped without `shutdown` releases the engine and its ports.
     pub fn stop(&self) {
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             state.stopped = true;
             for lease in state.leases.values() {
                 lease.cancel.cancel();
             }
-            one_off::cancel_requests(&mut state);
+            #[cfg(feature = "agent")]
+            state.requests.cancel();
             for waiters in std::mem::take(&mut state.waiters).into_values() {
                 for waiter in waiters {
                     let _ = waiter.reply.send(Err(ReadRefused::Stopped));
@@ -414,7 +409,7 @@ impl PlanEngine {
     /// Runs one evaluation now and returns the plan.
     pub(crate) async fn evaluate_now(&self) -> Vec<Candidate> {
         self.evaluate().await;
-        guard(&self.0.state).plan.clone()
+        self.0.state.guard().plan.clone()
     }
 
     /// `pump`'s slot assignment for `lane` (`fill_lane`), without running
@@ -422,14 +417,14 @@ impl PlanEngine {
     #[cfg(not(feature = "demo"))]
     pub(crate) fn fill_for_test(&self, lane: Lane) -> Vec<Lease> {
         let live = self.0.job.live();
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         self.fill_lane(&mut state, lane, super::lanes::slots(lane), &live)
     }
 
     /// A lease as `pump` would make it, without running it.
     pub(crate) fn lease_for_test(&self, lane: Lane) -> Option<Lease> {
         let live = self.0.job.live();
-        let mut state = guard(&self.0.state);
+        let mut state = self.0.state.guard();
         self.lease_next(&mut state, lane, &live)
     }
 
@@ -445,7 +440,10 @@ impl PlanEngine {
     /// Ends a read that `fill_for_test` leased, as its worker would.
     #[cfg(not(feature = "demo"))]
     pub(crate) async fn finish_for_test(&self, lease: Lease, end: KeyEnd) -> Option<Lease> {
-        let lane = guard(&self.0.state)
+        let lane = self
+            .0
+            .state
+            .guard()
             .leases
             .get(&lease.key)
             .map(|entry| entry.lane)?;
@@ -457,6 +455,6 @@ impl PlanEngine {
     pub(crate) async fn settle_for_test(&self, lease: Lease, end: KeyEnd) {
         let written = record_end(&lease, &end).await;
         let live = self.0.job.live();
-        driver::settle(&mut guard(&self.0.state), &lease, &end, &written, &live);
+        driver::settle(&mut self.0.state.guard(), &lease, &end, &written, &live);
     }
 }

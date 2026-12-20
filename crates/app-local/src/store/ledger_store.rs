@@ -9,6 +9,7 @@
 //! changes. Files are rows (`preparation_files`, `operation_files`), committed
 //! with what names them.
 use super::{DataError, StoreKind, StoreOpenError};
+use app_infra::lock::Guarded;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{
     collections::BTreeSet,
@@ -110,6 +111,8 @@ pub enum Claimed<T> {
 
 pub struct LedgerStore {
     connection: Mutex<Connection>,
+    // PlanEngine polls this on every turn, even while a writer holds SQLite.
+    next_due: Mutex<Option<i64>>,
 }
 
 impl LedgerStore {
@@ -134,6 +137,7 @@ impl LedgerStore {
             });
         }
         Ok(Self {
+            next_due: Mutex::new(earliest(&connection)?),
             connection: Mutex::new(connection),
         })
     }
@@ -240,7 +244,7 @@ impl LedgerStore {
                 )?;
             }
         }
-        transaction.commit()?;
+        self.commit_schedule(transaction)?;
         Ok(changed == 1)
     }
 
@@ -320,32 +324,36 @@ impl LedgerStore {
     /// only where no check is queued; otherwise `at` replaces the time and
     /// counts a check.
     pub fn schedule_check(&self, operation: &str, at: i64, queue: bool) -> Result<(), DataError> {
-        let connection = self.lock()?;
+        let mut connection = self.lock()?;
+        let transaction = immediate(&mut connection)?;
         if queue {
-            connection.execute(
+            transaction.execute(
                 "UPDATE operations SET next_check=COALESCE(next_check, ?2)
                  WHERE id=?1 AND state='outcome_unknown'",
                 params![operation, at],
             )?;
         } else {
-            connection.execute(
+            transaction.execute(
                 "UPDATE operations SET next_check=?2, checks=checks+1
                  WHERE id=?1 AND state='outcome_unknown'",
                 params![operation, at],
             )?;
         }
+        self.commit_schedule(transaction)
+    }
+
+    // Recompute inside the transaction so a failed query rolls everything
+    // back. Publish only after commit, still holding the writer lock.
+    fn commit_schedule(&self, transaction: Transaction<'_>) -> Result<(), DataError> {
+        let next = earliest(&transaction)?;
+        transaction.commit()?;
+        *self.next_due.guard() = next;
         Ok(())
     }
 
     /// When the next check or refresh is due, in Unix seconds.
-    pub fn next_due(&self) -> Result<Option<i64>, DataError> {
-        Ok(self.lock()?.query_row(
-            "SELECT MIN(at) FROM (
-               SELECT MIN(next_check) AS at FROM operations WHERE state='outcome_unknown'
-               UNION ALL SELECT MIN(next_attempt) FROM refresh_outbox)",
-            [],
-            |row| row.get(0),
-        )?)
+    pub fn next_due(&self) -> Option<i64> {
+        *self.next_due.guard()
     }
 
     pub fn refreshes_due(&self, now: i64) -> Result<Vec<Refresh>, DataError> {
@@ -368,18 +376,19 @@ impl LedgerStore {
 
     /// The refresh landed, or comes again at `retry`.
     pub fn refreshed(&self, operation: &str, retry: Option<i64>) -> Result<(), DataError> {
-        let connection = self.lock()?;
+        let mut connection = self.lock()?;
+        let transaction = immediate(&mut connection)?;
         match retry {
-            None => connection.execute(
+            None => transaction.execute(
                 "DELETE FROM refresh_outbox WHERE operation_id=?1",
                 [operation],
             )?,
-            Some(at) => connection.execute(
+            Some(at) => transaction.execute(
                 "UPDATE refresh_outbox SET next_attempt=?2 WHERE operation_id=?1",
                 params![operation, at],
             )?,
         };
-        Ok(())
+        self.commit_schedule(transaction)
     }
 
     /// Drops the preparations expired at `now` and the settled operations
@@ -406,6 +415,16 @@ impl LedgerStore {
             .collect::<Result<BTreeSet<_>, _>>()?;
         Ok(referenced)
     }
+}
+
+fn earliest(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    connection.query_row(
+        "SELECT MIN(at) FROM (
+               SELECT MIN(next_check) AS at FROM operations WHERE state='outcome_unknown'
+               UNION ALL SELECT MIN(next_attempt) FROM refresh_outbox)",
+        [],
+        |row| row.get(0),
+    )
 }
 
 fn connect(path: &Path) -> Result<Connection, rusqlite::Error> {

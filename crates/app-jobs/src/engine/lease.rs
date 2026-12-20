@@ -1,5 +1,6 @@
 //! The right to read one key, for as long as the engine grants it.
-use super::{gate::Pass, guard, Depth};
+use super::{gate::Pass, Depth};
+use app_infra::lock::Guarded;
 use app_local::store::DataStore;
 use app_rules::freshness::Key;
 use chrono::{DateTime, Utc};
@@ -78,7 +79,7 @@ impl LeaseControl {
 
     /// When the read must have ended if it runs on from now.
     fn deadline(&self) -> tokio::time::Instant {
-        match *guard(&self.clock) {
+        match *self.clock.guard() {
             Clock::Running(deadline) => deadline,
             Clock::Paused(left) => tokio::time::Instant::now() + left,
         }
@@ -91,11 +92,11 @@ impl LeaseControl {
             let moved = self.moved.notified();
             tokio::pin!(moved);
             moved.as_mut().enable();
-            let clock = *guard(&self.clock);
+            let clock = *self.clock.guard();
             match clock {
                 Clock::Running(deadline) => tokio::select! {
                     () = tokio::time::sleep_until(deadline) => {
-                        if matches!(*guard(&self.clock), Clock::Running(at) if at <= tokio::time::Instant::now()) {
+                        if matches!(*self.clock.guard(), Clock::Running(at) if at <= tokio::time::Instant::now()) {
                             return;
                         }
                     }
@@ -108,7 +109,7 @@ impl LeaseControl {
 
     fn pause(&self) {
         {
-            let mut clock = guard(&self.clock);
+            let mut clock = self.clock.guard();
             if let Clock::Running(deadline) = *clock {
                 *clock =
                     Clock::Paused(deadline.saturating_duration_since(tokio::time::Instant::now()));
@@ -119,7 +120,7 @@ impl LeaseControl {
 
     fn resume(&self) {
         {
-            let mut clock = guard(&self.clock);
+            let mut clock = self.clock.guard();
             if let Clock::Paused(left) = *clock {
                 *clock = Clock::Running(tokio::time::Instant::now() + left);
             }

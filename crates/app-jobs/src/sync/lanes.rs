@@ -1,13 +1,16 @@
 //! Lanes: who gets a free slot, which read gives its slot up, and the lease
 //! each slot is taken with (`d/cy7j2w`).
+#[cfg(feature = "agent")]
+use super::ReadRefused;
 use super::{
     super::{
-        engine::{guard, Lease, LeaseControl, Pass, Priority, Tier},
+        engine::{Lease, LeaseControl, Pass, Priority, Tier},
         school::{holds::Credentials, keys::Lane, planner::Candidate},
     },
     plan_engine::State,
-    PlanEngine, ReadRefused, SyncJob,
+    PlanEngine, SyncJob,
 };
+use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
 use app_school::session::KEY_DEADLINE;
 use chrono::{DateTime, Utc};
@@ -72,20 +75,22 @@ impl PlanEngine {
         let mut started = Vec::new();
         let live = self.0.job.live();
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             if state.closed > 0 || state.stopped {
                 return;
             }
             for (lane, slots) in Lane::SLOTS {
+                #[cfg(feature = "agent")]
                 while state.busy(lane) < slots {
                     let Some(index) = state
-                        .reads
+                        .requests
+                        .waiting
                         .iter()
                         .position(|pending| pending.request.lane == lane)
                     else {
                         break;
                     };
-                    let Some(pending) = state.reads.remove(index) else {
+                    let Some(pending) = state.requests.waiting.remove(index) else {
                         break;
                     };
                     let key = pending.request.key.clone();
@@ -94,22 +99,22 @@ impl PlanEngine {
                     if let Some(held) =
                         SyncJob::lane_hold(lane, &state.job, app_infra::clock::now())
                     {
-                        if let Some(sender) = state.answers.remove(&key) {
+                        if let Some(sender) = state.requests.answers.remove(&key) {
                             sender.send_replace(Some(Err(ReadRefused::Held(held))));
                         }
                         continue;
                     }
                     let cancel = CancellationToken::new();
-                    state.running.insert(key.clone(), cancel.clone());
+                    state.requests.running.insert(key.clone(), cancel.clone());
                     state.take_slot(lane);
                     if !self
                         .0
                         .tasks
                         .spawn_on(&handle, self.clone().run_request(pending, cancel))
                     {
-                        state.running.remove(&key);
+                        state.requests.running.remove(&key);
                         state.free_slot(lane);
-                        if let Some(sender) = state.answers.remove(&key) {
+                        if let Some(sender) = state.requests.answers.remove(&key) {
                             sender.send_replace(Some(Err(ReadRefused::Stopped)));
                         }
                     }
@@ -126,7 +131,7 @@ impl PlanEngine {
                 .tasks
                 .spawn_on(&handle, self.clone().work(lane, lease))
             {
-                let mut state = guard(&self.0.state);
+                let mut state = self.0.state.guard();
                 state.leases.remove(&key);
                 state.free_slot(lane);
             }
@@ -236,7 +241,7 @@ impl PlanEngine {
             depth: candidate.depth,
             started: now,
             cancel,
-            store: self.job().store.clone(),
+            store: self.0.job.store.clone(),
             pass: Pass {
                 gate: self.0.gate.clone(),
                 generation: self.0.gate.generation(),
@@ -251,7 +256,7 @@ impl PlanEngine {
     /// is free for the read that asked for it.
     fn lease_paused(&self, key: &Key) {
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             let Some(entry) = state.leases.get_mut(key) else {
                 return;
             };

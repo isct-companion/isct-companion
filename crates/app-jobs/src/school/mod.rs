@@ -25,4 +25,4 @@ pub(crate) use reads::{Gated, KeyEnd, LeaseWriter};
 pub(crate) use sessions::credentials;
 #[cfg(test)]
 pub(crate) use sessions::net_end;
-pub use sessions::{SchoolReaders, SessionPauses};
+pub use sessions::SchoolReaders;

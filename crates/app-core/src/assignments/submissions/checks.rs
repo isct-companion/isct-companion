@@ -8,9 +8,7 @@ use std::sync::Arc;
 /// The LMS writes whose outcome is unknown, read until the LMS shows one,
 /// and the assignments a settled write changed, read again
 /// (`approach/lms-submission-contract`).
-pub(crate) struct SubmissionChecks(pub(crate) SubmissionService);
-
-impl Duty for SubmissionChecks {
+impl Duty for SubmissionService {
     fn name(&self) -> &'static str {
         "submission-checks"
     }
@@ -18,11 +16,11 @@ impl Duty for SubmissionChecks {
         BackgroundWork::Network
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.0.next_due()
+        DateTime::from_timestamp(self.ledger.next_due()?, 0)
     }
     fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
         Box::pin(async move {
-            if let Err(error) = self.0.run_due().await {
+            if let Err(error) = self.run_due().await {
                 diagnostics::report("submissions", &error);
             }
         })

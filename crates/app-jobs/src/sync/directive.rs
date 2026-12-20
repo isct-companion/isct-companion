@@ -1,9 +1,10 @@
 //! The wake directive's upkeep, and the background opportunities the OS gives.
 use super::{
-    super::engine::{guard, BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective},
+    super::engine::{BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective},
     runs::failure_leaves,
     PlanEngine,
 };
+use app_infra::lock::Guarded;
 use chrono::{DateTime, Utc};
 use tokio::sync::watch;
 
@@ -12,7 +13,7 @@ impl PlanEngine {
     pub fn deadline_reached(&self, revision: u64) -> bool {
         self.ensure_started();
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             let now = app_infra::clock::now();
             if self.0.directive.borrow().at.is_none_or(|at| at > now) {
                 return false;
@@ -40,7 +41,7 @@ impl PlanEngine {
     pub fn begin_opportunity(&self, id: String, network: bool) {
         self.ensure_started();
         {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             if network {
                 state.job.facts.presence.suspended = false;
             }
@@ -58,7 +59,7 @@ impl PlanEngine {
     /// no opportunity left, so Core suspends its sessions too.
     pub fn end_opportunity(&self, id: &str, reason: OpportunityEnd) -> bool {
         let (suspended, interrupt) = {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             let Some(network) = state.opportunities.remove(id) else {
                 return false;
             };
@@ -71,7 +72,8 @@ impl PlanEngine {
                 for lease in state.leases.values() {
                     lease.cancel.cancel();
                 }
-                for cancel in state.running.values() {
+                #[cfg(feature = "agent")]
+                for cancel in state.requests.running.values() {
                     cancel.cancel();
                 }
                 interrupt = state
@@ -96,13 +98,14 @@ impl PlanEngine {
     pub(super) fn next_directive(&self) -> Option<WakeDirective> {
         let now = app_infra::clock::now();
         let (plan, background_plan, waiting, duties, failures, foreground, fired) = {
-            let mut state = guard(&self.0.state);
+            let mut state = self.0.state.guard();
             state.last_deadline_wake = state.last_deadline_wake.filter(|fired| *fired <= now);
             let waiting = state
                 .plan
                 .iter()
-                .any(|candidate| candidate.held.is_none() && !candidate.front_only)
-                || !state.reads.is_empty();
+                .any(|candidate| candidate.held.is_none() && !candidate.front_only);
+            #[cfg(feature = "agent")]
+            let waiting = waiting || !state.requests.waiting.is_empty();
             let duties = state
                 .duties
                 .iter()

@@ -1,10 +1,10 @@
 //! Loads the stored facts one evaluation plans from.
 use super::SyncJob;
 use crate::{
-    engine::guard,
     public::references,
     school::inputs::{Inputs, ReferenceWatch},
 };
+use app_infra::lock::Guarded;
 use app_local::store::sync_state;
 use app_local::store::{DataError, DataStore};
 use app_rules::freshness::{reference, Dataset, Key};
@@ -15,7 +15,7 @@ use serde_json::Value;
 impl SyncJob {
     pub(super) async fn load_inputs(&self) -> Option<Inputs> {
         let (store, auth) = (self.store.clone(), self.auth.clone());
-        let shown = std::mem::take(&mut *guard(&self.shown));
+        let shown = std::mem::take(&mut *self.shown.guard());
         let loaded = tokio::task::spawn_blocking(move || {
             if !shown.is_empty() {
                 // Only gc reads `last_used`; a lost touch costs nothing now.

@@ -9,10 +9,7 @@ use super::{
 #[cfg(feature = "desktop-workspaces")]
 use crate::assignments::workspaces::AssignmentWorkspaces;
 #[cfg(feature = "agent")]
-use crate::{
-    agent_access::AgentAccess,
-    assignments::submissions::{SubmissionChecks, SubmissionService},
-};
+use crate::{agent_access::AgentAccess, assignments::submissions::SubmissionService};
 use crate::{
     course_files::CourseFiles,
     events::{job_events, update_events, CoreEvent, EventSink},
@@ -26,9 +23,9 @@ use app_jobs::{
     cloud::Cloud,
     exports::Scheduled,
     public::{updates::UpdateChecks, AnnouncementBoundary},
-    reminders::{ReminderService, Reminders},
+    reminders::ReminderService,
     runtime::CoreRuntime,
-    school::{SchoolReaders, SessionPauses},
+    school::SchoolReaders,
     sync::PlanEngine,
 };
 use app_local::store::DataStore;
@@ -131,8 +128,8 @@ impl Core {
         #[cfg(not(feature = "agent"))]
         let _ = moodle;
         // Every deadline of Core, run by the one engine.
-        sync.register(Arc::new(SessionPauses(sessions.clone())));
-        sync.register(Arc::new(Reminders(reminders.clone())));
+        sync.register(Arc::new(sessions.clone()));
+        sync.register(Arc::new(reminders.clone()));
         sync.register(Arc::new(Scheduled {
             scheduler: runtime.scheduler(),
             store: store.clone(),
@@ -175,7 +172,7 @@ impl Core {
         {
             sync.register(agent_access.clone());
             if let Ok(submissions) = submissions.as_ref() {
-                sync.register(Arc::new(SubmissionChecks(submissions.clone())));
+                sync.register(Arc::new(submissions.clone()));
             }
         }
         Self {

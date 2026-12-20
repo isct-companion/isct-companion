@@ -13,7 +13,6 @@ pub(crate) use lease::{Cut, Lease, LeaseControl};
 pub use wake::{BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective};
 
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Interactive beats Visible beats Background. A higher tier is leased
 /// first but never interrupts a key that is already being read.
@@ -25,11 +24,6 @@ pub enum Priority {
     Background,
     Visible,
     Interactive,
-}
-
-/// Locks `mutex`, also after a holder panicked.
-pub(super) fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Which form of a key a read takes, where its reader has two.

@@ -2,7 +2,7 @@ use super::preparation::hex_digest;
 use super::*;
 use crate::{assignments::submissions::preparation::Reversibility, test_support::NoVault};
 use app_infra::http::BoxFuture;
-use app_jobs::sync::PlanEngine;
+use app_jobs::{engine::Duty, sync::PlanEngine};
 use app_local::store::{root, DataError, DataStore};
 use app_school::{
     moodle::{
@@ -85,10 +85,9 @@ enum SaveOutcome {
 
 impl SubmissionTransport for FakeLms {
     fn permit(&self) -> Result<WritePermit, TransportError> {
-        Ok(WritePermit {
-            generation: self.0.state.lock().unwrap().generation,
-            inner: None,
-        })
+        Ok(WritePermit::for_test(
+            self.0.state.lock().unwrap().generation,
+        ))
     }
 
     fn read(
@@ -492,13 +491,7 @@ async fn maintenance_collects_only_what_nothing_names() {
     assert!(matches!(
         service
             .ledger
-            .claim(
-                &prepared.id,
-                now,
-                "earlier-run",
-                |_| Ok(()),
-                |preparation| { Operation::new(preparation, now) }
-            )
+            .claim(&prepared.id, now, "earlier-run", |_| Ok(()))
             .unwrap(),
         Claim::Claimed(..)
     ));
@@ -827,13 +820,7 @@ async fn restart_settles_interrupted_writes_by_reading_only() {
         service.ledger.publish_preparation(&prepared, now).unwrap();
         let Claim::Claimed(_, operation) = service
             .ledger
-            .claim(
-                &prepared.id,
-                now,
-                "earlier-run",
-                |_| Ok(()),
-                |preparation| Operation::new(preparation, now),
-            )
+            .claim(&prepared.id, now, "earlier-run", |_| Ok(()))
             .unwrap()
         else {
             panic!("claimed");
