@@ -172,8 +172,9 @@ jobs:
           targets: ${{ inputs.full && 'aarch64-linux-android,x86_64-linux-android' || 'aarch64-linux-android' }}
       - uses: ./.github/actions/rust-caches
         with:
-          key: native-sdk-android
-          dependency-cache-save: ${{ inputs.full }}
+          # The full suite also builds the emulator's ABI. An archive of its own
+          # lets every push to main save the quick compile's.
+          key: native-sdk-android${{ inputs.full && '-full' || '' }}
           compiler-cache: true
       - run: corepack enable
       # The same Yarn cache as platform checks' frontend job, keyed on yarn.lock.

@@ -244,6 +244,10 @@ facade in `crates/app-ffi/`.
 Platform manifests and build configuration stay beside the owning app. The
 root Yarn/Cargo workspaces retain one lockfile each and the Rust build output
 remains at root `target/`. Root commands delegate to the desktop workspace.
+Local builds are incremental, except test builds, whose output is too large.
+Each way of building a crate (build, check, clippy, a feature set, another
+worktree) keeps its own incremental folder; `yarn rust:prune` deletes those
+unused for a week (`--days`, `--dry-run`).
 Generate desktop TypeScript contracts with `yarn core:types`; the exporter
 belongs to Core and does not require compiling Tauri. Tests that need
 Isct-Data read it from `ISCT_DATA_DIR` (`apps/desktop/tests/README.md`).
@@ -329,8 +333,14 @@ checks weekly. To prewarm a single release cache on main, run **Warm caches**
 with `ios-sdk`, `rust-contracts`, or `android-sdk`. The selected job builds the SDK or
 compiles the Rust test targets without running simulators or Rust tests.
 The Android job compiles Kotlin to populate Gradle's dependencies. The quick
-and full desktop suites keep separate keys, and the Android suites share one
-dependency archive for both ABIs. Release packaging uses neither Rust cache.
+and full suites keep separate keys on desktop and on Android, so every push to
+main can save what the quick ones use. Release packaging uses neither Rust cache.
+
+`rust-cache` drops files older than a week from an archive that does not match
+exactly. Before main saves one, the action's `stamp` step gives all build output
+the same new time, so an archive is never restored with only part of its
+libraries. Old versions of a dependency stay in the archives until the Rust
+version changes, which starts new ones.
 
 The iOS SDK job summary reports cache setup time, exact dependency cache
 matches, and the time and third-party Cargo artifact reuse for each build

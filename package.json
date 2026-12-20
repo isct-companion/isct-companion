@@ -26,6 +26,7 @@
     "core:types": "cargo run -p app-core --features ts --example export-types",
     "backend:test": "cargo test --workspace --exclude app-ffi --locked",
     "backend:check": "cargo check --workspace --exclude app-ffi --locked",
+    "rust:prune": "node scripts/rust/prune-incremental.mjs",
     "core:layers": "node scripts/checks/crate-layers.mjs",
     "sdk:generate": "node scripts/bindings/generate.mjs",
     "sdk:test": "node scripts/bindings/host-smoke.mjs",

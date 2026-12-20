@@ -1,0 +1,7 @@
+name: Stamp Rust build output
+description: Give main's build output one new time at the end of the job, before it is cached
+runs:
+  using: node24
+  main: main.mjs
+  post: post.mjs
+  post-if: success()
