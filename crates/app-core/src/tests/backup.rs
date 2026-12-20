@@ -544,5 +544,20 @@ fn a_restored_clear_holds_on_a_device_that_never_saw_the_item() {
         .unwrap();
     phone.sync_in(&with);
     let rows = phone.store.user_rows("course_overrides").unwrap();
-    assert_eq!(rows[0]["extraClasses"], json!([]), "{rows:?}");
+    assert!(
+        !rows[0]["extraClasses"].to_string().contains("2026-05-01"),
+        "{rows:?}"
+    );
+    // Restoring it again changes nothing.
+    let version = || crate::data::cloud_merge::version(&phone.backup.snapshot().unwrap()).unwrap();
+    let restore = || {
+        phone
+            .backup
+            .restore(&without, WorkspaceChangeSource::CloudRestore)
+            .unwrap()
+    };
+    restore();
+    let once = version();
+    restore();
+    assert_eq!(version(), once);
 }

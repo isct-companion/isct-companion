@@ -458,17 +458,21 @@ pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>
 }
 
 fn setting_rows(connection: &Connection, key: Option<&str>) -> Result<Vec<Value>, DataError> {
+    let which = if key.is_some() {
+        "key=?1"
+    } else {
+        "key NOT LIKE 'history:%'"
+    };
     let mut statement = connection
-        .prepare(
+        .prepare(&format!(
             "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at,
                     (SELECT kept.value FROM settings kept
                      WHERE kept.key='history:' || settings.key)
-             FROM settings WHERE key NOT LIKE 'history:%' AND (?1 IS NULL OR key=?1)
-             ORDER BY key",
-        )
+             FROM settings WHERE {which} ORDER BY key"
+        ))
         .map_err(DataError::from)?;
     let rows = statement
-        .query_map([key], |row| {
+        .query_map(rusqlite::params_from_iter(key), |row| {
             let raw: String = row.get(1)?;
             let mut setting = json!({
                 "key": row.get::<_, String>(0)?,
@@ -614,8 +618,10 @@ pub(super) fn save_setting(
         + 1;
     let changed =
         super::local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
-    // A setting with no live value is written even when unchanged.
-    if !changed && read_setting(transaction, key)?.is_some() {
+    let live = previous
+        .as_ref()
+        .is_some_and(|row| row["deletedAt"].is_null());
+    if !changed && live {
         return Ok(false);
     }
     write_setting(transaction, &row)?;

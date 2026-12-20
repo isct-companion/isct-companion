@@ -10,8 +10,6 @@ use super::{Value, USER_BACKUP_TABLES};
 pub(super) const VIEW_FIELDS: &[&str] = &["editVersion", "overlayId", edit_history::HISTORY];
 
 /// Returns whether the content changed. `kind` is the table or setting key.
-/// A restored `next` keeps its own history, so what that copy cleared stays
-/// cleared.
 pub(super) fn edit(
     kind: &str,
     previous: Option<&Value>,
@@ -20,7 +18,31 @@ pub(super) fn edit(
     at: &str,
     by: &str,
 ) -> Result<bool, DataError> {
-    let restored = Restored::of(next);
+    write(kind, previous, next, Restored::default(), rev, at, by)
+}
+
+/// [`edit`] where `next` is a restored copy: what it cleared stays cleared.
+pub(super) fn restore(
+    kind: &str,
+    previous: Option<&Value>,
+    next: &mut Value,
+    rev: u64,
+    at: &str,
+    by: &str,
+) -> Result<bool, DataError> {
+    let restored = Restored::of(kind, next);
+    write(kind, previous, next, restored, rev, at, by)
+}
+
+fn write(
+    kind: &str,
+    previous: Option<&Value>,
+    next: &mut Value,
+    restored: Restored,
+    rev: u64,
+    at: &str,
+    by: &str,
+) -> Result<bool, DataError> {
     *next = current_shape(kind, std::mem::take(next));
     if let Some(previous) = previous {
         if kind == "academicProfile" {
@@ -55,8 +77,7 @@ pub(super) fn edit(
         })
 }
 
-/// A `from` this version cannot read at all is a later version's reshaping:
-/// nothing is carried then.
+/// Nothing is carried from a `from` this version cannot read.
 fn carry(
     from: &Value,
     known: Result<Value, DataError>,

@@ -203,7 +203,11 @@ fn milliseconds(at: &str) -> i64 {
 
 /// The history `row` carries, when it is of the row's own revision.
 fn history_of(kind: &str, row: &Value) -> History {
-    if let Some(history) = own_history(row) {
+    let own = row
+        .get(HISTORY)
+        .and_then(|history| History::deserialize(history).ok())
+        .filter(|history| history.rev == revision(row));
+    if let Some(history) = own {
         return history;
     }
     let deleted = row.get("deletedAt").and_then(Value::as_str);
@@ -350,19 +354,15 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
-/// `row`'s history, unless an earlier version left it behind.
-fn own_history(row: &Value) -> Option<History> {
-    row.get(HISTORY)
-        .and_then(|history| History::deserialize(history).ok())
-        .filter(|history| history.rev == revision(row))
-}
-
-/// A restored copy's own history, read before the restore restamps the copy.
+/// What a restored copy says of its fields, read before the restore
+/// restamps it and the way a merge reads it: a copy 1.4.2 wrote has no
+/// history, and its `pinned: false` would otherwise lose to an older pin.
+#[derive(Default)]
 pub(super) struct Restored(History);
 
 impl Restored {
-    pub(super) fn of(row: &Value) -> Self {
-        Self(own_history(row).unwrap_or_default())
+    pub(super) fn of(kind: &str, row: &Value) -> Self {
+        Self(history_of(kind, row))
     }
 
     /// Whether the copy's history names `field`, or an item of it.
@@ -384,10 +384,7 @@ pub(super) fn record(
     next: &mut Value,
     restored: &Restored,
 ) -> bool {
-    let seen = next
-        .get(HISTORY)
-        .and_then(|history| History::deserialize(history).ok())
-        .map_or(0, |history| history.latest().0);
+    let seen = restored.0.latest().0;
     let mut history = previous.map_or_else(History::default, |row| history_of(kind, row));
     let old = previous.map(|row| split(kind, row)).unwrap_or_default();
     let units = split(kind, next);

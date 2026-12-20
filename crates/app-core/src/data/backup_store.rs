@@ -124,7 +124,7 @@ fn restore_rows(
             let current = local.iter().find(|row| row["id"] == incoming["id"]);
             let mut stored = incoming.clone();
             let rev = revision(incoming).max(current.map_or(0, revision)) + 1;
-            if local_edit::edit(table, current, &mut stored, rev, &timestamp, &device)? {
+            if local_edit::restore(table, current, &mut stored, rev, &timestamp, &device)? {
                 upsert_row(transaction, table, &stored, true)?;
             }
         }
@@ -174,7 +174,7 @@ fn restore_rows(
         let key = string_field(&incoming, "key")?.to_owned();
         let current = local.iter().find(|row| row["key"] == key.as_str());
         let rev = revision(&incoming).max(current.map_or(0, revision)) + 1;
-        if local_edit::edit(&key, current, &mut incoming, rev, &timestamp, &device)? {
+        if local_edit::restore(&key, current, &mut incoming, rev, &timestamp, &device)? {
             import_setting(transaction, &incoming)?;
         }
     }
@@ -211,7 +211,7 @@ fn restore_winners(
             let held = read_rows(transaction, table)?
                 .into_iter()
                 .find(|row| row["id"] == desired["id"]);
-            local_edit::edit(table, held.as_ref(), &mut desired, rev, &at, device)?;
+            local_edit::restore(table, held.as_ref(), &mut desired, rev, &at, device)?;
             upsert_row(transaction, table, &desired, true)?;
         }
     }

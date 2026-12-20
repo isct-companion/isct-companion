@@ -21,8 +21,7 @@ fn stamped(rev: u64, at: &str, by: &str, content: Value) -> Value {
 /// `previous` edited on `by`, as a local write stores it.
 fn edit(kind: &str, previous: Option<&Value>, at: &str, by: &str, content: Value) -> Value {
     let mut next = stamped(previous.map_or(0, revision) + 1, at, by, content);
-    let restored = Restored::of(&next);
-    record(kind, previous, &mut next, &restored);
+    record(kind, previous, &mut next, &Restored::default());
     next
 }
 
@@ -165,7 +164,7 @@ fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_els
         assert_eq!(joined["rooms"], json!([room]));
         assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
     }
-    // Nor is a list without the item.
+    // A list without the item does not clear it either.
     let emptied = stamped(
         7,
         "03",
