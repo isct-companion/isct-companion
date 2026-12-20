@@ -53,7 +53,7 @@ use app_local::{
     },
 };
 use app_rules::{
-    error::{Coded, ErrorCode},
+    error::{Coded, CoreFailure, ErrorCode},
     freshness::{backoff, Key},
 };
 use app_school::{
@@ -74,7 +74,7 @@ use std::sync::Arc;
 /// The service as opened with Core, or why it could not open (a ledger
 /// another build wrote, an unreadable data folder): then writes are off and
 /// reads untouched.
-pub(crate) type Submissions = Arc<Result<SubmissionService, String>>;
+pub(crate) type Submissions = Arc<Result<SubmissionService, CoreFailure>>;
 
 /// An unknown outcome is read again after this, three times longer after
 /// each read that could not tell, at most `CHECK_MAX`.

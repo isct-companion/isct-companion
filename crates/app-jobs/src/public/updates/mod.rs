@@ -28,6 +28,13 @@ impl Coded for AppUpdateError {
             AppUpdateError::NotStarted => ErrorCode::Unavailable,
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Storage(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 /// Where each platform's newest installable version is listed. Each listing

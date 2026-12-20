@@ -11,7 +11,7 @@ use crate::{
     },
     store::DataStore,
 };
-use app_infra::files::{durable_replace, failure_text};
+use app_infra::files::durable_replace;
 use app_rules::workspace::contracts::course_file_policy;
 use serde_json::Value;
 use std::{
@@ -100,9 +100,7 @@ impl CourseFiles {
         let failed = StorageError::Storage;
         let choice = self.choice();
         let root = match folder {
-            Some(folder) => {
-                app_infra::files::canonical(folder).map_err(|error| failed(error.to_string()))?
-            }
+            Some(folder) => app_infra::files::canonical(folder)?,
             None => self
                 .own
                 .get()
@@ -114,19 +112,18 @@ impl CourseFiles {
             .then(|| serde_json::to_vec(&root))
             .transpose()
             .map_err(|error| failed(error.to_string()))?;
-        self.notes
-            .select_root(root.clone(), || match &record {
-                Some(record) => {
-                    durable_replace(&choice, record).map_err(|error| failed(failure_text(&error)))
-                }
+        self.notes.select_root(root.clone(), || {
+            match &record {
+                Some(record) => durable_replace(&choice, record)?,
                 None => match fs::remove_file(&choice) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        Err(failed(error.to_string()))
+                        return Err(error.into())
                     }
-                    _ => Ok(()),
+                    _ => {}
                 },
-            })
-            .map_err(|error| failed(error.to_string()))?;
+            }
+            Ok(())
+        })?;
         Ok(CourseFolderInfo {
             root,
             custom: folder.is_some(),

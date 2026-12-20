@@ -470,10 +470,17 @@ const INTERNAL_ERROR: &str = "IsctCompanion could not complete the request. Try 
 /// clients get a generic message and the details go to the local log.
 fn client_error(error: AgentError) -> String {
     let code = error.code();
-    let message = if matches!(
-        code,
-        ErrorCode::Storage | ErrorCode::Compatibility | ErrorCode::Internal
-    ) {
+    // Core diagnostics can include a local path or a transport URL.
+    let diagnostic = matches!(error, AgentError::Core(_))
+        && !matches!(code, ErrorCode::InvalidInput | ErrorCode::NoteTooLarge);
+    let message = if diagnostic
+        || matches!(
+            code,
+            ErrorCode::Storage
+                | ErrorCode::WriteDenied
+                | ErrorCode::Compatibility
+                | ErrorCode::Internal
+        ) {
         log::error!("[mcp] tool failed: {error}");
         INTERNAL_ERROR.to_string()
     } else {

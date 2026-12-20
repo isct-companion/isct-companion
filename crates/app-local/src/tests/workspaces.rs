@@ -46,6 +46,59 @@ fn creates_once_and_preserves_existing_student_files() {
     assert_eq!(created.path, reopened.path);
     assert_eq!(fs::read_to_string(own).unwrap(), "keep");
     assert_eq!(created.name, "OOP 1B_ A_B_");
+    // An inaccessible folder must not look like an empty one or prompt
+    // creation of a second workspace for the same assignment.
+    let submit = Path::new(&created.path).join(SUBMIT_DIR);
+    fs::remove_dir(submit).unwrap();
+    assert!(matches!(
+        service.find(&course(), "assignment-1"),
+        Err(WorkspaceError::Storage(_))
+    ));
+    assert!(matches!(
+        service.prepare_upload(&created.path, "assignment-1"),
+        Err(HandInError::Workspace(WorkspaceError::Storage(_)))
+    ));
+    assert!(service
+        .create(
+            &course(),
+            "assignment-1".into(),
+            "new".into(),
+            String::new(),
+            vec![]
+        )
+        .is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_partial_scan_cannot_make_a_workspace_eligible_for_cleanup() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("incomplete-cleanup");
+    let service = Workspaces::new(fixture.0.clone());
+    let workspace = created(&service, "a1");
+    let root = PathBuf::from(&workspace.path);
+    let submit = root.join(SUBMIT_DIR);
+    let report = submit.join("report.txt");
+    fs::write(&report, "recent work").unwrap();
+    let old = SystemTime::now() - STALE_AFTER - Duration::from_secs(60);
+    for path in [
+        root.join(META),
+        root.join(BRIEF),
+        submit.clone(),
+        root.clone(),
+    ] {
+        fs::File::open(path).unwrap().set_modified(old).unwrap();
+    }
+    // Allow enumeration but deny the metadata lookup of the recent file.
+    fs::set_permissions(&submit, fs::Permissions::from_mode(0o444)).unwrap();
+    let last = last_change(&root);
+    let removed = service.clean();
+    fs::set_permissions(&submit, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(last.is_none());
+    assert_eq!(removed.unwrap(), 0);
+    assert_eq!(fs::read_to_string(&report).unwrap(), "recent work");
+    fs::File::open(&report).unwrap().set_modified(old).unwrap();
+    assert_eq!(service.clean().unwrap(), 1);
 }
 
 #[test]
@@ -119,6 +172,20 @@ fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
     let root = PathBuf::from(&workspace.path);
     fs::write(root.join("private.txt"), "not for submission").unwrap();
     fs::write(root.join("submit/report.txt"), "my report").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let submit = root.join(SUBMIT_DIR);
+        fs::set_permissions(&submit, fs::Permissions::from_mode(0o000)).unwrap();
+        let lookup = service.find(&course(), "a1");
+        let upload = service.prepare_upload(&workspace.path, "a1");
+        fs::set_permissions(&submit, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(lookup.unwrap_err().code(), C::WriteDenied);
+        let Err(error) = upload else {
+            panic!("incomplete upload")
+        };
+        assert_eq!(error.code(), C::WriteDenied);
+    }
     assert!(service
         .prepare_upload(&workspace.path, "another-assignment")
         .is_err());

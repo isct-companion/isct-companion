@@ -119,6 +119,13 @@ impl Coded for BackupError {
             BackupError::Storage(_) => C::Storage,
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Data(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 #[cfg(test)]

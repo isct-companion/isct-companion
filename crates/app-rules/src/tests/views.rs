@@ -1978,6 +1978,22 @@ fn profile_form_preserves_identity_and_validates_or_resets_the_clock() {
         panic!("profile expected")
     };
     assert_eq!(wire, normalized);
+    let mut duplicate = profile.clone();
+    duplicate["studyEnrollments"]
+        .as_array_mut()
+        .unwrap()
+        .push(profile["studyEnrollments"][0].clone());
+    let error = query(
+        &workspace(),
+        &SchoolReads::default(),
+        WorkspaceQuery::ValidateAcademicProfile {
+            profile: serde_json::from_value(duplicate).unwrap(),
+        },
+    )
+    .unwrap_err();
+    let failure = crate::error::CoreFailure::of(&error);
+    assert_eq!(failure.code, crate::error::ErrorCode::StudyDuplicateTerm);
+    assert_eq!(failure.params["term"], "2026-1Q");
     let mut data = workspace();
     data["academicProfile"] = normalized;
     data["courses"][0]["meetings"][0]["periods"] = json!([1, 2]);

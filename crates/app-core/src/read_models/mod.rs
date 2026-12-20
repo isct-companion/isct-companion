@@ -31,4 +31,13 @@ impl Coded for ReadModelError {
             Self::InvalidInput(_) => ErrorCode::InvalidInput,
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Data(error) => error.params(),
+            Self::Schedule(error) => error.params(),
+            Self::Finder(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }

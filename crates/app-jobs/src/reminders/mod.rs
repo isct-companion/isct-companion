@@ -68,6 +68,16 @@ impl Coded for ReminderError {
             ReminderError::Delivery(e) => e.code(),
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Data(error) => error.params(),
+            Self::Policy(error) => error.params(),
+            Self::Delivery(error) => error.params(),
+            Self::Task(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 #[derive(Clone)]

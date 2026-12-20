@@ -4,7 +4,6 @@
 //! `Material::Archive`).
 
 use crate::files::materials::MaterialError;
-use crate::files::storage::{denied, failure_text};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -85,36 +84,39 @@ pub fn extract(
     }) else {
         return Ok(Extracted::Missing);
     };
-    let mut entry = zip.by_index(index).map_err(unreadable)?;
+    let mut entry = zip.by_index(index).map_err(|_| unreadable())?;
     let size = entry.size();
     let budget = limit.unwrap_or(MAX_LISTED_BYTES).min(MAX_LISTED_BYTES);
     if size > budget {
         return Ok(Extracted::TooLarge(size));
     }
     let partial = target.with_extension("partial");
-    let mut output = fs::File::create(&partial).map_err(io_error)?;
+    let mut output = fs::File::create(&partial)?;
     // The declared size can lie; never write more than the budget.
     let written = io::copy(&mut (&mut entry).take(budget + 1), &mut output);
     drop(output);
     match written {
         Ok(written) if written <= budget => {
-            fs::rename(&partial, target).map_err(io_error)?;
+            fs::rename(&partial, target)?;
             Ok(Extracted::Saved)
         }
         Ok(written) => {
             let _ = fs::remove_file(&partial);
             Ok(Extracted::TooLarge(written))
         }
-        Err(_) => {
+        Err(error) => {
             let _ = fs::remove_file(&partial);
-            Err(unreadable(()))
+            match error.kind() {
+                io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => Err(unreadable()),
+                _ => Err(error.into()),
+            }
         }
     }
 }
 
 fn open(archive: &Path) -> Result<zip::ZipArchive<fs::File>, MaterialError> {
-    let file = fs::File::open(archive).map_err(io_error)?;
-    zip::ZipArchive::new(file).map_err(unreadable)
+    let file = fs::File::open(archive)?;
+    zip::ZipArchive::new(file).map_err(|_| unreadable())
 }
 
 /// The name of an entry `list` shows, or `None` for one it leaves out.
@@ -151,16 +153,8 @@ fn entry_name(raw: &[u8], decoded: Option<&str>) -> String {
     name.replace('\\', "/")
 }
 
-fn unreadable(_: impl Sized) -> MaterialError {
+fn unreadable() -> MaterialError {
     MaterialError::Input("This archive can't be read.".into())
-}
-
-fn io_error(error: io::Error) -> MaterialError {
-    if denied(&error) {
-        MaterialError::Denied(failure_text(error))
-    } else {
-        MaterialError::Storage(error.to_string())
-    }
 }
 
 #[cfg(test)]

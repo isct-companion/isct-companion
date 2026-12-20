@@ -227,36 +227,33 @@ impl CourseMaterials {
             return Ok(failed(MaterialFailure::Invalid, Some(page)));
         };
         let path = directory.join(cache_name(&base, &source));
-        let opened = blocking(move || {
+        blocking(move || {
             use app_local::files::file_preview::archive::{extract, Extracted};
             // Extracted once, again only when the archive was downloaded anew.
             let current = regular_file(&path)?
                 && fs::metadata(&path)
                     .and_then(|entry| Ok(entry.modified()? >= fs::metadata(&zip)?.modified()?))
                     .unwrap_or(false);
-            match if current {
+            let entry = if current {
                 Extracted::Saved
             } else {
                 extract(&zip, &name, &path, limit)?
-            } {
+            };
+            Ok(match entry {
                 Extracted::Saved => {
                     let _ = fs::File::options()
                         .write(true)
                         .open(&path)
                         .and_then(|file| file.set_modified(SystemTime::now()));
-                    Ok(Ok(describe(path, source, String::new(), true, read_text)?))
+                    let file = describe(path, source, String::new(), true, read_text)?;
+                    Material::Ready { file, page }
                 }
-                Extracted::TooLarge(bytes) => Ok(Err(Some(bytes))),
-                Extracted::Missing => Ok(Err(None)),
-            }
+                Extracted::TooLarge(bytes) => Material::TooLarge { bytes, page },
+                // The archive changed and no longer has the file.
+                Extracted::Missing => failed(MaterialFailure::Unresolved, Some(page)),
+            })
         })
-        .await?;
-        Ok(match opened {
-            Ok(file) => Material::Ready { file, page },
-            Err(Some(bytes)) => Material::TooLarge { bytes, page },
-            // The archive changed and no longer has the file.
-            Err(None) => failed(MaterialFailure::Unresolved, Some(page)),
-        })
+        .await
     }
 
     /// Prepare a material for the custom preview protocol. Explicit requests
@@ -442,7 +439,7 @@ impl CourseMaterials {
                 Err(error) => return Ok(lms_failed(failure_of(error))),
             }
             let downloaded = path.clone();
-            if !blocking(move || Ok(regular_file(&downloaded)?)).await? {
+            if !blocking(move || regular_file(&downloaded)).await? {
                 return Err(MaterialError::Storage(
                     "Downloaded course material is unavailable".into(),
                 ));
@@ -454,7 +451,7 @@ impl CourseMaterials {
                 .write(true)
                 .open(&path)
                 .and_then(|file| file.set_modified(SystemTime::now()));
-            Ok(describe(path, url, String::new(), true, read_text)?)
+            describe(path, url, String::new(), true, read_text)
         })
         .await?;
         Ok(Material::Ready { file, page })

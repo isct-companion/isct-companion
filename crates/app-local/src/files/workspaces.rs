@@ -3,7 +3,7 @@
 
 use super::{
     file_preview::archive::is_junk,
-    storage::{self, failure_text, StorageError},
+    storage::{self, child_directories, StorageError},
 };
 use app_infra::files;
 use app_rules::{
@@ -34,6 +34,8 @@ pub enum WorkspaceError {
     #[error("{0}")]
     Storage(String),
     #[error("{0}")]
+    Denied(String),
+    #[error("{0}")]
     Archive(String),
     /// The folder was removed outside the app, for example in Finder.
     #[error("The workspace folder no longer exists")]
@@ -61,9 +63,8 @@ impl From<StorageError> for WorkspaceError {
     fn from(error: StorageError) -> Self {
         match error {
             StorageError::Input(message) => Self::Input(message),
-            StorageError::Storage(message) | StorageError::Denied(message) => {
-                Self::Storage(message)
-            }
+            StorageError::Storage(message) => Self::Storage(message),
+            StorageError::Denied(message) => Self::Denied(message),
         }
     }
 }
@@ -101,18 +102,6 @@ pub struct Attachment {
     pub name: String,
 }
 
-#[derive(Clone, Debug)]
-enum SubmissionTarget {
-    Folder(PathBuf),
-    Archive(PathBuf),
-}
-
-#[derive(Clone, Debug)]
-struct PreparedSubmission {
-    pub info: WorkspaceInfo,
-    pub target: SubmissionTarget,
-}
-
 #[derive(Clone)]
 pub struct Workspaces {
     root: PathBuf,
@@ -132,7 +121,7 @@ impl Workspaces {
         assignment: &str,
     ) -> Result<Option<WorkspaceInfo>, WorkspaceError> {
         let parent = self.workspaces_dir(course)?;
-        Ok(find(&parent, assignment).map(|(path, meta)| info(&path, &meta)))
+        find(&parent, assignment)
     }
 
     /// Creates a workspace once. Existing files are never overwritten.
@@ -145,8 +134,8 @@ impl Workspaces {
         attachments: Vec<Attachment>,
     ) -> Result<WorkspaceInfo, WorkspaceError> {
         let parent = self.workspaces_dir(course)?;
-        if let Some((path, meta)) = find(&parent, &assignment) {
-            return Ok(info(&path, &meta));
+        if let Some(workspace) = find(&parent, &assignment)? {
+            return Ok(workspace);
         }
         let sources = attachments
             .into_iter()
@@ -166,9 +155,9 @@ impl Workspaces {
             zip_name: String::new(),
         };
         let result = (|| {
-            fs::create_dir_all(dir.join(SUBMIT_DIR)).map_err(storage_error)?;
+            fs::create_dir_all(dir.join(SUBMIT_DIR))?;
             write_meta(&dir, &meta)?;
-            fs::write(dir.join(BRIEF), brief).map_err(storage_error)?;
+            fs::write(dir.join(BRIEF), brief)?;
             for (source, name) in sources {
                 if name.to_ascii_lowercase().ends_with(".zip") {
                     let stem = Path::new(&name)
@@ -178,8 +167,8 @@ impl Workspaces {
                     unpack(&source, &dir, &stem)?;
                 } else {
                     let target = dir.join(name);
-                    if !target.exists() {
-                        fs::copy(source, target).map_err(storage_error)?;
+                    if !target.try_exists()? {
+                        fs::copy(source, target)?;
                     }
                 }
             }
@@ -189,9 +178,9 @@ impl Workspaces {
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
-        let meta = read_meta(&dir)
+        let meta = read_meta(&dir)?
             .ok_or_else(|| WorkspaceError::Storage("Workspace metadata is missing".into()))?;
-        Ok(info(&dir, &meta))
+        info(&dir, &meta)
     }
 
     /// Validates a shell-provided workspace path before any native opener use.
@@ -208,28 +197,9 @@ impl Workspaces {
         let (dir, mut meta) = self.workspace_dir(path)?;
         meta.zip = zip;
         meta.zip_name = zip_file_name(zip_name, &dir);
+        let current = info(&dir, &meta)?;
         write_meta(&dir, &meta)?;
-        Ok(info(&dir, &meta))
-    }
-
-    fn prepare(&self, path: &str) -> Result<PreparedSubmission, HandInError> {
-        let (dir, meta) = self.workspace_dir(path)?;
-        let current = info(&dir, &meta);
-        if current.submit_files.is_empty() {
-            return Err(HandInError::Empty);
-        }
-        let submit = dir.join(SUBMIT_DIR);
-        let target = if meta.zip {
-            let output = dir.join(&current.zip_name);
-            pack(&submit, &output)?;
-            SubmissionTarget::Archive(output)
-        } else {
-            SubmissionTarget::Folder(submit)
-        };
-        Ok(PreparedSubmission {
-            info: current,
-            target,
-        })
+        Ok(current)
     }
 
     /// Read only the files explicitly placed in this assignment's submission area.
@@ -238,22 +208,27 @@ impl Workspaces {
         path: &str,
         assignment: &str,
     ) -> Result<PreparedUpload, HandInError> {
-        let (_, meta) = self.workspace_dir(path)?;
+        let (dir, meta) = self.workspace_dir(path)?;
         if meta.assignment != assignment {
             return Err(WorkspaceError::Input(
                 "This workspace belongs to a different assignment.".into(),
             )
             .into());
         }
-        let prepared = self.prepare(path)?;
-        let paths = match prepared.target {
-            SubmissionTarget::Archive(path) => vec![path],
-            SubmissionTarget::Folder(path) => prepared
-                .info
-                .submit_files
+        let info = info(&dir, &meta)?;
+        if info.submit_files.is_empty() {
+            return Err(HandInError::Empty);
+        }
+        let submit = dir.join(SUBMIT_DIR);
+        let paths = if meta.zip {
+            let output = dir.join(&info.zip_name);
+            pack(&submit, &output)?;
+            vec![output]
+        } else {
+            info.submit_files
                 .iter()
-                .map(|name| path.join(name))
-                .collect(),
+                .map(|name| submit.join(name))
+                .collect()
         };
         if paths.len() > MAX_SUBMISSION_FILES {
             return Err(WorkspaceError::Input("Upload up to 32 files, or use ZIP.".into()).into());
@@ -261,17 +236,20 @@ impl Workspaces {
         let mut total = 0;
         let mut files = Vec::new();
         for path in paths {
-            if fs::symlink_metadata(&path).map_err(storage_error)?.is_dir() {
+            if fs::symlink_metadata(&path)
+                .map_err(WorkspaceError::from)?
+                .is_dir()
+            {
                 return Err(HandInError::NeedsZip);
             }
             let path = storage::stored_file(&self.root, &path.to_string_lossy())
                 .map_err(WorkspaceError::from)?;
             let mut bytes = Vec::new();
             fs::File::open(&path)
-                .map_err(storage_error)?
+                .map_err(WorkspaceError::from)?
                 .take(MAX_SUBMISSION_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
-                .map_err(storage_error)?;
+                .map_err(WorkspaceError::from)?;
             total += bytes.len();
             if total > MAX_SUBMISSION_BYTES {
                 return Err(HandInError::TooLarge);
@@ -283,10 +261,7 @@ impl Workspaces {
                 .to_owned();
             files.push(SubmissionFile::from_bytes(name, &bytes));
         }
-        Ok(PreparedUpload {
-            info: prepared.info,
-            files,
-        })
+        Ok(PreparedUpload { info, files })
     }
 
     /// Deleting a folder that is already gone succeeds.
@@ -296,23 +271,23 @@ impl Workspaces {
             Err(WorkspaceError::Missing) => return Ok(()),
             Err(error) => return Err(error),
         };
-        fs::remove_dir_all(dir).map_err(storage_error)
+        fs::remove_dir_all(dir).map_err(WorkspaceError::from)
     }
 
     /// Removes workspaces with nothing changed for a month. Invalid folders,
     /// symlinks and trees too large to scan are retained.
     pub fn clean(&self) -> Result<usize, WorkspaceError> {
         let tree = storage::workspace_root(&self.root);
-        if !tree.exists() {
+        if !tree.try_exists()? {
             return Ok(0);
         }
-        let tree = files::canonical(&tree).map_err(storage_error)?;
+        let tree = files::canonical(&tree)?;
         let now = SystemTime::now();
         let mut removed = 0;
-        for term in child_directories(&tree) {
-            for course in child_directories(&term) {
-                for workspace in child_directories(&course) {
-                    if read_meta(&workspace).is_none() {
+        for term in child_directories(&tree)? {
+            for course in child_directories(&term)? {
+                for workspace in child_directories(&course)? {
+                    if !matches!(read_meta(&workspace), Ok(Some(_))) {
                         continue;
                     }
                     let stale = last_change(&workspace)
@@ -362,34 +337,40 @@ impl Workspaces {
         if inside != Some(3) {
             return Err(not_workspace());
         }
-        let meta = read_meta(&dir).ok_or_else(not_workspace)?;
+        let meta = read_meta(&dir)?.ok_or_else(not_workspace)?;
         Ok((dir, meta))
     }
 }
 
-fn read_meta(dir: &Path) -> Option<Meta> {
-    serde_json::from_slice(&fs::read(dir.join(META)).ok()?).ok()
+fn read_meta(dir: &Path) -> Result<Option<Meta>, WorkspaceError> {
+    match fs::read(dir.join(META)) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn write_meta(dir: &Path, meta: &Meta) -> Result<(), WorkspaceError> {
     let json = serde_json::to_vec_pretty(meta)
         .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-    app_infra::files::durable_replace(&dir.join(META), &json).map_err(storage_error)
+    app_infra::files::durable_replace(&dir.join(META), &json).map_err(WorkspaceError::from)
 }
 
-fn info(dir: &Path, meta: &Meta) -> WorkspaceInfo {
-    let mut submit_files: Vec<String> = fs::read_dir(dir.join(SUBMIT_DIR))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            (!entry.file_type().ok()?.is_symlink())
-                .then(|| entry.file_name().to_string_lossy().into_owned())
-        })
-        .filter(|name| !is_junk(name))
-        .collect();
+fn info(dir: &Path, meta: &Meta) -> Result<WorkspaceInfo, WorkspaceError> {
+    let submit = dir.join(SUBMIT_DIR);
+    if !fs::symlink_metadata(&submit)?.is_dir() {
+        return Err(not_workspace());
+    }
+    let mut submit_files = Vec::new();
+    for entry in fs::read_dir(submit)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_junk(&name) && !entry.file_type()?.is_symlink() {
+            submit_files.push(name);
+        }
+    }
     submit_files.sort();
-    WorkspaceInfo {
+    Ok(WorkspaceInfo {
         path: dir.to_string_lossy().into_owned(),
         name: dir
             .file_name()
@@ -403,7 +384,7 @@ fn info(dir: &Path, meta: &Meta) -> WorkspaceInfo {
         } else {
             meta.zip_name.clone()
         },
-    }
+    })
 }
 
 /// One file of `submit/`, with what an agent needs to tell versions apart.
@@ -417,7 +398,7 @@ pub struct SubmitFile {
 }
 
 pub fn digest(path: &Path, name: &str) -> Result<SubmitFile, WorkspaceError> {
-    let kind = fs::symlink_metadata(path).map_err(storage_error)?;
+    let kind = fs::symlink_metadata(path)?;
     if !kind.is_file() {
         return Ok(SubmitFile {
             name: name.into(),
@@ -426,10 +407,10 @@ pub fn digest(path: &Path, name: &str) -> Result<SubmitFile, WorkspaceError> {
         });
     }
     let mut hasher = Sha256::new();
-    let mut file = fs::File::open(path).map_err(storage_error)?;
+    let mut file = fs::File::open(path)?;
     let mut buffer = vec![0; 64 * 1024];
     loop {
-        let read = file.read(&mut buffer).map_err(storage_error)?;
+        let read = file.read(&mut buffer)?;
         if read == 0 {
             break;
         }
@@ -483,16 +464,13 @@ fn zip_file_name(raw: &str, dir: &Path) -> String {
     }
 }
 
-fn find(dir: &Path, assignment: &str) -> Option<(PathBuf, Meta)> {
-    fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
-        let path = entry.path();
-        if path.is_symlink() || !path.is_dir() {
-            return None;
+fn find(dir: &Path, assignment: &str) -> Result<Option<WorkspaceInfo>, WorkspaceError> {
+    for path in child_directories(dir)? {
+        if let Some(meta) = read_meta(&path)?.filter(|meta| meta.assignment == assignment) {
+            return info(&path, &meta).map(Some);
         }
-        read_meta(&path)
-            .filter(|meta| meta.assignment == assignment)
-            .map(|meta| (path, meta))
-    })
+    }
+    Ok(None)
 }
 
 fn reserve_workspace(parent: &Path, base: &str) -> Result<PathBuf, WorkspaceError> {
@@ -505,7 +483,7 @@ fn reserve_workspace(parent: &Path, base: &str) -> Result<PathBuf, WorkspaceErro
         match fs::create_dir(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(storage_error(error)),
+            Err(error) => return Err(error.into()),
         }
     }
     Err(WorkspaceError::Storage(
@@ -514,8 +492,8 @@ fn reserve_workspace(parent: &Path, base: &str) -> Result<PathBuf, WorkspaceErro
 }
 
 fn unpack(archive: &Path, dir: &Path, stem: &str) -> Result<(), WorkspaceError> {
-    let file = fs::File::open(archive).map_err(storage_error)?;
-    let mut zip = zip::ZipArchive::new(file).map_err(archive_error)?;
+    let file = fs::File::open(archive)?;
+    let mut zip = zip::ZipArchive::new(file)?;
     if zip.len() > MAX_ENTRIES {
         return Err(WorkspaceError::Archive(
             "The archive has too many entries".into(),
@@ -523,7 +501,7 @@ fn unpack(archive: &Path, dir: &Path, stem: &str) -> Result<(), WorkspaceError> 
     }
     let mut entries = Vec::new();
     for index in 0..zip.len() {
-        let entry = zip.by_index(index).map_err(archive_error)?;
+        let entry = zip.by_index(index)?;
         let Some(name) = entry.enclosed_name() else {
             continue;
         };
@@ -553,20 +531,19 @@ fn unpack(archive: &Path, dir: &Path, stem: &str) -> Result<(), WorkspaceError> 
     for (index, name, is_dir) in entries {
         let path = target.join(name);
         if is_dir {
-            fs::create_dir_all(path).map_err(storage_error)?;
+            fs::create_dir_all(path)?;
             continue;
         }
-        if path.exists() {
+        if path.try_exists()? {
             continue;
         }
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(storage_error)?;
+            fs::create_dir_all(parent)?;
         }
-        let mut entry = zip.by_index(index).map_err(archive_error)?;
-        let mut output = fs::File::create(&path).map_err(storage_error)?;
+        let mut entry = zip.by_index(index)?;
+        let mut output = fs::File::create(&path)?;
         let budget = MAX_UNPACK_BYTES.saturating_sub(total);
-        let written =
-            io::copy(&mut (&mut entry).take(budget + 1), &mut output).map_err(storage_error)?;
+        let written = io::copy(&mut (&mut entry).take(budget + 1), &mut output)?;
         total = total.saturating_add(written);
         if written > budget {
             return Err(WorkspaceError::Archive(
@@ -586,7 +563,7 @@ fn pack(source: &Path, output: &Path) -> Result<(), WorkspaceError> {
     use std::io::Write;
     let partial = output.with_extension("zip.partial");
     let result = (|| {
-        let file = fs::File::create(&partial).map_err(storage_error)?;
+        let file = fs::File::create(&partial)?;
         let mut zip = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
@@ -594,15 +571,13 @@ fn pack(source: &Path, output: &Path) -> Result<(), WorkspaceError> {
         let mut pending = vec![source.to_path_buf()];
         let mut count = 0;
         while let Some(dir) = pending.pop() {
-            let mut children: Vec<_> = fs::read_dir(&dir)
-                .map_err(storage_error)?
-                .flatten()
-                .collect();
+            let mut children = fs::read_dir(&dir)?.collect::<io::Result<Vec<_>>>()?;
             children.sort_by_key(|entry| entry.file_name());
             for entry in children {
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if is_junk(&name) || path.is_symlink() {
+                let kind = entry.file_type()?;
+                if is_junk(&name) || kind.is_symlink() {
                     continue;
                 }
                 count += 1;
@@ -613,27 +588,22 @@ fn pack(source: &Path, output: &Path) -> Result<(), WorkspaceError> {
                 }
                 let relative = path
                     .strip_prefix(source)
-                    .map_err(storage_error)?
+                    .map_err(|error| WorkspaceError::Storage(error.to_string()))?
                     .components()
                     .map(|component| component.as_os_str().to_string_lossy())
                     .collect::<Vec<_>>()
                     .join("/");
-                if path.is_dir() {
-                    zip.add_directory(relative, options)
-                        .map_err(archive_error)?;
+                if kind.is_dir() {
+                    zip.add_directory(relative, options)?;
                     pending.push(path);
                 } else {
-                    zip.start_file(relative, options).map_err(archive_error)?;
-                    io::copy(&mut fs::File::open(path).map_err(storage_error)?, &mut zip)
-                        .map_err(storage_error)?;
+                    zip.start_file(relative, options)?;
+                    io::copy(&mut fs::File::open(path)?, &mut zip)?;
                 }
             }
         }
-        zip.finish()
-            .map_err(archive_error)?
-            .flush()
-            .map_err(storage_error)?;
-        fs::rename(&partial, output).map_err(storage_error)
+        zip.finish()?.flush()?;
+        fs::rename(&partial, output).map_err(WorkspaceError::from)
     })();
     if result.is_err() {
         let _ = fs::remove_file(partial);
@@ -641,32 +611,20 @@ fn pack(source: &Path, output: &Path) -> Result<(), WorkspaceError> {
     result
 }
 
-fn child_directories(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && !path.is_symlink())
-        .collect()
-}
-
+// An incomplete scan cannot prove the workspace has been idle.
 fn last_change(dir: &Path) -> Option<SystemTime> {
     let mut newest = dir.metadata().ok()?.modified().ok()?;
     let mut pending = vec![dir.to_path_buf()];
     let mut seen = 0;
     while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(dir).ok()?.flatten() {
+        for entry in fs::read_dir(dir).ok()? {
             seen += 1;
             if seen > MAX_ENTRIES {
                 return None;
             }
-            let Ok(metadata) = entry.path().symlink_metadata() else {
-                continue;
-            };
-            if let Ok(time) = metadata.modified() {
-                newest = newest.max(time);
-            }
+            let entry = entry.ok()?;
+            let metadata = entry.metadata().ok()?;
+            newest = newest.max(metadata.modified().ok()?);
             if metadata.is_dir() && !metadata.file_type().is_symlink() {
                 pending.push(entry.path());
             }
@@ -684,16 +642,23 @@ fn lookup_error(error: io::Error) -> WorkspaceError {
     if error.kind() == io::ErrorKind::NotFound {
         WorkspaceError::Missing
     } else {
-        storage_error(error)
+        error.into()
     }
 }
 
-fn storage_error(error: impl std::fmt::Display + 'static) -> WorkspaceError {
-    WorkspaceError::Storage(failure_text(error))
+impl From<io::Error> for WorkspaceError {
+    fn from(error: io::Error) -> Self {
+        StorageError::from(error).into()
+    }
 }
 
-fn archive_error(error: impl ToString) -> WorkspaceError {
-    WorkspaceError::Archive(error.to_string())
+impl From<zip::result::ZipError> for WorkspaceError {
+    fn from(error: zip::result::ZipError) -> Self {
+        match error {
+            zip::result::ZipError::Io(error) => error.into(),
+            _ => Self::Archive(error.to_string()),
+        }
+    }
 }
 
 impl Coded for WorkspaceError {
@@ -701,6 +666,7 @@ impl Coded for WorkspaceError {
         match self {
             Self::Input(_) => C::InvalidInput,
             Self::Storage(_) | Self::Archive(_) => C::Storage,
+            Self::Denied(_) => C::WriteDenied,
             Self::Missing => C::WorkspaceFolderMissing,
         }
     }

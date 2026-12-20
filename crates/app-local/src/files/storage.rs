@@ -19,7 +19,7 @@ use app_rules::files::COURSE_FOLDER_DENIED;
 use serde::Serialize;
 use std::{
     fs,
-    io::Read,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -44,28 +44,27 @@ impl Coded for StorageError {
     }
 }
 
-fn storage_error(error: impl std::fmt::Display + 'static) -> StorageError {
-    if denied(&error) {
-        StorageError::Denied(failure_text(error))
-    } else {
-        StorageError::Storage(error.to_string())
+impl From<io::Error> for StorageError {
+    fn from(error: io::Error) -> Self {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            Self::Denied(format!("{COURSE_FOLDER_DENIED} ({error})"))
+        } else {
+            Self::Storage(error.to_string())
+        }
     }
 }
 
-/// Text for a failed course-folder operation, shared by notes, materials and
-/// workspaces. A refused write says how to allow it.
-pub(crate) fn failure_text(error: impl std::fmt::Display + 'static) -> String {
-    if denied(&error) {
-        format!("{COURSE_FOLDER_DENIED} ({error})")
-    } else {
-        error.to_string()
+/// Enumerate only real child directories. A partial listing cannot establish
+/// whether a workspace exists or which files a cleanup may remove.
+pub(super) fn child_directories(path: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut directories = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            directories.push(entry.path());
+        }
     }
-}
-
-pub(crate) fn denied(error: &(impl std::any::Any + 'static)) -> bool {
-    (error as &dyn std::any::Any)
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
+    Ok(directories)
 }
 
 /// Downloaded materials, with the notes beside them.
@@ -115,24 +114,21 @@ pub fn component(value: &str) -> Result<&str, StorageError> {
 }
 
 pub(super) fn storage_dir(root: &Path, parts: &[&str]) -> Result<PathBuf, StorageError> {
-    fs::create_dir_all(root).map_err(storage_error)?;
-    let canonical_root = canonical(root).map_err(storage_error)?;
+    fs::create_dir_all(root)?;
+    let canonical_root = canonical(root)?;
     let mut path = canonical_root.clone();
     for name in parts {
         path.push(component(name)?);
-        if path.exists() {
-            let metadata = fs::symlink_metadata(&path).map_err(storage_error)?;
-            if metadata.file_type().is_symlink()
-                || !canonical(&path)
-                    .map_err(storage_error)?
-                    .starts_with(&canonical_root)
+        if path.try_exists()? {
+            let metadata = fs::symlink_metadata(&path)?;
+            if metadata.file_type().is_symlink() || !canonical(&path)?.starts_with(&canonical_root)
             {
                 return Err(StorageError::Storage(
                     "Course folder points outside storage root".into(),
                 ));
             }
         }
-        fs::create_dir_all(&path).map_err(storage_error)?;
+        fs::create_dir_all(&path)?;
     }
     Ok(path)
 }
@@ -144,14 +140,10 @@ pub fn describe(
     cached: bool,
     read_text: bool,
 ) -> Result<LocalFile, StorageError> {
-    if fs::symlink_metadata(&path)
-        .map_err(storage_error)?
-        .file_type()
-        .is_symlink()
-    {
+    if fs::symlink_metadata(&path)?.file_type().is_symlink() {
         return Err(StorageError::Storage("Cannot read symbolic link".into()));
     }
-    let bytes = path.metadata().map_err(storage_error)?.len();
+    let bytes = path.metadata()?.len();
     let text = if read_text && bytes <= app_rules::files::viewer::MAX_TEXT_BYTES {
         fs::read_to_string(&path).ok()
     } else {
@@ -198,7 +190,7 @@ pub fn describe(
 /// Validate a file selected from a material result before the shell opens it.
 pub fn stored_file(root: &Path, raw_path: &str) -> Result<PathBuf, StorageError> {
     let supplied_root = root;
-    let root = canonical(supplied_root).map_err(storage_error)?;
+    let root = canonical(supplied_root)?;
     let raw = plain(Path::new(raw_path));
     // macOS commonly reports the same temporary path as both `/tmp/...` and
     // `/private/tmp/...`. Derive components from either spelling, then walk
@@ -213,15 +205,11 @@ pub fn stored_file(root: &Path, raw_path: &str) -> Result<PathBuf, StorageError>
             return Err(outside_storage());
         };
         checked.push(component);
-        if fs::symlink_metadata(&checked)
-            .map_err(storage_error)?
-            .file_type()
-            .is_symlink()
-        {
+        if fs::symlink_metadata(&checked)?.file_type().is_symlink() {
             return Err(outside_storage());
         }
     }
-    let path = canonical(raw).map_err(storage_error)?;
+    let path = canonical(raw)?;
     if !path.is_file() || !path.starts_with(root) {
         return Err(outside_storage());
     }
@@ -239,6 +227,6 @@ pub fn regular_file(path: &Path) -> Result<bool, StorageError> {
         }
         Ok(metadata) => Ok(metadata.is_file()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(storage_error(error)),
+        Err(error) => Err(error.into()),
     }
 }

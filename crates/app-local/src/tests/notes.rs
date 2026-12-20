@@ -104,9 +104,12 @@ fn root_selection_rejects_stale_handles_and_changes_only_after_persisting() {
     let stale = store.at(first_root.clone());
     let (data, context, _) = context("root-selection");
 
-    assert!(store
-        .select_root(second_root.clone(), || Err::<(), _>("persist failed"))
-        .is_err());
+    let refused = store
+        .select_root(second_root.clone(), || {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied).into())
+        })
+        .unwrap_err();
+    assert_eq!(refused.code(), C::WriteDenied);
     stale
         .save(
             &data,
@@ -116,9 +119,7 @@ fn root_selection_rejects_stale_handles_and_changes_only_after_persisting() {
         )
         .unwrap();
 
-    store
-        .select_root(second_root.clone(), || Ok::<(), &str>(()))
-        .unwrap();
+    store.select_root(second_root.clone(), || Ok(())).unwrap();
     assert!(matches!(
         stale.save(&data, context.clone(), String::new(), "stale".into()),
         Err(NoteError::Storage(message))
@@ -196,9 +197,9 @@ fn a_refused_note_says_to_allow_or_change_the_course_folder() {
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
     let refused = save(&saved.id, "# first, longer");
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-    let Err(NoteError::Storage(message)) = refused else {
-        panic!("a refused note must be reported: {refused:?}");
-    };
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code(), C::WriteDenied);
+    let message = refused.to_string();
     assert!(
         message.contains("choose another course folder"),
         "{message}"

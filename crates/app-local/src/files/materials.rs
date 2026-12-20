@@ -1,7 +1,7 @@
 //! Course folders, material cache names and cleanup, independent of downloads.
-use super::storage::{denied, failure_text, storage_dir, StorageError};
+pub use super::storage::StorageError as MaterialError;
+use super::storage::{child_directories, storage_dir};
 use crate::store::DataStore;
-use app_rules::error::{Coded, ErrorCode as C};
 use app_rules::views::course_detail::CourseKey;
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,27 +15,6 @@ const MAX_RETENTION_DAYS: u64 = 3650;
 /// An orphaned partial download of another process is reclaimed after this
 /// long without writes; an active download keeps touching its file.
 const STALE_PARTIAL_AGE: Duration = Duration::from_secs(6 * 60 * 60);
-
-#[derive(Debug, thiserror::Error)]
-pub enum MaterialError {
-    #[error("{0}")]
-    Input(String),
-    #[error("{0}")]
-    Storage(String),
-    /// The course folder refused the write; the message says how to allow it.
-    #[error("{0}")]
-    Denied(String),
-}
-
-impl From<StorageError> for MaterialError {
-    fn from(error: StorageError) -> Self {
-        match error {
-            StorageError::Input(message) => Self::Input(message),
-            StorageError::Storage(message) => Self::Storage(message),
-            StorageError::Denied(message) => Self::Denied(message),
-        }
-    }
-}
 
 /// The folder of course `id`, the one place a course's files and notes are
 /// named. A course the school no longer lists keeps its folder until it is
@@ -57,12 +36,7 @@ pub fn material_path(root: &Path, course: &CourseKey, url: &Url) -> Result<PathB
         &[&course.term, &course.course, "materials"],
     )?
     .join(material_name(url));
-    if path.exists()
-        && fs::symlink_metadata(&path)
-            .map_err(storage_error)?
-            .file_type()
-            .is_symlink()
-    {
+    if path.try_exists()? && fs::symlink_metadata(&path)?.file_type().is_symlink() {
         return Err(MaterialError::Storage("Cannot read symbolic link".into()));
     }
     Ok(path)
@@ -116,14 +90,6 @@ pub fn cache_name(decoded: &str, key: &str) -> String {
     }
 }
 
-fn storage_error(error: impl std::fmt::Display + 'static) -> MaterialError {
-    if denied(&error) {
-        MaterialError::Denied(failure_text(error))
-    } else {
-        MaterialError::Storage(error.to_string())
-    }
-}
-
 /// Removes stale cache files from the current and legacy material layouts,
 /// and partial downloads orphaned by another (crashed or killed) process.
 /// User notes, workspace files, symlinks and this process's partial downloads
@@ -164,10 +130,10 @@ pub fn purge_downloads(root: &Path, delete: bool) -> Result<RemovedFiles, Materi
 /// downloaded and whose files stay until a sweep removes them.
 fn material_directories(root: &Path) -> Result<Vec<PathBuf>, MaterialError> {
     let root = crate::files::storage::material_root(root);
-    if !root.exists() {
+    if !root.try_exists()? {
         return Ok(Vec::new());
     }
-    let root = app_infra::files::canonical(&root).map_err(storage_error)?;
+    let root = app_infra::files::canonical(&root)?;
     let mut directories = Vec::new();
     for term in child_directories(&root)? {
         for course in child_directories(&term)? {
@@ -188,18 +154,6 @@ fn material_directories(root: &Path) -> Result<Vec<PathBuf>, MaterialError> {
     Ok(directories)
 }
 
-fn child_directories(path: &Path) -> Result<Vec<PathBuf>, MaterialError> {
-    let mut directories = Vec::new();
-    for entry in fs::read_dir(path).map_err(storage_error)? {
-        let entry = entry.map_err(storage_error)?;
-        let metadata = entry.file_type().map_err(storage_error)?;
-        if metadata.is_dir() && !metadata.is_symlink() {
-            directories.push(entry.path());
-        }
-    }
-    Ok(directories)
-}
-
 /// Cache files of one `materials` folder older than `age` (`None`: of any
 /// age), and partial downloads another process left behind.
 fn sweep_material_directory(
@@ -214,9 +168,9 @@ fn sweep_material_directory(
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Ok(removed);
     }
-    for entry in fs::read_dir(path).map_err(storage_error)? {
-        let entry = entry.map_err(storage_error)?;
-        let file_type = entry.file_type().map_err(storage_error)?;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
         let path = entry.path();
         if !file_type.is_file() {
             continue;
@@ -271,16 +225,6 @@ fn has_digest_suffix(value: &str) -> bool {
                 .chars()
                 .all(|character| character.is_ascii_hexdigit())
     })
-}
-
-impl Coded for MaterialError {
-    fn code(&self) -> C {
-        match self {
-            MaterialError::Input(_) => C::InvalidInput,
-            MaterialError::Storage(_) => C::Storage,
-            MaterialError::Denied(_) => C::WriteDenied,
-        }
-    }
 }
 
 #[cfg(test)]

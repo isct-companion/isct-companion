@@ -165,8 +165,7 @@ pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleEr
             .unwrap_or_else(|| Value::Array(vec![])),
     )
     .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
-    canonicalize_study_enrollments(&mut enrollments)
-        .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
+    canonicalize_study_enrollments(&mut enrollments)?;
     output.insert(
         "studyEnrollments".into(),
         serde_json::to_value(enrollments)

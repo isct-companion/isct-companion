@@ -122,7 +122,7 @@ impl Core {
             )
             .map_err(|error| {
                 diagnostics::report("submissions", &error);
-                error.to_string()
+                app_rules::error::CoreFailure::of(&error)
             }),
         );
         #[cfg(not(feature = "agent"))]

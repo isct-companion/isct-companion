@@ -66,7 +66,6 @@ from_coded!(
     app_core::store::BackupError,
     app_core::cloud::CredentialBackupError,
     app_core::ports::DocumentError,
-    app_core::files::MaterialError,
     app_core::process::diagnostics::DiagnosticsError,
     app_core::exam_share::ExamError,
     app_core::ports::ReminderError,

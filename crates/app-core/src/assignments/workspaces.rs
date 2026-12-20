@@ -1,7 +1,10 @@
 //! Assignment workspaces for the desktop and its MCP tools: creating one with
 //! its attachments, and what its files can be handed in as.
 use super::hand_in::{assignment_detail_in, draft_page};
-use crate::course_files::{materials::Material, CourseFiles};
+use crate::course_files::{
+    materials::{Material, MaterialFailure},
+    CourseFiles,
+};
 use app_local::files::{
     materials::course_folder,
     workspaces::{
@@ -10,6 +13,7 @@ use app_local::files::{
     },
 };
 use app_rules::{
+    error::{Coded, ErrorCode},
     schedule::tasks::HandInAvailability,
     text::html,
     views::course_detail::{AssignmentDetail, CourseKey},
@@ -47,10 +51,12 @@ pub struct AssignmentWorkspaces {
 
 /// An attachment `create` could not save into the new workspace.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MissingAttachment {
     pub name: String,
-    pub reason: String,
+    /// A stable code only. Diagnostic text can contain local paths.
+    pub reason: ErrorCode,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -212,10 +218,18 @@ impl AssignmentWorkspaces {
                     });
                     continue;
                 }
-                Ok(Material::Failed { reason, .. }) => format!("{reason:?}").to_lowercase(),
-                Ok(Material::TooLarge { .. }) => "too large".into(),
-                Ok(_) => "not a file".into(),
-                Err(error) => error.to_string(),
+                Ok(Material::Failed { reason, .. }) => match reason {
+                    MaterialFailure::Login => ErrorCode::SignInRequired,
+                    MaterialFailure::Invalid => ErrorCode::InvalidInput,
+                    MaterialFailure::Network => ErrorCode::Network,
+                    MaterialFailure::Timeout => ErrorCode::Timeout,
+                    MaterialFailure::Cancelled => ErrorCode::Cancelled,
+                    MaterialFailure::Unresolved => ErrorCode::Unavailable,
+                    MaterialFailure::Denied => ErrorCode::WriteDenied,
+                },
+                Ok(Material::TooLarge { .. }) => ErrorCode::TooLarge,
+                Ok(_) => ErrorCode::Unavailable,
+                Err(error) => error.code(),
             };
             missing.push(MissingAttachment {
                 name: attachment.name.clone(),
@@ -287,7 +301,11 @@ pub(crate) fn brief(
                 .find(|missing| missing.name == attachment.name)
             {
                 Some(missing) => {
-                    format!("- {} (not downloaded: {})", attachment.name, missing.reason)
+                    format!(
+                        "- {} (not downloaded: {})",
+                        attachment.name,
+                        missing.reason.name()
+                    )
                 }
                 None => format!("- {}", attachment.name),
             }

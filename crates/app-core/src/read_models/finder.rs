@@ -38,6 +38,14 @@ impl Coded for FinderError {
             Self::Compatibility(_) => ErrorCode::Compatibility,
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Data(error) => error.params(),
+            Self::Schedule(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 /// Core's finder caches. Typing reruns only the filter and suggestions: the

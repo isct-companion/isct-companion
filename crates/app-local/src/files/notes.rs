@@ -4,7 +4,7 @@
 use crate::{
     files::{
         materials::course_folder,
-        storage::{component, describe, failure_text, storage_dir, LocalFile, StorageError},
+        storage::{component, describe, storage_dir, LocalFile, StorageError},
     },
     store::DataStore,
 };
@@ -15,7 +15,7 @@ use app_rules::{
 };
 use serde::Deserialize;
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -45,6 +45,8 @@ pub enum NoteError {
     Input(String),
     #[error("{0}")]
     Storage(String),
+    #[error("{0}")]
+    Denied(String),
     #[error("Storage lock unavailable")]
     Lock,
     #[error("Notes are limited to 1 MB")]
@@ -88,17 +90,15 @@ impl NoteStore {
 
     /// Persist a new storage selection while note operations are stopped, then
     /// publish it to future handles. The callback must not call back into notes.
-    pub(crate) fn select_root<E>(
+    pub(crate) fn select_root(
         &self,
         root: PathBuf,
-        persist: impl FnOnce() -> Result<(), E>,
-    ) -> Result<(), NoteError>
-    where
-        E: std::fmt::Display + 'static,
-    {
-        let _gate = self.0.gate.lock().map_err(|_| NoteError::Lock)?;
-        persist().map_err(storage_error)?;
-        let mut selected = self.0.selected.lock().map_err(|_| NoteError::Lock)?;
+        persist: impl FnOnce() -> Result<(), StorageError>,
+    ) -> Result<(), StorageError> {
+        let lock_error = || StorageError::Storage(NoteError::Lock.to_string());
+        let _gate = self.0.gate.lock().map_err(|_| lock_error())?;
+        persist()?;
+        let mut selected = self.0.selected.lock().map_err(|_| lock_error())?;
         *selected = Some(root);
         Ok(())
     }
@@ -141,7 +141,7 @@ impl Notes {
         let course = course(data, &context.course_id)?;
         let _guard = self.lock_selected()?;
         let path = self.note_path(&course, &context.section, &id)?;
-        write_note(&path, text.as_bytes())?;
+        durable_replace(&path, text.as_bytes())?;
         describe(path, id, context.section, false, false).map_err(NoteError::from)
     }
 
@@ -182,19 +182,18 @@ impl Notes {
         } else {
             (note, trash)
         };
-        if target.exists() {
+        if target.try_exists()? {
             return Err(NoteError::Input(
                 "A note already exists at the destination".into(),
             ));
         }
-        fs::rename(&source, &target).map_err(storage_error)?;
+        fs::rename(&source, &target)?;
         fs::File::options()
             .write(true)
             .open(&target)
             .and_then(|file| {
                 file.set_times(fs::FileTimes::new().set_modified(std::time::SystemTime::now()))
-            })
-            .map_err(storage_error)?;
+            })?;
         Ok(true)
     }
 
@@ -219,12 +218,12 @@ impl Notes {
                 .join(&context.course)
                 .join(&section)
                 .join("notes");
-            if !dir.is_dir() {
+            if !dir.try_exists()? {
                 continue;
             }
             ensure_directory(&dir, canonical_root.as_deref())?;
-            for entry in fs::read_dir(dir).map_err(storage_error)?.take(500) {
-                let path = entry.map_err(storage_error)?.path();
+            for entry in fs::read_dir(dir)?.take(500) {
+                let path = entry?.path();
                 if path.is_symlink()
                     || path.extension().and_then(|extension| extension.to_str()) != Some("md")
                 {
@@ -238,9 +237,7 @@ impl Notes {
                 if uuid::Uuid::parse_str(&id).is_err() {
                     continue;
                 }
-                notes.push(
-                    describe(path, id, section.clone(), false, false).map_err(NoteError::from)?,
-                );
+                notes.push(describe(path, id, section.clone(), false, false)?);
                 if notes.len() >= MAX_LISTED_NOTES {
                     return Ok(notes);
                 }
@@ -278,15 +275,16 @@ impl From<StorageError> for NoteError {
     fn from(error: StorageError) -> Self {
         match error {
             StorageError::Input(message) => Self::Input(message),
-            StorageError::Storage(message) | StorageError::Denied(message) => {
-                Self::Storage(message)
-            }
+            StorageError::Storage(message) => Self::Storage(message),
+            StorageError::Denied(message) => Self::Denied(message),
         }
     }
 }
 
-fn write_note(path: &Path, contents: &[u8]) -> Result<(), NoteError> {
-    durable_replace(path, contents).map_err(storage_error)
+impl From<io::Error> for NoteError {
+    fn from(error: io::Error) -> Self {
+        StorageError::from(error).into()
+    }
 }
 
 fn reject_symlink(path: &Path, message: &str) -> Result<(), NoteError> {
@@ -298,10 +296,8 @@ fn reject_symlink(path: &Path, message: &str) -> Result<(), NoteError> {
 }
 
 fn canonical_root_if_present(root: &Path) -> Result<Option<PathBuf>, NoteError> {
-    if root.exists() {
-        app_infra::files::canonical(root)
-            .map(Some)
-            .map_err(storage_error)
+    if root.try_exists()? {
+        Ok(Some(app_infra::files::canonical(root)?))
     } else {
         Ok(None)
     }
@@ -314,10 +310,7 @@ fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
         ));
     }
     if let Some(root) = root {
-        if !app_infra::files::canonical(path)
-            .map_err(storage_error)?
-            .starts_with(root)
-        {
+        if !app_infra::files::canonical(path)?.starts_with(root) {
             return Err(NoteError::Storage(
                 "Notes folder points outside storage root".into(),
             ));
@@ -326,15 +319,12 @@ fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
     Ok(())
 }
 
-fn storage_error(error: impl std::fmt::Display + 'static) -> NoteError {
-    NoteError::Storage(failure_text(error))
-}
-
 impl Coded for NoteError {
     fn code(&self) -> C {
         match self {
             NoteError::Input(_) => C::InvalidInput,
             NoteError::TooLarge => C::NoteTooLarge,
+            NoteError::Denied(_) => C::WriteDenied,
             NoteError::Storage(_) | NoteError::Lock => C::Storage,
         }
     }

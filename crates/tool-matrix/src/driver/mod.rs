@@ -127,9 +127,7 @@ impl MatrixCameraDriver {
     /// Starts a session; its ten-second budget starts now.
     pub fn begin(&self) -> Result<String, MatrixScanError> {
         if !self.vision.available() {
-            return Err(MatrixScanError::Backend(
-                "Matrix scanner is unavailable in this build.".into(),
-            ));
+            return Err(MatrixScanError::Unavailable);
         }
         let now = (self.clock)();
         let limit = self.limit;

@@ -57,7 +57,7 @@ impl Fixture {
             self.files.clone(),
             self.sync.hints(),
             self.workspaces(),
-            Arc::new(Err(UNOPENED.into())),
+            Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
             #[cfg(debug_assertions)]
             self.sessions.clone(),
         )
@@ -174,7 +174,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
         ),
     ] {
         let error = service.call(tool, args.clone()).unwrap_err();
-        assert!(matches!(error, AgentError::InvalidInput(_)), "{args}");
+        assert_eq!(error.code(), ErrorCode::InvalidInput, "{args}");
         assert_eq!(fixture.store.user_rows("personal_events").unwrap(), before);
     }
 
@@ -200,7 +200,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     let error = service
         .call("weekly_event_delete", json!({"id":lab["id"]}))
         .unwrap_err();
-    assert!(matches!(error, AgentError::InvalidInput(_)));
+    assert_eq!(error.code(), ErrorCode::InvalidInput);
 }
 
 // Access off refuses reads and writes alike before anything is written;
@@ -295,7 +295,7 @@ fn every_tool_declares_object_schemas_and_its_effect() {
 
 // An LMS write tool needs its own switch on top of agent access, checked
 // before its arguments are even read; when the submission service could
-// not open, the tools answer `unavailable` with the reason it gave.
+// not open, Core retains the ledger error for the server to redact.
 #[test]
 fn lms_write_tools_need_their_own_switch() {
     use app_rules::error::{Coded, ErrorCode};
@@ -308,7 +308,7 @@ fn lms_write_tools_need_their_own_switch() {
     let detached = service
         .call("submission_status", json!({"operationId": "o"}))
         .unwrap_err();
-    assert_eq!(detached.code(), ErrorCode::Unavailable);
+    assert_eq!(detached.code(), ErrorCode::Compatibility);
     assert!(detached.to_string().ends_with(UNOPENED), "{detached}");
 }
 
@@ -601,7 +601,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 files: &fixture.files,
                 sync: &fixture.sync.hints(),
                 workspaces: &workspaces,
-                submissions: Err(UNOPENED),
+                submissions: Err(&CoreFailure::new(ErrorCode::Compatibility, UNOPENED)),
                 view,
                 now: jst(monday_morning()).unwrap(),
                 #[cfg(debug_assertions)]
@@ -1065,7 +1065,7 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
     .unwrap();
     assert_eq!(exception().unwrap()["label"], "Conference");
     let stale = call("delete_calendar_exception", json!({"exception": opened})).unwrap_err();
-    assert!(matches!(stale, AgentError::Conflict(_)), "{stale}");
+    assert_eq!(stale.code(), ErrorCode::Conflict, "{stale}");
     call(
         "delete_calendar_exception",
         json!({"exception": exception().unwrap()["exception"]}),
@@ -1131,10 +1131,7 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
         ),
     ] {
         let refused = call(tool, args.clone()).unwrap_err();
-        assert!(
-            matches!(refused, AgentError::InvalidInput(_)),
-            "{args}: {refused}"
-        );
+        assert_eq!(refused.code(), ErrorCode::InvalidInput, "{args}: {refused}");
     }
 
     agent_access(&fixture.store, false);

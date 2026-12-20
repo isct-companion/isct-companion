@@ -45,6 +45,14 @@ impl Coded for SchedulerError {
             SchedulerError::Stopped(_) => ErrorCode::Internal,
         }
     }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Storage(error) => error.params(),
+            Self::Export(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 /// Scheduled task actions (`scheduled_tasks.action`). Unknown stored values

@@ -51,6 +51,28 @@ impl Drop for Fixture {
     }
 }
 
+/// A tool can act on a storage or transport error without receiving
+/// the filename or URL recorded in the local diagnostic.
+#[test]
+fn client_errors_keep_the_code_and_redact_diagnostic_details() {
+    for code in [
+        ErrorCode::WriteDenied,
+        ErrorCode::Storage,
+        ErrorCode::Compatibility,
+        ErrorCode::Network,
+    ] {
+        let error = AgentError::from(CoreFailure::new(code, "private path or query"));
+        let reply: serde_json::Value = serde_json::from_str(&client_error(error)).unwrap();
+        assert_eq!(
+            reply,
+            json!({"code": code.name(), "message": INTERNAL_ERROR})
+        );
+    }
+    let invalid = AgentError::from(CoreFailure::new(ErrorCode::InvalidInput, "missing term"));
+    let reply: serde_json::Value = serde_json::from_str(&client_error(invalid)).unwrap();
+    assert_eq!(reply["message"], "missing term");
+}
+
 #[test]
 fn token_is_persistent_private_and_atomically_published() {
     let fixture = Fixture::new();
