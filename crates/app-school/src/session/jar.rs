@@ -3,9 +3,10 @@
 //! has one; they never share.
 
 use crate::hosts::Host;
+use app_infra::lock::Guarded;
 use app_infra::web_view::WebCookie;
 use cookie_store::CookieStore;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use url::Url;
 
 /// The cookies a school response from `url` may store. A cookie without
@@ -86,14 +87,10 @@ pub(crate) trait Cookies: Send + Sync {
 
 impl Cookies for Mutex<Jar> {
     fn header(&self, url: &Url) -> Option<String> {
-        self.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .header(url)
+        self.guard().header(url)
     }
 
     fn store(&self, url: &Url, set_cookie: &[String]) {
-        self.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .store(url, set_cookie);
+        self.guard().store(url, set_cookie);
     }
 }

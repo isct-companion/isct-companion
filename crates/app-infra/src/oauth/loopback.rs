@@ -1,7 +1,7 @@
 //! The callback listener is owned by the authorization future. Dropping it or
 //! cancelling its token closes the socket without a detached listener task.
 
-use super::{code_exchange::PendingAuthorization, BrowserCallback, NativeBrowserAuth, OAuthError};
+use super::{code_exchange::PendingAuthorization, NativeBrowserAuth, OAuthError};
 use std::{net::Ipv4Addr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -44,9 +44,7 @@ impl Loopback {
         limit: Duration,
     ) -> Result<Url, OAuthError> {
         let authenticate = async {
-            browser
-                .authenticate(&pending.url, BrowserCallback::Loopback)
-                .await?;
+            browser.authenticate(&pending.url).await?;
             self.wait(pending).await
         };
         tokio::select! {

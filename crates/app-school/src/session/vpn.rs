@@ -17,8 +17,9 @@ use crate::{
     pages::login::{self as pages, TokyoPage, VpnPage},
     session::auth::SchoolAuthProfile,
 };
+use app_infra::lock::Guarded;
 use app_rules::school::site::SchoolSite;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use tool_vpn::SessionCookie;
 use url::Url;
 
@@ -182,11 +183,7 @@ fn session(jar: &Mutex<Jar>, page: &Page, apm: &Url) -> Result<CampusVpnLogin, C
     if path.contains("logout") || path.contains("hangup") {
         return Err(CampusVpnError::Denied);
     }
-    let header = jar
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .header(apm)
-        .unwrap_or_default();
+    let header = jar.guard().header(apm).unwrap_or_default();
     let value = |name: &str| {
         header
             .split("; ")

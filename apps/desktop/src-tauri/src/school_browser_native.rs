@@ -989,10 +989,10 @@ impl Browser<SchoolSite> for NativeBrowser {
 #[derive(Clone)]
 pub(crate) struct SchoolWebController {
     native: Arc<NativeBrowser>,
-    pub(crate) engine: Arc<SchoolBrowserEngine>,
+    pub(crate) engine: SchoolBrowserEngine,
 }
 impl SchoolWebController {
-    pub(crate) fn new(native: Arc<NativeBrowser>, engine: Arc<SchoolBrowserEngine>) -> Self {
+    pub(crate) fn new(native: Arc<NativeBrowser>, engine: SchoolBrowserEngine) -> Self {
         Self { native, engine }
     }
     pub(crate) fn configure(

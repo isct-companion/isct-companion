@@ -76,7 +76,7 @@ pub struct Core {
     /// maintenance cleans its file cache.
     #[cfg(not(feature = "demo"))]
     exam_share: ExamShareSlot,
-    school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
+    school_browser: Mutex<Option<SchoolBrowserEngine>>,
     /// The shell's device check in front of saved secrets.
     owner_gate: OwnerGate,
     events: Option<Arc<CoreEvents>>,

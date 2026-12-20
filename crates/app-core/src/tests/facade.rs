@@ -138,10 +138,10 @@ impl CloudTransport for SilentCloud {
 
 struct SignedIn;
 impl cloud::CloudSignIn for SignedIn {
-    fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+    fn signed_in(&self) -> Result<bool, CloudSyncError> {
         Ok(true)
     }
-    fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+    fn sign_in(&self) -> CloudFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
 }

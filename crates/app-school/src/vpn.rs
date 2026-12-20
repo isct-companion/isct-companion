@@ -5,13 +5,14 @@
 //! `VpnPort` and `VpnListener`; nothing here does IO.
 
 use crate::session::CampusVpnError;
+use app_infra::lock::Guarded;
 use chrono::Duration;
 use chrono::{DateTime, Utc};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, MutexGuard,
+    Arc, Mutex,
 };
 use thiserror::Error;
 use tool_vpn::{HelperState, SessionCookie, HELPER_REVISION};
@@ -418,7 +419,7 @@ impl VpnService {
     }
 
     pub fn state(&self) -> VpnState {
-        self.lock().clone()
+        self.state.guard().clone()
     }
 
     /// Ask the helper what it is doing, for example after the app starts.
@@ -447,7 +448,7 @@ impl VpnService {
     /// Turns on-demand connecting on or off. While on, the shell keeps the
     /// helper's standby open and passes its demands to `demanded`.
     pub fn set_on_demand(&self, on: bool) {
-        let mut current = lock(&self.on_demand);
+        let mut current = self.on_demand.guard();
         match (on, current.is_some()) {
             (true, false) => *current = Some(Attempts::default()),
             (false, _) => *current = None,
@@ -456,7 +457,7 @@ impl VpnService {
     }
 
     pub fn on_demand(&self) -> bool {
-        lock(&self.on_demand).is_some()
+        self.on_demand.guard().is_some()
     }
 
     /// The device's addresses now; whether it is on the campus network.
@@ -494,7 +495,7 @@ impl VpnService {
         if !self.needs_login() || self.on_campus() {
             return false;
         }
-        let mut current = lock(&self.on_demand);
+        let mut current = self.on_demand.guard();
         let Some(attempts) = current.as_mut().filter(|attempts| attempts.due(now)) else {
             return false;
         };
@@ -505,13 +506,13 @@ impl VpnService {
     /// While on-demand connecting has spent the hour's sign-ins, when it may
     /// sign in again; the card says so.
     pub fn demand_paused_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        lock(&self.on_demand).as_ref()?.paused_until(now)
+        self.on_demand.guard().as_ref()?.paused_until(now)
     }
 
     /// A demand's sign-in finished as `state`. What signing in again cannot
     /// fix turns on-demand off.
     pub fn demand_finished(&self, state: &VpnState, now: DateTime<Utc>) -> Option<VpnNotice> {
-        let mut current = lock(&self.on_demand);
+        let mut current = self.on_demand.guard();
         let code = current.as_mut()?.finished(state, now).err()?;
         *current = None;
         Some(VpnNotice::DemandStopped { code })
@@ -521,7 +522,7 @@ impl VpnService {
     /// Entries are normalized and deduplicated, and ones that cannot be host
     /// names are dropped.
     pub fn set_publishers(&self, list: Option<Vec<String>>) {
-        *lock(&self.publishers) = list.map(|list| {
+        *self.publishers.guard() = list.map(|list| {
             let mut hosts: Vec<String> = Vec::new();
             for host in list.iter().filter_map(|entry| normalize_publisher(entry)) {
                 if !hosts.contains(&host) {
@@ -534,7 +535,7 @@ impl VpnService {
 
     /// The publisher sites sent through the tunnel now.
     pub fn publishers(&self) -> Vec<String> {
-        lock(&self.publishers).clone().unwrap_or_else(|| {
+        self.publishers.guard().clone().unwrap_or_else(|| {
             DEFAULT_PUBLISHERS
                 .iter()
                 .map(|host| host.to_string())
@@ -544,7 +545,7 @@ impl VpnService {
 
     /// Whether the list is the default one, so the card offers no reset.
     pub fn publishers_are_default(&self) -> bool {
-        lock(&self.publishers).is_none()
+        self.publishers.guard().is_none()
     }
 
     /// The names a publisher is reached by: a bare domain (`nature.com`) is
@@ -606,16 +607,16 @@ impl VpnService {
                 expires_at: Some(end),
                 ..
             } => {
-                if *lock(&self.warned) != Some(end) && app_infra::clock::now() < end {
+                if *self.warned.guard() != Some(end) && app_infra::clock::now() < end {
                     Some(end - Duration::minutes(ENDING_NOTICE_MINUTES))
                 } else {
-                    (*lock(&self.end_checked) != Some(end)).then_some(end)
+                    (*self.end_checked.guard() != Some(end)).then_some(end)
                 }
             }
             _ => None,
         };
         #[cfg(target_os = "macos")]
-        let session = session.into_iter().chain(*lock(&self.status_due)).min();
+        let session = session.into_iter().chain(*self.status_due.guard()).min();
         session
     }
 
@@ -631,13 +632,13 @@ impl VpnService {
         } = before
         {
             if now >= end {
-                *lock(&self.end_checked) = Some(end);
+                *self.end_checked.guard() = Some(end);
             }
         }
         let report = self.port.status();
         let state = self.store(self.settle(report));
         if matches!(state, VpnState::Connected { .. }) {
-            if let Some(attempts) = lock(&self.on_demand).as_mut() {
+            if let Some(attempts) = self.on_demand.guard().as_mut() {
                 attempts.up(now);
             }
         }
@@ -672,7 +673,7 @@ impl VpnService {
     /// The reminder for `end`, once, in the last minutes before it.
     fn ending(&self, end: DateTime<Utc>, now: DateTime<Utc>) -> Option<VpnNotice> {
         let left = (end - now).num_seconds();
-        let mut warned = lock(&self.warned);
+        let mut warned = self.warned.guard();
         if left <= 0 || left > ENDING_NOTICE_MINUTES * 60 || *warned == Some(end) {
             return None;
         }
@@ -702,7 +703,7 @@ impl VpnService {
 
     fn store(&self, next: VpnState) -> VpnState {
         {
-            let mut state = self.lock();
+            let mut state = self.state.guard();
             if let VpnState::Error(error) = &next {
                 if *state != next {
                     log::warn!("[vpn] {error}");
@@ -710,7 +711,7 @@ impl VpnService {
             }
             #[cfg(target_os = "macos")]
             {
-                *lock(&self.status_due) = matches!(next, VpnState::Connected { .. })
+                *self.status_due.guard() = matches!(next, VpnState::Connected { .. })
                     .then(|| app_infra::clock::now() + Duration::seconds(15));
             }
             *state = next.clone();
@@ -720,20 +721,10 @@ impl VpnService {
         }
         next
     }
-
-    fn lock(&self) -> MutexGuard<'_, VpnState> {
-        lock(&self.state)
-    }
 }
 
 pub trait VpnListener: Send + Sync {
     fn checked(&self, check: VpnCheck);
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]

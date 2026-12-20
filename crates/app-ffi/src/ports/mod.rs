@@ -19,7 +19,7 @@ pub use browser_auth::{NativeBrowserOpener, NativeWebAuthSession};
 pub(crate) use cloud_storage::{cloud_stores, NoCloud};
 pub use cloud_storage::{cloudkit_record, CloudKitRecord, CloudObject, NativeCloud};
 pub use google_drive::NativeDriveTokens;
-pub(crate) use google_drive::{DriveAuth, DriveSignIn, SharedDrive};
+pub(crate) use google_drive::{DriveAuth, DriveSignIn};
 pub(crate) use vault::Vault;
 pub use vault::{vault_item, NativeVault, VaultItem};
 pub(crate) use web_cookies::WebCookies;

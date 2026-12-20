@@ -19,7 +19,7 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-use app_core::{error::ErrorCode, os_vault::OsVault, school::SchoolAuthService, store::DataStore};
+use app_core::{error::ErrorCode, school::SchoolAuthService, store::DataStore};
 use cloud::DesktopCloudService;
 use school_web::SchoolWebController;
 
@@ -535,7 +535,7 @@ pub fn run() {
                 std::process::exit(1);
             }
             let authorized = app
-                .state::<DesktopCloudService<OsVault>>()
+                .state::<DesktopCloudService>()
                 .authorized_providers()
                 .unwrap_or_default();
             app.manage(
@@ -621,7 +621,7 @@ pub fn run() {
                 if !runtime.stopped() {
                     api.prevent_exit();
                     if runtime.begin_exit() {
-                        app.state::<DesktopCloudService<OsVault>>().shutdown();
+                        app.state::<DesktopCloudService>().shutdown();
                         #[cfg(all(windows, tool = "campus-printer"))]
                         plugins::campus_printer::queue::stop(app);
                         // Draining owned work can take up to EXIT_TIMEOUT. A

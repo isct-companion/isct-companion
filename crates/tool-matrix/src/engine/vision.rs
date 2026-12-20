@@ -24,23 +24,23 @@ fn point([x, y]: [f64; 2]) -> MatrixPoint {
     MatrixPoint { x, y }
 }
 
-struct Tracker(MatrixTracker);
-impl MatrixGridTracker for Tracker {
+impl MatrixGridTracker for MatrixTracker {
     fn track(
         &mut self,
         planes: MatrixPlanes<'_>,
         time_s: f64,
     ) -> Result<MatrixGridTrack, MatrixScanError> {
-        let track = self
-            .0
-            .track(&MatrixAnalysisFrame {
+        let track = MatrixTracker::track(
+            self,
+            &MatrixAnalysisFrame {
                 width: planes.width,
                 height: planes.height,
                 luma: planes.luma,
                 chroma: planes.chroma,
                 time: time_s,
-            })
-            .map_err(scan_error)?;
+            },
+        )
+        .map_err(scan_error)?;
         Ok(MatrixGridTrack {
             display: track.display.map(|q| q.map(point)),
             body: track.body.map(|q| q.map(point)),
@@ -50,23 +50,18 @@ impl MatrixGridTracker for Tracker {
     }
 }
 
-#[derive(Default)]
-struct Vision {
-    alphabet: MatrixAlphabetService,
-}
-impl MatrixVision for Vision {
+impl MatrixVision for MatrixAlphabetService {
     fn available(&self) -> bool {
         super::available()
     }
     fn warm_up(&self) -> Result<(), MatrixScanError> {
         // A blank cell still runs the model once, so the session is resident.
-        self.alphabet
-            .recognize(&[vec![255; 96 * 96]])
+        MatrixAlphabetService::recognize(self, &[vec![255; 96 * 96]])
             .map(|_| ())
             .map_err(scan_error)
     }
     fn tracker(&self) -> Box<dyn MatrixGridTracker> {
-        Box::new(Tracker(MatrixTracker::default()))
+        Box::new(MatrixTracker::default())
     }
     fn decode(&self, encoded: &[u8]) -> Result<MatrixPicture, MatrixScanError> {
         super::matrix_picture(encoded).map_err(scan_error)
@@ -95,13 +90,13 @@ impl MatrixVision for Vision {
         })
     }
     fn recognize(&self, images: &[Vec<u8>]) -> Result<Vec<MatrixReading>, MatrixScanError> {
-        self.alphabet.recognize(images).map_err(scan_error)
+        MatrixAlphabetService::recognize(self, images).map_err(scan_error)
     }
 }
 
 /// The capability every shell hands to `MatrixCameraDriver::new`.
 pub fn matrix_vision() -> Arc<dyn MatrixVision> {
-    Arc::new(Vision::default())
+    Arc::new(MatrixAlphabetService::default())
 }
 
 #[cfg(all(test, not(matrix_ocr)))]

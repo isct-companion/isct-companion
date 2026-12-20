@@ -19,7 +19,6 @@
 //! calls the identity's hold bounds sign-ins.
 
 use super::{
-    guard,
     jar::{Cookies, Jar},
     login::{self, KYOMU_ENTRY, KYOMU_STUDENT, LMS_HOME},
     walk::{is_lms_policy, Page, Walk, WalkError},
@@ -35,6 +34,7 @@ use crate::{
     session::auth::SchoolAuthProfile,
 };
 use app_infra::http::BoxFuture;
+use app_infra::lock::Guarded;
 use app_rules::school::kyomu::KYOMU_SEARCH_PATH;
 use reqwest::header::COOKIE;
 use std::sync::{
@@ -140,16 +140,16 @@ impl SiteSession {
     }
 
     fn current(&self) -> Option<Arc<Instance>> {
-        guard(&self.state).instance.clone()
+        self.state.guard().instance.clone()
     }
 
     /// Whether the site holds an instance.
     pub(super) fn present(&self) -> bool {
-        guard(&self.state).instance.is_some()
+        self.state.guard().instance.is_some()
     }
 
     fn build(&self, jar: Jar, identity: u64) -> Arc<Instance> {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         let id = state.next;
         state.next += 1;
         Arc::new(Instance {
@@ -160,14 +160,14 @@ impl SiteSession {
     }
 
     fn install(&self, instance: Arc<Instance>) {
-        guard(&self.state).instance = Some(instance);
+        self.state.guard().instance = Some(instance);
     }
 
     /// A jar read back from the vault, taken as ready until a request finds
     /// otherwise.
     pub(super) fn install_restored(&self, jar: Jar, identity: u64) {
         let instance = self.build(jar, identity);
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state.instance.is_none() {
             state.instance = Some(instance);
         }
@@ -175,7 +175,7 @@ impl SiteSession {
 
     /// Retires `instance` unless a rebuild already replaced it.
     fn retire(&self, instance: &Instance) {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state
             .instance
             .as_ref()
@@ -186,7 +186,7 @@ impl SiteSession {
     }
 
     pub(super) fn forget(&self) {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         state.instance = None;
         state.notice = None;
     }
@@ -306,7 +306,7 @@ struct Call {
 
 impl Call {
     fn stopped(&self) -> Option<Stop> {
-        guard(&self.stopped).clone()
+        self.stopped.guard().clone()
     }
 }
 
@@ -342,7 +342,7 @@ impl Attempt {
         if account.owner.sign_out_pending() || !account.identity.configured() {
             let stop = call.sessions.stop(AccountWait::Person);
             let error = stop.net();
-            *guard(&call.stopped) = Some(stop);
+            *call.stopped.guard() = Some(stop);
             return Err(error);
         }
         Ok(())
@@ -362,7 +362,7 @@ impl Attempt {
                 }
                 call.sessions.ready(call).await.map_err(|stop| {
                     let net = stop.net();
-                    *guard(&call.stopped) = Some(stop);
+                    *call.stopped.guard() = Some(stop);
                     net
                 })
             })
@@ -563,7 +563,7 @@ impl Inner {
     pub(super) fn under_maintenance(&self, site: Site, notice: String) -> NetError {
         let host = site.host();
         self.transport.report_maintenance(host);
-        guard(&self.site(site).state).notice = Some(notice);
+        self.site(site).state.guard().notice = Some(notice);
         self.publish();
         NetError::HostPaused {
             host: host.name(),
@@ -580,7 +580,7 @@ impl Inner {
         let mut cleared = false;
         for session in &self.account(site.profile()).sites {
             if session.site.host() == site.host() {
-                cleared |= guard(&session.state).notice.take().is_some();
+                cleared |= session.state.guard().notice.take().is_some();
             }
         }
         if cleared {

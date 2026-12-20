@@ -244,7 +244,7 @@ impl SchoolBrowserEngine {
             // All hosts enqueue this port on their UI transport. Ordering the
             // command with the ownership change also orders a late leave.
             self.0.browser.present(front.clone())?;
-            let back = state.views.screen.bring_to_front(front, (self.0.clock)());
+            let back = state.views.screen.bring_to_front(front, self.now());
             let back = away::expired(back);
             if previous == site {
                 return Ok(back);

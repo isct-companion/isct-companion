@@ -102,7 +102,7 @@ use app_infra::tasks::RuntimeTasks;
 use app_infra::web_view::StoreQueue;
 #[cfg(not(feature = "demo"))]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{atomic::AtomicU64, Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{atomic::AtomicU64, Arc, Mutex, OnceLock, Weak};
 
 /// Takes both accounts' sessions as shells render them, whenever they change.
 pub(crate) type SnapshotListener = Arc<dyn Fn(SchoolSessionSnapshot) + Send + Sync>;
@@ -145,10 +145,6 @@ struct Inner {
     /// its pages (AGENTS.md §5).
     #[cfg(test)]
     logins: identity::tests::Logins,
-}
-
-fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The school sessions of both accounts. Cheap to clone.

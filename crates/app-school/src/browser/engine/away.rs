@@ -15,11 +15,6 @@ use super::*;
 pub(in crate::browser) const REFRESH_AFTER_AWAY: std::time::Duration =
     std::time::Duration::from_secs(5 * 60);
 
-/// Reads the time. Core's wall clock (`app_infra::clock::now`), not a monotonic
-/// one: that stops while the computer sleeps, and a laptop closed overnight
-/// was away for the whole night. Tests set their own.
-pub(in crate::browser) type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
-
 /// The site that came back after being away long enough to be opened again.
 pub(super) fn expired(back: Option<(SchoolSite, std::time::Duration)>) -> Option<SchoolSite> {
     back.filter(|(_, away)| *away >= REFRESH_AFTER_AWAY)
@@ -27,6 +22,20 @@ pub(super) fn expired(back: Option<(SchoolSite, std::time::Duration)>) -> Option
 }
 
 impl SchoolBrowserEngine {
+    /// Time away includes sleep, so use Core's wall clock.
+    pub(super) fn now(&self) -> DateTime<Utc> {
+        #[cfg(test)]
+        if let Some(clock) = self.0.test_clock.get() {
+            return *clock.guard();
+        }
+        app_infra::clock::now()
+    }
+
+    #[cfg(test)]
+    pub(in crate::browser) fn set_clock(&self, clock: Arc<Mutex<DateTime<Utc>>>) {
+        assert!(self.0.test_clock.set(clock).is_ok());
+    }
+
     /// Whether the app is in front, the lifecycle fact every shell already
     /// reports to the planner (`Hint::Foreground` and `Hint::Background`,
     /// which the facade forwards here): the desktop's main window focus,
@@ -38,7 +47,7 @@ impl SchoolBrowserEngine {
         let back = self
             .0
             .state
-            .with(|state| expired(state.views.screen.app_focus(active, (self.0.clock)())));
+            .with(|state| expired(state.views.screen.app_focus(active, self.now())));
         if let Some(site) = back {
             let engine = self.clone();
             self.0.tasks.spawn_on(&self.0.runtime, async move {

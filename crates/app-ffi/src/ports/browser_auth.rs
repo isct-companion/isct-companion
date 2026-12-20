@@ -4,7 +4,7 @@
 use crate::types::ErrorCode;
 use crate::SdkError;
 #[cfg(any(target_os = "ios", not(feature = "demo")))]
-use app_core::ports::{BrowserCallback, OAuthError};
+use app_core::ports::OAuthError;
 #[cfg(any(target_os = "ios", not(feature = "demo")))]
 use std::sync::Arc;
 #[cfg(any(target_os = "ios", not(feature = "demo")))]
@@ -30,6 +30,7 @@ pub trait NativeBrowserOpener: Send + Sync {
 }
 
 #[cfg(target_os = "ios")]
+#[derive(Clone)]
 pub(crate) struct BrowserAuth(pub Arc<dyn NativeWebAuthSession>);
 #[cfg(all(not(target_os = "ios"), not(feature = "demo")))]
 pub(crate) struct BrowserAuth(pub Arc<dyn NativeBrowserOpener>);
@@ -39,11 +40,11 @@ impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     fn authenticate<'a>(
         &'a self,
         url: &'a Url,
-        BrowserCallback::Scheme(scheme): BrowserCallback<'a>,
+        callback_scheme: &'a str,
     ) -> app_core::ports::BoxFuture<'a, Result<String, OAuthError>> {
         Box::pin(async move {
             self.0
-                .authenticate(url.to_string(), scheme.into())
+                .authenticate(url.to_string(), callback_scheme.into())
                 .await
                 .map_err(browser_error)
         })
@@ -57,7 +58,6 @@ impl app_core::ports::NativeBrowserAuth for BrowserAuth {
     fn authenticate<'a>(
         &'a self,
         url: &'a Url,
-        _: BrowserCallback,
     ) -> app_core::ports::BoxFuture<'a, Result<(), OAuthError>> {
         Box::pin(async move {
             self.0

@@ -41,12 +41,12 @@ pub(super) use verification::Checked;
 
 use self::state::{Activity, Known, Obstacle, State};
 use super::{
-    guard,
     hold::{Failures, Hold},
     Inner, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind as Kind, Snapshot,
     RETRY_NOT_BEFORE,
 };
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::lock::Guarded;
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, Mutex};
 use tokio::time::Instant;
@@ -99,7 +99,7 @@ impl PersonTurn<'_> {
     /// Whether credentials are saved, as the turn found them; false, and
     /// nothing changes, when a newer turn began.
     pub(super) fn set_configured(&self, configured: bool) -> bool {
-        let mut state = guard(&self.identity.state);
+        let mut state = self.identity.state.guard();
         let newest = state.in_turn(self.attempt);
         if newest {
             state.configured = configured;
@@ -110,7 +110,7 @@ impl PersonTurn<'_> {
 
 impl Drop for PersonTurn<'_> {
     fn drop(&mut self) {
-        guard(&self.identity.state).end_turn(self.attempt);
+        self.identity.state.guard().end_turn(self.attempt);
     }
 }
 
@@ -126,13 +126,13 @@ impl Identity {
     }
 
     pub(super) fn generation(&self) -> u64 {
-        guard(&self.state).generation
+        self.state.guard().generation
     }
 
     /// Whether credentials are saved, as the caller read the status
     /// metadata.
     pub(super) fn configured(&self) -> bool {
-        guard(&self.state).configured
+        self.state.guard().configured
     }
 
     /// The person's Connect, Retry or OTP confirmation begins
@@ -140,25 +140,25 @@ impl Identity {
     pub(super) fn begin_turn(&self) -> PersonTurn<'_> {
         PersonTurn {
             identity: self,
-            attempt: guard(&self.state).begin_turn(),
+            attempt: self.state.guard().begin_turn(),
         }
     }
 
     pub(super) fn set_configured(&self, configured: bool) {
-        guard(&self.state).configured = configured;
+        self.state.guard().configured = configured;
     }
 
     /// The snapshot a site may take a new instance from and its generation
     /// (`State::silent_sso`).
     pub(super) fn snapshot(&self) -> Option<(Arc<Snapshot>, u64)> {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         let snapshot = state.known.snapshot().filter(|_| state.silent_sso());
         snapshot.map(|snapshot| (snapshot.clone(), state.generation))
     }
 
     /// The snapshot of `generation`, while it is the verified one.
     pub(super) fn verified(&self, generation: u64) -> Option<Arc<Snapshot>> {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         match &state.known {
             Known::Verified(snapshot, _) if state.generation == generation => {
                 Some(snapshot.clone())
@@ -169,26 +169,26 @@ impl Identity {
 
     /// The generation verified less than `VERIFIED_FRESH` ago.
     pub(super) fn fresh(&self) -> Option<u64> {
-        guard(&self.state).fresh()
+        self.state.guard().fresh()
     }
 
     pub(super) fn held_firm(&self) -> Option<Hold> {
-        guard(&self.state).held_firm().cloned()
+        self.state.guard().held_firm().cloned()
     }
 
     pub(super) fn held_until(&self) -> Option<DateTime<Utc>> {
-        guard(&self.state).held().map(|hold| hold.until)
+        self.state.guard().held().map(|hold| hold.until)
     }
 
     pub(super) fn limits(&self) -> (Option<Hold>, Failures) {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         (state.held().cloned(), state.failures.clone())
     }
 
     /// The hold and failures read back after a relaunch, kept with what this
     /// process already knows.
     pub(super) fn restore_limits(&self, hold: Option<Hold>, failures: Failures) {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if let Some(hold) = hold {
             state.set_hold(hold);
         }
@@ -199,18 +199,18 @@ impl Identity {
 
     #[cfg(test)]
     pub(super) fn assume_hold(&self, hold: Hold) {
-        guard(&self.state).hold = Some(hold);
+        self.state.guard().hold = Some(hold);
     }
 
     /// The school sent `generation` to its sign-in page: it is no identity
     /// any more, and the next use signs in.
     pub(super) fn invalidate(&self, generation: u64) {
-        guard(&self.state).invalidate(generation);
+        self.state.guard().invalidate(generation);
     }
 
     /// The identity and its generation, however far it is trusted.
     pub(super) fn current(&self) -> Option<(Arc<Snapshot>, u64)> {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         let snapshot = state.known.snapshot();
         snapshot.map(|snapshot| (snapshot.clone(), state.generation))
     }
@@ -219,7 +219,7 @@ impl Identity {
     /// verified or not: what a cold web view is written
     /// (`approach/school-web-identity-write-gate`).
     pub(super) fn usable(&self) -> Option<(Arc<Snapshot>, u64)> {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         let snapshot = state.known.usable();
         snapshot.map(|snapshot| (snapshot.clone(), state.generation))
     }
@@ -228,7 +228,7 @@ impl Identity {
     /// school confirmed it now, and its generation stays. Whether what
     /// `store` keeps of it changed.
     pub(super) fn confirm(&self, generation: u64) -> bool {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state.generation != generation {
             return false;
         }
@@ -243,7 +243,7 @@ impl Identity {
     /// A sign-in by hand ended with another identity: it is the
     /// account's from now on, verified.
     pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         state.accepted();
         state.renew(snapshot)
     }
@@ -251,7 +251,7 @@ impl Identity {
     /// What `store` keeps: the snapshot, and whether the school found it
     /// invalid.
     pub(super) fn persisted(&self) -> Option<(Arc<Snapshot>, bool)> {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         let snapshot = state.known.snapshot()?;
         Some((snapshot.clone(), state.known.invalid()))
     }
@@ -267,7 +267,7 @@ impl Identity {
         Option<SchoolSignInProblem>,
         Option<DateTime<Utc>>,
     ) {
-        let state = guard(&self.state);
+        let state = self.state.guard();
         if !matches!(state.activity, Activity::Idle) {
             return (SchoolSessionState::SigningIn, None, None);
         }
@@ -294,7 +294,7 @@ impl Identity {
     /// when the school had found it so. `None` when a sign-in already made a
     /// newer one.
     pub(super) fn restore(&self, snapshot: Snapshot, invalid: bool) -> Option<u64> {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state.known.snapshot().is_some() {
             return None;
         }
@@ -311,23 +311,23 @@ impl Identity {
     /// How many sign-ins started.
     #[cfg(test)]
     pub(super) fn sign_ins_started(&self) -> u64 {
-        guard(&self.state).started
+        self.state.guard().started
     }
 
     #[cfg(test)]
     pub(super) fn assume_verified(&self, snapshot: Snapshot) {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         state.renew(snapshot);
         state.configured = true;
     }
 
     /// When the hold ends, run out or not: the `PlanEngine` lifts it then.
     pub(super) fn hold_end(&self) -> Option<DateTime<Utc>> {
-        guard(&self.state).hold.as_ref().map(|hold| hold.until)
+        self.state.guard().hold.as_ref().map(|hold| hold.until)
     }
 
     pub(super) fn lift_hold(&self) -> bool {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         let over = state.hold.is_some() && state.held().is_none();
         if over {
             state.hold = None;
@@ -338,13 +338,13 @@ impl Identity {
     /// Drops the account's identity and what held its sign-ins back (the
     /// barrier).
     pub(super) fn forget(&self) {
-        guard(&self.state).forget();
+        self.state.guard().forget();
     }
 
     /// The fresh snapshot of `generation` was sent straight back to the
     /// sign-in page: no further sign-in on Core's own until the hold ends.
     pub(super) fn anomaly(&self, generation: u64) {
-        let mut state = guard(&self.state);
+        let mut state = self.state.guard();
         if state.generation != generation || state.held().is_some() {
             return;
         }
@@ -363,7 +363,7 @@ impl Inner {
     /// (the rule `site::ready` follows), and whether a background sign-in
     /// may start now (the rule `sign_in` follows).
     pub(super) fn identity_facts(&self, profile: SchoolAuthProfile) -> (bool, SignInAdmission) {
-        let state = guard(&self.account(profile).identity.state);
+        let state = self.account(profile).identity.state.guard();
         let obstacle = state.obstacle(|| self.auth.refusal(profile));
         (state.silent_sso(), obstacle.into())
     }

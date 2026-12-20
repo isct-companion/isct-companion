@@ -257,7 +257,8 @@ impl<T: WorkspaceTransport> DocumentCloud<T> {
         }
     }
 
-    pub fn transport(&self) -> &T {
+    #[cfg(test)]
+    fn transport(&self) -> &T {
         &self.transport
     }
 }
@@ -387,7 +388,8 @@ impl<S: ObjectStore> TaggedWorkspace<S> {
         Self { store }
     }
 
-    pub fn store(&self) -> &S {
+    #[cfg(test)]
+    fn store(&self) -> &S {
         &self.store
     }
 }

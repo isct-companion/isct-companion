@@ -1,6 +1,6 @@
 //! Cloud storage: the shell's CloudKit store, and the sync transport over the
 //! stores a shell has.
-use super::google_drive::{DriveAuth, SharedDrive};
+use super::google_drive::DriveAuth;
 use crate::{
     json::project,
     types::{CloudProvider, ErrorCode},
@@ -61,7 +61,7 @@ pub fn cloudkit_record() -> CloudKitRecord {
 /// `NativeCloud`, Drive through Core's REST client.
 pub(crate) fn cloud_stores(
     native: Option<Arc<dyn NativeCloud>>,
-    drive: Option<Arc<DriveAuth>>,
+    drive: Option<DriveAuth>,
     name: Option<String>,
 ) -> Result<DocumentCloud<Providers>, SdkError> {
     let mut stores = Providers::default();
@@ -74,7 +74,7 @@ pub(crate) fn cloud_stores(
     if let Some(drive) = drive {
         stores = stores.with(
             app_core::cloud::CloudProvider::GoogleDrive,
-            GoogleDrive::new(SharedDrive(drive))?,
+            GoogleDrive::new(drive)?,
         );
     }
     Ok(DocumentCloud::new(stores, name))

@@ -33,14 +33,13 @@ pub trait CloudTransport: Send + Sync {
     ) -> CloudFuture<'a, (Value, Value)>;
 }
 
-/// Signs this device in to a provider that needs it before it can be turned
-/// on. Each shell shows its own: the desktop's browser with a loopback
-/// redirect, iOS's web session, Android's account prompt.
+/// Signs this device in to Drive through the desktop browser, iOS web
+/// session or Android account prompt.
 pub trait CloudSignIn: Send + Sync {
     /// Whether a sign-in is saved; never shows UI.
-    fn signed_in(&self, provider: CloudProvider) -> Result<bool, CloudSyncError>;
+    fn signed_in(&self) -> Result<bool, CloudSyncError>;
     /// Fails with [`CloudSyncError::Cancelled`] when the person closes it.
-    fn sign_in(&self, provider: CloudProvider) -> CloudFuture<'_, ()>;
+    fn sign_in(&self) -> CloudFuture<'_, ()>;
 }
 
 pub type CloudFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, CloudSyncError>> + Send + 'a>>;

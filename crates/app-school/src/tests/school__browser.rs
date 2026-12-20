@@ -175,16 +175,14 @@ fn signed_out() -> SchoolSessions {
     SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)))
 }
 
-fn engine_over(
-    sessions: SchoolSessions,
-) -> (Arc<SchoolBrowserEngine>, Arc<FakeBrowser>, Arc<Events>) {
+fn engine_over(sessions: SchoolSessions) -> (SchoolBrowserEngine, Arc<FakeBrowser>, Arc<Events>) {
     let browser = Arc::new(FakeBrowser::default());
     let events = Arc::new(Events::default());
     let engine = SchoolBrowserEngine::new(sessions, events.sink(), browser.clone()).unwrap();
     (engine, browser, events)
 }
 
-fn engine() -> (Arc<SchoolBrowserEngine>, Arc<FakeBrowser>, Arc<Events>) {
+fn engine() -> (SchoolBrowserEngine, Arc<FakeBrowser>, Arc<Events>) {
     engine_over(signed_out())
 }
 
@@ -708,7 +706,7 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
 }
 
 async fn kyomu_open() -> (
-    Arc<SchoolBrowserEngine>,
+    SchoolBrowserEngine,
     Arc<FakeBrowser>,
     Arc<Events>,
     BrowserId,
@@ -1048,7 +1046,7 @@ fn signed_in() -> WebCookieRead {
 struct ByHand {
     sessions: SchoolSessions,
     store: Arc<GatedWebStore>,
-    engine: Arc<SchoolBrowserEngine>,
+    engine: SchoolBrowserEngine,
     browser: Arc<FakeBrowser>,
     sequence: AtomicU64,
 }
@@ -2380,19 +2378,12 @@ impl HandClock {
         *self.0.lock().unwrap() += chrono::TimeDelta::from_std(by).unwrap();
     }
 
-    fn engine(
-        &self,
-        sessions: SchoolSessions,
-        browser: Arc<FakeBrowser>,
-    ) -> Arc<SchoolBrowserEngine> {
-        let now = self.0.clone();
-        SchoolBrowserEngine::with_clock(
-            sessions,
-            Arc::new(Events::default()).sink(),
-            browser,
-            Arc::new(move || *now.lock().unwrap()),
-        )
-        .unwrap()
+    fn engine(&self, sessions: SchoolSessions, browser: Arc<FakeBrowser>) -> SchoolBrowserEngine {
+        let engine =
+            SchoolBrowserEngine::new(sessions, Arc::new(Events::default()).sink(), browser)
+                .unwrap();
+        engine.set_clock(self.0.clone());
+        engine
     }
 }
 

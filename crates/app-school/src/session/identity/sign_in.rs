@@ -20,10 +20,11 @@ use super::{
 use crate::hosts::NetError;
 use crate::session::{
     auth::{SchoolAuthProfile, SchoolCredentials},
-    guard, login,
+    login,
     site::Site,
     Inner, Permit, SchoolSignInProblemKind as Kind, RETRY_NOT_BEFORE, SIGN_IN_DEADLINE,
 };
+use app_infra::lock::Guarded;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -79,13 +80,13 @@ impl How {
 
 impl Identity {
     pub(in crate::session) fn cancel_flight(&self) {
-        if let Activity::SignIn { cancel, .. } = &guard(&self.state).activity {
+        if let Activity::SignIn { cancel, .. } = &self.state.guard().activity {
             cancel.cancel();
         }
     }
 
     pub(in crate::session) async fn wait_flight(&self) {
-        let running = match &guard(&self.state).activity {
+        let running = match &self.state.guard().activity {
             Activity::SignIn { done, .. } => Some(done.clone()),
             Activity::Idle | Activity::Person { .. } => None,
         };
@@ -112,7 +113,7 @@ impl Inner {
         loop {
             // Decided and started under one hold of the state.
             let waits = {
-                let mut state = guard(state);
+                let mut state = state.guard();
                 match state.next(seen, &how, || self.auth.refusal(profile)) {
                     Next::Ends(result) => return result,
                     Next::Joins(done) => Ok(done),
@@ -138,7 +139,7 @@ impl Inner {
                 // The person replaced the sign-in this waited for: theirs
                 // comes next.
                 Err(Ended::Stopped)
-                    if !person && !matches!(guard(state).activity, Activity::Idle) => {}
+                    if !person && !matches!(state.guard().activity, Activity::Idle) => {}
                 Err(Ended::NotSaved { generation }) if !person => return Ok(generation),
                 result => return result,
             }
@@ -200,7 +201,7 @@ impl Inner {
         // What also holds a Connect that replaced this one is there before
         // the wait for the commit.
         let outcome = {
-            let mut state = guard(&identity.state);
+            let mut state = identity.state.guard();
             let outcome = Outcome::of(end, submitted, &how, !state.signing_in(attempt));
             if outcome.counts {
                 state.count_failure();
@@ -217,7 +218,7 @@ impl Inner {
         if lasts {
             self.persist(profile, permit.generation()).await;
         }
-        guard(&identity.state).land(attempt);
+        identity.state.guard().land(attempt);
         drop(permit);
         self.changed();
         self.publish();
@@ -351,7 +352,7 @@ impl Inner {
         let state = &self.account(profile).identity.state;
         match outcome.result {
             Ok((snapshot, credentials)) => {
-                let generation = guard(state).signed_in(attempt, snapshot);
+                let generation = state.guard().signed_in(attempt, snapshot);
                 if let Some(generation) = generation {
                     return self
                         .save_accepted(profile, account, how.connects(), credentials, generation)
@@ -359,7 +360,7 @@ impl Inner {
                 }
             }
             Err(ended) => {
-                let current = guard(state).gave_none(attempt, outcome.pause);
+                let current = state.guard().gave_none(attempt, outcome.pause);
                 if current {
                     self.note_end(profile, account, &ended, outcome.refused)
                         .await;

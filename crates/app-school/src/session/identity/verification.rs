@@ -2,7 +2,8 @@
 //! identity, asked by one bounded SSO with no password.
 
 use super::state::State;
-use crate::session::{auth::SchoolAuthProfile, guard, Inner, Permit, Snapshot, VERIFY_DEADLINE};
+use crate::session::{auth::SchoolAuthProfile, Inner, Permit, Snapshot, VERIFY_DEADLINE};
+use app_infra::lock::Guarded;
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -31,7 +32,7 @@ impl Inner {
         profile: SchoolAuthProfile,
     ) -> Checked {
         let mut done = {
-            let mut state = guard(&self.account(profile).identity.state);
+            let mut state = self.account(profile).identity.state.guard();
             if let Some(generation) = state.fresh() {
                 return Checked::Verified(generation);
             }
@@ -95,7 +96,7 @@ impl Inner {
         };
         let account = permit.generation();
         let state = &self.account(profile).identity.state;
-        let checked = guard(state).checked(generation, walked);
+        let checked = state.guard().checked(generation, walked);
         log::info!(target: "app_school::session", "identity checked profile={profile:?} {checked:?}");
         if checked != Checked::Unconfirmed {
             self.persist(profile, account).await;

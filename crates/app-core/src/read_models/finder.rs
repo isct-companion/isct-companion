@@ -2,6 +2,7 @@
 //! prepared between searches. The grammar and a page of results are
 //! `app_rules::finder`'s.
 use super::{schedule, ReadModelError};
+use app_infra::lock::Guarded;
 use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
@@ -14,7 +15,7 @@ use app_rules::{
     workspace::{changes::loaded_fields, dates::Term},
 };
 use serde_json::Value;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, thiserror::Error)]
 pub enum FinderError {
@@ -130,7 +131,7 @@ impl FinderCache {
         year: u16,
         workspace: &Value,
     ) -> Result<(u64, Arc<FinderCatalog>), FinderError> {
-        let mut entry = lock(&self.catalog);
+        let mut entry = self.catalog.guard();
         // Read under the lock, so a query that waited for a build sees that
         // build's version or a newer one. The version is read before the
         // rows: a commit in between moves it again, so newer rows are never
@@ -161,7 +162,7 @@ impl FinderCache {
         request: &FinderRequest,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
         let key = (content_revision.to_string(), request.term.clone());
-        let mut entry = lock(&self.personal);
+        let mut entry = self.personal.guard();
         if let Some((_, _, personal)) = entry
             .as_ref()
             .filter(|(c, k, _)| Arc::ptr_eq(c, catalog) && *k == key)
@@ -191,14 +192,11 @@ fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
 impl FinderCache {
     /// The catalog a search would reuse now, if one is built.
     pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
-        lock(&self.catalog)
+        self.catalog
+            .guard()
             .as_ref()
             .map(|(_, catalog)| catalog.clone())
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

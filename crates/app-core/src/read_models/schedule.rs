@@ -79,7 +79,7 @@ pub(crate) fn query(
 }
 
 /// The digest of `value`'s content (`ScheduleQuerySnapshot::hashes`).
-fn content_hash(value: &impl serde::Serialize) -> Result<String, ReadModelError> {
+fn content_hash(value: &WorkspaceQueryResult) -> Result<String, ReadModelError> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
     serde_json::to_vec(value)

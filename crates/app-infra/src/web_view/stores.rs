@@ -345,11 +345,11 @@ impl Shared {
     /// the store is unusable until the answer comes; the queue still waits
     /// for it, so nothing queued behind can overtake it, unless Core is
     /// shutting down.
-    async fn answer<T>(
+    async fn answer(
         &self,
-        call: BoxFuture<'_, Result<T, String>>,
+        call: BoxFuture<'_, Result<(), String>>,
         stop: &RuntimeTasks,
-    ) -> Result<T, StoreError> {
+    ) -> Result<(), StoreError> {
         tokio::pin!(call);
         let answered = tokio::select! {
             answer = &mut call => Some(answer),

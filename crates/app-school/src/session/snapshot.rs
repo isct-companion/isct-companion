@@ -1,7 +1,8 @@
 use super::{
-    auth::SchoolAuthProfile, guard, Account, Inner, SchoolSessionState, SchoolSignInProblem,
+    auth::SchoolAuthProfile, Account, Inner, SchoolSessionState, SchoolSignInProblem,
     SignInPresentation,
 };
+use app_infra::lock::Guarded;
 use serde::{Deserialize, Serialize};
 
 /// A site the school closed for maintenance, until Core gets through to it
@@ -90,7 +91,7 @@ impl Inner {
         let notice = account
             .sites
             .iter()
-            .find_map(|site| guard(&site.state).notice.clone())?;
+            .find_map(|site| site.state.guard().notice.clone())?;
         Some(SchoolMaintenance {
             notice: Some(notice),
         })
@@ -103,7 +104,7 @@ impl Inner {
     /// revision.
     pub(super) fn publish(&self) -> SchoolSessionSnapshot {
         let (snapshot, changed) = {
-            let mut published = guard(&self.published);
+            let mut published = self.published.guard();
             let profiles = self.profiles();
             match published.as_mut() {
                 Some(current) if current.profiles == profiles => (current.clone(), false),
@@ -128,7 +129,9 @@ impl Inner {
                 listener(snapshot.clone());
             }
             // The web views say why they stopped as the account does.
-            let views = guard(&self.views)
+            let views = self
+                .views
+                .guard()
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade);
             if let Some(views) = views {

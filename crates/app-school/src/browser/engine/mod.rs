@@ -50,7 +50,6 @@ mod uploads;
 #[cfg(not(feature = "volatile-web-sessions"))]
 pub use sign_in::identity_pages;
 
-use away::Clock;
 #[cfg(test)]
 pub(super) use away::REFRESH_AFTER_AWAY;
 use operation::{Landing, Start, Visit, WebOp};
@@ -81,7 +80,8 @@ struct Inner {
     /// (`Browser::set_look`). Held while sending, so the last change
     /// is the last sent.
     look: Mutex<Vec<String>>,
-    clock: Clock,
+    #[cfg(test)]
+    test_clock: std::sync::OnceLock<Arc<Mutex<DateTime<Utc>>>>,
     /// What waits for a page to arrive or fail hears it here.
     page_moves: PageMoves,
     /// One pass of `shared::reopen_stuck` at a time.
@@ -190,16 +190,7 @@ impl SchoolBrowserEngine {
         sessions: SchoolSessions,
         events: SchoolWebEvents,
         browser: Arc<dyn Browser<SchoolSite>>,
-    ) -> Result<Arc<Self>, SchoolBrowserError> {
-        Self::with_clock(sessions, events, browser, Arc::new(app_infra::clock::now))
-    }
-
-    pub(super) fn with_clock(
-        sessions: SchoolSessions,
-        events: SchoolWebEvents,
-        browser: Arc<dyn Browser<SchoolSite>>,
-        clock: Clock,
-    ) -> Result<Arc<Self>, SchoolBrowserError> {
+    ) -> Result<Self, SchoolBrowserError> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
             SchoolBrowserError::Platform("School browser requires an async runtime.".into())
         })?;
@@ -216,7 +207,8 @@ impl SchoolBrowserEngine {
             kyomu_left: Mutex::new(None),
             hand_in_left: Mutex::new(None),
             look: Mutex::new(Vec::new()),
-            clock,
+            #[cfg(test)]
+            test_clock: std::sync::OnceLock::new(),
             page_moves: PageMoves::default(),
             reopen_turn: tokio::sync::Mutex::new(()),
         });
@@ -226,7 +218,7 @@ impl SchoolBrowserEngine {
         inner.listener.guard().replace(listener);
         let views: std::sync::Weak<dyn AccountViews> = Arc::downgrade(&inner) as _;
         inner.sessions.attach_views(views);
-        Ok(Arc::new(Self(inner)))
+        Ok(Self(inner))
     }
 
     /// Who to tell when the person leaves the 教務 site's page.

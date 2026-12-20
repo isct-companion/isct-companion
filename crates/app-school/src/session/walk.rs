@@ -12,6 +12,7 @@ use super::{
 use crate::hosts::{Host, NetError, NetRequest, Response};
 use crate::pages::maintenance_notice;
 use app_infra::http::{Body, Limits};
+use app_infra::lock::Guarded;
 use app_infra::web_view::{bare_path, WebCookie};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
@@ -261,9 +262,7 @@ impl<'a> Walk<'a> {
             self.cookies.store(url, &set_cookies);
             if let Some((hosts, into)) = self.capture {
                 if hosts.contains(&host) {
-                    let mut captured = into
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut captured = into.guard();
                     captured.extend(storable(url, &set_cookies).into_iter().map(|set_cookie| {
                         WebCookie {
                             url: url.to_string(),

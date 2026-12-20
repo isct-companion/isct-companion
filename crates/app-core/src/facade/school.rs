@@ -26,7 +26,7 @@ impl Core {
     pub fn attach_school_browser(
         &self,
         browser: Arc<dyn Browser<SchoolSite>>,
-    ) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {
+    ) -> Result<SchoolBrowserEngine, SchoolBrowserError> {
         let mut owner = self
             .school_browser
             .lock()
@@ -64,7 +64,7 @@ impl Core {
         self.sessions.attach_web(seed);
     }
 
-    pub fn school_browser(&self) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {
+    pub fn school_browser(&self) -> Result<SchoolBrowserEngine, SchoolBrowserError> {
         self.school_browser
             .lock()
             .map_err(|_| SchoolBrowserError::Stopped)?

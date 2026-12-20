@@ -10,7 +10,6 @@ use crate::{
     hosts::{Host, NetError, NetRequest, Response},
     session::{
         auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
-        guard,
         hold::{self, Hold},
         login::LoginEnd,
         tests::{extic, saved_credentials, EXTIC_SESSION},
@@ -20,6 +19,7 @@ use crate::{
 };
 use app_infra::{
     http::BoxFuture,
+    lock::Guarded,
     vault::{test_support::MemoryVault, SecretError, SecretVault},
 };
 use std::{
@@ -54,7 +54,7 @@ pub(in crate::session) struct Login {
 
 impl Logins {
     pub(super) fn next(&self) -> Option<Login> {
-        guard(&self.0).pop_front()
+        self.0.guard().pop_front()
     }
 }
 
@@ -195,7 +195,7 @@ impl Setup {
     fn school(&self, submits: bool) -> School {
         let (reached, came) = oneshot::channel();
         let (answer, answered) = oneshot::channel();
-        guard(&self.sessions.0.logins.0).push_back(Login {
+        self.sessions.0.logins.0.guard().push_back(Login {
             submits,
             reached,
             answer: answered,
@@ -420,7 +420,7 @@ async fn each_obstacle_stops_who_it_is_for() {
             };
             let asks = async {
                 let told = who.signs_in(&setup).await;
-                guard(&setup.sessions.0.logins.0).clear();
+                setup.sessions.0.logins.0.guard().clear();
                 told
             };
             let (told, sent) = tokio::join!(asks, says);

@@ -14,7 +14,8 @@
 //! lock spans the database, the vault and the platform's cookie store, so
 //! the order is the guarantee.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use app_infra::lock::Guarded;
+use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -32,12 +33,6 @@ struct Shared {
     returned: Notify,
     /// One barrier at a time.
     turn: tokio::sync::Mutex<()>,
-}
-
-impl Shared {
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 #[derive(Clone)]
@@ -68,7 +63,7 @@ impl Permit {
 impl Drop for Permit {
     fn drop(&mut self) {
         {
-            let mut state = self.shared.state();
+            let mut state = self.shared.state.guard();
             state.permits = state.permits.saturating_sub(1);
         }
         self.shared.returned.notify_waiters();
@@ -83,7 +78,7 @@ pub(super) struct Closed<'a> {
 
 impl Drop for Closed<'_> {
     fn drop(&mut self) {
-        let mut state = self.owner.0.state();
+        let mut state = self.owner.0.state.guard();
         state.generation = state.generation.saturating_add(1);
         state.cancel = CancellationToken::new();
         state.open = true;
@@ -106,27 +101,27 @@ impl Owner {
     }
 
     pub(super) fn set_sign_out_pending(&self, pending: bool) {
-        self.0.state().sign_out_pending = pending;
+        self.0.state.guard().sign_out_pending = pending;
     }
 
     pub(super) fn sign_out_pending(&self) -> bool {
-        self.0.state().sign_out_pending
+        self.0.state.guard().sign_out_pending
     }
 
     pub(super) fn generation(&self) -> u64 {
-        self.0.state().generation
+        self.0.state.guard().generation
     }
 
     /// Whether a permit would be issued now: no barrier runs and no
     /// sign-out is pending.
     pub(super) fn admits(&self) -> bool {
-        let state = self.0.state();
+        let state = self.0.state.guard();
         state.open && !state.sign_out_pending
     }
 
     /// A permit for the current generation; `None` while a barrier runs.
     pub(super) fn permit(&self) -> Option<Permit> {
-        let mut state = self.0.state();
+        let mut state = self.0.state.guard();
         if !state.open || state.sign_out_pending {
             return None;
         }
@@ -164,7 +159,7 @@ impl Owner {
 
     async fn drain<'a>(&'a self, turn: tokio::sync::MutexGuard<'a, ()>) -> Closed<'a> {
         {
-            let mut state = self.0.state();
+            let mut state = self.0.state.guard();
             state.open = false;
             state.cancel.cancel();
         }
@@ -174,7 +169,7 @@ impl Owner {
             // Registered before the count is read, so a permit returned in
             // between still wakes this wait.
             returned.as_mut().enable();
-            if self.0.state().permits == 0 {
+            if self.0.state.guard().permits == 0 {
                 break;
             }
             returned.await;
@@ -185,3 +180,7 @@ impl Owner {
         }
     }
 }
+
+#[cfg(all(feature = "agent", feature = "test-support"))]
+#[path = "../tests/school__session__owner.rs"]
+mod test_support;

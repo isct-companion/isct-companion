@@ -53,30 +53,17 @@ impl Coded for OAuthError {
 }
 
 #[cfg(target_os = "ios")]
-pub enum BrowserCallback<'a> {
-    Scheme(&'a str),
-}
-#[cfg(not(target_os = "ios"))]
-pub enum BrowserCallback {
-    Loopback,
-}
-
-#[cfg(target_os = "ios")]
 pub trait NativeBrowserAuth: Send + Sync {
     fn authenticate<'a>(
         &'a self,
         url: &'a Url,
-        callback: BrowserCallback<'a>,
+        callback_scheme: &'a str,
     ) -> BoxFuture<'a, Result<String, OAuthError>>;
     fn cancel(&self) -> BoxFuture<'_, ()>;
 }
 #[cfg(not(target_os = "ios"))]
 pub trait NativeBrowserAuth: Send + Sync {
-    fn authenticate<'a>(
-        &'a self,
-        url: &'a Url,
-        callback: BrowserCallback,
-    ) -> BoxFuture<'a, Result<(), OAuthError>>;
+    fn authenticate<'a>(&'a self, url: &'a Url) -> BoxFuture<'a, Result<(), OAuthError>>;
 }
 
 /// How long a person has to finish one authorization in the browser.
@@ -93,7 +80,7 @@ pub async fn authorize(
 ) -> Result<(PendingAuthorization, Url), OAuthError> {
     let redirect = client.ios_redirect()?;
     let pending = code_exchange::begin(&client.id, redirect.clone(), options)?;
-    let authorize = browser.authenticate(&pending.url, BrowserCallback::Scheme(redirect.scheme()));
+    let authorize = browser.authenticate(&pending.url, redirect.scheme());
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(OAuthError::Cancelled),

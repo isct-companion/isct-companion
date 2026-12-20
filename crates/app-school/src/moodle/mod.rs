@@ -51,11 +51,12 @@ use crate::{
     session::{Attempt, CredentialSignal, OpError},
 };
 use app_infra::http::{Body, Limits};
+use app_infra::lock::Guarded;
 use envelope::EnvelopeError;
 use reqwest::Method;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use url::Url;
 
 /// Why one Moodle read failed. Carries error codes only, never response
@@ -362,14 +363,11 @@ impl MoodleClient {
         }
     }
 
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Slot>> {
-        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// What is known of the token in account generation `generation`.
     pub fn token_fact(&self, generation: u64) -> TokenFact {
         match self
-            .slot()
+            .slot
+            .guard()
             .as_ref()
             .filter(|slot| slot.generation == generation)
         {
@@ -391,7 +389,7 @@ impl MoodleClient {
 
     /// The held token of `generation`, or its absence, as it is now.
     fn current(&self, generation: u64) -> Option<Result<MoodleToken, bool>> {
-        let slot = self.slot();
+        let slot = self.slot.guard();
         let slot = slot.as_ref().filter(|slot| slot.generation == generation)?;
         Some(match &slot.state {
             TokenState::Held { token, .. } => Ok(token.clone()),
@@ -400,7 +398,7 @@ impl MoodleClient {
     }
 
     fn set(&self, generation: u64, state: TokenState) {
-        *self.slot() = Some(Slot { generation, state });
+        *self.slot.guard() = Some(Slot { generation, state });
         self.signal.changed();
     }
 
@@ -408,7 +406,7 @@ impl MoodleClient {
     /// lock, so no newer token installed meanwhile is overwritten; listeners
     /// hear of a change after the lock is released.
     fn update<R>(&self, change: impl FnOnce(&mut Option<Slot>) -> (R, bool)) -> R {
-        let (result, changed) = change(&mut self.slot());
+        let (result, changed) = self.slot.with(change);
         if changed {
             self.signal.changed();
         }

@@ -1,8 +1,9 @@
 //! What sync reads of the sessions: what each account's credentials allow
 //! now, and the signal that it changed.
 
-use super::{guard, SchoolSessions, SignInAdmission, Site};
+use super::{SchoolSessions, SignInAdmission, Site};
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::lock::Guarded;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex,
@@ -28,7 +29,7 @@ impl CredentialSignal {
     /// A fact changed. Callers hold none of the sessions' locks.
     pub fn changed(&self) {
         self.version.fetch_add(1, Ordering::SeqCst);
-        let listener = guard(&self.listener).clone();
+        let listener = self.listener.guard().clone();
         if let Some(listener) = listener {
             listener();
         }
@@ -36,7 +37,7 @@ impl CredentialSignal {
 
     /// The one listener (the sync runner). Set once.
     pub fn listen(&self, listener: Arc<dyn Fn() + Send + Sync>) {
-        *guard(&self.listener) = Some(listener);
+        *self.listener.guard() = Some(listener);
     }
 }
 

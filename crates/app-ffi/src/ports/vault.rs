@@ -30,6 +30,7 @@ pub fn vault_item(account: String) -> Result<VaultItem, SdkError> {
     })
 }
 
+#[derive(Clone)]
 pub(crate) struct Vault(pub Arc<dyn NativeVault>);
 impl core::SecretVault for Vault {
     fn load(&self, account: &str) -> Result<Option<String>, core::SecretError> {

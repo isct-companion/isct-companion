@@ -2,8 +2,9 @@
 //! order behind the account barrier, and the app's suspension and shutdown,
 //! which keep what is saved.
 
-use super::{guard, owner, Inner, SchoolSessions, PROFILES};
+use super::{owner, Inner, SchoolSessions, PROFILES};
 use crate::session::auth::{SchoolAuthError, SchoolAuthProfile};
+use app_infra::lock::Guarded;
 use app_infra::web_view::WEB_STORE_LIMIT;
 use std::sync::Weak;
 
@@ -223,7 +224,7 @@ impl Inner {
             return true;
         }
         self.web.close_admission();
-        let views = guard(&self.views).as_ref().and_then(Weak::upgrade);
+        let views = self.views.guard().as_ref().and_then(Weak::upgrade);
         if let Some(views) = views {
             views.stop();
         }

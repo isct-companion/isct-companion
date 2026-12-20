@@ -4,7 +4,6 @@ use crate::CommandError;
 pub(crate) use app_core::cloud::{CloudProvider, Direction, SyncState};
 use app_core::{
     cloud::{DocumentCloud, RestorePreview},
-    os_vault::OsVault,
     ports::{
         CloudServices, CloudSignIn, CloudWorkspaceFile, DocumentError, DocumentFuture,
         WorkspaceTransport,
@@ -36,8 +35,8 @@ impl WorkspaceTransport for NativeCloud {
     }
 }
 impl NativeCloud {
-    fn service(&self) -> &DesktopCloudService<OsVault> {
-        self.0.state::<DesktopCloudService<OsVault>>().inner()
+    fn service(&self) -> &DesktopCloudService {
+        self.0.state::<DesktopCloudService>().inner()
     }
 }
 pub(crate) fn services(app: &AppHandle) -> CloudServices {

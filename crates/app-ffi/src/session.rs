@@ -7,7 +7,7 @@ use crate::{
     JsonValue, SdkError,
 };
 use app_core::{
-    cloud::CloudSync,
+    cloud::{google_drive::GoogleDrive, CloudSync},
     ports::CloudServices,
     process::RuntimeTasks,
     school::SchoolAuthService,
@@ -74,7 +74,7 @@ pub(crate) struct Inner {
     sync: CloudSync,
     sync_services: CloudServices,
     /// Drive's sign-in, when the shell installed a Drive port.
-    drive: Option<Arc<DriveAuth>>,
+    drive: Option<DriveAuth>,
     /// Holds the school-login backup's password (`app_core::cloud::CredentialBackup`).
     pub(crate) credential_vault: crate::ports::Vault,
     backup_directory: PathBuf,
@@ -94,17 +94,12 @@ impl Inner {
         }
     }
     /// Drive's app-data folder, where the encrypted school-login backup is.
-    pub(crate) fn credential_files(
-        &self,
-    ) -> Result<app_core::cloud::google_drive::GoogleDrive<crate::ports::SharedDrive>, SdkError>
-    {
+    pub(crate) fn credential_files(&self) -> Result<GoogleDrive<DriveAuth>, SdkError> {
         let drive = self
             .drive
             .clone()
             .ok_or_else(|| unavailable("Google Drive"))?;
-        Ok(app_core::cloud::google_drive::GoogleDrive::new(
-            crate::ports::SharedDrive(drive),
-        )?)
+        Ok(GoogleDrive::new(drive)?)
     }
 }
 #[derive(uniffi::Object)]
@@ -646,7 +641,7 @@ impl Session {
             if enabled && matches!(provider, CloudProvider::GoogleDrive) && i.drive.is_none() {
                 return Err(unavailable("Google Drive"));
             }
-            let sign_in = crate::ports::DriveSignIn(i.drive.as_deref(), &i.closed);
+            let sign_in = DriveSignIn(i.drive.as_ref(), &i.closed);
             Ok(OperationResult::Cloud {
                 state: project(
                     sync.set_enabled(
@@ -747,19 +742,19 @@ async fn initialize(
     #[cfg(target_os = "ios")]
     let drive = {
         let _ = (browser_opener, drive_tokens);
-        DriveAuth::new(vault.clone(), web_auth, ios_google_client_id)?.map(Arc::new)
+        DriveAuth::new(vault.clone(), web_auth, ios_google_client_id)?
     };
     #[cfg(not(target_os = "ios"))]
     let drive = {
         let _ = (web_auth, ios_google_client_id);
         #[cfg(feature = "demo")]
         let _ = browser_opener;
-        DriveAuth::new(vault.clone(), drive_tokens).map(Arc::new)
+        DriveAuth::new(vault.clone(), drive_tokens)
     };
     // The demo scene's fictional workspace never reaches a cloud: no store,
     // so it supports no provider.
     #[cfg(feature = "demo")]
-    let (cloud, drive): (Option<Arc<dyn NativeCloud>>, Option<Arc<DriveAuth>>) = {
+    let (cloud, drive): (Option<Arc<dyn NativeCloud>>, Option<DriveAuth>) = {
         let _ = (cloud, drive);
         (None, None)
     };

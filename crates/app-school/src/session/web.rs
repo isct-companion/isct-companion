@@ -2,11 +2,11 @@
 //! web operation, written into the view through one exit, or why not.
 
 use super::{
-    guard,
     identity::{self, Checked, Ended},
     Inner, SchoolSessionState, SchoolSessions, Snapshot,
 };
 use crate::session::auth::SchoolAuthProfile;
+use app_infra::lock::Guarded;
 use app_infra::web_view::{SharedStore, StoreError, WEB_STORE_LIMIT};
 use std::sync::{Arc, Weak};
 
@@ -94,7 +94,7 @@ impl SchoolSessions {
 
     /// The school browser engine, whose views a sign-out stops.
     pub(crate) fn attach_views(&self, views: Weak<dyn AccountViews>) {
-        *guard(&self.0.views) = Some(views);
+        *self.0.views.guard() = Some(views);
     }
 
     /// Grows with every clear of the web view's store the platform

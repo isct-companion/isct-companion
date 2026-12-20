@@ -112,8 +112,8 @@ impl CloudSync {
     ) -> Result<SyncState, CloudSyncError> {
         // Outside the task scope: a person may take minutes to sign in, and
         // shutdown has nothing to wait for in a half-finished sign-in.
-        if enabled && provider == CloudProvider::GoogleDrive && !sign_in.signed_in(provider)? {
-            if let Err(error) = sign_in.sign_in(provider).await {
+        if enabled && provider == CloudProvider::GoogleDrive && !sign_in.signed_in()? {
+            if let Err(error) = sign_in.sign_in().await {
                 let reason = (!matches!(error, CloudSyncError::Cancelled))
                     .then(|| CoreFailure::report(&error));
                 return self

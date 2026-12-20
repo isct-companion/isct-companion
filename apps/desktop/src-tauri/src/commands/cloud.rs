@@ -5,8 +5,7 @@ use crate::{
 };
 use app_core::{
     cloud::{CloudSyncError, CredentialBackupState},
-    os_vault::OsVault,
-    ports::{BrowserCallback, CloudFuture, CloudSignIn, NativeBrowserAuth, OAuthError},
+    ports::{CloudFuture, CloudSignIn, NativeBrowserAuth, OAuthError},
     store::DataStore,
 };
 use tauri::Manager;
@@ -18,7 +17,6 @@ impl NativeBrowserAuth for SystemBrowser {
     fn authenticate<'a>(
         &'a self,
         url: &'a url::Url,
-        _: BrowserCallback,
     ) -> app_core::ports::BoxFuture<'a, Result<(), OAuthError>> {
         Box::pin(async move {
             self.0
@@ -34,14 +32,14 @@ impl NativeBrowserAuth for SystemBrowser {
 struct DesktopSignIn(tauri::AppHandle);
 
 impl CloudSignIn for DesktopSignIn {
-    fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+    fn signed_in(&self) -> Result<bool, CloudSyncError> {
         self.0
-            .state::<DesktopCloudService<OsVault>>()
+            .state::<DesktopCloudService>()
             .drive_signed_in()
             .map_err(CloudSyncError::from)
     }
 
-    fn sign_in(&self, _: CloudProvider) -> CloudFuture<'_, ()> {
+    fn sign_in(&self) -> CloudFuture<'_, ()> {
         Box::pin(async move {
             let app = &self.0;
             let workspace = app
@@ -52,7 +50,7 @@ impl CloudSignIn for DesktopSignIn {
                 .pointer("/settings/cloud/clientId")
                 .and_then(serde_json::Value::as_str)
                 .filter(|s| !s.is_empty());
-            app.state::<DesktopCloudService<OsVault>>()
+            app.state::<DesktopCloudService>()
                 .connect(override_id, &SystemBrowser(app.clone()))
                 .await
         })
@@ -149,7 +147,7 @@ pub(crate) async fn set_cloud_enabled(
 #[tauri::command]
 pub(crate) async fn credential_backup_state(
     webview: tauri::Webview,
-    service: tauri::State<'_, DesktopCloudService<OsVault>>,
+    service: tauri::State<'_, DesktopCloudService>,
 ) -> Result<CredentialBackupState, CommandError> {
     require_local_main(&webview)?;
     service
@@ -165,7 +163,7 @@ pub(crate) async fn credential_backup_state(
 pub(crate) async fn enable_credential_backup(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    service: tauri::State<'_, DesktopCloudService<OsVault>>,
+    service: tauri::State<'_, DesktopCloudService>,
     password: String,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
@@ -184,7 +182,7 @@ pub(crate) async fn enable_credential_backup(
 pub(crate) async fn change_credential_backup_password(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    service: tauri::State<'_, DesktopCloudService<OsVault>>,
+    service: tauri::State<'_, DesktopCloudService>,
     current: String,
     password: String,
 ) -> Result<bool, CommandError> {
@@ -200,7 +198,7 @@ pub(crate) async fn change_credential_backup_password(
 #[tauri::command]
 pub(crate) fn disable_credential_backup(
     webview: tauri::Webview,
-    service: tauri::State<'_, DesktopCloudService<OsVault>>,
+    service: tauri::State<'_, DesktopCloudService>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
     service.credential_backup().disable()?;
@@ -211,7 +209,7 @@ pub(crate) fn disable_credential_backup(
 #[tauri::command]
 pub(crate) async fn delete_credential_backup(
     webview: tauri::Webview,
-    service: tauri::State<'_, DesktopCloudService<OsVault>>,
+    service: tauri::State<'_, DesktopCloudService>,
 ) -> Result<bool, CommandError> {
     require_local_main(&webview)?;
     service.credential_backup().delete().await?;
