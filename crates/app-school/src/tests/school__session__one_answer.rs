@@ -16,7 +16,6 @@ impl crate::session::Transport for OneAnswer {
             reqwest::header::HeaderValue::from_static(self.content_type),
         );
         let response = Response {
-            host: request.host,
             status: self.status,
             url: request.url,
             headers,

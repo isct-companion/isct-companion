@@ -1,10 +1,15 @@
 //! Lanes: who gets a free slot, which read gives its slot up, and the lease
 //! each slot is taken with (`d/cy7j2w`).
 use super::{
-    gate::Pass, guard, lease::LeaseControl, one_off::ReadRefused, Lease, PlanEngine, Planned,
-    Priority, ReadJob, State, Tier,
+    super::{
+        engine::{guard, Lease, LeaseControl, Pass, Priority, Tier},
+        school::{holds::Credentials, keys::Lane, planner::Candidate},
+    },
+    plan_engine::State,
+    PlanEngine, ReadRefused, SyncJob,
 };
 use app_rules::freshness::Key;
+use app_school::session::KEY_DEADLINE;
 use chrono::{DateTime, Utc};
 use std::{
     cmp::Reverse,
@@ -12,9 +17,9 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-pub(super) struct LeaseEntry<L> {
+pub(super) struct LeaseEntry {
     pub(super) cancel: CancellationToken,
-    pub(super) lane: L,
+    pub(super) lane: Lane,
     /// How much its read is wanted, as the plan ranked it when leased:
     /// lower first (`Rank`).
     rank: Rank,
@@ -29,36 +34,36 @@ pub(super) struct LeaseEntry<L> {
 /// How a key ranks for its lane: tier first, then priority (higher first).
 type Rank = (Tier, Reverse<Priority>);
 
-fn rank<L, G, H>(candidate: &super::Candidate<L, G, H>) -> Rank {
+fn rank(candidate: &Candidate) -> Rank {
     (candidate.tier, Reverse(candidate.priority))
 }
 
 /// How many keys `lane` reads at once.
 #[cfg(all(test, not(feature = "demo")))]
-pub(super) fn slots<J: ReadJob>(lane: J::Lane) -> usize {
-    J::LANES
+pub(super) fn slots(lane: Lane) -> usize {
+    Lane::SLOTS
         .iter()
         .find(|(known, _)| *known == lane)
         .map_or(0, |(_, slots)| *slots)
 }
 
-impl<J: ReadJob> State<J> {
-    fn busy(&self, lane: J::Lane) -> usize {
+impl State {
+    fn busy(&self, lane: Lane) -> usize {
         self.busy.get(&lane).copied().unwrap_or(0)
     }
 
-    fn take_slot(&mut self, lane: J::Lane) {
+    fn take_slot(&mut self, lane: Lane) {
         *self.busy.entry(lane).or_default() += 1;
     }
 
-    pub(super) fn free_slot(&mut self, lane: J::Lane) {
+    pub(super) fn free_slot(&mut self, lane: Lane) {
         if let Some(busy) = self.busy.get_mut(&lane) {
             *busy = busy.saturating_sub(1);
         }
     }
 }
 
-impl<J: ReadJob> PlanEngine<J> {
+impl PlanEngine {
     /// Leases due keys into every lane with room.
     pub(super) fn pump(&self) {
         let Some(handle) = self.0.runtime.get().cloned() else {
@@ -71,7 +76,7 @@ impl<J: ReadJob> PlanEngine<J> {
             if state.closed > 0 || state.stopped {
                 return;
             }
-            for &(lane, slots) in J::LANES {
+            for (lane, slots) in Lane::SLOTS {
                 while state.busy(lane) < slots {
                     let Some(index) = state
                         .reads
@@ -86,7 +91,9 @@ impl<J: ReadJob> PlanEngine<J> {
                     let key = pending.request.key.clone();
                     // The facts may have moved while it queued (the app
                     // went out of front, the network dropped).
-                    if let Some(held) = J::lane_hold(lane, &state.job, app_infra::clock::now()) {
+                    if let Some(held) =
+                        SyncJob::lane_hold(lane, &state.job, app_infra::clock::now())
+                    {
                         if let Some(sender) = state.answers.remove(&key) {
                             sender.send_replace(Some(Err(ReadRefused::Held(held))));
                         }
@@ -133,11 +140,11 @@ impl<J: ReadJob> PlanEngine<J> {
     /// (`d/cy7j2w`). Returns the new leases, to be run.
     pub(super) fn fill_lane(
         &self,
-        state: &mut State<J>,
-        lane: J::Lane,
+        state: &mut State,
+        lane: Lane,
         slots: usize,
-        live: &J::Live,
-    ) -> Vec<Lease<J::Store>> {
+        live: &Credentials,
+    ) -> Vec<Lease> {
         let now = app_infra::clock::now();
         let mut leased = Vec::new();
         while state.busy(lane) < slots {
@@ -169,10 +176,10 @@ impl<J: ReadJob> PlanEngine<J> {
     /// than a read that just ended waiting.
     pub(super) fn lease_next(
         &self,
-        state: &mut State<J>,
-        lane: J::Lane,
-        live: &J::Live,
-    ) -> Option<Lease<J::Store>> {
+        state: &mut State,
+        lane: Lane,
+        live: &Credentials,
+    ) -> Option<Lease> {
         if state.closed > 0 || state.stopped {
             return None;
         }
@@ -198,7 +205,7 @@ impl<J: ReadJob> PlanEngine<J> {
         let control = {
             let (hints, key) = (self.hints(), candidate.key.clone());
             Arc::new(LeaseControl::new(
-                tokio::time::Instant::now() + J::DEADLINE,
+                tokio::time::Instant::now() + KEY_DEADLINE,
                 move || {
                     if let Some(engine) = hints.engine() {
                         engine.lease_paused(&key);
@@ -229,7 +236,7 @@ impl<J: ReadJob> PlanEngine<J> {
             depth: candidate.depth,
             started: now,
             cancel,
-            store: self.0.store.clone(),
+            store: self.job().store.clone(),
             pass: Pass {
                 gate: self.0.gate.clone(),
                 generation: self.0.gate.generation(),
@@ -261,13 +268,8 @@ impl<J: ReadJob> PlanEngine<J> {
 }
 
 /// The first ready key of `lane` in plan order: due, not held, not leased.
-fn ready_index<J: ReadJob>(
-    state: &State<J>,
-    lane: J::Lane,
-    live: &J::Live,
-    now: DateTime<Utc>,
-) -> Option<usize> {
-    state.plan.iter().position(|candidate: &Planned<J>| {
+fn ready_index(state: &State, lane: Lane, live: &Credentials, now: DateTime<Utc>) -> Option<usize> {
+    state.plan.iter().position(|candidate| {
         candidate.lane == lane
             && candidate.held.is_none()
             && !state.leases.contains_key(&candidate.key)
@@ -276,12 +278,12 @@ fn ready_index<J: ReadJob>(
                 .leases
                 .values()
                 .any(|entry| entry.beside.as_ref() == Some(&candidate.key))
-            && J::hold(candidate, &state.job, live, now).is_none()
+            && SyncJob::hold(candidate, &state.job, live, now).is_none()
     })
 }
 
 /// The paused read of `lane` that ranks first, if any.
-pub(super) fn first_paused<J: ReadJob>(state: &State<J>, lane: J::Lane) -> Option<(Key, Rank)> {
+pub(super) fn first_paused(state: &State, lane: Lane) -> Option<(Key, Rank)> {
     state
         .leases
         .iter()
@@ -291,7 +293,7 @@ pub(super) fn first_paused<J: ReadJob>(state: &State<J>, lane: J::Lane) -> Optio
 }
 
 /// Hands `key`'s paused read its slot back.
-fn resume<J: ReadJob>(state: &mut State<J>, key: &Key) {
+fn resume(state: &mut State, key: &Key) {
     if let Some(entry) = state.leases.get_mut(key) {
         entry.paused = false;
         *state.busy.entry(entry.lane).or_default() += 1;
@@ -301,7 +303,7 @@ fn resume<J: ReadJob>(state: &mut State<J>, key: &Key) {
 
 /// When `lane` is full and a ready key ranks before a running read, asks
 /// the last-ranked running read to give the lane up at its next safe point.
-fn ask_to_yield<J: ReadJob>(state: &State<J>, lane: J::Lane, live: &J::Live, now: DateTime<Utc>) {
+fn ask_to_yield(state: &State, lane: Lane, live: &Credentials, now: DateTime<Utc>) {
     let Some(waiting) = ready_index(state, lane, live, now).map(|i| rank(&state.plan[i])) else {
         return;
     };

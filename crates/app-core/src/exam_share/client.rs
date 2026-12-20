@@ -289,7 +289,7 @@ pub(super) fn network(error: reqwest::Error) -> ExamError {
 }
 
 pub(super) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, ExamError> {
-    let bytes = read_response_limited::<()>(response, MAX_JSON)
+    let bytes = read_response_limited(response, MAX_JSON)
         .await
         .map_err(|_| ExamError::Network)?;
     serde_json::from_slice(&bytes).map_err(|_| ExamError::Response)

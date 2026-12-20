@@ -11,7 +11,7 @@ use super::{
         read_beside, shows_run, view_keys, Lane, Rule,
     },
 };
-use crate::engine::{self, Depth, Priority, Tier};
+use crate::engine::{Depth, Priority, Tier};
 use app_rules::freshness::{
     lms::{current_lms_term, lms_course_term},
     Dataset, Due, Key, KeyState, Term,
@@ -33,8 +33,31 @@ pub(crate) struct Group {
     pub(crate) term: Option<&'static str>,
 }
 
-pub(crate) type Candidate = engine::Candidate<Lane, Group, Held>;
-pub(crate) type Batch = engine::Batch<Group, Held>;
+/// One due key, ready to lease unless `held`.
+#[derive(Clone, Debug)]
+pub(crate) struct Candidate {
+    pub(crate) key: Key,
+    pub(crate) lane: Lane,
+    pub(crate) tier: Tier,
+    /// Its place in the list of the page that shows it; within a tier and
+    /// priority the page's order wins over the key's name.
+    pub(crate) order: usize,
+    pub(crate) priority: Priority,
+    /// 0 missing, 1 stale; lower is leased first within a priority.
+    pub(crate) rank: u8,
+    pub(crate) held: Option<Held>,
+    pub(crate) group: Group,
+    /// What the key reads, in the person's words, for progress.
+    pub(crate) title: Option<String>,
+    /// Where the key is read from, when the key alone does not say.
+    pub(crate) locator: Option<String>,
+    pub(crate) depth: Depth,
+    /// The key its read also writes, in the same operation.
+    pub(crate) beside: Option<Key>,
+    pub(crate) front_only: bool,
+    /// Whether its run is part of the progress the shells show.
+    pub(crate) shown: bool,
+}
 
 /// One key's attributes before the rules decide whether it is due.
 #[derive(Clone, Debug)]

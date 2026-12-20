@@ -566,7 +566,7 @@ impl Inner {
         guard(&self.site(site).state).notice = Some(notice);
         self.publish();
         NetError::HostPaused {
-            host,
+            host: host.name(),
             until_unix: self
                 .transport
                 .paused_until(host)

@@ -443,12 +443,9 @@ async fn fetch_release_notes(version: &str) -> Vec<String> {
             .ok()?
             .error_for_status()
             .ok()?;
-        let bytes = app_infra::http::read_response_limited::<app_school::hosts::Host>(
-            response,
-            NOTES_LIMIT,
-        )
-        .await
-        .ok()?;
+        let bytes = app_infra::http::read_response_limited(response, NOTES_LIMIT)
+            .await
+            .ok()?;
         String::from_utf8(bytes).ok()
     };
     read.await

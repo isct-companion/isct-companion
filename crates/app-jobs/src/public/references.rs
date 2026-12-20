@@ -4,7 +4,8 @@
 //! subject registry.
 
 use super::subscriptions::{ReferenceFetch, SubscriptionClient};
-use crate::school::{Gated, KeyEnd, Lease};
+use crate::engine::Lease;
+use crate::school::{Gated, KeyEnd};
 use app_local::{
     ingest::subscriptions::{
         self, stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,

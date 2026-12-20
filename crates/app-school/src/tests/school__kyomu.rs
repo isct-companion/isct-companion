@@ -181,7 +181,6 @@ impl Transport for Captured {
             reqwest::header::HeaderValue::from_static("text/html; charset=utf-8"),
         );
         let response = Response {
-            host: request.host,
             status,
             url: request.url,
             headers,

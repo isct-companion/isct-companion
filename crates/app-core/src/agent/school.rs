@@ -426,7 +426,7 @@ impl Operation for Exchange<'_> {
             loop {
                 let response = attempt
                     .send(NetRequest {
-                        host,
+                        host: host.name(),
                         method: method.clone(),
                         url: url.clone(),
                         headers: request.headers.clone(),

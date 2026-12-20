@@ -1,9 +1,10 @@
 //! The executor of leased 教務Web pages, each one read operation of the
 //! 教務Web session; it ends and commits as an LMS key does (`super::lms`).
 use super::{
-    reads::{Gated, KeyEnd, Lease},
+    reads::{Gated, KeyEnd},
     sessions::{denied_read, ingest_end, net_end, session_end, SchoolReaders},
 };
+use crate::engine::Lease;
 use app_infra::http::BoxFuture;
 use app_local::{
     ingest::{

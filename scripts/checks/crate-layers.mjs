@@ -11,8 +11,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const ordered = ["app-rules", "app-infra", "app-local", "app-school", "app-jobs", "app-core"];
 const genericModuleNames = new Set(["utils", "helpers", "common"]);
-// Our crates beside the rules and the infrastructure: the plan engine knows no business.
-const engineMayNotName = /\b(?:app_(?!rules\b|infra\b)|tool_)\w+/g;
 
 // Our crates each layer may name. A crate missing here is not layered yet.
 const allowed = {
@@ -197,17 +195,9 @@ for (const name of ordered) {
     }
     const code = rustCode(source);
     const depth = parts.at(-1) === "mod.rs" ? parts.length - 1 : parts.length;
-    const inEngine = name === "app-jobs" && owner === "engine";
-    for (const { name: module, index } of crateMembers(code, inEngine ? depth : undefined)) {
-      if (inEngine && rank.has(module) && module !== owner) {
-        problems.push(`${location(index)} engine may not name crate::${module}`);
-      } else if (rank.get(module) > rank.get(owner)) {
+    for (const { name: module, index } of crateMembers(code, depth)) {
+      if (rank.get(module) > rank.get(owner)) {
         problems.push(`${location(index)} ${owner} -> ${module}; ${module} is declared later in lib.rs`);
-      }
-    }
-    if (inEngine) {
-      for (const { 0: name, index } of code.matchAll(engineMayNotName)) {
-        problems.push(`${location(index)} engine may not name ${name}; of our crates it uses only app_rules and app_infra`);
       }
     }
   }

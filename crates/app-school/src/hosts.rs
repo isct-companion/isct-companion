@@ -2,9 +2,7 @@
 //! HTTP client that asks only them. The transport itself is `app_infra`'s.
 
 use app_infra::http;
-pub type Response = http::Response<Host>;
-pub type NetError = http::NetError<Host>;
-pub type NetRequest = http::NetRequest<Host>;
+pub use http::{NetError, NetRequest, Response};
 
 #[cfg(any(test, not(feature = "demo")))]
 use std::time::Duration;
@@ -109,13 +107,13 @@ impl Http {
     }
 
     pub(crate) async fn send(&self, request: NetRequest) -> Result<Response, NetError> {
-        if Host::of(&request.url) != Some(request.host) {
+        if Host::of(&request.url).map(Host::name) != Some(request.host) {
             return Err(NetError::Invalid(format!(
                 "URL does not belong to {}",
-                request.host.name()
+                request.host
             )));
         }
-        self.0.send(request.host.name(), request).await
+        self.0.send(request).await
     }
 
     pub fn report_maintenance(&self, host: Host) {
@@ -126,8 +124,8 @@ impl Http {
         self.0.paused_until(host.name())
     }
 
-    pub(crate) fn probe_early(&self, host: Host) -> bool {
-        self.0.probe_early(host.name())
+    pub(crate) fn probe_early(&self, host: &'static str) -> bool {
+        self.0.probe_early(host)
     }
 }
 

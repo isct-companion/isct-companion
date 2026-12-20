@@ -17,15 +17,14 @@ pub fn host_failing(status: u16) -> bool {
 
 /// A complete response of any status. Redirects are returned, never followed.
 #[derive(Clone, Debug)]
-pub struct Response<H> {
-    pub host: H,
+pub struct Response {
     pub status: u16,
     pub url: Url,
     pub headers: reqwest::header::HeaderMap,
     pub body: bytes::Bytes,
 }
 
-impl<H> Response<H> {
+impl Response {
     /// The raw `Location` value. It is never parsed: `moodlemobile://token=…`
     /// is not a URL, and a URL parser reads the token as its host.
     pub fn location(&self) -> Option<String> {
@@ -56,7 +55,7 @@ impl<H> Response<H> {
     /// declared. A byte-order mark wins over the declaration, and malformed
     /// sequences become U+FFFD, as in a browser. An unknown charset is an
     /// error rather than a guess.
-    pub fn text(&self) -> Result<String, NetError<H>> {
+    pub fn text(&self) -> Result<String, NetError> {
         let encoding = match self.content_type().as_deref().and_then(charset) {
             Some(label) => encoding_rs::Encoding::for_label(label.as_bytes())
                 .ok_or_else(|| NetError::Invalid(format!("unsupported charset {label}")))?,
@@ -79,10 +78,10 @@ fn charset(content_type: &str) -> Option<String> {
 }
 
 /// Collect a non-redirecting client's response without exposing its URL in errors.
-pub async fn read_response_limited<H>(
+pub async fn read_response_limited(
     mut response: reqwest::Response,
     limit: usize,
-) -> Result<Vec<u8>, NetError<H>> {
+) -> Result<Vec<u8>, NetError> {
     if response
         .content_length()
         .is_some_and(|size| size > limit as u64)

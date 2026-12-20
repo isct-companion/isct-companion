@@ -9,10 +9,10 @@
 //! ending is returned to the engine, which has it recorded.
 use super::{
     holds::{usable_path, Credential},
-    reads::{Gated, KeyEnd, Lease},
+    reads::{Gated, KeyEnd},
     sessions::{denied_read, ingest_end, paused_at, session_end, SchoolReaders},
 };
-use crate::engine::Depth;
+use crate::engine::{Depth, Lease};
 use app_infra::http::BoxFuture;
 use app_local::ingest::lms::{
     self as lms_ingest, apply_lms_assign, apply_lms_course, apply_lms_deadlines,
@@ -233,7 +233,7 @@ fn lms_end(key: &Key, error: &KeyError) -> KeyEnd {
     }
     if let Some(until) = error.paused_until() {
         return KeyEnd::HostPaused {
-            host: Host::Moodle,
+            host: Host::Moodle.name(),
             until: paused_at(until),
             source,
         };

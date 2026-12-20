@@ -923,7 +923,7 @@ impl Transport for SignInPage {
     fn send(&self, request: NetRequest) -> BoxFuture<'_, Result<Response, NetError>> {
         Box::pin(async move {
             let mut headers = reqwest::header::HeaderMap::new();
-            let status = if request.host == Host::ScienceAccount {
+            let status = if request.host == Host::ScienceAccount.name() {
                 200
             } else {
                 self.asked.store(true, Ordering::SeqCst);
@@ -933,7 +933,6 @@ impl Transport for SignInPage {
                 302
             };
             Ok(Response {
-                host: request.host,
                 status,
                 url: request.url,
                 headers,

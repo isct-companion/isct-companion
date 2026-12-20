@@ -157,7 +157,7 @@ async fn send(
 ) -> Result<String, NetError> {
     let response = attempt
         .send(NetRequest {
-            host: Host::Kyomu,
+            host: Host::Kyomu.name(),
             method,
             url: url.clone(),
             headers: vec![(REFERER, referer.into())],

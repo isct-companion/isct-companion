@@ -1,27 +1,32 @@
-//! The keyed reads of the plan engine put together: the school's and the
-//! public keys, planned by `super::school::planner`, read by each source's
-//! executor and shown as `super::status`. It owns what they share while Core
-//! runs, and is where callers find the [`PlanEngine`].
+//! The keyed reads, the school's and the public ones: planned by
+//! `super::school::planner`, read by each source's executor, shown as
+//! `super::status` and run by the [`PlanEngine`]. [`SyncJob`] owns what they
+//! share while Core runs.
+mod directive;
+mod driver;
+mod duties;
 mod hints;
 mod inputs;
-#[cfg(any(test, feature = "agent"))]
+mod lanes;
 mod one_off;
+mod plan_engine;
+mod presses;
 mod record;
+mod runs;
 
-use app_rules::freshness::{Dataset, Key};
-#[cfg(any(test, feature = "agent"))]
 pub use one_off::{ReadRefused, ReadRequest};
+pub use plan_engine::{AdmissionGuard, PlanEngine, PlanHints};
 
 use super::{
-    engine::{self, guard, Asked, Ended, Plan, Presence, ReadJob, WakeDirective, Written},
+    engine::{guard, Lease, WakeDirective},
     public::{announcements, references},
     school::{
         self,
         holds::{self, Credentials, Facts, Held, Waited},
         inputs::Inputs,
         keys::{self, Lane},
-        planner::{self, Candidate, Group},
-        KeyEnd, Lease, SchoolReaders, View,
+        planner::{self, Candidate},
+        KeyEnd, SchoolReaders, View,
     },
     status::{
         snapshot::{self, Shown},
@@ -29,23 +34,22 @@ use super::{
     },
 };
 use crate::events::{IngestOutcome, JobEvent, JobEvents};
-use app_infra::http::BoxFuture;
 use app_local::store::DataStore;
+use app_rules::freshness::{Dataset, Key};
 use app_rules::school::site::SchoolSite;
 use app_school::moodle::LmsReader;
 use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService};
+use app_school::session::AccountWait;
 use app_school::session::SchoolSessionSnapshot;
-use app_school::session::{AccountWait, Network, KEY_DEADLINE};
 use chrono::{DateTime, Utc};
 use hints::Target;
+use presses::{Asked, INTENT_LIFETIME};
+use record::Written;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
-
-pub type PlanEngine = engine::PlanEngine<SyncJob>;
-pub type PlanHints = engine::PlanHints<SyncJob>;
 
 /// The accounts as their session snapshots last said, for the status line
 /// only: the planner never reads them.
@@ -81,40 +85,48 @@ pub(crate) struct Planning {
     follow_lms: Option<Instant>,
 }
 
-impl AsRef<Presence> for Planning {
-    fn as_ref(&self) -> &Presence {
-        &self.facts.presence
-    }
+/// What `SyncJob::plan` found.
+struct Plan {
+    /// Every due key that is not leased, in lease order.
+    candidates: Vec<Candidate>,
+    /// When the plan next changes by time alone.
+    next: Option<DateTime<Utc>>,
+    /// The same with the app out of front: when an OS background
+    /// opportunity would next find a key due.
+    background: Option<DateTime<Utc>>,
 }
 
-impl AsMut<Presence> for Planning {
-    fn as_mut(&mut self) -> &mut Presence {
-        &mut self.facts.presence
-    }
+/// One finished read, to fold into what the planner decides from.
+struct Ended<'a> {
+    lease: &'a Lease,
+    end: &'a KeyEnd,
+    written: &'a Written,
+    plan: &'a [Candidate],
+    /// The facts now; the read may have ended under older ones.
+    credentials: &'a Credentials,
 }
 
 impl SyncJob {
+    fn new(store: DataStore, auth: Arc<SchoolAuthService>) -> Self {
+        Self {
+            store,
+            auth,
+            events: OnceLock::new(),
+            school: Mutex::new(None),
+            accounts: Mutex::default(),
+            probes: Default::default(),
+            shown: Mutex::default(),
+            published: Mutex::default(),
+        }
+    }
+
     fn readers(&self) -> Option<SchoolReaders> {
         guard(&self.school).clone()
     }
-}
 
-impl ReadJob for SyncJob {
-    type Lane = Lane;
-    type Held = Held;
-    type Group = Group;
-    type State = Planning;
-    type Inputs = Inputs;
-    type Live = Credentials;
-    type Store = DataStore;
-    /// The LMS transport, shared by the keys of one worker.
-    type Reader = Option<LmsReader>;
-    type End = KeyEnd;
-
-    const LANES: &'static [(Lane, usize)] = &Lane::SLOTS;
-    const DEADLINE: std::time::Duration = KEY_DEADLINE;
-
-    /// The credential facts as the school sessions hold them now.
+    /// The credential facts as the school sessions hold them now. Read before
+    /// the engine's lock is taken: the sessions call back into the engine when
+    /// they change, never the other way round under a lock.
     fn live(&self) -> Credentials {
         match self.readers() {
             Some(readers) => school::credentials(&readers),
@@ -122,15 +134,13 @@ impl ReadJob for SyncJob {
         }
     }
 
-    fn load(&self) -> BoxFuture<'_, Option<Inputs>> {
-        Box::pin(self.load_inputs())
-    }
-
+    /// Takes `inputs` in and names the keys asked for by hand since the last
+    /// evaluation.
     fn asked(state: &mut Planning, inputs: Inputs, at: Instant, now: DateTime<Utc>) -> Vec<Asked> {
         state.inputs = inputs;
         state
             .opens
-            .retain(|_, opened| at.saturating_duration_since(*opened) < engine::INTENT_LIFETIME);
+            .retain(|_, opened| at.saturating_duration_since(*opened) < INTENT_LIFETIME);
         let mut asked = Vec::new();
         for (target, at) in std::mem::take(&mut state.requests) {
             asked.extend(target.keys(&state.inputs, at, now));
@@ -141,13 +151,15 @@ impl ReadJob for SyncJob {
         asked
     }
 
+    /// What is due besides the `leased` keys. `manual` holds the keys wanted
+    /// by hand, each with its scope.
     fn plan(
         state: &mut Planning,
         credentials: &Credentials,
         manual: &HashMap<Key, Option<String>>,
         leased: &HashSet<Key>,
         now: DateTime<Utc>,
-    ) -> Plan<Self> {
+    ) -> Plan {
         state.facts.paused.retain(|_, until| *until > now);
         // A wait seen under facts that moved since holds nothing. One a read
         // settled after these facts were read is newer, and stays.
@@ -172,6 +184,8 @@ impl ReadJob for SyncJob {
         }
     }
 
+    /// Why a planned key may not be leased after all, asked again at that
+    /// moment.
     fn hold(
         candidate: &Candidate,
         state: &Planning,
@@ -189,15 +203,14 @@ impl ReadJob for SyncJob {
         )
     }
 
+    /// Why a one-off read queued for `lane` may not run after all.
     fn lane_hold(lane: Lane, state: &Planning, now: DateTime<Utc>) -> Option<Held> {
         holds::request_hold(lane, None, &state.facts, None, now)
     }
 
-    fn read<'a>(
-        &'a self,
-        reader: &'a mut Option<LmsReader>,
-        lease: &'a Lease,
-    ) -> BoxFuture<'a, KeyEnd> {
+    /// Reads and commits one leased key. `reader` is the LMS transport, shared
+    /// by the keys of one worker.
+    async fn read(&self, reader: &mut Option<LmsReader>, lease: &Lease) -> KeyEnd {
         // No sessions: the planner's admission holds these keys.
         let unattached = |profile| KeyEnd::Blocked {
             profile,
@@ -205,51 +218,46 @@ impl ReadJob for SyncJob {
             version: Credentials::default().version,
             source: String::new(),
         };
-        Box::pin(async move {
-            match lease.key.dataset {
-                Dataset::LmsEnrolment
-                | Dataset::LmsDeadlines
-                | Dataset::LmsCourse
-                | Dataset::LmsAssign
-                | Dataset::LmsHistory => match self.readers() {
-                    Some(readers) => school::read_lms_key(&readers, reader, lease).await,
-                    None => unattached(SchoolAuthProfile::Science),
-                },
-                Dataset::KyomuPage => match self.readers() {
-                    Some(readers) => {
-                        let events = self.events.get();
-                        let emit = |state, changed, message| {
-                            if let Some(events) = events {
-                                events(JobEvent::SchoolIngest(IngestOutcome {
-                                    site: SchoolSite::Kyomu,
-                                    kind: lease.key.key.clone(),
-                                    state,
-                                    changed,
-                                    message,
-                                }));
-                            }
-                        };
-                        school::read_kyomu_page(&readers, &emit, lease).await
-                    }
-                    None => unattached(SchoolAuthProfile::TokyoTech),
-                },
-                Dataset::Reference => references::read_reference(lease, &self.probes).await,
-                Dataset::Announcements => announcements::read(lease).await,
-            }
-        })
+        match lease.key.dataset {
+            Dataset::LmsEnrolment
+            | Dataset::LmsDeadlines
+            | Dataset::LmsCourse
+            | Dataset::LmsAssign
+            | Dataset::LmsHistory => match self.readers() {
+                Some(readers) => school::read_lms_key(&readers, reader, lease).await,
+                None => unattached(SchoolAuthProfile::Science),
+            },
+            Dataset::KyomuPage => match self.readers() {
+                Some(readers) => {
+                    let events = self.events.get();
+                    let emit = |state, changed, message| {
+                        if let Some(events) = events {
+                            events(JobEvent::SchoolIngest(IngestOutcome {
+                                site: SchoolSite::Kyomu,
+                                kind: lease.key.key.clone(),
+                                state,
+                                changed,
+                                message,
+                            }));
+                        }
+                    };
+                    school::read_kyomu_page(&readers, &emit, lease).await
+                }
+                None => unattached(SchoolAuthProfile::TokyoTech),
+            },
+            Dataset::Reference => references::read_reference(lease, &self.probes).await,
+            Dataset::Announcements => announcements::read(lease).await,
+        }
     }
 
-    fn record<'a>(&'a self, lease: &'a Lease, end: &'a KeyEnd) -> BoxFuture<'a, Written> {
-        Box::pin(record::record_end(lease, end))
-    }
-
-    fn settled(state: &mut Planning, ended: Ended<'_, Self>) -> bool {
+    /// Folds a finished read in; whether the plan must be made again now.
+    fn settled(state: &mut Planning, ended: Ended<'_>) -> bool {
         let Ended {
             lease,
             end,
             written,
             plan,
-            live: credentials,
+            credentials,
         } = ended;
         let key = &lease.key;
         match &written.after {
@@ -268,7 +276,10 @@ impl ReadJob for SyncJob {
         let mut replan = false;
         match end {
             KeyEnd::Done { .. } => {
-                state.facts.paused.remove(&Lane::of(key.dataset).host());
+                state
+                    .facts
+                    .paused
+                    .remove(Lane::of(key.dataset).host().name());
                 // Keys held for this one (`keys::prerequisite`) are due now.
                 replan = plan
                     .iter()
@@ -308,7 +319,7 @@ impl ReadJob for SyncJob {
             // The stored course list changed under the read: plan from it again.
             KeyEnd::NotEnrolled { .. } => replan = true,
             KeyEnd::HostPaused { host, until, .. } => {
-                state.facts.paused.insert(*host, *until);
+                state.facts.paused.insert(host, *until);
                 replan = true;
             }
             KeyEnd::Failed { .. } | KeyEnd::Cancelled { .. } | KeyEnd::Stale => {}
@@ -325,6 +336,8 @@ impl ReadJob for SyncJob {
         replan
     }
 
+    /// After every engine turn: the progress may have changed, and so did the
+    /// directive when given.
     fn publish(&self, engine: &PlanEngine, directive: Option<WakeDirective>) {
         let snapshot = engine.snapshot();
         let changed = {
@@ -369,27 +382,6 @@ fn shown(snapshot: &SchoolSessionSnapshot) -> HashMap<SchoolAuthProfile, Shown> 
 }
 
 impl PlanEngine {
-    pub fn new(store: DataStore, auth: Arc<SchoolAuthService>, network: Network) -> Self {
-        let job = SyncJob {
-            store: store.clone(),
-            auth,
-            events: OnceLock::new(),
-            school: Mutex::new(None),
-            accounts: Mutex::default(),
-            probes: Default::default(),
-            shown: Mutex::default(),
-            published: Mutex::default(),
-        };
-        let planning = Planning {
-            facts: Facts {
-                network,
-                ..Facts::default()
-            },
-            ..Planning::default()
-        };
-        Self::over(job, store, planning)
-    }
-
     /// Where snapshots go. Set once, by the facade.
     pub fn set_events(&self, events: JobEvents) {
         let _ = self.job().events.set(events);
@@ -439,30 +431,17 @@ impl PlanEngine {
 
     /// The current snapshot, as last sent or newer.
     pub fn snapshot(&self) -> SyncSnapshot {
-        self.progress(|progress| {
-            snapshot::build(snapshot::Parts {
-                generation: progress.generation,
-                resetting: progress.resetting,
-                batches: progress.batches,
-                leased: progress.leased,
-                plan: progress.plan,
-                sessions: &guard(&self.job().accounts).shown,
-                inputs: &progress.job.inputs,
-                now: app_infra::clock::now(),
-            })
+        let state = guard(&self.0.state);
+        snapshot::build(snapshot::Parts {
+            generation: self.generation(),
+            resetting: state.closed > 0,
+            batches: &state.batches,
+            leased: &state.leases.keys().cloned().collect(),
+            plan: &state.plan,
+            sessions: &guard(&self.job().accounts).shown,
+            inputs: &state.job.inputs,
+            now: app_infra::clock::now(),
         })
-    }
-
-    /// Stops leasing, cancels in-flight reads, bumps the generation: a task
-    /// of an old generation never writes. Dropping the guard reopens.
-    pub async fn close_admission(&self) -> engine::AdmissionGuard<SyncJob> {
-        self.close(|state| {
-            // A reset clears the sessions: a read finds out anew.
-            state.facts.waited.clear();
-            state.requests.clear();
-            state.follow_lms = None;
-        })
-        .await
     }
 }
 
@@ -476,7 +455,11 @@ impl PlanEngine {
     ) -> bool {
         school::LeaseWriter {
             store: self.job().store.clone(),
-            pass: self.pass_for_test(generation),
+            pass: super::engine::Pass {
+                gate: self.0.gate.clone(),
+                generation,
+                resources: Vec::new(),
+            },
         }
         .write(None, work)
         .is_ok()

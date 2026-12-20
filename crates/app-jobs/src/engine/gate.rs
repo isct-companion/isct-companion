@@ -20,10 +20,10 @@ struct GateState {
 /// generation under the same lock, so a commit either entered before the
 /// bump (and `wait_idle` waits for it) or is refused; likewise a write that
 /// started on the key's resource after the lease was taken.
-pub(super) struct Gate {
+pub(crate) struct Gate {
     state: Mutex<GateState>,
     /// The commits in progress, for `wait_idle`.
-    pub(super) committing: watch::Sender<usize>,
+    pub(crate) committing: watch::Sender<usize>,
 }
 
 impl Default for Gate {
@@ -36,23 +36,23 @@ impl Default for Gate {
 }
 
 impl Gate {
-    pub(super) fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         guard(&self.state).generation
     }
 
-    pub(super) fn bump(&self) -> u64 {
+    pub(crate) fn bump(&self) -> u64 {
         let mut state = guard(&self.state);
         state.generation = state.generation.saturating_add(1);
         state.generation
     }
 
-    pub(super) fn resource(&self, key: &Key) -> u64 {
+    pub(crate) fn resource(&self, key: &Key) -> u64 {
         guard(&self.state).resources.get(key).copied().unwrap_or(0)
     }
 
     /// Moves every key's resource under one lock, so no commit lands
     /// between them; returns their new revisions in order.
-    pub(super) fn bump_resources(&self, keys: &[Key]) -> Vec<u64> {
+    pub(crate) fn bump_resources(&self, keys: &[Key]) -> Vec<u64> {
         let mut state = guard(&self.state);
         keys.iter()
             .map(|key| {
@@ -95,11 +95,11 @@ impl Drop for GateGuard {
 
 #[derive(Clone)]
 pub(crate) struct Pass {
-    pub(super) gate: Arc<Gate>,
-    pub(super) generation: u64,
+    pub(crate) gate: Arc<Gate>,
+    pub(crate) generation: u64,
     /// The resource revision, when it was leased, of each key the read
     /// writes: its own and the one it reads beside it (`Candidate::beside`).
-    pub(super) resources: Vec<(Key, u64)>,
+    pub(crate) resources: Vec<(Key, u64)>,
 }
 
 impl Pass {
@@ -109,7 +109,7 @@ impl Pass {
     }
 
     /// `key`'s resource revision the lease was taken at.
-    pub(super) fn revision(&self, key: &Key) -> u64 {
+    pub(crate) fn revision(&self, key: &Key) -> u64 {
         self.resources
             .iter()
             .find(|(written, _)| written == key)

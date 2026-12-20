@@ -2,13 +2,14 @@
 //! asked for by hand.
 use super::{
     super::{
-        engine::{guard, Asked},
+        engine::guard,
         school::{
             inputs::Inputs,
             keys::{current_course_keys, scope_keys},
             Hint, Scope, View,
         },
     },
+    presses::Asked,
     PlanEngine, PlanHints,
 };
 use app_rules::freshness::{Dataset, Key};
@@ -199,7 +200,7 @@ impl PlanEngine {
             paused.extend(state.facts.paused.keys().copied());
             false
         });
-        paused.retain(|host| readers.sessions.probe_early(*host));
+        paused.retain(|host| readers.sessions.probe_early(host));
         if paused.is_empty() {
             return false;
         }

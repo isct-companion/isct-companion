@@ -1,13 +1,21 @@
 //! What a read leaves in the store when its executor committed nothing: the
 //! key's backoff and its run row.
 use super::super::{
-    engine::Written,
+    engine::Lease,
     public::announcements,
-    school::{Gated, KeyEnd, Lease, LeaseWriter},
+    school::{Gated, KeyEnd, LeaseWriter},
 };
 use app_local::store::sync_state::{self, RunRecord};
 use app_rules::freshness::{self, failure::ReadFailure, Dataset, Key, KeyState, RunOutcome};
 use chrono::{DateTime, Utc};
+
+#[derive(Default)]
+pub(crate) struct Written {
+    /// The read key's, `None` when nothing is stored of it.
+    pub(crate) after: Option<KeyState>,
+    /// That of the key read beside it, when it committed with the read.
+    pub(crate) beside: Option<(Key, KeyState)>,
+}
 
 /// Records how `lease` ended, on a blocking thread, and returns its key's
 /// state after it, with the state of the key it read beside its own when

@@ -8,7 +8,7 @@ use tokio::{
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const PARTIAL: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\na";
 
-async fn endpoint() -> (TcpListener, reqwest::Client, NetRequest<&'static str>) {
+async fn endpoint() -> (TcpListener, reqwest::Client, NetRequest) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     let client = crate::http::client_builder().no_proxy().build().unwrap();

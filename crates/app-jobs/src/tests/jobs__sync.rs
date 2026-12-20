@@ -1,24 +1,24 @@
 // Demo builds have no school keys (`school::planner`), so cases that
 // lease them or check their ordering run in the live build only.
-#[cfg(not(feature = "demo"))]
 use super::super::{
-    engine::Depth,
-    school::{freshness, holds::Waited, Lease, SchoolReaders},
-};
-use super::super::{
-    engine::{BackgroundWork, Duty, FailedKey, OpportunityEnd, Priority},
+    engine::{BackgroundWork, Duty, OpportunityEnd, Priority},
     school::{
         self,
         holds::{Credentials, Facts, Held},
         inputs::{Inputs, ReferenceWatch},
         keys::{self, Lane},
-        planner::{self, Batch, Candidate},
+        planner::{self, Candidate},
         Gated, Hint, KeyEnd, Scope, View,
     },
     status::{
-        snapshot, DataState, RetryPlan, RunView, SyncAttention, SyncAttentionProblem, SyncSnapshot,
-        SyncWork,
+        snapshot::{self, Batch, FailedKey},
+        DataState, RetryPlan, RunView, SyncAttention, SyncAttentionProblem, SyncSnapshot, SyncWork,
     },
+};
+#[cfg(not(feature = "demo"))]
+use super::super::{
+    engine::{Depth, Lease},
+    school::{freshness, holds::Waited, SchoolReaders},
 };
 use super::{PlanEngine, ReadRefused, ReadRequest};
 #[cfg(not(feature = "demo"))]
@@ -715,7 +715,7 @@ fn held_reasons_follow_the_shell_facts() {
     let paused = with(&|facts| {
         facts
             .paused
-            .insert(Host::Kyomu, now() + Duration::minutes(5));
+            .insert(Host::Kyomu.name(), now() + Duration::minutes(5));
     });
     assert!(matches!(
         held(&inputs, &paused, &grades),
@@ -1276,7 +1276,7 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
         .settle_for_test(
             Lease::detached(&store, page.clone()),
             KeyEnd::HostPaused {
-                host: Host::Kyomu,
+                host: Host::Kyomu.name(),
                 until,
                 source: String::new(),
             },
@@ -1535,7 +1535,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     let mut paused = facts();
     paused
         .paused
-        .insert(Host::Moodle, now() + Duration::minutes(5));
+        .insert(Host::Moodle.name(), now() + Duration::minutes(5));
     assert!(next(&[], &paused).unwrap() <= now() + Duration::minutes(20));
 }
 
@@ -1904,7 +1904,7 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
     assert!(matches!(
         school::net_end(
             app_school::hosts::NetError::HostPaused {
-                host: Host::Kyomu,
+                host: Host::Kyomu.name(),
                 until_unix: 0
             },
             String::new()

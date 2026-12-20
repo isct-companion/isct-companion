@@ -45,7 +45,7 @@ pub fn client_builder() -> reqwest::ClientBuilder {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-pub enum NetError<H> {
+pub enum NetError {
     #[error("offline")]
     Offline,
     #[error("DNS lookup failed")]
@@ -62,8 +62,8 @@ pub enum NetError<H> {
     TooLarge,
     #[error("HTTP {0}")]
     Http(u16),
-    #[error("{host:?} paused until {until_unix}")]
-    HostPaused { host: H, until_unix: i64 },
+    #[error("{host} paused until {until_unix}")]
+    HostPaused { host: &'static str, until_unix: i64 },
     #[error("sign-in required")]
     SignInRequired,
     #[error("cancelled")]
@@ -72,7 +72,7 @@ pub enum NetError<H> {
     Invalid(String),
 }
 
-impl<H: std::fmt::Debug> Coded for NetError<H> {
+impl Coded for NetError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::Offline => ErrorCode::Offline,
@@ -87,8 +87,8 @@ impl<H: std::fmt::Debug> Coded for NetError<H> {
     }
 }
 
-impl<H> From<&NetError<H>> for ReadFailure {
-    fn from(error: &NetError<H>) -> Self {
+impl From<&NetError> for ReadFailure {
+    fn from(error: &NetError) -> Self {
         match error {
             NetError::Offline => Self::Offline,
             NetError::Dns => Self::Dns,
@@ -146,8 +146,8 @@ pub enum Body {
 }
 
 #[derive(Clone, Debug)]
-pub struct NetRequest<H> {
-    pub host: H,
+pub struct NetRequest {
+    pub host: &'static str,
     pub method: reqwest::Method,
     /// Must belong to `host`; https only.
     pub url: Url,
@@ -158,9 +158,9 @@ pub struct NetRequest<H> {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-impl<H> NetRequest<H> {
+impl NetRequest {
     /// A GET with page limits and no extra headers.
-    pub fn get(host: H, url: Url) -> Self {
+    pub fn get(host: &'static str, url: Url) -> Self {
         Self {
             host,
             method: reqwest::Method::GET,

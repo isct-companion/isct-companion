@@ -11,7 +11,7 @@ async fn send_refuses_foreign_urls_and_paused_hosts_before_the_network() {
         "https://kyomu0.gakumu.titech.ac.jp:8443/Titech/",
         "https://user@kyomu0.gakumu.titech.ac.jp/Titech/",
     ] {
-        let request = NetRequest::get(Host::Kyomu, Url::parse(raw).unwrap());
+        let request = NetRequest::get(Host::Kyomu.name(), Url::parse(raw).unwrap());
         assert!(
             matches!(http.send(request).await, Err(NetError::Invalid(_))),
             "{raw}"
@@ -20,14 +20,11 @@ async fn send_refuses_foreign_urls_and_paused_hosts_before_the_network() {
 
     http.report_maintenance(Host::Moodle);
     let request = NetRequest::get(
-        Host::Moodle,
+        Host::Moodle.name(),
         Url::parse("https://lms.s.isct.ac.jp/2025/my/").unwrap(),
     );
     assert!(matches!(
         http.send(request).await,
-        Err(NetError::HostPaused {
-            host: Host::Moodle,
-            ..
-        })
+        Err(NetError::HostPaused { host, .. }) if host == Host::Moodle.name()
     ));
 }

@@ -11,10 +11,10 @@ use super::{
     SyncFailure, SyncSnapshot, SyncWork,
 };
 use crate::{
-    engine::{FailedKey, Priority},
+    engine::Priority,
     school::{
         inputs::Inputs,
-        planner::{Batch, Candidate},
+        planner::{Candidate, Group},
         Held, Scope,
     },
 };
@@ -26,7 +26,10 @@ use app_school::session::AccountWait;
 use app_school::session::{SchoolSessionState, SignInPresentation};
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    time::Instant,
+};
 
 /// One account as its session snapshot last said, for the status line only:
 /// the planner never reads it.
@@ -35,6 +38,39 @@ pub(crate) struct Shown {
     pub(crate) state: SchoolSessionState,
     pub(crate) presentation: SignInPresentation,
     pub(crate) maintenance: Option<String>,
+}
+
+/// One failed key of a run.
+pub(crate) struct FailedKey {
+    pub(crate) kind: ReadFailure,
+    pub(crate) retry: Option<DateTime<Utc>>,
+    pub(crate) reason: String,
+}
+
+/// One run in the snapshot: the keys of one group that became due
+/// together, counted as they finish.
+pub(crate) struct Batch {
+    pub(crate) run: String,
+    pub(crate) group: Group,
+    pub(crate) priority: Priority,
+    pub(crate) pending: BTreeSet<Key>,
+    pub(crate) running: BTreeMap<Key, Option<String>>,
+    pub(crate) done: BTreeSet<Key>,
+    pub(crate) failed: BTreeMap<Key, FailedKey>,
+    pub(crate) held: Option<Held>,
+    /// `Candidate::shown`.
+    pub(crate) shown: bool,
+    pub(crate) finished_at: Option<Instant>,
+}
+
+impl Batch {
+    pub(crate) fn open(&self) -> bool {
+        self.finished_at.is_none()
+    }
+
+    pub(crate) fn idle(&self) -> bool {
+        self.pending.is_empty() && self.running.is_empty()
+    }
 }
 
 pub(crate) struct Parts<'a> {

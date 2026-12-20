@@ -33,7 +33,7 @@ struct Lane {
 impl Lane {
     /// Waits for this request's turn: a free slot, then the fixed spacing
     /// after the previous start.
-    async fn turn<H>(&self) -> Result<tokio::sync::SemaphorePermit<'_>, NetError<H>> {
+    async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, NetError> {
         let permit = self
             .permits
             .acquire()
@@ -67,9 +67,9 @@ fn now_unix() -> i64 {
 
 impl Http {
     #[cfg(any(test, feature = "test-support", not(feature = "demo")))]
-    pub fn new<H>(
+    pub fn new(
         hosts: impl IntoIterator<Item = (&'static str, (usize, Duration), reqwest::ClientBuilder)>,
-    ) -> Result<Self, NetError<H>> {
+    ) -> Result<Self, NetError> {
         let mut lanes = HashMap::new();
         for (host, (concurrent, spacing), builder) in hosts {
             let builder = builder
@@ -105,11 +105,8 @@ impl Http {
     /// 503 means. Statuses [`super::host_failing`] names still count as host
     /// failures. The deadline
     /// starts when the request leaves the host queue.
-    pub async fn send<H: Copy>(
-        &self,
-        host: &'static str,
-        request: NetRequest<H>,
-    ) -> Result<Response<H>, NetError<H>> {
+    pub async fn send(&self, request: NetRequest) -> Result<Response, NetError> {
+        let host = request.host;
         let lane = self
             .0
             .lanes
@@ -118,20 +115,14 @@ impl Http {
         // Checked before queueing so paused hosts fail fast, and again at the
         // turn so a pause that began meanwhile still holds the request.
         if let Some(until_unix) = self.paused_until(host) {
-            return Err(NetError::HostPaused {
-                host: request.host,
-                until_unix,
-            });
+            return Err(NetError::HostPaused { host, until_unix });
         }
         let _permit = lane.turn().await?;
         let admission = self
             .0
             .breaker
             .admit(host, now_unix())
-            .map_err(|until_unix| NetError::HostPaused {
-                host: request.host,
-                until_unix,
-            })?;
+            .map_err(|until_unix| NetError::HostPaused { host, until_unix })?;
         let mut ticket = Ticket {
             breaker: &self.0.breaker,
             host,
@@ -195,10 +186,10 @@ impl Drop for Ticket<'_> {
 }
 
 /// Runs `step` within both the stall window and the overall deadline.
-async fn bounded<T, H>(
+async fn bounded<T>(
     deadline: Instant,
     step: impl std::future::Future<Output = T>,
-) -> Result<T, NetError<H>> {
+) -> Result<T, NetError> {
     match tokio::time::timeout_at(deadline, tokio::time::timeout(STALL, step)).await {
         Err(_) => Err(NetError::Deadline),
         Ok(Err(_)) => Err(NetError::Stalled),
@@ -206,10 +197,7 @@ async fn bounded<T, H>(
     }
 }
 
-async fn exchange<H>(
-    client: &reqwest::Client,
-    request: NetRequest<H>,
-) -> Result<Response<H>, NetError<H>> {
+async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Response, NetError> {
     let deadline = Instant::now() + request.limits.deadline;
     let max_bytes = request.limits.max_bytes;
     let mut builder = client.request(request.method, request.url);
@@ -265,7 +253,6 @@ async fn exchange<H>(
         body.extend_from_slice(&chunk);
     }
     Ok(Response {
-        host: request.host,
         status,
         url,
         headers,
@@ -281,7 +268,7 @@ fn hung_up(error: &reqwest::Error) -> bool {
 }
 
 /// A typed error without the request URL (it may carry a sesskey or token).
-pub fn classify<H>(error: reqwest::Error) -> NetError<H> {
+pub fn classify(error: reqwest::Error) -> NetError {
     let error = error.without_url();
     // A connection that never came up within `CONNECT` is a host out of
     // reach (`Connect` below), not a response that stopped coming.

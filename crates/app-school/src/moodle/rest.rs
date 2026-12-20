@@ -143,7 +143,7 @@ impl TokenTransport {
         // The token is in the body; the REST service needs no cookies.
         let response = attempt
             .bare(NetRequest {
-                host: Host::Moodle,
+                host: Host::Moodle.name(),
                 method: Method::POST,
                 url: lms_url("webservice/rest/server.php")?,
                 headers: Vec::new(),

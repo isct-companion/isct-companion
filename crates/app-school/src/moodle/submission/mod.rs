@@ -248,7 +248,7 @@ impl LmsSubmissions {
             }
             let response = attempt
                 .bare(NetRequest {
-                    host: Host::Moodle,
+                    host: Host::Moodle.name(),
                     method: Method::POST,
                     url,
                     headers: Vec::new(),
@@ -314,7 +314,7 @@ impl LmsSubmissions {
             );
             let response = attempt
                 .bare(NetRequest {
-                    host: Host::Moodle,
+                    host: Host::Moodle.name(),
                     method: Method::POST,
                     url: url.clone(),
                     headers: Vec::new(),
@@ -366,7 +366,7 @@ impl LmsSubmissions {
         form.extend(form_fields(args));
         let response = attempt
             .bare(NetRequest {
-                host: Host::Moodle,
+                host: Host::Moodle.name(),
                 method: Method::POST,
                 url: lms_url("webservice/rest/server.php").map_err(read_error)?,
                 headers: Vec::new(),

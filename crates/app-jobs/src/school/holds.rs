@@ -6,7 +6,6 @@ use super::{
 };
 use crate::engine::{Depth, Presence, Priority};
 use app_rules::freshness::{Dataset, Key};
-use app_school::hosts::Host;
 use app_school::moodle::TokenFact;
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::{AccountFacts, SignInAdmission, Site};
@@ -58,7 +57,7 @@ pub(crate) struct Facts {
     pub(crate) network: Network,
     pub(crate) power_saver: bool,
     /// Hosts the circuit breaker paused, until when.
-    pub(crate) paused: HashMap<Host, DateTime<Utc>>,
+    pub(crate) paused: HashMap<&'static str, DateTime<Utc>>,
     /// Keys (at a depth) whose read ended waiting, with the credential
     /// facts' version the sessions decided under: that key is not leased
     /// again until the facts move (`hold`). It never holds another key.
@@ -251,10 +250,10 @@ pub(crate) fn request_hold(
     if facts.network == Network::Offline {
         return Some(Held::Offline);
     }
-    let host = lane.host();
-    if let Some(until) = facts.paused.get(&host).filter(|until| **until > now) {
+    let host = lane.host().name();
+    if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
         return Some(Held::HostPaused {
-            host: host.name().into(),
+            host: host.into(),
             until: *until,
         });
     }
@@ -285,10 +284,10 @@ pub(crate) fn hold(
     if facts.network == Network::Offline {
         return Some(Held::Offline);
     }
-    let host = Lane::of(dataset).host();
-    if let Some(until) = facts.paused.get(&host).filter(|until| **until > now) {
+    let host = Lane::of(dataset).host().name();
+    if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
         return Some(Held::HostPaused {
-            host: host.name().into(),
+            host: host.into(),
             until: *until,
         });
     }

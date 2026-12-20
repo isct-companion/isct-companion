@@ -103,7 +103,7 @@ impl Operation for Page {
             let url = Url::parse(self.0).map_err(|_| NetError::Invalid("url".into()))?;
             let host = Host::of(&url).ok_or_else(|| NetError::Invalid("host".into()))?;
             let response = attempt
-                .send(crate::hosts::NetRequest::get(host, url))
+                .send(crate::hosts::NetRequest::get(host.name(), url))
                 .await?;
             match response.status {
                 200 => response.text(),

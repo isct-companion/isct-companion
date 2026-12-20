@@ -1,6 +1,7 @@
 //! The executor of the leased announcements key: which file is asked for,
 //! and what of its answer is stored (`app_local::store::announcements`).
-use crate::school::{Gated, KeyEnd, Lease};
+use crate::engine::Lease;
+use crate::school::{Gated, KeyEnd};
 use app_local::store::announcements::{has_stored_file, store};
 use app_local::store::sync_state::{self, Commit};
 use app_local::store::{DataError, WorkspaceChangeSource};

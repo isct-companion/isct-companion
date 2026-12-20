@@ -1,16 +1,12 @@
 use super::*;
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE, LOCATION, SET_COOKIE};
 
-fn response(
-    headers: &[(reqwest::header::HeaderName, &str)],
-    body: &[u8],
-) -> Response<&'static str> {
+fn response(headers: &[(reqwest::header::HeaderName, &str)], body: &[u8]) -> Response {
     let mut map = HeaderMap::new();
     for (name, value) in headers {
         map.append(name.clone(), HeaderValue::from_str(value).unwrap());
     }
     Response {
-        host: "kyomu0.gakumu.titech.ac.jp",
         status: 200,
         url: Url::parse("https://kyomu0.gakumu.titech.ac.jp/Titech/Student/PID1_0.aspx").unwrap(),
         headers: map,

@@ -12,7 +12,7 @@ pub(crate) trait Transport: Send + Sync {
     fn paused_until(&self, host: Host) -> Option<i64>;
     /// Lets a paused host's next request be its probe now. A transport with
     /// no breaker has nothing to let through.
-    fn probe_early(&self, _host: Host) -> bool {
+    fn probe_early(&self, _host: &'static str) -> bool {
         false
     }
 }
@@ -30,7 +30,7 @@ impl Transport for Http {
         Http::paused_until(self, host)
     }
 
-    fn probe_early(&self, host: Host) -> bool {
+    fn probe_early(&self, host: &'static str) -> bool {
         Http::probe_early(self, host)
     }
 }

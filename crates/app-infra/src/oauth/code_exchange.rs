@@ -129,7 +129,7 @@ impl CodeExchange {
             .map_err(|_| OAuthError::Request)?;
         let status = response.status();
         if !status.is_success() {
-            let detail = crate::http::read_response_limited::<()>(response, 64 * 1024)
+            let detail = crate::http::read_response_limited(response, 64 * 1024)
                 .await
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Rejection>(&bytes).ok())
@@ -146,7 +146,7 @@ impl CodeExchange {
                 detail,
             });
         }
-        let bytes = crate::http::read_response_limited::<()>(response, 1024 * 1024)
+        let bytes = crate::http::read_response_limited(response, 1024 * 1024)
             .await
             .map_err(|_| OAuthError::Response)?;
         let token: Tokens = serde_json::from_slice(&bytes).map_err(|_| OAuthError::Response)?;

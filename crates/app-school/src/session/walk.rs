@@ -237,7 +237,7 @@ impl<'a> Walk<'a> {
         let response = self
             .transport
             .send(NetRequest {
-                host,
+                host: host.name(),
                 method: method.clone(),
                 url: url.clone(),
                 headers,

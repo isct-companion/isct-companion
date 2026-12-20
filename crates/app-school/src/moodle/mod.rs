@@ -488,7 +488,7 @@ impl MoodleClient {
     ) -> Result<Response, MoodleError> {
         let response = attempt
             .send(NetRequest {
-                host: Host::Moodle,
+                host: Host::Moodle.name(),
                 method,
                 url,
                 headers: Vec::new(),

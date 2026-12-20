@@ -21,7 +21,7 @@ pub use kyomu::IngestState;
 pub(crate) use lms::read_lms_key;
 #[cfg(all(test, not(feature = "demo")))]
 pub(crate) use lms::via;
-pub(crate) use reads::{Gated, KeyEnd, Lease, LeaseWriter};
+pub(crate) use reads::{Gated, KeyEnd, LeaseWriter};
 pub(crate) use sessions::credentials;
 #[cfg(test)]
 pub(crate) use sessions::net_end;

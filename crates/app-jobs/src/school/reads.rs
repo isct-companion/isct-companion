@@ -1,17 +1,14 @@
 //! One leased read of a key: how it writes through the engine's gate, and how
 //! it ends.
-use crate::engine::{self, Cut, GateGuard, Pass, ReadEnd, Verdict};
+use crate::engine::{Cut, GateGuard, Lease, Pass};
 use app_local::store::sync_state::RunRecord;
 use app_local::store::{DataError, DataStore, Transaction, WorkspaceChangeSource};
 use app_rules::freshness::failure::ReadFailure;
 use app_rules::freshness::RunOutcome;
-use app_school::hosts::Host;
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::AccountWait;
 use chrono::{DateTime, Utc};
 use std::fmt;
-
-pub(crate) type Lease = engine::Lease<DataStore>;
 
 /// Why a gated write did not happen.
 #[derive(Debug)]
@@ -138,7 +135,7 @@ pub(crate) enum KeyEnd {
     /// The host's breaker paused it: every key of the host is held, and this
     /// key's own failure count stays.
     HostPaused {
-        host: Host,
+        host: &'static str,
         until: DateTime<Utc>,
         source: String,
     },
@@ -156,6 +153,22 @@ pub(crate) enum KeyEnd {
 }
 
 impl KeyEnd {
+    /// The engine ended the read itself.
+    pub(crate) fn cut(by: Cut) -> Self {
+        match by {
+            Cut::Cancelled => Self::Cancelled {
+                source: String::new(),
+            },
+            Cut::Expired => Self::failed(ReadFailure::Timeout, "", "the lease ran out"),
+        }
+    }
+
+    /// Whether the read answered what was wanted of its key. The others
+    /// leave it wanted: it waits for a fact, or was cancelled.
+    pub(crate) fn settles(&self) -> bool {
+        matches!(self, Self::Done { .. } | Self::Failed { .. } | Self::Stale)
+    }
+
     /// A failure always says why: the kind alone cannot tell which part of a
     /// read went wrong. Bounded, since a storage or client error's text is
     /// not ours.
@@ -172,30 +185,6 @@ impl KeyEnd {
                 .chars()
                 .take(MAX_FAILURE_REASON)
                 .collect(),
-        }
-    }
-}
-
-impl ReadEnd for KeyEnd {
-    fn cut(by: Cut) -> Self {
-        match by {
-            Cut::Cancelled => Self::Cancelled {
-                source: String::new(),
-            },
-            Cut::Expired => Self::failed(ReadFailure::Timeout, "", "the lease ran out"),
-        }
-    }
-
-    fn verdict(&self) -> Verdict<'_> {
-        match self {
-            Self::Done { changed } => Verdict::Done { changed: *changed },
-            Self::Failed { kind, reason, .. } => Verdict::Failed { kind, reason },
-            Self::Stale => Verdict::Stale,
-            Self::Blocked { .. }
-            | Self::Offline { .. }
-            | Self::HostPaused { .. }
-            | Self::Cancelled { .. }
-            | Self::NotEnrolled { .. } => Verdict::Waits,
         }
     }
 }

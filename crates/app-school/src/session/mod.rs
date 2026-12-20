@@ -95,7 +95,7 @@ pub use {vpn::CampusVpnError, vpn::CampusVpnLogin};
 use self::jar::Jar;
 use self::{identity::Identity, owner::Owner, site::SiteSession, transport::Offline};
 use crate::{
-    hosts::{Host, Http},
+    hosts::Http,
     session::auth::{SchoolAuthProfile, SchoolAuthService},
 };
 use app_infra::tasks::RuntimeTasks;
@@ -275,7 +275,7 @@ impl SchoolSessions {
 
     /// Lets a paused school host's next request be its probe now, for a
     /// refresh the person asked for or a network that came back.
-    pub fn probe_early(&self, host: Host) -> bool {
+    pub fn probe_early(&self, host: &'static str) -> bool {
         self.0.transport.probe_early(host)
     }
 

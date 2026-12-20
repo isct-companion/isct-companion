@@ -1,5 +1,6 @@
 //! The right to read one key, for as long as the engine grants it.
-use super::{gate::Pass, guard, Cut, Depth, ReadEnd};
+use super::{gate::Pass, guard, Depth};
+use app_local::store::DataStore;
 use app_rules::freshness::Key;
 use chrono::{DateTime, Utc};
 use std::{
@@ -12,9 +13,15 @@ use std::{
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// The right to read one key, with what its reader needs; `S` is where the
-/// job's readers write.
-pub(crate) struct Lease<S> {
+/// Why the engine ended a read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Cut {
+    Cancelled,
+    Expired,
+}
+
+/// The right to read one key, with what its reader needs.
+pub(crate) struct Lease {
     pub(crate) key: Key,
     /// Correlates the stored records of one run in the snapshot.
     pub(crate) run: String,
@@ -23,24 +30,24 @@ pub(crate) struct Lease<S> {
     pub(crate) depth: Depth,
     pub(crate) started: DateTime<Utc>,
     pub(crate) cancel: CancellationToken,
-    pub(crate) store: S,
+    pub(crate) store: DataStore,
     pub(crate) pass: Pass,
     /// The key the read writes beside its own (`Candidate::beside`).
-    pub(super) beside: Option<Key>,
-    pub(super) control: Arc<LeaseControl>,
+    pub(crate) beside: Option<Key>,
+    pub(crate) control: Arc<LeaseControl>,
 }
 
 /// What the engine and a running read share beyond cancellation: a
 /// deadline that a pause does not use up, and the request to give the lane
 /// to a read that needs it more (`d/cy7j2w`).
-pub(super) struct LeaseControl {
+pub(crate) struct LeaseControl {
     clock: Mutex<Clock>,
     /// The clock paused or resumed.
     moved: Notify,
     /// The engine wants the lane back at the next safe point.
-    pub(super) asked: AtomicBool,
+    pub(crate) asked: AtomicBool,
     /// The engine gave the lane back.
-    pub(super) resumed: Notify,
+    pub(crate) resumed: Notify,
     paused: Box<dyn Fn() + Send + Sync>,
     /// The key read beside the lease's own committed with it.
     beside: AtomicBool,
@@ -55,7 +62,7 @@ enum Clock {
 }
 
 impl LeaseControl {
-    pub(super) fn new(
+    pub(crate) fn new(
         deadline: tokio::time::Instant,
         paused: impl Fn() + Send + Sync + 'static,
     ) -> Self {
@@ -121,7 +128,7 @@ impl LeaseControl {
     }
 }
 
-impl<S> Lease<S> {
+impl Lease {
     /// The read committed the key it reads beside its own in its
     /// transaction.
     pub(crate) fn landed_beside(&self) {
@@ -167,18 +174,18 @@ impl<S> Lease<S> {
 
     /// Races a read against its lease's cancellation and its deadline, which
     /// a pause at a safe point moves later.
-    pub(super) async fn bounded<E: ReadEnd>(&self, work: impl Future<Output = E>) -> E {
+    pub(crate) async fn bounded<E>(&self, work: impl Future<Output = E>) -> Result<E, Cut> {
         tokio::select! {
             biased;
-            _ = self.cancel.cancelled() => E::cut(Cut::Cancelled),
-            ended = work => ended,
-            () = self.control.expired() => E::cut(Cut::Expired),
+            _ = self.cancel.cancelled() => Err(Cut::Cancelled),
+            ended = work => Ok(ended),
+            () = self.control.expired() => Err(Cut::Expired),
         }
     }
 
     /// A lease outside any engine, for executor tests.
     #[cfg(test)]
-    pub(crate) fn alone(store: S, key: Key, deadline: std::time::Duration) -> Self {
+    pub(crate) fn alone(store: DataStore, key: Key, deadline: std::time::Duration) -> Self {
         Self {
             key,
             run: uuid::Uuid::new_v4().to_string(),
