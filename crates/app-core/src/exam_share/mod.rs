@@ -259,7 +259,6 @@ async fn interrupt<T>(
     }
 }
 
-/// Hears of every change of the account shells show.
 pub(crate) type AccountChanged = Arc<dyn Fn(ExamAccount) + Send + Sync>;
 
 /// The account as shells last saw it. A change, upload progress included,

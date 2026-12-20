@@ -95,7 +95,6 @@ pub fn due_at(item: &NotificationItem) -> Result<DateTime<Utc>, RuleError> {
         .map_err(|error| RuleError::Compatibility(error.to_string()))
 }
 
-/// What to do now, from the workspace's own reminders.
 pub fn reconcile_workspace(
     logs: &DeliveryLogs,
     now: DateTime<FixedOffset>,

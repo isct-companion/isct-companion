@@ -75,7 +75,6 @@ impl CookieTransport {
         }
     }
 
-    /// This instance's sesskey.
     async fn sesskey(&self, attempt: &Attempt) -> Result<String, MoodleError> {
         let current = self.sesskey.lock().await.clone();
         if current.0 == attempt.instance().await? {

@@ -218,7 +218,6 @@ impl Scheduler {
         }
     }
 
-    /// Releases the shell's port, for shutdown.
     pub(crate) fn detach(&self) {
         if let Ok(mut exporter) = self.exporter.lock() {
             *exporter = None;

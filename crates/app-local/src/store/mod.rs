@@ -187,7 +187,6 @@ impl CommitSeq {
         self.0.load(Ordering::Acquire)
     }
 
-    /// The new sequence.
     fn advance(&self) -> u64 {
         self.0.fetch_add(1, Ordering::AcqRel) + 1
     }

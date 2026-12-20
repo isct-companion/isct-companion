@@ -170,7 +170,6 @@ impl<J: ReadJob> PlanHints<J> {
         }
     }
 
-    /// `PlanEngine::reevaluate`.
     pub fn reevaluate(&self) {
         if let Some(engine) = self.engine() {
             engine.reevaluate();

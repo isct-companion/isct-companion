@@ -38,7 +38,6 @@ pub(crate) struct OneOff<L> {
     pub(crate) deadline: Duration,
 }
 
-/// A one-off read waiting for a slot of its lane.
 pub(super) struct Pending<L> {
     pub(super) request: OneOff<L>,
     work: Work,

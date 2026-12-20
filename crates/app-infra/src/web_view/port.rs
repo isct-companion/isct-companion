@@ -44,7 +44,6 @@ pub enum BrowserAction<S> {
 }
 
 impl<S> BrowserAction<S> {
-    /// Whether it sends the view somewhere.
     pub fn navigates(&self) -> bool {
         matches!(self, Self::Navigate(_) | Self::GoBack | Self::GoForward)
     }
@@ -252,7 +251,6 @@ pub enum NewWindowDecision<S> {
     Deny(DenyReason),
 }
 
-/// The app screen presenting a resident view.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Surface<S> {
     pub site: S,
@@ -329,7 +327,6 @@ pub trait Browser<S>: Send + Sync {
     fn shutdown(&self) -> BrowserFuture<'_, ()>;
 }
 
-/// What the host reports and asks.
 pub trait BrowserListener<S>: Send + Sync {
     /// May this live view or popup ask the person for input right now?
     fn can_present_ui(&self, browser: BrowserId<S>) -> bool;

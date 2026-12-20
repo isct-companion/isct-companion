@@ -10,9 +10,7 @@ use crate::session::{
 use chrono::{DateTime, Utc};
 use std::time::Duration;
 
-/// How a sign-in ended.
 pub(super) enum End {
-    /// The school accepted these credentials.
     SignedIn(Snapshot, SchoolCredentials),
     /// The school refused these credentials, or wants the person on its page.
     Refused(SchoolSignInProblem, SchoolCredentials),
@@ -115,7 +113,6 @@ impl Outcome {
         }
     }
 
-    /// The result, and nothing else.
     fn only(result: Result<(Snapshot, SchoolCredentials), Ended>) -> Self {
         Self {
             counts: false,

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolSessionState {
-    /// No credentials are saved.
     NotConfigured,
     /// Nothing stands in the way: Core signs in when it needs to.
     Normal,

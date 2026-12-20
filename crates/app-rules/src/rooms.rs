@@ -95,7 +95,6 @@ pub enum Meaning {
     /// One room; several when the spelling is ambiguous, which is never
     /// decided for the person.
     Room(Vec<usize>),
-    /// All of these rooms.
     List(Vec<usize>),
     Building(Vec<usize>),
     /// Known to name no particular room (`オンライン`).
@@ -442,7 +441,6 @@ impl Rooms {
     }
 }
 
-/// The table the tests over the published one read.
 #[cfg(all(test, rooms_export))]
 pub(crate) fn published() -> RoomTable {
     RoomTable::parse(include_str!(env!("ISCT_ROOMS_EXPORT"))).expect("the published room table")

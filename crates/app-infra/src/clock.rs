@@ -8,7 +8,6 @@
 
 use chrono::{DateTime, TimeDelta, Utc};
 
-/// The current instant.
 #[cfg(not(feature = "demo"))]
 #[allow(clippy::disallowed_methods)] // The one read of the system clock.
 pub fn now() -> DateTime<Utc> {

@@ -56,7 +56,6 @@ CREATE TABLE refresh_outbox (
 /// The states the schema's unique index leaves out, as the caller names them.
 const SETTLED: &str = "('succeeded','failed')";
 
-/// A file a preparation or an operation names.
 pub struct FileRow {
     pub name: String,
     pub sha256: String,
@@ -83,7 +82,6 @@ pub struct OperationRow {
     pub files: Vec<FileRow>,
 }
 
-/// What `transition` stores of an operation.
 pub struct OperationChange<'a> {
     pub state: &'a str,
     pub owner: &'a str,
@@ -101,9 +99,7 @@ pub struct Refresh {
     pub revision: u64,
 }
 
-/// How `claim` ended.
 pub enum Claimed<T> {
-    /// The operation is recorded with its files.
     Recorded(T),
     /// Nothing is recorded: these operations on the same site, user and
     /// assignment are not settled, oldest first.
@@ -248,7 +244,6 @@ impl LedgerStore {
         Ok(changed == 1)
     }
 
-    /// Forgets an operation still `prepared`.
     pub fn withdraw(&self, operation: &str) -> Result<(), DataError> {
         self.lock()?.execute(
             "DELETE FROM operations WHERE id=?1 AND state='prepared'",
@@ -266,7 +261,6 @@ impl LedgerStore {
         .pop())
     }
 
-    /// The latest operation of `preparation`.
     pub fn latest_for(&self, preparation: &str) -> Result<Option<String>, DataError> {
         Ok(operations(
             &*self.lock()?,
@@ -276,7 +270,6 @@ impl LedgerStore {
         .pop())
     }
 
-    /// The operations on one site, user and assignment not settled yet.
     pub fn unsettled(
         &self,
         site: &str,

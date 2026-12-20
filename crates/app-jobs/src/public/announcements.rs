@@ -23,7 +23,6 @@ pub(crate) const LEGACY_URL: &str = "https://api.isctcomp.app/announcements/v1.j
 /// The longest file Core accepts.
 const LIMIT: usize = 256 * 1024;
 
-/// How one GET ended.
 enum Fetched {
     /// 304: the stored file is current.
     Unchanged,

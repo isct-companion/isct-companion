@@ -30,10 +30,8 @@ use tokio::sync::{mpsc, oneshot};
 /// for the answer.
 pub const WEB_STORE_LIMIT: Duration = Duration::from_secs(10);
 
-/// The date of an `Expires` attribute.
 pub const HTTP_DATE: &str = "%a, %d %b %Y %H:%M:%S GMT";
 
-/// One cookie as a server sent it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebCookie {

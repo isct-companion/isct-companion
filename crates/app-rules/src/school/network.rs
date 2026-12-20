@@ -26,12 +26,10 @@ fn within(net: &str, ip: IpAddr) -> bool {
     net.parse::<IpNet>().is_ok_and(|net| net.contains(&ip))
 }
 
-/// An address ScienceTokyo leases.
 pub fn is_science_tokyo_address(ip: IpAddr) -> bool {
     within(SCIENCE_TOKYO_NET, ip)
 }
 
-/// An address ScienceTokyoX leases.
 pub fn is_science_tokyo_x_address(ip: IpAddr) -> bool {
     SCIENCE_TOKYO_X_NETS.iter().any(|net| within(net, ip))
 }

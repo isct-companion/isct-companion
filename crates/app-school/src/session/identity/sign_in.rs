@@ -60,7 +60,6 @@ pub(in crate::session) struct Asked {
 
 #[derive(Clone)]
 pub(in crate::session) enum Action {
-    /// With these credentials.
     Connect(SchoolCredentials),
     /// With what its read of the vault gave; `Err` says why it gave nothing.
     Retry(Result<Option<SchoolCredentials>, String>),
@@ -225,7 +224,6 @@ impl Inner {
         result
     }
 
-    /// Gets the credentials of `how` and signs in with them.
     async fn sign_in_flow(
         &self,
         profile: SchoolAuthProfile,

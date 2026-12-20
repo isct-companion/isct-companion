@@ -109,7 +109,6 @@ pub fn target_key(row: &Value) -> Result<&str, RuleError> {
         .ok_or_else(|| RuleError::corrupt("schedule override target is missing"))
 }
 
-/// Puts the person's marks on the assignments they mark.
 pub fn mark_assignments(workspace: &mut Value, marks: &[Value]) {
     if let Some(assignments) = workspace
         .get_mut("assignments")

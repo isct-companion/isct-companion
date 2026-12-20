@@ -45,7 +45,6 @@ pub(crate) struct Candidate<L, G, H> {
     /// 0 missing, 1 stale; lower is leased first within a priority.
     pub(crate) rank: u8,
     pub(crate) held: Option<H>,
-    /// The run it is counted in.
     pub(crate) group: G,
     /// What the key reads, in the person's words, for progress.
     pub(crate) title: Option<String>,
@@ -54,7 +53,6 @@ pub(crate) struct Candidate<L, G, H> {
     pub(crate) depth: Depth,
     /// The key its read also writes, in the same operation.
     pub(crate) beside: Option<Key>,
-    /// Read only while the app is in front.
     pub(crate) front_only: bool,
     /// Whether its run is part of the progress the shells show.
     pub(crate) shown: bool,
@@ -93,7 +91,6 @@ pub(crate) struct Asked {
     pub(crate) after: Option<u64>,
 }
 
-/// What one evaluation decided.
 pub(crate) struct Plan<J: ReadJob> {
     /// Every due key that is not leased, in lease order.
     pub(crate) candidates: Vec<Planned<J>>,
@@ -104,11 +101,9 @@ pub(crate) struct Plan<J: ReadJob> {
     pub(crate) background: Option<DateTime<Utc>>,
 }
 
-/// Why the engine ended a read itself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Cut {
     Cancelled,
-    /// It ran past its deadline.
     Expired,
 }
 
@@ -134,7 +129,6 @@ pub(crate) trait ReadEnd: Send + Sync {
     fn verdict(&self) -> Verdict<'_>;
 }
 
-/// The stored state a read left behind.
 #[derive(Default)]
 pub(crate) struct Written {
     /// The read key's, `None` when nothing is stored of it.
@@ -157,14 +151,12 @@ pub(crate) struct Ended<'a, J: ReadJob> {
 pub(crate) trait ReadJob: Send + Sync + Sized + 'static {
     /// Where a key is read. Each lane has slots of its own.
     type Lane: Copy + fmt::Debug + Eq + Hash + Send + Sync + 'static;
-    /// Why a read waits.
     type Held: Clone + fmt::Debug + PartialEq + Send + Sync + 'static;
     /// The run a key is counted in.
     type Group: Clone + Eq + Send + Sync + 'static;
     /// What the job plans from, kept under the engine's lock, the app's
     /// presence included.
     type State: AsRef<Presence> + AsMut<Presence> + Send + 'static;
-    /// The stored facts one evaluation loads.
     type Inputs: Send + 'static;
     /// Facts their owners hold, as they are at one moment. Read before the
     /// engine's lock is taken: the owners call back into the engine when

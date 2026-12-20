@@ -9,7 +9,6 @@ use url::Url;
 /// Popups one view may hold at once, nested ones included.
 const MAX_POPUPS: usize = 8;
 
-/// What the host last reported of one view or popup.
 #[derive(Debug, Default)]
 pub struct PageState {
     /// The last page it reported loaded or failed; none yet at 0.
@@ -20,7 +19,6 @@ pub struct PageState {
 }
 
 impl PageState {
-    /// The address of the page it shows, once it reported one.
     pub fn url(&self) -> Option<&str> {
         self.address().filter(|_| self.sequence > 0)
     }
@@ -113,7 +111,6 @@ pub struct View<S, V, W> {
 }
 
 impl<S: Copy, V, W> View<S, V, W> {
-    /// The view itself, under its popups.
     pub fn main(&self) -> &Window<S, W> {
         &self.main
     }
@@ -123,12 +120,10 @@ impl<S: Copy, V, W> View<S, V, W> {
         self.popups.last().unwrap_or(&self.main)
     }
 
-    /// How many popups are over the view.
     pub fn popups(&self) -> usize {
         self.popups.len()
     }
 
-    /// The view, then its popups in opening order.
     pub fn windows(&self) -> impl Iterator<Item = &Window<S, W>> {
         std::iter::once(&self.main).chain(&self.popups)
     }
@@ -137,7 +132,6 @@ impl<S: Copy, V, W> View<S, V, W> {
         std::iter::once(&mut self.main).chain(&mut self.popups)
     }
 
-    /// Whether a navigation sent to the view has not ended yet.
     pub fn navigating(&self) -> bool {
         self.navigation.is_some()
     }
@@ -176,7 +170,6 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
         }
     }
 
-    /// Records a new view of `site`, opened at `address`.
     pub fn open(&mut self, site: S, address: String) -> BrowserId<S> {
         let id = self.next_id(site);
         let view = View {
@@ -417,7 +410,6 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
             .is_some()
     }
 
-    /// The popups the pages of `browser` opened themselves.
     pub fn opened_by(&self, browser: BrowserId<S>) -> Vec<BrowserId<S>> {
         self.get(browser.site).map_or_else(Vec::new, |view| {
             let popups = view.popups.iter();

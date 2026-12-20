@@ -4,7 +4,6 @@ use super::{BrowserId, PageId};
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// Moves whenever a page of a view or popup arrived or failed.
 pub struct PageMoves(watch::Sender<u64>);
 
 impl Default for PageMoves {

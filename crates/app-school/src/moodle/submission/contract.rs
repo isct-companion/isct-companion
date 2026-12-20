@@ -11,7 +11,6 @@ use std::{path::PathBuf, sync::Arc};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LmsIdentity {
-    /// The Moodle site root.
     pub site: String,
     /// The Moodle user id the site reports.
     pub user_id: u64,

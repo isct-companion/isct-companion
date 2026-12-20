@@ -115,7 +115,6 @@ struct State {
     hand_sign_ins: HashMap<SchoolAuthProfile, sign_in::HandSignIn>,
 }
 
-/// What Core does about a view's sign-in.
 #[derive(Default)]
 struct Signing {
     /// The web operation signing the view in (`operation`).
@@ -140,7 +139,6 @@ impl State {
         self.views.window_mut(browser).map(|window| &mut window.own)
     }
 
-    /// The web operation running for `site`'s view.
     fn op(&self, site: SchoolSite) -> Option<&WebOp> {
         self.views.get(site)?.own.op.as_ref()
     }

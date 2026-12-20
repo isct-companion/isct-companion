@@ -180,7 +180,6 @@ pub fn is_plugin_file_url(url: &Url) -> bool {
         })
 }
 
-/// The name a file's address ends in.
 pub(crate) fn file_name(url: &Url) -> String {
     let segment = url.path_segments().and_then(|mut path| path.next_back());
     percent_encoding::percent_decode_str(segment.unwrap_or_default())

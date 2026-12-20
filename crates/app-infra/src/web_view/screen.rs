@@ -24,7 +24,6 @@ impl<S> Default for Screen<S> {
 }
 
 impl<S: Copy + Eq + Hash> Screen<S> {
-    /// The site on screen.
     pub fn site(&self) -> Option<S> {
         self.front.as_ref().map(|front| front.site)
     }
@@ -34,7 +33,6 @@ impl<S: Copy + Eq + Hash> Screen<S> {
         self.site().filter(|_| !self.app_away)
     }
 
-    /// The surface on screen.
     pub fn front(&self) -> Option<&Surface<S>> {
         self.front.as_ref()
     }

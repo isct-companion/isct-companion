@@ -66,7 +66,6 @@ pub(super) enum Activity {
     },
 }
 
-/// What stands in the way of a sign-in.
 #[derive(Debug, PartialEq)]
 pub(super) enum Obstacle {
     NothingSaved,
@@ -118,7 +117,6 @@ pub(super) struct State {
     /// Sign-ins that submitted credentials and failed, lately.
     pub(super) failures: Failures,
     pub(super) activity: Activity,
-    /// The last attempt's number.
     attempts: u64,
     /// The one running verification, beside whatever else runs.
     pub(super) check: Option<watch::Receiver<Option<Checked>>>,
@@ -408,7 +406,6 @@ impl State {
         current
     }
 
-    /// Sign-in `attempt` is over.
     pub(super) fn land(&mut self, attempt: u64) {
         if self.signing_in(attempt) {
             self.activity = Activity::Idle;

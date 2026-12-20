@@ -41,7 +41,6 @@ pub enum SchoolWebNotice {
     Reopened { url: String },
 }
 
-/// What the engine tells the app.
 #[derive(Clone, Debug)]
 pub enum SchoolWebEvent {
     /// The page the person sees of the site on screen changed; read
@@ -53,7 +52,6 @@ pub enum SchoolWebEvent {
     },
 }
 
-/// Takes the engine's events.
 pub type SchoolWebEvents = std::sync::Arc<dyn Fn(SchoolWebEvent) + Send + Sync>;
 
 /// Why a web operation (signing a view in, on an App link or on Reload at

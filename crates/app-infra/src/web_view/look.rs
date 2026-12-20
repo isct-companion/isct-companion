@@ -3,7 +3,6 @@
 
 use super::{Browser, BrowserError};
 
-/// What the pages of one site take.
 pub struct Look {
     /// The site's marker, as the caller's expression gives it for a page.
     pub site: String,

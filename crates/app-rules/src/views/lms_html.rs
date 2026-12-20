@@ -19,7 +19,6 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use unicode_normalization::UnicodeNormalization;
 
-/// Longest source read.
 const MAX_SOURCE: usize = 100_000;
 
 /// Elements kept as they are; any other element gives way to its children.
@@ -388,7 +387,6 @@ pub(crate) fn lesson_summary(html: &str) -> String {
     }
 }
 
-/// An absolute https URL.
 fn safe_url(raw: Option<&str>) -> Option<url::Url> {
     url::Url::parse(raw?)
         .ok()
@@ -422,7 +420,6 @@ fn pixels(element: &scraper::node::Element, side: &str) -> Option<u32> {
     size.parse().ok().filter(|size| (1..=10_000).contains(size))
 }
 
-/// The address of the link around a node.
 fn link_around(node: NodeRef<'_, Node>) -> Option<url::Url> {
     node.ancestors()
         .filter_map(ElementRef::wrap)

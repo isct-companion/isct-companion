@@ -326,7 +326,6 @@ impl WebOp {
     }
 }
 
-/// What starts an operation.
 pub(super) enum Start {
     /// An App link to this target.
     Go(Url),

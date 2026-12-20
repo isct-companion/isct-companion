@@ -297,7 +297,6 @@ pub fn list(connection: &Connection, dataset: Option<Dataset>) -> Result<Vec<Key
     Ok(rows)
 }
 
-/// One `sync_runs` row.
 pub struct RunRecord<'a> {
     /// Correlates the rows of one pull (the pull job id).
     pub run: &'a str,

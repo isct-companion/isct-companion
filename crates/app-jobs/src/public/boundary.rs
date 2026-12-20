@@ -17,7 +17,6 @@ struct Times {
     /// When to look at the stored announcements: at their next boundary, or
     /// at once after they changed.
     next: Option<DateTime<Utc>>,
-    /// The boundary the last look found ahead.
     ahead: Option<DateTime<Utc>>,
 }
 

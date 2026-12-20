@@ -395,7 +395,6 @@ impl SchoolAuthService {
         Ok(credentials)
     }
 
-    /// The verified credentials.
     pub fn load(
         &self,
         profile: SchoolAuthProfile,

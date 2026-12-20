@@ -70,7 +70,6 @@ pub(crate) fn denied(error: &(impl std::any::Any + 'static)) -> bool {
 
 /// Downloaded materials, with the notes beside them.
 pub(crate) const MATERIAL_TREE: &str = "material";
-/// Assignment workspaces.
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) const WORKSPACE_TREE: &str = "workspace";
 

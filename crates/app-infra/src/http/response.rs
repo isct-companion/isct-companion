@@ -99,7 +99,6 @@ pub async fn read_response_limited<H>(
     Ok(bytes)
 }
 
-/// How much of a body was written.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BodyWritten {
     Whole,
@@ -108,7 +107,6 @@ pub enum BodyWritten {
     TooLarge(u64),
 }
 
-/// Why a body was not written to its end.
 #[derive(Debug)]
 pub enum BodyError {
     /// The tasks it belongs to closed.

@@ -419,7 +419,6 @@ pub struct CampusMapScene {
     pub stack_ground: Vec<CampusMapPolygon>,
 }
 
-/// One search answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMapSearchResult {

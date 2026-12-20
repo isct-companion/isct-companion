@@ -6,7 +6,6 @@ use crate::session::{auth::SchoolAuthProfile, guard, Inner, Permit, Snapshot, VE
 use std::sync::Arc;
 use tokio::sync::watch;
 
-/// How a verification ended.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::session) enum Checked {
     /// The school accepted the identity: the verified generation.

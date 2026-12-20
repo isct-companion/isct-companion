@@ -206,7 +206,6 @@ pub(crate) fn downloads_folder(
         .map_err(|_| ResetError::Unsupported("Downloaded course files"))
 }
 
-/// One reset with everything it clears.
 pub(crate) struct ResetRun {
     pub(crate) scope: ResetScope,
     pub(crate) store: DataStore,

@@ -88,7 +88,6 @@ pub(crate) fn prerequisite(key: &Key) -> Option<Key> {
     }
 }
 
-/// Whether `key` was read.
 pub(super) fn read(key: &Key, inputs: &Inputs) -> bool {
     inputs
         .states
@@ -218,7 +217,6 @@ fn course_view_keys(id: u64) -> Vec<(Key, Option<String>)> {
 /// How a key came to be wanted; a stronger rule wins when several apply.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum Rule {
-    /// Its dataset's TTL.
     Ttl,
     /// A visible page: the open threshold, backoff still applies.
     Open,

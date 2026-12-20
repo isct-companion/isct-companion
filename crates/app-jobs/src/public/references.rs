@@ -182,7 +182,6 @@ impl From<CampusMapFile> for ReferencePayload {
 }
 
 impl ReferencePayload {
-    /// Rows this version publishes.
     fn rows(&self) -> usize {
         match self {
             Self::Calendar(calendar) => calendar.quarters.len() * 2 + calendar.days.len(),

@@ -41,7 +41,6 @@ pub(super) struct LeaseControl {
     pub(super) asked: AtomicBool,
     /// The engine gave the lane back.
     pub(super) resumed: Notify,
-    /// Tells the engine the read paused.
     paused: Box<dyn Fn() + Send + Sync>,
     /// The key read beside the lease's own committed with it.
     beside: AtomicBool,

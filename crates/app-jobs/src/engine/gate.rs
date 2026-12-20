@@ -93,7 +93,6 @@ impl Drop for GateGuard {
     }
 }
 
-/// What one lease shows the gate.
 #[derive(Clone)]
 pub(crate) struct Pass {
     pub(super) gate: Arc<Gate>,

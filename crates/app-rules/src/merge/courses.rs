@@ -13,20 +13,17 @@ use crate::workspace::records::{array, text_or_empty as text};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// What courses are merged from, for the courses to merge.
 pub struct Sources<'a> {
     /// The settings and the academic profile, the person's own courses, and the
     /// memberships that hide an LMS quarter.
     pub workspace: Value,
     /// Every saved course record, catalog descriptions among them.
     pub descriptions: &'a [Value],
-    /// The live plans, each naming its course.
     pub plans: &'a [Value],
     pub lms_courses: &'a [Value],
     /// The course each LMS course is, in order: several may be one course, and
     /// which of them names it must not change from one merge to the next.
     pub lms_links: BTreeMap<u64, String>,
-    /// The offerings any of them names, by id.
     pub catalog: &'a HashMap<String, Value>,
 }
 

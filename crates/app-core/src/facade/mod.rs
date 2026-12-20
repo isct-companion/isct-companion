@@ -183,7 +183,6 @@ impl Core {
         }
     }
 
-    /// The school accounts' sessions.
     pub fn sessions(&self) -> &SchoolSessions {
         &self.sessions
     }

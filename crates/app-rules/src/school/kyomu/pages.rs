@@ -1,6 +1,5 @@
 //! The list of 教務Web pages the app reads and the addresses each is at.
 
-/// 教務Web's host.
 pub const HOST: &str = "kyomu0.gakumu.titech.ac.jp";
 
 /// The 教務Web course-search page (科目申告 → 開講科目検索).

@@ -22,7 +22,6 @@ use app_school::moodle::submission::{LmsIdentity, RemoteState};
 use serde::de::DeserializeOwned;
 use std::{collections::BTreeSet, path::Path};
 
-/// How `claim` ended.
 pub(super) enum Claim {
     /// The write is recorded with its snapshot references.
     Claimed(Box<Preparation>, Box<Operation>),

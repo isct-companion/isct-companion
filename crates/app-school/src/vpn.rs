@@ -688,7 +688,6 @@ impl VpnService {
         self.store(VpnState::Error(error))
     }
 
-    /// The person's disconnect.
     pub fn disconnect(&self) -> VpnState {
         let next = self.settle(self.port.stop());
         self.store(next)
