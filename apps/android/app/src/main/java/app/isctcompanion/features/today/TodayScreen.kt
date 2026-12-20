@@ -220,23 +220,27 @@ private fun TodayContent(today: TodayView, now: Instant) {
     }
 }
 
-/** Rows of 新着 added each time the list reaches its end. */
+/** Rows of 新着's fold added each time the list reaches its end. */
 private const val RECENT_PAGE = 30
 
-/** Core's first recent items, then the rest a page at a time as the list
- * scrolls to its end: hundreds of rows never lay out at once. */
+/** Core's first recent items, and the rest in a fold. The open fold adds a
+ * page at a time as the list scrolls to its end: hundreds of rows never lay
+ * out at once. */
 @Composable
 private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
-    var shown by rememberSaveable { mutableIntStateOf(0) }
-    RecentCard(first + more.take(shown))
-    if (shown < more.size) {
-        // On screen once the page scrolls to it; its clipped bounds are empty
-        // while it is below the fold.
-        Box(
-            Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
-                if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
-            },
-        )
+    RecentCard(first)
+    if (more.isEmpty()) return
+    InlineDisclosure(t("common.countMore", "count" to more.size)) {
+        var shown by rememberSaveable { mutableIntStateOf(RECENT_PAGE) }
+        RecentCard(more.take(shown))
+        if (shown < more.size) {
+            // Its clipped bounds are empty until the page scrolls to it.
+            Box(
+                Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
+                    if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
+                },
+            )
+        }
     }
 }
 

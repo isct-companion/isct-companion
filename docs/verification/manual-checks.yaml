@@ -2286,15 +2286,18 @@ checks:
           already exists, its device URI must stay the same.
       - action: |
           Press it again and authenticate, read the card, then run
-          `lpstat -v InstitutePrinter` and `lpstat -l -p InstitutePrinter`
-          in Terminal.
+          `sudo grep DeviceURI /etc/cups/printers.conf` and
+          `lpstat -l -p InstitutePrinter` in Terminal.
         reason: |
-          One root `lpadmin` step creates the queue, and the card must say it
-          was added: `-E` already enables it, and macOS's CUPS refuses
-          `cupsenable` to root, which would report a working queue as failed.
+          One root `lpadmin` step creates the queue, and the button must say
+          追加しました for a moment and the card 印刷できます: `-E` already
+          enables it, and macOS's CUPS refuses `cupsenable` to root, which
+          would report a working queue as failed. The card reads CUPS's own
+          answer for the queue, which only a real CUPS gives.
           The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
-          system lpd backend bills the user it names; the queue must allow
-          only this login and must not be shared.
+          system lpd backend bills the user it names; CUPS shows the user only
+          to root, so `lpstat -v` leaves it out. The queue must allow only this
+          login and must not be shared.
       - action: |
           Print the PDF from Preview to InstitutePrinter,
           two copies, two-sided, black and white, then check the billing page.
@@ -2312,9 +2315,12 @@ checks:
           because nobody else may print on this student's bill. A real
           print run is the only place both show.
       - action: |
-          Remove InstitutePrinter in the system printer settings.
+          Remove InstitutePrinter in the system printer settings, then
+          return to the app.
         reason: |
-          Removal belongs to the system; nothing in the app tracks it.
+          Removal belongs to the system; nothing in the app tracks it. Core
+          asks CUPS again when the window regains focus, so the card must ask
+          to add the printer again.
     observe: |
       The 学内プリンタ page, the system's admin prompt, the printer list and
       device URI, the printed pages, and the billing page.
@@ -2323,6 +2329,7 @@ checks:
       cleanly, the queue bills the master's student ID, prints two
       two-sided black-and-white copies, keeps a waiting job through a
       reinstall, refuses the other login, and the system settings remove it.
+      The card says 印刷できます only while the queue exists.
     why_manual: |
       Needs root, the system's admin prompt, the campus network and the real
       printer's billing; the student-ID, device URI, PPD and probe logic is
@@ -2397,7 +2404,9 @@ checks:
           queue and its defaults in Printers & scanners.
         reason: |
           Installation must replace the existing queue and restore the
-          black-and-white and long-edge defaults.
+          black-and-white and long-edge defaults. The card must say
+          印刷できます while the spooler has the queue; only the real spooler
+          answers Core's lookup.
       - action: |
           Reboot the machine with WSL or Docker, start the app, and print.
         reason: |
@@ -2420,7 +2429,8 @@ checks:
       document leaves the print list once, without an error, and is held at
       the printer once. A job printed while the app was closed is sent when
       it starts. Failures show as errors with a notification giving the
-      reason. Adding again replaces the queue and restores the defaults.
+      reason. Adding again replaces the queue and restores the defaults, and
+      the card says 印刷できます only while the queue exists.
       Printing works after a reboot with WSL or Docker. An occupied port
       reports the bind error without showing UAC.
     why_manual: |
@@ -2431,6 +2441,7 @@ checks:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs
       - apps/desktop/src/pages/tools/CampusPrinter.tsx
+      - crates/adpt-printer/src/spooler.rs
       - crates/app-core/src/campus_printer/mod.rs
       - crates/app-school/src/printer.rs
       - crates/app-core/src/campus_printer/ipp.rs

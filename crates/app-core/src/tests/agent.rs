@@ -25,7 +25,6 @@ struct Fixture {
     /// Core's own planner, never started: it knows no account.
     sync: sync::PlanEngine,
     /// Core's real sessions, with no network and no saved account.
-    #[cfg(debug_assertions)]
     sessions: session::SchoolSessions,
 }
 
@@ -39,14 +38,12 @@ impl Fixture {
             crate::test_support::NoVault,
         ));
         let sync = sync::PlanEngine::new(store.clone(), auth.clone(), session::Network::Offline);
-        #[cfg(debug_assertions)]
         let sessions = session::SchoolSessions::new(None, auth);
         Self {
             root,
             store,
             files,
             sync,
-            #[cfg(debug_assertions)]
             sessions,
         }
     }
@@ -58,7 +55,6 @@ impl Fixture {
             self.sync.hints(),
             self.workspaces(),
             Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
-            #[cfg(debug_assertions)]
             self.sessions.clone(),
         )
     }
@@ -601,7 +597,6 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 submissions: Err(&CoreFailure::new(ErrorCode::Compatibility, UNOPENED)),
                 view,
                 now: jst(monday_morning()).unwrap(),
-                #[cfg(debug_assertions)]
                 sessions: &fixture.sessions,
             };
             tool.run(&cx, args.clone()).unwrap()

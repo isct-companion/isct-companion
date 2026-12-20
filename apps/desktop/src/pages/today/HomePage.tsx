@@ -141,6 +141,24 @@ export function HomePage({
                 openLecture(assignment.courseId, { assignmentId });
             }}
             hideAssignment={hideAssignment}
+            markRecentSeen={
+              readOnly
+                ? undefined
+                : (list, id) =>
+                    void academicIntentOrThrow({
+                      kind: "markRecentSeen",
+                      list,
+                      id,
+                    }).catch(notify.error)
+            }
+            markAllRecentSeen={
+              readOnly
+                ? undefined
+                : () =>
+                    void academicIntentOrThrow({
+                      kind: "markAllRecentSeen",
+                    }).catch(notify.error)
+            }
             openAssignments={openAssignments}
           />
         </div>

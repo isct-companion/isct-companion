@@ -14,6 +14,8 @@
 
 use crate::Core;
 use app_school::printer;
+#[cfg(windows)]
+pub use app_school::printer::WINDOWS_QUEUE;
 #[cfg(any(windows, target_os = "android"))]
 pub use app_school::printer::{
     CampusPrintMessage, CampusPrintOutcome, ColorMode, Media, PrintOptions, Settings, Sides,
@@ -27,9 +29,8 @@ pub use app_school::printer::{CupsInstall, CupsRefusal};
 pub mod ipp;
 
 impl Core {
-    /// What the printer setting shows when it opens or the person clicks
-    /// it: the verified student ID and whether the printer answers, found
-    /// together.
+    /// The printer's status ([`status`]), when the person opens or clicks
+    /// the setting or an entry asks, never in the background.
     pub async fn campus_printer_status(&self) -> CampusPrinterStatus {
         printer::status(self.sessions()).await
     }
@@ -41,7 +42,7 @@ impl Core {
 
     /// The queue's root step for the verified student ID, printable only by
     /// `login` (the system account installing it), with its PPD at
-    /// `ppd_path`. Installing again updates the same queue.
+    /// `ppd_path`. Installing again updates the same queue in place.
     #[cfg(target_os = "macos")]
     pub async fn campus_printer_install(
         &self,

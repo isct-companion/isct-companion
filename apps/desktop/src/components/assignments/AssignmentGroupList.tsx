@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { UiButton, EmptyState, FoldToggle } from "../ui";
+import { EmptyState, FoldToggle, MoreToggle } from "../ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
 
@@ -87,14 +87,11 @@ export function AssignmentGroupList({
       </div>
     );
   const moreToggle = (folded > 0 || allUpcoming) && (
-    <UiButton
-      className="textButton moreToggle"
-      onClick={() => setAllUpcoming((value) => !value)}
-    >
-      {allUpcoming
-        ? t("common.showLess")
-        : t("common.countMore", { count: folded })}
-    </UiButton>
+    <MoreToggle
+      open={allUpcoming}
+      count={folded}
+      onToggle={() => setAllUpcoming((value) => !value)}
+    />
   );
   const nothing =
     !pinned.length &&
@@ -119,17 +116,14 @@ export function AssignmentGroupList({
       {group("past", pastLabel, past)}
       {earlier.length > 0 && (
         <div className="dueGroup earlier">
-          <UiButton
-            className="textButton moreToggle"
-            aria-expanded={showEarlier}
-            onClick={() => setShowEarlier((value) => !value)}
-          >
-            {showEarlier
-              ? t("common.showLess")
-              : t("assignments.showCountEarlier", {
-                  count: earlier.length,
-                })}
-          </UiButton>
+          <MoreToggle
+            open={showEarlier}
+            count={earlier.length}
+            label={t("assignments.showCountEarlier", {
+              count: earlier.length,
+            })}
+            onToggle={() => setShowEarlier((value) => !value)}
+          />
           {showEarlier && earlier.map(row)}
         </div>
       )}

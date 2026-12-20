@@ -825,8 +825,7 @@ fn apply_intent(
         }
         WorkspaceIntent::MarkRecentSeen { list, id } => {
             let version = today::recent_version(current, list, &id)
-                .ok_or_else(|| DataError::from("recent item was not found"))?
-                .to_string();
+                .ok_or_else(|| DataError::from("recent item was not found"))?;
             save_recent_seen(write, current, [(today::recent_key(list, &id), version)])
         }
         WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
@@ -854,7 +853,7 @@ fn apply_intent(
     }
 }
 
-/// Records recent items as seen at the `updatedAt` they were shown for.
+/// Records recent items as seen at the news they were shown for.
 fn save_recent_seen(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

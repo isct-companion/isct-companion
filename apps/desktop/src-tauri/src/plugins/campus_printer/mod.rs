@@ -1,6 +1,7 @@
 //! The campus printer tool, as the `campus-printer` plugin. Core decides
-//! whose jobs the printer bills and whether it answers
-//! (`app_core::campus_printer`); this plugin adds the printer to the system:
+//! whose jobs the printer bills, whether it answers and whether the system
+//! has its queue (`app_core::campus_printer`); this plugin adds the printer
+//! to the system:
 //! the CUPS queue on macOS (`cups`) or the system IPP queue on Windows
 //! (`queue`). `build.rs` lists the commands granted to the main window.
 use crate::{core_ports, CommandError};
@@ -31,8 +32,8 @@ pub(crate) fn init() -> TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// What the setting shows when it opens and on each Check: found once per
-/// call, never in the background.
+/// What the setting shows when it opens and on each Check: Core's
+/// `campus-printer.status`, found once per call, never in the background.
 #[tauri::command]
 async fn status(
     webview: tauri::Webview,

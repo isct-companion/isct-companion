@@ -236,7 +236,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
 | `DESKTOP-CAMPUS-PRINTER-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | crates/tool-printer/src/cups.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx |
-| `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
+| `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/adpt-printer/src/spooler.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
 | `DESKTOP-ABOUT-DESIGN` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/about.css<br>apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/pages/about/IconToy.tsx |
 | `DESKTOP-TOOLS-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/tools/ToolsPage.tsx<br>apps/desktop/src/pages/tools/ToolCard.tsx<br>apps/desktop/src/pages/tools/tools.css<br>apps/desktop/src/platform/available-tools.ts<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/platform/desktop-bridge/campus-tools.ts |
@@ -2784,14 +2784,17 @@ ScienceTokyo Wi-Fi for the printing steps.
      text. Cancelling must say キャンセルしました. If InstitutePrinter
      already exists, its device URI must stay the same.
 3. Press it again and authenticate, read the card, then run
-   `lpstat -v InstitutePrinter` and `lpstat -l -p InstitutePrinter`
-   in Terminal.
-   - *Why:* One root `lpadmin` step creates the queue, and the card must say it
-     was added: `-E` already enables it, and macOS's CUPS refuses
-     `cupsenable` to root, which would report a working queue as failed.
+   `sudo grep DeviceURI /etc/cups/printers.conf` and
+   `lpstat -l -p InstitutePrinter` in Terminal.
+   - *Why:* One root `lpadmin` step creates the queue, and the button must say
+     追加しました for a moment and the card 印刷できます: `-E` already
+     enables it, and macOS's CUPS refuses `cupsenable` to root, which
+     would report a working queue as failed. The card reads CUPS's own
+     answer for the queue, which only a real CUPS gives.
      The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
-     system lpd backend bills the user it names; the queue must allow
-     only this login and must not be shared.
+     system lpd backend bills the user it names; CUPS shows the user only
+     to root, so `lpstat -v` leaves it out. The queue must allow only this
+     login and must not be shared.
 4. Print the PDF from Preview to InstitutePrinter,
    two copies, two-sided, black and white, then check the billing page.
    - *Why:* Only the real printer shows that the job is billed to the student
@@ -2804,8 +2807,11 @@ ScienceTokyo Wi-Fi for the printing steps.
      job must survive it and print. CUPS refuses the other login,
      because nobody else may print on this student's bill. A real
      print run is the only place both show.
-6. Remove InstitutePrinter in the system printer settings.
-   - *Why:* Removal belongs to the system; nothing in the app tracks it.
+6. Remove InstitutePrinter in the system printer settings, then
+   return to the app.
+   - *Why:* Removal belongs to the system; nothing in the app tracks it. Core
+     asks CUPS again when the window regains focus, so the card must ask
+     to add the printer again.
 
 **Where to look**
 
@@ -2818,6 +2824,7 @@ The page reports the network correctly, the admin prompt cancels
 cleanly, the queue bills the master's student ID, prints two
 two-sided black-and-white copies, keeps a waiting job through a
 reinstall, refuses the other login, and the system settings remove it.
+The card says 印刷できます only while the queue exists.
 
 **Why this is manual**
 
@@ -2888,7 +2895,9 @@ page. WSL or Docker installed on one of the two machines.
    again and approve the administrator prompt. Check the same named
    queue and its defaults in Printers & scanners.
    - *Why:* Installation must replace the existing queue and restore the
-     black-and-white and long-edge defaults.
+     black-and-white and long-edge defaults. The card must say
+     印刷できます while the spooler has the queue; only the real spooler
+     answers Core's lookup.
 8. Reboot the machine with WSL or Docker, start the app, and print.
    - *Why:* Hyper-V reserves port ranges at boot. The fixed port must still
      bind so the installed queue can print after the reboot.
@@ -2911,7 +2920,8 @@ billed to the owner's student account and await release. A large
 document leaves the print list once, without an error, and is held at
 the printer once. A job printed while the app was closed is sent when
 it starts. Failures show as errors with a notification giving the
-reason. Adding again replaces the queue and restores the defaults.
+reason. Adding again replaces the queue and restores the defaults, and
+the card says 印刷できます only while the queue exists.
 Printing works after a reboot with WSL or Docker. An occupied port
 reports the bind error without showing UAC.
 
@@ -2926,6 +2936,7 @@ and the printer's billing page.
 - `apps/desktop/src-tauri/src/lib.rs`
 - `apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs`
 - `apps/desktop/src/pages/tools/CampusPrinter.tsx`
+- `crates/adpt-printer/src/spooler.rs`
 - `crates/app-core/src/campus_printer/mod.rs`
 - `crates/app-school/src/printer.rs`
 - `crates/app-core/src/campus_printer/ipp.rs`

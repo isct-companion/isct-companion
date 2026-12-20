@@ -394,6 +394,14 @@ pub fn operations() -> Vec<Operation> {
             .boxed()
         },
     ));
+    #[cfg(feature = "campus-printer")]
+    list.push(single::<NoArguments>(
+        "campus-printer",
+        "status",
+        "Whose student ID campus print jobs bill, whether the printer answers on this network, and whether the system has the app's printer queue",
+        Level::Read,
+        |core, _, _| async move { answer(&core.campus_printer_status().await) }.boxed(),
+    ));
     list.extend(variants::<ResetScope>(
         "reset-preview",
         Level::Read,

@@ -3,7 +3,7 @@ use app_local::{
     store::{assignments::*, DataError, WorkspaceChangeSource},
     test_support::{data as store, school_row},
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::Arc};
 
 #[test]
@@ -19,17 +19,24 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
             id: id.into(),
         })
     };
+    let seen = |workspace: &Value| {
+        workspace["recentSeen"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let first = mark("assignment-1").unwrap();
-    assert_eq!(
-        first.workspace["recentSeen"]["grade:assignment-1"],
-        "2026-10-06T00:00:00Z"
-    );
+    assert_eq!(seen(&first.workspace), ["grade:assignment-1"]);
     // The first entry is older than the recent window, so it cannot show
-    // again and the next mark drops it.
+    // again and the next mark drops it; the fresh grade, once seen, no longer
+    // counts as new.
     let second = mark("assignment-2").unwrap();
-    assert_eq!(
-        second.workspace["recentSeen"],
-        json!({"grade:assignment-2": fresh})
+    assert_eq!(seen(&second.workspace), ["grade:assignment-2"]);
+    assert!(
+        app_rules::views::today::unseen_recent(&second.workspace, clock::now().fixed_offset())
+            .is_empty()
     );
     assert!(mark("missing").is_err());
 }

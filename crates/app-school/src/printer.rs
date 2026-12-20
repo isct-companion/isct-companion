@@ -37,6 +37,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Whose jobs the printer would bill, as the setting shows it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PrinterAccount {
     /// Verified now: jobs bill this student ID.
@@ -81,6 +82,7 @@ impl PrinterAccount {
 
 /// Whether the printer answered just now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum PrinterReach {
     Reachable,
@@ -90,10 +92,47 @@ pub(crate) enum PrinterReach {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CampusPrinterStatus {
     pub account: PrinterAccount,
     pub(crate) reach: PrinterReach,
+    /// Whether the system has the app's queue, by its name. Adding it again
+    /// stays possible: that updates the queue in place, for the student ID
+    /// verified then.
+    #[cfg(any(target_os = "macos", windows))]
+    pub installed: bool,
+}
+
+/// The Windows queue the app installs. A debug build is the development
+/// app, which runs beside the release app with a queue of its own; the
+/// command line picks its data folder by the same rule.
+#[cfg(windows)]
+pub const WINDOWS_QUEUE: &str = if cfg!(debug_assertions) {
+    "IsctCompanion Dev Campus Printer"
+} else {
+    "IsctCompanion Campus Printer"
+};
+
+/// Whether the system has the app's queue. A failed look reads as missing,
+/// which leaves adding possible; the log has why.
+#[cfg(any(target_os = "macos", windows))]
+async fn installed() -> bool {
+    tokio::task::spawn_blocking(|| {
+        #[cfg(target_os = "macos")]
+        let found = tool_printer::cups::has_queue().map_err(|error| error.to_string());
+        #[cfg(windows)]
+        let found =
+            tool_printer::spooler::has_queue(WINDOWS_QUEUE).map_err(|error| error.to_string());
+        found
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|found| found)
+    .unwrap_or_else(|error| {
+        log::warn!("[campus-printer] could not look for the queue: {error}");
+        false
+    })
 }
 
 /// One TCP connect to `address` within `within`.
@@ -313,14 +352,22 @@ pub async fn account(sessions: &SchoolSessions) -> PrinterAccount {
     PrinterAccount::of(sessions.verified_account_name(STUDENT_ACCOUNT).await)
 }
 
-/// The verified student ID and whether the printer answers, found together.
+/// What the printer setting, `campus-printer.status` and the agent show: the
+/// verified student ID and whether the printer answers, found together, and
+/// on the desktops whether the system has the app's queue.
 pub async fn status(sessions: &SchoolSessions) -> CampusPrinterStatus {
     let (account, reach) = tokio::join!(
         account(sessions),
         probe_at(tool_printer::ADDRESS, PROBE_TIMEOUT)
     );
-    log::info!("[campus-printer] status {account:?} {reach:?}");
-    CampusPrinterStatus { account, reach }
+    let status = CampusPrinterStatus {
+        account,
+        reach,
+        #[cfg(any(target_os = "macos", windows))]
+        installed: installed().await,
+    };
+    log::info!("[campus-printer] status {status:?}");
+    status
 }
 
 /// The queue's root step for `account`, printable only by `login`, with its

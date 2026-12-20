@@ -4,7 +4,9 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{assignments, content, dto::pick, files, logs, reads, submissions, sync, writes};
+use super::{
+    assignments, campus_printer, content, dto::pick, files, logs, reads, submissions, sync, writes,
+};
 use super::{runtime, AgentError, Context};
 use crate::operations::{
     operations,
@@ -212,6 +214,7 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<assignments::WorkspaceStatus>(),
         entry::<sync::SyncStatus>(),
         entry::<logs::ApplicationLogs>(),
+        entry::<campus_printer::CampusPrinter>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),
         entry::<writes::WeeklyEventCreate>(),

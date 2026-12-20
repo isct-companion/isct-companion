@@ -2,9 +2,11 @@
 //! its arguments, its answer, its side effect and the changes it reads. The
 //! desktop's HTTP adapter only exposes that list; it holds no tool names or
 //! schemas of its own. Only the desktop serves MCP, so only it compiles
-//! this module (the `agent` feature).
+//! this module (the `agent` feature, which brings the desktop's campus
+//! printer).
 
 mod assignments;
+mod campus_printer;
 mod content;
 mod dto;
 mod files;
@@ -127,8 +129,8 @@ pub struct AgentService {
     submissions: Submissions,
     /// The moment a call answers for; tests fix it.
     now: fn() -> chrono::DateTime<chrono::Utc>,
-    /// The school sessions the dev-only school tools send with.
-    #[cfg(debug_assertions)]
+    /// The school sessions: the printer's verified account, and what the
+    /// dev-only school tools send with.
     sessions: session::SchoolSessions,
 }
 
@@ -139,7 +141,7 @@ impl AgentService {
         sync: PlanHints,
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
-        #[cfg(debug_assertions)] sessions: session::SchoolSessions,
+        sessions: session::SchoolSessions,
     ) -> Self {
         Self {
             store,
@@ -148,7 +150,6 @@ impl AgentService {
             workspaces,
             submissions,
             now: app_infra::clock::now,
-            #[cfg(debug_assertions)]
             sessions,
         }
     }
@@ -181,7 +182,6 @@ impl AgentService {
                 submissions: self.submissions.as_ref().as_ref(),
                 view: &view,
                 now: jst((self.now)())?,
-                #[cfg(debug_assertions)]
                 sessions: &self.sessions,
             },
             args,
@@ -198,7 +198,6 @@ impl Core {
             self.sync.hints(),
             self.assignment_workspaces.clone(),
             self.submissions.clone(),
-            #[cfg(debug_assertions)]
             self.sessions().clone(),
         )
     }
@@ -220,8 +219,14 @@ pub(crate) struct Context<'a> {
     view: &'a dyn Fn() -> Result<View, AgentError>,
     /// One moment for the whole call, in Japan time.
     now: chrono::DateTime<chrono::FixedOffset>,
-    #[cfg(debug_assertions)]
     sessions: &'a session::SchoolSessions,
+}
+
+/// A tool runs on a blocking thread of the shell's runtime; what it awaits
+/// (LMS and school requests, downloads, the printer) it waits for there.
+fn runtime() -> Result<tokio::runtime::Handle, AgentError> {
+    tokio::runtime::Handle::try_current()
+        .map_err(|_| AgentError::Compatibility("no async runtime for this tool".into()))
 }
 
 impl Context<'_> {
@@ -237,12 +242,6 @@ fn load_view(store: &DataStore, reads: &[WorkspaceChange]) -> Result<View, Agent
     Ok((workspace, school))
 }
 
-/// School requests are async; a tool runs on a blocking thread of the shell's
-/// runtime, so it waits for them there.
-fn runtime() -> Result<tokio::runtime::Handle, AgentError> {
-    tokio::runtime::Handle::try_current()
-        .map_err(|_| AgentError::Compatibility("no async runtime for school requests".into()))
-}
 
 /// `value`, or an error naming the empty argument.
 fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
