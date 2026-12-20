@@ -1,11 +1,10 @@
 use super::*;
 use app_rules::merge::overlays::target_key;
-use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::string_field;
 use app_rules::workspace::settings::validate_setting;
-use app_rules::workspace::versions::{content_hash, row_version, setting_version};
+use app_rules::workspace::versions::{row_version, setting_version};
 
 /// Rows as stored, with the edit history a merge reads.
 pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
@@ -274,16 +273,25 @@ pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<
 }
 
 pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>, DataError> {
+    setting_rows(connection, None)
+}
+
+fn setting_rows(connection: &Connection, key: Option<&str>) -> Result<Vec<Value>, DataError> {
+    let which = if key.is_some() {
+        "key=?1"
+    } else {
+        "key NOT LIKE 'history:%'"
+    };
     let mut statement = connection
-        .prepare(
+        .prepare(&format!(
             "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at,
                     (SELECT kept.value FROM settings kept
                      WHERE kept.key='history:' || settings.key)
-             FROM settings WHERE key NOT LIKE 'history:%' ORDER BY key",
-        )
+             FROM settings WHERE {which} ORDER BY key"
+        ))
         .map_err(DataError::from)?;
     let rows = statement
-        .query_map([], |row| {
+        .query_map(rusqlite::params_from_iter(key), |row| {
             let raw: String = row.get(1)?;
             let mut setting = json!({
                 "key": row.get::<_, String>(0)?,
@@ -396,38 +404,19 @@ pub(super) fn save_setting(
     value: &Value,
     device_id: &str,
 ) -> Result<bool, DataError> {
-    let hash = content_hash(value)?;
-    let existing: Option<(String, i64)> = transaction
-        .query_row(
-            "SELECT hash, rev FROM settings WHERE key=?1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(DataError::from)?;
-    if existing.as_ref().is_some_and(|(stored, _)| stored == &hash)
-        && read_setting(transaction, key)?.is_some()
-    {
+    let previous = setting_rows(transaction, Some(key))?.pop();
+    let mut row = json!({"key": key, "value": value, "source": "user"});
+    let rev = previous
+        .as_ref()
+        .map_or(0, |row| row["rev"].as_u64().unwrap_or(0))
+        + 1;
+    let changed =
+        local_edit::edit(key, previous.as_ref(), &mut row, rev, &now(), device_id)?;
+    let live = previous
+        .as_ref()
+        .is_some_and(|row| row["deletedAt"].is_null());
+    if !changed && live {
         return Ok(false);
-    }
-    let previous = if is_backup_setting(key) {
-        read_settings_export(transaction)?
-            .into_iter()
-            .find(|row| row["key"] == key)
-    } else {
-        None
-    };
-    let mut row = json!({
-        "key": key,
-        "value": value,
-        "hash": hash,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "rev": existing.map_or(1, |(_, rev)| rev + 1),
-        "source": "user"
-    });
-    if is_backup_setting(key) {
-        app_rules::merge::edit_history::record(key, previous.as_ref(), &mut row);
     }
     write_setting(transaction, &row)?;
     Ok(true)

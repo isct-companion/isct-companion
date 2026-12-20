@@ -160,11 +160,15 @@ pub(super) fn move_edited_course(
         .as_u64()
         .and_then(|revision| revision.checked_add(1))
         .ok_or_else(|| DataError::storage("course revision cannot advance"))?;
-    value["rev"] = revision.into();
-    value["updatedAt"] = timestamp.clone().into();
-    value["updatedBy"] = device.into();
-    value["deletedAt"] = timestamp.into();
-    app_rules::merge::edit_history::record("manual_courses", Some(&previous), &mut value);
+    value["deletedAt"] = timestamp.clone().into();
+    local_edit::edit(
+        "manual_courses",
+        Some(&previous),
+        &mut value,
+        revision,
+        &timestamp,
+        &device,
+    )?;
     upsert_row(transaction, "manual_courses", &value, true)?;
     Ok(())
 }

@@ -780,8 +780,12 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     let document = store.export_document().unwrap();
     let subscription = &document["tables"]["subscriptions"][0];
     assert_eq!(subscription["url"], "https://example.org/index.json");
+    let mut edited = subscription.clone();
+    edited["enabled"] = json!(false);
+    let edited = store.put_user_record("subscriptions", edited).unwrap();
     for retired in ["fetchedAt", "lastError"] {
         assert!(subscription.get(retired).is_none(), "{retired}");
+        assert!(edited.get(retired).is_none(), "{retired}");
     }
     assert_eq!(document["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert!(document.get("localNotes").is_none());

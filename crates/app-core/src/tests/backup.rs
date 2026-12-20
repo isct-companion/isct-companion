@@ -340,3 +340,44 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
     );
     assert!(document["tables"].get("lms_courses").is_none());
 }
+/// A copy restored on a device that never saw the cleared item keeps it
+/// cleared against an older copy arriving later.
+#[test]
+fn a_restored_clear_holds_on_a_device_that_never_saw_the_item() {
+    let laptop = Fixture::default();
+    let mut row = json!({"id": "o", "sourceKey": "c1", "courseId": "c1", "color": "#123456", "extraClasses": ["2026-05-01"]});
+    laptop
+        .store
+        .put_user_record("course_overrides", row.clone())
+        .unwrap();
+    let with = laptop.backup.snapshot().unwrap();
+    row["extraClasses"] = json!([]);
+    laptop
+        .store
+        .put_user_record("course_overrides", row)
+        .unwrap();
+    let without = laptop.backup.snapshot().unwrap();
+    let phone = Fixture::default();
+    phone
+        .backup
+        .restore(&without, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    phone.sync_in(&with);
+    let rows = phone.store.user_rows("course_overrides").unwrap();
+    assert!(
+        !rows[0]["extraClasses"].to_string().contains("2026-05-01"),
+        "{rows:?}"
+    );
+    // Restoring it again changes nothing.
+    let version = || cloud::version(&phone.backup.snapshot().unwrap()).unwrap();
+    let restore = || {
+        phone
+            .backup
+            .restore(&without, WorkspaceChangeSource::CloudRestore)
+            .unwrap()
+    };
+    restore();
+    let once = version();
+    restore();
+    assert_eq!(version(), once);
+}

@@ -21,9 +21,6 @@ pub(super) fn put_user_record_in_transaction(
     let object = value
         .as_object_mut()
         .ok_or_else(|| "record must be an object".to_string())?;
-    object.remove("editVersion");
-    object.remove("overlayId");
-    object.remove(HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -74,18 +71,12 @@ pub(super) fn put_user_record_in_transaction(
         )));
     }
     object.insert("id".into(), Value::String(id.clone()));
-    object.insert("rev".into(), Value::from(actual + 1));
     let updated_at = match (&previous, table) {
         (Some(old), "course_overrides" | "assignment_marks") => {
             app_rules::merge::overlays::edited_after(old, app_infra::clock::now())?
         }
         _ => now(),
     };
-    object.insert("updatedAt".into(), Value::String(updated_at));
-    object.insert(
-        "updatedBy".into(),
-        read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
-    );
     object.entry("source").or_insert_with(|| {
         let provider = if table == "plan_items" && actor == WorkspaceChangeSource::Mcp.actor() {
             "mcp"
@@ -95,26 +86,34 @@ pub(super) fn put_user_record_in_transaction(
         json!({"provider":provider})
     });
     object.remove("deletedAt");
+    for field in local_edit::VIEW_FIELDS {
+        object.remove(*field);
+    }
     normalize_optional_nulls(&mut value);
-    let mut value = current_shape(table, value)?;
+    let device = device_id(transaction, actor)?;
+    let changed = local_edit::edit(
+        table,
+        previous.as_ref(),
+        &mut value,
+        actual + 1,
+        &updated_at,
+        &device,
+    )?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(old) = previous
-        .as_ref()
-        .filter(|old| app_rules::merge::cloud::same_content(old, &value))
-    {
-        return Ok(old.clone());
+    match previous {
+        Some(old) if !changed => Ok(old),
+        _ => {
+            upsert_row(transaction, table, &value, true)?;
+            Ok(value)
+        }
     }
-    record_edit(table, previous.as_ref(), &mut value);
-    upsert_row(transaction, table, &value, true)?;
-    Ok(value)
 }
 
-/// Records which fields an edit changed, for the tables that sync.
-fn record_edit(table: &str, previous: Option<&Value>, next: &mut Value) {
-    if USER_BACKUP_TABLES.contains(&table) {
-        app_rules::merge::edit_history::record(table, previous, next);
-    }
+fn device_id(transaction: &rusqlite::Transaction<'_>, actor: &str) -> Result<String, DataError> {
+    Ok(read_setting(transaction, "deviceId")?
+        .and_then(|id| id.as_str().map(str::to_owned))
+        .unwrap_or_else(|| actor.to_owned()))
 }
 
 pub(super) fn delete_user_record_in_transaction(
@@ -152,17 +151,19 @@ pub(super) fn delete_user_record_in_transaction(
         .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
     let mut value = previous.clone();
     let timestamp = now();
-    let object = value
+    value
         .as_object_mut()
-        .ok_or_else(|| DataError::storage(format!("{table} contains a non-object record")))?;
-    object.insert("rev".into(), Value::from(revision + 1));
-    object.insert("updatedAt".into(), Value::String(timestamp.clone()));
-    object.insert(
-        "updatedBy".into(),
-        read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
-    );
-    object.insert("deletedAt".into(), Value::String(timestamp));
-    record_edit(table, Some(&previous), &mut value);
+        .ok_or_else(|| DataError::storage(format!("{table} contains a non-object record")))?
+        .insert("deletedAt".into(), Value::String(timestamp.clone()));
+    let device = device_id(transaction, actor)?;
+    local_edit::edit(
+        table,
+        Some(&previous),
+        &mut value,
+        revision as u64 + 1,
+        &timestamp,
+        &device,
+    )?;
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
