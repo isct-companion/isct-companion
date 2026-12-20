@@ -42,6 +42,9 @@ pub enum SchoolSignInProblemKind {
     Network,
     /// The password went out and no answer came: counted as submitted.
     Unanswered,
+    /// The school's site (教務Web, the LMS) showed its maintenance page: no
+    /// verdict, and its host stays paused until the window is over.
+    Maintenance,
     /// A fresh sign-in was sent straight back to the sign-in page.
     Anomaly,
     /// The system vault refused to give the saved credentials (a locked or
@@ -116,6 +119,7 @@ impl SchoolSignInProblemKind {
             Self::UnknownPage => "schoolSession.problem.unknownPage",
             Self::Network => "schoolSession.problem.network",
             Self::Unanswered => "schoolSession.problem.unanswered",
+            Self::Maintenance => "schoolSession.problem.maintenance",
             Self::Anomaly => "schoolSession.problem.anomaly",
             Self::CredentialStore => "schoolSession.problem.credentialStore",
             Self::RateLimited => "schoolSession.problem.rateLimited",
@@ -258,10 +262,16 @@ impl SchoolConnectOutcome {
         }
     }
 
+    /// No verdict. A maintenance window is its own line: the site's notice
+    /// and its end already show with the account's session.
     pub(super) fn unreachable(reason: Option<SchoolSignInProblemKind>) -> Self {
-        Self::Unreachable {
-            presentation: SignInPresentation::new("schoolSession.connect.unreachable", reason, []),
-        }
+        let presentation = match reason {
+            Some(SchoolSignInProblemKind::Maintenance) => {
+                SignInPresentation::new("schoolSession.connect.maintenance", None, [])
+            }
+            _ => SignInPresentation::new("schoolSession.connect.unreachable", reason, []),
+        };
+        Self::Unreachable { presentation }
     }
 }
 
