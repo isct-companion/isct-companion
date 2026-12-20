@@ -215,3 +215,45 @@ or pushing; do not rely on the squash interface to preserve attribution.
 Use the repository's configured git author as is. Never add a
 `Co-authored-by` trailer for an AI (Claude, Codex, …) or any other AI
 attribution line to commit messages or PR descriptions.
+
+## 9. Keep branches purposeful, scoped and tidy
+
+1. **Local by default, push with intent**: keep exploratory work, trials and
+   AI-split subtasks on local branches or worktrees. Push to `origin` only when
+   backing up work, handing off across machines (e.g. macOS/iOS ↔ Windows/Android),
+   or preparing a pull request. Never silently open PRs directly against `main`.
+2. **Distinguish temporary branches from PR branches**:
+   - **Short-lived / temporary / AI subtask branches** (not directly bound to a
+     long-lived PR): use a tool prefix — `claude/<topic>`, `codex/<topic>`, or
+     `antigravity/<topic>`.
+   - **PR-bound branches**: do not invent a branch name on your own. Ask the
+     user to think through and confirm the branch name and scope using one of
+     the standard prefixes:
+     - `feat/<topic>` — new user-visible feature or enhancement
+     - `fix/<topic>` — bug fix
+     - `refactor/<topic>` — behaviour-preserving restructuring
+     - `infra/<topic>` — CI/CD, build scripts, repository rules, dev workflow
+     - `docs/<topic>` — documentation only
+     - `chore/<topic>` — lightweight maintenance (dependencies, labels, slotledger)
+     - `release/<x.y.z>` — release candidate
+3. **Clean up promptly**: once a branch is merged into `main`, folded into a
+   parent feature branch, or abandoned, delete its local branch, worktree and
+   remote branch (or prompt the user to confirm deletion) instead of leaving
+   stale branches behind.
+4. **Guard PR scope without adding friction for humans**:
+   - Small fixes in the same module that do not widen the PR's CI footprint can
+     stay in the current PR.
+   - When an unrelated issue, a change that widens CI (e.g. touching Rust/FFI
+     from a frontend-only PR), or a larger independent problem surfaces mid-PR,
+     pause and offer the user a low-friction choice: let the agent spin up a
+     clean `origin/main` worktree to ship it as its own fast PR (or file a
+     GitHub Issue), or explicitly fold it into the current PR.
+   - Avoid bundling unrelated features into `combined-batch` mega-PRs. Keep
+     in-progress PRs in **Draft** (fast Linux checks only) until ready for
+     review, and when a branch depends on an unmerged parent PR, stack it on
+     the parent and migrate it after squash merge with
+     `git rebase --onto origin/main <old-base> <branch>`.
+   - Follow `.github/pull_request_template.md` when authoring PR descriptions so
+     every PR opens with a concise HTML-formatted TL;DR and verification table
+     below the auto-managed `<!-- pr-check-board -->` block.
+

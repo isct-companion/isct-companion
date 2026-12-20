@@ -350,10 +350,11 @@ phase.
 
 Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
 one `<job>=true|false` line per job for the changed paths and suite mode.
-Every change to Core or a shell type-checks the iOS app against Core's
-bindings (`yarn sdk:check-ios`, the same on a Mac) and runs Core's tests with
-the desktop's features and the command line.
-A successful push records its verified plan. A same-repository PR can reuse
-the source checks when its merge tree matches that push's tree and its own
-plan matches the verified plan. Frontend checks run against the PR's Git
-history because the manual acceptance tooling uses it.
+Draft pull requests run only the fast Linux checks (`frontend`, `rust` and
+`core-contracts`) and defer macOS, Windows, iOS and Android jobs until the PR
+is marked ready for review; `merge_group` (GitHub Merge Queue) always runs the
+full routed platform gate. For same-repository PRs, `scripts/checks/update-pr-check-board.mjs`
+keeps a live scope and verification summary table at the top of the PR
+description. Every ready change to Core or a shell type-checks the iOS app
+against Core's bindings (`yarn sdk:check-ios`, the same on a Mac) and runs
+Core's tests with the desktop's features and the command line.

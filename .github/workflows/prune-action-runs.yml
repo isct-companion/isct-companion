@@ -1,4 +1,4 @@
-name: Clean up workflow runs
+name: Ops / Prune Old Runs
 
 on:
   schedule:

@@ -1,4 +1,4 @@
-name: Triage labels
+name: Ops / Triage Labels
 
 on:
   # The repository event policy allows this workflow path to label fork PRs.

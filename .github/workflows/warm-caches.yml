@@ -1,4 +1,4 @@
-name: Warm caches
+name: Ops / Warm Caches & Weekly Audit
 
 on:
   workflow_dispatch:

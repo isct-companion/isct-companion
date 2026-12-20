@@ -1,4 +1,4 @@
-name: androidx.pdf watch
+name: Ops / Watch androidx.pdf
 
 # Android shows PDFs on the platform's PdfRenderer with the app's own reader
 # (design/FileViewers.kt, PdfReader) because androidx.pdf was a beta: its

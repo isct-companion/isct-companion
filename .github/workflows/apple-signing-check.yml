@@ -1,4 +1,4 @@
-name: Apple signing check
+name: Release / Apple Signing Check
 
 on:
   workflow_dispatch:

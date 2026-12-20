@@ -1,4 +1,4 @@
-name: Monthly dependency report
+name: Ops / Monthly Dependency Report
 
 on:
   schedule:

@@ -120,6 +120,9 @@
 - name: kind:refactor
   color: "bfdadc"
   description: Internal restructuring for existing behaviour
+- name: kind:infra
+  color: "6e7781"
+  description: CI/CD, build tooling, repository rules and developer workflow
 - name: kind:tests
   color: "bfdadc"
   description: Changes limited to tests or their fixtures

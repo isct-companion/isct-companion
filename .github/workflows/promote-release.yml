@@ -1,4 +1,4 @@
-name: Tag merged release
+name: Release / Tag & Promote
 
 on:
   pull_request_target:

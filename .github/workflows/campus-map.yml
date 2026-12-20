@@ -1,4 +1,4 @@
-name: Campus map rules
+name: CI / Campus Map Rules (Reusable)
 
 # The map page's rules (focus, taps, search, selection), and room lookup,
 # checked against the published map and room table, by
