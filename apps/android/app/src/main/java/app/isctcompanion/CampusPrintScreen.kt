@@ -88,7 +88,7 @@ import app.isctcompanion.design.ButtonLevel
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.NoticeBanner
-import app.isctcompanion.design.SegmentedChoices
+import app.isctcompanion.design.Choices
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
@@ -272,7 +272,7 @@ private fun ColumnScope.SettingsView(
             }
             if (canChoose) {
                 OptionRow(t("campusPrint.screen.pages")) {
-                    SegmentedChoices(
+                    Choices(
                         listOf(false to t("campusPrint.screen.allPages", "count" to total), true to t("campusPrint.screen.choosePages")),
                         choosing,
                     ) { choosing = it }
@@ -304,14 +304,14 @@ private fun ColumnScope.SettingsView(
             }
             if (layout != null) {
                 OptionRow(t("campusPrint.screen.orientation")) {
-                    SegmentedChoices(
+                    Choices(
                         listOf(false to t("campusPrint.screen.portrait"), true to t("campusPrint.screen.landscape")),
                         layout.pageWidth > layout.pageHeight,
                     ) { flipPaper = !flipPaper }
                 }
             }
             OptionRow(t("campusPrint.window.sides")) {
-                SegmentedChoices(
+                Choices(
                     listOf(
                         CampusPrintSides.ONE_SIDED to t("campusPrint.window.oneSided"),
                         CampusPrintSides.LONG_EDGE to t("campusPrint.window.longEdge"),
@@ -321,7 +321,7 @@ private fun ColumnScope.SettingsView(
                 ) { sides = it }
             }
             OptionRow(t("campusPrint.window.color"), last = document.isPdf) {
-                SegmentedChoices(
+                Choices(
                     listOf(CampusPrintColor.MONO to t("campusPrint.window.blackAndWhite"), CampusPrintColor.COLOR to t("campusPrint.window.inColor")),
                     color,
                 ) { color = it }
@@ -330,7 +330,7 @@ private fun ColumnScope.SettingsView(
             // image is laid out on the paper chosen here.
             if (!document.isPdf) {
                 OptionRow(t("campusPrint.screen.paper"), last = true) {
-                    SegmentedChoices(
+                    Choices(
                         capabilities.media.map {
                             it to when (it) {
                                 CampusPrintMedia.A4 -> "A4"

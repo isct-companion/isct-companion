@@ -11,7 +11,7 @@ use ::windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
         Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0},
-        System::Threading::{GetExitCodeProcess, WaitForSingleObject, CREATE_NO_WINDOW},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::{
             Shell::{
                 ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,

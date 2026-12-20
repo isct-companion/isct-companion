@@ -72,7 +72,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("school-pages.set-styles"), &["set_school_page_styles"], &["set_school_page_styles"]),
     (Is("campus-printer.status"), &["campus-printer.status"], &[]),
     (Planned("campus-printer.install"), &["campus-printer.install"], &[]),
-    (Planned("campus-printer.print"), &[], &["campus_print", "campus_printer_capabilities"]),
+    (Planned("campus-printer.print"), &[], &["campus_print", "campus_printer_capabilities", "campus_printer_state", "campus_print_is_pdf", "campus_print_image_layout", "campus_print_selection", "campus_print_progress", "acknowledge_campus_print"]),
     (Planned("campus-vpn"), &["campus-vpn.status", "campus-vpn.connect", "campus-vpn.disconnect", "campus-vpn.on_demand", "campus-vpn.publishers", "campus-vpn.install"], &[]),
     (Planned("campus-wifi"), &["campus-wifi.status", "campus-wifi.connect"], &["campus_wifi_on_interface", "campus_wifi_sign_in"]),
     (Planned("campus-map"), &[], &["campus_map_has", "campus_map_open", "campus_map_search", "campus_map_send", "campus_map_upload_photo", "campus_map_close"]),

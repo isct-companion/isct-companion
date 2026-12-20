@@ -161,7 +161,7 @@ fun roomChangedText(conflict: RoomConflict): String =
  * makes the whole row taller, so every segment keeps the row's outline. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Choices(options: List<Pair<String, String>>, selected: String, choose: (String) -> Unit) {
+internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, choose: (T) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, (value, label) ->
             SegmentedButton(
