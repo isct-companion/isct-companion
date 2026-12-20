@@ -70,6 +70,12 @@ const NAMED: [(ReadFailure, &str); 23] = [
 ];
 
 impl ReadFailure {
+    /// No connection to the site came up, so the read says nothing about its
+    /// key.
+    pub fn unreached(&self) -> bool {
+        matches!(self, Self::Dns | Self::Connect)
+    }
+
     /// The kind a stored name stands for.
     pub fn from_stored(name: &str) -> Self {
         if let Some(status) = name.strip_prefix("http-").and_then(|it| it.parse().ok()) {

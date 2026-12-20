@@ -1499,7 +1499,7 @@
   "syncStatus.kyomuPage.requirements": "卒業要件",
   "syncStatus.kyomuPage.gpa": "GPA",
   "syncStatus.failure.noConnection": "ネットワークなし",
-  "syncStatus.failure.retriesAt": "{{time}}から再試行できます",
+  "syncStatus.failure.retriesAt": "{{time}}に自動で再試行",
   "syncStatus.failure.serverFailed": "学校のサイトでエラー",
   "syncStatus.failure.serverRefused": "学校のサイトがアクセスを拒否",
   "syncStatus.failure.serverRedirected": "学校のサイトの転送が異常",

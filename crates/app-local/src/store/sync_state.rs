@@ -72,7 +72,9 @@ pub fn renew(connection: &Connection, key: &Key, now: DateTime<Utc>) -> Result<b
 }
 
 /// Records a failed read and returns when the key may be tried again.
-/// Stored rows and `fetched_at` stay.
+/// Stored rows and `fetched_at` stay. A site out of reach never lengthens the
+/// wait: the host's breaker spaces the tries, and a network that came back
+/// ends its pause (`d/kt8ts2`), not a key's.
 pub fn fail(
     connection: &Connection,
     key: &Key,
@@ -88,7 +90,11 @@ pub fn fail(
         .optional()
         .map_err(DataError::from)?
         .unwrap_or(0);
-    let failures = failures.saturating_add(1);
+    let failures = if error_kind.unreached() {
+        1
+    } else {
+        failures.saturating_add(1)
+    };
     let next = now + backoff(failures);
     connection
         .execute(

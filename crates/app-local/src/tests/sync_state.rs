@@ -36,10 +36,18 @@ fn a_key_is_fresh_only_after_a_complete_commit() {
     // Once the backoff passes, missing content is due before stale content.
     assert_eq!(due(state.as_ref(), ttl, at(1)), Due::Missing);
     assert!(Due::Missing < Due::Stale);
-    // A key that keeps failing (offline for weeks) waits longer each time,
-    // never past six hours, and its count never overflows.
+    // A key that keeps failing waits longer each time, never past six hours,
+    // and its count never overflows.
     assert!(backoff(2) > backoff(1));
     assert_eq!(backoff(u32::MAX), Duration::hours(6));
+    let fails = |kind| fail(&db, &course, &kind, at(0)).unwrap() - at(0);
+    assert_eq!(fails(ReadFailure::Http(503)), backoff(2));
+    assert_eq!(fails(ReadFailure::Http(503)), backoff(3));
+    // However often it failed, a moment without a network costs five minutes.
+    for kind in [ReadFailure::Connect, ReadFailure::Dns, ReadFailure::Connect] {
+        assert_eq!(fails(kind), Duration::minutes(5));
+    }
+    assert_eq!(fails(ReadFailure::Http(503)), backoff(2));
 
     commit(
         &db,
