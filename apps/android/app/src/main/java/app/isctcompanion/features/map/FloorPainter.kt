@@ -18,6 +18,7 @@ import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapScene
 import app.isctcompanion.design.Theme
+import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -254,7 +255,10 @@ internal class FloorPainter(private val view: MapView) {
             // the matching base map and draws everything again.
             appearance = next
             scenery = null
-            show(next, Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE))
+            // Offline, MapLibre holds the base map's request until a network
+            // returns instead of failing it, so the plain map shows at once.
+            if (MapLibre.isConnected() == false) plain()
+            else show(next, Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE))
             return
         }
         val scenery = scenery ?: return
