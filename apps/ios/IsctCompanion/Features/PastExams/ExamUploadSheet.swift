@@ -719,13 +719,7 @@ private struct ExamUploadSelection: Sendable {
     }
 
     private static func transcodeImage(_ source: URL, into target: URL) throws {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4000,
-        ]
-        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary),
+        guard let image = CGImage.reading(source, longestSide: 4000),
               let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw CocoaError(.fileReadCorruptFile) }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)

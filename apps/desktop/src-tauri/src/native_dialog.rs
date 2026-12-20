@@ -5,7 +5,7 @@
 //! school pages skipped their confirmations
 //! (slotledger approach/desktop-no-plugin-scripts-in-school-views).
 use crate::{failed, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 use rfd::AsyncFileDialog;
 use std::future::Future;
 use std::path::PathBuf;

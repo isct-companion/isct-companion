@@ -19,10 +19,8 @@ compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds on
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-use app_core::error_code::ErrorCode;
-use app_core::os_vault::OsVault;
+use app_core::{error::ErrorCode, school::SchoolAuthService, store::DataStore};
 use cloud::DesktopCloudService;
-use school_auth::SchoolAuthService;
 use school_web::SchoolWebController;
 
 mod agent_clients;
@@ -41,12 +39,8 @@ mod file_share;
 mod file_share_macos;
 #[cfg(target_os = "windows")]
 mod file_share_windows;
-pub use app_core::contracts;
-pub use app_core::data;
 #[cfg(target_os = "macos")]
 mod icloud;
-use app_core::kyomu_guide;
-use app_core::lifecycle;
 mod lms_files;
 mod lms_protocol;
 mod native_dialog;
@@ -54,9 +48,8 @@ mod native_text;
 #[cfg(target_os = "macos")]
 mod notifications_macos;
 mod plugins;
-use app_ocr as matrix_ocr;
+use tool_matrix as matrix_ocr;
 mod core_ports;
-pub(crate) use app_core::school_auth;
 mod owner_check;
 #[cfg(target_os = "macos")]
 mod owner_check_macos;
@@ -109,7 +102,7 @@ fn native_bootstrap() -> String {
 fn demo_clock() -> String {
     format!(
         "Object.defineProperty(window,'__ISCT_COMPANION_CLOCK_OFFSET_MS__',{{value:{},writable:false,configurable:false}});",
-        app_core::clock::offset().num_milliseconds()
+        app_core::process::clock::offset().num_milliseconds()
     )
 }
 
@@ -273,7 +266,7 @@ pub fn run() {
         eprintln!("Run the desktop app with `yarn desktop:dev` (or `yarn desktop:build --debug`).");
         std::process::exit(1);
     }
-    let _ = app_core::diagnostics::initialize();
+    let _ = app_core::process::diagnostics::initialize();
     let builder = tauri::Builder::default();
     // Registered first, so a second launch hands over before anything starts.
     #[cfg(target_os = "windows")]
@@ -478,7 +471,7 @@ pub fn run() {
             let app_data_dir = app.path().app_data_dir()?;
             // Takes the data folder's lock first: a second copy of the app,
             // a dev build included, stops here and says why.
-            let (data_store, _) = match data::DataStore::initialize_dir(app_data_dir.clone()) {
+            let (data_store, _) = match DataStore::initialize_dir(app_data_dir.clone()) {
                 Ok(store) => store,
                 Err(error) => {
                     log::error!("[data] {error}");
@@ -497,12 +490,12 @@ pub fn run() {
                 vault.clone(),
                 app.path()
                     .app_data_dir()?
-                    .join(app_core::school_auth::STATUS_FILE),
+                    .join(app_core::school::STATUS_FILE),
             );
             app.manage(std::sync::Arc::new(school_auth));
-            app_core::announcements::set_app_version(&app.package_info().version.to_string());
+            app_core::updates::set_app_version(&app.package_info().version.to_string());
             app.manage(std::sync::Arc::new(app_core::Core::with_events(
-                app.state::<data::DataStore>().inner().clone(),
+                app.state::<DataStore>().inner().clone(),
                 app.state::<std::sync::Arc<SchoolAuthService>>()
                     .inner()
                     .clone(),
@@ -525,7 +518,7 @@ pub fn run() {
                 ));
                 let engine =
                     core_ports::core(app.handle()).attach_school_browser(native.clone())?;
-                Ok::<_, app_core::school_browser::SchoolBrowserError>(SchoolWebController::new(
+                Ok::<_, app_core::school::SchoolBrowserError>(SchoolWebController::new(
                     native, engine,
                 ))
             })?;
@@ -542,7 +535,7 @@ pub fn run() {
                 std::process::exit(1);
             }
             let authorized = app
-                .state::<DesktopCloudService<OsVault>>()
+                .state::<DesktopCloudService>()
                 .authorized_providers()
                 .unwrap_or_default();
             app.manage(
@@ -628,7 +621,7 @@ pub fn run() {
                 if !runtime.stopped() {
                     api.prevent_exit();
                     if runtime.begin_exit() {
-                        app.state::<DesktopCloudService<OsVault>>().shutdown();
+                        app.state::<DesktopCloudService>().shutdown();
                         #[cfg(all(windows, tool = "campus-printer"))]
                         plugins::campus_printer::queue::stop(app);
                         // Draining owned work can take up to EXIT_TIMEOUT. A

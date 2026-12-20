@@ -210,7 +210,7 @@ out like that repository; their names carry `isct_data` and they run only with
 SHA-256 and runs them:
 
 ```sh
-ISCT_DATA_DIR=/path/to/isct-data cargo test -p app-core isct_data -- --ignored
+ISCT_DATA_DIR=/path/to/isct-data cargo test -p app-local -p app-core -p app-jobs -p app-school --locked isct_data -- --ignored
 ```
 
 Checks on the data itself (format, references, coverage) live in Isct-Data.
@@ -220,25 +220,26 @@ Checks on the data itself (format, references, coverage) live in Isct-Data.
 Rust is the same shape, with one folder per crate:
 
 ```
-crates/app-core/src/tests/        one folder for the whole crate
+crates/app-rules/src/tests/       one folder for the whole crate
+crates/app-core/src/tests/
 crates/app-ffi/src/tests/
-crates/app-ocr/src/tests/
+crates/tool-matrix/src/tests/
 apps/desktop/src-tauri/src/tests/
 ```
 
 Each file is named after the module whose behaviour it covers
-(`schedule__timing.rs` is `schedule::timing`), and the declaration stays inside
+(`schedule__calendar.rs` is `schedule::calendar`), and the declaration stays inside
 that module:
 
 ```rust
-// in crates/app-core/src/schedule/timing.rs
+// in crates/app-rules/src/schedule/calendar.rs
 #[cfg(test)]
-#[path = "../tests/schedule__timing.rs"]
+#[path = "../tests/schedule__calendar.rs"]
 mod tests;
 ```
 
 The `#[path]` indirection is deliberate. `mod tests` remains a child of
-`schedule::timing`, so `use super::*` and access to private items keep working
+`schedule::calendar`, so `use super::*` and access to private items keep working
 and no visibility had to be widened. Only the file moved.
 
 Two rules keep this from growing:
@@ -256,11 +257,11 @@ each group sits behind a cfg that the crate's `build.rs` turns on, through
 `crates/capture-gate`, only when its variable is set and the directory (or
 file) it names exists. Without them the tests are not compiled; with them they
 run in a plain `cargo test`, for example
-`KYOMU_CAPTURES=/path/to/dir cargo test -p adpt-isct`, and a file missing from
+`KYOMU_CAPTURES=/path/to/dir cargo test -p app-school`, and a file missing from
 the directory fails its test. Each test file's header names its variable and
 the files it reads.
 
 Integration tests are the exception cargo dictates: `apps/desktop/src-tauri/tests/`
 holds the ones that link the crate from outside, named for their behaviour
-(`school_ingest_boundaries.rs`, `subscriptions_acceptance.rs`) rather than for
+(`subscriptions_acceptance.rs`) rather than for
 the plan item that produced them.

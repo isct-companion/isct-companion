@@ -5,7 +5,7 @@
 //! only a handle and the summary to compare.
 use super::registry::{Effect, Tool};
 use super::{non_empty, runtime, AgentError, Context};
-use crate::submissions::{
+use crate::assignments::submissions::{
     ExecuteRequest, Preparation, SubmissionAction, SubmissionError, SubmissionOperation,
     SubmissionService, SubmissionSummary,
 };
@@ -18,14 +18,10 @@ impl From<SubmissionError> for AgentError {
     }
 }
 
-/// The service, unless it could not open with Core; the reason goes to the
-/// agent as is, since nothing the agent does next can change it.
+/// Keep the ledger's failure code so the server can redact its diagnostics.
 fn service<'a>(cx: &Context<'a>) -> Result<&'a SubmissionService, AgentError> {
-    cx.submissions.map_err(|why| {
-        AgentError::Unavailable(format!(
-            "LMS submissions are unavailable on this device: {why}"
-        ))
-    })
+    cx.submissions
+        .map_err(|error| AgentError::Core(error.clone()))
 }
 
 #[derive(Deserialize, JsonSchema)]

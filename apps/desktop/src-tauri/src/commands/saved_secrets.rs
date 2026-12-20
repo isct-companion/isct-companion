@@ -1,8 +1,10 @@
 //! Showing and copying saved secrets. Core reads one only after the device
 //! check, so each command may wait on the system's prompt.
 use crate::{core_ports, failed, require_local_main, secret_clipboard, CommandError};
-use app_core::error_code::ErrorCode;
-use app_core::saved_secrets::{SavedSecret, COPIED_SECRET_SECONDS};
+use app_core::{
+    error::ErrorCode,
+    saved_secrets::{SavedSecret, COPIED_SECRET_SECONDS},
+};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Emitter;
 
@@ -86,6 +88,6 @@ pub(crate) async fn copy_otp_draft(
     otp_setup: String,
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
-    let text = app_core::school_auth::otp_draft_text(&otp_setup)?;
+    let text = app_core::school::otp_draft_text(&otp_setup)?;
     copy(&app, &text, COPIED)
 }

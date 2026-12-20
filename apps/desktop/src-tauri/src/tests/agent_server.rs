@@ -1,8 +1,8 @@
 use super::*;
 use app_core::{
-    data::DataStore,
     ports::{SecretError, SecretVault},
-    school_auth::SchoolAuthService,
+    school::SchoolAuthService,
+    store::DataStore,
 };
 
 struct Vault;
@@ -49,6 +49,28 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// A tool can act on a storage or transport error without receiving
+/// the filename or URL recorded in the local diagnostic.
+#[test]
+fn client_errors_keep_the_code_and_redact_diagnostic_details() {
+    for code in [
+        ErrorCode::WriteDenied,
+        ErrorCode::Storage,
+        ErrorCode::Compatibility,
+        ErrorCode::Network,
+    ] {
+        let error = AgentError::from(CoreFailure::new(code, "private path or query"));
+        let reply: serde_json::Value = serde_json::from_str(&client_error(error)).unwrap();
+        assert_eq!(
+            reply,
+            json!({"code": code.name(), "message": INTERNAL_ERROR})
+        );
+    }
+    let invalid = AgentError::from(CoreFailure::new(ErrorCode::InvalidInput, "missing term"));
+    let reply: serde_json::Value = serde_json::from_str(&client_error(invalid)).unwrap();
+    assert_eq!(reply["message"], "missing term");
 }
 
 #[test]
@@ -115,7 +137,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         .await
         .unwrap();
     let connection = server.connection();
-    let client = app_core::net::client_builder()
+    let client = app_core::process::client_builder()
         .no_proxy()
         .timeout(Duration::from_secs(10))
         .build()
@@ -173,7 +195,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     );
     let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
-    app_core::diagnostics::info("mcp-test", "Log probe token=example-secret");
+    app_core::process::diagnostics::info("mcp-test", "Log probe token=example-secret");
     let logs = call("application_logs", json!({})).await;
     assert!(logs["result"]["structuredContent"]["entries"]
         .as_array()
@@ -304,7 +326,7 @@ async fn cancelled_caller_does_not_abandon_admitted_write() {
     assert_eq!(permits.available_permits(), 1);
     let templates = fixture
         .core
-        .agent
+        .agent()
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
         .unwrap();
     assert_eq!(templates["events"][0]["title"], "Still committed");

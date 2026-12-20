@@ -1,6 +1,6 @@
 //! Desktop file saves and system handoff. Callers validate their own sources.
 use crate::{failed, CommandError};
-use app_core::{download_names::name_candidates, error_code::ErrorCode};
+use app_core::{error::ErrorCode, files::name_candidates};
 use serde::Serialize;
 use std::{
     collections::HashSet,

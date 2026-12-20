@@ -96,7 +96,7 @@ links `login/logout.php` and is titled as the dashboard).
 | 11 | `GET ResourceList` | 200, `TokyoTech Portal リソース メニュー` |
 | 12 | `GET kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx` | 302 → `/Titech/Student/` |
 | 13 | `GET /Titech/Student/` | 200, `学生トップ - 教務Webシステム` |
-| 14 | `GET /Titech/Student/学生情報/PID4_2.aspx` | 200, parsed by `adpt_isct::kyomu::extract_page` as `profile` |
+| 14 | `GET /Titech/Student/学生情報/PID4_2.aspx` | 200, parsed by `app_school`'s `extract_page` as `profile` |
 
 ### 2.2 Points the flow depends on
 
@@ -267,9 +267,9 @@ ISCT_TOKYO_ID, ISCT_TOKYO_PASSWORD, ISCT_TOKYO_MATRIX      # 70 letters; spaces 
 ```
 
 ```bash
-cargo test -p app-core --lib school_session::login -- --ignored --nocapture
+cargo test -p app-school --lib session::login -- --ignored --nocapture
 ```
 
-The flows live in `crates/app-core/src/school_session/` (`login.rs` for the
+The flows live in `crates/app-school/src/session/` (`login.rs` for the
 two sign-ins, `walk.rs` for redirects and forms, `site.rs` for each site's
-SSO) and the page readers in `crates/adpt-isct/src/login.rs`.
+SSO) and the page readers in `crates/app-school/src/pages/login.rs`.

@@ -82,6 +82,7 @@ export function LmsReader({
           {announcement && (
             <RichContent
               html={announcement.html}
+              courseId={course.id}
               openLink={openLink}
               folders={linkedFolders}
             />
@@ -127,6 +128,7 @@ export function LmsReader({
           {materialBody && (
             <RichContent
               html={materialBody}
+              courseId={course.id}
               openLink={openLink}
               folders={linkedFolders}
             />

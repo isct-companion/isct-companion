@@ -2,8 +2,11 @@
 use super::dto::{self, pick, pick_all};
 use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
-use crate::schedule::{deadline_passed, due_at, missed_lately};
-use crate::workspace_changes::WorkspaceChange as W;
+use app_rules::{
+    schedule::tasks::{deadline_passed, due_at, missed_lately},
+    views::timetable,
+    workspace::changes::WorkspaceChange as W,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,7 +100,7 @@ impl Tool for Today {
             .into_iter()
             .filter(|row| {
                 row.get("hidden") != Some(&Value::Bool(true))
-                    && !crate::schedule::assignment_submitted(row)
+                    && !app_rules::schedule::tasks::assignment_submitted(row)
             })
             .collect::<Vec<_>>();
         open.sort_by_key(due_at);
@@ -108,11 +111,11 @@ impl Tool for Today {
             .into_iter()
             .filter(|row| due_at(row).is_some_and(|due| missed_lately(due, now)))
             .collect::<Vec<_>>();
-        let agenda = crate::schedule::calendar_between(&workspace, &school, &iso, &iso)?
+        let agenda = timetable::calendar_between(&workspace, &school, &iso, &iso)?
             .into_iter()
             .next()
             .ok_or_else(|| AgentError::Compatibility("no agenda for today".into()))?;
-        let classes = crate::schedule::classes_on(&agenda.occurrences);
+        let classes = app_rules::views::today::classes_on(&agenda.occurrences);
         let day = dto::Day::from_agenda(agenda)?;
         Ok(TodayAnswer {
             now: now.to_rfc3339(),
@@ -142,7 +145,7 @@ impl Tool for Today {
 }
 
 fn problems(workspace: &Value) -> Vec<dto::ScheduleProblem> {
-    crate::schedule::schedule_problems(workspace)
+    app_rules::schedule::occurrence::problems::schedule_problems(workspace)
         .into_iter()
         .map(dto::ScheduleProblem::from)
         .collect()
@@ -198,12 +201,8 @@ impl Tool for Schedule {
             return Err("date range must be ordered and no longer than 366 days".into());
         }
         let (workspace, school) = cx.view()?;
-        let days = crate::schedule::calendar_between(
-            &workspace,
-            &school,
-            &from.to_string(),
-            &to.to_string(),
-        )?;
+        let days =
+            timetable::calendar_between(&workspace, &school, &from.to_string(), &to.to_string())?;
         Ok(ScheduleAnswer {
             from: from.to_string(),
             to: to.to_string(),
@@ -257,7 +256,9 @@ impl Tool for Courses {
             .filter(|row| text(row, "termId") == Some(term.as_str()))
             .collect::<Vec<_>>();
         Ok(CoursesAnswer {
-            courses: pick_all(&crate::schedule::scheduled_courses(&workspace, &term))?,
+            courses: pick_all(&app_rules::schedule::occurrence::scheduled_courses(
+                &workspace, &term,
+            ))?,
             events: pick_all(&events)?,
         })
     }
@@ -292,7 +293,7 @@ impl Tool for Exams {
         parse_term(&term)?;
         let (workspace, school) = cx.view()?;
         Ok(ExamsAnswer {
-            exams: crate::schedule::exam_views(&workspace, &school, &term)
+            exams: app_rules::schedule::exams::exam_views(&workspace, &school, &term)
                 .into_iter()
                 .map(dto::Exam::from)
                 .collect(),
@@ -363,7 +364,8 @@ impl Tool for Course {
                 .filter(|row| row.get("hidden") != Some(&Value::Bool(true)))
                 .map(dto::Assignment::from_row)
                 .collect::<Result<_, _>>()?,
-            syllabus_url: crate::schedule::course_detail(&workspace, &school, id).syllabus_url,
+            syllabus_url: app_rules::views::course_detail::course_detail(&workspace, &school, id)
+                .syllabus_url,
             intensive: visible_rows(&workspace, "intensiveSchedules")
                 .iter()
                 .find(of_course)
@@ -568,7 +570,7 @@ impl Tool for Recommended {
             .filter(|row| row.get("deletedAt").is_none())
             .filter(|row| {
                 text(row, "departmentId")
-                    .is_some_and(|id| crate::course_query::chosen_department(id, department))
+                    .is_some_and(|id| app_rules::finder::chosen_department(id, department))
                     && admission.is_none_or(|year| {
                         row.get("admissionYear").and_then(Value::as_i64) == Some(year)
                     })

@@ -1,6 +1,8 @@
 //! Real export changes through the same store, reserve/open, search and send
 //! boundaries used by the mobile shells.
 use super::*;
+use app_local::store;
+use app_rules::campus_map::CampusMapFile;
 use sha2::{Digest, Sha256};
 
 fn publish(store: &DataStore, gz: Vec<u8>) {
@@ -8,7 +10,7 @@ fn publish(store: &DataStore, gz: Vec<u8>) {
     let file = CampusMapFile::read(gz, hash).unwrap();
     store
         .write(None, |tx| {
-            crate::data::put_campus_map(tx, &file.hash, &file.gz, file.units)
+            store::put_campus_map(tx, &file.hash, &file.gz, file.units)
         })
         .unwrap();
 }
@@ -26,7 +28,7 @@ fn with_export(run: impl FnOnce(&CampusMapService)) {
 fn publish_rooms(store: &DataStore) {
     let file = serde_json::from_str(include_str!(env!("ISCT_ROOMS_EXPORT"))).unwrap();
     store
-        .write(None, |tx| crate::data::put_room_table(tx, &file))
+        .write(None, |tx| store::put_room_table(tx, &file))
         .unwrap();
 }
 
@@ -379,9 +381,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
 
         crate::workspace::WorkspaceService::new(service.store.clone())
             .commit(crate::workspace::WorkspaceIntent::SetPreferences {
-                changes: vec![crate::schedule::Preference::CampusMapRoomView {
-                    value: "overview".into(),
-                }],
+                changes: vec![
+                    app_rules::views::preferences::Preference::CampusMapRoomView {
+                        value: "overview".into(),
+                    },
+                ],
             })
             .unwrap();
         let preferred = service.open(service.reserve(), Some("W9-324")).unwrap();

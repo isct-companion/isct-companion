@@ -3,19 +3,15 @@
 //! `ASSIGNMENT.md` written) and then writes its own files into `submit/`.
 use super::registry::{Effect, Tool};
 use super::{non_empty, runtime, AgentError, Context};
-use crate::workspaces::{SubmitFile, WorkspaceError};
+use crate::assignments::workspaces::MissingAttachment;
+use app_local::files::workspaces::{SubmitFile, WorkspaceError};
+use app_rules::{error::CoreFailure, text::html};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 impl From<WorkspaceError> for AgentError {
     fn from(error: WorkspaceError) -> Self {
-        match error {
-            WorkspaceError::Input(message) | WorkspaceError::Archive(message) => {
-                Self::InvalidInput(message)
-            }
-            WorkspaceError::Missing => Self::Conflict(error.to_string()),
-            WorkspaceError::Storage(message) => Self::Storage(message),
-        }
+        Self::Core(CoreFailure::of(&error))
     }
 }
 
@@ -94,8 +90,8 @@ impl Tool for Assignment {
             submission: detail.submission,
             submission_status: detail.submission_status,
             grade: detail.grade,
-            description: crate::html_text::plain_text(&detail.body_html),
-            notes: crate::html_text::plain_text(&detail.details),
+            description: html::plain_text(&detail.body_html),
+            notes: html::plain_text(&detail.details),
             attachments: detail
                 .attachments
                 .into_iter()
@@ -116,19 +112,12 @@ pub(super) struct WorkspaceCreate;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Missing {
-    name: String,
-    reason: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct WorkspaceCreated {
     /// The folder, absolute: `ASSIGNMENT.md`, the attachments and `submit/`.
     path: String,
     submit_files: Vec<String>,
     /// Attachments that could not be downloaded; `ASSIGNMENT.md` lists them.
-    missing: Vec<Missing>,
+    missing: Vec<MissingAttachment>,
 }
 
 impl Tool for WorkspaceCreate {
@@ -145,14 +134,7 @@ impl Tool for WorkspaceCreate {
         Ok(WorkspaceCreated {
             path: created.workspace.path,
             submit_files: created.workspace.submit_files,
-            missing: created
-                .missing
-                .into_iter()
-                .map(|missing| Missing {
-                    name: missing.name,
-                    reason: missing.reason,
-                })
-                .collect(),
+            missing: created.missing,
         })
     }
 }

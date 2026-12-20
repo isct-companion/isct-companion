@@ -57,4 +57,4 @@ jobs:
       - name: Run the contracts
         env:
           ISCT_DATA_DIR: ${{ runner.temp }}/isct-data
-        run: cargo test -p app-core --locked isct_data -- --ignored
+        run: cargo test -p app-local -p app-core -p app-jobs -p app-school --locked isct_data -- --ignored

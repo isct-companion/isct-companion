@@ -3,7 +3,7 @@ use super::cache::{
 };
 use super::remote::{present_all, RemoteDocument, RemoteSubject};
 use super::*;
-use crate::locale::ContentLanguage;
+use app_rules::text::locale::ContentLanguage;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

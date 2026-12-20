@@ -4,21 +4,21 @@
 //! place inside the copy of the app that registered it, so an install always
 //! registers afresh from this copy (`run_install`). An app update brings the
 //! new helper with it; the running one hands over by itself
-//! (crates/vpn-helper/src/unix.rs). The app reaches it on a root:staff Unix
+//! (crates/tool-vpn-helper/src/unix.rs). The app reaches it on a root:staff Unix
 //! socket.
 use super::helper::{converse, io_error, Install};
-use app_core::vpn::{HelperReport, VpnError};
+use app_core::{campus_vpn::VpnError, ports::HelperReport};
 use block2::RcBlock;
 use objc2_foundation::{NSError, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use std::{io::ErrorKind, os::unix::net::UnixStream, path::Path, path::PathBuf, time::Duration};
-use vpn_protocol::{Request, SOCKET_PATH};
+use tool_vpn::{Request, SOCKET_PATH};
 
 /// The helper binary in the app's `resources/vpn`.
 pub(crate) const HELPER: &str = "isct-vpn-helper";
 
 /// The daemon's plist in `Contents/Library/LaunchDaemons`, from
-/// crates/vpn-helper/assets; `tauri.mjs` puts it there with the payload.
+/// crates/tool-vpn-helper/assets; `tauri.mjs` puts it there with the payload.
 const DAEMON_PLIST: &str = "app.isctcompanion.vpn.plist";
 
 pub(crate) struct HelperSocket {
@@ -50,7 +50,7 @@ impl HelperSocket {
 /// `STANDBY_HEARTBEAT_SECS`; one silent far longer than that has hung.
 pub(crate) fn standby_stream() -> Result<UnixStream, VpnError> {
     let stream = UnixStream::connect(SOCKET_PATH).map_err(connect_error)?;
-    let silent = Duration::from_secs(vpn_protocol::STANDBY_HEARTBEAT_SECS * 5);
+    let silent = Duration::from_secs(tool_vpn::STANDBY_HEARTBEAT_SECS * 5);
     stream.set_read_timeout(Some(silent)).map_err(io_error)?;
     Ok(stream)
 }

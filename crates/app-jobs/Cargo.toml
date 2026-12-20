@@ -1,0 +1,56 @@
+[package]
+name = "app-jobs"
+version = "1.0.0-rc.1"
+edition = "2021"
+rust-version = "1.90"
+description = "IsctCompanion background plan and the jobs it runs"
+
+[features]
+default = []
+test-support = []
+agent = ["app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
+ts = ["dep:ts-rs", "app-rules/ts", "app-school/ts"]
+demo = ["app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
+mobile-reminders = ["app-rules/mobile-reminders"]
+campus-map = ["app-rules/campus-map", "app-local/campus-map"]
+
+[dependencies]
+app-local = { path = "../app-local" }
+app-school = { path = "../app-school" }
+app-rules = { path = "../app-rules" }
+app-infra = { path = "../app-infra" }
+log = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+url = "2.5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+rrule = "0.14"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+uuid = { version = "1", features = ["v4", "v7"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+sha2 = "0.11"
+ring = "0.17"
+base64 = "0.23"
+data-encoding = "2"
+futures-util = "0.3"
+semver = "1"
+
+[build-dependencies]
+# Switches on the tests over captures kept outside the repository.
+capture-gate = { path = "../capture-gate" }
+
+[dev-dependencies]
+app-local = { path = "../app-local", features = ["test-support"] }
+app-school = { path = "../app-school", features = ["test-support"] }
+app-infra = { path = "../app-infra", features = ["test-support"] }
+# The phones' reminder passes are tested on every build.
+app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
+# Tests look into the files the store keeps.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

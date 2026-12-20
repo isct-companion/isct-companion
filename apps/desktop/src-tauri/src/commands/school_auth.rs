@@ -1,7 +1,7 @@
 //! Credential commands keep potentially interactive OS vault calls off the UI thread.
 use crate::require_local_main;
 use crate::CommandError;
-use app_core::school_auth::{
+use app_core::school::{
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentialStatus,
     SchoolCredentials,
 };
@@ -36,7 +36,7 @@ pub(crate) async fn connect_school(
     app: tauri::AppHandle,
     profile: SchoolAuthProfile,
     credentials: SchoolCredentials,
-) -> Result<app_core::school_session::SchoolConnectOutcome, CommandError> {
+) -> Result<app_core::school::SchoolConnectOutcome, CommandError> {
     require_local_main(&webview)?;
     let core = crate::core_ports::core(&app);
     crate::core_ports::runtime(&app)
@@ -66,7 +66,7 @@ pub(crate) async fn retry_school(
     webview: tauri::Webview,
     app: tauri::AppHandle,
     profile: SchoolAuthProfile,
-) -> Result<app_core::school_session::SchoolSessionSnapshot, CommandError> {
+) -> Result<app_core::school::SchoolSessionSnapshot, CommandError> {
     require_local_main(&webview)?;
     let core = crate::core_ports::core(&app);
     crate::core_ports::runtime(&app)
@@ -79,7 +79,7 @@ pub(crate) async fn retry_school(
 pub(crate) async fn school_otp_code(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-) -> Result<Option<app_core::school_auth::SchoolOtpCode>, CommandError> {
+) -> Result<Option<app_core::school::SchoolOtpCode>, CommandError> {
     require_local_main(&webview)?;
     let core = crate::core_ports::core(&app);
     tauri::async_runtime::spawn_blocking(move || core.school_otp_code())
@@ -92,7 +92,7 @@ pub(crate) async fn school_otp_code(
 pub(crate) fn school_session_snapshot(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-) -> Result<app_core::school_session::SchoolSessionSnapshot, CommandError> {
+) -> Result<app_core::school::SchoolSessionSnapshot, CommandError> {
     require_local_main(&webview)?;
     Ok(crate::core_ports::core(&app).school_session())
 }
@@ -103,9 +103,9 @@ pub(crate) fn school_session_snapshot(
 pub(crate) fn parse_school_matrix(
     webview: tauri::Webview,
     text: String,
-) -> Result<app_core::school_auth::MatrixPaste, CommandError> {
+) -> Result<app_core::school::MatrixPaste, CommandError> {
     require_local_main(&webview)?;
-    app_core::school_auth::parse_matrix_text(&text).map_err(CommandError::from)
+    app_core::school::parse_matrix_text(&text).map_err(CommandError::from)
 }
 
 /// Import is local parsing only; saving still requires the credential intent.
@@ -113,7 +113,7 @@ pub(crate) fn parse_school_matrix(
 pub(crate) fn import_school_otp(
     webview: tauri::Webview,
     payload: String,
-) -> Result<Vec<app_core::school_auth::OtpImportAccount>, CommandError> {
+) -> Result<Vec<app_core::school::OtpImportAccount>, CommandError> {
     require_local_main(&webview)?;
-    Ok(app_core::school_auth::import_otp(&payload)?)
+    Ok(app_core::school::import_otp(&payload)?)
 }

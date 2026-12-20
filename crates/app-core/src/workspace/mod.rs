@@ -1,4 +1,6 @@
-//! User intents.
+//! The changes a person makes to their own records: one intent each, whichever
+//! page, command or agent tool asks. Files, accounts and LMS writes are not
+//! here; what a page reads is `read_models`.
 //!
 //! An intent reads its declared fields and writes them under one SQLite
 //! IMMEDIATE transaction. A form checks the displayed row's full edit version
@@ -11,21 +13,34 @@ mod courses;
 #[cfg(feature = "operations")]
 mod drafts;
 
+use app_infra::clock;
+use app_local::store::{self, workspace_changes, DataError, DataStore, WorkspaceWrite};
+use app_rules::{
+    schedule::{
+        class_room::RoomScope,
+        exams,
+        lesson_plan::{ClassDayDraft, LessonAnchor},
+        school_reads,
+    },
+    views::{
+        preferences::Preference,
+        today::{self, RecentKind},
+    },
+    workspace::{
+        changes::WorkspaceChange,
+        class_groups::ClassGroup,
+        records::{string, EditedRow},
+        settings,
+        study_profile::StudyEnrollment,
+    },
+};
 pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
-pub(crate) use catalog::{
-    catalog_instructor_names, catalog_meetings, catalog_plan_terms, meetings_from_grid,
-    planned_catalog_course,
-};
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
-use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind, RoomScope};
-use crate::study_profile::StudyEnrollment;
-use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -56,7 +71,7 @@ pub struct WorkspaceCommit {
     rename_all_fields = "camelCase"
 )]
 pub enum WorkspaceIntent {
-    /// Settings a phone changed together (`schedule::Preference`).
+    /// Settings a phone changed together (`Preference`).
     SetPreferences { changes: Vec<Preference> },
     /// The settings a form was shown and what it left. Only the fields that
     /// differ are stored (a field dropped or set to null is cleared), so two
@@ -203,7 +218,7 @@ pub enum WorkspaceIntent {
         )]
         #[cfg_attr(
             feature = "operations",
-            schemars(with = "crate::schedule::SessionMark")
+            schemars(with = "app_rules::schedule::occurrence::SessionMark")
         )]
         mark: String,
     },
@@ -311,28 +326,6 @@ pub enum WorkspaceIntent {
     DismissAnnouncement { id: String },
 }
 
-// (`approach/single-commit-path-events`)
-/// The row being edited, at the version it was read. The save is refused when
-/// the row changed or was deleted since.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct EditedRow {
-    pub id: String,
-    pub version: String,
-}
-
-impl EditedRow {
-    /// `row` as Core reads it now, for a write Core decides itself.
-    pub(crate) fn current(row: &Value) -> Result<Self, DataError> {
-        Ok(Self {
-            id: string(row, "id")?.to_string(),
-            version: string(row, "editVersion")?.to_owned(),
-        })
-    }
-}
-
 #[cfg(feature = "ts")]
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
@@ -345,7 +338,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
 
 /// What intents that agent tools share read (`DataStore::agent_write`).
 pub(crate) mod reads {
-    use crate::workspace_changes::WorkspaceChange::{self, *};
+    use app_rules::workspace::changes::WorkspaceChange::{self, *};
 
     pub(crate) const EVENTS: &[WorkspaceChange] = &[Events];
     pub(crate) const ASSIGNMENT_MARKS: &[WorkspaceChange] = &[Assignments];
@@ -471,7 +464,7 @@ impl WorkspaceService {
         let mut undo = receipt.clone();
         let reads = intent.reads();
         let ((), seq, tables) = self.store.workspace_write(
-            crate::data::WorkspaceChangeSource::UserIntent,
+            store::WorkspaceChangeSource::UserIntent,
             reads,
             |write, current, school| apply_intent(write, current, school, intent, &mut undo),
         )?;
@@ -493,7 +486,7 @@ impl WorkspaceService {
 pub(crate) fn commit_for_agent(
     store: &DataStore,
     intent: WorkspaceIntent,
-) -> Result<bool, crate::data::AgentWriteError> {
+) -> Result<bool, store::AgentWriteError> {
     let reads = intent.reads();
     store
         .agent_commit(reads, |write, current, school| {
@@ -504,7 +497,7 @@ pub(crate) fn commit_for_agent(
 
 /// Saves one weekly personal event in `term_id` and returns its id. Shared
 /// by the `SaveEvent` intent and agent tools, so both meet one set of rules
-/// (`data::records::validate_local_record`).
+/// (`app_rules::workspace::checks::validate_local_record`).
 pub(crate) fn save_event(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -521,7 +514,7 @@ pub(crate) fn save_event(
         *title = title.trim().to_string();
     }
     if row.get("color").is_none_or(Value::is_null) {
-        let color = crate::schedule::event_color(&Value::Object(row.clone()));
+        let color = app_rules::workspace::colors::event_color(&Value::Object(row.clone()));
         row.insert("color".into(), Value::String(color));
     }
     match row.get_mut("room") {
@@ -587,7 +580,7 @@ fn copy_events(
 fn apply_intent(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    school: &crate::schedule::SchoolReads,
+    school: &school_reads::SchoolReads,
     intent: WorkspaceIntent,
     undo: &mut UndoReceipts,
 ) -> Result<(), DataError> {
@@ -598,7 +591,7 @@ fn apply_intent(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             for change in changes {
-                crate::data::apply_preferences(&mut settings, change.patch());
+                settings::apply_preferences(&mut settings, change.patch());
             }
             write.save_settings(&settings)
         }
@@ -608,12 +601,12 @@ fn apply_intent(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             if let Some(shown) = shown {
-                crate::data::apply_form_edit(&mut settings, &shown, &edited, "settings")?;
+                settings::apply_form_edit(&mut settings, &shown, &edited, "settings")?;
             } else {
                 if !edited.is_object() {
                     return Err("settings must be an object".into());
                 }
-                crate::data::apply_preferences(&mut settings, edited);
+                settings::apply_preferences(&mut settings, edited);
             }
             write.save_settings(&settings)
         }
@@ -621,7 +614,9 @@ fn apply_intent(
             admission_year,
             mut study_enrollments,
         } => {
-            crate::study_profile::canonicalize_study_enrollments(&mut study_enrollments)?;
+            app_rules::workspace::study_profile::canonicalize_study_enrollments(
+                &mut study_enrollments,
+            )?;
             let mut profile = academic_profile_with_admission_year(current, admission_year)?;
             profile.insert(
                 "studyEnrollments".into(),
@@ -634,7 +629,7 @@ fn apply_intent(
                 .get("academicProfile")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            crate::data::apply_form_edit(&mut profile, &shown, &edited, "academic profile")?;
+            settings::apply_form_edit(&mut profile, &shown, &edited, "academic profile")?;
             write.save_setting("academicProfile", &profile)
         }
         WorkspaceIntent::SelectTerm { term_id } => {
@@ -705,29 +700,23 @@ fn apply_intent(
             room,
             if_changed,
         } => {
-            let correction = crate::schedule::ExamCorrection {
+            let correction = exams::ExamCorrection {
                 date,
                 start_time,
                 end_time,
                 room,
             };
             if if_changed
-                && !crate::schedule::correction_changes_exam(
-                    current,
-                    school,
-                    &exam_key,
-                    &correction,
-                )
+                && !exams::correction_changes_exam(current, school, &exam_key, &correction)
             {
                 return Ok(());
             }
-            let row =
-                crate::schedule::corrected_exam_override(current, school, &exam_key, correction)?;
+            let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
             let before = session_record(current, &key)?;
-            let row = crate::schedule::marked_session_override(current, school, &key, &mark)?;
+            let row = exams::marked_session_override(current, school, &key, &mark)?;
             save_exam_override(write, current, school, &key, row)?;
             undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
@@ -739,7 +728,7 @@ fn apply_intent(
                 // The weekly room then shows on this class too.
                 once = "";
             }
-            let row = crate::schedule::session_room_override(current, school, &key, once)?;
+            let row = exams::session_room_override(current, school, &key, once)?;
             save_exam_override(write, current, school, &key, row)
         }
         WorkspaceIntent::UndoMarkSession { key } => {
@@ -755,7 +744,7 @@ fn apply_intent(
             exam_key,
             course_id,
         } => {
-            let row = crate::schedule::linked_exam_override(
+            let row = exams::linked_exam_override(
                 current,
                 school,
                 &exam_key,
@@ -764,7 +753,7 @@ fn apply_intent(
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::RemoveExam { exam_key } => {
-            let row = crate::schedule::removed_exam_override(current, school, &exam_key)?;
+            let row = exams::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
@@ -797,7 +786,7 @@ fn apply_intent(
             let course = visible_row(current, "courses", &course_id)
                 .ok_or_else(|| "course was not found".to_string())?;
             let receipt = ClassDaysReceipt {
-                extra: crate::schedule::extra_class_dates(course)
+                extra: app_rules::schedule::occurrence::extra_class_dates(course)
                     .map(str::to_owned)
                     .collect(),
                 rows: draft
@@ -831,29 +820,23 @@ fn apply_intent(
                 .unwrap_or_else(|| json!({}));
             object_mut(&mut status, "import status")?.insert(
                 "timetableReviewedAt".into(),
-                Value::String(
-                    crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                ),
+                Value::String(clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
             );
             write.save_setting("importStatus", &status)
         }
         WorkspaceIntent::MarkRecentSeen { list, id } => {
-            let version = crate::schedule::recent_version(current, list, &id)
+            let version = today::recent_version(current, list, &id)
                 .ok_or_else(|| DataError::from("recent item was not found"))?
                 .to_string();
-            save_recent_seen(
-                write,
-                current,
-                [(crate::schedule::recent_key(list, &id), version)],
-            )
+            save_recent_seen(write, current, [(today::recent_key(list, &id), version)])
         }
         WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
         WorkspaceIntent::MarkAllRecentSeen => {
-            let now = crate::clock::now().fixed_offset();
-            save_recent_seen(write, current, crate::schedule::unseen_recent(current, now))
+            let now = clock::now().fixed_offset();
+            save_recent_seen(write, current, today::unseen_recent(current, now))
         }
         WorkspaceIntent::SetClassGroup { semester, group } => {
-            crate::schedule::validate_semester(&semester)?;
+            app_rules::workspace::class_groups::validate_semester(&semester)?;
             let mut groups = current
                 .get("classGroups")
                 .cloned()
@@ -872,15 +855,6 @@ fn apply_intent(
     }
 }
 
-fn normalize_language(value: Option<&str>) -> &'static str {
-    match value.unwrap_or_default().to_ascii_lowercase().as_str() {
-        "ja" | "japanese" | "日本語" => "ja",
-        "en" | "english" | "英語" => "en",
-        "ja-en" => "ja-en",
-        _ => "other",
-    }
-}
-
 /// Records recent items as seen at the `updatedAt` they were shown for.
 fn save_recent_seen(
     write: &WorkspaceWrite<'_, '_>,
@@ -894,7 +868,7 @@ fn save_recent_seen(
     let entries = object_mut(&mut seen, "recent seen")?;
     // Only items still within the recent window can show again, so
     // older entries are dropped instead of kept forever.
-    let since = crate::clock::now() - chrono::Duration::days(crate::schedule::RECENT_DAYS);
+    let since = clock::now() - chrono::Duration::days(today::RECENT_DAYS);
     entries.retain(|_, at| {
         at.as_str()
             .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
@@ -929,7 +903,7 @@ fn session_record(current: &Value, key: &str) -> Result<Option<Value>, DataError
 fn save_exam_override(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    school: &crate::schedule::SchoolReads,
+    school: &school_reads::SchoolReads,
     key: &str,
     row: Option<Value>,
 ) -> Result<(), DataError> {
@@ -940,7 +914,7 @@ fn save_exam_override(
     // A correction the exam adopted from its renamed row moves to the
     // exam's own key.
     if existing.is_none() {
-        if let Some(id) = crate::schedule::adopted_exam_override(current, school, key) {
+        if let Some(id) = exams::adopted_exam_override(current, school, key) {
             delete_visible(
                 write,
                 current,
@@ -1007,12 +981,6 @@ fn visible_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Option<&'a Va
 
 fn revision(value: &Value) -> Option<u64> {
     value.get("rev").and_then(Value::as_u64)
-}
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, DataError> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("record is missing {key}").into())
 }
 fn object_string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_string)

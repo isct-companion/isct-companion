@@ -60,11 +60,13 @@ use objc2_app_kit::{NSDragOperation, NSDraggingInfo};
 use view_input::log_drag;
 use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
 
-use crate::lifecycle::SchoolSite;
 use crate::school_browser_native::{Request, SiteHost};
-use app_core::school_browser::{
-    attachment_shown_in_place, BrowserId, LoadFailure, NavigationDecision, NavigationKind,
-    NewWindowDecision, WindowFeatures,
+use app_core::{
+    ports::{
+        BrowserId, LoadFailure, NavigationDecision, NavigationKind, NewWindowDecision,
+        WindowFeatures,
+    },
+    school::{attachment_shown_in_place, SchoolSite},
 };
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};

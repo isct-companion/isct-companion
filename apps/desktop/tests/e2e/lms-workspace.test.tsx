@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { Activity, act, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  SchoolProfileSession,
+  SchoolSessionSnapshot,
+} from "@app/generated/persistence";
 import {
   advance,
   buttonByText,
   click,
   installComponentHost,
   mount,
+  schoolProfiles,
   typeInto,
   until,
   workspaceFixture,
@@ -791,6 +796,7 @@ describe("course links", () => {
     const opened: string[] = [];
     const { host } = await view(
       <RichContent
+        courseId="course-1"
         html={
           '<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'
         }
@@ -811,6 +817,7 @@ describe("course links", () => {
     const asked: [string, boolean][] = [];
     const { host } = await view(
       <RichContent
+        courseId="course-1"
         html={
           `<ul><li><a href="${lms}/week.zip" class="lmsFile">Week 1</a> Submit by Friday</li>` +
           `<li><a href="${lms}/notes.pdf" class="lmsFile">Notes</a> <strong>Read first</strong></li></ul>` +
@@ -834,5 +841,82 @@ describe("course links", () => {
       `${lms}/notes.pdf`,
       "https://example.org/week.zip",
     ]);
+  });
+
+  // A picture is always in the link it opens, as Core writes it (`lms_html`).
+  it("draws a picture, leaves its file card when it cannot load, and tries again after a sign-in", async () => {
+    await installComponentHost({ workspace: workspaceFixture() });
+    const { RichContent } = await import("@app/features/lms/RichContent");
+    const { schoolSessions } = await import("@app/platform/school-session");
+    let revision = 0;
+    const session = (
+      state: SchoolProfileSession["state"],
+    ): SchoolSessionSnapshot => ({
+      revision: ++revision,
+      profiles: schoolProfiles(state, state),
+    });
+    let report: (snapshot: SchoolSessionSnapshot) => void = () => {};
+    schoolSessions.attach({
+      onSchoolSession: async (handler) => {
+        report = handler;
+        return () => {};
+      },
+      schoolSessionSnapshot: async () => session("needs-web"),
+    });
+    const source = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/board.png";
+    const opened: string[][] = [];
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <RichContent
+          courseId={COURSE_ID}
+          html={`<p>Plan <a href="${source}" class="lmsFile"><img src="${source}" alt="Board" width="640" height="480"></a></p>`}
+          openLink={(url, title) => opened.push([url, title])}
+        />
+      </Activity>
+    );
+    const { host, root } = await view(page("visible"));
+    const picture = () => host.querySelector("img");
+    expect(picture()?.alt).toBe("Board");
+    const asked = new URL(picture()!.src);
+    expect(asked.protocol).toBe("lmsfile:");
+    expect(asked.searchParams.get("u")).toBe(source);
+    expect(asked.searchParams.get("course")).toBe(COURSE_ID);
+    // Without `download` Core keeps to the automatic download limit.
+    expect(asked.searchParams.has("download")).toBe(false);
+    await click(picture()!);
+
+    await act(async () => void picture()!.dispatchEvent(new Event("error")));
+    expect(picture()).toBeNull();
+    expect(host.textContent).toContain("Board");
+    await click(host.querySelector("a")!);
+    expect(opened).toEqual([
+      [source, "Board"],
+      [source, "Board"],
+    ]);
+
+    // Signing in happens in Settings, with the course page hidden.
+    await act(async () => root.render(page("hidden")));
+    await act(async () => report(session("normal")));
+    await act(async () => root.render(page("visible")));
+    expect(picture()).not.toBeNull();
+
+    // A link to a picture file is its card, whose tile is the same picture.
+    const linked = await view(
+      <RichContent
+        courseId={COURSE_ID}
+        html={`<a href="${source}" class="lmsFile">Board</a> <a href="${source}.pdf" class="lmsFile">Notes</a>`}
+        openLink={() => {}}
+      />,
+    );
+    const tiles = () => linked.host.querySelectorAll("img");
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0].src).toBe(asked.href);
+    await act(async () => void tiles()[0].dispatchEvent(new Event("error")));
+    expect(tiles()).toHaveLength(0);
+    expect(linked.host.querySelectorAll("svg")).toHaveLength(2);
+    await act(async () => report(session("signing-in")));
+    await act(async () => report(session("normal")));
+    expect(tiles()).toHaveLength(1);
+    schoolSessions.reset();
   });
 });

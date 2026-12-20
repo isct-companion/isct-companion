@@ -44,7 +44,7 @@ import { schoolSessions } from "@app/platform/school-session";
  * - ZXing camera/canvas decoding is replaced by controlled results; account
  *   selection, draft replacement and explicit credential saves remain real.
  *
- * Matrix OCR is not driven here: recognition on real card photos is app-ocr's
+ * Matrix OCR is not driven here: recognition on real card photos is tool-matrix's
  * (the MATRIX_PHOTO test) and the camera and photo flows are OCR-CAMPUS-CARD.
  *
  * `mountApp` must stay the first thing that imports the shell: `platform/native.ts`
@@ -1214,7 +1214,7 @@ const departmentSelect = (pane: HTMLElement) =>
 const finderDepartments = () =>
   (
     JSON.parse(
-      readRepoFile("crates/app-core/src/course_query/departments.json"),
+      readRepoFile("crates/app-rules/src/school/departments.json"),
     ) as { id: string; name: { en: string } }[]
   ).map((department) => ({ ...department, name: department.name.en }));
 
@@ -1709,11 +1709,12 @@ describe("Page redesign", () => {
         expect(own).toEqual({ css: ".card { margin: 0 }", js: "" }),
       );
       await wait(() => expect(buttonIn(pane, "Save").disabled).toBe(true));
+      // Whether it is edited comes from another query than the source.
+      await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(false));
       await clickButton(pane, "Reset");
       await answerDialog("Reset");
       await wait(() => expect(css().value).toBe(builtIn.css));
       expect(own).toEqual({ css: "", js: "" });
-      // Whether it is edited comes from another query than the source.
       await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(true));
     },
     TIMEOUT,

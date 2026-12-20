@@ -99,7 +99,7 @@ pub(super) fn distance_to_edges(polygons: &[Rings], point: Position) -> f64 {
 }
 
 /// A box as `[west, south, east, north]`.
-pub(super) type Rect = [f64; 4];
+pub(super) use super::export::Rect;
 
 /// Whether segments `a`–`b` and `c`–`d` cross or touch.
 fn segments_meet(a: Position, b: Position, c: Position, d: Position) -> bool {

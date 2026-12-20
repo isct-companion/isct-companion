@@ -3,7 +3,8 @@ use super::{
     identity::{SavedSession, SessionToken},
     ExamError,
 };
-use crate::oauth::{
+use app_infra::oauth::{
+    self,
     code_exchange::{self, CodeExchange, OAuthClient, Options},
     NativeBrowserAuth,
 };
@@ -74,10 +75,9 @@ pub(super) async fn connect(
         nonce: Some(&nonce),
     };
     #[cfg(target_os = "ios")]
-    let (pending, callback) = crate::oauth::authorize(client, options, browser, cancel).await?;
+    let (pending, callback) = oauth::authorize(client, options, browser, cancel).await?;
     #[cfg(not(target_os = "ios"))]
-    let (pending, callback) =
-        crate::oauth::authorize(&client.id, 0, options, browser, cancel).await?;
+    let (pending, callback) = oauth::authorize(&client.id, 0, options, browser, cancel).await?;
     tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(ExamError::Cancelled),

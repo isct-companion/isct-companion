@@ -19,13 +19,25 @@ mod writes;
 
 pub use registry::{tools, Effect, ToolSpec};
 
-use crate::course_files::CourseFiles;
-use crate::data::{AgentWriteError, DataError, DataStore};
-use crate::error_code::{CoreFailure, ErrorCode};
-use crate::plan::PlanHints;
-use crate::submissions::{SubmissionError, SubmissionService};
-use crate::workspace_changes::WorkspaceChange;
-use crate::workspaces::AssignmentWorkspaces;
+use crate::{
+    assignments::{
+        submissions::{SubmissionError, SubmissionService, Submissions},
+        workspaces::AssignmentWorkspaces,
+    },
+    course_files::CourseFiles,
+    Core,
+};
+use app_jobs::sync::PlanHints;
+use app_local::store::{AgentWriteError, DataError, DataStore};
+use app_rules::{
+    error::{Coded, CoreFailure, ErrorCode, RuleError},
+    workspace::{
+        changes::WorkspaceChange,
+        dates::Term,
+        records::{self, text},
+    },
+};
+use app_school::session;
 use serde_json::Value;
 use std::sync::Arc;
 use thiserror::Error;
@@ -42,15 +54,43 @@ pub enum AgentError {
     Conflict(String),
     #[error("{0}")]
     Compatibility(String),
-    #[error("{0}")]
-    Storage(String),
+    #[error(transparent)]
+    Data(#[from] DataError),
     #[error("{0}")]
     Unavailable(String),
+    #[error("{}", .0.detail)]
+    Core(#[from] CoreFailure),
     #[error(transparent)]
-    Diagnostics(#[from] crate::diagnostics::DiagnosticsError),
+    Diagnostics(#[from] app_infra::diagnostics::DiagnosticsError),
     /// An LMS write tool's failure, under its `submission-*` code.
     #[error(transparent)]
     Submission(SubmissionError),
+}
+
+impl Coded for AgentError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Disabled => ErrorCode::AgentDisabled,
+            Self::UnknownTool | Self::InvalidInput(_) => ErrorCode::InvalidInput,
+            Self::Conflict(_) => ErrorCode::Conflict,
+            Self::Compatibility(_) => ErrorCode::Compatibility,
+            Self::Data(error) => error.code(),
+            Self::Unavailable(_) => ErrorCode::Unavailable,
+            Self::Core(error) => error.code(),
+            Self::Diagnostics(error) => error.code(),
+            Self::Submission(error) => error.code(),
+        }
+    }
+
+    fn params(&self) -> std::collections::HashMap<String, String> {
+        match self {
+            Self::Data(error) => error.params(),
+            Self::Core(error) => error.params(),
+            Self::Submission(error) => error.params(),
+            Self::Diagnostics(error) => error.params(),
+            _ => Default::default(),
+        }
+    }
 }
 
 impl From<&str> for AgentError {
@@ -63,36 +103,9 @@ impl From<String> for AgentError {
         Self::InvalidInput(message)
     }
 }
-impl From<DataError> for AgentError {
-    fn from(error: DataError) -> Self {
-        match error {
-            DataError::ExamUnavailable => Self::Unavailable(error.to_string()),
-            DataError::InvalidInput(message) => Self::InvalidInput(message),
-            DataError::StudyProfile(error) => Self::InvalidInput(error.to_string()),
-            DataError::Conflict(message) => Self::Conflict(message),
-            DataError::Compatibility(message) => Self::Compatibility(message),
-            DataError::Storage(message) => Self::Storage(message),
-            DataError::Open(error) => Self::Storage(error.to_string()),
-        }
-    }
-}
-impl From<crate::schedule::ScheduleError> for AgentError {
-    fn from(error: crate::schedule::ScheduleError) -> Self {
-        match error {
-            crate::schedule::ScheduleError::ExamUnavailable => Self::Unavailable(error.to_string()),
-            crate::schedule::ScheduleError::InvalidInput(message) => Self::InvalidInput(message),
-            crate::schedule::ScheduleError::Compatibility(message) => Self::Compatibility(message),
-        }
-    }
-}
-/// An operation fails under Core's own codes.
-impl From<CoreFailure> for AgentError {
-    fn from(failure: CoreFailure) -> Self {
-        match failure.code {
-            ErrorCode::InvalidInput | ErrorCode::NoteTooLarge => Self::InvalidInput(failure.detail),
-            ErrorCode::Storage | ErrorCode::WriteDenied => Self::Storage(failure.detail),
-            _ => Self::Compatibility(failure.detail),
-        }
+impl From<RuleError> for AgentError {
+    fn from(error: RuleError) -> Self {
+        DataError::from(error).into()
     }
 }
 impl From<AgentWriteError> for AgentError {
@@ -103,10 +116,6 @@ impl From<AgentWriteError> for AgentError {
         }
     }
 }
-
-/// Core's submission service, opened with Core, or why it could not open
-/// (a ledger another build wrote, an unreadable data folder).
-pub(crate) type Submissions = Arc<Result<SubmissionService, String>>;
 
 #[derive(Clone)]
 pub struct AgentService {
@@ -120,7 +129,7 @@ pub struct AgentService {
     now: fn() -> chrono::DateTime<chrono::Utc>,
     /// The school sessions the dev-only school tools send with.
     #[cfg(debug_assertions)]
-    sessions: crate::school_session::SchoolSessions,
+    sessions: session::SchoolSessions,
 }
 
 impl AgentService {
@@ -130,7 +139,7 @@ impl AgentService {
         sync: PlanHints,
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
-        #[cfg(debug_assertions)] sessions: crate::school_session::SchoolSessions,
+        #[cfg(debug_assertions)] sessions: session::SchoolSessions,
     ) -> Self {
         Self {
             store,
@@ -138,7 +147,7 @@ impl AgentService {
             sync,
             workspaces,
             submissions,
-            now: crate::clock::now,
+            now: app_infra::clock::now,
             #[cfg(debug_assertions)]
             sessions,
         }
@@ -169,7 +178,7 @@ impl AgentService {
                 files: &self.files,
                 sync: &self.sync,
                 workspaces: &self.workspaces,
-                submissions: self.submissions.as_ref().as_ref().map_err(String::as_str),
+                submissions: self.submissions.as_ref().as_ref(),
                 view: &view,
                 now: jst((self.now)())?,
                 #[cfg(debug_assertions)]
@@ -180,7 +189,25 @@ impl AgentService {
     }
 }
 
-type View = (Arc<Value>, Arc<crate::schedule::SchoolReads>);
+impl Core {
+    /// The tools as they run on this Core.
+    pub fn agent(&self) -> AgentService {
+        AgentService::new(
+            self.store.clone(),
+            self.course_files.clone(),
+            self.sync.hints(),
+            self.assignment_workspaces.clone(),
+            self.submissions.clone(),
+            #[cfg(debug_assertions)]
+            self.sessions().clone(),
+        )
+    }
+}
+
+type View = (
+    Arc<Value>,
+    Arc<app_rules::schedule::school_reads::SchoolReads>,
+);
 
 /// What a tool runs against: the store, and the view its declared changes
 /// load (tests swap in a view over every field).
@@ -189,12 +216,12 @@ pub(crate) struct Context<'a> {
     files: &'a CourseFiles,
     sync: &'a PlanHints,
     workspaces: &'a AssignmentWorkspaces,
-    submissions: Result<&'a SubmissionService, &'a str>,
+    submissions: Result<&'a SubmissionService, &'a CoreFailure>,
     view: &'a dyn Fn() -> Result<View, AgentError>,
     /// One moment for the whole call, in Japan time.
     now: chrono::DateTime<chrono::FixedOffset>,
     #[cfg(debug_assertions)]
-    sessions: &'a crate::school_session::SchoolSessions,
+    sessions: &'a session::SchoolSessions,
 }
 
 impl Context<'_> {
@@ -205,12 +232,10 @@ impl Context<'_> {
 
 /// The fields of the shared view cache that `reads` name.
 fn load_view(store: &DataStore, reads: &[WorkspaceChange]) -> Result<View, AgentError> {
-    let fields = crate::workspace_changes::loaded_fields(reads.iter().copied());
+    let fields = app_rules::workspace::changes::loaded_fields(reads.iter().copied());
     let (workspace, school, _) = store.view(&fields)?;
     Ok((workspace, school))
 }
-
-use crate::schedule::text;
 
 /// School requests are async; a tool runs on a blocking thread of the shell's
 /// runtime, so it waits for them there.
@@ -228,26 +253,15 @@ fn non_empty<'a>(value: &'a str, name: &str) -> Result<&'a str, AgentError> {
 }
 
 fn visible_rows(workspace: &Value, key: &str) -> Vec<Value> {
-    crate::schedule::array(workspace, key)
+    records::array(workspace, key)
         .iter()
-        .filter(|row| crate::schedule::visible(row))
+        .filter(|row| records::visible(row))
         .cloned()
         .collect()
 }
 
-/// `YYYY-nQ` → (year, quarter).
-fn parse_term(term: &str) -> Result<(i64, &str), AgentError> {
-    let invalid = || format!("term must look like 2026-3Q, got {term}");
-    let (year, quarter) = term.split_once('-').ok_or_else(invalid)?;
-    let year = year
-        .parse::<i64>()
-        .ok()
-        .filter(|year| (1000..=9999).contains(year))
-        .ok_or_else(invalid)?;
-    if !matches!(quarter, "1Q" | "2Q" | "3Q" | "4Q") {
-        return Err(invalid().into());
-    }
-    Ok((year, quarter))
+fn parse_term(term: &str) -> Result<Term, AgentError> {
+    Term::parse(term).map_err(|_| format!("term must look like 2026-3Q, got {term}").into())
 }
 
 fn jst(
@@ -259,7 +273,7 @@ fn jst(
 }
 
 fn fallback_term(date: chrono::NaiveDate) -> String {
-    crate::schedule::Term::by_month(date).to_string()
+    Term::by_month(date).to_string()
 }
 
 #[cfg(test)]

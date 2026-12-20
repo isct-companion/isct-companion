@@ -88,7 +88,7 @@ syncs it when the catalog changes on `main`. When moving a feature, update its p
 
 1. Read [AGENTS.md](AGENTS.md) and the [development guide](docs/development.md).
 2. Create a branch from the current `main`, install dependencies with `yarn install --immutable`, and run `yarn desktop:dev`.
-3. Keep domain rules, persistence and mutations in `crates/app-core`; the desktop interface renders Core read models and forwards intents.
+3. Keep domain rules, persistence and mutations in the owning [Core crate](docs/development.md#where-core-code-goes). The desktop interface renders Core read models and forwards intents.
 4. Open a draft pull request to `main` early to get checks on the proposed merge. Explain the user-visible result and verification. Include screenshots for visible interface changes. Its title and description become the commit message.
 5. Use the `Platform checks` result to choose any narrower local checks you need. Try UI changes in the affected apps. See the [test guide](apps/desktop/tests/README.md) for the CI suites.
 6. Fix problems on the same branch until `Platform checks` passes, updating the branch if `main` moved. The pull request is then squashed into one commit on `main`.

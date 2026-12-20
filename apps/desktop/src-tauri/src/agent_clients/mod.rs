@@ -8,7 +8,10 @@ mod bundle;
 mod config;
 
 use crate::{agent_server::ConnectionInfo, command_error::failed, CommandError};
-use app_core::{error_code::ErrorCode, storage::durable_replace};
+use app_core::{
+    error::ErrorCode,
+    process::{durable_replace, failure_text},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     io::ErrorKind,
@@ -215,7 +218,7 @@ fn edit(
         return Ok(());
     }
     let target = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    durable_replace(&target, after.as_bytes()).map_err(unfinished)
+    durable_replace(&target, after.as_bytes()).map_err(|error| unfinished(failure_text(&error)))
 }
 
 async fn run_claude(args: &[&str]) -> Result<Output, String> {

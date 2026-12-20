@@ -1,4 +1,5 @@
 //! Native school-view transport and presentation. Core owns every domain transition.
+use crate::school_web::{apply_bounds, create_webview, NativeWebview};
 /// The platform's school-view host: the engine's own delegates or event
 /// handlers, and the popups they open.
 #[cfg(target_os = "macos")]
@@ -6,11 +7,17 @@ use crate::school_webkit as host;
 #[cfg(windows)]
 use crate::school_webview2 as host;
 use crate::{failed, CommandError};
-use crate::{
-    lifecycle::SchoolSite,
-    school_web::{apply_bounds, create_webview, NativeWebview},
+use app_core::{
+    error::ErrorCode,
+    ports::{
+        BecameDownload, Browser, BrowserAction, BrowserCommand, BrowserError, BrowserFuture,
+        BrowserId, BrowserListener, DenyReason, DownloadDisposition, History, LoadFailed,
+        LoadFailure, NavigationDecision, NavigationKind, NavigationRequest, NewWindowDecision,
+        NewWindowRequest, PageId, PageLoaded, SchoolWebSurface, WindowFeatures,
+    },
+    process::RuntimeTasks,
+    school::{SchoolBrowserEngine, SchoolSite, SchoolWebEntry},
 };
-use app_core::{error_code::ErrorCode, runtime_tasks::RuntimeTasks, school_browser::*};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -24,7 +31,7 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::mpsc;
 use url::Url;
 
-pub(crate) use app_core::school_browser::SchoolWebResult;
+pub(crate) use app_core::school::SchoolWebResult;
 #[cfg(target_os = "macos")]
 pub(crate) const SCHOOL_DATA_STORE: [u8; 16] = [
     0x63, 0x61, 0x6d, 0x70, 0x75, 0x73, 0x2d, 0x6c, 0x69, 0x66, 0x65, 0x2d, 0x77, 0x65, 0x62, 0x31,
@@ -106,7 +113,7 @@ struct PopupRecord {
     page: AtomicU64,
 }
 /// A view with a store of its own for signing in by hand
-/// (`SchoolBrowser::ensure_apart`), from when Core asks for it.
+/// (`Browser::ensure_isolated`), from when Core asks for it.
 struct Apart {
     /// The sites it stands in for.
     over: Vec<SchoolSite>,
@@ -119,7 +126,7 @@ struct Presentation {
     popups: HashMap<BrowserId, PopupRecord>,
     visible: Option<SchoolSite>,
     /// Views Core is signing in: out of sight and out of input, Core's
-    /// panel in their place (`SchoolBrowser::cover`).
+    /// panel in their place (`Browser::cover`).
     covered: std::collections::HashSet<BrowserId>,
     bounds: WebBounds,
     /// The zoom the surface last set, for a sign-in view, which opens by
@@ -181,7 +188,7 @@ enum Operation {
 /// This queue serializes native dispatch only. It has no login/pull/session policy.
 pub(crate) struct NativeBrowser {
     app: Mutex<Option<AppHandle>>,
-    listener: Mutex<Option<Weak<dyn SchoolBrowserListener>>>,
+    listener: Mutex<Option<Weak<dyn BrowserListener<SchoolSite>>>>,
     presentation: Mutex<Presentation>,
     sender: mpsc::UnboundedSender<Operation>,
     tasks: RuntimeTasks,
@@ -228,7 +235,7 @@ impl NativeBrowser {
         }
         Ok(this)
     }
-    pub(crate) fn listener(&self) -> Option<Arc<dyn SchoolBrowserListener>> {
+    pub(crate) fn listener(&self) -> Option<Arc<dyn BrowserListener<SchoolSite>>> {
         self.listener.lock().ok()?.as_ref()?.upgrade()
     }
     pub(crate) fn app(&self) -> Result<AppHandle, BrowserError> {
@@ -275,7 +282,7 @@ impl NativeBrowser {
             Operation::Dispatch(BrowserCommand {
                 browser,
                 action,
-                command: BrowserAction::EvalOtp { page, script },
+                command: BrowserAction::EvalOnPage { page, script },
             }) => {
                 let Some(listener) = self.listener() else {
                     return;
@@ -286,13 +293,13 @@ impl NativeBrowser {
                         .map_err(|_| "OTP page is unavailable.".to_string())?;
                     if self.current_page(browser) != Some(page)
                         || !view.window().is_visible().unwrap_or(false)
-                        || !listener.otp_script_allowed(page, action, &url)
+                        || !listener.script_allowed(page, action, &url)
                     {
                         return Err("OTP page changed.".into());
                     }
                     let listener = listener.clone();
                     view.eval_with_callback(script.0, move |raw| {
-                        listener.otp_script_result(
+                        listener.script_result(
                             page,
                             action,
                             serde_json::from_str::<String>(&raw).ok(),
@@ -301,7 +308,7 @@ impl NativeBrowser {
                     .map_err(|_| "OTP script could not run.".into())
                 });
                 if sent.is_err() {
-                    listener.otp_script_result(page, action, None);
+                    listener.script_result(page, action, None);
                 }
                 return;
             }
@@ -323,7 +330,9 @@ impl NativeBrowser {
                     BrowserAction::GoBack => crate::school_web::go(&view, true),
                     BrowserAction::GoForward => crate::school_web::go(&view, false),
                     BrowserAction::Eval(script) => view.eval(&script).map_err(|e| e.to_string()),
-                    BrowserAction::EvalOtp { .. } => Err("OTP evaluation requires a page.".into()),
+                    BrowserAction::EvalOnPage { .. } => {
+                        Err("OTP evaluation requires a page.".into())
+                    }
                 });
                 (id, cause, result)
             }
@@ -499,7 +508,7 @@ impl NativeBrowser {
     }
     /// A main view for reaching the school views' cookie store, `None` when
     /// none is open. It answers behind the operations queued before it, so a
-    /// view Core asked for just before (`SchoolBrowser::ensure`) is open by
+    /// view Core asked for just before (`Browser::ensure`) is open by
     /// then: Core writes a cold view's cookies right after asking for it.
     #[cfg(windows)]
     pub(crate) fn store_view(
@@ -596,7 +605,7 @@ impl NativeBrowser {
             BrowserAction::GoBack => Command::GoBack,
             BrowserAction::GoForward => Command::GoForward,
             BrowserAction::Eval(script) => Command::Evaluate(script),
-            BrowserAction::EvalOtp { .. } => {
+            BrowserAction::EvalOnPage { .. } => {
                 return Err(BrowserError::Dispatch(
                     "OTP evaluation belongs to the main view.".into(),
                 ))
@@ -855,8 +864,8 @@ impl NativeBrowser {
         Ok(())
     }
 }
-impl SchoolBrowser for NativeBrowser {
-    fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
+impl Browser<SchoolSite> for NativeBrowser {
+    fn attach(&self, listener: Weak<dyn BrowserListener<SchoolSite>>) -> Result<(), BrowserError> {
         *self.listener.lock().map_err(|_| BrowserError::Stopped)? = Some(listener);
         Ok(())
     }
@@ -871,7 +880,7 @@ impl SchoolBrowser for NativeBrowser {
         self.send(Operation::Ensure(id, url))
     }
     /// The sites it stands in for leave the screen first, not once it exists.
-    fn ensure_apart(
+    fn ensure_isolated(
         &self,
         id: BrowserId,
         url: Url,
@@ -885,10 +894,10 @@ impl SchoolBrowser for NativeBrowser {
         self.send(Operation::Present)?;
         self.send(Operation::Ensure(id, url))
     }
-    fn apart_cookies(
+    fn isolated_cookies(
         &self,
         id: BrowserId,
-    ) -> BrowserFuture<'_, Vec<app_core::school_session::WebCookieRead>> {
+    ) -> BrowserFuture<'_, Vec<app_core::ports::WebCookieRead>> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let asked = self.with_view(id, |view| {
             view.with_webview(move |platform| crate::school_cookies::read_view(platform, sender))
@@ -980,10 +989,10 @@ impl SchoolBrowser for NativeBrowser {
 #[derive(Clone)]
 pub(crate) struct SchoolWebController {
     native: Arc<NativeBrowser>,
-    pub(crate) engine: Arc<SchoolBrowserEngine>,
+    pub(crate) engine: SchoolBrowserEngine,
 }
 impl SchoolWebController {
-    pub(crate) fn new(native: Arc<NativeBrowser>, engine: Arc<SchoolBrowserEngine>) -> Self {
+    pub(crate) fn new(native: Arc<NativeBrowser>, engine: SchoolBrowserEngine) -> Self {
         Self { native, engine }
     }
     pub(crate) fn configure(

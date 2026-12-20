@@ -78,9 +78,8 @@
 
 | パス | 内容 |
 | --- | --- |
-| [`crates/app-core`](crates/app-core) | Rust コア：同期、学内サイトとの通信、時間割と試験のロジック、MCP サーバー |
-| [`crates/adpt-isct`](crates/adpt-isct) | コアが使う Science Tokyo のページ解析・ページスクリプト・URL |
-| [`crates/app-ocr`](crates/app-ocr) | 端末内で動くマトリクス表の読み取り |
+| [コアのクレート](docs/development.md#where-core-code-goes) | Rust の共通 API、バックグラウンド処理、ローカルデータ、学内サイトとの通信、基盤、ドメインルール |
+| [`crates/tool-matrix`](crates/tool-matrix) | 端末内で動くマトリクス表の読み取り |
 | [`crates/app-ffi`](crates/app-ffi) | モバイルアプリ向け FFI |
 | [`apps/desktop`](apps/desktop) | macOS・Windows 版（Tauri 2 · React） |
 | [`apps/ios`](apps/ios) | iPhone・iPad 版（SwiftUI） |

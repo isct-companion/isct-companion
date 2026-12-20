@@ -1,5 +1,5 @@
 //! One parsed export with its indexes, and the rules over it: where the room
-//! or building a room string names (`crate::rooms`) is, which building and floor the camera shows,
+//! or building a room string names (`app_rules::rooms`) is, which building and floor the camera shows,
 //! and what a tap hits. Buildings, levels and units are export indexes here;
 //! a level is the index into its building's `levels`.
 use super::{
@@ -9,8 +9,10 @@ use super::{
     CampusMapBounds, CampusMapCardKind, CampusMapLevel, CampusMapPlace, CampusMapPoint,
     CampusMapPolygon,
 };
-use crate::locale::ContentLanguage;
-use crate::rooms::{key, positions, Meaning, RoomTable};
+use app_rules::{
+    rooms::{key, positions, Meaning, RoomTable},
+    text::locale::ContentLanguage,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -521,7 +523,7 @@ impl Map {
         self.buildings[&self.export.rooms[room].building_id]
     }
 
-    /// What the room is called (`crate::rooms`), without the building the map
+    /// What the room is called (`app_rules::rooms`), without the building the map
     /// shows beside it; before a table is
     /// stored, as its floor plan prints it.
     pub(super) fn room_label(&self, room: usize, language: ContentLanguage) -> String {

@@ -132,6 +132,15 @@ fn sync_name(ident: &syn::Ident) -> Option<syn::Ident> {
         .find(|(from, _)| ident == from)
         .map(|(_, to)| syn::Ident::new(to, ident.span()))
 }
+/// Where the sync's wire types are, whose names get the prefix.
+const SYNC_FILES: [&str; 6] = [
+    "../../app-school/src/session/reach.rs",
+    "../../app-jobs/src/engine/mod.rs",
+    "../../app-jobs/src/engine/wake.rs",
+    "../../app-jobs/src/school/intents.rs",
+    "../../app-jobs/src/school/holds.rs",
+    "../../app-jobs/src/status/mod.rs",
+];
 struct SyncRenames;
 impl VisitMut for SyncRenames {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -142,6 +151,32 @@ impl VisitMut for SyncRenames {
             }
         }
         syn::visit_mut::visit_type_path_mut(self, path);
+    }
+}
+/// The web view port, generic over the site its views belong to. The shells
+/// see it at the school's sites, under the names `app_school::browser` gives it.
+const WEB_VIEW_PORT: &str = "../../app-infra/src/web_view/port.rs";
+struct SchoolWebView;
+impl VisitMut for SchoolWebView {
+    fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
+    fn visit_generics_mut(&mut self, generics: &mut syn::Generics) {
+        *generics = syn::Generics::default();
+    }
+    fn visit_path_segment_mut(&mut self, segment: &mut syn::PathSegment) {
+        let at_site: PathArguments = PathArguments::AngleBracketed(syn::parse_quote!(<S>));
+        if segment.arguments == at_site {
+            segment.arguments = PathArguments::None;
+        }
+        syn::visit_mut::visit_path_segment_mut(self, segment);
+    }
+    fn visit_ident_mut(&mut self, ident: &mut syn::Ident) {
+        let name = match ident.to_string().as_str() {
+            "S" => "SchoolSite",
+            "Surface" => "SchoolWebSurface",
+            "FailedLoad" => "SchoolWebFailure",
+            _ => return,
+        };
+        *ident = syn::Ident::new(name, ident.span());
     }
 }
 fn read_items(path: &Path) -> Result<Vec<Item>, Box<dyn std::error::Error>> {
@@ -158,13 +193,13 @@ fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::err
             Item::Macro(item) if item.mac.path.is_ident("codes") => Some(item.mac.tokens),
             _ => None,
         })
-        .ok_or("error_code.rs has no `codes!` table")?;
+        .ok_or("error.rs has no `codes!` table")?;
     let variants = table.into_iter().filter_map(|token| match token {
         proc_macro2::TokenTree::Ident(variant) => Some(variant),
         _ => None,
     });
     Ok(quote! {
-        pub use app_core::error_code::ErrorCode;
+        pub use app_core::error::ErrorCode;
         #[uniffi::remote(Enum)]
         pub enum ErrorCode { #(#variants,)* }
     })
@@ -175,53 +210,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let files = [
         "workspace/mod.rs",
         "exam_share/model.rs",
-        "workspace_changes.rs",
-        "announcements.rs",
-        "study_profile.rs",
-        "schedule/mod.rs",
-        "schedule/timing.rs",
-        "schedule/course_detail.rs",
-        "schedule/preferences.rs",
-        "schedule/course_content.rs",
-        "schedule/lesson_plan.rs",
-        "schedule/lms_html.rs",
-        "schedule/exam_courses.rs",
-        "schedule/exams.rs",
-        "schedule/search.rs",
-        "schedule/event_draft.rs",
-        "schedule/class_room.rs",
-        "schedule/lecture_list.rs",
-        "schedule/calendar.rs",
-        "schedule/occurrence/mod.rs",
-        "schedule/alternation.rs",
-        "schedule/tasks.rs",
-        "schedule/assignment_board.rs",
-        "schedule/today.rs",
-        "schedule/today_agenda.rs",
-        "schedule/range.rs",
-        "schedule/reminders/mod.rs",
-        "schedule/reminders/mobile.rs",
-        "schedule/ics.rs",
-        "course_query/mod.rs",
-        "catalog.rs",
-        "course_query/contracts.rs",
-        "school_auth/mod.rs",
+        "../../app-rules/src/workspace/changes.rs",
+        "../../app-rules/src/announcements/mod.rs",
+        "../../app-rules/src/workspace/study_profile.rs",
+        "../../app-rules/src/views/query.rs",
+        "../../app-rules/src/views/overview.rs",
+        "../../app-rules/src/schedule/course_scope.rs",
+        "../../app-rules/src/workspace/records.rs",
+        "../../app-rules/src/workspace/periods.rs",
+        "../../app-rules/src/workspace/checks.rs",
+        "../../app-rules/src/workspace/class_groups.rs",
+        "../../app-rules/src/workspace/notifications.rs",
+        "../../app-rules/src/schedule/axis.rs",
+        "../../app-rules/src/views/course_detail.rs",
+        "../../app-rules/src/views/preferences.rs",
+        "../../app-rules/src/views/course_content.rs",
+        "../../app-rules/src/schedule/lesson_plan.rs",
+        "../../app-rules/src/views/lms_html.rs",
+        "../../app-rules/src/views/exam_courses.rs",
+        "../../app-rules/src/schedule/exams/view.rs",
+        "../../app-rules/src/schedule/exams/link.rs",
+        "../../app-rules/src/views/search.rs",
+        "../../app-rules/src/views/event_form.rs",
+        "../../app-rules/src/schedule/class_room.rs",
+        "../../app-rules/src/views/lecture_list.rs",
+        "../../app-rules/src/schedule/calendar.rs",
+        "../../app-rules/src/schedule/occurrence/mod.rs",
+        "../../app-rules/src/schedule/alternation.rs",
+        "../../app-rules/src/schedule/tasks.rs",
+        "../../app-rules/src/views/assignment_board.rs",
+        "../../app-rules/src/views/today.rs",
+        "../../app-rules/src/views/today_agenda.rs",
+        "../../app-rules/src/views/timetable.rs",
+        "../../app-rules/src/schedule/reminders/mod.rs",
+        "../../app-rules/src/schedule/reminders/delivery.rs",
+        "../../app-rules/src/views/ics.rs",
+        "../../app-rules/src/finder/mod.rs",
+        "../../app-rules/src/finder/contracts.rs",
+        "../../app-school/src/session/auth/mod.rs",
         "saved_secrets.rs",
-        "school_service.rs",
-        "school_session/mod.rs",
-        "school_browser/mod.rs",
-        "school_browser/port.rs",
-        "school_browser/otp_types.rs",
-        "lifecycle.rs",
-        "cloud_sync/mod.rs",
-        "cloud_credentials.rs",
-        "data/restore_preview.rs",
-        "plan/mod.rs",
-        "app_updates/model.rs",
-        "course_materials.rs",
-        "file_preview/mod.rs",
-        "storage.rs",
-        "../../adpt-isct/src/lms.rs",
+        "../../app-jobs/src/events.rs",
+        "../../app-jobs/src/school/kyomu.rs",
+        "../../app-school/src/session/mod.rs",
+        "../../app-school/src/session/reach.rs",
+        "../../app-school/src/browser/mod.rs",
+        "../../app-rules/src/school/styles.rs",
+        WEB_VIEW_PORT,
+        "../../app-school/src/browser/otp_types.rs",
+        "../../app-rules/src/school/site.rs",
+        "../../app-jobs/src/cloud/state.rs",
+        "../../app-jobs/src/cloud/credentials.rs",
+        "../../app-local/src/store/restore_preview.rs",
+        "../../app-jobs/src/engine/mod.rs",
+        "../../app-jobs/src/engine/wake.rs",
+        "../../app-jobs/src/school/intents.rs",
+        "../../app-jobs/src/school/holds.rs",
+        "../../app-jobs/src/status/mod.rs",
+        "reset.rs",
+        "../../app-jobs/src/public/updates/model.rs",
+        "course_files/materials.rs",
+        "../../app-rules/src/files/viewer.rs",
+        "../../app-local/src/files/storage.rs",
+        "../../app-rules/src/school/lms.rs",
     ];
     // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.
     let mut output = quote! {
@@ -230,7 +280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use std::collections::{HashMap, HashMap as BTreeMap};
         use crate::error::CoreFailure;
     };
-    output.extend(error_codes(&core.join("error_code.rs"))?);
+    output.extend(error_codes(&core.join("../../app-rules/src/error.rs"))?);
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
     for name in files.into_iter().chain(campus_map) {
@@ -242,10 +292,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let child = module.ident.to_string();
                 if matches!(
                     (name, child.as_str()),
-                    ("schedule/occurrence/mod.rs", "planning")
-                        | ("course_query/mod.rs", "catalog" | "clash" | "conditions")
-                        | ("school_auth/mod.rs", "matrix")
-                        | ("school_session/mod.rs", "presentation" | "snapshot")
+                    (
+                        "../../app-rules/src/schedule/occurrence/mod.rs",
+                        "contracts" | "planning"
+                    ) | (
+                        "../../app-rules/src/finder/mod.rs",
+                        "catalog" | "clash" | "conditions"
+                    ) | (
+                        "../../app-school/src/session/auth/mod.rs",
+                        "credentials" | "matrix" | "status" | "totp"
+                    ) | (
+                        "../../app-school/src/session/mod.rs",
+                        "presentation" | "snapshot"
+                    )
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;
@@ -253,7 +312,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             items.push(item);
         }
-        for item in items {
+        for mut item in items {
+            if name == WEB_VIEW_PORT {
+                SchoolWebView.visit_item_mut(&mut item);
+            }
             match item {
                 Item::Struct(mut item)
                     if matches!(item.fields, syn::Fields::Named(_))
@@ -265,10 +327,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     && a.to_token_stream().to_string().contains("Deserialize")
                         }) =>
                 {
-                    if name == "course_query/contracts.rs" && item.ident != "FinderRowView" {
+                    if name == "../../app-rules/src/finder/contracts.rs"
+                        && item.ident != "FinderRowView"
+                    {
                         continue;
                     }
-                    if name == "../../adpt-isct/src/lms.rs" && item.ident != "ResolvedFile" {
+                    if name == "../../app-rules/src/school/lms.rs" && item.ident != "ResolvedFile" {
                         continue;
                     }
                     // Service handles and private implementation state never enter metadata.
@@ -284,7 +348,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if item.ident == "Task" {
                         item.ident = syn::parse_quote!(CloudTask);
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }
@@ -316,13 +380,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         a.path().is_ident("derive")
                             && a.to_token_stream().to_string().contains("Default")
                     });
-                    if name == "course_query/contracts.rs" && item.ident != "Suggestion" {
+                    if name == "../../app-rules/src/finder/contracts.rs"
+                        && item.ident != "Suggestion"
+                    {
                         continue;
                     }
-                    if name.starts_with("../../adpt-isct/") {
+                    if name == "../../app-rules/src/school/lms.rs" {
                         continue;
                     }
-                    if name == "plan/mod.rs" {
+                    if SYNC_FILES.contains(&name) {
                         if let Some(renamed) = sync_name(&item.ident) {
                             item.ident = renamed;
                         }

@@ -3,9 +3,13 @@
 use super::dto::{self, pick, pick_all, wire_name};
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
-use crate::html_text::plain_text;
-use crate::schedule::{self, WorkspaceQuery, WorkspaceQueryResult};
-use crate::workspace_changes::WorkspaceChange as W;
+use crate::read_models::schedule;
+use app_rules::{
+    schedule::{exams, lesson_plan},
+    text::html::plain_text,
+    views::query::{WorkspaceQuery, WorkspaceQueryResult},
+    workspace::changes::WorkspaceChange as W,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -100,8 +104,8 @@ struct Class {
     keys: Vec<String>,
 }
 
-impl From<schedule::ClassLesson> for Class {
-    fn from(class: schedule::ClassLesson) -> Self {
+impl From<lesson_plan::ClassLesson> for Class {
+    fn from(class: lesson_plan::ClassLesson) -> Self {
         Self {
             occurrence: class.occurrence,
             date: class.date,
@@ -267,7 +271,7 @@ impl Tool for LectureSearch {
         let (workspace, school) = cx.view()?;
         let terms = match &args.term {
             Some(term) => [term.clone()].into(),
-            None => schedule::exam_terms(&workspace, &school),
+            None => exams::exam_terms(&workspace, &school),
         };
         let query = WorkspaceQuery::LectureSearch {
             term: args.term,
@@ -289,7 +293,7 @@ impl Tool for LectureSearch {
             assignments: pick_all(&rows("assignments", &found.assignment_ids))?,
             exams: terms
                 .iter()
-                .flat_map(|term| schedule::exam_views(&workspace, &school, term))
+                .flat_map(|term| exams::exam_views(&workspace, &school, term))
                 .filter(|exam| found.exam_keys.contains(&exam.key))
                 .map(dto::Exam::from)
                 .collect(),

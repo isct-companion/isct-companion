@@ -227,7 +227,7 @@ jobs:
         if: "!inputs.full"
         shell: bash
         run: |
-          cargo check -p isct-companion -p vpn-helper --locked --message-format short --color never 2>&1 | tee check.log
+          cargo check -p isct-companion -p tool-vpn-helper --locked --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
       - name: Prepare Isct-Data fixtures
         if: inputs.full
@@ -276,7 +276,7 @@ jobs:
       # the phones'. The full suite's clippy covers test targets.
       - name: Check desktop
         run: |
-          cargo check -p isct-companion -p vpn-helper --locked --target ${{ matrix.target }} --message-format short --color never 2>&1 | tee check.log
+          cargo check -p isct-companion -p tool-vpn-helper --locked --target ${{ matrix.target }} --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
       - name: Prepare Isct-Data fixtures
         if: matrix.target == 'aarch64-apple-darwin'
@@ -287,16 +287,20 @@ jobs:
       - name: Desktop Core and command line contracts
         if: "!inputs.full"
         run: >-
-          cargo test -p app-core --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
-          --features ts,cli,desktop-workspaces,agent,campus-printer,campus-vpn,volatile-web-sessions
+          cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-jobs -p app-school --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
+          --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
+      - name: Standalone VPN duty and demo jobs
+        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        run: |
+          cargo check -p app-core --features campus-vpn --locked
+          cargo test -p app-jobs --features demo --locked
       - name: Desktop Rust contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: cargo test --workspace --exclude app-ffi --features app-core/ts,app-core/cli --locked
       - name: OCR disabled-backend contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: |
-          cargo test -p app-ocr --no-default-features --locked
-          cargo test -p app-ocr-adapter --no-default-features --locked
+          cargo test -p tool-matrix --no-default-features --locked
       - name: Desktop lint
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
@@ -309,6 +313,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check Core crate layers
+        run: node scripts/checks/crate-layers.mjs
       - uses: ./.github/actions/rust-caches
         with:
           key: portable-core
@@ -323,7 +333,7 @@ jobs:
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-jobs -p app-school -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-types:
     name: iOS app against Core

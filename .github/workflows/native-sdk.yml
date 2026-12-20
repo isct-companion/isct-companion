@@ -47,19 +47,19 @@ jobs:
         run: |
           test_args=()
           if [[ "$WARM_ONLY" == true ]]; then test_args=(--no-run); fi
-          # iOS's feature set; Android's, whose web view keeps its sessions, is
-          # linted and compiled.
-          cargo test -p app-core -p app-ffi --features app-ffi/volatile-web-sessions --locked -j 2 "${test_args[@]}"
+          # Each feature set compiles our crates again, so one run tests all of
+          # them as iOS builds them, the campus map included (its rules over the
+          # published export run in campus-map.yml). The second is the FFI with
+          # OCR, and with web sessions kept as on Android. The desktop's set,
+          # without the map, is tested in platform checks.
+          cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-jobs -p app-school -p app-ffi --features app-ffi/campus-map,app-ffi/volatile-web-sessions --locked -j 2 "${test_args[@]}"
           cargo test -p app-ffi --features ocr --locked -j 2 "${test_args[@]}"
-          # The map's geometry tests; its rules over the published export run
-          # in campus-map.yml.
-          cargo test -p app-core --features campus-map --locked -j 2 "${test_args[@]}" campus_map
           # The campus map is compiled into the phone SDKs only; its lint runs
           # with the feature. Its data is checked in the map's own repository.
-          cargo clippy -p app-core -p app-ffi --all-targets --locked -j 2 -- -D warnings
-          cargo clippy -p app-core -p app-ffi --features campus-map,volatile-web-sessions --all-targets --locked -j 2 -- -D warnings
+          cargo clippy -p app-rules -p app-local -p app-core -p app-jobs -p app-school -p app-ffi --all-targets --locked -j 2 -- -D warnings
+          cargo clippy -p app-rules -p app-local -p app-core -p app-jobs -p app-school -p app-ffi --features app-ffi/campus-map,app-ffi/volatile-web-sessions --all-targets --locked -j 2 -- -D warnings
           # The command line, which no app's build compiles.
-          cargo clippy -p app-core --features cli --all-targets --locked -j 2 -- -D warnings
+          cargo clippy -p app-local -p app-core -p app-jobs -p app-school --features app-core/cli --all-targets --locked -j 2 -- -D warnings
 
   ios:
     name: ${{ inputs.warm-only && 'Warm iOS SDK cache' || 'Swift SDK and iOS Simulator' }}
@@ -172,8 +172,9 @@ jobs:
           targets: ${{ inputs.full && 'aarch64-linux-android,x86_64-linux-android' || 'aarch64-linux-android' }}
       - uses: ./.github/actions/rust-caches
         with:
-          key: native-sdk-android
-          dependency-cache-save: ${{ inputs.full }}
+          # The full suite also builds the emulator's ABI. An archive of its own
+          # lets every push to main save the quick compile's.
+          key: native-sdk-android${{ inputs.full && '-full' || '' }}
           compiler-cache: true
       - run: corepack enable
       # The same Yarn cache as platform checks' frontend job, keyed on yarn.lock.

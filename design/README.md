@@ -29,7 +29,7 @@ Tokens use the [W3C Design Tokens (DTCG) format](https://www.designtokens.org/tr
 |---|---|
 | `apps/desktop/src/generated/design/tokens.css` | `styles.css` imports it; names are the public CSS variables (`--bg`, `--accent`, `--radius-chip`, …) that per-site CSS relies on |
 | `apps/desktop/src/generated/design/tokens.dark.css` | Dark theme: chosen (`data-appearance="dark"`) or following the system |
-| `crates/app-core/src/schedule/course_palette.rs` | `display_color` in core, included by `colors.rs` |
+| `crates/app-rules/src/workspace/course_palette.rs` | `display_color` in the rules, included by `colors.rs` |
 | `bindings/apple-widgets/Sources/IsctWidgets/IsctTokens*.swift` | SwiftUI shell and Apple Widgets (light constants + dark colours) |
 | `apps/android/app/src/main/java/app/isct/design/IsctTokens*.kt` | Compose shell (light constants + dark colours) |
 | `…/generated/design/themes.css`, `…/Generated/IsctThemes.swift`, `…/design/IsctThemes.kt` | The background themes as one table per shell (`data-theme` on desktop) |

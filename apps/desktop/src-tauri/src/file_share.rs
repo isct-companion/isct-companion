@@ -4,7 +4,7 @@
 //! in its own file. Both commands accept only a file under the course-files
 //! root (`lms_files::stored_file`).
 use crate::{failed, lms_files, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error::ErrorCode;
 use serde::Deserialize;
 use tauri::webview::PlatformWebview;
 use tauri::{AppHandle, Webview};

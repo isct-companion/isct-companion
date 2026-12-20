@@ -50,7 +50,11 @@ impl CampusMapService {
             return Ok(None);
         };
         let table = self.store.room_table()?;
-        let map = Arc::new(Map::new(export::read(&gz)?, table, version(&hash)));
+        let map = Arc::new(Map::new(
+            export::read(&gz).map_err(|error| CampusMapError::Invalid(error.0))?,
+            table,
+            version(&hash),
+        ));
         *loaded = Some(map.clone());
         Ok(Some(map))
     }

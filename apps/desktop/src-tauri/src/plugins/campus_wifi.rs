@@ -12,9 +12,11 @@
 //! system DNS, so requests are bound to the Wi-Fi interface and names are
 //! resolved by hickory against the lease's DNS server, from the Wi-Fi address.
 use crate::{failed, CommandError};
-use app_core::error_code::{CoreFailure, ErrorCode};
+use app_core::{
+    error::{CoreFailure, ErrorCode},
+    school::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
+};
 
-use app_core::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
 use hickory_resolver::{
     config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
@@ -371,7 +373,7 @@ fn addresses(interface: &str) -> Vec<IpAddr> {
 /// The interface's IPv4 address when it is a ScienceTokyo client address.
 fn campus_address(interface: &str) -> Option<Ipv4Addr> {
     addresses(interface).into_iter().find_map(|ip| match ip {
-        IpAddr::V4(v4) if app_core::campus_network::is_science_tokyo_address(ip) => Some(v4),
+        IpAddr::V4(v4) if app_core::school::is_science_tokyo_address(ip) => Some(v4),
         _ => None,
     })
 }
@@ -381,7 +383,7 @@ fn campus_address(interface: &str) -> Option<Ipv4Addr> {
 fn on_science_tokyo_x(interface: &str) -> bool {
     addresses(interface)
         .into_iter()
-        .any(app_core::campus_network::is_science_tokyo_x_address)
+        .any(app_core::school::is_science_tokyo_x_address)
 }
 
 fn join(interface: &str) -> Result<(), CommandError> {
@@ -428,7 +430,7 @@ fn client(interface: &str, address: Ipv4Addr) -> Result<Client, CommandError> {
     let resolver = builder.build().map_err(failed(ErrorCode::Internal))?;
     // Bound to the Wi-Fi interface: a system proxy would carry the splash
     // requests off it.
-    app_core::net::client_builder()
+    app_core::process::client_builder()
         .no_proxy()
         .interface(interface)
         .dns_resolver(Arc::new(WifiResolver(resolver)))

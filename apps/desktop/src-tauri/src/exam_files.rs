@@ -1,7 +1,7 @@
 //! System actions for Core's past-exam files, on top of the reader's
 //! asset-protocol grant.
 use crate::{downloads, CommandError};
-use app_core::{exam_share::ExamError, storage};
+use app_core::{exam_share::ExamError, files::stored_file};
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 use tauri::{Manager, Webview};
 
@@ -32,8 +32,7 @@ fn source(webview: &Webview, path: &str) -> Result<PathBuf, CommandError> {
         return Err(ExamError::InvalidInput.into());
     }
     let core = crate::core_ports::core(webview.app_handle());
-    storage::stored_file(&core.store.paths().root().join("exam-share"), path)
-        .map_err(CommandError::from)
+    stored_file(&core.store.paths().root().join("exam-share"), path).map_err(CommandError::from)
 }
 
 #[tauri::command]

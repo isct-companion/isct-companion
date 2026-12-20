@@ -1,7 +1,7 @@
 //! The map's search: buildings by code and name, rooms by code, name and
 //! every spelling the room table lists. One small in-memory index, built with
 //! the map; a query is normalized like a spelling (`rooms::key`).
-use crate::rooms;
+use app_rules::rooms;
 use std::collections::HashMap;
 
 /// At most this many answers; the list is for picking, not browsing.

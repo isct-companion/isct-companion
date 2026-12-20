@@ -8,9 +8,12 @@
 //! person on every call, and is never repeated after a lost session.
 use super::registry::{Effect, Tool};
 use super::{AgentError, Context};
-use crate::net::{kyomu, Body, BoxFuture, Host, Limits, NetError, NetRequest, Response};
-use crate::plan::AccountWait;
-use crate::school_session::{Attempt, Blocked, OpError, Operation, RunError, Site};
+use app_infra::http::{Body, BoxFuture, Limits};
+use app_school::{
+    hosts::{Host, NetError, NetRequest, Response},
+    kyomu,
+    session::{AccountWait, Attempt, Blocked, OpError, Operation, RunError, Site},
+};
 use base64::Engine as _;
 use reqwest::header::{HeaderName, LOCATION, SET_COOKIE};
 use reqwest::Method;
@@ -423,7 +426,7 @@ impl Operation for Exchange<'_> {
             loop {
                 let response = attempt
                     .send(NetRequest {
-                        host,
+                        host: host.name(),
                         method: method.clone(),
                         url: url.clone(),
                         headers: request.headers.clone(),
@@ -507,7 +510,7 @@ fn shows_sign_in(site: Site, url: &Url, response: &Response) -> bool {
             .is_some_and(|content_type| content_type.to_ascii_lowercase().contains("html"))
         && response
             .text()
-            .is_ok_and(|html| adpt_isct::kyomu::is_login_page(url, &html))
+            .is_ok_and(|html| kyomu::shows_sign_in(url, &html))
 }
 
 fn run_error(error: RunError<ExchangeError>) -> AgentError {

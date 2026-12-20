@@ -1,4 +1,7 @@
 use super::*;
+use app_jobs::sync;
+use app_local::{files::materials, ingest::subscriptions, test_support};
+use app_school::session;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
@@ -20,10 +23,10 @@ struct Fixture {
     store: DataStore,
     files: crate::course_files::CourseFiles,
     /// Core's own planner, never started: it knows no account.
-    sync: crate::plan::PlanEngine,
+    sync: sync::PlanEngine,
     /// Core's real sessions, with no network and no saved account.
     #[cfg(debug_assertions)]
-    sessions: crate::school_session::SchoolSessions,
+    sessions: session::SchoolSessions,
 }
 
 impl Fixture {
@@ -32,16 +35,12 @@ impl Fixture {
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         agent_access(&store, true);
         let files = crate::test_support::course_files(&store);
-        let auth = Arc::new(crate::school_auth::SchoolAuthService::new(
+        let auth = Arc::new(app_school::session::auth::SchoolAuthService::new(
             crate::test_support::NoVault,
         ));
-        let sync = crate::plan::PlanEngine::new(
-            store.clone(),
-            auth.clone(),
-            crate::plan::Network::Offline,
-        );
+        let sync = sync::PlanEngine::new(store.clone(), auth.clone(), session::Network::Offline);
         #[cfg(debug_assertions)]
-        let sessions = crate::school_session::SchoolSessions::new(None, auth);
+        let sessions = session::SchoolSessions::new(None, auth);
         Self {
             root,
             store,
@@ -58,7 +57,7 @@ impl Fixture {
             self.files.clone(),
             self.sync.hints(),
             self.workspaces(),
-            Arc::new(Err(UNOPENED.into())),
+            Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
             #[cfg(debug_assertions)]
             self.sessions.clone(),
         )
@@ -70,7 +69,7 @@ impl Fixture {
 
     fn seed_offering(&self) {
         self.store
-            .catalog_upsert_offerings(&[crate::subscriptions::tests::science("202634954")])
+            .catalog_upsert_offerings(&[test_support::science("202634954")])
             .unwrap();
     }
 
@@ -81,7 +80,7 @@ impl Fixture {
         .unwrap();
         self.store
             .write(None, |tx| {
-                crate::subscriptions::apply_reference(tx, Some(&calendar), None)
+                subscriptions::apply_reference(tx, Some(&calendar), None)
             })
             .unwrap();
     }
@@ -175,7 +174,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
         ),
     ] {
         let error = service.call(tool, args.clone()).unwrap_err();
-        assert!(matches!(error, AgentError::InvalidInput(_)), "{args}");
+        assert_eq!(error.code(), ErrorCode::InvalidInput, "{args}");
         assert_eq!(fixture.store.user_rows("personal_events").unwrap(), before);
     }
 
@@ -201,7 +200,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     let error = service
         .call("weekly_event_delete", json!({"id":lab["id"]}))
         .unwrap_err();
-    assert!(matches!(error, AgentError::InvalidInput(_)));
+    assert_eq!(error.code(), ErrorCode::InvalidInput);
 }
 
 // Access off refuses reads and writes alike before anything is written;
@@ -296,10 +295,10 @@ fn every_tool_declares_object_schemas_and_its_effect() {
 
 // An LMS write tool needs its own switch on top of agent access, checked
 // before its arguments are even read; when the submission service could
-// not open, the tools answer `unavailable` with the reason it gave.
+// not open, Core retains the ledger error for the server to redact.
 #[test]
 fn lms_write_tools_need_their_own_switch() {
-    use crate::error_code::{Coded, ErrorCode};
+    use app_rules::error::{Coded, ErrorCode};
     let fixture = Fixture::new();
     let service = fixture.service();
     let refused = service
@@ -309,7 +308,7 @@ fn lms_write_tools_need_their_own_switch() {
     let detached = service
         .call("submission_status", json!({"operationId": "o"}))
         .unwrap_err();
-    assert_eq!(detached.code(), ErrorCode::Unavailable);
+    assert_eq!(detached.code(), ErrorCode::Compatibility);
     assert!(detached.to_string().ends_with(UNOPENED), "{detached}");
 }
 
@@ -322,7 +321,7 @@ fn lms_write_tools_need_their_own_switch() {
 #[cfg(debug_assertions)]
 #[test]
 fn school_tools_keep_credentials_and_sign_in_out_of_reach() {
-    use crate::error_code::{Coded, ErrorCode};
+    use app_rules::error::{Coded, ErrorCode};
     let fixture = Fixture::new();
     let service = fixture.service();
     let lms = |path: &str| format!("https://lms.s.isct.ac.jp{path}");
@@ -602,7 +601,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 files: &fixture.files,
                 sync: &fixture.sync.hints(),
                 workspaces: &workspaces,
-                submissions: Err(UNOPENED),
+                submissions: Err(&CoreFailure::new(ErrorCode::Compatibility, UNOPENED)),
                 view,
                 now: jst(monday_morning()).unwrap(),
                 #[cfg(debug_assertions)]
@@ -684,7 +683,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let created = call("workspace_create");
     assert_eq!(created["missing"], json!([]));
     let path = PathBuf::from(created["path"].as_str().unwrap());
-    assert!(path.starts_with(crate::storage::canonical(&fixture.root.join("files")).unwrap()));
+    assert!(path.starts_with(app_infra::files::canonical(&fixture.root.join("files")).unwrap()));
     let brief = std::fs::read_to_string(path.join("ASSIGNMENT.md")).unwrap();
     assert_eq!(read["notes"], assignment["details"]);
     assert!(brief.contains(read["notes"].as_str().unwrap()), "{brief}");
@@ -734,12 +733,12 @@ fn seed_personal_schedule(fixture: &Fixture) {
         key: key("2026-10-26"),
         mark: "cancelled".into(),
     });
-    let feed = crate::subscriptions::tests::exams(include_str!(
+    let feed = test_support::exams(include_str!(
         "../../tests/fixtures/schedule/published-exams.json"
     ));
     fixture
         .store
-        .write(None, |tx| crate::subscriptions::apply_exam_feed(tx, &feed))
+        .write(None, |tx| subscriptions::apply_exam_feed(tx, &feed))
         .unwrap();
     fixture.intent(crate::workspace::WorkspaceIntent::LinkExam {
         exam_key: "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-MEC.F201-final"
@@ -1066,7 +1065,7 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
     .unwrap();
     assert_eq!(exception().unwrap()["label"], "Conference");
     let stale = call("delete_calendar_exception", json!({"exception": opened})).unwrap_err();
-    assert!(matches!(stale, AgentError::Conflict(_)), "{stale}");
+    assert_eq!(stale.code(), ErrorCode::Conflict, "{stale}");
     call(
         "delete_calendar_exception",
         json!({"exception": exception().unwrap()["exception"]}),
@@ -1132,10 +1131,7 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
         ),
     ] {
         let refused = call(tool, args.clone()).unwrap_err();
-        assert!(
-            matches!(refused, AgentError::InvalidInput(_)),
-            "{args}: {refused}"
-        );
+        assert_eq!(refused.code(), ErrorCode::InvalidInput, "{args}: {refused}");
     }
 
     agent_access(&fixture.store, false);
@@ -1239,9 +1235,9 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
     let file = |name: &str| {
         format!("https://lms.s.isct.ac.jp/2026/pluginfile.php/7/mod_resource/content/1/{name}")
     };
-    let kept = crate::course_materials::material_path(
+    let kept = materials::material_path(
         &fixture.files.root().unwrap(),
-        &crate::course_materials::course_folder(&fixture.store, &course).unwrap(),
+        &materials::course_folder(&fixture.store, &course).unwrap(),
         &file("notes.txt").parse().unwrap(),
     )
     .unwrap();

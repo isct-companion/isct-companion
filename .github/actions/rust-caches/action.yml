@@ -7,9 +7,6 @@ inputs:
   cache-on-failure:
     description: Save the dependency cache even when the job fails
     default: 'false'
-  dependency-cache-save:
-    description: Allow main to save this dependency archive
-    default: 'true'
   lookup-only:
     description: Check for an exact dependency archive without downloading or saving it
     default: 'false'
@@ -31,7 +28,11 @@ runs:
         key: ${{ inputs.key }}
         cache-on-failure: ${{ inputs.cache-on-failure }}
         lookup-only: ${{ inputs.lookup-only }}
-        save-if: ${{ github.ref == 'refs/heads/main' && inputs.dependency-cache-save == 'true' && inputs.lookup-only != 'true' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.lookup-only != 'true' }}
+    # After the step above: the ends of steps run in reverse order, so this one
+    # comes right before the archive is saved.
+    - if: inputs.lookup-only != 'true'
+      uses: ./.github/actions/rust-caches/stamp
     # Workspace libraries, keyed by content so a fresh checkout's mtimes do not
     # force unchanged crates through code generation.
     - if: inputs.compiler-cache == 'true'

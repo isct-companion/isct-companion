@@ -6,8 +6,14 @@ use crate::{
     types::*,
     Operation, OperationResult, SdkError, Session,
 };
-use app_core::cloud_credentials::CredentialBackup;
+use app_core::cloud::CredentialBackup;
 use std::sync::Arc;
+/// LMS text as a read model gives it (`bodyHtml`), cut at its pictures.
+#[uniffi::export]
+pub fn lms_blocks(html: String) -> Result<Vec<LmsBlock>, SdkError> {
+    project(app_core::views::lms_blocks(&html))
+}
+
 #[uniffi::export]
 impl Session {
     /// What `source` opens as, for the course `course_id`.
@@ -30,6 +36,20 @@ impl Session {
             })
         })
     }
+    /// A picture of the course's text (`LmsBlock::Picture`), from the course
+    /// folder or downloaded within the automatic download limit.
+    pub fn load_picture(
+        &self,
+        course_id: String,
+        source: String,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let service = i.core.course_files.materials()?;
+            Ok(OperationResult::Material {
+                material: project(service.preview(course_id, source, false, false).await?)?,
+            })
+        })
+    }
     /// Saves a file a school page handed over (the WebView's download
     /// callback) into `directory`, the shell's staging folder: Core fetches
     /// it with its own session of that site and names it, and the shell moves
@@ -45,7 +65,7 @@ impl Session {
         directory: String,
     ) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
-            let request = app_core::school_files::SchoolFileRequest {
+            let request = app_core::school::SchoolFileRequest {
                 url,
                 referer,
                 content_disposition,
@@ -59,7 +79,7 @@ impl Session {
                 .await?;
             Ok(OperationResult::SchoolFile {
                 file: match file {
-                    app_core::school_files::SchoolFile::Saved {
+                    app_core::school::SchoolFile::Saved {
                         path,
                         name,
                         mime_type,
@@ -70,9 +90,7 @@ impl Session {
                         mime_type,
                         viewer: crate::json::project_input(viewer)?,
                     },
-                    app_core::school_files::SchoolFile::External { url } => {
-                        SchoolFile::External { url }
-                    }
+                    app_core::school::SchoolFile::External { url } => SchoolFile::External { url },
                 },
             })
         })
@@ -176,7 +194,7 @@ impl Session {
                     })
                 })
                 .await
-                .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+                .map_err(app_core::process::RuntimeTaskError::from)?
             })
         }
         #[cfg(not(feature = "ocr"))]
@@ -325,7 +343,7 @@ pub(crate) struct CredentialPasswordLength {
 
 #[uniffi::export]
 pub(crate) fn credential_password_length() -> CredentialPasswordLength {
-    let length = app_core::cloud_credentials::PASSWORD_LENGTH;
+    let length = app_core::cloud::PASSWORD_LENGTH;
     CredentialPasswordLength {
         min: u32::try_from(length.min).unwrap_or(u32::MAX),
         max: u32::try_from(length.max).unwrap_or(u32::MAX),

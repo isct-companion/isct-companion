@@ -284,7 +284,7 @@
       "userAgent": "Mozilla/5.0 (compatible; IsctCompanion/0.1)"
     },
     "transport": "Core TokenTransport::call over the closed read-only MoodleFunction enum; the desktop app's stored token read once from the login keychain; no relaunch, cookie or sign-in",
-    "probe": "crates/app-core/src/tests/net__moodle__rest.rs write_surface_survey (ignored live test)",
+    "probe": "crates/app-school/src/tests/school__moodle__rest.rs write_surface_survey (ignored live test)",
     "scope": "Read-only survey of settings and statuses of every assignment of the 46 timeline courses (2026-2Q and 2026-3Q surveyed, 2026-1Q as control), plus one write round trip (writeRoundTrip) with the user's go-ahead. No quiz attempt started. Synthetic counts only: no token, ids, names or course text.",
     "upstreamReference": {
       "tag": "v4.5.10",
@@ -932,7 +932,7 @@
   },
   "declaredFunctions": {
     "observedAt": "2026-11-04T14:45:26.136117+00:00",
-    "probe": "crates/app-core/src/tests/net__moodle__rest.rs write_surface_survey (ignored live test), core_webservice_get_site_info over the desktop's stored token",
+    "probe": "crates/app-school/src/tests/school__moodle__rest.rs write_surface_survey (ignored live test), core_webservice_get_site_info over the desktop's stored token",
     "service": "moodle_mobile_app",
     "release": "4.5.10+ (Build: 20260227)",
     "version": "2024100710.03",

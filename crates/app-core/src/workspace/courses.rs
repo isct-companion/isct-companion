@@ -1,17 +1,9 @@
 use super::*;
-use crate::data::lms_visibility::{current_lms_placements, restores_lms_timetable};
+use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
+use app_rules::workspace::dates::Term;
 
-pub(super) fn validate_term(term: &str) -> Result<(), DataError> {
-    let bytes = term.as_bytes();
-    let valid = bytes.len() == 7
-        && bytes[..4].iter().all(u8::is_ascii_digit)
-        && bytes[4] == b'-'
-        && matches!(&bytes[5..], b"1Q" | b"2Q" | b"3Q" | b"4Q");
-    if valid {
-        Ok(())
-    } else {
-        Err("term must use YYYY-1Q..4Q".into())
-    }
+pub(super) fn validate_term(term: &str) -> Result<Term, DataError> {
+    Term::parse(term).map_err(|_| "term must use YYYY-1Q..4Q".into())
 }
 
 pub(super) fn edit_terms(
@@ -163,7 +155,7 @@ pub(super) fn remove_course_plans_from_term(
     term_id: &str,
 ) -> Result<(), DataError> {
     validate_term(term_id)?;
-    let planned = crate::schedule::planned_courses(current, term_id);
+    let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
     if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
         return Err(DataError::conflict(
             "This course has no draft in the displayed quarter.",
@@ -240,12 +232,12 @@ pub(super) fn put_course_override<const N: usize>(
 pub(super) fn save_weekly_room(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    school: &crate::schedule::SchoolReads,
+    school: &app_rules::schedule::school_reads::SchoolReads,
     key: &str,
     room: &str,
-    scope: crate::schedule::RoomScope,
+    scope: app_rules::schedule::class_room::RoomScope,
 ) -> Result<(), DataError> {
-    use crate::schedule::class_room::{weekly_room, WeeklyRoom};
+    use app_rules::schedule::class_room::{weekly_room, WeeklyRoom};
     let course = |id: &str| {
         visible_row(current, "courses", id).ok_or_else(|| "course was not found".to_string())
     };

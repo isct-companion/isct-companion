@@ -1,28 +1,32 @@
-use app_core::cloud_credentials::CredentialBackup;
-use app_core::cloud_sync::document::{self, CloudWorkspaceFile, DocumentError, WorkspaceTransport};
-use app_core::cloud_sync::google_drive::{GoogleDrive, Pkce};
-pub(crate) use app_core::cloud_sync::CloudProvider;
-use app_core::cloud_sync::CloudSyncError;
-use app_core::oauth::{
-    code_exchange::{self, OAuthClient},
-    NativeBrowserAuth,
+pub(crate) use app_core::cloud::CloudProvider;
+#[cfg(target_os = "macos")]
+use app_core::cloud::TaggedWorkspace;
+use app_core::{
+    cloud::{
+        google_drive::{GoogleDrive, Pkce},
+        CloudSyncError, CredentialBackup,
+    },
+    os_vault::OsVault,
+    ports::{
+        installed_client, CloudWorkspaceFile, DocumentError, DocumentFuture, NativeBrowserAuth,
+        OAuthClient, WorkspaceTransport,
+    },
 };
-use app_core::ports::SecretVault;
 use tokio_util::sync::CancellationToken;
 
 /// Drive's REST calls and token refresh live in Core; the desktop shell runs
 /// the system browser and keeps the iCloud store.
-pub(crate) struct DesktopCloudService<V: SecretVault> {
-    drive: GoogleDrive<Pkce<V>>,
+pub(crate) struct DesktopCloudService {
+    drive: GoogleDrive<Pkce<OsVault>>,
     shutdown: CancellationToken,
     #[cfg(target_os = "macos")]
-    icloud: document::TaggedWorkspace<crate::icloud::Store>,
+    icloud: TaggedWorkspace<crate::icloud::Store>,
 }
 
-impl<V: SecretVault> DesktopCloudService<V> {
-    pub(crate) fn new(vault: V) -> Result<Self, CloudSyncError> {
+impl DesktopCloudService {
+    pub(crate) fn new(vault: OsVault) -> Result<Self, CloudSyncError> {
         // A build without the client still opens; Drive then fails to sign in.
-        let client = code_exchange::installed_client().unwrap_or(OAuthClient {
+        let client = installed_client().unwrap_or(OAuthClient {
             id: String::new(),
             secret: None,
         });
@@ -31,12 +35,8 @@ impl<V: SecretVault> DesktopCloudService<V> {
             drive: GoogleDrive::new(pkce)?,
             shutdown: CancellationToken::new(),
             #[cfg(target_os = "macos")]
-            icloud: document::TaggedWorkspace::new(crate::icloud::Store),
+            icloud: TaggedWorkspace::new(crate::icloud::Store),
         })
-    }
-
-    fn vault(&self) -> &V {
-        self.drive.authorization().vault()
     }
 
     pub(crate) async fn connect(
@@ -66,16 +66,18 @@ impl<V: SecretVault> DesktopCloudService<V> {
         })
     }
 
-    pub(crate) fn credential_backup(&self) -> CredentialBackup<'_, V, GoogleDrive<Pkce<V>>> {
-        CredentialBackup::new(self.vault(), &self.drive)
+    pub(crate) fn credential_backup(
+        &self,
+    ) -> CredentialBackup<'_, OsVault, GoogleDrive<Pkce<OsVault>>> {
+        CredentialBackup::new(self.drive.authorization().vault(), &self.drive)
     }
 }
 
-impl<V: SecretVault> WorkspaceTransport for DesktopCloudService<V> {
+impl WorkspaceTransport for DesktopCloudService {
     fn read<'a>(
         &'a self,
         provider: CloudProvider,
-    ) -> document::BoxFuture<'a, Option<CloudWorkspaceFile>> {
+    ) -> DocumentFuture<'a, Option<CloudWorkspaceFile>> {
         #[cfg(target_os = "macos")]
         if provider == CloudProvider::Icloud {
             return self.icloud.read(provider);
@@ -88,7 +90,7 @@ impl<V: SecretVault> WorkspaceTransport for DesktopCloudService<V> {
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
         expected: Option<&'a CloudWorkspaceFile>,
-    ) -> document::BoxFuture<'a, ()> {
+    ) -> DocumentFuture<'a, ()> {
         #[cfg(target_os = "macos")]
         if provider == CloudProvider::Icloud {
             return self.icloud.write(provider, file, expected);

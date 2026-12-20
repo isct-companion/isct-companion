@@ -29,6 +29,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import type { FileFamily } from "../../lib/file-types";
 
 /** LMS glyphs, all from lucide (slotledger approach/press-feedback-native). */
@@ -105,11 +106,18 @@ export function LmsIcon({
 }
 
 /** Tinted tile for an outline row or an attachment card; `data-family` selects
- * the tint in CSS. */
-export function FileTile({ family }: { family: FileFamily }) {
+ * the tint in CSS. `children` lie over the icon. */
+export function FileTile({
+  family,
+  children,
+}: {
+  family: FileFamily;
+  children?: ReactNode;
+}) {
   return (
     <span className="lmsFileTile" data-family={family} aria-hidden="true">
       <LmsIcon name={family} size={18} />
+      {children}
     </span>
   );
 }

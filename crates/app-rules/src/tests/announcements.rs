@@ -1,0 +1,136 @@
+use super::feed::{parse, Format, Link};
+use super::*;
+use chrono::{Duration, TimeZone};
+
+/// The moment the alerts are looked at.
+fn now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 1, 3, 0, 0).unwrap()
+}
+
+/// No alert here names a platform or a version.
+const APP: RunningApp = RunningApp {
+    platform: "macos",
+    version: None,
+};
+
+fn text(en: &str) -> Text {
+    Text {
+        en: en.into(),
+        ja: None,
+        zh: None,
+    }
+}
+
+/// An alert active from `minutes_ago` until `until`.
+fn alert(id: &str, minutes_ago: i64, until: DateTime<Utc>, closable: bool) -> Announcement {
+    Announcement {
+        id: id.into(),
+        severity: AnnouncementSeverity::Info,
+        starts_at: (now() - Duration::minutes(minutes_ago)).fixed_offset(),
+        ends_at: until.fixed_offset(),
+        title: text(id),
+        body: text(id),
+        closable,
+        action: None,
+        platforms: None,
+        min_app_version: None,
+        max_app_version: None,
+    }
+}
+
+fn ids(view: &AnnouncementsView) -> Vec<&str> {
+    view.items.iter().map(|item| item.id.as_str()).collect()
+}
+
+#[test]
+fn alerts_show_most_severe_first_in_the_app_language() {
+    let now = now();
+    let words = |en: &str, ja: Option<&str>, zh: Option<&str>| Text {
+        en: en.into(),
+        ja: ja.map(Into::into),
+        zh: zh.map(Into::into),
+    };
+    let mut critical = alert("critical", 2, now + Duration::hours(1), false);
+    critical.severity = AnnouncementSeverity::Critical;
+    let mut notice = alert("notice", 1, now + Duration::hours(1), true);
+    notice.title = words("Notice", Some(" "), Some("通知"));
+    notice.body = words("Body", None, Some("正文"));
+    notice.action = Some(Link {
+        url: "https://www.isct.ac.jp/".into(),
+        label: words("Details", Some("詳細"), None),
+    });
+    let alerts = [notice, critical];
+    let shown = |locale: &str| {
+        let workspace =
+            serde_json::json!({"settings": {"locale": locale, "contentLanguage": "ja"}});
+        let view = view(&alerts, &workspace, &[], now, APP);
+        assert_eq!(ids(&view), ["critical", "notice"]);
+        let item = view.items.into_iter().nth(1).unwrap();
+        (item.title, item.body, item.action.unwrap().label)
+    };
+    // Chinese where written; Japanese is blank and the body and label have none: English.
+    assert_eq!(
+        shown("zh"),
+        ("通知".into(), "正文".into(), "Details".into())
+    );
+    assert_eq!(shown("ja"), ("Notice".into(), "Body".into(), "詳細".into()));
+    // The school-content language does not choose: an English app reads English.
+    assert_eq!(
+        shown("en"),
+        ("Notice".into(), "Body".into(), "Details".into())
+    );
+}
+
+#[test]
+fn format_two_says_whether_an_alert_closes_and_format_one_reads_as_closable() {
+    let current = r#"{"formatVersion": 2, "announcements": [{
+        "id": "maintenance", "severity": "critical",
+        "startsAt": "2026-12-01T09:00:00+09:00", "endsAt": "2026-12-08T09:00:00+09:00",
+        "title": {"en": "Maintenance", "ja": "メンテナンス"},
+        "body": {"en": "Body", "ja": "本文"},
+        "closable": false,
+        "action": {"url": "https://www.isct.ac.jp/", "label": {"en": "Details"}}
+    }]}"#;
+    let parsed = parse(current, Format::Current).unwrap();
+    assert_eq!(parsed[0].severity, AnnouncementSeverity::Critical);
+    assert!(!parsed[0].closable);
+    assert!(parsed[0].action.is_some());
+    // Closing is the publisher's choice: a format 2 alert must say it.
+    assert!(parse(
+        &current.replace(r#""closable": false,"#, ""),
+        Format::Current
+    )
+    .is_err());
+    // Each format is read only from its own file.
+    assert!(parse(current, Format::Legacy).is_err());
+    assert!(parse(
+        &current.replace(r#""formatVersion": 2"#, r#""formatVersion": 3"#),
+        Format::Current
+    )
+    .is_err());
+    // A link to another site is dropped, not followed.
+    let elsewhere = parse(
+        &current.replace("https://www.isct.ac.jp/", "https://isct.ac.jp.example.com/"),
+        Format::Current,
+    )
+    .unwrap();
+    assert!(elsewhere[0].action.is_none());
+
+    let legacy = r#"{"formatVersion": 1, "announcements": [{
+        "id": "notice", "level": "important",
+        "startsAt": "2026-12-01T09:00:00+09:00", "expiresAt": "2026-12-08T09:00:00+09:00",
+        "title": {"en": "Notice"}, "body": {"en": "Body"},
+        "link": {"url": "https://isctcomp.app/", "label": {"en": "Details"}}
+    }]}"#;
+    let upgraded = parse(legacy, Format::Legacy).unwrap();
+    assert_eq!(upgraded[0].severity, AnnouncementSeverity::Warning);
+    assert!(upgraded[0].closable);
+    assert_eq!(
+        upgraded[0].ends_at.to_rfc3339(),
+        "2026-12-08T09:00:00+09:00"
+    );
+    assert_eq!(
+        upgraded[0].action.as_ref().map(|link| link.url.as_str()),
+        Some("https://isctcomp.app/")
+    );
+}

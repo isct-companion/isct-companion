@@ -20,12 +20,12 @@ import { readRepoFile, schoolProfiles } from "@tests/harness";
  * The script is shipped by Rust; this suite runs the shipped file rather than
  * a transcription of it. Which pages a view may load, open or save from is
  * Core's rule table, tested where it runs
- * (`crates/app-core/src/tests/school_browser*.rs`); how Core reads the school's
- * sign-in pages is tested in `crates/adpt-isct/src/tests/login.rs`.
+ * (`crates/app-school/src/tests/school__browser*.rs`); how Core reads the school's
+ * sign-in pages is tested in `crates/app-school/src/tests/school__pages__login.rs`.
  */
 
 const readScript = (name: string) =>
-  readRepoFile(`crates/adpt-isct/assets/${name}`);
+  readRepoFile(`crates/app-school/assets/${name}`);
 
 /* ------------------------------------------------------------------ *
  * School webview bounds

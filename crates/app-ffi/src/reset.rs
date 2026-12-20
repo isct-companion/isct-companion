@@ -2,10 +2,10 @@
 //! removes. The web view's school cookies are cleared through the shell's
 //! `NativeWebCookies`.
 use crate::{SdkError, Session};
-use app_core::plan::{ResetReport, ResetScope};
+use app_core::reset::{ResetReport, ResetScope};
 
 /// `app_core::plan::ResetScope` across the ABI. (The FFI build does
-/// not project `plan`, whose snapshot types carry timestamps.)
+/// not project `app_core::sync`, whose snapshot types carry timestamps.)
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum ResetRequest {
     /// Clear every school cache and read it again. Plans, notes, marks,
@@ -67,7 +67,7 @@ impl Session {
                 async move { Ok::<ResetSummary, SdkError>(inner.core.reset(scope).await?.into()) },
             )
             .await
-            .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+            .map_err(app_core::process::RuntimeTaskError::from)?
     }
 
     /// What `reset(request)` would remove now, for the confirmation screen.
@@ -84,6 +84,6 @@ impl Session {
                 Ok::<ResetSummary, SdkError>(inner.core.reset_preview(scope).await?.into())
             })
             .await
-            .map_err(app_core::runtime_tasks::RuntimeTaskError::from)?
+            .map_err(app_core::process::RuntimeTaskError::from)?
     }
 }

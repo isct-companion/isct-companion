@@ -3,9 +3,10 @@
 
 use crate::{failed, CommandError};
 use app_core::{
-    error_code::ErrorCode,
-    school_browser::SubmissionMessages,
-    workspaces::{CreatedWorkspace, HandInView, WorkspaceError, WorkspaceInfo, Workspaces},
+    error::ErrorCode,
+    hand_in::{
+        CreatedWorkspace, HandInView, SubmissionMessages, WorkspaceError, WorkspaceInfo, Workspaces,
+    },
 };
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;

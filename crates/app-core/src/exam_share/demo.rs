@@ -7,15 +7,32 @@ use super::cache::document_export_name;
 use super::model::*;
 use super::remote::{content_language, RemoteDocument, RemoteSubject, SubjectRecords};
 use super::{course_subject, ExamError};
-use crate::data::DataStore;
+use app_local::store::DataStore;
 
 const WEB_URL: &str = "https://example.invalid/past-exams";
 const SAMPLE_EXAM_PDF: &[u8] = include_bytes!("../demo/sample-exam.pdf");
 
+/// The scene's sittings, in the one file that holds the scene.
+fn sittings() -> Result<&'static [SubjectRecords], ExamError> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Scene {
+        past_exams: Vec<SubjectRecords>,
+    }
+    static SITTINGS: std::sync::OnceLock<Result<Vec<SubjectRecords>, String>> =
+        std::sync::OnceLock::new();
+    SITTINGS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../demo/scene.json"))
+                .map(|scene: Scene| scene.past_exams)
+                .map_err(|error| format!("demo scene.json: {error}"))
+        })
+        .as_deref()
+        .map_err(|_| ExamError::Unavailable)
+}
+
 pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, ExamError> {
-    let pages = &crate::demo::scene()
-        .map_err(|_| ExamError::Unavailable)?
-        .past_exams;
+    let pages = sittings()?;
     // Every read answers: a subject the scene has no sittings for is an
     // empty page, as the service shows one nobody has uploaded to.
     let page = |code: &str, class_id| -> Result<ExamAnswer, ExamError> {
@@ -86,7 +103,7 @@ pub(crate) fn act(action: ExamAction, store: &DataStore) -> Result<ExamAnswer, E
             std::fs::create_dir_all(&folder).map_err(|_| ExamError::Storage)?;
             let path = folder.join(format!("{id}.pdf"));
             std::fs::write(&path, SAMPLE_EXAM_PDF).map_err(|_| ExamError::Storage)?;
-            let viewer = crate::file_preview::viewer_of_file(
+            let viewer = app_infra::files::viewer_of_file(
                 &path,
                 &document.file_name,
                 Some(&document.file_type),
@@ -127,8 +144,6 @@ fn document<'a>(pages: &'a [SubjectRecords], id: &str) -> Result<&'a RemoteDocum
 
 /// The name a saved copy of a scene document takes.
 pub(crate) fn export_name(id: &str) -> Result<String, ExamError> {
-    let pages = &crate::demo::scene()
-        .map_err(|_| ExamError::Unavailable)?
-        .past_exams;
+    let pages = sittings()?;
     document_export_name(document(pages, id)?)
 }

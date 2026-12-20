@@ -41,11 +41,14 @@
 //! thread (`post`), since `run_on_main_thread` called on the main thread
 //! runs at once. The COM objects such work needs wait in `PENDING`.
 
-use crate::lifecycle::SchoolSite;
 use crate::school_browser_native::{Request, SchoolWebController, SiteHost, WebBounds};
 use crate::school_web::{apply_bounds, school_profile, NativeWebview};
-use app_core::school_browser::{
-    BrowserId, LoadFailure, NavigationDecision, NavigationKind, NewWindowDecision, WindowFeatures,
+use app_core::{
+    ports::{
+        BrowserId, LoadFailure, NavigationDecision, NavigationKind, NewWindowDecision,
+        WindowFeatures,
+    },
+    school::SchoolSite,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

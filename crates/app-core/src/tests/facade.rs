@@ -1,15 +1,33 @@
 use super::*;
-use crate::test_support::MemoryVault;
-use crate::workspace::{tests::ReadBack, WorkspaceIntent};
 use crate::{
-    backup::BackupError,
-    cloud_sync::{
-        CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
-    },
     events::CoreEvent,
-    ports::EventError,
-    schedule::{NotificationItem, NotificationSink, NotificationSinkError},
-    scheduler::ScheduledExporter,
+    events::EventError,
+    test_support::MemoryVault,
+    workspace::{tests::ReadBack, WorkspaceIntent},
+};
+use app_infra::clock;
+use app_jobs::{
+    cloud::{
+        self, CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
+    },
+    exports::ScheduledExporter,
+    reminders::NotificationSinkError,
+    school::Hint,
+};
+use app_local::{
+    backup::BackupError,
+    ingest::lms,
+    store::{self, sync_state, WorkspaceChangeSource},
+};
+use app_rules::{
+    error,
+    schedule::reminders::NotificationItem,
+    views::query,
+    workspace::changes::{self, WorkspaceChange},
+};
+use app_school::session::{
+    auth::{SchoolAuthProfile, SchoolCredentials},
+    Network,
 };
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,12 +88,61 @@ impl CloudTransport for NoopCloud {
     ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
         Box::pin(async {
             Err(CloudSyncError::Document(
-                crate::cloud_sync::document::DocumentError::failed(
-                    crate::error_code::ErrorCode::Network,
+                app_jobs::cloud::document::DocumentError::failed(
+                    error::ErrorCode::Network,
                     "version missing",
                 ),
             ))
         })
+    }
+}
+
+/// A cloud that takes every request and answers none.
+#[derive(Default)]
+struct SilentCloud(tokio::sync::Notify);
+impl SilentCloud {
+    fn asked<T: Send + 'static>(&self) -> CloudFuture<'_, T> {
+        self.0.notify_one();
+        Box::pin(std::future::pending())
+    }
+}
+impl CloudTransport for SilentCloud {
+    fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
+        Ok(())
+    }
+    fn read_workspace<'a>(
+        &'a self,
+        _provider: CloudProvider,
+    ) -> CloudFuture<'a, Option<serde_json::Value>> {
+        self.asked()
+    }
+    fn merge_and_push<'a>(
+        &'a self,
+        _provider: CloudProvider,
+        _document: &'a serde_json::Value,
+        _device: &'a str,
+    ) -> CloudFuture<'a, serde_json::Value> {
+        self.asked()
+    }
+    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
+        self.asked()
+    }
+    fn restore_documents<'a>(
+        &'a self,
+        _provider: CloudProvider,
+        _revision: u64,
+    ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
+        self.asked()
+    }
+}
+
+struct SignedIn;
+impl cloud::CloudSignIn for SignedIn {
+    fn signed_in(&self) -> Result<bool, CloudSyncError> {
+        Ok(true)
+    }
+    fn sign_in(&self) -> CloudFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -109,7 +176,7 @@ fn start_offline(core: &Core) {
 }
 
 /// A cloud sync over `store`, and the services a test attaches to it.
-fn cloud(name: &str, store: DataStore) -> (CloudSync, crate::cloud_sync::CloudServices) {
+fn cloud(name: &str, store: DataStore) -> (CloudSync, cloud::CloudServices) {
     let root = crate::test_support::made_folder(&format!("app-core-{name}"));
     let cloud = CloudSync::new(
         root.join("cloud.sqlite"),
@@ -117,10 +184,10 @@ fn cloud(name: &str, store: DataStore) -> (CloudSync, crate::cloud_sync::CloudSe
         &[],
     )
     .unwrap();
-    let services = crate::cloud_sync::CloudServices {
-        backup: crate::backup::BackupService::new(store),
+    let services = cloud::CloudServices {
+        backup: app_local::backup::BackupService::new(store),
         transport: Arc::new(NoopCloud),
-        events: Arc::new(NoopEvents),
+        events: crate::events::cloud_events(Arc::new(NoopEvents)),
     };
     (cloud, services)
 }
@@ -162,18 +229,54 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     let directive = tokio::time::timeout(
         Duration::from_secs(5),
         directives.wait_for(|directive| {
-            directive.at.is_some_and(|at| at > crate::clock::now())
+            directive.at.is_some_and(|at| at > clock::now())
                 && directive
                     .background
                     .iter()
-                    .any(|request| request.work == crate::plan::BackgroundWork::Local)
+                    .any(|request| request.work == app_jobs::engine::BackgroundWork::Local)
         }),
     )
     .await
     .unwrap()
     .unwrap()
     .clone();
-    assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
+    assert!(directive.at.unwrap() <= clock::now() + chrono::Duration::minutes(2));
+    core.shutdown().await;
+}
+
+/// The plan is made from the settings and the followed data too, so a commit
+/// to them is planned from at once: until then a dataset turned off kept its
+/// old row, and a read that cellular had held went on waiting, until
+/// something unrelated evaluated the plan.
+#[tokio::test]
+async fn a_followed_dataset_turned_off_leaves_the_plan_at_once() {
+    use app_jobs::status::DataState;
+    let core = Core::new(store("plan-settings"), auth());
+    start_offline(&core);
+    assert!(core.sync.wait_quiet(Duration::from_secs(5)).await);
+    let calendar = || {
+        let status = core.sync.snapshot().references;
+        status
+            .into_iter()
+            .find(|dataset| dataset.kind == "calendar")
+            .map(|dataset| dataset.status.state)
+            .unwrap()
+    };
+    assert_ne!(calendar(), DataState::Off);
+    core.workspace
+        .commit(WorkspaceIntent::SetSubscription {
+            subscription_kind: "calendar".into(),
+            enabled: Some(false),
+            url: None,
+        })
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while calendar() != DataState::Off {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the plan is made again");
     core.shutdown().await;
 }
 
@@ -214,12 +317,15 @@ impl EventSink for RecordedEvents {
 ))]
 #[tokio::test]
 async fn update_checks_offer_a_version_once_per_run() {
-    use crate::{app_updates::UpdateChecks, plan::Duty};
+    use app_jobs::{engine::Duty, public::updates::UpdateChecks};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let events = Arc::new(RecordedEvents::default());
     let store = store("shared-update");
-    let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
+    let checks = Arc::new(UpdateChecks::new(
+        store.clone(),
+        Some(crate::events::update_events(events.clone())),
+    ));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     checks.use_fixture(format!(
         "http://{}/latest.json",
@@ -234,7 +340,7 @@ async fn update_checks_offer_a_version_once_per_run() {
     let enable = |on| {
         workspace
             .commit(WorkspaceIntent::SetPreferences {
-                changes: vec![crate::schedule::Preference::AppUpdateChecks { on }],
+                changes: vec![app_rules::views::preferences::Preference::AppUpdateChecks { on }],
             })
             .unwrap();
     };
@@ -263,7 +369,7 @@ async fn update_checks_offer_a_version_once_per_run() {
     const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     let published = || events.0.lock().unwrap().len();
 
-    let before = crate::clock::now();
+    let before = clock::now();
     let (found, ()) = tokio::join!(checks.check(false), serve(NEWER));
     found.unwrap();
     let offered = checks.current().unwrap();
@@ -289,13 +395,13 @@ async fn update_checks_offer_a_version_once_per_run() {
 
     // A missing listing keeps the release found before, tells the person
     // their check failed, and is retried after the backoff, not in 12 hours.
-    let before = crate::clock::now();
+    let before = clock::now();
     let (missing, ()) = tokio::join!(checks.check(true), serve(NONE));
     assert!(missing.is_err());
     let failed = checks.current().unwrap();
     assert_eq!(failed.release, offered.release);
     assert!(failed.check_failed && !failed.up_to_date);
-    assert!(checks.next_due().unwrap() <= crate::clock::now() + chrono::Duration::minutes(5));
+    assert!(checks.next_due().unwrap() <= clock::now() + chrono::Duration::minutes(5));
     assert!(checks.next_due().unwrap() >= before + chrono::Duration::minutes(5));
     assert_eq!(published(), 4);
 
@@ -311,14 +417,15 @@ async fn update_checks_offer_a_version_once_per_run() {
     // A failed automatic read is retried after the shared backoff's first
     // step, and the answer before it stands without a new event.
     drop(server);
-    let before = crate::clock::now();
+    let before = clock::now();
     assert!(checks.check(false).await.is_err());
     assert!(checks.current().unwrap().up_to_date);
     assert_eq!(published(), 5);
     let retry = checks.next_due().unwrap();
-    assert!((before + chrono::Duration::minutes(5)
-        ..=crate::clock::now() + chrono::Duration::minutes(5))
-        .contains(&retry));
+    assert!(
+        (before + chrono::Duration::minutes(5)..=clock::now() + chrono::Duration::minutes(5))
+            .contains(&retry)
+    );
 }
 
 type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);
@@ -368,11 +475,12 @@ impl EventSink for WorkspaceEvents {
 
 #[tokio::test]
 async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
-    use crate::school_session::{
+    use app_local::store::sync_state::Commit;
+    use app_rules::freshness::{Key, Outcome};
+    use app_school::session::{
         SchoolMaintenance, SchoolProfileSession, SchoolSessionProfiles, SchoolSessionSnapshot,
         SchoolSessionState,
     };
-    use crate::sync_state::{self, Commit, Key, Outcome};
     let store = store("sync-sources");
     store
         .write(None, |transaction| {
@@ -406,7 +514,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     let session = |state, maintenance| SchoolProfileSession {
         sign_out_pending: false,
         refusal_unsaved: false,
-        presentation: crate::school_session::SignInPresentation::for_profile(
+        presentation: app_school::session::SignInPresentation::for_profile(
             state, None, None, false,
         ),
         state,
@@ -476,7 +584,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     core.shutdown().await;
 }
 
-fn admission_year(core: &Core, year: i32) -> Result<ReadBack, crate::data::DataError> {
+fn admission_year(core: &Core, year: i32) -> Result<ReadBack, store::DataError> {
     core.workspace.apply(WorkspaceIntent::SetStudyProfile {
         admission_year: Some(year),
         study_enrollments: Vec::new(),
@@ -495,7 +603,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     let core = Core::with_events(store, auth(), events.clone());
     let changes = || events.published();
     let query_seq = || {
-        core.schedule_query(vec![crate::schedule::WorkspaceQuery::TeachingPeriods])
+        core.schedule_query(vec![query::WorkspaceQuery::TeachingPeriods])
             .unwrap()
             .seq
     };
@@ -517,7 +625,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     // leave the sequence where it was.
     assert!(matches!(
         admission_year(&core, 1999),
-        Err(crate::data::DataError::InvalidInput(_))
+        Err(store::DataError::InvalidInput(_))
     ));
     admission_year(&core, 2026).unwrap();
     assert_eq!(changes().len(), 1);
@@ -527,7 +635,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     // at once: it is the first background change.
     #[cfg(feature = "agent")]
     {
-        core.agent
+        core.agent()
             .call(
                 "weekly_event_create",
                 json!({"term":"2026-3Q","title":"Review","days":[1],"startTime":"09:00","endTime":"09:45"}),
@@ -563,7 +671,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
             "format":{"kinds":["lecture"]},"media":{},
             "credits":{"lecture":2,"exercise":0,"lab":0},"schedule":[],
             "academicUnit":{},"intensive":false,
-            "syllabusUrl":crate::catalog::syllabus_url(id, "ja"),"fetchedAt":{}})
+            "syllabusUrl":app_rules::school::syllabus::syllabus_url(id, "ja"),"fetchedAt":{}})
     };
     // As the sync engine commits one department of a year.
     let land = |year: u16, rows: &[serde_json::Value]| {
@@ -577,7 +685,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
         core.finder_query(serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap())
             .unwrap()
     };
-    let ids = |page: &crate::course_query::FinderPage| {
+    let ids = |page: &app_rules::finder::FinderPage| {
         page.rows
             .iter()
             .map(|row| row.course["id"].as_str().unwrap_or_default().to_string())
@@ -620,7 +728,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     let held = catalog_events(0).len();
     // A slow runner can spend the whole window on the writes, and the merged
     // change is then rightly out; only a window still open must hold it.
-    if window.elapsed() < crate::workspace_changes::COALESCE_WINDOW {
+    if window.elapsed() < app_local::store::workspace_changes::COALESCE_WINDOW {
         assert_eq!(held, 1, "held until the window ends");
     }
     let page = query();
@@ -677,7 +785,8 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
 /// names feed every field the commits changed.
 #[test]
 fn background_commits_reach_shells_merged_with_the_records_they_changed() {
-    use crate::sync_state::{self, Commit, Key, Outcome};
+    use app_local::store::sync_state::Commit;
+    use app_rules::freshness::{Key, Outcome};
     use WorkspaceChangeSource::SchoolPull;
     let store = store("background-writes");
     let events = Arc::new(WorkspaceEvents::default());
@@ -734,7 +843,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
                         json!({"provider":"kyomu"}).to_string(),
                     ],
                 )
-                .map_err(crate::data::DataError::from)?;
+                .map_err(store::DataError::from)?;
             renew(transaction, "2026-10-19T02:47:00Z")
         })
         .unwrap();
@@ -758,7 +867,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     for (field, value) in after.as_object().unwrap() {
         if before.get(field) != Some(value) {
             assert!(
-                crate::workspace_changes::feeding(std::slice::from_ref(field))
+                changes::feeding(std::slice::from_ref(field))
                     .iter()
                     .any(|change| heard.contains(change)),
                 "{field} changed, but no heard change feeds it"
@@ -783,13 +892,13 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     assert_eq!(cloud.next_due(), None, "no ports, nothing due");
     cloud.attach(services);
-    assert!(cloud.next_due().is_some_and(|at| at <= crate::clock::now()));
+    assert!(cloud.next_due().is_some_and(|at| at <= clock::now()));
     cloud.run_due().await.unwrap();
     assert_eq!(cloud.next_due(), None, "captured; idle until a change");
 
     admission_year(&core, 2026).unwrap();
     let due = cloud.next_due().unwrap();
-    assert!(due > crate::clock::now() && due <= crate::clock::now() + chrono::Duration::seconds(5));
+    assert!(due > clock::now() && due <= clock::now() + chrono::Duration::seconds(5));
 
     core.shutdown().await;
 }
@@ -798,15 +907,6 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
 /// the queued first upload would wait for the next local change.
 #[tokio::test]
 async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
-    struct SignedIn;
-    impl crate::cloud_sync::CloudSignIn for SignedIn {
-        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
-            Ok(true)
-        }
-        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
-            Box::pin(async { Ok(()) })
-        }
-    }
     let store = store("turn-on");
     let core = Core::new(store.clone(), auth());
     let (cloud, services) = cloud("turn-on", store);
@@ -838,6 +938,32 @@ async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
     core.shutdown().await;
 }
 
+/// The driver runs the cloud pass, and only cloud sync's own shutdown ends a
+/// request under way: waiting for the driver first held quitting up for as
+/// long as the cloud did not answer.
+#[tokio::test]
+async fn a_cloud_that_does_not_answer_does_not_hold_shutdown_up() {
+    let store = store("silent-cloud");
+    let core = Core::new(store.clone(), auth());
+    let (cloud, mut services) = cloud("silent-cloud", store);
+    let silent = Arc::new(SilentCloud::default());
+    services.transport = silent.clone();
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(services.clone());
+    start_offline(&core);
+    cloud
+        .set_enabled(services, CloudProvider::GoogleDrive, true, &SignedIn)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), silent.0.notified())
+        .await
+        .expect("the pass asks the cloud");
+
+    tokio::time::timeout(Duration::from_secs(5), core.shutdown())
+        .await
+        .expect("shutdown ends the request");
+}
+
 /// The id of LMS course 42 in a `seeded_store`.
 fn lms_course(store: &DataStore) -> serde_json::Value {
     store.load_workspace().unwrap()["courses"]
@@ -853,7 +979,8 @@ fn lms_course(store: &DataStore) -> serde_json::Value {
 /// and deadlines, a catalog download, the quarter's calendar, and the
 /// person's plans, events, exceptions, a placed course and a session mark.
 fn seeded_store(name: &str) -> DataStore {
-    use adpt_isct::lms::{validate_course, validate_deadlines, validate_enrolment, LmsDeadlines};
+    use app_rules::school::lms::LmsDeadlines;
+    use app_school::test_support::{validate_course, validate_deadlines, validate_enrolment};
     let store = store(name);
     let enrolment = validate_enrolment(json!({
         "language":"en",
@@ -886,10 +1013,10 @@ fn seeded_store(name: &str) -> DataStore {
     .unwrap();
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), |tx| {
-            let now = crate::clock::now();
-            crate::lms_ingest::apply_lms_enrolment(tx, &enrolment, now)?;
-            crate::lms_ingest::apply_lms_course(tx, &outline, now)?;
-            crate::lms_ingest::apply_lms_deadlines(tx, &deadlines, now)?;
+            let now = clock::now();
+            lms::apply_lms_enrolment(tx, &enrolment, now)?;
+            lms::apply_lms_course(tx, &outline, now)?;
+            lms::apply_lms_deadlines(tx, &deadlines, now)?;
             for (id, date, kind) in [
                 ("calendar:2026:quarter-start:3Q", "2026-09-28", "quarter-start"),
                 ("calendar:2026:quarter-end:3Q", "2026-12-02", "quarter-end"),
@@ -901,9 +1028,9 @@ fn seeded_store(name: &str) -> DataStore {
                      VALUES (?1,?2,'seed','2026-09-01T00:00:00Z','reference',1)",
                     rusqlite::params![id, value.to_string()],
                 )
-                .map_err(crate::data::DataError::from)?;
+                .map_err(store::DataError::from)?;
             }
-            Ok::<_, crate::lms_ingest::IngestError>(())
+            Ok::<_, lms::IngestError>(())
         })
         .unwrap();
     store
@@ -1009,9 +1136,14 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
             "gpaSummary","importStatus","intensiveSchedules","lmsCourses","memberships","syncStatus"]}),
     ];
     for raw in queries {
-        let request: crate::schedule::WorkspaceQuery = serde_json::from_value(raw).unwrap();
+        let request: query::WorkspaceQuery = serde_json::from_value(raw).unwrap();
         let whole = serde_json::to_value(
-            crate::schedule::query(&snapshot.workspace, &snapshot.school, request.clone()).unwrap(),
+            crate::read_models::schedule::query(
+                &snapshot.workspace,
+                &snapshot.school,
+                request.clone(),
+            )
+            .unwrap(),
         )
         .unwrap();
         let viewed = core.schedule_query(vec![request.clone()]).unwrap();
@@ -1027,13 +1159,11 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         .unwrap()
         .with_timezone(&chrono::Utc);
     let (workspace, school, _) = store
-        .view(&crate::workspace_changes::loaded_fields(
-            WorkspaceChange::ALL,
-        ))
+        .view(&changes::loaded_fields(WorkspaceChange::ALL))
         .unwrap();
     assert_eq!(
-        serde_json::to_value(core.widget_publication(at).unwrap()).unwrap(),
-        serde_json::to_value(crate::schedule::widgets::project(&workspace, &school, at).unwrap())
+        serde_json::to_value(crate::widgets::publication(&core.store, at).unwrap()).unwrap(),
+        serde_json::to_value(app_rules::views::widgets::project(&workspace, &school, at).unwrap())
             .unwrap(),
     );
 }
@@ -1049,11 +1179,11 @@ fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
     core.prepare_finder().unwrap();
     let prepared = core.finder.built().expect("prepared catalog");
     let overview = core
-        .schedule_query(vec![crate::schedule::WorkspaceQuery::WorkspaceOverview {
+        .schedule_query(vec![query::WorkspaceQuery::WorkspaceOverview {
             term: String::new(),
         }])
         .unwrap();
-    let Some(crate::schedule::WorkspaceQueryResult::WorkspaceOverview(overview)) =
+    let Some(query::WorkspaceQueryResult::WorkspaceOverview(overview)) =
         overview.values.into_iter().next()
     else {
         panic!("no overview");
@@ -1073,7 +1203,7 @@ fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
 /// preserve identity, even with an earlier quarter whose calendar is unknown.
 #[test]
 fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
-    use crate::schedule::{WorkspaceQuery, WorkspaceQueryResult};
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
     fn edit(
         key: &str,
         date: Option<&str>,
@@ -1243,12 +1373,10 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     };
     assert!(found.exam_keys.contains(&second));
     let (workspace, school, _) = store
-        .view(&crate::workspace_changes::loaded_fields(
-            WorkspaceChange::ALL,
-        ))
+        .view(&changes::loaded_fields(WorkspaceChange::ALL))
         .unwrap();
     let at = |time: &str| chrono::DateTime::parse_from_rfc3339(time).unwrap();
-    let plan = crate::schedule::notification_plan(
+    let plan = app_rules::schedule::reminders::notification_plan(
         &workspace,
         &school,
         at("2026-10-05T08:00:00+09:00"),
@@ -1271,8 +1399,8 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         .unwrap_err();
     // A disappeared mark is a specific domain failure.
     assert_eq!(
-        crate::error_code::CoreFailure::of(&error).code,
-        crate::error_code::ErrorCode::ExamUnavailable,
+        error::CoreFailure::of(&error).code,
+        error::ErrorCode::ExamUnavailable,
     );
     drop(core);
 }

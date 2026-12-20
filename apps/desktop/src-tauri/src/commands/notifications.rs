@@ -1,7 +1,6 @@
 use crate::require_local_main;
 use crate::{failed, CommandError};
-use app_core::error_code::ErrorCode;
-use app_core::notification::NotificationContent;
+use app_core::{error::ErrorCode, ports::NotificationContent};
 #[cfg(target_os = "windows")]
 use tauri::Manager;
 
@@ -54,24 +53,24 @@ pub(crate) fn open_notification_settings(
         .map_err(failed(ErrorCode::OpenFailed))
 }
 
-impl app_core::schedule::NotificationSink for DesktopNotifications {
+impl app_core::ports::NotificationSink for DesktopNotifications {
     fn deliver<'a>(
         &'a self,
-        item: app_core::schedule::NotificationItem,
+        item: app_core::ports::NotificationItem,
     ) -> std::pin::Pin<
         Box<
-            dyn std::future::Future<Output = Result<(), app_core::schedule::NotificationSinkError>>
+            dyn std::future::Future<Output = Result<(), app_core::ports::NotificationSinkError>>
                 + Send
                 + 'a,
         >,
     > {
         Box::pin(async move {
             let content = NotificationContent::new(item.title, item.body).map_err(|error| {
-                app_core::schedule::NotificationSinkError::Delivery(error.to_string())
+                app_core::ports::NotificationSinkError::Delivery(error.to_string())
             })?;
             show(&self.0, &content)
                 .await
-                .map_err(app_core::schedule::NotificationSinkError::Delivery)
+                .map_err(app_core::ports::NotificationSinkError::Delivery)
         })
     }
 }

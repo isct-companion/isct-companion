@@ -1,6 +1,6 @@
 use super::registry::{Effect, Tool};
 use super::{AgentError, Context};
-use crate::diagnostics::{snapshot_page, LogSnapshot};
+use app_infra::diagnostics::{snapshot_page, LogSnapshot};
 use schemars::JsonSchema;
 use serde::Deserialize;
 

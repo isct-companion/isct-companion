@@ -5,7 +5,7 @@
 use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
-use crate::data::DataError;
+use app_local::store::DataError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,14 +42,14 @@ impl Tool for PlanAdd {
     fn run(cx: &Context<'_>, args: PlanArgs) -> Result<PlanAdded, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
-        let (year, quarter) = parse_term(term)?;
+        let parsed = parse_term(term)?;
         Ok(cx.store.agent_write(
             crate::workspace::reads::CATALOG_PLANS,
             |write, latest_workspace| {
                 let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
                     DataError::InvalidInput("offering was not found in the local catalog".into())
                 })?;
-                if offering.get("year").and_then(Value::as_i64) != Some(year) {
+                if offering.get("year").and_then(Value::as_i64) != Some(i64::from(parsed.year)) {
                     return Err(DataError::InvalidInput(
                         "offering does not belong to the requested academic year".into(),
                     ));
@@ -60,9 +60,9 @@ impl Tool for PlanAdd {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .map(str::to_string)
                     .collect::<Vec<_>>();
-                if !quarters.is_empty() && !quarters.iter().any(|value| value == quarter) {
+                let quarter = format!("{}Q", parsed.quarter);
+                if !quarters.is_empty() && !quarters.contains(&quarter.as_str()) {
                     return Err(DataError::InvalidInput(format!(
                         "offering is taught in {}, not {quarter}",
                         quarters.join(", ")
@@ -217,7 +217,7 @@ impl Tool for WeeklyEventUpdate {
         cx.store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
                 let mut row = live_event(current, id)?;
-                let editing = crate::workspace::EditedRow::current(&row)?;
+                let editing = app_rules::workspace::records::EditedRow::current(&row)?;
                 let fields = [
                     ("title", change.title.clone().map(Value::from)),
                     ("days", change.days.clone().map(Value::from)),
