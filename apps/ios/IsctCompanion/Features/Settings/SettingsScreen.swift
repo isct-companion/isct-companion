@@ -80,6 +80,7 @@ struct SettingsScreen: View {
                     }
                 }
                 Section {
+                    CampusWifiRow()
                     NavigationLink(value: SettingsRoute.notifications) {
                         row(t("common.notifications"), notificationSummary, icon: "bell.fill", tint: Theme.danger)
                     }

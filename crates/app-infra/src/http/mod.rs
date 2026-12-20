@@ -14,7 +14,7 @@ mod transport;
 pub use response::{
     host_failing, read_response_limited, write_body, BodyError, BodyWritten, Response,
 };
-pub use transport::{classify, Http};
+pub use transport::{chain, classify, Http};
 
 use app_rules::error::{Coded, ErrorCode};
 use app_rules::freshness::failure::ReadFailure;

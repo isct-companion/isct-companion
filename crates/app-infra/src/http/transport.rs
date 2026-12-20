@@ -305,7 +305,7 @@ pub fn classify(error: reqwest::Error) -> NetError {
 }
 
 /// The error and its causes on one line; reqwest's Display stops at the top.
-fn chain(error: &reqwest::Error) -> String {
+pub fn chain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {

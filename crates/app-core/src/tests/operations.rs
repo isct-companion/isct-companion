@@ -72,7 +72,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("school-pages.set-styles"), &["set_school_page_styles"], &["set_school_page_styles"]),
     (Planned("campus-printer"), &["campus-printer.status", "campus-printer.install"], &["campus_print", "campus_printer_capabilities"]),
     (Planned("campus-vpn"), &["campus-vpn.status", "campus-vpn.connect", "campus-vpn.disconnect", "campus-vpn.on_demand", "campus-vpn.publishers", "campus-vpn.install"], &[]),
-    (Planned("campus-wifi"), &["campus-wifi.status", "campus-wifi.connect"], &[]),
+    (Planned("campus-wifi"), &["campus-wifi.status", "campus-wifi.connect"], &["campus_wifi_on_interface", "campus_wifi_sign_in"]),
     (Planned("campus-map"), &[], &["campus_map_has", "campus_map_open", "campus_map_search", "campus_map_send", "campus_map_upload_photo", "campus_map_close"]),
     (Planned("watch"), &[], &["subscribe", "read_version"]),
 
@@ -87,7 +87,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
     (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
     (Shell("cuts an answer's text for the platform's text view"), &[], &["lms_blocks"]),
-    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
+    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "campus_wifi_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
 ];
 
 fn source(path: &str) -> String {
@@ -121,7 +121,7 @@ fn desktop() -> BTreeSet<String> {
     for (plugin, file) in [
         ("campus-printer", "campus_printer/mod.rs"),
         ("campus-vpn", "campus_vpn/mod.rs"),
-        ("campus-wifi", "campus_wifi.rs"),
+        ("campus-wifi", "campus_wifi/mod.rs"),
     ] {
         found.extend(
             handlers(&format!("{src}/plugins/{file}"))

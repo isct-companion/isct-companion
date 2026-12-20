@@ -22,7 +22,7 @@ volatile-web-sessions = ["app-core/volatile-web-sessions"]
 demo = ["app-core/demo"]
 
 [dependencies]
-app-core = { path = "../app-core", features = ["mobile-reminders"] }
+app-core = { path = "../app-core", features = ["mobile-reminders", "campus-wifi"] }
 tool-matrix = { path = "../tool-matrix", optional = true }
 uniffi = { version = "=0.32.2" }
 serde = { version = "1", features = ["derive"] }
@@ -34,6 +34,8 @@ async-trait = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 url = "2.5"
+# Core's application log keeps this crate's records (diagnostics.rs).
+log = "0.4"
 
 # Android TLS: rustls-platform-verifier needs the app Context through JNI
 # (android_tls.rs). Same versions as the verifier reqwest 0.13 pulls in.

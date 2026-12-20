@@ -40,6 +40,9 @@ pub mod browser;
 #[cfg(feature = "campus-vpn")]
 pub mod vpn;
 
+#[cfg(feature = "campus-wifi")]
+pub mod wifi;
+
 #[cfg(feature = "campus-printer")]
 pub mod printer;
 

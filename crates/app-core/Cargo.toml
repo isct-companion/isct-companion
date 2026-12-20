@@ -7,6 +7,7 @@ description = "IsctCompanion application layer: the Core facade, commands, queri
 
 [features]
 default = []
+campus-wifi = ["app-school/campus-wifi"]
 # Desktop assignment workspaces, including attachments and ZIP packing.
 desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspaces", "app-school/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.

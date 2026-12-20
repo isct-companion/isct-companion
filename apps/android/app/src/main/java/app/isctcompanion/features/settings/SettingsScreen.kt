@@ -237,6 +237,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
         }
         Card(Modifier.padding(top = Theme.space8)) {
+            CampusWifiRow()
+            RowDivider(inset = ICON_ROW_INSET)
             NavRow(
                 t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,
