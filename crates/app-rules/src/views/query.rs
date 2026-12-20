@@ -251,7 +251,8 @@ impl WorkspaceQuery {
             | Self::NewEventDraft { .. }
             | Self::IntensiveDays { .. }
             | Self::AcademicYears { .. }
-            | Self::AcademicYear { .. } => CALENDAR,
+            | Self::AcademicYear { .. }
+            | Self::TimetableYear { .. } => CALENDAR,
             Self::SubscriptionViews => &[Subscriptions, Freshness, Settings],
             Self::ScheduledCourses { .. } | Self::ExamCourses | Self::ClassGroups { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
@@ -276,9 +277,7 @@ impl WorkspaceQuery {
                 Subscriptions,
                 Settings,
             ],
-            // The year's weeks carry the days the timetable shows for each.
             Self::TimetableWeeks { .. }
-            | Self::TimetableYear { .. }
             | Self::PlanningWeek { .. }
             | Self::ClassRoom { .. }
             | Self::QuarterIcs { .. } => AGENDA,
@@ -617,7 +616,7 @@ pub fn query(
             academic_year_calendar(workspace, year)?,
         )),
         WorkspaceQuery::TimetableYear { year } => Ok(WorkspaceQueryResult::TimetableYear(
-            timetable::timetable_year(workspace, school, year)?,
+            calendar::timetable_year(workspace, year)?,
         )),
         WorkspaceQuery::QuarterIcs {
             term,

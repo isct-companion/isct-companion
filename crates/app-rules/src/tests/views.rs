@@ -218,27 +218,6 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
     assert_eq!(template.week_length, 6);
     let weeks = timetable_weeks(&data, "2026-11-02", 1);
     assert!(weeks.iter().all(|week| week.agendas.len() == 6));
-    // The week picker's range ends on the same day as the timetable; a week
-    // past the quarter is Monday to Friday again.
-    let WorkspaceQueryResult::TimetableYear(year) = query(
-        &data,
-        &SchoolReads::fixture(&data),
-        WorkspaceQuery::TimetableYear { year: 2026 },
-    )
-    .unwrap() else {
-        panic!("timetable year expected")
-    };
-    let days = |monday: &str| {
-        year.weeks
-            .iter()
-            .find(|week| week.monday == monday)
-            .map(|week| usize::from(week.days))
-            .unwrap()
-    };
-    for week in &weeks {
-        assert_eq!(days(&week.monday), week.agendas.len());
-    }
-    assert_eq!(days("2026-12-14"), 5);
     let school = SchoolReads::fixture(&data);
     let opens = |date: &str| timetable::class_week_monday(&data, &school, date).unwrap();
     assert_eq!(opens("2026-10-10"), "2026-10-05");

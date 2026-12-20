@@ -4,9 +4,7 @@
 use crate::error::RuleError;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::schedule::calendar::{
-    self, calendar_state, current_term_for, shown_label, TimetableYear,
-};
+use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
 use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reaching};
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
@@ -86,26 +84,6 @@ pub(crate) fn class_week_length(
         }
     }
     Ok(length)
-}
-
-/// The academic year's weeks for the week picker, each with the days the
-/// class timetable shows for it, so a week's range reads as the timetable's.
-pub(crate) fn timetable_year(
-    workspace: &Value,
-    school: &SchoolReads,
-    year: i32,
-) -> Result<TimetableYear, RuleError> {
-    let mut year = calendar::timetable_year(workspace, year)?;
-    // One calendar read covers at most 52 weeks (`calendar_between`'s limit).
-    for weeks in year.weeks.chunks_mut(52) {
-        let first = weeks[0].monday.clone();
-        let last = add_days(&weeks[weeks.len() - 1].monday, 6)?;
-        let agendas = calendar_between(workspace, school, &first, &last)?;
-        for (week, days) in weeks.iter_mut().zip(agendas.chunks(7)) {
-            week.days = class_week_length(workspace, &week.monday, &days[5..])? as u8;
-        }
-    }
-    Ok(year)
 }
 
 /// The Monday the class timetable opens on for `date`: the week of `date`,

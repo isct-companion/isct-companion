@@ -135,7 +135,7 @@ private fun WeekRow(week: TimetableWeek, year: TimetableYear, selected: Boolean,
             color = tone, modifier = Modifier.width(110.dp),
         )
         Text(
-            Format.civilDate(week.monday)?.let { weekDateRange(it, week.days.toInt()) } ?: week.monday,
+            Format.shownDate(week.monday),
             style = MaterialTheme.typography.bodyLarge.tabular(),
             color = if (selected) Theme.colors.accentInk else Theme.colors.ink,
             modifier = Modifier
