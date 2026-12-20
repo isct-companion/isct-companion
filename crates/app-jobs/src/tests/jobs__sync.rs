@@ -1117,6 +1117,42 @@ async fn the_plan_follows_the_stored_subscriptions() {
         find(plan, &wanted).map(|candidate| candidate.locator.clone().unwrap())
     };
     let plan = engine.evaluate_now().await;
+    #[cfg(feature = "campus-map")]
+    {
+        use app_rules::freshness::reference::{parse_key, FileScope, Validator, PUBLIC_INDEX};
+        // These keys were already persisted before the rules moved crates.
+        let map = key(Dataset::Reference, "campus-map/v3");
+        assert_eq!(
+            parse_key(&map.key),
+            Some(("campus-map".into(), FileScope::Campus))
+        );
+        assert!(parse_key("campus-map/v1").is_none());
+        assert!(find(&plan, &map).is_some());
+        assert!(find(&plan, &key(Dataset::Reference, "rooms/v1")).is_some());
+        let validator = Validator {
+            index_url: PUBLIC_INDEX.into(),
+            index_hash: "index".into(),
+            file_hash: "map".into(),
+            rows: 0,
+            data_url: String::new(),
+        }
+        .encode();
+        store
+            .write(None, |transaction| {
+                sync_state::commit(
+                    transaction,
+                    &map,
+                    Commit {
+                        validator: Some(&validator),
+                        outcome: Outcome::Complete,
+                        message: None,
+                    },
+                    app_infra::clock::now(),
+                )
+            })
+            .unwrap();
+        assert!(find(&engine.evaluate_now().await, &map).is_none());
+    }
     for kind in ["calendar", "exams"] {
         assert_eq!(
             followed(&plan, kind).as_deref(),

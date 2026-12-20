@@ -16,7 +16,7 @@
 //! only reads these facts. `sync_runs` is diagnostics.
 use crate::store::DataError;
 use app_rules::freshness::{backoff, Dataset, Key, KeyState, Outcome, RunOutcome};
-use app_rules::freshness::{dependents, failure::ReadFailure};
+use app_rules::freshness::{dependents, failure::ReadFailure, reference};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -320,6 +320,11 @@ pub fn record_run(connection: &Connection, run: &RunRecord<'_>) -> Result<(), Da
     if run.outcome.lands() {
         settle_read(connection, run)?;
     }
+    let source = if run.key.dataset == Dataset::Reference {
+        reference::visible_url(run.source)
+    } else {
+        run.source
+    };
     connection
         .execute(
             "INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome,changed,requests,bytes,source,error_kind)
@@ -334,7 +339,7 @@ pub fn record_run(connection: &Connection, run: &RunRecord<'_>) -> Result<(), Da
                 run.changed as i64,
                 run.requests,
                 run.bytes.map(|bytes| bytes as i64),
-                run.source,
+                source,
                 run.error_kind.map(ToString::to_string),
             ],
         )

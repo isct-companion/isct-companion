@@ -101,6 +101,31 @@ fn renewing_needs_stored_content_and_invalidation_beats_freezing() {
     assert!(!renew(&db, &file, at(6)).unwrap());
 }
 
+#[test]
+fn reference_read_diagnostics_do_not_store_private_queries() {
+    let db = database();
+    record_run(
+        &db,
+        &RunRecord {
+            run: "run",
+            key: &Key::new(Dataset::Reference, "calendar/2026"),
+            started_at: at(0),
+            finished_at: at(1),
+            outcome: RunOutcome::Unchanged,
+            changed: 0,
+            requests: None,
+            bytes: None,
+            source: "https://example.test/index.json?token=private#fragment",
+            error_kind: None,
+        },
+    )
+    .unwrap();
+    let source: String = db
+        .query_row("SELECT source FROM sync_runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(source, "https://example.test/index.json");
+}
+
 /// A grades change marks the GPA and requirements pages due at once and a
 /// day later (`d/azfvr2`, `d/aa17ta`). A read answers only the marks set
 /// before it started; a failed read answers none; an unchanged read marks

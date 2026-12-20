@@ -1,8 +1,8 @@
 //! The keys of Isct-Data's files, `{kind}/{year}` for a file chosen by a year
-//! and `{kind}/v1` for one the whole campus shares: which of them the person
+//! and `{kind}/v{version}` for one the whole campus shares: which of them the person
 //! follows, and from which index.
 use crate::freshness::{Dataset, Key, KeyState};
-use crate::rooms::FORMAT_VERSION;
+use crate::rooms;
 use serde_json::{json, Value};
 
 /// The campus map's file format, and its key's segment.
@@ -49,7 +49,7 @@ pub enum FileScope {
     AcademicYear(i32),
     /// The person's admission year: the study guide.
     AdmissionYear(i32),
-    /// The whole campus, one file per format version (`v1`).
+    /// The whole campus, one file per map format version.
     #[cfg(feature = "campus-map")]
     Campus,
     /// The subject registry, the one format this app reads (`v1`).
@@ -63,9 +63,9 @@ impl FileScope {
         match self {
             Self::AcademicYear(year) | Self::AdmissionYear(year) => year.to_string(),
             #[cfg(feature = "campus-map")]
-            Self::Campus => format!("v{}", FORMAT_VERSION),
+            Self::Campus => format!("v{CAMPUS_MAP_FORMAT}"),
             Self::Subjects => "v1".into(),
-            Self::Rooms => format!("v{}", FORMAT_VERSION),
+            Self::Rooms => format!("v{}", rooms::FORMAT_VERSION),
         }
     }
 
@@ -134,11 +134,7 @@ pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
         .filter_map(|subscription| {
             let key = subscription.key()?;
             let (_, scope) = parse_key(&key.key)?;
-            let index_url = subscription_row(workspace, subscription.kind)
-                .and_then(|row| row["url"].as_str())
-                .map(current_index)
-                .and_then(normalized_index)
-                .unwrap_or_else(|| PUBLIC_INDEX.to_string());
+            let index_url = subscription_index(subscription_row(workspace, subscription.kind));
             Some((subscription.kind.to_string(), scope, index_url))
         });
     let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
@@ -156,16 +152,16 @@ pub fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
     followed.collect()
 }
 
-fn current_index(stored: &str) -> &str {
-    if stored == FORMER_PUBLIC_INDEX {
-        PUBLIC_INDEX
-    } else {
-        stored
-    }
+/// Read old or malformed synced rows as the public index. New edits must
+/// pass `normalized_index` before reaching storage.
+pub fn subscription_index(row: Option<&Value>) -> String {
+    row.and_then(|row| row["url"].as_str())
+        .and_then(normalized_index)
+        .unwrap_or_else(|| PUBLIC_INDEX.to_string())
 }
 
 /// An HTTPS index URL without credentials or fragment.
-fn normalized_index(raw: &str) -> Option<String> {
+pub fn normalized_index(raw: &str) -> Option<String> {
     let mut url = url::Url::parse(raw.trim()).ok()?;
     if url.scheme() != "https"
         || url.host_str().is_none()
@@ -175,7 +171,17 @@ fn normalized_index(raw: &str) -> Option<String> {
         return None;
     }
     url.set_fragment(None);
-    Some(url.to_string())
+    Some(if url.as_str() == FORMER_PUBLIC_INDEX {
+        PUBLIC_INDEX.to_owned()
+    } else {
+        url.into()
+    })
+}
+
+/// The public part of a validated index or file address. Query strings
+/// belong to the request, never to diagnostics or restore descriptions.
+pub fn visible_url(url: &str) -> &str {
+    url.split_once(['?', '#']).map_or(url, |(base, _)| base)
 }
 
 /// What a stored reference file was checked against, kept as its
@@ -287,15 +293,10 @@ pub fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
     for subscription in subscriptions(workspace) {
         let kind = subscription.kind;
-        let row = subscription_row(workspace, kind);
         let fresh = subscription.year.and_then(|year| {
             workspace["freshness"].get(format!("{}/{kind}/{year}", Dataset::Reference.name()))
         });
-        let url = row
-            .and_then(|row| row["url"].as_str())
-            .map(current_index)
-            .filter(|url| url.starts_with("https://"))
-            .unwrap_or(PUBLIC_INDEX);
+        let url = subscription_index(subscription_row(workspace, kind));
         let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();
         views.insert(
             kind.into(),

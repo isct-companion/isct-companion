@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::freshness::reference;
 use app_rules::schedule::lesson_plan;
 
 /// Saves a form's row and returns its id: a new row without `editing`, else
@@ -107,15 +108,13 @@ pub(super) fn set_subscription(
     enabled: Option<bool>,
     url: Option<String>,
 ) -> Result<(), DataError> {
-    if !matches!(
-        subscription_kind.as_str(),
-        "calendar" | "departments" | "important-dates" | "exams"
-    ) {
+    if !reference::REFERENCE_KINDS.contains(&subscription_kind.as_str()) {
         return Err("subscription kind is invalid".into());
     }
-    if url.as_ref().is_some_and(|url| !url.starts_with("https://")) {
-        return Err("subscription URL must use HTTPS".into());
-    }
+    let url = url
+        .as_deref()
+        .map(|url| reference::normalized_index(url).ok_or("invalid HTTPS subscription URL"))
+        .transpose()?;
     let existing = rows(current, "subscriptions")?.find(|row| {
         row.get("kind").and_then(Value::as_str) == Some(&subscription_kind)
             && row.get("deletedAt").is_none_or(Value::is_null)
@@ -124,7 +123,7 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            "url":app_rules::freshness::reference::PUBLIC_INDEX,
+            "url":reference::PUBLIC_INDEX,
             "enabled":true
         })
     });

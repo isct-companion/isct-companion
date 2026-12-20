@@ -1235,27 +1235,52 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
 
 #[test]
 fn subscription_toggle_is_one_checked_intent() {
+    use app_rules::freshness::reference::{followed, subscription_views, REFERENCE_KINDS};
+
     let service = service("subscription");
-    let created = service
-        .apply(WorkspaceIntent::SetSubscription {
-            subscription_kind: "calendar".into(),
-            enabled: Some(false),
-            url: Some("https://example.test/index.json".into()),
+    service
+        .commit(WorkspaceIntent::SetStudyProfile {
+            admission_year: Some(2024),
+            study_enrollments: Vec::new(),
         })
         .unwrap();
-    let row = &created.workspace["subscriptions"][0];
-    assert_eq!(row["id"], "subscription:public:calendar");
-    assert_eq!(row["enabled"], false);
-    assert_eq!(row["url"], "https://example.test/index.json");
+    let edit = |kind: &str, enabled, url: Option<&str>| WorkspaceIntent::SetSubscription {
+        subscription_kind: kind.into(),
+        enabled,
+        url: url.map(str::to_owned),
+    };
+    for kind in REFERENCE_KINDS {
+        let url = "https://EXAMPLE.test/index.json#fragment";
+        let off = service.apply(edit(kind, Some(false), Some(url))).unwrap();
+        let row = off.workspace["subscriptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["kind"] == kind)
+            .unwrap();
+        assert_eq!(row["id"], format!("subscription:public:{kind}"));
+        assert_eq!(row["enabled"], false);
+        assert_eq!(row["url"], "https://example.test/index.json");
+        assert!(!followed(&off.workspace).iter().any(|(k, _, _)| k == kind));
 
-    let error = service
-        .apply(WorkspaceIntent::SetSubscription {
-            subscription_kind: "calendar".into(),
-            enabled: None,
-            url: Some("http://insecure.test/index.json".into()),
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
+        let on = service.apply(edit(kind, Some(true), None)).unwrap();
+        let views = subscription_views(&on.workspace);
+        assert_eq!(views[kind]["enabled"], true);
+        assert_eq!(views[kind]["url"], row["url"]);
+        assert!(followed(&on.workspace)
+            .iter()
+            .any(|(k, _, url)| k == kind && views[kind]["url"] == url.as_str()));
+    }
+
+    for (kind, url) in [
+        ("calendar", "http://insecure.test/index.json"),
+        ("calendar", "https://"),
+        ("calendar", "https://user@example.test/index.json"),
+        ("unknown", "https://example.test/index.json"),
+    ] {
+        let error = service.apply(edit(kind, None, Some(url))).unwrap_err();
+        assert!(matches!(error, DataError::InvalidInput(_)));
+    }
 }
 
 /// A task of the person's own; a new store has none.
