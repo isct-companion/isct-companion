@@ -1121,7 +1121,7 @@
   "campusMap.locationAccessTitle": "位置情報へのアクセス",
   "campusMap.noFloorPlans": "この建物にはまだフロアマップがありません。",
   "campusMap.noResults": "該当する場所がありません",
-  "campusMap.notDownloaded": "地図はまだダウンロードされていません。次のデータ更新で届きます。",
+  "campusMap.notDownloaded": "地図はまだダウンロードされていません。一度ネットワークに接続するとダウンロードされ、その後はオフラインでも使えます。",
   "campusMap.notOnFloorPlans": "フロアマップ未収録",
   "campusMap.open": "キャンパスマップで表示",
   "campusMap.openInMaps": "マップで開く",

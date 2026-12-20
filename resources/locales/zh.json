@@ -1121,7 +1121,7 @@
   "campusMap.locationAccessTitle": "允许访问位置",
   "campusMap.noFloorPlans": "这栋楼还没有楼层平面图。",
   "campusMap.noResults": "没有匹配的地点",
-  "campusMap.notDownloaded": "地图还没有下载，会随下一次数据更新送达。",
+  "campusMap.notDownloaded": "地图还没有下载，需要联网一次；下载后离线也能用。",
   "campusMap.notOnFloorPlans": "不在楼层平面图上",
   "campusMap.open": "在校园地图中显示",
   "campusMap.openInMaps": "在地图中打开",
