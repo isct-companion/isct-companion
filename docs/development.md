@@ -244,10 +244,10 @@ facade in `crates/app-ffi/`.
 Platform manifests and build configuration stay beside the owning app. The
 root Yarn/Cargo workspaces retain one lockfile each and the Rust build output
 remains at root `target/`. Root commands delegate to the desktop workspace.
-Local builds are incremental, except test builds, whose output is too large.
-Each way of building a crate (build, check, clippy, a feature set, another
-worktree) keeps its own incremental folder; `yarn rust:prune` deletes those
-unused for a week (`--days`, `--dry-run`).
+Builds are not incremental: each way of building a crate (build, check, clippy,
+a feature set, another worktree) keeps its own incremental folder, over 10 GB in
+a day of checks. `CARGO_INCREMENTAL=1` turns it on for a stretch of edits to one
+crate; `yarn rust:prune --days 0` deletes what it left.
 `yarn backend:test` runs every Rust test with one shared feature set, so each
 crate is compiled for testing once; CI tests the sets the apps ship with.
 Generate desktop TypeScript contracts with `yarn core:types`; the exporter

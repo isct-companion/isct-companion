@@ -17,9 +17,10 @@ strip = true
 
 # Keep local rebuilds compact: our crates keep line tables for backtraces,
 # dependencies carry no debug info, which is most of target/'s size. Incremental
-# output is on locally (CI turns it off); `yarn rust:prune` deletes what is unused.
+# output took over 10 GB in a day of checks; `CARGO_INCREMENTAL=1` turns it on.
 [profile.dev]
 debug = "line-tables-only"
+incremental = false
 
 [profile.dev.package."*"]
 debug = false
@@ -43,7 +44,6 @@ opt-level = 3
 [profile.dev.package.ring]
 opt-level = 3
 
-# The test builds of one full check take about 5 GB of incremental output.
 [profile.test]
 debug = "line-tables-only"
 incremental = false
