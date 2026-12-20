@@ -6,6 +6,7 @@ use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::records::text;
+use crate::workspace::dates::Term;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -35,11 +36,15 @@ pub fn exam_association(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<ExamAssociation, RuleError> {
-    let (_, courses) = published_source(workspace, school, key)?;
+    let (source, courses) = published_source(workspace, school, key)?;
     let conflicts = match course_id {
         Some(course_id) => {
             require_link_course(&courses, course_id)?;
-            exam_terms(workspace, school)
+            // The course is one of the exam's year; other years are not walked.
+            let year = Term::parse(&source.term)?.year;
+            let mut terms = exam_terms(workspace, school);
+            terms.retain(|term| Term::parse(term).is_ok_and(|term| term.year == year));
+            terms
                 .iter()
                 .flat_map(|term| exam_views(workspace, school, term))
                 .filter(|other| {

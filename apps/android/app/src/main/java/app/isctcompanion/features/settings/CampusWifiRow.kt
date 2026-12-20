@@ -38,7 +38,7 @@ internal fun CampusWifiRow() {
         answer = null
     }
     ActionRow(t(if (busy) stage ?: "common.signingIn" else "tools.campusWifi.signIn"), Icons.Rounded.Wifi,
-        enabled = !busy && model.session != null && model.credentials?.tokyoTech?.saved == true) {
+        enabled = !busy && model.session != null) {
         val session = model.session ?: return@ActionRow
         busy = true
         scope.launch {

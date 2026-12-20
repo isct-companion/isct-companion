@@ -37,17 +37,10 @@ const STEP_TEXT: Record<CampusWifiStep, MessageKey> = {
  * on Check again.
  */
 export function CampusWifi({ notify }: { notify: (message: string) => void }) {
-  const { status, setStatus, checking, check } = useToolStatus<
-    CampusWifiStatus | "needs-account"
-  >(async () => {
-    if (
-      !desktopBridge ||
-      !(await desktopBridge.schoolCredentialStatus()).tokyoTech.saved
-    ) {
-      return "needs-account";
-    }
-    return desktopBridge.campusWifiStatus?.();
-  });
+  const { status, setStatus, checking, check } =
+    useToolStatus<CampusWifiStatus>(async () =>
+      desktopBridge?.campusWifiStatus?.(),
+    );
   const [step, setStep] = useState<CampusWifiStep>();
   const [connecting, setConnecting] = useState(false);
   const [result, setResult] = useState<string>();
@@ -66,7 +59,6 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
         setStatus("science-tokyo-x");
         return outcome;
       }
-      if (outcome === "needs-account") setStatus(outcome);
       if (outcome === "signed-in" || outcome === "already-online")
         setStatus("signed-in");
       setResult(t(OUTCOME_TEXT[outcome]));
@@ -142,9 +134,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           {t("tools.campusWifi.wifiRules")}
         </InfoTip>
       }
-      status={
-        status === "needs-account" ? t(OUTCOME_TEXT["needs-account"]) : hint
-      }
+      status={hint}
       tone={tone}
       note="tools.campusWifi.wifiHint"
       actions={
@@ -165,9 +155,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           {!connected && (
             <UiButton
               className="button small primary"
-              disabled={
-                !status || status === "needs-account" || checking || connecting
-              }
+              disabled={!status || checking || connecting}
               onClick={() => void start()}
             >
               {t(

@@ -599,31 +599,26 @@ fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unse
         let at = news_at(kind, row).filter(|at| *at >= since && *at <= now)?;
         let key = recent_key(kind, text(row, "id")?);
         let version = at.to_rfc3339();
-        (seen.and_then(|seen| seen.get(&key)?.as_str()) != Some(version.as_str())).then_some(at)
-    };
-    let entry = |kind: RecentKind, row: &Value, item: RecentItem| {
-        Some(Unseen {
-            key: recent_key(kind, text(row, "id")?),
-            version: news_at(kind, row)?.to_rfc3339(),
-            item,
-        })
+        (seen.and_then(|seen| seen.get(&key)?.as_str()) != Some(version.as_str()))
+            .then_some((at, key, version))
     };
     let mut items: Vec<(DateTime<Utc>, Unseen)> = array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row) && text(row, "submission") == Some("graded"))
         .filter_map(|row| {
-            let at = changed(RecentKind::Grade, row)?;
+            let (at, key, version) = changed(RecentKind::Grade, row)?;
             let item = deadline_item(workspace, row, now)?;
             if item.hidden || item.grade.is_none() {
                 return None;
             }
-            Some((at, entry(RecentKind::Grade, row, RecentItem::Grade(item))?))
+            let item = RecentItem::Grade(item);
+            Some((at, Unseen { key, version, item }))
         })
         .collect();
     items.extend(materials(workspace).filter_map(|row| {
-        let at = changed(RecentKind::Material, row)?;
+        let (at, key, version) = changed(RecentKind::Material, row)?;
         let item = RecentItem::Material(material_item(workspace, row, date)?);
-        Some((at, entry(RecentKind::Material, row, item)?))
+        Some((at, Unseen { key, version, item }))
     }));
     items.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     items.into_iter().map(|(_, unseen)| unseen).collect()

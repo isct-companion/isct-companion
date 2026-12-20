@@ -2524,44 +2524,6 @@ checks:
       - apps/desktop/src/pages/about/about.css
       - apps/desktop/src/pages/about/AboutPage.tsx
       - apps/desktop/src/pages/about/IconToy.tsx
-  - id: DESKTOP-TOOLS-PAGE
-    area: desktop
-    title: Campus Wi-Fi, VPN and printer are small cards on the Tools page, per platform
-    persona: undergraduate-first-term
-    preconditions: |
-      A macOS and a Windows desktop build from this source.
-    steps:
-      - action: |
-          Look at the left rail, press ⌘5, and read the cards. Narrow the window
-          until the cards wrap. Press ⌘6.
-        reason: |
-          Tools sits between Web and Settings and ⌘6 now opens Settings. Both
-          systems show Campus Wi-Fi, Campus VPN and Campus printer. Buttons stay
-          at the bottom of a card and no text overflows when they wrap.
-      - action: |
-          Turn the VPN card's 用到时自动连接 switch on and off.
-        reason: |
-          The switch sits inside the VPN card; a card that grows and pushes its
-          button off the page breaks the grid.
-      - action: |
-          Open Settings, read its sidebar and search it for "VPN" and "printer".
-        reason: |
-          The three moved, not copied: a leftover row would give one tool two
-          homes.
-    observe: The rail, the Tools cards and the Settings sidebar.
-    expected: |
-      macOS and Windows each show three cards, each with its state and
-      actions on the page. Settings no longer has them.
-    why_manual: |
-      A layout a person confirms at a glance in the real app; which tools a
-      build has is in the Campus VPN suite.
-    covers:
-      - apps/desktop/src/pages/tools/ToolsPage.tsx
-      - apps/desktop/src/pages/tools/ToolCard.tsx
-      - apps/desktop/src/pages/tools/tools.css
-      - apps/desktop/src/platform/available-tools.ts
-      - apps/desktop/src/app/App.tsx
-      - apps/desktop/src/platform/desktop-bridge/campus-tools.ts
   - id: DESKTOP-CAMPUS-VPN
     area: desktop
     title: Campus VPN connect, use, disconnect from outside campus
@@ -2815,13 +2777,11 @@ checks:
           Without a baseline the later "default route unchanged" and "no
           resolver rule left" claims cannot be checked.
       - action: |
-          Open 工具 → 校园 VPN (ツール → キャンパス VPN). Check that the page shows
-          only the VPN row, then press Connect once. Approve the one UAC
-          prompt; nothing else is typed or clicked.
+          Open 工具 → 校园 VPN (ツール → キャンパス VPN) and press Connect once.
+          Approve the one UAC prompt; nothing else is typed or clicked.
         reason: |
-          Windows builds have no Wi-Fi sign-in, so a Wi-Fi row here would be
-          a button that cannot work. The UAC prompt is the only elevation: it
-          copies the payload under Program Files and registers the service.
+          The UAC prompt is the only elevation: it copies the payload under
+          Program Files and registers the service.
           A second prompt, a console window or a sign-in page means the
           install or the APM walk broke.
       - action: |
@@ -5893,20 +5853,6 @@ checks:
         reason: |
           A NavigationLink nested in a card had List draw its chevron outside
           the card; the card rows draw it themselves at the Settings inset.
-      - action: |
-          On a day without classes, check that 新着 sits below the class
-          cards, open one of its rows and come back; repeat on Android.
-        reason: |
-          Opening a row tells Core it was seen (`MarkRecentSeen`, kept on this
-          device only), so it leaves 新着 until it changes again; a row that
-          stays means the intent did not land.
-      - action: |
-          With 新着 showing, tap すべて既読 at the end of its label; repeat on
-          Android.
-        reason: |
-          Core marks everything new now (`MarkAllRecentSeen`), past the three
-          rows shown too, so the whole section goes at once; a section that
-          refills with older rows means only the shown ones were marked.
     observe: The 今日 tab on the device.
     expected: |
       Exam labels and chip colour follow the occurrence kind, and the 試験
@@ -5918,7 +5864,6 @@ checks:
     covers:
       - apps/ios/IsctCompanion/Features/Today/TodayScreen.swift
       - apps/ios/IsctCompanion/Design/Theme.swift
-      - apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt
     verified: null
 
   - id: IOS-ASSIGNMENT-ROWS

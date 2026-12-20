@@ -40,7 +40,7 @@ export function TodayRecent({
           onClick={() => {
             markSeen?.(item.type, id);
             if (grade) openTask(id);
-            else if (item.courseId) open(item.courseId);
+            else open(item.courseId);
           }}
         >
           <span>

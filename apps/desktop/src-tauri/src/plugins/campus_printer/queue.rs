@@ -11,7 +11,7 @@ use ::windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
         Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0},
-        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject, CREATE_NO_WINDOW},
         UI::{
             Shell::{
                 ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -273,7 +273,7 @@ fn identity() -> Result<(PathBuf, String), String> {
             "-Command",
             "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
         ])
-        .creation_flags(0x08000000)
+        .creation_flags(CREATE_NO_WINDOW.0)
         .output()
         .map_err(|e| e.to_string())?;
     if !sid.status.success() {

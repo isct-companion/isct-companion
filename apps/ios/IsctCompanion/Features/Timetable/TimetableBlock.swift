@@ -79,21 +79,42 @@ extension View {
     }
 }
 
-extension TimetableScreen {
+/// A long press that feels like the class blocks' menu: the block sinks
+/// while the finger holds, then springs back with a tap of haptics as the
+/// action fires.
+private struct LongPressLift: ViewModifier {
+    let action: () -> Void
+    @State private var pressing = false
+    @State private var fired = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The sink lasts as long as the press must be held.
+    private static let hold = 0.5
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressing && !reduceMotion ? 0.94 : 1)
+            .animation(pressing ? .easeOut(duration: Self.hold) : .spring(response: 0.3, dampingFraction: 0.5), value: pressing)
+            .onLongPressGesture(minimumDuration: Self.hold) {
+                fired += 1
+                action()
+            } onPressingChanged: { pressing = $0 }
+            .sensoryFeedback(.impact(weight: .medium), trigger: fired)
+    }
+}
+
+extension WeekGrid {
     /// One block (slotledger `approach/timetable-*`): a solid course fill,
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
     /// A tap views: the course or an exam's details. A long press changes:
     /// a class's marks and room, or a weekly event's form.
-    func blockView(
-        _ block: Occurrence, height: CGFloat, narrow: Bool,
-        openExam: @escaping (Occurrence) -> Void, openEvent: @escaping (Occurrence) -> Void
-    ) -> some View {
+    func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
         let quiz = exam && block.quiz == true
-        let current = isCurrent(block)
+        let current = block.key == self.current
         let tint = Color(hex: block.color)
         let shape = RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
         let snapped = block.grid.map { $0.startTime != block.startTime || $0.endTime != block.endTime } ?? false
@@ -171,10 +192,7 @@ extension TimetableScreen {
                     .courseZoomSource(block.key)
             } else if block.kind == .event {
                 content
-                    .onLongPressGesture {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        openEvent(block)
-                    }
+                    .modifier(LongPressLift { openEvent(block) })
                     .accessibilityAction(named: Text(t("courses.editWeeklyEvent"))) { openEvent(block) }
             } else {
                 content
@@ -196,11 +214,6 @@ extension TimetableScreen {
         } else {
             Text(block.roomLabel)
         }
-    }
-
-    /// "09:30" as 9:30, as the period column writes times.
-    private static func clock(_ time: String) -> String {
-        time.replacingOccurrences(of: "^0", with: "", options: .regularExpression)
     }
 }
 

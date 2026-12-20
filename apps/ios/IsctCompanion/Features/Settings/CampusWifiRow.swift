@@ -34,11 +34,10 @@ struct CampusWifiRow: View {
                 SettingsIcon(symbol: "wifi", tint: Theme.accent)
             }
         }
-        .disabled(busy || model.session == nil || model.credentials?.tokyoTech.saved != true)
+        .disabled(busy || model.session == nil)
     }
 }
 
-/// Hands each stage Core reports to the row.
 private final class WifiProgress: NativeWifiProgress, Sendable {
     private let report: @Sendable (String) -> Void
     init(_ report: @escaping @Sendable (String) -> Void) { self.report = report }

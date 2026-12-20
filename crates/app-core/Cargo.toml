@@ -7,7 +7,6 @@ description = "IsctCompanion application layer: the Core facade, commands, queri
 
 [features]
 default = []
-campus-wifi = ["app-school/campus-wifi"]
 # Desktop assignment workspaces, including attachments and ZIP packing.
 desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspaces", "app-school/desktop-workspaces"]
 # Phone notification scheduling through the native SDK.
@@ -26,6 +25,9 @@ demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-l
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["app-school/campus-printer", "dep:ipp"]
 campus-vpn = ["app-school/campus-vpn"]
+# Campus Wi-Fi portal sign-in: the desktops and the phones. Apple and Windows
+# bind its HTTP and DNS to the Wi-Fi (`campus_wifi::bound`).
+campus-wifi = ["app-school/campus-wifi"]
 # The web view forgets session cookies when the process ends (WebKit,
 # WebView2), so an account's first view is given the saved identity before its
 # first page: the desktops and iOS. Android's `CookieManager` keeps its own.

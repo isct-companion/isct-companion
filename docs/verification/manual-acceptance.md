@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 175 checks must be re-run before the next release.**
+**5 of 174 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**170 checks have never been run or could not be run:**
+**169 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -61,7 +61,6 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` — never verified
 - `DESKTOP-ABOUT-PAGE` — never verified
 - `DESKTOP-ABOUT-DESIGN` — never verified
-- `DESKTOP-TOOLS-PAGE` — never verified
 - `DESKTOP-CAMPUS-VPN` — never verified
 - `DESKTOP-CAMPUS-VPN-ON-DEMAND` — never verified
 - `DESKTOP-CAMPUS-VPN-WINDOWS` — never verified
@@ -239,7 +238,6 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/adpt-printer/src/spooler.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
 | `DESKTOP-ABOUT-DESIGN` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/about.css<br>apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/pages/about/IconToy.tsx |
-| `DESKTOP-TOOLS-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/tools/ToolsPage.tsx<br>apps/desktop/src/pages/tools/ToolCard.tsx<br>apps/desktop/src/pages/tools/tools.css<br>apps/desktop/src/platform/available-tools.ts<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/platform/desktop-bridge/campus-tools.ts |
 | `DESKTOP-CAMPUS-VPN` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/main.rs<br>crates/tool-vpn-helper/src/tests/helper.rs<br>crates/tool-vpn-helper/assets/vpnc-script<br>crates/tool-vpn/src/lib.rs<br>crates/tool-vpn/src/tests/protocol.rs<br>crates/app-school/src/tests/school__vpn.rs<br>crates/app-school/src/tests/school__session__f5.rs<br>crates/app-school/src/vpn.rs<br>crates/app-school/src/session/f5.rs<br>crates/app-school/src/session/vpn.rs<br>crates/app-school/src/tests/school__session__vpn.rs<br>crates/app-school/src/pages/login.rs<br>crates/tool-vpn-helper/src/unix.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs<br>crates/tool-vpn-helper/assets/app.isctcompanion.vpn.plist<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/tauri.mjs |
 | `DESKTOP-CAMPUS-VPN-ON-DEMAND` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/ondemand.rs<br>crates/tool-vpn-helper/src/unix.rs<br>crates/tool-vpn-helper/src/windows.rs<br>crates/tool-vpn-helper/src/windows_net.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>crates/app-rules/src/school/network.rs<br>crates/tool-vpn-helper/src/publisher_routes.rs<br>apps/desktop/src/pages/tools/VpnPublishers.tsx<br>apps/desktop/src/pages/tools/CampusVpn.tsx |
 | `DESKTOP-CAMPUS-VPN-WINDOWS` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/tool-vpn-helper/src/main.rs<br>crates/tool-vpn-helper/src/windows.rs<br>crates/tool-vpn-helper/src/windows_net.rs<br>crates/tool-vpn-helper/src/tests/windows.rs<br>crates/tool-vpn-helper/src/tests/windows_net.rs<br>crates/tool-vpn-helper/assets/isct-vpn-script.js<br>crates/tool-vpn/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>apps/desktop/src/pages/settings/registry.ts<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/bundle-vpn-windows.mjs |
@@ -295,7 +293,7 @@ an unverified area becomes an assumed-good one.
 | `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/settings.rs<br>crates/app-rules/src/workspace/settings.rs |
 | `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.css<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
 | `IOS-NATIVE-CHROME` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
-| `IOS-TODAY-EXAMS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt |
+| `IOS-TODAY-EXAMS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
 | `IOS-ASSIGNMENT-ROWS` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift |
 | `IOS-WEB-TAB-PICKER` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/TabBarLongPress.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
 | `IOS-IPAD-WORKSTATION` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/App/Workstation.swift<br>apps/ios/IsctCompanion/Features/Today/TodayScreen.swift |
@@ -3042,55 +3040,6 @@ sizes are not reachable headlessly.
 
 **Last recorded** never run
 
-### Campus Wi-Fi, VPN and printer are small cards on the Tools page, per platform (`DESKTOP-TOOLS-PAGE`)
-
-**Area** desktop · **Persona** 理工学系 1年生・初学期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-A macOS and a Windows desktop build from this source.
-
-**Steps**
-
-1. Look at the left rail, press ⌘5, and read the cards. Narrow the window
-   until the cards wrap. Press ⌘6.
-   - *Why:* Tools sits between Web and Settings and ⌘6 now opens Settings. Both
-     systems show Campus Wi-Fi, Campus VPN and Campus printer. Buttons stay
-     at the bottom of a card and no text overflows when they wrap.
-2. Turn the VPN card's 用到时自动连接 switch on and off.
-   - *Why:* The switch sits inside the VPN card; a card that grows and pushes its
-     button off the page breaks the grid.
-3. Open Settings, read its sidebar and search it for "VPN" and "printer".
-   - *Why:* The three moved, not copied: a leftover row would give one tool two
-     homes.
-
-**Where to look**
-
-The rail, the Tools cards and the Settings sidebar.
-
-**Expected**
-
-macOS and Windows each show three cards, each with its state and
-actions on the page. Settings no longer has them.
-
-**Why this is manual**
-
-A layout a person confirms at a glance in the real app; which tools a
-build has is in the Campus VPN suite.
-
-**Covers**
-
-- `apps/desktop/src/pages/tools/ToolsPage.tsx`
-- `apps/desktop/src/pages/tools/ToolCard.tsx`
-- `apps/desktop/src/pages/tools/tools.css`
-- `apps/desktop/src/platform/available-tools.ts`
-- `apps/desktop/src/app/App.tsx`
-- `apps/desktop/src/platform/desktop-bridge/campus-tools.ts`
-
-**Last recorded** never run
-
 ### Campus VPN connect, use, disconnect from outside campus (`DESKTOP-CAMPUS-VPN`)
 
 **Area** desktop · **Persona** 理工学系 1年生・初学期 · **Result** —
@@ -3336,12 +3285,10 @@ for the first run.
    and `Get-DnsClientNrptPolicy` before connecting.
    - *Why:* Without a baseline the later "default route unchanged" and "no
      resolver rule left" claims cannot be checked.
-2. Open 工具 → 校园 VPN (ツール → キャンパス VPN). Check that the page shows
-   only the VPN row, then press Connect once. Approve the one UAC
-   prompt; nothing else is typed or clicked.
-   - *Why:* Windows builds have no Wi-Fi sign-in, so a Wi-Fi row here would be
-     a button that cannot work. The UAC prompt is the only elevation: it
-     copies the payload under Program Files and registers the service.
+2. Open 工具 → 校园 VPN (ツール → キャンパス VPN) and press Connect once.
+   Approve the one UAC prompt; nothing else is typed or clicked.
+   - *Why:* The UAC prompt is the only elevation: it copies the payload under
+     Program Files and registers the service.
      A second prompt, a console window or a sign-in page means the
      install or the APM walk broke.
 3. Run ssh to login.t4.gsic.titech.ac.jp, open https://portal.t4.gsic.titech.ac.jp/
@@ -6696,16 +6643,6 @@ from 時間割 for tomorrow.
 3. Compare the › of a row in 試験 or 新着 with a row's › in 設定.
    - *Why:* A NavigationLink nested in a card had List draw its chevron outside
      the card; the card rows draw it themselves at the Settings inset.
-4. On a day without classes, check that 新着 sits below the class
-   cards, open one of its rows and come back; repeat on Android.
-   - *Why:* Opening a row tells Core it was seen (`MarkRecentSeen`, kept on this
-     device only), so it leaves 新着 until it changes again; a row that
-     stays means the intent did not land.
-5. With 新着 showing, tap すべて既読 at the end of its label; repeat on
-   Android.
-   - *Why:* Core marks everything new now (`MarkAllRecentSeen`), past the three
-     rows shown too, so the whole section goes at once; a section that
-     refills with older rows means only the shown ones were marked.
 
 **Where to look**
 
@@ -6726,7 +6663,6 @@ tests.
 
 - `apps/ios/IsctCompanion/Features/Today/TodayScreen.swift`
 - `apps/ios/IsctCompanion/Design/Theme.swift`
-- `apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt`
 
 **Last recorded** never run
 

@@ -80,9 +80,9 @@ export interface CampusToolsBridge {
   /** The session ends in a few minutes, or ended on its own. */
   onVpnNotice?(callback: (notice: VpnNotice) => void): () => void;
   /**
-   * Joins ScienceTokyo if needed and signs in once with the Tokyo Tech account
-   * (macOS builds only). Returns "science-tokyo-x" without changing anything
-   * unless leaving ScienceTokyoX was confirmed.
+   * Joins ScienceTokyo if needed and signs in once with the Tokyo Tech account.
+   * Returns "science-tokyo-x" without changing anything unless leaving
+   * ScienceTokyoX was confirmed.
    */
   campusWifiConnect?(
     leaveScienceTokyoX: boolean,

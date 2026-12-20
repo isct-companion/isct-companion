@@ -32,8 +32,7 @@ const resultText = (result: Result) =>
  * printer and asks the system for its queue each time the page or the window
  * is shown again and on Check, never in the background. The system print
  * dialog sends jobs through the queue. Adding again stays possible once the
- * queue is there: it updates the queue in place, and the button says "Added"
- * for a moment after it worked.
+ * queue is there: it updates the queue in place.
  */
 export function CampusPrinter({
   notify,

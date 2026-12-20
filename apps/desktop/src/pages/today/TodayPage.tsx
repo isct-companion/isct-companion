@@ -177,7 +177,7 @@ export function Today({
               <TodayRecent
                 first={agenda.recent}
                 more={agenda.moreRecent}
-                open={(courseId) => open(courseId)}
+                open={open}
                 openTask={openTask}
                 markSeen={markRecentSeen}
                 markAllSeen={markAllRecentSeen}

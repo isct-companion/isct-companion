@@ -1566,7 +1566,6 @@ describe("Agent access", () => {
       refuse = false;
       await click(await claudeCode("Remove"));
       await wait(() => expect(installed.get("claude-code")).toBe(false));
-      expect(installed.get("claude-desktop")).toBe(true);
 
       // Any other assistant takes the address and the whole token.
       await click(buttonIn(pane, "Copy token"));

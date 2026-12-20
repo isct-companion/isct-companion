@@ -5,7 +5,7 @@ import TipKit
 /// The week chip, 今日 and the quarter export above the week's date range,
 /// which rolls on one line across the full width. Weeks change by swiping the
 /// grid; the chip and the range open the week picker.
-struct TimetableHeader: View {
+struct TimetableHeader: View, Equatable {
     let monday: Date
     /// The days from Monday the week shows.
     let days: Int
@@ -18,6 +18,12 @@ struct TimetableHeader: View {
     /// Opens a new weekly event for today.
     let addEvent: () -> Void
     @Environment(\.exportCalendar) private var exportCalendar
+
+    /// Its closures reach the screen's state, not values.
+    static func == (a: TimetableHeader, b: TimetableHeader) -> Bool {
+        a.monday == b.monday && a.days == b.days && a.year == b.year && a.exportTerm == b.exportTerm
+            && a.atThisWeek == b.atThisWeek
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space3) {

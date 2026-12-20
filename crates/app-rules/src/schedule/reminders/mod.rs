@@ -2,7 +2,7 @@
 //! the reminder services'.
 use crate::error::RuleError;
 use crate::schedule::course_scope::term_courses;
-use crate::schedule::exams::{exam_terms, published_sessions_by_date};
+use crate::schedule::exams::{exam_terms_reaching, published_sessions_by_date};
 use crate::schedule::occurrence::{
     key_date, session_date, AgendaOptions, CourseSessions, OccurrenceKind,
 };
@@ -142,7 +142,12 @@ fn notification_plan_with_tracked(
         let term = reminder_term(workspace);
         let mut terms = std::collections::BTreeSet::from([term.clone()]);
         if exams {
-            terms.extend(exam_terms(workspace, school));
+            // The years the reminder dates reach; older years are never walked.
+            if let (Some(first), Some(last)) = (dates.first(), dates.last()) {
+                terms.extend(exam_terms_reaching(
+                    workspace, school, first, last,
+                )?);
+            }
         }
         for source_term in terms {
             let sessions = CourseSessions::new(workspace, &school.rooms, &source_term)?;

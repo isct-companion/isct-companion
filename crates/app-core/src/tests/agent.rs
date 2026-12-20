@@ -904,6 +904,8 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.save-event",
             "commit.delete-event",
             "commit.set-lesson-marks",
+            // campus_printer
+            "campus-printer.status",
         ],
     ),
     (

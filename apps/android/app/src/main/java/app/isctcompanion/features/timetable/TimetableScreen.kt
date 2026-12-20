@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -238,6 +239,11 @@ fun TimetableScreen() {
         if (weeks != 0) PageRelease.tick(haptics)
         go(mondayOf(pager.targetPage + weeks))
     }
+    // One instance for every page, so a settle that only moves which week is
+    // shown recomposes no unchanged week (strong skipping compares it by
+    // identity).
+    val latestTurn by rememberUpdatedState(::turn)
+    val step = remember { { weeks: Long -> latestTurn(weeks.toInt()) } }
     val density = LocalDensity.current
     // With less motion the grid stays put under the finger and the release
     // fades to the week it chose.
@@ -326,7 +332,7 @@ fun TimetableScreen() {
                 val shown = start == monday
                 Grid(
                     start, data, pageAxis, rowHeight, maxWidth - Theme.space6 * 2,
-                    step = if (shown) ({ weeks -> turn(weeks.toInt()) }) else null,
+                    step = step.takeIf { shown },
                     focus = focus.takeIf { shown },
                     focused = { focus = null },
                     addEvent = { day, periods -> eventForm = EventRequest.New(day, periods) },

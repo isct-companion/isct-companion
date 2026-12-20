@@ -37,7 +37,7 @@ pub use link::{exam_association, linked_exam_override, ExamAssociation, ExamLink
 pub(crate) use list::upcoming_exams;
 pub use list::{exam_terms, exam_views};
 pub(crate) use list::{
-    published_exam_views, published_sessions_by_date, quizzes_count, today_exams,
+    exam_terms_reaching, years_reaching, published_exam_views, published_sessions_by_date, quizzes_count, today_exams,
 };
 pub(crate) use published::exam_term;
 pub use view::{ExamConflict, ExamSchedule, ExamView};
