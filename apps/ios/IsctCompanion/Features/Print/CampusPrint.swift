@@ -27,7 +27,7 @@ final class CampusPrintRequest: Identifiable, Sendable {
     }
 
     /// Posted when the action brings the app forward on a file it handed
-    /// over (`isctcompanion://print`), which may come while the app is
+    /// over (the `print` link), which may come while the app is
     /// already in front, so no change of phase would take it.
     static let handedOver = Notification.Name("app.isctcompanion.print.handedOver")
 

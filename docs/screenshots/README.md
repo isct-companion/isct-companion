@@ -20,7 +20,7 @@ keeps the full-size captures in `screenshots/{ja,zh,en}/`.
   `app-core` refuses it in a release build. On iOS and iPadOS the Xcode
   configuration `Demo` builds `app.isctcompanion.demo` ("IsctCompanion
   Demo") with its own extension ids, keychain group, URL scheme
-  (`isctcompanion-demo`) and data container, and no iCloud or App Group;
+  (its id) and data container, and no iCloud or App Group;
   every identifier derives from the build setting `ISCT_APP_ID`. A build
   phase refuses an SDK built with `--demo` under an id that does not end in
   `.demo`, and the other way round.

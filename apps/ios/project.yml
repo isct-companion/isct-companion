@@ -23,12 +23,13 @@ settings:
     ISCT_APP_ID: app.isctcompanion
     ISCT_APP_GROUP: group.$(ISCT_APP_ID)
     ISCT_DISPLAY_NAME: IsctCompanion
-    ISCT_URL_SCHEME: isctcompanion
+    # What the extensions open the app by: its own per id, so two builds on one
+    # phone never open each other.
+    ISCT_URL_SCHEME: $(ISCT_APP_ID)
   configs:
     Demo:
       ISCT_APP_ID: app.isctcompanion.demo
       ISCT_DISPLAY_NAME: IsctCompanion Demo
-      ISCT_URL_SCHEME: isctcompanion-demo
 packages:
   IsctWidgets:
     path: ../../bindings/apple-widgets
@@ -235,6 +236,7 @@ targets:
       properties:
         CFBundleDisplayName: $(ISCT_DISPLAY_NAME)
         IsctWidgetGroup: $(ISCT_APP_GROUP)
+        IsctURLScheme: $(ISCT_URL_SCHEME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -278,6 +280,7 @@ targets:
       properties:
         CFBundleDisplayName: Hand in assignment
         IsctWidgetGroup: $(ISCT_APP_GROUP)
+        IsctURLScheme: $(ISCT_URL_SCHEME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -330,6 +333,7 @@ targets:
       properties:
         CFBundleDisplayName: Print via campus printer
         IsctWidgetGroup: $(ISCT_APP_GROUP)
+        IsctURLScheme: $(ISCT_URL_SCHEME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

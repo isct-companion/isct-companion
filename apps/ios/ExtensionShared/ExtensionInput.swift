@@ -35,7 +35,9 @@ enum ExtensionInput {
     /// App Group for the next time the app opens; `false` says so.
     @discardableResult
     static func openApp(from start: UIResponder, to destination: Destination = .inbox) -> Bool {
-        guard let url = URL(string: "isctcompanion://\(destination.rawValue)") else { return false }
+        guard let scheme = Bundle.main.object(forInfoDictionaryKey: "IsctURLScheme") as? String,
+            let url = URL(string: "\(scheme)://\(destination.rawValue)")
+        else { return false }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = start
         while let current = responder {
