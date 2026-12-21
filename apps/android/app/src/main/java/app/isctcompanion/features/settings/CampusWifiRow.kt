@@ -31,7 +31,7 @@ internal fun CampusWifiRow() {
     var busy by remember { mutableStateOf(false) }
     // The copy key of the stage Core reports while a sign-in runs.
     var stage by remember { mutableStateOf<String?>(null) }
-    // The system's dialog that keeps ScienceTokyo answers here.
+    // The system's dialog or Wi-Fi panel answers here; null when none is open.
     var answer by remember { mutableStateOf<CompletableDeferred<ActivityResult>?>(null) }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         answer?.complete(result)
@@ -49,12 +49,17 @@ internal fun CampusWifiRow() {
                         dialog.launch(intent)
                     }.await()
                 }, progress = { stage = it })
+                // The Wi-Fi panel may still cover the app.
+                answer?.await()
                 model.notices.show(t(campusWifiCopyKey(outcome)))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 // Declining the system's dialog is no failure to report.
-                if (error.sdkCode != ErrorCode.CANCELLED) model.notices.show(AppModel.describe(error))
+                if (error.sdkCode != ErrorCode.CANCELLED) {
+                    answer?.await()
+                    model.notices.show(AppModel.describe(error))
+                }
             } finally {
                 busy = false
                 stage = null
