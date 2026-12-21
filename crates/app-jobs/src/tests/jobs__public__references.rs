@@ -116,8 +116,17 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
         .unwrap();
     assert!(followed_kinds(&store).contains(&("departments".into(), 2025)));
 
+    // `reference_due` counts only a file taken from the public index, so
+    // this read cannot use the pinned one.
     assert!(matches!(
-        read(&store, &IndexProbes::default(), "departments", 2025, INDEX).await,
+        read(
+            &store,
+            &IndexProbes::default(),
+            "departments",
+            2025,
+            PUBLIC_INDEX
+        )
+        .await,
         KeyEnd::Done { .. }
     ));
     assert!(rows(&store, "departments", 2025) > 0);
