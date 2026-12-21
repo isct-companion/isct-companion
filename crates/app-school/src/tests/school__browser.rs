@@ -318,11 +318,9 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         waiting: "waiting".into(),
         queued: "queued".into(),
         failed: "failed".into(),
+        refused: "refused {reason}".into(),
         too_many_files: "too many {max}".into(),
         file_too_large: "{file} over {max}".into(),
-        file_type: "{file} not {max}".into(),
-        file_name: "{file} renamed".into(),
-        file_name_taken: "{file} taken".into(),
     };
     for invalid in [
         "https://example.com/mod/assign/view.php?id=100",
@@ -407,7 +405,7 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         assert_eq!(count_uploads(), expected_uploads);
     }
     // The page's draft area goes to the uploader, which here has no account
-    // to read the assignment's limits with.
+    // to upload with.
     let (probed, action) = *probes().last().unwrap();
     listener.script_result(probed, action, Some(r#"{"draft":5}"#.into()));
     assert!(matches!(

@@ -1,11 +1,37 @@
-//! The assignment's limits a file upload is checked against before it goes
-//! out. The token upload checks none of them, and a save drops a file over
-//! the size limit without a word, so both writers refuse first.
+//! The assignment's limits. The token upload checks none of them, and a save
+//! drops surplus and oversize files without a word: the submission service
+//! refuses such files first, the person's own hand-in is warned.
 
 use super::SubmissionRules;
+#[cfg(feature = "agent")]
 use serde::Serialize;
 
+/// The count or size limit the files are over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Excess<'a> {
+    Files,
+    /// The first file over the size limit.
+    FileSize(&'a str),
+}
+
+/// Checks `count` files in the submission, of which `files` (name and size)
+/// are new, against the assignment's count and per-file size.
+pub fn excess<'a>(
+    count: usize,
+    files: &[(&'a str, u64)],
+    rules: &SubmissionRules,
+) -> Option<Excess<'a>> {
+    if rules.max_files > 0 && count > rules.max_files as usize {
+        return Some(Excess::Files);
+    }
+    files
+        .iter()
+        .find(|(_, bytes)| rules.max_file_bytes > 0 && *bytes > rules.max_file_bytes)
+        .map(|(name, _)| Excess::FileSize(name))
+}
+
 /// A limit of the assignment the files exceed.
+#[cfg(feature = "agent")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Limit {
@@ -17,6 +43,7 @@ pub enum Limit {
     FileName,
 }
 
+#[cfg(feature = "agent")]
 impl Limit {
     pub fn name(self) -> &'static str {
         match self {
@@ -28,18 +55,11 @@ impl Limit {
     }
 }
 
-/// A limit the files exceed, and the first file over it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Exceeded {
-    pub limit: Limit,
-    /// `None` for the count, which no one file exceeds.
-    pub file: Option<String>,
-}
-
 /// Why `within_limits` did not pass the files.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(feature = "agent")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Breach {
-    Limit(Exceeded),
+    Limit(Limit),
     /// The assignment names file type groups (`document`, `image`), which
     /// only the LMS can resolve, so the types cannot be checked here.
     TypeGroups,
@@ -47,21 +67,12 @@ pub enum Breach {
 
 /// Checks `files`, each a name and a size, against the assignment's count,
 /// per-file size, accepted extensions and Moodle's file-name rule.
+#[cfg(feature = "agent")]
 pub fn within_limits(files: &[(&str, u64)], rules: &SubmissionRules) -> Result<(), Breach> {
-    let exceeded = |limit, file: Option<&str>| {
-        Err(Breach::Limit(Exceeded {
-            limit,
-            file: file.map(str::to_string),
-        }))
-    };
-    if rules.max_files > 0 && files.len() > rules.max_files as usize {
-        return exceeded(Limit::Files, None);
-    }
-    if let Some((name, _)) = files
-        .iter()
-        .find(|(_, bytes)| rules.max_file_bytes > 0 && *bytes > rules.max_file_bytes)
-    {
-        return exceeded(Limit::FileSize, Some(name));
+    match excess(files.len(), files, rules) {
+        Some(Excess::Files) => return Err(Breach::Limit(Limit::Files)),
+        Some(Excess::FileSize(_)) => return Err(Breach::Limit(Limit::FileSize)),
+        None => {}
     }
     // Moodle's `PARAM_FILE` drops these characters from an uploaded name.
     let kept = |name: &str| {
@@ -71,8 +82,8 @@ pub fn within_limits(files: &[(&str, u64)], rules: &SubmissionRules) -> Result<(
                 .chars()
                 .any(|character| character.is_control() || "&<>\"`|':\\/".contains(character))
     };
-    if let Some((name, _)) = files.iter().find(|(name, _)| !kept(name)) {
-        return exceeded(Limit::FileName, Some(name));
+    if !files.iter().all(|(name, _)| kept(name)) {
+        return Err(Breach::Limit(Limit::FileName));
     }
     let types: Vec<String> = rules
         .file_types
@@ -93,8 +104,9 @@ pub fn within_limits(files: &[(&str, u64)], rules: &SubmissionRules) -> Result<(
             .iter()
             .any(|extension| name.ends_with(extension.as_str()))
     };
-    match files.iter().find(|(name, _)| !accepted(name)) {
-        Some((name, _)) => exceeded(Limit::FileType, Some(name)),
-        None => Ok(()),
+    if files.iter().all(|(name, _)| accepted(name)) {
+        Ok(())
+    } else {
+        Err(Breach::Limit(Limit::FileType))
     }
 }

@@ -303,7 +303,7 @@ pub(super) fn within_limits(
         .map(|file| (file.name.as_str(), file.bytes))
         .collect();
     app_school::moodle::submission::within_limits(&files, rules).map_err(|breach| match breach {
-        Breach::Limit(exceeded) => SubmissionError::Limit(exceeded.limit),
+        Breach::Limit(limit) => SubmissionError::Limit(limit),
         Breach::TypeGroups => Unsupported::FileTypeGroups.into(),
     })
 }

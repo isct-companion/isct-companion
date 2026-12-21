@@ -29,7 +29,9 @@ pub use contract::{
 #[cfg(feature = "agent")]
 pub use contract::{SubmissionTransport, WriteGrant};
 pub use hand_in::HandInUploads;
-pub use limits::{within_limits, Breach, Exceeded, Limit};
+pub use limits::{excess, Excess};
+#[cfg(feature = "agent")]
+pub use limits::{within_limits, Breach, Limit};
 
 #[cfg(feature = "agent")]
 use super::envelope::form_fields;
@@ -305,91 +307,59 @@ async fn submitted_content(
     Some(content)
 }
 
-/// Each file into the draft area `draft`, whose id each answer must name
-/// again; with 0, into one new area: the first file creates it and the rest
-/// go into the id its answer names.
-async fn upload_files(
+/// Uploads `file` into the draft area `draft`, or a new one for 0, and
+/// answers the LMS's record of it, which may be a refusal.
+async fn upload_file(
     client: &MoodleClient,
-    sessions: &SchoolSessions,
-    permit: &WritePermit,
+    attempt: &Attempt,
     draft: u64,
-    files: &[UploadFile],
-) -> Result<u64, TransportError> {
-    let attempt = write_attempt(sessions, &permit.0).await;
-    let token = client.token(&attempt).await.map_err(read_error)?;
-    let url = lms_url(MoodleWrite::UploadDraftFile.name()).map_err(read_error)?;
-    let mut draft = draft;
-    for file in files {
-        // Moodle stores the multipart file name as it is; one it would
-        // have to alter never leaves the device.
-        if file.name.is_empty()
-            || file
-                .name
-                .chars()
-                .any(|character| character.is_control() || "\"\\/".contains(character))
-        {
-            return Err(TransportError::Rejected("file name".into()));
-        }
-        // The path was checked when the file was chosen; a link put there
-        // since is not followed.
-        let kind = tokio::fs::symlink_metadata(&file.path)
-            .await
-            .map_err(|error| TransportError::NotSent(error.to_string()))?;
-        if !kind.is_file() {
-            return Err(TransportError::NotSent("not a file".into()));
-        }
-        let contents = tokio::fs::read(&file.path)
-            .await
-            .map_err(|error| TransportError::NotSent(error.to_string()))?;
-        if contents.len() as u64 != file.bytes {
-            return Err(TransportError::NotSent("the snapshot changed".into()));
-        }
-        let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
-        let item = draft.to_string();
-        let body = multipart(
-            &boundary,
-            &[
-                ("token", token.expose()),
-                ("filearea", "draft"),
-                ("filepath", "/"),
-                ("itemid", item.as_str()),
-            ],
-            &file.name,
-            &contents,
-        );
-        let response = attempt
-            .bare(NetRequest {
-                host: Host::Moodle.name(),
-                method: Method::POST,
-                url: url.clone(),
-                headers: Vec::new(),
-                body: Body::Bytes {
-                    content_type: format!("multipart/form-data; boundary={boundary}"),
-                    bytes: body.into(),
-                },
-                limits: upload_limits(file.bytes),
-            })
-            .await
-            .map_err(sent_error)?;
-        let value = answer(&attempt, &response)?;
-        let record = value
-            .as_array()
-            .and_then(|records| records.first())
-            .ok_or_else(|| TransportError::Uncertain("upload answer".into()))?;
-        if let Some(kind) = record.get("errortype").and_then(Value::as_str) {
-            return Err(TransportError::Rejected(kind.chars().take(64).collect()));
-        }
-        if record.get("filename").and_then(Value::as_str) != Some(file.name.as_str()) {
-            return Err(TransportError::Rejected("stored under another name".into()));
-        }
-        draft = id_of(record.get("itemid"))
-            .filter(|item| draft == 0 || *item == draft)
-            .ok_or_else(|| TransportError::Uncertain("draft area".into()))?;
+    file: &UploadFile,
+) -> Result<Value, TransportError> {
+    let token = client.token(attempt).await.map_err(read_error)?;
+    // The path was checked when the file was chosen; a link put there
+    // since is not followed.
+    let kind = tokio::fs::symlink_metadata(&file.path)
+        .await
+        .map_err(|error| TransportError::NotSent(error.to_string()))?;
+    if !kind.is_file() {
+        return Err(TransportError::NotSent("not a file".into()));
     }
-    if draft == 0 {
-        return Err(TransportError::NotSent("no files".into()));
+    let contents = tokio::fs::read(&file.path)
+        .await
+        .map_err(|error| TransportError::NotSent(error.to_string()))?;
+    if contents.len() as u64 != file.bytes {
+        return Err(TransportError::NotSent("the snapshot changed".into()));
     }
-    Ok(draft)
+    let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
+    let body = multipart(
+        &boundary,
+        &[
+            ("token", token.expose()),
+            ("filearea", "draft"),
+            ("filepath", "/"),
+            ("itemid", &draft.to_string()),
+        ],
+        &file.name,
+        &contents,
+    );
+    let response = attempt
+        .bare(NetRequest {
+            host: Host::Moodle.name(),
+            method: Method::POST,
+            url: lms_url(MoodleWrite::UploadDraftFile.name()).map_err(read_error)?,
+            headers: Vec::new(),
+            body: Body::Bytes {
+                content_type: format!("multipart/form-data; boundary={boundary}"),
+                bytes: body.into(),
+            },
+            limits: upload_limits(file.bytes),
+        })
+        .await
+        .map_err(sent_error)?;
+    answer(attempt, &response)?
+        .get_mut(0)
+        .map(Value::take)
+        .ok_or_else(|| TransportError::Uncertain("upload answer".into()))
 }
 
 #[cfg(feature = "agent")]
@@ -472,7 +442,27 @@ impl SubmissionTransport for LmsSubmissions {
         files: &'a [UploadFile],
     ) -> BoxFuture<'a, Result<u64, TransportError>> {
         let _ = grant;
-        Box::pin(upload_files(&self.client, &self.sessions, permit, 0, files))
+        Box::pin(async move {
+            let attempt = write_attempt(&self.sessions, &permit.0).await;
+            // The first file creates the draft area the rest go into.
+            let mut draft = 0;
+            for file in files {
+                let record = upload_file(&self.client, &attempt, draft, file).await?;
+                if let Some(kind) = record.get("errortype").and_then(Value::as_str) {
+                    return Err(TransportError::Rejected(kind.chars().take(64).collect()));
+                }
+                if record.get("filename").and_then(Value::as_str) != Some(file.name.as_str()) {
+                    return Err(TransportError::Rejected("stored under another name".into()));
+                }
+                draft = id_of(record.get("itemid"))
+                    .filter(|item| draft == 0 || *item == draft)
+                    .ok_or_else(|| TransportError::Uncertain("draft area".into()))?;
+            }
+            if draft == 0 {
+                return Err(TransportError::NotSent("no files".into()));
+            }
+            Ok(draft)
+        })
     }
 
     fn save<'a>(
@@ -760,8 +750,13 @@ fn upload_limits(bytes: u64) -> Limits {
     }
 }
 
-/// A `multipart/form-data` body: `fields`, then the file as `file_1`.
+/// A `multipart/form-data` body: `fields`, then the file as `file_1`, its
+/// name escaped as PHP reads it.
 fn multipart(boundary: &str, fields: &[(&str, &str)], name: &str, contents: &[u8]) -> Vec<u8> {
+    let name = name
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(['\r', '\n'], " ");
     let mut body = Vec::with_capacity(contents.len() + 1024);
     for (field, value) in fields {
         body.extend_from_slice(

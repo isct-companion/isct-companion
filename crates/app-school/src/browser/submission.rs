@@ -11,7 +11,7 @@ use tokio::{sync::watch, time::Instant};
 use url::Url;
 
 use crate::moodle::submission::{
-    Exceeded, Limit, LmsModule, SubmissionRules, TransportError, UploadFile,
+    excess, Excess, LmsModule, RemoteSubmission, TransportError, UploadFile,
 };
 use app_rules::school::lms::is_lms_origin;
 
@@ -36,9 +36,6 @@ pub enum SubmissionError {
     AssignmentUnavailable,
     #[error("Only files can be handed in.")]
     FilesOnly,
-    /// `notice` says which file exceeds which limit, in the person's language.
-    #[error("{notice}")]
-    Limit { limit: Limit, notice: String },
     #[error(transparent)]
     Upload(TransportError),
     #[cfg(feature = "desktop-workspaces")]
@@ -55,7 +52,6 @@ impl app_rules::error::Coded for SubmissionError {
             Self::Browser(_) => C::Platform,
             Self::AssignmentUnavailable => C::HandInUnavailable,
             Self::FilesOnly => C::HandInFilesOnly,
-            Self::Limit { .. } => C::SubmissionLimit,
             Self::Upload(error) => error.code(),
             #[cfg(feature = "desktop-workspaces")]
             Self::WorkspaceMissing => C::WorkspaceFolderMissing,
@@ -115,47 +111,18 @@ impl DraftUpload {
 }
 
 /// The page's status line while and after the files go up, in the person's
-/// language. The limit lines name the file as `{file}` and the assignment's
-/// limit as `{max}`.
+/// language. `refused` gives the LMS's own words as `{reason}`; the last two
+/// warn about files that went up, naming the file as `{file}` and the
+/// assignment's limit as `{max}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmissionMessages {
     pub waiting: String,
     pub queued: String,
     pub failed: String,
+    pub refused: String,
     pub too_many_files: String,
     pub file_too_large: String,
-    pub file_type: String,
-    pub file_name: String,
-    /// A chosen file has the name of one the submission already holds.
-    pub file_name_taken: String,
-}
-
-impl SubmissionMessages {
-    /// The line for files over a limit of the assignment `rules` sets.
-    pub(crate) fn exceeded(&self, exceeded: &Exceeded, rules: &SubmissionRules) -> SubmissionError {
-        let (template, max) = match exceeded.limit {
-            Limit::Files => (&self.too_many_files, rules.max_files.to_string()),
-            Limit::FileSize => (&self.file_too_large, size(rules.max_file_bytes)),
-            Limit::FileType => (&self.file_type, rules.file_types.join(", ")),
-            Limit::FileName => (&self.file_name, String::new()),
-        };
-        SubmissionError::Limit {
-            limit: exceeded.limit,
-            notice: template
-                .replace("{file}", exceeded.file.as_deref().unwrap_or_default())
-                .replace("{max}", &max),
-        }
-    }
-}
-
-impl SubmissionMessages {
-    pub(crate) fn name_taken(&self, file: &str) -> SubmissionError {
-        SubmissionError::Limit {
-            limit: Limit::FileName,
-            notice: self.file_name_taken.replace("{file}", file),
-        }
-    }
 }
 
 /// A size as Moodle's own pickers show it, in binary units.
@@ -227,7 +194,6 @@ impl PendingSubmission {
         })
     }
 
-    /// Tells the waiting page how the upload ended.
     pub(crate) fn report(&self, result: Result<(), SubmissionError>) {
         if let Some(outcome) = &self.outcome {
             outcome.send_replace(Some(result));
@@ -285,14 +251,38 @@ impl PendingSubmission {
         }))
     }
 
-    /// Shows how the upload ended and fetches the file list again, in
-    /// place, so the draft item id stays the same: a failure may come after
-    /// some files went up.
-    pub(super) fn finish_script(&self, result: &Result<(), SubmissionError>) -> String {
+    /// The warning when the files are over a limit of the assignment `remote`,
+    /// whose submitted files the page's draft area still holds unless the
+    /// person deleted some there.
+    pub(super) fn over_limit(&self, remote: &RemoteSubmission) -> Option<String> {
+        let files: Vec<_> = self
+            .files
+            .iter()
+            .map(|file| (file.name.as_str(), file.bytes))
+            .collect();
+        let count = remote.state.files.len() + files.len();
+        excess(count, &files, &remote.rules).map(|excess| match excess {
+            Excess::Files => self
+                .messages
+                .too_many_files
+                .replace("{max}", &remote.rules.max_files.to_string()),
+            Excess::FileSize(name) => self
+                .messages
+                .file_too_large
+                .replace("{max}", &size(remote.rules.max_file_bytes))
+                .replace("{file}", name),
+        })
+    }
+
+    /// The page lists its files again whatever `result`, which holds the
+    /// warning if any: a failure may come after some files went up.
+    pub(super) fn finish_script(&self, result: &Result<Option<String>, SubmissionError>) -> String {
         let status = match result {
-            Ok(()) => &self.messages.queued,
-            Err(SubmissionError::Limit { notice, .. }) => notice,
-            Err(_) => &self.messages.failed,
+            Ok(warning) => warning.as_ref().unwrap_or(&self.messages.queued).clone(),
+            Err(SubmissionError::Upload(TransportError::Rejected(reason))) => {
+                self.messages.refused.replace("{reason}", reason)
+            }
+            Err(_) => self.messages.failed.clone(),
         };
         script(&serde_json::json!({
             "mode": "finish",
@@ -308,7 +298,6 @@ fn script(request: &serde_json::Value) -> String {
     format!("{ASSIGNMENT_UPLOAD}({request});")
 }
 
-/// The draft item id a probe answered.
 pub(super) fn probed_draft(raw: Option<&str>) -> Option<u64> {
     #[derive(Deserialize)]
     struct Probe {

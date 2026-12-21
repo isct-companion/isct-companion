@@ -8,11 +8,9 @@ extension AppModel {
             waiting: t("failure.preparingYourLMSUpload"),
             queued: t("failure.filesSentToTheUpload"),
             failed: t("failure.theUploadAreaIsNot"),
+            refused: t("failure.handInRefused"),
             tooManyFiles: t("failure.handInTooManyFiles"),
-            fileTooLarge: t("failure.handInFileTooLarge"),
-            fileType: t("failure.handInFileType"),
-            fileName: t("failure.handInFileName"),
-            fileNameTaken: t("failure.handInFileNameTaken"))
+            fileTooLarge: t("failure.handInFileTooLarge"))
         guard case let .draftUpload(id, url, receipt) = try await session.prepareHandIn(
             assignmentId: assignment, files: files, messages: messages).value()
         else { throw SdkError(.unavailable, "hand-in") }

@@ -144,7 +144,7 @@ pub enum TransportError {
     /// The request never reached the LMS: offline, a refused connection.
     #[error("The LMS was not reached: {0}")]
     NotSent(String),
-    /// The LMS answered that it did not do it, with its warning codes.
+    /// The LMS answered that it did not do it, with its codes or its reason.
     #[error("The LMS refused: {0}")]
     Rejected(String),
     /// The request may have reached the LMS and no answer says what it did:

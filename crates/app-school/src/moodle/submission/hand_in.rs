@@ -6,12 +6,15 @@
 //! names takes the files and the page lists them on its next refresh.
 
 use super::{
-    read, upload_files, LmsModule, RemoteSubmission, TransportError, UploadFile, WritePermit,
+    read, upload_file, write_attempt, LmsModule, RemoteSubmission, TransportError, UploadFile,
+    WritePermit,
 };
 use crate::{
     moodle::MoodleClient,
     session::{auth::SchoolAuthProfile, SchoolSessions},
 };
+use app_rules::school::lms::id_of;
+use serde_json::Value;
 use std::sync::Arc;
 
 pub struct HandInUploads {
@@ -33,8 +36,7 @@ impl HandInUploads {
             .ok_or_else(|| TransportError::NotSent("signing out or resetting".into()))
     }
 
-    /// The assignment's settings and its submitted files, which the files
-    /// are checked against.
+    /// The assignment's limits and its submitted files.
     pub async fn submission(
         &self,
         permit: &WritePermit,
@@ -44,17 +46,26 @@ impl HandInUploads {
     }
 
     /// Uploads `files` into the page's draft area `draft`, one after another.
+    /// The LMS alone judges their names and types; a refusal carries its own
+    /// words.
     pub async fn upload(
         &self,
         permit: &WritePermit,
         draft: u64,
         files: &[UploadFile],
     ) -> Result<(), TransportError> {
-        if draft == 0 {
-            return Err(TransportError::NotSent("no draft area".into()));
+        let attempt = write_attempt(&self.sessions, &permit.0).await;
+        for file in files {
+            let record = upload_file(&self.client, &attempt, draft, file).await?;
+            let text = |key: &str| record.get(key).and_then(Value::as_str);
+            if let Some(kind) = text("errortype") {
+                let reason = text("error").unwrap_or(kind);
+                return Err(TransportError::Rejected(format!("{}: {reason}", file.name)));
+            }
+            if id_of(record.get("itemid")) != Some(draft) {
+                return Err(TransportError::Uncertain("draft area".into()));
+            }
         }
-        upload_files(&self.client, &self.sessions, permit, draft, files)
-            .await
-            .map(|_| ())
+        Ok(())
     }
 }

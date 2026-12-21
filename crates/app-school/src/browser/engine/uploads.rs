@@ -4,7 +4,7 @@
 use super::*;
 use crate::browser::submission::{probed_draft, PendingSubmission};
 use crate::browser::{DraftUpload, SubmissionError, SubmissionMessages};
-use crate::moodle::submission::{within_limits, Breach, LmsModule, UploadFile};
+use crate::moodle::submission::{LmsModule, UploadFile};
 use tokio_util::sync::CancellationToken;
 
 /// The upload a page took: reading its draft area, then the files going up.
@@ -16,6 +16,14 @@ pub(super) struct ActiveSubmission {
     /// The draft-area read in flight, and the upload waiting for it.
     probe: Option<(ActionId, PendingSubmission)>,
     cancel: CancellationToken,
+}
+
+impl ActiveSubmission {
+    /// The upload waiting for `action`, its draft-area read in `page`.
+    fn probing(&self, page: PageId, action: ActionId) -> Option<&PendingSubmission> {
+        let (probe, pending) = self.probe.as_ref()?;
+        (self.page == page && *probe == action).then_some(pending)
+    }
 }
 
 impl State {
@@ -198,16 +206,12 @@ impl Inner {
         });
     }
 
-    /// Whether `action` is the draft-area read of the upload `page` took.
     pub(super) fn probing(&self, page: PageId, action: ActionId) -> bool {
         self.state.with(|state| {
-            state.active_submission.as_ref().is_some_and(|active| {
-                active.page == page
-                    && active
-                        .probe
-                        .as_ref()
-                        .is_some_and(|(probe, _)| *probe == action)
-            })
+            state
+                .active_submission
+                .as_ref()
+                .is_some_and(|active| active.probing(page, action).is_some())
         })
     }
 
@@ -216,10 +220,9 @@ impl Inner {
             && self.state.with(|state| {
                 state.views.script_allowed(page, action, url)
                     && state.active_submission.as_ref().is_some_and(|active| {
-                        active.page == page
-                            && active.probe.as_ref().is_some_and(|(probe, pending)| {
-                                *probe == action && pending.matches(url.as_str())
-                            })
+                        active
+                            .probing(page, action)
+                            .is_some_and(|pending| pending.matches(url.as_str()))
                     })
             })
     }
@@ -232,25 +235,16 @@ impl Inner {
         action: ActionId,
     ) -> Option<(PendingSubmission, CancellationToken, bool)> {
         self.state.with(|state| {
-            let ours = state.active_submission.as_ref().is_some_and(|active| {
-                active.page == page
-                    && active
-                        .probe
-                        .as_ref()
-                        .is_some_and(|(probe, _)| *probe == action)
-            });
-            if !ours {
-                return None;
-            }
+            let active = state
+                .active_submission
+                .as_mut()
+                .filter(|active| active.probing(page, action).is_some())?;
             let ended = state.views.script_ended(page, action);
-            let active = state.active_submission.as_mut()?;
             let (_, pending) = active.probe.take()?;
             Some((pending, active.cancel.clone(), ended))
         })
     }
 
-    /// The page named its draft area, or could not: the files go up into it
-    /// once the assignment's limits pass.
     pub(super) fn probe_result(
         self: &Arc<Self>,
         page: PageId,
@@ -275,54 +269,28 @@ impl Inner {
         });
     }
 
-    async fn upload(&self, pending: &PendingSubmission, draft: u64) -> Result<(), SubmissionError> {
+    /// Uploads the files, answering the warning the page shows with them. A
+    /// failed limits read only loses that warning.
+    async fn upload(
+        &self,
+        pending: &PendingSubmission,
+        draft: u64,
+    ) -> Result<Option<String>, SubmissionError> {
         let permit = self.uploads.permit().map_err(SubmissionError::Upload)?;
-        let remote = self
-            .uploads
-            .submission(&permit, pending.module)
-            .await
-            .map_err(SubmissionError::Upload)?;
-        // A page opened just now holds the submitted files in its draft
-        // area; the new ones join them, under names of their own.
-        if let Some(taken) = pending.files.iter().find(|file| {
-            remote
-                .state
-                .files
-                .iter()
-                .any(|existing| existing.name == file.name)
-        }) {
-            return Err(pending.messages.name_taken(&taken.name));
-        }
-        let files: Vec<(&str, u64)> = remote
-            .state
-            .files
-            .iter()
-            .map(|existing| (existing.name.as_str(), 0))
-            .chain(
-                pending
-                    .files
-                    .iter()
-                    .map(|file| (file.name.as_str(), file.bytes)),
-            )
-            .collect();
-        match within_limits(&files, &remote.rules) {
-            Ok(()) => {}
-            // Type groups only the LMS resolves; the page validates them
-            // when the person saves.
-            Err(Breach::TypeGroups) => {}
-            Err(Breach::Limit(exceeded)) => {
-                return Err(pending.messages.exceeded(&exceeded, &remote.rules))
-            }
-        }
+        let remote = self.uploads.submission(&permit, pending.module).await;
         self.uploads
             .upload(&permit, draft, &pending.files)
             .await
-            .map_err(SubmissionError::Upload)
+            .map_err(SubmissionError::Upload)?;
+        Ok(remote.ok().and_then(|remote| pending.over_limit(&remote)))
     }
 
-    /// Shows the page how the upload ended and tells the phone waiting on it.
     /// An upload that was ended meanwhile reports nothing.
-    fn finish_submission(&self, pending: &PendingSubmission, result: Result<(), SubmissionError>) {
+    fn finish_submission(
+        &self,
+        pending: &PendingSubmission,
+        result: Result<Option<String>, SubmissionError>,
+    ) {
         let page = self.state.with(|state| {
             state
                 .active_submission
@@ -333,7 +301,7 @@ impl Inner {
             return;
         };
         let _ = self.dispatch_eval(page.browser, pending.finish_script(&result));
-        pending.report(result);
+        pending.report(result.map(|_| ()));
     }
 
     pub(super) fn left_hand_in(&self, activity: Option<u64>) {

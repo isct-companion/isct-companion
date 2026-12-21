@@ -200,7 +200,10 @@ A hand-in uses the same restricted command: on the assignment's edit page
 Core evaluates `crates/app-school/assets/assignment-upload.js` to read the
 page's draft item id, uploads the files over the LMS token into that draft
 area, and runs the script again (plain `Evaluate`) to show the outcome and
-fetch the file list in place; the person saves the form. Another document in
+fetch the file list in place; the person saves the form. Core refuses no file
+for the assignment's rules: the page shows the LMS's own refusal, or a warning
+when the files are over the assignment's count or size limit, which the LMS
+applies on save without a word. Another document in
 the view, the view closing, or a cancel ends the upload.
 
 OTP enrollment on every platform shares Core's state machine and
