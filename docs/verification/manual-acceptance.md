@@ -259,7 +259,7 @@ an unverified area becomes an assumed-good one.
 | `RELEASE-SIGNING` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-signing.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/apple-signing-check.yml |
 | `RELEASE-MAC-COMMAND-LINE` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-cli.mjs<br>apps/desktop/src-tauri/isctcomp/**<br>crates/app-core/src/bin/isctcomp/**<br>crates/app-core/src/os_vault.rs |
 | `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>docs/mobile-release.md |
-| `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/release-checks.yml<br>.github/workflows/release-source.yml<br>.github/workflows/promote-release.yml<br>scripts/release/verify-candidate.sh<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
+| `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/platform-checks.yml<br>.github/workflows/release-checks.yml<br>.github/workflows/release-source.yml<br>.github/workflows/promote-release.yml<br>scripts/release/verify-candidate.sh<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
 | `RELEASE-INSTALL` | release | Two devices, interrupted work | —<br>not run | crates/app-local/src/store/migrations.rs<br>apps/desktop/src-tauri/src/lib.rs<br>scripts/desktop/desktop-release.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>apps/desktop/src-tauri/src/main.rs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/src/lms_protocol.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
 | `WORKSPACE-NATIVE-RESIZE` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src/components/ResizableWorkspace.tsx<br>apps/desktop/src/components/resizable-workspace.css<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src/components/files/ReaderPane.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/components/workspace-chrome.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/platform/desktop-bridge/school-web.ts |
 | `SCHOOL-ASSIGNMENT-UPLOAD` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/assignments/workspaces.rs<br>crates/app-school/src/browser/policy.rs<br>crates/app-infra/src/web_view/rules.rs<br>crates/app-school/src/session/address.rs<br>crates/app-school/src/browser/engine/requests.rs<br>crates/app-school/src/browser/engine/uploads.rs<br>crates/app-school/src/browser/submission.rs<br>crates/app-core/src/assignments/hand_in.rs<br>crates/app-school/assets/assignment-upload.js<br>apps/desktop/src-tauri/src/workspaces.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx<br>apps/desktop/src/features/lms/LmsAssignmentCard.tsx<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>crates/app-local/src/files/workspaces.rs |
@@ -4661,7 +4661,7 @@ processing service and an enrolled physical iPhone.
 
 **Preconditions**
 
-A signed release candidate passed Full Candidate Checks. A maintainer
+A ready release PR passed Platform checks with signed packages. A maintainer
 is publishing it with IOS_TESTFLIGHT_ENABLED set to true.
 
 **Steps**
@@ -4693,6 +4693,7 @@ Releases and App Store Connect; no tag may be pushed to rehearse it.
 
 **Covers**
 
+- `.github/workflows/platform-checks.yml`
 - `.github/workflows/release-checks.yml`
 - `.github/workflows/release-source.yml`
 - `.github/workflows/promote-release.yml`

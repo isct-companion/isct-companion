@@ -4041,7 +4041,7 @@ checks:
     title: Release jobs publish the verified candidate packages together
     persona: careless-multidevice
     preconditions: |
-      A signed release candidate passed Full Candidate Checks. A maintainer
+      A ready release PR passed Platform checks with signed packages. A maintainer
       is publishing it with IOS_TESTFLIGHT_ENABLED set to true.
     steps:
       - action: |
@@ -4069,6 +4069,7 @@ checks:
       Only a real version tag runs these workflows together against GitHub
       Releases and App Store Connect; no tag may be pushed to rehearse it.
     covers:
+      - .github/workflows/platform-checks.yml
       - .github/workflows/release-checks.yml
       - .github/workflows/release-source.yml
       - .github/workflows/promote-release.yml

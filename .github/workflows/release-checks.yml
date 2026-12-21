@@ -1,16 +1,11 @@
-name: Release / Full Candidate Checks
+name: Release / Build candidate packages
 
 on:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-  pull-requests: read
   actions: read
-
-concurrency:
-  group: release-checks-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   candidate:
@@ -21,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -29,27 +25,22 @@ jobs:
       - name: Match branch, version, and release notes
         id: release
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           ANDROID_SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
           IOS_SIGNED: ${{ vars.IOS_TESTFLIGHT_ENABLED == 'true' }}
           UPDATES: ${{ vars.ISCT_UPDATER_PUBLIC_KEY != '' }}
         run: |
-          test "$GITHUB_REF_TYPE" = branch
-          version=$(bash scripts/release/verify-candidate.sh version "$GITHUB_REF_NAME")
+          verify=scripts/release/verify-candidate.sh
+          version=$(bash "$verify" version "$GITHUB_HEAD_REF")
+          bash "$verify" kind "$version" "$GITHUB_SHA"
           GITHUB_REF="refs/tags/v$version" node scripts/desktop/desktop-release.mjs validate
           test "$ANDROID_SIGNED" = true || { echo "Missing ANDROID_KEYSTORE"; exit 1; }
           test "$IOS_SIGNED" = true || { echo "Enable IOS_TESTFLIGHT_ENABLED to export the IPA"; exit 1; }
           test "$UPDATES" = true || { echo "Missing ISCT_UPDATER_PUBLIC_KEY"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  suite:
-    name: Full release suite
-    needs: candidate
-    uses: ./.github/workflows/platform-checks.yml
-    with:
-      full: true
-
-  # Only a manually dispatched release branch builds distribution packages.
-  # All builders have read-only repository access. Publishing runs on the tag.
+  # These read-only jobs share the PR run ID with the full test suite.
   android:
     needs: candidate
     uses: ./.github/workflows/android-build.yml

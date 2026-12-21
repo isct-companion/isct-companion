@@ -313,6 +313,80 @@ describe("release publication", () => {
     expect(result.stderr).toContain("Expected an existing vX.Y.Z release tag");
   });
 
+  it("requires all packages on ready release PRs and keeps signing out of drafts and forks", () => {
+    const { jobs } = parseYaml(
+      readRepoFile(".github/workflows/platform-checks.yml"),
+    );
+    const route = jobs.route.steps.find((step) => step.id === "route").run;
+    const dir = mkdtempSync(path.join(os.tmpdir(), "isct-route-"));
+    try {
+      const sha = spawnSync("git", ["rev-parse", "HEAD"], {
+        cwd: repositoryRoot,
+        encoding: "utf8",
+      }).stdout.trim();
+      const plan = (env) =>
+        spawnSync("bash", ["-e", "-o", "pipefail", "-c", route], {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_SHA: sha,
+            GH_REPO: "example/app",
+            GITHUB_OUTPUT: path.join(dir, "plan"),
+            RUNNER_TEMP: dir,
+            BRANCH: "7/merge",
+            PR_HEAD: "release/1.2.3",
+            PR_HEAD_REPO: "example/app",
+            PR_HEAD_SHA: sha,
+            PR_BASE: "main",
+            PR_DRAFT: "false",
+            ...env,
+          },
+        });
+      const ready = plan({});
+      expect(ready.status, ready.stderr).toBe(0);
+      const outputs = Object.fromEntries(
+        readFileSync(path.join(dir, "plan"), "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => line.split("=")),
+      );
+      expect(outputs).toMatchObject({
+        release: "true",
+        "native-ios": "true",
+        "native-android": "true",
+        "campus-map": "true",
+      });
+      const gate = (release) => {
+        const checks = { route: { result: "success", outputs } };
+        for (const name of jobs.result.needs.filter((key) => key !== "route")) {
+          checks[name] = {
+            result: outputs[name] === "true" ? "success" : "skipped",
+          };
+        }
+        checks.release.result = release;
+        return spawnSync("bash", ["-c", jobs.result.steps[0].run], {
+          env: { ...process.env, CHECKS: JSON.stringify(checks) },
+        }).status;
+      };
+      expect(gate("success")).toBe(0);
+      expect(gate("skipped")).toBe(1);
+      expect(gate("failure")).toBe(1);
+      expect(plan({ PR_HEAD_REPO: "fork/app" }).status).toBe(1);
+      for (const change of [{ PR_DRAFT: "true" }, { PR_HEAD: "fix/bug" }]) {
+        writeFileSync(path.join(dir, "plan"), "");
+        const quick = plan(change);
+        expect(quick.status, quick.stderr).toBe(0);
+        expect(readFileSync(path.join(dir, "plan"), "utf8")).not.toContain(
+          "release=true",
+        );
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("publishes only the selected candidate with a matching tree and all distribution packages", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "isct-candidate-"));
     try {
@@ -325,7 +399,10 @@ case "$2" in
   */git/ref/tags/*) echo "$TAG_OBJECT" ;;
   */commits/*/pulls) echo "$PULLS" ;;
   */git/commits/*) echo "$CANDIDATE_TREE" ;;
-  */actions/workflows/release-checks.yml/runs) echo "$RUNS" ;;
+  */actions/workflows/platform-checks.yml/runs) echo "$RUNS" ;;
+  */pulls/7) echo "$PULLS" | jq '.[0]' ;;
+  -H) echo "$PREVIOUS" ;;
+  view) echo "$RELEASE" ;;
   */actions/runs/41/artifacts\?*) echo "$PACKAGES" ;;
   *) exit 1 ;;
 esac
@@ -344,7 +421,8 @@ esac
         head_sha: candidate,
         head_branch: "release/1.2.3",
         head_repository: repo,
-        event: "workflow_dispatch",
+        event: "pull_request",
+        display_title: "PR #7 Ready → main · maintainer: Release 1.2.3",
         conclusion: "success",
       };
       const packages = [
@@ -361,39 +439,38 @@ esac
         size_in_bytes: 42,
         digest: "sha256:" + "c".repeat(64),
       }));
-      const verify = (overrides = {}) =>
-        spawnSync(
-          "bash",
-          ["scripts/release/verify-candidate.sh", "packages", "v1.2.3", tag],
-          {
-            cwd: repositoryRoot,
-            encoding: "utf8",
-            env: {
-              ...process.env,
-              PATH: dir + path.delimiter + process.env.PATH,
-              GH_REPO: repo.full_name,
-              SOURCE_RUN_ID: "41",
-              TAG_OBJECT: JSON.stringify({ type: "commit", sha: tag }),
-              PULLS: JSON.stringify([
-                {
-                  merged_at: "2026-01-01",
-                  merge_commit_sha: tag,
-                  base: { ref: "main" },
-                  head: { repo, ref: run.head_branch, sha: candidate },
-                },
-              ]),
-              CANDIDATE_TREE: git("HEAD^{tree}"),
-              RUNS: JSON.stringify({
-                workflow_runs: [
-                  { ...run, id: 42 },
-                  { ...run, id: 41 },
-                ],
-              }),
-              PACKAGES: JSON.stringify({ artifacts: packages }),
-              ...overrides,
-            },
+      const verify = (overrides = {}, args = ["packages", "v1.2.3", tag]) =>
+        spawnSync("bash", ["scripts/release/verify-candidate.sh", ...args], {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: dir + path.delimiter + process.env.PATH,
+            GH_REPO: repo.full_name,
+            SOURCE_RUN_ID: "41",
+            TAG_OBJECT: JSON.stringify({ type: "commit", sha: tag }),
+            PULLS: JSON.stringify([
+              {
+                number: 7,
+                merged_at: "2026-01-01",
+                merge_commit_sha: tag,
+                base: { ref: "main" },
+                head: { repo, ref: run.head_branch, sha: candidate },
+              },
+            ]),
+            PREVIOUS: JSON.stringify({ version: "1.2.3" }),
+            RELEASE: JSON.stringify({ isDraft: false, isPrerelease: false }),
+            CANDIDATE_TREE: git("HEAD^{tree}"),
+            RUNS: JSON.stringify({
+              workflow_runs: [
+                { ...run, id: 42 },
+                { ...run, id: 41 },
+              ],
+            }),
+            PACKAGES: JSON.stringify({ artifacts: packages }),
+            ...overrides,
           },
-        );
+        });
       const selected = verify();
       expect(selected.status, selected.stderr).toBe(0);
       expect(selected.stdout.trim()).toBe("41");
@@ -404,7 +481,10 @@ esac
         "No matching successful",
       );
       for (const change of [
-        { event: "pull_request" },
+        { event: "workflow_dispatch" },
+        { display_title: "PR #7 Draft → main · maintainer: Release 1.2.3" },
+        { display_title: "PR #8 Ready → main · maintainer: Release 1.2.3" },
+        { head_repository: { full_name: "fork/app" } },
         { head_sha: tag },
         { head_branch: "main" },
         { conclusion: "failure" },
@@ -417,9 +497,27 @@ esac
           }).stderr,
         ).toContain("No matching successful");
       }
+      expect(verify({ PULLS: "[]" }).stderr).toContain(
+        "Missing merged release PR",
+      );
+      const queue = ["queue", "gh-readonly-queue/main/pr-7-base", tag];
+      const queued = verify({}, queue);
+      expect(queued.status, queued.stderr).toBe(0);
+      expect(verify({ CANDIDATE_TREE: "changed" }, queue).status).toBe(1);
+      // A refresh only prepares App Store metadata. A retry after the tag
+      // moved must reach the same decision from the original main parent.
+      const kind = (version, overrides = {}) =>
+        verify(overrides, ["kind", version, candidate]);
+      expect(kind("1.2.10").stdout.trim()).toBe("initial");
+      expect(kind("1.2.3").stdout.trim()).toBe("refresh");
+      expect(kind("1.2.2").stderr).toContain("Cannot release");
+      expect(kind("1.2.3", { RELEASE: '{"isDraft":true}' }).stderr).toContain(
+        "published stable release",
+      );
       packages[0].expired = true;
       packages[1].digest = "";
       packages.pop();
+      expect(verify({}, queue).stderr).toContain("expired candidate packages");
       expect(verify().stderr).toMatch(
         /desktop-aarch64.*desktop-x86_64.*ios-dsyms/,
       );

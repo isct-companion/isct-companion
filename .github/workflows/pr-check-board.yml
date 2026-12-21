@@ -1,8 +1,7 @@
 name: CI / PR Check Board
 
 # Runs main's copy of the script, never the pull request's, so it can hold a
-# write token for forks too. Platform checks itself stays read-only: its callers
-# (warm-caches.yml, release-checks.yml) do not grant pull-requests: write.
+# write token for forks too. Platform checks itself stays read-only.
 on:
   workflow_run:
     workflows: [CI / PR & Merge Checks]

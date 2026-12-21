@@ -10,7 +10,7 @@ on:
         type: string
         default: ""
       source_run_id:
-        description: Full Candidate Checks run ID (leave blank for the latest successful run on the exact candidate)
+        description: Release PR run ID (leave blank for the latest successful run on the exact candidate)
         type: string
         default: ""
 

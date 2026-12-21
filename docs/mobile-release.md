@@ -1,13 +1,15 @@
 # Mobile distribution
 
-Merging a verified `release/X.Y.Z` into `main` creates `vX.Y.Z` and starts two workflows beside the Desktop release:
+Merging a verified `release/X.Y.Z` into `main` creates or fast-forwards `vX.Y.Z` and starts two workflows beside the Desktop release:
 
 | Workflow | Output | Where it goes |
 |---|---|---|
-| `android-release.yml` | `IsctCompanion_<version>_android.apk` (arm64 only) | Attached to the version's GitHub release, which the Desktop release workflow opens as a draft when the tag is pushed and publishes once its installers are built; also kept as a run artifact |
+| `android-release.yml` | `IsctCompanion_<version>_android.apk` (arm64 only) | Attached to the version's GitHub release, which the Desktop release workflow opens as a draft and publishes after attaching its installers; also kept as a run artifact |
 | `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` and `IsctCompanion_<version>_ios-dSYMs.zip` | The IPA is uploaded to TestFlight with its symbols; on a tag a copy without `Symbols/` is attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading, with the dSYMs zip beside it; both kept as run artifacts |
 
-Full Candidate Checks builds and signs both mobile packages on `release/X.Y.Z`.
+The ready `release/X.Y.Z` PR to `main` builds and signs both mobile packages.
+New versions and [same-version refreshes](desktop-release.md#refresh-the-current-stable-version)
+use this flow.
 It runs `:app:lintVitalRelease` and requires the Android keystore and iOS export
 configuration. No TestFlight upload runs on the release branch. Tag workflows
 download the packages from the same verified candidate run as desktop. The

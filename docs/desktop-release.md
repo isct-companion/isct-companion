@@ -14,54 +14,53 @@ Work on a `release/X.Y.Z` branch from `main` and use
 `yarn release:bump X.Y.Z` to update the version files and print the changes
 since the previous tag. Add `docs/releases/X.Y.Z.md` with the release notes.
 
-Push the branch and manually run **Release / Full Candidate Checks** on it
-in Actions:
+Push the branch and open a pull request to `main`. A Draft runs quick checks.
+When the PR is ready for review, **CI / PR & Merge Checks** runs the full
+suite, including Android release lint, and builds distribution packages in
+parallel. Each push to a ready PR starts a fresh run. Only a release branch
+in this repository can start signed PR builds.
 
-```sh
-gh workflow run release-checks.yml --ref release/X.Y.Z
-```
+The required `Platform checks` gate waits for a signed APK and its R8 map,
+an exported IPA and dSYMs, and all three desktop installers with signed
+updates. Signing and notarization happen here. No public release or
+TestFlight upload starts on the PR. Queue the PR for squash merge once
+the gate passes. If the merge tree differs from the PR head, bring the
+branch up to date with `main` and let CI build that change.
 
-This checks the version and notes, runs the full suite (including Android
-release lint), and builds the distribution packages in parallel. A candidate
-needs a signed APK with its R8 map, an exported IPA with dSYMs, and all three
-desktop installers with signed updates. Signing and notarization happen here.
-No release or TestFlight upload starts on the candidate branch. After it passes, open the release PR to `main` and queue it for squash merge once
-`Platform checks` passes. If the PR was already open, rerun its failed
-`Plan / Route checks` job after the candidate checks complete. If the branch
-content needs to change to catch up with `main`, rerun the candidate checks on
-the resulting commit.
+The merge queue verifies that the packages are still available and the
+source tree still matches. After merge, **Release / Tag & Promote** repeats
+these checks and creates `vX.Y.Z` on the squash commit. Desktop, Android and
+iOS all receive the same successful PR run ID and verify the tag, PR number,
+commit, Git tree and artifact set. They download those packages with digest
+verification. No installer is rebuilt in the queue or on the tag.
 
-**Release / Tag & Promote** compares the squash commit's source tree with the
-tested candidate, creates `vX.Y.Z` on the squash commit, and starts Desktop,
-Android and iOS release jobs on that tag. The three upload workflows receive the same
-candidate run ID. Each checks the tag, candidate commit, source tree and complete
-artifact set before downloading the packages with digest verification.
-The tagged source and candidate must have the same Git tree even when squash
-changes the commit ID. Missing or expired artifacts stop promotion.
-Claude Code follows the same flow through the `release` skill.
+For a build without publishing, dispatch **Release / Desktop (macOS & Windows)**
+with `publish=false`. To retry publication, rerun the failed job or select
+the existing tag with `publish=true` and the original PR run's `source_run_id`.
+Missing or expired packages stop publication. Before merging, rerun the PR
+checks to replace expired packages. After merging, use a new release PR.
 
-For a build without publishing, dispatch **Release / Desktop (macOS & Windows)** with
-`publish=false`. To retry publishing select the existing `vX.Y.Z` tag with
-`publish=true`. Use `source_run_id` to select the same successful
-Full Candidate Checks run. Without an ID a manual retry uses the latest
-successful run on the exact candidate. For expired packages, run candidate
-checks again on the same source before retrying.
+## Refresh the current stable version
 
-To refresh an existing stable release, point `release/X.Y.Z` at the new
-`main` commit and dispatch **Release / Full Candidate Checks** on that branch.
-After the checks pass, dispatch **Release / Tag & Promote** on `main` with
-`refresh_tag=vX.Y.Z`.
-The workflow advances the existing tag and publishes that run’s packages. With App
-Store promotion enabled, the uploaded TestFlight build also updates the App
-Store draft. A refreshed build is ready for an explicit review submission.
+Branch from `main` as `release/X.Y.Z` using the current version. Include the
+fix or updated release notes and open the same kind of PR to `main`. Make
+the replacement explicit in the PR description. The version on the first
+parent of the merge determines whether this is a refresh. A refresh requires
+an existing published stable release. The workflow fast-forwards its tag,
+enables `replace_existing` and publishes the verified PR packages. A lower
+version or a tag that would need a forced update stops the release.
 
-All three desktop packages must come from the verified candidate. Publication uses the source
-repository's `GITHUB_TOKEN`. The Desktop workflow opens the version's draft after validating the source,
-while the desktop builds run, so the iOS and Android workflows can attach their builds
-whatever happens to the desktop runners; a desktop failure then needs only a desktop
-rerun. Publication writes the notes on that draft (or creates it for a manual
-dispatch), uploads installers and signed updater bundles, then publishes the
-complete release. The published version is marked Latest. Release notes record the source commit. Existing published releases require explicit `replace_existing=true`.
+With App Store promotion enabled, the uploaded TestFlight build updates the
+editable App Store draft. Review submission for a refresh stays manual.
+
+## Publication
+
+The Desktop workflow uses the source repository's `GITHUB_TOKEN` to open
+the version's draft after validating the source. iOS and Android can attach
+their builds while the desktop job writes the notes and uploads installers
+and signed updater bundles. The published release is marked Latest. Its notes
+record the source commit. To replace an already published desktop release
+on a manual retry, select `replace_existing=true`.
 
 Publication requires a signed update bundle from every platform
 (`ISCT_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY`). The three produce

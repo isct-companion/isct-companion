@@ -254,8 +254,10 @@ Generate desktop TypeScript contracts with `yarn core:types`; the exporter
 belongs to Core and does not require compiling Tauri. Tests that need
 Isct-Data read it from `ISCT_DATA_DIR` (`apps/desktop/tests/README.md`).
 
-Full Candidate Checks builds the desktop and mobile packages alongside the test
-suite. Publishing reuses the checked packages from that run.
+A ready `release/X.Y.Z` PR to `main` builds the desktop and mobile packages
+alongside the full test suite. `Platform checks` requires both. The merge queue
+checks the packages against the queued tree. Publication reuses that PR run's
+artifacts for [new versions and refreshes](desktop-release.md).
 
 ## Desktop Core checkpoint
 
