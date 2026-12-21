@@ -14,7 +14,8 @@ Work on a `release/X.Y.Z` branch from `main` and use
 `yarn release:bump X.Y.Z` to update the version files and print the changes
 since the previous tag. Add `docs/releases/X.Y.Z.md` with the release notes.
 
-Push the branch and manually run **Release checks** on it in Actions:
+Push the branch and manually run **Release / Full Candidate Checks** on it
+in Actions:
 
 ```sh
 gh workflow run release-checks.yml --ref release/X.Y.Z
@@ -22,24 +23,26 @@ gh workflow run release-checks.yml --ref release/X.Y.Z
 
 This checks the version and notes and runs the full desktop, iOS, and Android
 suite. After it passes, open the release PR to `main` and squash merge once
-`Platform checks` passes. If the PR was already open, rerun its failed Route
-job after **Release checks** completes. If the branch content needs to change
-to catch up with `main`, rerun **Release checks** on the resulting commit.
+`Platform checks` passes. If the PR was already open, rerun its failed
+`Plan / Route checks` job after the candidate checks complete. If the branch
+content needs to change to catch up with `main`, rerun the candidate checks on
+the resulting commit.
 
-**Tag merged release** compares the squash commit's source tree with the
+**Release / Tag & Promote** compares the squash commit's source tree with the
 tested candidate, creates `vX.Y.Z` on the squash commit, and starts Desktop,
 Android and iOS release jobs on that tag. Each publishing workflow verifies
 the tag and successful candidate run before it signs or uploads anything.
 Claude Code follows the same flow through the `release` skill.
 
-For a build without publishing, dispatch **Desktop release** with
+For a build without publishing, dispatch **Release / Desktop (macOS & Windows)** with
 `publish=false`. To retry publishing select the existing `vX.Y.Z` tag with
 `publish=true`. Supply `source_run_id` to reuse a successful Desktop release
 build for the same tagged commit.
 
 To refresh an existing stable release, point `release/X.Y.Z` at the new
-`main` commit and dispatch **Release checks** on that branch. After the checks
-pass, dispatch **Tag merged release** on `main` with `refresh_tag=vX.Y.Z`.
+`main` commit and dispatch **Release / Full Candidate Checks** on that branch.
+After the checks pass, dispatch **Release / Tag & Promote** on `main` with
+`refresh_tag=vX.Y.Z`.
 The workflow advances the existing tag and rebuilds all installers. With App
 Store promotion enabled, the uploaded TestFlight build also updates the App
 Store draft. A refreshed build is ready for an explicit review submission.

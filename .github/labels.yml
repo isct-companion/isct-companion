@@ -123,6 +123,9 @@
 - name: kind:infra
   color: "6e7781"
   description: CI/CD, build tooling, repository rules and developer workflow
+- name: kind:chore
+  color: "bfdadc"
+  description: Lightweight maintenance such as dependencies, labels or recorded decisions
 - name: kind:tests
   color: "bfdadc"
   description: Changes limited to tests or their fixtures

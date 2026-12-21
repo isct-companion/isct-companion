@@ -1,0 +1,38 @@
+name: CI / PR Check Board
+
+# Runs main's copy of the script, never the pull request's, so it can hold a
+# write token for forks too. Platform checks itself stays read-only: its callers
+# (warm-caches.yml, release-checks.yml) do not grant pull-requests: write.
+on:
+  workflow_run:
+    workflows: [CI / PR & Merge Checks]
+    types: [in_progress, completed]
+
+permissions: {}
+
+# One update at a time per branch. Every waiting update is kept, since a branch
+# can have several pull requests and each update refreshes only its own.
+concurrency:
+  group: pr-check-board-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  queue: max
+
+jobs:
+  board:
+    name: Update check board
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/checks
+          persist-credentials: false
+      - run: node scripts/checks/update-pr-check-board.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

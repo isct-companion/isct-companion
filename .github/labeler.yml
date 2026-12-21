@@ -1,5 +1,6 @@
-# Pull request labels. Keep PR tagging compact: one kind label plus only the
-# affected surfaces/layers. Fine-grained feature labels stay on Issues via
+# Pull request labels. Keep PR tagging compact: the kind of the branch prefix,
+# documentation or tests when nothing else changed, and the affected
+# surfaces/layers. Fine-grained feature labels stay on Issues via
 # `.github/issue-labeler.yml`.
 
 # Surfaces & platforms
@@ -97,6 +98,9 @@ kind:refactor:
 
 kind:infra:
   - head-branch: ['^infra/']
+
+kind:chore:
+  - head-branch: ['^chore/']
 
 kind:release:
   - head-branch: ['^(land/)?release/']

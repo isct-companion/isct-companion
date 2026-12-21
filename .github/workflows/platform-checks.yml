@@ -1,4 +1,10 @@
 name: CI / PR & Merge Checks
+# Tells whose run it is in the Actions list. The PR check board also finds a
+# pull request's runs by the part before the author.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('PR #{0} {1} → {2} · {3}: {4}',
+  github.event.number, github.event.pull_request.draft && 'Draft' || 'Ready', github.base_ref,
+  github.event.pull_request.user.login, github.event.pull_request.title) || '' }}
 
 on:
   workflow_dispatch:
@@ -14,9 +20,9 @@ on:
       warm:
         type: boolean
         default: false
-  # Draft PRs run fast Linux checks; Ready PRs and Merge Queue run the full gate.
+  # Draft PRs run fast Linux checks; Ready PRs and Merge Queue run every routed
+  # check. A PR stacked on another branch runs them too.
   pull_request:
-    branches: [main, "release/**"]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
 
@@ -36,9 +42,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: write
-    # One output per job below plus board metadata; each job and the result gate
-    # read only these.
+      # A release PR looks up its candidate's Release checks run.
+      actions: read
+    # One output per job below; each job and the result gate read only these.
     outputs:
       frontend: ${{ steps.route.outputs.frontend }}
       apple: ${{ steps.route.outputs.apple }}
@@ -53,8 +59,6 @@ jobs:
       native-android: ${{ steps.route.outputs.native-android }}
       campus-map: ${{ steps.route.outputs.campus-map }}
       isct-data: ${{ steps.route.outputs.isct-data }}
-      mode: ${{ steps.route.outputs.mode }}
-      deferred: ${{ steps.route.outputs.deferred }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,6 +70,7 @@ jobs:
       - id: route
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           PR_HEAD: ${{ github.head_ref }}
@@ -107,11 +112,8 @@ jobs:
               fi
               ;;
             push)
-              if [[ "$WARM" == true ]]; then
-                range=("$BEFORE" HEAD)
-              else
-                range=(origin/main...HEAD)
-              fi
+              # Only the cache prewarm on main runs on a push.
+              range=("$BEFORE" HEAD)
               ;;
             workflow_dispatch)
               if [[ "$WARM" == true && "$GITHUB_REF" != refs/heads/main ]]; then
@@ -135,16 +137,15 @@ jobs:
             bash "$route" "${mode[@]}" --all > "$plan"
           fi
           tee -a "$GITHUB_OUTPUT" < "$plan"
-      - name: Update PR check board (running)
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+          sed -n 's/^deferred=//p' "$plan" > "$RUNNER_TEMP/deferred-checks"
+      # The PR check board reads which jobs a Draft run left for later.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PHASE: running
-          ROUTE_JSON: ${{ toJSON(steps.route.outputs) }}
-        run: node scripts/checks/update-pr-check-board.mjs
+        uses: actions/upload-artifact@v7
+        with:
+          name: deferred-checks-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deferred-checks
+          retention-days: 30
 
   app-store-tools:
     name: Release / App Store tooling
@@ -301,7 +302,7 @@ jobs:
         run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
   rust:
-    name: Core / ${{ needs.route.outputs.core-contracts == 'true' && 'Rust & FFI contracts' || 'Portable Rust & FFI' }}
+    name: Core / Rust & FFI
     needs: route
     if: needs.route.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -392,9 +393,11 @@ jobs:
     if: needs.route.outputs.isct-data == 'true'
     uses: ./.github/workflows/isct-data.yml
 
-  # Match the branch ruleset's check name for both PRs and Merge Queue.
+  # The name main's ruleset requires, for PRs into main or a release and for
+  # Merge Queue. A stacked PR's run covers only its own diff, so it must not
+  # satisfy that rule once the PR is retargeted.
   result:
-    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'Platform checks' || 'Platform checks (branch)' }}
+    name: ${{ (github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || github.event_name == 'merge_group') && 'Platform checks' || 'Platform checks (branch)' }}
     if: always()
     needs:
       [
@@ -412,26 +415,7 @@ jobs:
       ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.route.result == 'success'
-        with:
-          sparse-checkout: scripts/checks
-          persist-credentials: false
-      - name: Update PR check board (final)
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.route.result == 'success'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PHASE: final
-          ROUTE_JSON: ${{ toJSON(needs.route.outputs) }}
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node scripts/checks/update-pr-check-board.mjs
       - env:
           CHECKS: ${{ toJSON(needs) }}
         run: |

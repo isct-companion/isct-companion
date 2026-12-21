@@ -331,8 +331,8 @@ Main publishes the shared Rust and Gradle caches. On each main push, Warm
 caches selects quick jobs for changed build inputs and checks the iOS SDK
 dependency cache using the release job's runner and key. An exact match skips
 the archive download and SDK build. The workflow also runs the full release
-checks weekly. To prewarm a single release cache on main, run **Warm caches**
-with `ios-sdk`, `rust-contracts`, or `android-sdk`. The selected job builds the SDK or
+checks weekly. To prewarm a single release cache on main, run
+**Ops / Warm Caches & Weekly Audit** with `ios-sdk`, `rust-contracts`, or `android-sdk`. The selected job builds the SDK or
 compiles the Rust test targets without running simulators or Rust tests.
 The Android job compiles Kotlin to populate Gradle's dependencies. The quick
 and full suites keep separate keys on desktop and on Android, so every push to
@@ -352,9 +352,13 @@ Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
 one `<job>=true|false` line per job for the changed paths and suite mode.
 Draft pull requests run only the fast Linux checks (`frontend`, `rust` and
 `core-contracts`) and defer macOS, Windows, iOS and Android jobs until the PR
-is marked ready for review; `merge_group` (GitHub Merge Queue) always runs the
-full routed platform gate. For same-repository PRs, `scripts/checks/update-pr-check-board.mjs`
-keeps a live scope and verification summary table at the top of the PR
-description. Every ready change to Core or a shell type-checks the iOS app
-against Core's bindings (`yarn sdk:check-ios`, the same on a Mac) and runs
-Core's tests with the desktop's features and the command line.
+is marked ready for review; `merge_group` (GitHub Merge Queue) always runs every
+routed check. A branch without a pull request runs none. A pull request whose
+base is neither `main` nor `release/*` runs the same checks under the name
+`Platform checks (branch)`, which does not satisfy `main`'s required check:
+push again after retargeting it.
+When a run starts and ends, `.github/workflows/pr-check-board.yml` updates one
+comment on the pull request with each job's result. It runs from `main`, so a
+change to it takes effect only after merging.
+Every ready change to Core type-checks the iOS app against Core's bindings
+(`yarn sdk:check-ios`, the same on a Mac) and runs Core's tests with the desktop's features and the command line.

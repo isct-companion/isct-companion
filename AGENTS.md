@@ -252,8 +252,9 @@ attribution line to commit messages or PR descriptions.
      in-progress PRs in **Draft** (fast Linux checks only) until ready for
      review, and when a branch depends on an unmerged parent PR, stack it on
      the parent and migrate it after squash merge with
-     `git rebase --onto origin/main <old-base> <branch>`.
+     `git rebase --onto origin/main <old-base> <branch>`. Retargeting a PR does
+     not start its checks; the push after the rebase does.
    - Follow `.github/pull_request_template.md` when authoring PR descriptions so
-     every PR opens with a concise HTML-formatted TL;DR and verification table
-     below the auto-managed `<!-- pr-check-board -->` block.
-
+     every PR opens with a concise TL;DR and a verification list. The description
+     becomes the squash commit's message, so keep it plain Markdown; CI posts its
+     check board as a comment.

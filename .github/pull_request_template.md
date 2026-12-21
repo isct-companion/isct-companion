@@ -1,34 +1,14 @@
-<!-- pr-check-board:start -->
-<details open>
-<summary><strong>🧭 CI Scope &amp; Platform Checks</strong> · <em>Pending first CI run</em></summary>
-<p>This block updates automatically with affected platforms and check progress.</p>
-</details>
-<!-- pr-check-board:end -->
-
 ## ⚡ TL;DR
 
-<table>
-  <tbody>
-    <tr>
-      <td><strong>Summary</strong></td>
-      <td><!-- 1-2 sentences explaining the user-visible outcome or engineering goal. Link issues: Closes #… --></td>
-    </tr>
-    <tr>
-      <td><strong>Scope</strong></td>
-      <td><!-- e.g. Core, Desktop (macOS / Windows), iOS, Android, CI / Infra --></td>
-    </tr>
-    <tr>
-      <td><strong>Risk / Rollback</strong></td>
-      <td><!-- Low / Medium / High — note any migration, breaking change, or manual follow-up --></td>
-    </tr>
-  </tbody>
-</table>
+- **Summary**: <!-- 1-2 sentences explaining the user-visible outcome or engineering goal. Link issues: Closes #… -->
+- **Scope**: <!-- e.g. Core, Desktop (macOS / Windows), iOS, Android, CI / Infra -->
+- **Risk / Rollback**: <!-- Low / Medium / High — note any migration, breaking change, or manual follow-up -->
 
 ## 📝 Key Changes
 
 - <!-- Concise bullet list of what changed and why -->
 
-## ✅ Manual &amp; Cross-Platform Verification
+## ✅ Manual & Cross-Platform Verification
 
 <!-- Check off each platform as you verify it (or mark N/A for unaffected platforms). -->
 

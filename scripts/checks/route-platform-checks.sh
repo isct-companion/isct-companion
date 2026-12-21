@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Read NUL-separated git paths and print one `<job>=true|false` line for every
-# Platform checks job, plus `mode=` and `deferred=` metadata for the PR board,
-# so the workflow, its result gate and the PR board read one decision.
+# Platform checks job, plus the `deferred=` jobs a Draft run leaves for later,
+# so the workflow, its result gate and the PR check board read one decision.
 # Unclassified inputs run the baseline checks. The more expensive checks
 # follow their source and build inputs.
 #   --all    select every area without reading paths
@@ -58,7 +58,7 @@ else
     fi
     case "$path" in
       docs/verification/*) select_jobs frontend ;;
-      docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|.github/pull_request_template.md|.github/ISSUE_TEMPLATE/*|.github/labels.yml|.github/labeler.yml|.github/issue-labeler.yml|.github/workflows/triage-labels.yml|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
+      docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|.github/pull_request_template.md|.github/ISSUE_TEMPLATE/*|.github/labels.yml|.github/labeler.yml|.github/issue-labeler.yml|.github/workflows/triage-labels.yml|.github/workflows/pr-check-board.yml|scripts/checks/update-pr-check-board.mjs|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
       apps/desktop/src/generated/persistence.ts|apps/desktop/tests/harness/timetable-axis.json)
         select_jobs frontend rust core-contracts ;;
       apps/desktop/src/*|apps/desktop/tests/*|apps/desktop/public/*|apps/desktop/index.html)
@@ -75,11 +75,14 @@ else
         select_jobs ios android-config ;;
       apps/apple-widgets/*|apps/apple-shared/*)
         select_jobs apple ios ;;
+      # The frontend suites read these files.
+      crates/app-school/assets/*|crates/app-rules/src/school/departments.json)
+        select_jobs "${rust_areas[@]}" core-contracts frontend ;;
       crates/app-core/src/campus_map/*|crates/app-rules/src/campus_map.rs|crates/app-core/src/tests/campus_map__*.rs|.github/workflows/campus-map.yml)
         select_jobs rust core-contracts ios android-config campus-map ;;
       crates/app-rules/src/rooms.rs|crates/app-rules/src/schedule/course_rooms.rs|crates/app-local/src/store/course_rooms.rs|crates/app-rules/src/tests/rooms.rs|crates/app-core/src/tests/data__course_rooms.rs|crates/app-local/src/tests/data__course_rooms.rs)
         select_jobs "${rust_areas[@]}" core-contracts isct-data campus-map ;;
-      crates/app-ffi/*|scripts/bindings/*|.github/workflows/native-sdk.yml|.github/workflows/platform-checks.yml|scripts/checks/route-platform-checks.sh|scripts/checks/update-pr-check-board.mjs)
+      crates/app-ffi/*|scripts/bindings/*|.github/workflows/native-sdk.yml|.github/workflows/platform-checks.yml|scripts/checks/route-platform-checks.sh)
         select_jobs "${areas[@]}" ;;
       .github/workflows/isct-data.yml)
         select_jobs isct-data ;;
@@ -128,7 +131,7 @@ if [[ $native_ios == true || $native_android == true ]]; then native_sdk=true; f
 campus_map=$([[ $full == true ]] && has campus-map || echo false)
 isct_data=$(has isct-data)
 
-deferred_list=()
+deferred=
 if [[ $draft == true ]]; then
   for pair in \
     "apple:$apple" \
@@ -143,7 +146,7 @@ if [[ $draft == true ]]; then
     key="${pair%%:*}"
     val="${pair#*:}"
     if [[ $val == true ]]; then
-      deferred_list+=("$key")
+      deferred+="${deferred:+,}$key"
     fi
   done
   apple=false
@@ -157,17 +160,6 @@ if [[ $draft == true ]]; then
   campus_map=false
   app_store_tools=false
 fi
-
-mode_label=ready
-if [[ $full == true ]]; then
-  mode_label=full
-elif [[ $warm == true ]]; then
-  mode_label=warm
-elif [[ $draft == true ]]; then
-  mode_label=draft
-fi
-
-deferred=$(IFS=,; echo "${deferred_list[*]}")
 
 printf '%s=%s\n' \
   frontend "$frontend" \
@@ -183,5 +175,4 @@ printf '%s=%s\n' \
   native-android "$native_android" \
   campus-map "$campus_map" \
   isct-data "$isct_data" \
-  mode "$mode_label" \
   deferred "$deferred"
