@@ -102,7 +102,7 @@ impl Lease {
             _ => String::new(),
         };
         let source = if source.is_empty() {
-            default_source(&self.key, self.locator.as_deref())
+            default_source(&self.key)
         } else {
             source
         };
@@ -137,7 +137,7 @@ impl Lease {
 }
 
 /// Canonical `sync_runs.source` of a key whose reader did not name one.
-fn default_source(key: &Key, locator: Option<&str>) -> String {
+fn default_source(key: &Key) -> String {
     match key.dataset {
         Dataset::LmsEnrolment
         | Dataset::LmsDeadlines
@@ -148,7 +148,7 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
             .and_then(|url| url::Url::parse(&url).ok())
             .map(|url| freshness::source_of_url(&url))
             .unwrap_or_default(),
-        Dataset::Reference => locator.unwrap_or_default().into(),
+        Dataset::Reference => app_rules::freshness::reference::PUBLIC_INDEX.into(),
         Dataset::Announcements => announcements::URL.into(),
     }
 }

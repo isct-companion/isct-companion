@@ -3,20 +3,15 @@
 use super::dto::{self, pick, pick_all, wire_name};
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
-use crate::read_models::schedule;
 use app_rules::{
-    schedule::{exams, lesson_plan},
+    schedule::{calendar::academic_year_calendar, exams, lesson_plan},
     text::html::plain_text,
-    views::query::{WorkspaceQuery, WorkspaceQueryResult},
+    views::{course_content::course_content, search::lecture_search},
     workspace::changes::WorkspaceChange as W,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-fn unexpected() -> AgentError {
-    AgentError::Compatibility("Core answered another query".into())
-}
 
 pub(super) struct CourseContent;
 
@@ -142,16 +137,8 @@ impl Tool for CourseContent {
     fn run(cx: &Context<'_>, args: CourseArgs) -> Result<ContentAnswer, AgentError> {
         let course_id = non_empty(&args.course_id, "courseId")?.to_owned();
         let (workspace, school) = cx.view()?;
-        let query = WorkspaceQuery::CourseContent {
-            course_id,
-            now: cx.now.to_rfc3339(),
-        };
-        let WorkspaceQueryResult::CourseContent(content) =
-            schedule::query(&workspace, &school, query)?
-        else {
-            return Err(unexpected());
-        };
-        let content = content.ok_or("course was not found")?;
+        let content = course_content(&workspace, &school, &course_id, cx.now)?
+            .ok_or("course was not found")?;
         Ok(ContentAnswer {
             course_id: content.course_id,
             lessons: content
@@ -273,15 +260,7 @@ impl Tool for LectureSearch {
             Some(term) => [term.clone()].into(),
             None => exams::exam_terms(&workspace, &school),
         };
-        let query = WorkspaceQuery::LectureSearch {
-            term: args.term,
-            query,
-        };
-        let WorkspaceQueryResult::LectureSearch(found) =
-            schedule::query(&workspace, &school, query)?
-        else {
-            return Err(unexpected());
-        };
+        let found = lecture_search(&workspace, &school, args.term.as_deref(), &query);
         let rows = |field: &str, ids: &[String]| -> Vec<Value> {
             visible_rows(&workspace, field)
                 .into_iter()
@@ -363,12 +342,7 @@ impl Tool for AcademicYear {
     type Output = YearAnswer;
 
     fn run(cx: &Context<'_>, YearArgs { year }: YearArgs) -> Result<YearAnswer, AgentError> {
-        let (workspace, school) = cx.view()?;
-        let WorkspaceQueryResult::AcademicYear(calendar) =
-            schedule::query(&workspace, &school, WorkspaceQuery::AcademicYear { year })?
-        else {
-            return Err(unexpected());
-        };
-        pick(&json!(calendar))
+        let (workspace, _) = cx.view()?;
+        pick(&json!(academic_year_calendar(&workspace, year)?))
     }
 }

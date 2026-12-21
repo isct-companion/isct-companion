@@ -15,6 +15,19 @@ fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
         .unwrap()
 }
 
+fn stamped_new(connection: &rusqlite::Connection) -> Vec<String> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id FROM lms_items WHERE json_extract(value, '$.newAt') IS NOT NULL ORDER BY id",
+        )
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
 /// One captured course from its REST answers to stored rows, as a token read
 /// commits it: every module of the outline is stored; the same outline read
 /// again writes nothing but the key's freshness, so no view hears of a change
@@ -68,6 +81,32 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
     commit_on(&mut connection, |tx| apply_lms_course(tx, &dropped, now)).unwrap();
     assert!(missing(&connection, "lms_items", &gone));
     assert!(!missing(&connection, "lms_items", &kept));
+    commit_on(&mut connection, |tx| apply_lms_course(tx, &content, now)).unwrap();
+    assert!(!missing(&connection, "lms_items", &gone));
+    assert!(stamped_new(&connection).is_empty());
+
+    let shown = |cm: &Value| {
+        cm.get("visible").and_then(Value::as_bool) == Some(true)
+            && cm.get("uservisible").and_then(Value::as_bool) == Some(true)
+    };
+    let mut withheld = content.clone();
+    let first = withheld
+        .modules
+        .iter()
+        .position(shown)
+        .expect("the captured course shows a module");
+    let first = withheld.modules.remove(first);
+    let mut later = migrations::open_in_memory().unwrap();
+    commit_on(&mut later, |tx| {
+        apply_lms_enrolment(tx, &enrolment(courses.clone()), now)
+    })
+    .unwrap();
+    commit_on(&mut later, |tx| apply_lms_course(tx, &withheld, now)).unwrap();
+    commit_on(&mut later, |tx| apply_lms_course(tx, &content, now)).unwrap();
+    assert_eq!(
+        stamped_new(&later),
+        [format!("lms-item:{}", id_of(first.get("id")).unwrap())]
+    );
 
     let other = LmsCourseContent {
         course_id: courses

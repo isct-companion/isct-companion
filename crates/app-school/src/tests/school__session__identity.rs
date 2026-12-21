@@ -304,7 +304,12 @@ fn heard_outcome(outcome: &SchoolConnectOutcome) -> Heard {
         SchoolConnectOutcome::Refused { reason, .. }
         | SchoolConnectOutcome::NeedsWeb { reason, .. } => heard("refused", *reason),
         SchoolConnectOutcome::Unreachable { presentation } => {
-            ("unavailable", presentation.reason_key.clone())
+            let state = if presentation.state_key == "schoolSession.connect.maintenance" {
+                "maintenance"
+            } else {
+                "unavailable"
+            };
+            (state, presentation.reason_key.clone())
         }
         SchoolConnectOutcome::NotSaved { .. } => ("not saved", None),
         SchoolConnectOutcome::Stopped { .. } => ("stopped", None),
@@ -492,7 +497,9 @@ async fn each_end_of_a_sign_in_leaves_what_it_says() {
     let core = [Background].as_slice();
     let saved = [Background, Web, Retry, Connect].as_slice();
     let other = [ConnectOther].as_slice();
-    use Kind::{EmailOtp, InvalidCredentials, LmsPolicy, Network, RateLimited, Unanswered};
+    use Kind::{
+        EmailOtp, InvalidCredentials, LmsPolicy, Maintenance, Network, RateLimited, Unanswered,
+    };
     let signed_in = || Says(LoginEnd::SignedIn(extic("new")));
     let wrong = || Says(LoginEnd::Rejected(InvalidCredentials, String::new()));
     let page = |kind| Says(LoginEnd::NeedsWeb(kind, String::new()));
@@ -528,8 +535,8 @@ async fn each_end_of_a_sign_in_leaves_what_it_says() {
         (lost(Unanswered), true, connects, no_verdict(Unanswered), None, 2, None, true),
         (lost(Network), false, own, no_verdict(Network), Some(Network), 1, None, false),
         (lost(Network), false, connects, no_verdict(Network), None, 1, None, false),
-        (closed(), true, own, no_verdict(Network), Some(Network), 1, None, false),
-        (closed(), true, connects, no_verdict(Network), None, 1, None, false),
+        (closed(), true, own, no_verdict(Maintenance), Some(Maintenance), 1, None, false),
+        (closed(), true, connects, ("maintenance", None), None, 1, None, false),
         (TimedOut, true, own, no_verdict(Unanswered), Some(Unanswered), 2, None, true),
         (TimedOut, true, connects, no_verdict(Unanswered), None, 2, None, true),
         (TimedOut, false, own, no_verdict(Network), Some(Network), 1, None, false),

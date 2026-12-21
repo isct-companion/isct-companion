@@ -1,11 +1,15 @@
-//! What the submission service asks of the LMS: the transport's interface and
-//! the values that cross it. Whether a write may go out, that it goes out
-//! once and what became of it are the service's, never the transport's.
+//! What the submission service and the person's hand-in ask of the LMS: the
+//! transport's interface and the values that cross it. Whether a write may go
+//! out, that it goes out once and what became of it are the service's, never
+//! the transport's.
 
 use crate::session::Permit;
+#[cfg(feature = "agent")]
 use app_infra::http::BoxFuture;
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
+#[cfg(feature = "agent")]
+use std::sync::Arc;
 
 /// The site and user the transport reads and writes as.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,13 +121,15 @@ impl WritePermit {
         self.0.generation()
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "agent", feature = "test-support"))]
     pub fn for_test(generation: u64) -> Self {
         Self(Permit::for_test(generation))
     }
 }
 
-/// A snapshot file the transport uploads, read from the app data directory.
+/// A file the transport uploads: a snapshot in the app data directory, or a
+/// file the person chose. Read whole when it goes up, and only if it still
+/// has this size.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UploadFile {
     pub name: String,
@@ -132,12 +138,13 @@ pub struct UploadFile {
 }
 
 /// Why one transport call did not complete.
-#[derive(Clone, Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error, Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "camelCase")]
 pub enum TransportError {
     /// The request never reached the LMS: offline, a refused connection.
     #[error("The LMS was not reached: {0}")]
     NotSent(String),
-    /// The LMS answered that it did not do it, with its warning codes.
+    /// The LMS answered that it did not do it, with its codes or its reason.
     #[error("The LMS refused: {0}")]
     Rejected(String),
     /// The request may have reached the LMS and no answer says what it did:
@@ -164,6 +171,7 @@ impl app_rules::error::Coded for TransportError {
 /// reach a transport still cannot drive its writes. Nothing copies one. The
 /// one way to it is `LmsSubmissions::new`, whose caller hands it to the
 /// submission service and to nobody else.
+#[cfg(feature = "agent")]
 pub struct WriteGrant {
     pub(super) _sealed: (),
 }
@@ -171,6 +179,7 @@ pub struct WriteGrant {
 /// What the submission service needs from the LMS and nothing more. It is
 /// apart from `MoodleFunction`, whose closed list stays read-only, and each
 /// write takes a [`WriteGrant`].
+#[cfg(feature = "agent")]
 pub trait SubmissionTransport: Send + Sync {
     /// A permit for the LMS account now.
     fn permit(&self) -> Result<WritePermit, TransportError>;

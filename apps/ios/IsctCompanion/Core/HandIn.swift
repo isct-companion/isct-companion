@@ -10,7 +10,7 @@ final class InboxModel {
     private(set) var working = false
     private var generation = 0
     private var upload: (id: String, selection: SharedInbox.Transfer, receipt: UploadReceipt)?
-    private(set) var failedUpload: String?
+    private(set) var failedUpload: (id: String, text: String)?
     var error: String?
 
     func refresh() {
@@ -37,7 +37,11 @@ final class InboxModel {
             model.web.cancelHandIn(id)
             return nil
         }
-        upload?.selection.discard()
+        // Core reads the earlier files until it is told to stop.
+        if let earlier = upload {
+            model.web.cancelHandIn(earlier.id)
+            earlier.selection.discard()
+        }
         upload = (id, selection, receipt)
         transfer = nil
         return WebRouter.PushedPage(site: .scienceLms, target: url, title: title, uploadId: id)
@@ -45,13 +49,14 @@ final class InboxModel {
 
     func waitForUpload(_ id: String, web: WebRouter) async {
         guard let upload, upload.id == id else { return }
-        let dispatched = await upload.receipt.dispatched()
-        guard !Task.isCancelled, self.upload?.id == id else { return }
-        if dispatched {
+        do {
+            try await upload.receipt.uploaded()
+            guard !Task.isCancelled, self.upload?.id == id else { return }
             closeUpload(id)
-        } else {
+        } catch {
+            guard !Task.isCancelled, self.upload?.id == id else { return }
             web.cancelHandIn(id)
-            failedUpload = id
+            failedUpload = (id, AppModel.describe(error))
         }
     }
 

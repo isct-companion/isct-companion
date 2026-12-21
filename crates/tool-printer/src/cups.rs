@@ -7,7 +7,7 @@
 //! the device URI (`lpd://<student ID>@host/queue`) and writes it to the
 //! control file's `P` line, which is what the printer bills.
 
-use crate::endpoint::{HOST, QUEUE};
+use crate::endpoint::{ADDRESS, QUEUE};
 use crate::student_id::StudentId;
 
 pub(crate) const PRINTER_NAME: &str = "InstitutePrinter";
@@ -36,7 +36,21 @@ pub(crate) const INSTALLABLE_OPTIONS: &[(&str, &str)] = &[
 /// The queue's device URI: the campus printer, with the student ID as the
 /// LPD user.
 pub(crate) fn device_uri(student: &StudentId) -> String {
-    format!("lpd://{}@{HOST}/{QUEUE}", student.as_str())
+    format!("lpd://{}@{}/{QUEUE}", student.as_str(), ADDRESS.ip())
+}
+
+const LPSTAT: &str = "/usr/bin/lpstat";
+
+/// Whether CUPS has the queue, by its name: `lpstat` fails for a queue it
+/// does not have. Which student ID it bills cannot be read back, since CUPS
+/// leaves the user out of the device URI it reports to anyone but root.
+/// Blocks for the call.
+pub fn has_queue() -> std::io::Result<bool> {
+    Ok(std::process::Command::new(LPSTAT)
+        .args(["-v", PRINTER_NAME])
+        .output()?
+        .status
+        .success())
 }
 
 /// A login name as CUPS's allow list takes it: letters, digits, `.`, `_`

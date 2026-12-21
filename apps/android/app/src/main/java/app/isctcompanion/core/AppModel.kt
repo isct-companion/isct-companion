@@ -3,7 +3,6 @@ package app.isctcompanion.core
 import app.isctcompanion.shared.screenNow
 import app.isctcompanion.shared.waitUntil
 import app.isctcompanion.BackgroundWake
-import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -255,15 +254,15 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
     }
 
-    /** One job from the system's print dialog (`CampusPrintService`): Core
-     * verifies the student ID it is billed to, sends the PDF and words how
-     * it ended. The print service can start the process with no activity,
-     * so the session opens here if it has not. `null` when there is no
-     * session to print with. */
-    suspend fun campusPrint(document: ByteArray, job: CampusPrintJob): CampusPrintReport? {
+    /** Whether a print would go through now: Core verifies the student ID and
+     * tries the printer. `null` when there is no session or the check itself
+     * failed. */
+    suspend fun campusPrinterState(): CampusPrinterState? {
         start()
         val session = session ?: return null
-        return (withContext(Dispatchers.IO) { session.campusPrint(document, job) }.value() as? OperationResult.CampusPrint)?.report
+        return runCatching {
+            (withContext(Dispatchers.IO) { session.campusPrinterState() }.value() as? OperationResult.CampusPrinterState)?.state
+        }.getOrNull()
     }
 
     /** One WorkManager opportunity out of front: Core reads what is due when
@@ -831,9 +830,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
 
     /** What a new weekly event starts as (Core's `NewEventDraft`): the
-     * weekday and quarter of [day], at [periods] when a cell chose them,
-     * else 5–6限. */
-    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
+     * weekday and quarter of [day], at [periods]. */
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray): NewEventDraft? {
         val session = session ?: return null
         val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
         return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1

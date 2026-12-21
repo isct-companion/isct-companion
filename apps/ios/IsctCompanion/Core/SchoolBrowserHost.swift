@@ -321,19 +321,19 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             webView.goBack()
         case .goForward:
             webView.goForward()
-        case let .evaluateOtp(expected, script):
+        case let .evaluateOnPage(expected, script):
             guard let listener = listener() else { return }
             // Check the native surface at execution time, after queued navigation or presentation.
             guard page.parent == nil, page.page == expected, !webView.isLoading,
                 webView.isUserInteractionEnabled, presenter(for: page) != nil,
                 let url = webView.url?.absoluteString,
-                (try? listener.otpScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
+                (try? listener.pageScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
             else {
-                try? listener.otpScriptResult(page: expected, actionId: command.actionId, result: nil)
+                try? listener.pageScriptResult(page: expected, actionId: command.actionId, result: nil)
                 return
             }
             webView.evaluateJavaScript(script) { result, error in
-                try? listener.otpScriptResult(
+                try? listener.pageScriptResult(
                     page: expected, actionId: command.actionId, result: error == nil ? result as? String : nil)
             }
         case let .evaluate(script):
@@ -539,23 +539,6 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
         // A view is not one a script opened, so only popups close this way.
         if page.parent != nil { closePopup(page.id) }
     }
-
-    /// `window.print()`: the system print panel for a page on screen.
-    @MainActor fileprivate func printPage(_ page: SchoolPage) {
-        guard let presenter = presenter(for: page) else { return }
-        let controller = UIPrintInteractionController.shared
-        let info = UIPrintInfo.printInfo()
-        info.outputType = .general
-        info.jobName = page.webView.title ?? ""
-        controller.printInfo = info
-        controller.printFormatter = page.webView.viewPrintFormatter()
-        if presenter.traitCollection.userInterfaceIdiom == .pad {
-            let view = page.webView
-            controller.present(from: CGRect(x: view.bounds.midX, y: view.bounds.minY, width: 1, height: 1), in: view, animated: true)
-        } else {
-            controller.present(animated: true)
-        }
-    }
 }
 
 /// A page dialog's answer, given to WebKit exactly once: a string is OK (the
@@ -714,7 +697,7 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         webView.reload()
     }
 
-    // MARK: Windows, dialogs, printing
+    // MARK: Windows and dialogs
 
     func webView(
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -822,19 +805,6 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         let tracker = SchoolPromptVisibility(frame: .zero)
         tracker.report = { [weak host = host] shown in host?.onNativeDialog?(id, shown) }
         alert.view.addSubview(tracker)
-    }
-
-    /// `window.print()` reaches WebKit's private
-    /// `_webView:printFrame:pdfFirstPageSize:completionHandler:`; without it
-    /// nothing happens. The page goes on at once and the panel follows, so
-    /// the print formatter never waits on a page held in `print()`.
-    @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
-    func printFrame(_ webView: WKWebView, frame: AnyObject?, pdfFirstPageSize: CGSize, completionHandler: @escaping () -> Void) {
-        completionHandler()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.host?.printPage(self)
-        }
     }
 
     // MARK: Downloads

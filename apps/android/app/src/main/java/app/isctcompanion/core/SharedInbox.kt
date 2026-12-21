@@ -24,9 +24,11 @@ object SharedInbox {
 
     private data class Upload(val id: String, val selection: Selection, val receipt: UploadReceipt)
 
+    data class FailedUpload(val id: String, val text: String)
+
     private var generation = 0L
     private var upload: Upload? = null
-    var failedUpload: String? by mutableStateOf(null)
+    var failedUpload: FailedUpload? by mutableStateOf(null)
         private set
     var selection: Selection? by mutableStateOf(null)
         private set
@@ -81,7 +83,11 @@ object SharedInbox {
                 model.web.cancelHandIn(id)
                 return null
             }
-            upload?.selection?.folder?.deleteRecursively()
+            // Core reads the earlier files until it is told to stop.
+            upload?.let { earlier ->
+                model.web.cancelHandIn(earlier.id)
+                earlier.selection.folder.deleteRecursively()
+            }
             upload = Upload(id, item, receipt)
             selection = null
             return WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, target.title, id)
@@ -92,13 +98,14 @@ object SharedInbox {
 
     suspend fun waitForUpload(id: String, web: WebRouter) {
         val request = upload?.takeIf { it.id == id } ?: return
-        val dispatched = request.receipt.dispatched()
+        val failure = runCatching { request.receipt.uploaded() }.exceptionOrNull()
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
         if (upload?.id != id) return
-        if (dispatched) {
+        if (failure == null) {
             closeUpload(id)
         } else {
             web.cancelHandIn(id)
-            failedUpload = id
+            failedUpload = FailedUpload(id, AppModel.describe(failure))
         }
     }
 

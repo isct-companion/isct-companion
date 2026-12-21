@@ -1,12 +1,12 @@
 import { workspaceActions } from "../../store/workspace";
 import { notify as appNotify } from "../../components/notifications/notify";
-import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
 import { dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
-import { UiButton, UiInput } from "../../components/ui";
+import { UiButton } from "../../components/ui";
 import {
   Row,
   SettingsGroup,
@@ -169,109 +169,26 @@ export function DataUpdatesSettings({
   );
 }
 
-/** Developer option: where each dataset reads its index from. */
-export function DataSourceUrls() {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  // Fields whose last Save was refused, so the reason shows beside them.
-  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
-  const [saving, setSaving] = useState(false);
-  // Where each file was last read from is Core's freshness of its key.
+/** Developer option: the file each dataset was last read from. */
+export function DataSources() {
   const views = useSubscriptionViews().value;
-  // The address in use is Core's: a saved one, else the public index.
-  const current = (kind: Subscription["kind"]) => views?.[kind]?.url ?? "";
-  const changed = REFERENCE_KINDS.filter(
-    (kind) => urls[kind] !== undefined && urls[kind] !== current(kind),
-  );
-  // One explicit Save, as the academic profile above it. Core takes only
-  // an https address; one it refuses stays in its field with the reason
-  // instead of rolling back.
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    const refused: string[] = [];
-    try {
-      for (const kind of changed) {
-        try {
-          await workspaceActions.mutate({
-            kind: "setSubscription",
-            subscriptionKind: kind,
-            url: urls[kind]!,
-          });
-        } catch {
-          refused.push(kind);
-        }
-      }
-      setInvalid(new Set(refused));
-      setUrls((prior) =>
-        Object.fromEntries(
-          Object.entries(prior).filter(([kind]) => refused.includes(kind)),
-        ),
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
   return (
-    <form onSubmit={(event) => void save(event)}>
+    <>
       {REFERENCE_KINDS.map((kind) => {
-        const url = urls[kind] ?? current(kind);
-        const refused = invalid.has(kind);
+        const dataUrl = views?.[kind]?.dataUrl;
         return (
-          <Fragment key={kind}>
-            <label className="configField">
-              <span>{t(DATASETS[kind].title)}</span>
-              <UiInput
-                value={url}
-                type="url"
-                spellCheck={false}
-                disabled={saving}
-                aria-invalid={refused || undefined}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setUrls((prior) => ({ ...prior, [kind]: next }));
-                  if (refused)
-                    setInvalid((prior) => {
-                      const rest = new Set(prior);
-                      rest.delete(kind);
-                      return rest;
-                    });
-                }}
-              />
-              {refused && (
-                <small className="formError" role="alert">
-                  {t("settings.developer.useAnHttpsAddress")}
-                </small>
-              )}
-              {views?.[kind]?.dataUrl && (
-                <ExternalLink href={views[kind].dataUrl}>
-                  {views[kind].dataUrl}
-                  <ExternalCue />
-                </ExternalLink>
-              )}
-            </label>
-          </Fragment>
+          <Row key={kind} title={DATASETS[kind].title} group>
+            {dataUrl ? (
+              <ExternalLink href={dataUrl}>
+                {dataUrl}
+                <ExternalCue />
+              </ExternalLink>
+            ) : (
+              <span>—</span>
+            )}
+          </Row>
         );
       })}
-      <div className="actions end">
-        <UiButton
-          className="textButton"
-          disabled={saving || !Object.keys(urls).length}
-          onClick={() => {
-            setUrls({});
-            setInvalid(new Set());
-          }}
-        >
-          {t("common.cancel")}
-        </UiButton>
-        <UiButton
-          type="submit"
-          className="button primary"
-          disabled={saving || !changed.length}
-        >
-          {t("common.save")}
-        </UiButton>
-      </div>
-    </form>
+    </>
   );
 }

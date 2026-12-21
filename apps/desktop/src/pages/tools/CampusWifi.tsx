@@ -1,6 +1,5 @@
 import { Wifi } from "lucide-react";
 import { useState } from "react";
-import { Progress } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import {
@@ -9,7 +8,7 @@ import {
   type CampusWifiStatus,
   type CampusWifiStep,
 } from "../../platform/desktop-bridge";
-import { InfoTip, UiButton } from "../../components/ui";
+import { InfoTip, Progress, UiButton } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { ToolCard } from "./ToolCard";
 import { errorText } from "../../lib/error-text";
@@ -79,7 +78,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
     if ((await connect(false)) !== "science-tokyo-x") return;
     if (
       await confirmAction(
-        t("tools.campusWifi.thisMacIsOnScienceTokyoX"),
+        t("tools.campusWifi.onScienceTokyoXSwitch"),
         t("tools.campusWifi.switch"),
         { title: t("tools.campusWifi.switchToScienceTokyo"), danger: false },
       )
@@ -156,7 +155,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           {!connected && (
             <UiButton
               className="button small primary"
-              disabled={checking || connecting}
+              disabled={!status || checking || connecting}
               onClick={() => void start()}
             >
               {t(

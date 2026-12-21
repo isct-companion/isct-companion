@@ -2,7 +2,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, UiButton, useReveal } from "../../components/ui";
+import { ErrorBanner, MoreToggle, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -10,11 +10,13 @@ import { AnnouncementBanners } from "../../components/notifications/Announcement
 import type {
   AgendaDayKind,
   AnnouncementView,
+  RecentKind,
 } from "../../generated/persistence";
 import type { ImportantDateView } from "../../platform/core-query";
 import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayAgenda } from "./TodayAgenda";
+import { TodayRecent } from "./TodayRecent";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -36,6 +38,8 @@ export function Today({
   openTask,
   openAssignments,
   hideAssignment,
+  markRecentSeen,
+  markAllRecentSeen,
   focusSection,
   selection,
   sidebar,
@@ -55,6 +59,9 @@ export function Today({
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
+  /** Absent when the workspace is read-only. */
+  markRecentSeen?: (list: RecentKind, id: string) => void;
+  markAllRecentSeen?: () => void;
   active?: boolean;
   selection?: { courseId: string; assignmentId?: string };
   focusSection?: { section: "classes" | "assignments"; request: number };
@@ -140,16 +147,11 @@ export function Today({
               openExam={openExam}
             />
             {agenda.exams.length > FOLDED_EXAMS && (
-              <UiButton
-                className="textButton moreToggle"
-                onClick={() => setExamsExpanded((value) => !value)}
-              >
-                {examsExpanded
-                  ? t("common.showLess")
-                  : t("common.countMore", {
-                      count: agenda.exams.length - FOLDED_EXAMS,
-                    })}
-              </UiButton>
+              <MoreToggle
+                open={examsExpanded}
+                count={agenda.exams.length - FOLDED_EXAMS}
+                onToggle={() => setExamsExpanded((value) => !value)}
+              />
             )}
           </section>
         )}
@@ -171,6 +173,16 @@ export function Today({
               openExam={openExam}
               openEvent={openEvent}
             />
+            {agenda && (
+              <TodayRecent
+                first={agenda.recent}
+                more={agenda.moreRecent}
+                open={open}
+                openTask={openTask}
+                markSeen={markRecentSeen}
+                markAllSeen={markAllRecentSeen}
+              />
+            )}
             <TodayAssignments
               data={data}
               taskView={tasks}

@@ -121,11 +121,13 @@ import app.isctcompanion.features.timetable.TimetableScreen
 import app.isctcompanion.features.today.TodayScreen
 import app.isctcompanion.features.web.WebPageScreen
 import app.isctcompanion.features.web.WebTabScreen
+import app.isctcompanion.features.print.PrintGuideScreen
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 /** Holds the one `AppModel` for the process, so it outlives activities. */
 class IsctApplication : Application() {
+    internal val printShareDirectory by lazy { preparePrintShareDirectory(cacheDir) }
     val scope = MainScope()
     val model by lazy { AppModel(this, scope) }
 
@@ -259,6 +261,8 @@ class Navigator(private val controller: NavHostController) {
     fun openExamRequest(id: String, mine: Boolean) =
         controller.navigate("past-exams/request/${Uri.encode(id)}?mine=$mine")
 
+    fun openPrintGuide() = controller.navigate("print-guide")
+
     /** Opens the campus map full screen, on a room string or on none to browse. */
     fun openMap(room: String?) = controller.navigate("map?room=${Uri.encode(room.orEmpty())}")
 
@@ -317,6 +321,7 @@ private fun Context.largeScreen(): Boolean {
 private fun RootView(widgetLink: String?, consumed: () -> Unit) {
     val model = LocalModel.current
     NotificationPermissionAsk()
+    CampusPrintResultDialog()
     when (val status = model.status) {
         AppModel.Status.Opening -> Box(Modifier.fillMaxSize().background(Theme.colors.bg), Alignment.Center) {
             CircularProgressIndicator()
@@ -562,6 +567,7 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
                 }
                 destination("assignments") { AssignmentListScreen() }
                 destination("record") { RecordScreen() }
+                destination("print-guide") { PrintGuideScreen() }
                 destination("map?room={room}", listOf(navArgument("room") { type = NavType.StringType; defaultValue = "" })) {
                     CampusMapScreen(it.arguments?.getString("room")?.ifEmpty { null })
                 }

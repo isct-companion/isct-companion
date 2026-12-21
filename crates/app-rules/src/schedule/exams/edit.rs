@@ -3,7 +3,7 @@
 use super::adoption::existing_override;
 use super::correction::base_record;
 use super::link::linked_source_override;
-use super::list::{exam_terms, exam_views};
+use super::list::exam_views;
 use super::marked_class::{session_exam_view, session_term};
 use super::stored_row::{
     finish_override, override_base, published_source, session_override_base, unmarked,
@@ -85,10 +85,13 @@ pub fn correction_changes_exam(
     key: &str,
     correction: &ExamCorrection,
 ) -> bool {
-    let Some(shown) = exam_terms(workspace, school)
-        .iter()
-        .flat_map(|term| exam_views(workspace, school, term))
-        .find(|view| view.key == key)
+    let Some(shown) = published_source(workspace, school, key)
+        .ok()
+        .and_then(|(source, _)| {
+            exam_views(workspace, school, &source.term)
+                .into_iter()
+                .find(|view| view.key == key)
+        })
     else {
         return true;
     };

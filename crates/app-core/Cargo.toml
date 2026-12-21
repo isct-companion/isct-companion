@@ -15,16 +15,19 @@ mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 # command line and the MCP tools are made from.
 operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent"]
+agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent", "campus-printer"]
 ts = ["app-jobs/ts", "dep:ts-rs", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS
 # `Demo` configuration). The scene's file URLs deserialize with url's serde.
 demo = ["app-jobs/demo", "url/serde", "app-infra/demo", "app-rules/demo", "app-local/demo", "app-school/demo"]
-# The campus printer: the desktops, and Android through its print service
-# (app-ffi turns it on for that target only). iOS never prints to it.
+# The campus printer: the desktops, and the phones through their own print
+# screen (app-ffi turns it on for those targets).
 campus-printer = ["app-school/campus-printer", "dep:ipp"]
 campus-vpn = ["app-school/campus-vpn"]
+# Campus Wi-Fi portal sign-in: the desktops and the phones. Apple and Windows
+# bind its HTTP and DNS to the Wi-Fi (`campus_wifi::bound`).
+campus-wifi = ["app-school/campus-wifi"]
 # The web view forgets session cookies when the process ends (WebKit,
 # WebView2), so an account's first view is given the saved identity before its
 # first page: the desktops and iOS. Android's `CookieManager` keeps its own.
@@ -34,8 +37,9 @@ volatile-web-sessions = ["app-school/volatile-web-sessions"]
 # floor photo uploads.
 campus-map = ["app-jobs/campus-map", "dep:hmac", "app-rules/campus-map", "app-local/campus-map"]
 # The `isctcomp` command line (`vdzzx6`), a build of its own; no app turns it
-# on. `ts` renders the answers' types it prints.
-cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts"]
+# on. `ts` renders the answers' types it prints; it runs on the desktops, so
+# it has the campus printer.
+cli = ["dep:clap", "dep:dirs", "dep:rpassword", "dep:rprompt", "operations", "os-vault", "ts", "campus-printer"]
 # `isctcomp` signs in with the school accounts the installed app saved
 # (`rbczyk`). Only for the build that ships inside the app: on macOS the
 # keychain refuses one without the app's signature and entitlements.

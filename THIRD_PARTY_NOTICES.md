@@ -577,3 +577,13 @@ copies) is lettering set in Work Sans and converted to outlines; no font file
 is included. Work Sans is Copyright 2019 The Work Sans Project Authors
 (<https://github.com/weiweihuanghuang/Work-Sans>) and is licensed under the
 SIL Open Font License, Version 1.1 (<https://openfontlicense.org>).
+
+## Noto Sans (map label glyphs)
+
+The Android campus map's offline label glyphs (`resources/map-glyphs`) are
+signed distance fields of a few characters of the Noto Sans family (Noto
+Sans and Noto Sans CJK TC, Regular and Bold), as OpenFreeMap serves them,
+cut down by `scripts/android/map-glyphs.mjs`. Noto is a trademark of Google
+LLC; the Noto fonts are Copyright The Noto Project Authors
+(<https://github.com/notofonts>) and are licensed under the SIL Open Font
+License, Version 1.1 (<https://openfontlicense.org>).

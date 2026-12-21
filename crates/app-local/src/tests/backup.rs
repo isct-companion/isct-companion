@@ -20,8 +20,7 @@ fn backup_roundtrip_preserves_records_identity_and_later_edits() {
 }
 
 #[test]
-fn subscription_restore_previews_the_effective_source_without_its_query() {
-    use crate::store::RestoreText;
+fn subscription_restore_previews_only_the_switch() {
     use app_rules::freshness::reference::{followed, PUBLIC_INDEX};
 
     let fixture = Fixture::default();
@@ -31,40 +30,25 @@ fn subscription_restore_previews_the_effective_source_without_its_query() {
         })).unwrap();
         fixture.backup.snapshot().unwrap()
     };
-    let original = fixture.backup.snapshot().unwrap();
-    let invalid = snapshot("https://", true);
-    assert!(fixture
-        .backup
-        .preview(&original, &invalid)
-        .unwrap()
-        .sections
-        .is_empty());
-
-    let url = "https://example.test/index.json?token=one";
-    let selected = snapshot(url, true);
-    let changed = snapshot("https://example.test/index.json?token=two", true);
-    let preview = fixture.backup.preview(&selected, &changed).unwrap();
-    let fields = &preview.sections[0].items[0].fields;
-    assert_eq!(fields.len(), 1);
-    assert!(fields[0].name.is_some());
-    assert!(fields[0].before.is_empty() && fields[0].after.is_empty());
-
-    let head = snapshot(PUBLIC_INDEX, false);
+    // A row stored by 1.4.2 names the former index; its `url` is never read,
+    // so it is no change to restore.
+    let selected = snapshot(
+        "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json",
+        false,
+    );
+    let head = snapshot(PUBLIC_INDEX, true);
     let preview = fixture.backup.preview(&selected, &head).unwrap();
     let fields = &preview.sections[0].items[0].fields;
-    assert_eq!(fields.len(), 2);
-    let source = fields.iter().find(|field| field.name.is_some()).unwrap();
-    let text = |url: &str| RestoreText::Text { text: url.into() };
-    assert_eq!(source.before, [text(PUBLIC_INDEX)]);
-    assert_eq!(source.after, [text("https://example.test/index.json")]);
+    assert_eq!(fields.len(), 1);
+    assert!(fields[0].name.is_none());
     fixture
         .backup
         .restore_from_head(&selected, &head, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     let workspace = fixture.store.load_workspace().unwrap();
-    assert!(followed(&workspace)
+    assert!(!followed(&workspace)
         .iter()
-        .any(|(kind, _, index)| kind == "calendar" && index == url));
+        .any(|(kind, _)| kind == "calendar"));
 }
 
 #[test]

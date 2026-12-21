@@ -4,9 +4,9 @@
 //!
 //! On macOS the shell writes the PPD and runs the system's `lpadmin`
 //! with the arguments Core supplies, behind the system's admin prompt.
-//! On Windows and Android every document reaches the printer through one call,
+//! On Windows and both phones every document reaches the printer through one call,
 //! `Core::campus_print`: Windows renders to PDF for the system queue
-//! (`ipp`) and Android renders to PDF for its print service.
+//! (`ipp`) and the phones prepare a PDF on their print screen.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
@@ -14,7 +14,9 @@
 
 use crate::Core;
 use app_school::printer;
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(windows)]
+pub use app_school::printer::WINDOWS_QUEUE;
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub use app_school::printer::{
     CampusPrintMessage, CampusPrintOutcome, ColorMode, Media, PrintOptions, Settings, Sides,
     CAPABILITIES,
@@ -23,13 +25,14 @@ pub use app_school::printer::{CampusPrinterStatus, PrinterAccount};
 #[cfg(target_os = "macos")]
 pub use app_school::printer::{CupsInstall, CupsRefusal};
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use app_school::printer::{image, selection, Language, PDF_HEADER_WINDOW};
 #[cfg(windows)]
 pub mod ipp;
 
 impl Core {
-    /// What the printer setting shows when it opens or the person clicks
-    /// it: the verified student ID and whether the printer answers, found
-    /// together.
+    /// The printer's status ([`printer::status`]), when the person opens or clicks
+    /// the setting or an entry asks, never in the background.
     pub async fn campus_printer_status(&self) -> CampusPrinterStatus {
         printer::status(self.sessions()).await
     }
@@ -41,7 +44,7 @@ impl Core {
 
     /// The queue's root step for the verified student ID, printable only by
     /// `login` (the system account installing it), with its PPD at
-    /// `ppd_path`. Installing again updates the same queue.
+    /// `ppd_path`. Installing again updates the same queue in place.
     #[cfg(target_os = "macos")]
     pub async fn campus_printer_install(
         &self,
@@ -53,8 +56,8 @@ impl Core {
 
     /// Sends `document` to the printer, billed to the verified student ID,
     /// one upload per copy: the one way a document reaches the printer on
-    /// Windows and Android. Sends run one at a time.
-    #[cfg(any(windows, target_os = "android"))]
+    /// Windows and both phones. Sends run one at a time.
+    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     pub async fn campus_print(
         &self,
         document: bytes::Bytes,
@@ -66,7 +69,27 @@ impl Core {
         outcome
     }
 
-    #[cfg(any(windows, target_os = "android"))]
+    /// [`Core::campus_print`] for the chosen `pages` (1-based; empty means
+    /// all). The printer cannot pick pages out of a PDF, so the document sent
+    /// holds just those.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub async fn campus_print_pages(
+        &self,
+        document: bytes::Bytes,
+        title: String,
+        options: PrintOptions,
+        pages: Vec<u32>,
+    ) -> CampusPrintOutcome {
+        if pages.is_empty() {
+            return self.campus_print(document, title, options).await;
+        }
+        match printer::select_pages(document, pages).await {
+            Ok(kept) => self.campus_print(kept, title, options).await,
+            Err(outcome) => outcome,
+        }
+    }
+
+    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     async fn send_campus_print(
         &self,
         document: bytes::Bytes,

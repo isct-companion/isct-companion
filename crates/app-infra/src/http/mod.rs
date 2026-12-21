@@ -14,7 +14,7 @@ mod transport;
 pub use response::{
     host_failing, read_response_limited, write_body, BodyError, BodyWritten, Response,
 };
-pub use transport::{classify, Http};
+pub use transport::{chain, classify, Http};
 
 use app_rules::error::{Coded, ErrorCode};
 use app_rules::freshness::failure::ReadFailure;
@@ -138,7 +138,6 @@ pub enum Body {
     /// Bytes under their content type, such as a multipart upload. Sending
     /// them is bounded by the deadline alone: a large upload outlasts the
     /// stall window before the server can answer.
-    #[cfg(feature = "agent")]
     Bytes {
         content_type: String,
         bytes: bytes::Bytes,

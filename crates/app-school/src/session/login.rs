@@ -132,7 +132,8 @@ pub(super) async fn tokyo(
 /// such as Extic's "Invalid Request") may still sit on a finished sign-in:
 /// one SSO with the attempt's own cookies decides (`d/wkdrtx`). Reaching the
 /// signed-in site (the LMS dashboard, 教務Web's student top) makes it a
-/// sign-in, and nothing is sent again.
+/// sign-in, and nothing is sent again; a maintenance page there ends it as
+/// the site's maintenance, never as a refusal.
 async fn confirm(
     walk: &Walk<'_>,
     ended: Result<(), Fail>,
@@ -157,6 +158,7 @@ async fn confirm(
             log::info!(target: "app_school::session", "the sign-in had finished after all");
             Ok(())
         }
+        Ok(Some(notice)) => Err(Fail::Maintenance(notice)),
         // Also a verdict: the account holds as after any other 429.
         Err(super::site::SsoError::Walk(limited @ WalkError::RateLimited(_))) => {
             Err(Fail::Walk(limited))

@@ -20,7 +20,7 @@ keeps the full-size captures in `screenshots/{ja,zh,en}/`.
   `app-core` refuses it in a release build. On iOS and iPadOS the Xcode
   configuration `Demo` builds `app.isctcompanion.demo` ("IsctCompanion
   Demo") with its own extension ids, keychain group, URL scheme
-  (`isctcompanion-demo`) and data container, and no iCloud or App Group;
+  (its id) and data container, and no iCloud or App Group;
   every identifier derives from the build setting `ISCT_APP_ID`. A build
   phase refuses an SDK built with `--demo` under an id that does not end in
   `.demo`, and the other way round.
@@ -40,7 +40,7 @@ keeps the full-size captures in `screenshots/{ja,zh,en}/`.
   `mddwep`): it is kept apart by its own identifier and data folder, so with
   default settings it never touches the release or dev app's data, and it
   holds only made-up credentials. It does not guard against deliberate
-  configuration (choosing another course folder, a custom data index,
+  configuration (choosing another course folder,
   running it beside a dev run on the same ports); fixes go to what makes a
   screenshot wrong or changes a release build.
 - **No school or cloud traffic.** Every HTTP client in Core and the desktop

@@ -545,7 +545,6 @@ impl Inner {
     /// An attempt for a write: nothing has been sent yet, and the site's
     /// session is got only if a request needs it. Never recovered or run
     /// again.
-    #[cfg(feature = "agent")]
     pub(super) async fn write_attempt(
         self: &Arc<Self>,
         site: Site,

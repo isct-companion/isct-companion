@@ -92,6 +92,10 @@ same database views as the app, including the person's own changes.
   its text.
 - `sync_status` says how fresh each source is and what keeps it from being
   read. `sync_refresh` reads the school data again, like the app's button.
+- `campus_printer` answers what the app's printer setting shows: whose student
+  ID print jobs bill, whether the printer answers on this network (one short
+  connect to it, hence `openWorldHint`) and whether the system has the app's
+  printer queue.
 
 A stored plan or override Core cannot apply is left out of the computation
 and listed under `problems` in `schedule` and `today`, so an answer is never

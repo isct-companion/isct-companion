@@ -52,6 +52,21 @@ fn config(root: &std::path::Path) -> SessionConfig {
         device_name: None,
     }
 }
+// Session drops its runtime on a finalizer thread. Keep the last Inner here
+// so its SQLite handles close before a test reopens or removes the folder.
+async fn close_session(session: Arc<Session>) {
+    session.shutdown().await.unwrap();
+    let inner = session.inner.clone();
+    drop(session);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while Arc::strong_count(&inner) > 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("session finalizer still owns the test folder");
+}
+
 struct Fixture {
     root: std::path::PathBuf,
     session: Arc<Session>,
@@ -181,8 +196,7 @@ impl Fixture {
         (commit, gate)
     }
     async fn finish(self) {
-        self.session.shutdown().await.unwrap();
-        drop(self.session);
+        close_session(self.session).await;
         std::fs::remove_dir_all(self.root).unwrap()
     }
 }
@@ -871,6 +885,35 @@ async fn cloud_op(operation: Arc<Operation>) -> SyncState {
     }
 }
 
+// A background pass can already own the queue. In that case the command
+// acknowledges the request before the transfer has finished.
+async fn transfer(session: &Session, direction: Direction) {
+    let events = session.subscribe().unwrap();
+    let mut state = cloud_op(session.sync_cloud(direction.clone()).unwrap()).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            assert!(
+                state.providers.iter().all(|p| p.failure.is_none()),
+                "{state:?}"
+            );
+            let pending = state.tasks.iter().any(|task| {
+                std::mem::discriminant(&task.direction) == std::mem::discriminant(&direction)
+                    && task
+                        .deliveries
+                        .iter()
+                        .any(|d| !matches!(d.status, DeliveryStatus::Completed))
+            });
+            if !pending {
+                break;
+            }
+            events.next().await.unwrap();
+            state = cloud_op(session.cloud_state().unwrap()).await;
+        }
+    })
+    .await
+    .expect("cloud transfer did not finish");
+}
+
 /// The desktop and phone stand-ins share one record through the byte port:
 /// what one uploads the other pulls, and a record replaced mid-write is
 /// re-read and merged instead of overwritten.
@@ -889,26 +932,18 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
         )
         .await;
     }
-    cloud_op(mac.session.sync_cloud(Direction::Upload).unwrap()).await;
-    let state = cloud_op(phone.session.sync_cloud(Direction::Pull).unwrap()).await;
-    assert!(
-        state.providers.iter().all(|p| p.failure.is_none()),
-        "{state:?}"
-    );
+    transfer(&mac.session, Direction::Upload).await;
+    transfer(&phone.session, Direction::Pull).await;
     assert!(phone.has_event("mac-event").await);
 
     let before = record.writes.load(Ordering::SeqCst);
     record.race_next_write.store(true, Ordering::SeqCst);
     phone.import_event("phone-event", "phone").await;
-    let state = cloud_op(phone.session.sync_cloud(Direction::Upload).unwrap()).await;
-    assert!(
-        state.providers.iter().all(|p| p.failure.is_none()),
-        "{state:?}"
-    );
+    transfer(&phone.session, Direction::Upload).await;
     // The raced write was refused as a conflict and retried after a re-read.
     assert!(!record.race_next_write.load(Ordering::SeqCst));
     assert!(record.writes.load(Ordering::SeqCst) >= before + 2);
-    cloud_op(mac.session.sync_cloud(Direction::Pull).unwrap()).await;
+    transfer(&mac.session, Direction::Pull).await;
     assert!(mac.has_event("phone-event").await);
 
     mac.finish().await;
@@ -1021,8 +1056,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     assert!(state.automatic);
     // No pass of its own: the tokens here are not Google's.
     cloud_op(session.set_cloud_automatic(false).unwrap()).await;
-    session.shutdown().await.unwrap();
-    drop(session);
+    close_session(session).await;
 
     // The dropped session lets go of the data folder on its own thread; a
     // restart opens it once it did (one Core per folder).
@@ -1059,7 +1093,6 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     assert_eq!(drive(&state), (false, None));
     assert!(tokens.signed_out.load(Ordering::SeqCst));
     assert_eq!(vault.load("google-drive".into()).unwrap(), None);
-    session.shutdown().await.unwrap();
-    drop(session);
+    close_session(session).await;
     std::fs::remove_dir_all(root).unwrap();
 }

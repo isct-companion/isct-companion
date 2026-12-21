@@ -52,6 +52,7 @@ export type PrinterAccount =
 export type CampusPrinterStatus = {
   account: PrinterAccount;
   reach: "reachable" | "unreachable";
+  installed: boolean;
 };
 /** How adding the printer to the system ended. */
 type CampusPrinterSetup =
@@ -60,7 +61,7 @@ type CampusPrinterSetup =
   | { kind: "account"; account: PrinterAccount }
   | { kind: "failed" };
 export interface CampusToolsBridge {
-  /** What the Wi-Fi interface is on now (macOS builds only). */
+  /** What the Wi-Fi interface is on now. */
   campusWifiStatus?(): Promise<CampusWifiStatus>;
   /** Campus VPN state from the privileged helper. */
   vpnStatus?(): Promise<VpnStatus>;
@@ -78,17 +79,18 @@ export interface CampusToolsBridge {
   /** The session ends in a few minutes, or ended on its own. */
   onVpnNotice?(callback: (notice: VpnNotice) => void): () => void;
   /**
-   * Joins ScienceTokyo if needed and signs in once with the Tokyo Tech account
-   * (macOS builds only). Returns "science-tokyo-x" without changing anything
-   * unless leaving ScienceTokyoX was confirmed.
+   * Joins ScienceTokyo if needed and signs in once with the Tokyo Tech account.
+   * Returns "science-tokyo-x" without changing anything unless leaving
+   * ScienceTokyoX was confirmed.
    */
   campusWifiConnect?(
     leaveScienceTokyoX: boolean,
     onStep: (step: CampusWifiStep) => void,
   ): Promise<CampusWifiOutcome>;
-  /** The verified student ID and whether the printer answers, found once. */
+  /** The verified student ID, whether the printer answers and whether the
+   * system has the queue, found once. */
   campusPrinterStatus?(): Promise<CampusPrinterStatus>;
-  /** Adds or replaces the system printer behind the system's administrator
+  /** Adds the system printer, or replaces it, behind the system's administrator
    * prompt, which shows `prompt` on macOS. */
   installCampusPrinter?(prompt: string): Promise<CampusPrinterSetup>;
 }

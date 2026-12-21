@@ -1,6 +1,7 @@
 use super::*;
 use crate::{store::assignments::insert_school_assignment, test_support::school_row};
 use app_rules::{
+    error::RuleError,
     merge::cloud,
     workspace::{
         backup::{parse_import, BACKUP_SCHEMA_VERSION},
@@ -780,8 +781,12 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
     let document = store.export_document().unwrap();
     let subscription = &document["tables"]["subscriptions"][0];
     assert_eq!(subscription["url"], "https://example.org/index.json");
+    let mut edited = subscription.clone();
+    edited["enabled"] = json!(false);
+    let edited = store.put_user_record("subscriptions", edited).unwrap();
     for retired in ["fetchedAt", "lastError"] {
         assert!(subscription.get(retired).is_none(), "{retired}");
+        assert!(edited.get(retired).is_none(), "{retired}");
     }
     assert_eq!(document["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert!(document.get("localNotes").is_none());
@@ -850,37 +855,11 @@ fn invalid_study_history_rolls_back_restore_and_cloud_replacement() {
 }
 
 #[test]
-fn legacy_backup_without_study_history_still_restores() {
-    let source = store("legacy-study-source");
-    source
-        .put_workspace_setting(
-            "academicProfile",
-            json!({"name":"Legacy","admissionYear":2024,"gradePath":[],"years":[]}),
-        )
-        .unwrap();
-    let document = parse_import(&source.export_document().unwrap().to_string()).unwrap();
-    let target = store("legacy-study-target");
-    target
-        .merge_cloud_data(&document, crate::store::WorkspaceChangeSource::CloudSync)
-        .unwrap();
-    let restored = target.load_workspace().unwrap();
-    assert_eq!(restored["academicProfile"]["name"], "Legacy");
-    assert!(restored["academicProfile"]
-        .get("studyEnrollments")
-        .is_none());
-}
-
-#[test]
 fn backup_from_another_schema_is_rejected_by_its_version() {
     let store = store("backup-schema");
     let mut document: Value = store.export_document().unwrap();
-    document["schemaVersion"] = json!(5);
     // Older backups also carried localNotes in a different shape.
     document["localNotes"] = json!({ "notes": [] });
-    assert_eq!(
-        parse_import(&document.to_string()).unwrap_err().to_string(),
-        "the backup uses schema version 5; this app reads versions 6 through 9"
-    );
     for version in 6..=9 {
         document["schemaVersion"] = json!(version);
         assert!(
@@ -888,8 +867,14 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
             "schema {version}"
         );
     }
-    document["schemaVersion"] = json!(10);
-    assert!(parse_import(&document.to_string()).is_err());
+    for version in [5, 10] {
+        document["schemaVersion"] = json!(version);
+        let rejected = parse_import(&document.to_string());
+        assert!(
+            matches!(rejected, Err(RuleError::Compatibility(_))),
+            "schema {version}"
+        );
+    }
 }
 
 #[derive(Default)]

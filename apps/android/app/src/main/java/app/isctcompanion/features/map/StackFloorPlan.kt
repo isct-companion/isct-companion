@@ -4,16 +4,14 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
 import app.isctcompanion.core.CampusMapLayer
 import app.isctcompanion.core.CampusMapStackHit
-import app.isctcompanion.core.CampusMapMark
 import app.isctcompanion.core.CampusMapFloorPlan
 import app.isctcompanion.core.CampusMapLayerRole
-import app.isctcompanion.core.CampusMapMarkKind
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapPolygon
+import app.isctcompanion.design.Palette
 import kotlin.math.cos
 import kotlin.math.hypot
 
@@ -41,22 +39,13 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
     }
     private fun ink(layer: CampusMapLayer) = Ink(path(layer.polygons, layer.lines), layer.role, layer.widthM.toFloat())
 
-    class Selection(val highlightId: String?, val highlight: Ink?, val labels: List<CampusMapMark>)
+    class Selection(val highlightId: String?, val highlight: Ink?)
 
     fun select(plan: CampusMapFloorPlan, previous: Selection?): Selection {
         val layer = plan.layers.firstOrNull { it.role == CampusMapLayerRole.HIGHLIGHT }
         val highlight = if (layer?.id == previous?.highlightId) previous?.highlight else layer?.let(::ink)
-        return Selection(layer?.id, highlight, plan.labels)
+        return Selection(layer?.id, highlight)
     }
-
-    private val labels = plan.labels
-    private val labelCenters = FloatArray(labels.size * 2).also { coords ->
-        labels.forEachIndexed { i, mark ->
-            coords[i * 2] = x(mark.point)
-            coords[i * 2 + 1] = y(mark.point)
-        }
-    }
-    class Label(val index: Int, val box: RectF, val baseline: Float)
 
     private fun path(polygons: List<CampusMapPolygon>, lines: List<List<CampusMapPoint>>) = Path().apply {
         fillType = Path.FillType.EVEN_ODD
@@ -70,7 +59,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         for (line in lines) append(line, false)
     }
 
-    fun project(sight: Sight, altitude: Double, viewport: RectF, density: Float, fontPx: Float): Layout? {
+    fun project(sight: Sight, altitude: Double): Layout? {
         val pixels = FloatArray(8)
         for ((i, corner) in corners.withIndex()) {
             val at = sight.project(corner, altitude) ?: return null
@@ -80,51 +69,15 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         val matrix = Matrix()
         if (!matrix.setPolyToPoly(rectangle, 0, pixels, 0, 4)) return null
         val scale = hypot(pixels[2] - pixels[0], pixels[3] - pixels[1]) / width
-        return Layout(matrix, scale, labelBounds(matrix, viewport, density, fontPx))
+        return Layout(matrix, scale)
     }
 
-    private fun labelBounds(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): List<Label> {
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fontPx }
-        val metrics = text.fontMetrics
-        val coords = labelCenters.copyOf()
-        matrix.mapPoints(coords)
-        val visible = mutableListOf<Label>()
-        for ((i, mark) in labels.withIndex()) {
-            val x = coords[2 * i]
-            val y = coords[2 * i + 1]
-            if (!viewport.contains(x, y)) continue
-            val baseline = y - (metrics.ascent + metrics.descent) / 2
-            val box = when (val kind = mark.kind) {
-                is CampusMapMarkKind.Room -> {
-                    val half = text.measureText(kind.label) / 2 + density
-                    RectF(x - half, baseline + metrics.ascent, x + half, baseline + metrics.descent)
-                }
-                is CampusMapMarkKind.Amenity -> {
-                    val half = FloorMapIcons.sidePx(kind.tone, density) / 2f
-                    RectF(x - half, y - half, x + half, y + half)
-                }
-                else -> continue
-            }
-            visible.add(Label(i, box, baseline))
-        }
-        return visible
+    inner class Layout(private val matrix: Matrix, private val scale: Float) {
+        fun select(selection: Selection) = Projected(matrix, scale, selection)
     }
 
-    inner class Layout(private val matrix: Matrix, private val scale: Float, private val labels: List<Label>) {
-        fun select(selection: Selection) = Projected(matrix, scale, labels, selection)
-    }
-
-    inner class Projected(private val matrix: Matrix, private val scale: Float, val labels: List<Label>, private val selection: Selection) {
-        // For this floor and data hash the anchors stay in export order across room selections.
-        fun mark(label: Label) = selection.labels[label.index]
-
+    inner class Projected(private val matrix: Matrix, private val scale: Float, private val selection: Selection) {
         fun hit(x: Float, y: Float, onFloor: Boolean): CampusMapStackHit? {
-            val mark = labels.lastOrNull { it.box.contains(x, y) }?.let(::mark)
-            when (val kind = mark?.kind) {
-                is CampusMapMarkKind.Room -> return CampusMapStackHit.Label(kind.unitId)
-                is CampusMapMarkKind.Amenity -> return CampusMapStackHit.Amenity
-                else -> Unit
-            }
             if (!onFloor) return null
             val inverse = Matrix()
             if (!matrix.invert(inverse)) return null
@@ -135,8 +88,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             return CampusMapStackHit.Floor(point)
         }
 
-        fun draw(canvas: Canvas, icons: FloorMapIcons, density: Float, fontPx: Float, drawBorder: () -> Unit) {
-            val colors = icons.palette
+        fun draw(canvas: Canvas, colors: Palette, density: Float) {
             val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
             val saved = canvas.save()
             canvas.concat(matrix)
@@ -167,27 +119,6 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             groups.forEach(::drawGroup)
             selection.highlight?.let(::drawGroup)
             canvas.restoreToCount(saved)
-            drawBorder()
-
-            ink.style = Paint.Style.FILL
-            ink.isFilterBitmap = true
-            ink.textSize = fontPx
-            ink.textAlign = Paint.Align.CENTER
-            for (label in labels) {
-                when (val kind = mark(label).kind) {
-                    is CampusMapMarkKind.Room -> {
-                        ink.color = colors.surface.copy(alpha = 0.85f).toArgb()
-                        canvas.drawRect(label.box, ink)
-                        ink.color = colors.ink.toArgb()
-                        canvas.drawText(kind.label, label.box.centerX(), label.baseline, ink)
-                    }
-                    is CampusMapMarkKind.Amenity -> {
-                        ink.alpha = 255
-                        canvas.drawBitmap(icons.amenity(kind), null, label.box, ink)
-                    }
-                    else -> Unit
-                }
-            }
         }
     }
 }

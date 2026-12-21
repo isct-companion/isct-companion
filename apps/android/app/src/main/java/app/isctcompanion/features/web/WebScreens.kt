@@ -53,7 +53,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Check
@@ -195,7 +194,6 @@ private fun PageMenu(site: SchoolSite) {
             web.pages[site]?.url?.let { url ->
                 item(t("common.share"), Icons.Rounded.Share) { share(context, url) }
                 item(t("common.openInBrowser"), Icons.AutoMirrored.Rounded.OpenInNew) { openInBrowser(context, url) }
-                item(t("web.print"), Icons.Rounded.Print) { web.browser.print(site, context) }
             }
             HorizontalDivider()
             for (percent in SchoolBrowserHost.textScales) {
@@ -632,12 +630,13 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             SchoolPage(page.site, surface, Modifier.fillMaxSize())
             val id = page.uploadId
-            if (id != null && SharedInbox.failedUpload == id) {
+            val failed = SharedInbox.failedUpload?.takeIf { it.id == id }
+            if (id != null && failed != null) {
                 Column(
                     Modifier.align(Alignment.Center).background(Theme.colors.surface).padding(Theme.space6),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ProblemNote(t("failure.theDraftUploadFailed"), Modifier)
+                    ProblemNote(failed.text, Modifier)
                     TextButton(onClick = { SharedInbox.retryUpload(id) }) { Text(t("common.retry")) }
                 }
             } else {

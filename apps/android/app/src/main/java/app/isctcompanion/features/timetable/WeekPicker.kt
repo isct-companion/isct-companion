@@ -3,7 +3,6 @@ package app.isctcompanion.features.timetable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -135,7 +134,7 @@ private fun WeekRow(week: TimetableWeek, year: TimetableYear, selected: Boolean,
             color = tone, modifier = Modifier.width(110.dp),
         )
         Text(
-            Format.civilDate(week.monday)?.let(::weekDateRange) ?: week.monday,
+            Format.shownDate(week.monday),
             style = MaterialTheme.typography.bodyLarge.tabular(),
             color = if (selected) Theme.colors.accentInk else Theme.colors.ink,
             modifier = Modifier

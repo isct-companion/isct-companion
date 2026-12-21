@@ -79,7 +79,7 @@ impl Outcome {
                 ..Self::no_verdict(how, RETRY_NOT_BEFORE, problem)
             },
             End::Maintenance { left } => {
-                let closed = problem(Kind::Network, "the school's site is under maintenance");
+                let closed = problem(Kind::Maintenance, "the school's site is under maintenance");
                 Self::no_verdict(how, left, closed)
             }
             End::RateLimited(until) => {

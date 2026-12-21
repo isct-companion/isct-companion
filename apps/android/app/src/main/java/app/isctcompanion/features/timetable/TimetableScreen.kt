@@ -62,11 +62,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,10 +83,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -141,10 +139,9 @@ private const val weekCenter = weekPages / 2
  * e6w43h). The week chip opens a picker that names each week's quarter
  * (`TimetableYear`). A long press marks one session as an exam, a quiz or
  * 休講 (choosing the checked mark again makes it a plain class); the header
- * exports the quarter as an .ics. A weekly event is added from 「＋」
- * (today) or a long press on an empty cell (that day and periods), and a
- * long press on one opens it to edit or delete; adding and planning courses
- * stay on desktop. */
+ * exports the quarter as an .ics. A weekly event is added from a long press
+ * on an empty cell (that day and periods), and a long press on one opens it to
+ * edit or delete; adding and planning courses stay on desktop. */
 @Composable
 fun TimetableScreen() {
     val model = LocalModel.current
@@ -238,6 +235,11 @@ fun TimetableScreen() {
         if (weeks != 0) PageRelease.tick(haptics)
         go(mondayOf(pager.targetPage + weeks))
     }
+    // One instance for every page, so a settle that only moves which week is
+    // shown recomposes no unchanged week (strong skipping compares it by
+    // identity).
+    val latestTurn by rememberUpdatedState(::turn)
+    val step = remember { { weeks: Long -> latestTurn(weeks.toInt()) } }
     val density = LocalDensity.current
     // With less motion the grid stays put under the finger and the release
     // fades to the week it chose.
@@ -283,9 +285,8 @@ fun TimetableScreen() {
                     focus = Format.today()
                     go(model.timetableMonday)
                 },
-                addEvent = { eventForm = EventRequest.New(Format.today()) },
             )
-            GuideTip("timetable-marks", "timetable.longPressAClassTo")
+            GuideTip("timetable-long-press", "timetable.longPressToMarkOrAdd")
         }
         // Period rows share the height the screen leaves, so the week fits
         // without scrolling; past the floor (a tablet on its side, split
@@ -326,7 +327,7 @@ fun TimetableScreen() {
                 val shown = start == monday
                 Grid(
                     start, data, pageAxis, rowHeight, maxWidth - Theme.space6 * 2,
-                    step = if (shown) ({ weeks -> turn(weeks.toInt()) }) else null,
+                    step = step.takeIf { shown },
                     focus = focus.takeIf { shown },
                     focused = { focus = null },
                     addEvent = { day, periods -> eventForm = EventRequest.New(day, periods) },
@@ -615,34 +616,37 @@ private fun DayColumn(
     }
 }
 
-/** One cell per teaching block under the classes: a long press offers a
- * weekly event there, as a right click on the desktop timetable does. */
+/** One cell per teaching block, under the classes. */
 @Composable
 private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         for (row in axis.rows) {
             val periods = row.periods?.takeIf { it.size == 2 } ?: continue
             key(row.top) {
-                var menu by remember { mutableStateOf(false) }
+                val haptics = LocalHapticFeedback.current
+                val addLabel = t("timetable.addWeeklyEventHere")
                 Box(
                     Modifier
                         .offset(y = rowHeight * row.top.toFloat())
                         .fillMaxWidth()
                         .height(rowHeight * (row.bottom - row.top).toFloat())
                         // Taps and drags pass on to the pager; only a long press stays.
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { menu = true }) },
-                ) {
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(t("timetable.addWeeklyEventHere")) },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
-                            onClick = {
-                                menu = false
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 addEvent(periods)
-                            },
-                        )
-                    }
-                }
+                            })
+                        }
+                        // The gesture alone is out of TalkBack's reach, and
+                        // this is the phones' only way to add a weekly event.
+                        .semantics {
+                            Format.periods(periods)?.let { contentDescription = it }
+                            onLongClick(addLabel) {
+                                addEvent(periods)
+                                true
+                            }
+                        },
+                )
             }
         }
     }

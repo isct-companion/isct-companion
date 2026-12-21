@@ -189,21 +189,31 @@ had a page, stays.
 ### Commands
 
 `dispatch(BrowserCommand)` with `Navigate { url }`, `GoBack`, `GoForward`,
-`Evaluate { script }`, and the restricted `EvaluateOtp { page, script }`. Back and
+`Evaluate { script }`, and the restricted `EvaluateOnPage { page, script }`. Back and
 Forward are the engine's own history; Core keeps only what the host reported
 about it (`historyChanged`), never entries of its own. There is no reload
 command: the engine's reload of a POST result would send its form again.
 `dispose(browser)` closes a view or popup; Core
 disposes a view's popups before the view.
 
+A hand-in uses the same restricted command: on the assignment's edit page
+Core evaluates `crates/app-school/assets/assignment-upload.js` to read the
+page's draft item id, uploads the files over the LMS token into that draft
+area, and runs the script again (plain `Evaluate`) to show the outcome and
+fetch the file list in place; the person saves the form. Core refuses no file
+for the assignment's rules: the page shows the LMS's own refusal, or a warning
+when the files are over the assignment's count or size limit, which the LMS
+applies on save without a word. Another document in
+the view, the view closing, or a cancel ends the upload.
+
 OTP enrollment on every platform shares Core's state machine and
 `crates/app-school/assets/otp-enrollment.js`. Settings consent starts
 `openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual,
 in a sign-in view. Before
-executing `EvaluateOtp` on the UI thread, the host checks that the exact
+executing `EvaluateOnPage` on the UI thread, the host checks that the exact
 main document is current, finished loading and visible in the foreground,
-then calls `otpScriptAllowed(page, actionId, url)`. It sends the script's
-string result directly to `otpScriptResult(page, actionId, result)`, or
+then calls `pageScriptAllowed(page, actionId, url)`. It sends the script's
+string result directly to `pageScriptResult(page, actionId, result)`, or
 `null` on rejection or evaluation failure. Android unwraps the JSON string
 returned by `evaluateJavascript`; WebKit already returns a string. Neither
 scripts nor results are logged or sent through a page-accessible app bridge.

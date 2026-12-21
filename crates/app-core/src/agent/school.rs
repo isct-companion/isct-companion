@@ -7,7 +7,7 @@
 //! lost session once; `school_send` takes every other method, asks the
 //! person on every call, and is never repeated after a lost session.
 use super::registry::{Effect, Tool};
-use super::{AgentError, Context};
+use super::{runtime, AgentError, Context};
 use app_infra::http::{Body, BoxFuture, Limits};
 use app_school::{
     hosts::{Host, NetError, NetRequest, Response},
@@ -348,8 +348,7 @@ fn exchange(
                 .into(),
         )
     })?;
-    let runtime = tokio::runtime::Handle::try_current()
-        .map_err(|_| AgentError::Compatibility("no async runtime for school requests".into()))?;
+    let runtime = runtime()?;
     let replayable = matches!(request.method, Method::GET | Method::HEAD);
     let mut operation = Exchange {
         request: &request,

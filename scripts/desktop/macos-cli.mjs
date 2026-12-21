@@ -45,14 +45,14 @@ export function withMacCli(root, flags, macOS, { version, host, debug }) {
       },
     },
   );
-  const built = path.join(
+  const output = path.join(
     path.resolve(root, process.env.CARGO_TARGET_DIR ?? "target"),
     target ?? "",
     debug ? "debug" : "release",
-    "isctcomp",
   );
+  const built = path.join(output, "isctcomp");
 
-  const bundle = path.join(root, "target/cli-mac/isctcomp.app");
+  const bundle = path.join(output, "cli-mac/isctcomp.app");
   const contents = path.join(bundle, "Contents");
   const info = path.join(contents, "Info.plist");
   rmSync(bundle, { recursive: true, force: true });

@@ -25,7 +25,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -70,6 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +78,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.CourseContent
 import app.isctcompanion.core.CourseDetail
-import app.isctcompanion.core.CourseKey
 import app.isctcompanion.core.ExamView
 import app.isctcompanion.core.LessonContent
 import app.isctcompanion.core.LessonItem
@@ -340,6 +339,8 @@ private fun LessonChips(
                         lesson.label,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium.tabular(), fontWeight = FontWeight.SemiBold,
+                        // A single digit is narrower than the chip's least width.
+                        textAlign = TextAlign.Center,
                         color = if (selected) Theme.colors.accentInk else Theme.colors.ink,
                         modifier = Modifier
                             .clip(CircleShape)

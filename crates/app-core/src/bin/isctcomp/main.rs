@@ -4,9 +4,10 @@
 //! arguments, calls Core and prints; it decides nothing itself.
 //!
 //! Answers go to stdout as JSON, failures to stderr with Core's code. It
-//! starts no background work, and goes to the school only for an operation
-//! that needs it. What such an operation asks the person goes over the
-//! terminal itself, never stdin, stdout or stderr.
+//! starts no background work, and goes to the network only for an operation
+//! that needs it (the school, or a campus device for `campus-printer status`).
+//! What such an operation asks the person goes over the terminal itself,
+//! never stdin, stdout or stderr.
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
@@ -148,8 +149,8 @@ fn no_terminal(error: std::io::Error) -> CoreFailure {
 /// The desktop app's data folder: the development app's in a debug build, so
 /// that one never upgrades the installed app's data. The installed app's
 /// accounts go with its data.
-fn app_folder() -> Option<PathBuf> {
-    let app = if cfg!(debug_assertions) && LOGIN == Login::Own {
+fn app_folder(login: Login) -> Option<PathBuf> {
+    let app = if cfg!(debug_assertions) && login == Login::Own {
         format!("{VAULT_SERVICE}.dev")
     } else {
         VAULT_SERVICE.to_owned()
@@ -164,7 +165,7 @@ fn open(
 ) -> Result<Core, CoreFailure> {
     let folder = folder
         .cloned()
-        .or_else(app_folder)
+        .or_else(|| app_folder(login))
         .ok_or_else(|| invalid("this system names no data folder; pass --data"))?;
     // Core creates a missing folder; here that is a mistyped path.
     if !folder.is_dir() {
@@ -177,7 +178,7 @@ fn open(
     }
     let documents = dirs::document_dir()
         .ok_or_else(|| invalid("this system names no documents folder"))?
-        .join(if cfg!(debug_assertions) && LOGIN == Login::Own {
+        .join(if cfg!(debug_assertions) && login == Login::Own {
             files::DEV_FOLDER
         } else {
             files::FOLDER

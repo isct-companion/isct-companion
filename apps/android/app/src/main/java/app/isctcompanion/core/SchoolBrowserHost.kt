@@ -10,8 +10,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.print.PrintAttributes
-import android.print.PrintManager
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -202,16 +200,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         (signInOver(site) ?: views[site]?.popups?.lastOrNull())?.let(::close)
     }
 
-    /** Prints the page on screen through the system print panel. Pages that
-     * call `window.print()` reach nothing: WebView has no hook for it, and
-     * no script is injected to add one. */
-    fun print(site: SchoolSite, activity: Context) {
-        val webView = front(site) ?: return
-        val name = webView.title?.takeIf { it.isNotBlank() } ?: WebRouter.name(site)
-        activity.getSystemService(PrintManager::class.java)
-            ?.print(name, webView.createPrintDocumentAdapter(name), PrintAttributes.Builder().build())
-    }
-
     /** Hands every view the activity now in front, for the windows its
      * page's own controls add. */
     fun attachActivity(activity: Activity) {
@@ -336,21 +324,21 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
             is BrowserAction.GoBack -> webView.goBack()
             is BrowserAction.GoForward -> webView.goForward()
-            is BrowserAction.EvaluateOtp -> {
+            is BrowserAction.EvaluateOnPage -> {
                 val events = listener() ?: return
                 // Recheck the visible main document after commands reach the UI thread.
                 val allowed = tab.opener == null && tab.page == action.page && !tab.loading && webView.isShown
                     && webView.hasWindowFocus() && webView.windowVisibility == View.VISIBLE
                     && runCatching {
-                        events.otpScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
+                        events.pageScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
                     }.getOrDefault(false)
                 if (!allowed) {
-                    runCatching { events.otpScriptResult(action.page, command.actionId, null) }
+                    runCatching { events.pageScriptResult(action.page, command.actionId, null) }
                     return
                 }
                 webView.evaluateJavascript(action.script) { raw ->
                     val result = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
-                    runCatching { events.otpScriptResult(action.page, command.actionId, result) }
+                    runCatching { events.pageScriptResult(action.page, command.actionId, result) }
                 }
             }
             // Scripts report through navigation relays.

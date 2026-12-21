@@ -105,6 +105,10 @@ impl Core {
         let course_files = CourseFiles::new(store.clone(), runtime.downloads.clone());
         #[cfg(feature = "desktop-workspaces")]
         let assignment_workspaces = AssignmentWorkspaces::new(course_files.clone());
+        let hand_in_uploads = Arc::new(app_school::moodle::HandInUploads::new(
+            moodle.clone(),
+            sessions.clone(),
+        ));
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
@@ -125,8 +129,6 @@ impl Core {
                 app_rules::error::CoreFailure::of(&error)
             }),
         );
-        #[cfg(not(feature = "agent"))]
-        let _ = moodle;
         // Every deadline of Core, run by the one engine.
         sync.register(Arc::new(sessions.clone()));
         sync.register(Arc::new(reminders.clone()));
@@ -192,6 +194,7 @@ impl Core {
             #[cfg(not(feature = "demo"))]
             exam_share,
             school_browser: Mutex::new(None),
+            hand_in_uploads,
             owner_gate: Default::default(),
             store,
             auth,
@@ -201,7 +204,10 @@ impl Core {
             finder: Default::default(),
             widgets,
             app_updates,
-            #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
+            #[cfg(all(
+                feature = "campus-printer",
+                any(windows, target_os = "android", target_os = "ios")
+            ))]
             campus_print_turn: Default::default(),
         }
     }

@@ -2,8 +2,9 @@
 //! administrator prompt: Core hands over the queue's PPD and the `lpadmin`
 //! arguments for the verified student ID; this writes the PPD to a private
 //! folder and runs `lpadmin` as root. Nothing is downloaded, and nothing
-//! records whether the queue exists: installing again overwrites it, and
-//! the system printer settings remove it.
+//! records whether the queue exists: Core asks CUPS each time
+//! (`campus-printer.status`), installing again updates it in place, and the
+//! system printer settings remove it.
 //!
 //! The prompt is the system's own: AppleScript's `with administrator
 //! privileges`. `runas`, the crate for this, does not fit: on macOS it uses

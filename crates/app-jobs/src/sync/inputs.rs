@@ -68,16 +68,10 @@ fn load_inputs(
         let courses = app_local::ingest::lms::stored_courses(transaction)
             .map_err(|error| DataError::Storage(error.to_string()))?;
         let mut references = Vec::new();
-        for (kind, scope, index_url) in followed {
+        for (kind, scope) in followed {
             let key = reference::reference_key(&kind, scope);
-            let (due, stale_at) =
-                references::reference_due(transaction, &key, &kind, scope, &index_url, now)?;
-            references.push(ReferenceWatch {
-                key,
-                index_url,
-                due,
-                stale_at,
-            });
+            let (due, stale_at) = references::reference_due(transaction, &key, &kind, scope, now)?;
+            references.push(ReferenceWatch { key, due, stale_at });
         }
         Ok(Inputs {
             states,

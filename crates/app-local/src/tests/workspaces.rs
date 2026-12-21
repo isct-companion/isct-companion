@@ -164,8 +164,7 @@ fn workspace_validation_rejects_symlinked_or_outside_paths() {
 }
 
 #[test]
-fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
-    use base64::Engine;
+fn upload_names_only_the_matching_assignments_submit_files_and_supports_zip() {
     let fixture = Fixture::new("upload");
     let service = Workspaces::new(fixture.0.clone());
     let workspace = created(&service, "a1");
@@ -191,13 +190,8 @@ fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
         .is_err());
     let uploaded = service.prepare_upload(&workspace.path, "a1").unwrap();
     assert_eq!(uploaded.files.len(), 1);
-    assert_eq!(uploaded.files[0].name, "report.txt");
-    assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(&uploaded.files[0].data)
-            .unwrap(),
-        b"my report"
-    );
+    assert_eq!(uploaded.files[0].1, "report.txt");
+    assert_eq!(fs::read(&uploaded.files[0].0).unwrap(), b"my report");
     fs::create_dir(root.join("submit/src")).unwrap();
     fs::write(root.join("submit/src/Main.java"), "class Main {}").unwrap();
     assert!(service.prepare_upload(&workspace.path, "a1").is_err());
@@ -207,19 +201,10 @@ fn upload_reads_only_the_matching_assignments_submit_files_and_supports_zip() {
     {
         let zip = service.prepare_upload(&workspace.path, "a1").unwrap();
         assert_eq!(zip.files.len(), 1);
-        assert_eq!(zip.files[0].name, "student.zip");
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(&zip.files[0].data)
-            .unwrap();
+        assert_eq!(zip.files[0].1, "student.zip");
+        let bytes = fs::read(&zip.files[0].0).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         assert!(archive.by_name("src/Main.java").is_ok());
         assert!(archive.by_name("private.txt").is_err());
     }
-    service.set_submission(&workspace.path, false, "").unwrap();
-    fs::remove_dir_all(root.join("submit/src")).unwrap();
-    fs::File::create(root.join("submit/large.bin"))
-        .unwrap()
-        .set_len(20 * 1024 * 1024 + 1)
-        .unwrap();
-    assert!(service.prepare_upload(&workspace.path, "a1").is_err());
 }

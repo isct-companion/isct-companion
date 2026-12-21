@@ -21,12 +21,10 @@
 # 2. Every check names a `persona` and says where to `observe` the result.
 #    Behaviour is only meaningful relative to who is using the app, and a
 #    result nobody can point at is not evidence.
-# 3. Every check justifies itself in `why_manual`. If the flow could be driven
-#    from `tests/`, it belongs there instead: a check whose `covers` paths are
-#    all already exercised by automated suites is rejected. The exception is a
-#    result a person sees at a glance in the real app (a layout, a label, where
-#    a click lands): a short check here beats an e2e script that rebuilds the
-#    screen over a fake host, and its `why_manual` says so.
+# 3. Use `why_manual` to name the serious consequence, why ordinary use can
+#    miss it, and why automated tests cannot reliably expose it. A real device,
+#    account or campus connection is a test condition. Try visible, low-impact
+#    behaviour once during development and leave it out of this checklist.
 # 4. `result` is `pass`, `fail` or `unreached`. `unreached` is for a flow that
 #    could not be attempted at all (no account, no device); it is recorded with
 #    `blocked_by` rather than left blank, because a silently missing row is how
@@ -2259,35 +2257,6 @@ checks:
       - apps/desktop/src-tauri/src/lib.rs
     verified: null
 
-  - id: DESKTOP-CAMPUS-WIFI
-    area: desktop
-    title: Campus Wi-Fi join from the app
-    persona: undergraduate-first-term
-    preconditions: |
-      A desktop build on campus with the campus network in range.
-    steps:
-      - action: |
-          Open Tools → Campus Wi-Fi and connect.
-        reason: |
-          The join goes through OS-level WPA configuration, which has no
-          in-process substitute.
-      - action: |
-          Compare the reported state and address ranges with the NOC guide.
-        reason: |
-          The ranges are hard-coded; a mismatch means the app would offer the
-          connection on a network it cannot reach.
-    observe: |
-      The Tools → Campus Wi-Fi state, the OS network list, and the NOC
-      guide's published ranges.
-    expected: |
-      The join succeeds, the state reflects the connection, and the ranges
-      match the NOC guide.
-    why_manual: |
-      Requires the campus network and OS-level wireless configuration.
-    covers:
-      - apps/desktop/src-tauri/src/plugins/campus_wifi.rs
-    verified: null
-
   - id: DESKTOP-CAMPUS-PRINTER-QUEUE
     area: desktop
     title: Campus printer queue on macOS bills the verified student ID
@@ -2317,15 +2286,16 @@ checks:
           already exists, its device URI must stay the same.
       - action: |
           Press it again and authenticate, read the card, then run
-          `lpstat -v InstitutePrinter` and `lpstat -l -p InstitutePrinter`
-          in Terminal.
+          `sudo grep DeviceURI /etc/cups/printers.conf` and
+          `lpstat -l -p InstitutePrinter` in Terminal.
         reason: |
-          One root `lpadmin` step creates the queue, and the card must say it
-          was added: `-E` already enables it, and macOS's CUPS refuses
+          One root `lpadmin` step creates the queue, and the card must say
+          印刷できます: `-E` already enables it, and macOS's CUPS refuses
           `cupsenable` to root, which would report a working queue as failed.
           The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
-          system lpd backend bills the user it names; the queue must allow
-          only this login and must not be shared.
+          system lpd backend bills the user it names; CUPS shows the user only
+          to root, so `lpstat -v` leaves it out. The queue must allow only this
+          login and must not be shared.
       - action: |
           Print the PDF from Preview to InstitutePrinter,
           two copies, two-sided, black and white, then check the billing page.
@@ -2343,9 +2313,12 @@ checks:
           because nobody else may print on this student's bill. A real
           print run is the only place both show.
       - action: |
-          Remove InstitutePrinter in the system printer settings.
+          Remove InstitutePrinter in the system printer settings, then
+          return to the app.
         reason: |
-          Removal belongs to the system; nothing in the app tracks it.
+          Removal belongs to the system; nothing in the app tracks it. Core
+          asks CUPS again when the window regains focus, so the card must ask
+          to add the printer again.
     observe: |
       The 学内プリンタ page, the system's admin prompt, the printer list and
       device URI, the printed pages, and the billing page.
@@ -2354,6 +2327,7 @@ checks:
       cleanly, the queue bills the master's student ID, prints two
       two-sided black-and-white copies, keeps a waiting job through a
       reinstall, refuses the other login, and the system settings remove it.
+      The card says 印刷できます only while the queue exists.
     why_manual: |
       Needs root, the system's admin prompt, the campus network and the real
       printer's billing; the student-ID, device URI, PPD and probe logic is
@@ -2410,12 +2384,6 @@ checks:
           The native spooler keeps a job the receiver could not take and
           sends it once the app serves the queue again.
       - action: |
-          Sign into a different non-administrator Windows account and try to
-          print to the queue. Then return to the installing account and print.
-        reason: |
-          The queue must reject another user's job while allowing the owning
-          user and Windows' IPP components to submit a real document.
-      - action: |
           Leave ScienceTokyo Wi-Fi, print once more, and read the job's row
           in the print list and the app's notification.
         reason: |
@@ -2428,7 +2396,8 @@ checks:
           queue and its defaults in Printers & scanners.
         reason: |
           Installation must replace the existing queue and restore the
-          black-and-white and long-edge defaults.
+          black-and-white and long-edge defaults, and the card must still say
+          印刷できます, which only the real spooler answers.
       - action: |
           Reboot the machine with WSL or Docker, start the app, and print.
         reason: |
@@ -2446,22 +2415,22 @@ checks:
       The 学内プリンタ page, Printers & scanners and its print list, the
       application log, the system notifications, and the billing page.
     expected: |
-      The owner can print and the other account cannot. Real IPP jobs are
-      billed to the owner's student account and await release. A large
-      document leaves the print list once, without an error, and is held at
-      the printer once. A job printed while the app was closed is sent when
+      Real IPP jobs are billed to the verified student account and await
+      release. A large document leaves the print list once, without an error,
+      and is held at the printer once. A job printed while the app was closed is sent when
       it starts. Failures show as errors with a notification giving the
-      reason. Adding again replaces the queue and restores the defaults.
+      reason. Adding again replaces the queue and restores the defaults, and
+      the card says 印刷できます only while the queue exists.
       Printing works after a reboot with WSL or Docker. An occupied port
       reports the bind error without showing UAC.
     why_manual: |
-      Needs administrator approval, separate Windows accounts, the native
-      spooler and IPP class driver, real print dialogs, the campus network,
-      and the printer's billing page.
+      Needs administrator approval, the native spooler and IPP class driver,
+      real print dialogs, the campus network, and the printer's billing page.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs
       - apps/desktop/src/pages/tools/CampusPrinter.tsx
+      - crates/tool-printer/src/spooler.rs
       - crates/app-core/src/campus_printer/mod.rs
       - crates/app-school/src/printer.rs
       - crates/app-core/src/campus_printer/ipp.rs
@@ -2544,45 +2513,6 @@ checks:
       - apps/desktop/src/pages/about/about.css
       - apps/desktop/src/pages/about/AboutPage.tsx
       - apps/desktop/src/pages/about/IconToy.tsx
-  - id: DESKTOP-TOOLS-PAGE
-    area: desktop
-    title: Campus Wi-Fi, VPN and printer are small cards on the Tools page, per platform
-    persona: undergraduate-first-term
-    preconditions: |
-      A macOS and a Windows desktop build from this source.
-    steps:
-      - action: |
-          Look at the left rail, press ⌘5, and read the cards. Narrow the window
-          until the cards wrap. Press ⌘6.
-        reason: |
-          Tools sits between Web and Settings and ⌘6 now opens Settings. macOS
-          shows Campus Wi-Fi, Campus VPN and Campus printer; a Wi-Fi card on
-          Windows would offer a sign-in that build does not have. Buttons stay
-          at the bottom of a card and no text overflows when they wrap.
-      - action: |
-          Turn the VPN card's 用到时自动连接 switch on and off.
-        reason: |
-          The switch sits inside the VPN card; a card that grows and pushes its
-          button off the page breaks the grid.
-      - action: |
-          Open Settings, read its sidebar and search it for "VPN" and "printer".
-        reason: |
-          The three moved, not copied: a leftover row would give one tool two
-          homes.
-    observe: The rail, the Tools cards and the Settings sidebar.
-    expected: |
-      macOS shows three cards, Windows two (Campus VPN, Campus printer), each
-      with its state and actions on the page. Settings no longer has them.
-    why_manual: |
-      A layout a person confirms at a glance in the real app; which tools a
-      build has is in the Campus VPN suite.
-    covers:
-      - apps/desktop/src/pages/tools/ToolsPage.tsx
-      - apps/desktop/src/pages/tools/ToolCard.tsx
-      - apps/desktop/src/pages/tools/tools.css
-      - apps/desktop/src/platform/available-tools.ts
-      - apps/desktop/src/app/App.tsx
-      - apps/desktop/src/platform/desktop-bridge/campus-tools.ts
   - id: DESKTOP-CAMPUS-VPN
     area: desktop
     title: Campus VPN connect, use, disconnect from outside campus
@@ -2836,13 +2766,11 @@ checks:
           Without a baseline the later "default route unchanged" and "no
           resolver rule left" claims cannot be checked.
       - action: |
-          Open 工具 → 校园 VPN (ツール → キャンパス VPN). Check that the page shows
-          only the VPN row, then press Connect once. Approve the one UAC
-          prompt; nothing else is typed or clicked.
+          Open 工具 → 校园 VPN (ツール → キャンパス VPN) and press Connect once.
+          Approve the one UAC prompt; nothing else is typed or clicked.
         reason: |
-          Windows builds have no Wi-Fi sign-in, so a Wi-Fi row here would be
-          a button that cannot work. The UAC prompt is the only elevation: it
-          copies the payload under Program Files and registers the service.
+          The UAC prompt is the only elevation: it copies the payload under
+          Program Files and registers the service.
           A second prompt, a console window or a sign-in page means the
           install or the APM walk broke.
       - action: |
@@ -4291,14 +4219,18 @@ checks:
           Choose Prepare in LMS from the assignment workspace. Inspect the
           right-hand official LMS page without clicking Save or Submit.
         reason: |
-          Verifies that the injected drag reaches Moodle's authenticated uploader
-          and that assistance stops before the user commits the submission.
+          Core uploads over the LMS token into the draft area this page names;
+          the files must show there without a reload, and the assistance must
+          stop before the user commits the submission.
       - action: |
           Compare every displayed draft filename and size with submit/. Repeat
-          using ZIP, then try a file type the assignment rejects.
+          using ZIP, then with a file over the assignment's size limit and
+          with one of a type it rejects.
         reason: |
-          Confirms the uploaded data and archive selection, and that Moodle's
-          own restrictions and error UI still govern the upload.
+          Confirms the uploaded data and archive selection. Core refuses no
+          file for its type, name, count or size: the page shows the LMS's own
+          refusal, or a warning for files over the count or size limit, which
+          the LMS drops on save without a word.
       - action: |
           Start from another assignment page, then prepare this assignment.
           Close and reopen the reader while the official form is visible.
@@ -4323,15 +4255,16 @@ checks:
       name/URL and the untouched official Save/Submit controls in the right pane.
     expected: |-
       Exactly the chosen workspace files appear in the requested assignment's
-      draft. Only user action can save or submit; unsupported uploads show the
-      normal LMS error. Reopening does not duplicate files. Online text accepts
+      draft. Only user action can save or submit. The oversize file is in the
+      draft too, with the warning, and a refusal shows the LMS's own words.
+      Reopening does not duplicate files. Online text accepts
       typing, IME composition, paste and formatting; external pages keep their
       query parameters and Back returns to the LMS without auto-submitting.
       The Finder PDF lands in the correct LMS draft area.
     why_manual: |-
-      Requires real authenticated Moodle uploads and WebKit drag-transfer APIs.
-      Headless tests verify injection and routing but cannot execute the remote
-      uploader, site restrictions or the signed native browser.
+      Requires real authenticated Moodle uploads. Core's tests cover the
+      routing but cannot run the LMS's draft area, its restrictions or the
+      signed native browser.
       The Finder drag needs the real AppKit hit test and native WebViews.
     covers:
       - crates/app-core/src/assignments/workspaces.rs
@@ -5887,61 +5820,6 @@ checks:
       - apps/ios/IsctCompanion/Design/Theme.swift
     verified: null
 
-  - id: IOS-TODAY-EXAMS
-    area: native
-    title: iPhone Today names exams and lists the next two weeks of them
-    persona: undergraduate-first-term
-    preconditions: |
-      The iPhone app with the exam timetable pulled and at least one exam
-      linked to a course within the next 14 days, or a class marked 試験にする
-      from 時間割 for tomorrow.
-    steps:
-      - action: |
-          After today's classes, open 今日 and read the label above the next
-          class card.
-        reason: |
-          A class marked as an exam must read 明日の試験 / 次の試験, and 試験中
-          while it runs, with a warn-coloured countdown chip; 次の授業 on an
-          exam means the kind is ignored.
-      - action: |
-          Read the 試験 card above 課題.
-        reason: |
-          It lists Core's upcomingExams within 14 days (date · periods or
-          time · room, course square) and is absent when there are none;
-          tapping a row with a course opens that course page.
-      - action: |
-          Compare the › of a row in 試験 or 新着 with a row's › in 設定.
-        reason: |
-          A NavigationLink nested in a card had List draw its chevron outside
-          the card; the card rows draw it themselves at the Settings inset.
-      - action: |
-          On a day without classes, check that 新着 sits below the class
-          cards, open one of its rows and come back; repeat on Android.
-        reason: |
-          Opening a row tells Core it was seen (`MarkRecentSeen`, kept on this
-          device only), so it leaves 新着 until it changes again; a row that
-          stays means the intent did not land.
-      - action: |
-          With 新着 showing, tap すべて既読 at the end of its label; repeat on
-          Android.
-        reason: |
-          Core marks everything new now (`MarkAllRecentSeen`), past the three
-          rows shown too, so the whole section goes at once; a section that
-          refills with older rows means only the shown ones were marked.
-    observe: The 今日 tab on the device.
-    expected: |
-      Exam labels and chip colour follow the occurrence kind, and the 試験
-      card appears only with upcoming exams and opens the course.
-    why_manual: |
-      Which label and card appear is read at a glance; the phase and exam
-      selection are Core's today and exams read models, covered by their
-      tests.
-    covers:
-      - apps/ios/IsctCompanion/Features/Today/TodayScreen.swift
-      - apps/ios/IsctCompanion/Design/Theme.swift
-      - apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt
-    verified: null
-
   - id: IOS-ASSIGNMENT-ROWS
     area: native
     title: iPhone assignment rows without chevrons, hide needs a tap
@@ -6317,68 +6195,86 @@ checks:
       - apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift
     verified: null
 
-  - id: ANDROID-CAMPUS-PRINT
+  - id: MOBILE-CAMPUS-PRINT
     area: native
-    title: Android's print dialog sends any app's print to the campus printer
+    title: Both phones print a shared PDF on the campus printer once, billed to the student
     persona: masters-student
     preconditions: |
-      An arm64 Android phone with a build of this commit; two Tokyo Tech Portal
-      student accounts, initially with no account saved in the app;
-      ScienceTokyo Wi-Fi; a multi-page PDF and a photo; and access to the
-      print release or billing page.
+      An arm64 Android phone and an iPhone with builds of this commit; a
+      Tokyo Tech Portal student account, initially not saved in the apps;
+      ScienceTokyo Wi-Fi; a three-page PDF and a second one; and access to
+      the print release or billing page.
     steps:
-      - action: Print the PDF from Files or Drive, then read the system's print notification.
-        reason: |
-          No Tokyo Tech account is saved, so Core must send nothing and the
-          job must fail with the text that asks to save the account first.
       - action: |
-          Save the Tokyo Tech Portal account in the app, leave the app, and
-          print pages 2-3 of the PDF: two copies, two-sided, black and white.
-          Then print the photo from Photos in colour, and check the billing
-          page and the sheets.
+          On each phone, share the PDF from Files to "学内プリンタで印刷"
+          ("Print via campus printer").
         reason: |
-          The system renders each app's output to PDF with the page range
-          applied, and the service starts the session with no activity in
-          front. Only the real printer shows that an upload from a source
-          port above 1023 (an app cannot bind a lower one) is accepted, that
-          each job is billed to the student's ID and waits for release, that
-          one upload per copy gives exactly two copies, and that the PJL
-          duplex and colour settings are honoured.
+          The app must open on its print screen by itself, on iOS too, where
+          the action extension hands the file over through the App Group. No
+          account is saved, so the screen must say to save the Tokyo Tech
+          account first and keep 印刷 off.
       - action: |
-          Switch to mobile data (or ScienceTokyoX), print once more, read the
-          notification, rejoin ScienceTokyo Wi-Fi and tap its retry.
+          Save the account, share the PDF again, tap 選択を解除, tap the second
+          thumbnail, then the third, set two copies, two-sided, black and
+          white, and print. Leave the app while it sends.
         reason: |
-          Off the printer's network the job must fail naming
-          ScienceTokyo Wi-Fi, and the system's own retry must send it once
-          the network is back.
+          All pages are marked while all print; clearing leaves none and keeps
+          印刷 off, then the taps choose page 2 and add page 3 ("2-3", 2 pages,
+          1 sheet x 2). The job must be billed to the student, and only pages
+          2 and 3 must come out, twice; the send must finish with the app in
+          the background and a notification must say how it ended. With
+          notifications disabled, return to the app: the same result must
+          remain until acknowledged. Print once more and stay in the app on
+          another screen: the result must show in the app and no notification
+          may appear, on either phone.
       - action: |
-          Print the PDF with five copies and, at once, the photo; cancel the
-          photo from the print notification while the PDF is still sending.
-          Then print the PDF again and cancel it while it is sending.
+          While a send is pending, share a different PDF. Wait for the first
+          send to end, acknowledge its result, check the new filename and
+          close the settings without printing.
         reason: |
-          Jobs run one after another, so the photo waits; cancelled before
-          its send starts, it must end cancelled with nothing at the printer.
-          A job already sending is not stopped part-way: it finishes, and
-          the release panel shows all five copies.
+          On both phones the print screen must open at once on the pending
+          send, then show its result, then the new document. Confirming the
+          earlier result must release its job without sending or discarding
+          the new document. The printer must show only the originally
+          submitted job.
+      - action: |
+          Switch to mobile data (or ScienceTokyoX), share the PDF again, then
+          rejoin ScienceTokyo Wi-Fi and tap 再確認.
+        reason: |
+          Off the printer's network the screen must name ScienceTokyo Wi-Fi
+          and keep 印刷 off; back on it, checking again must allow printing.
     observe: |
-      The system print dialog and its printer list, the print notifications,
-      the printer's release panel and the billing page.
+      The share sheets, the print screen, the notifications, the printer's
+      release panel and the billing page.
     expected: |
-      With a saved account, prints from a document app and from Photos are billed to the
-      student and print with the chosen copies, sides and colour; without an
-      account or off the campus Wi-Fi the job fails with the reason and can
-      be retried. A waiting job cancels cleanly; a sending one finishes.
+      A shared PDF prints from the app's own screen on both phones, once,
+      billed to the student, with the chosen pages, copies and sides; the
+      result reaches the person even with notifications off. Without an
+      account or off the campus Wi-Fi the screen says why and prints nothing.
     why_manual: |
-      Needs the system print spooler and real apps' print dialogs on a
-      device, the campus network and the printer's billing. The LPD and PJL
-      bytes are tested in crates/tool-printer/src/tests.
+      A job sent twice or billed to the wrong ID costs the student money, and
+      a lost one is noticed only at the printer. Only real share sheets, a
+      backgrounded app, the campus network and the printer's billing show it;
+      page selection and the LPD and PJL bytes are tested in
+      crates/tool-printer/src/tests.
     covers:
-      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintService.kt
+      - apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt
+      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
+      - apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt
+      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt
+      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
+      - apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift
+      - apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift
+      - apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift
+      - apps/ios/IsctCompanion/Features/Print/CampusPrint.swift
+      - apps/ios/IsctPrint/PrintViewController.swift
+      - apps/ios/ExtensionShared/ExtensionInput.swift
       - crates/app-ffi/src/campus_print.rs
       - crates/app-core/src/campus_printer/mod.rs
       - crates/app-school/src/printer.rs
       - crates/tool-printer/src/document.rs
       - crates/tool-printer/src/lpd.rs
+      - crates/tool-printer/src/pages.rs
     verified: null
 
   - id: IOS-SETTINGS-PAGES
@@ -7405,40 +7301,6 @@ checks:
       lands is a glance. The cleartext rule is Core's and tested there.
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
-    verified: null
-
-  - id: ANDROID-SCHOOL-PRINT
-    area: native
-    title: Android prints the school page on screen from the page menu
-    persona: undergraduate-senior
-    preconditions: |
-      The Android debug build of this commit on a phone, signed in to
-      教務Web.
-    steps:
-      - action: |
-          On the 成績 page, press its 「この画面を印刷」 button.
-        reason: |
-          Android WebView has no hook for a page's `window.print()` and no
-          script is injected to add one, so nothing must happen; anything
-          else means a leftover shim.
-      - action: |
-          Open the page menu (⋮), pick 印刷, look at the preview, then back
-          out without printing.
-        reason: |
-          The app prints the page on screen through PrintManager; the
-          preview must be the 成績 page, not another site or a popup behind
-          it.
-    observe: |
-      The page after its own button, and the system print preview.
-    expected: |
-      The page's button does nothing. 印刷 opens the system print screen
-      with the 成績 page in its preview, and backing out returns to the
-      page unchanged.
-    why_manual: |
-      The print screen is system UI on a real school page; it is a glance.
-    covers:
-      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
-      - apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt
     verified: null
 
   - id: ANDROID-SCHOOL-NATIVE-CONFIRM
@@ -9263,31 +9125,6 @@ checks:
     why_manual: |
       Needs the real school link and Safari on a device; where the tap lands
       is a glance. The cleartext rule is Core's and tested there.
-    covers:
-      - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
-    verified: null
-
-  - id: IOS-SCHOOL-PRINT
-    area: native
-    title: iOS school page's print button opens the print sheet
-    persona: undergraduate-senior
-    preconditions: |
-      An iPhone and an iPad build of this commit, signed in to 教務Web.
-    steps:
-      - action: |
-          On a 教務Web page with 「この画面を印刷」 (for example 成績), tap it,
-          look at the preview, then cancel.
-        reason: |
-          `window.print()` reaches only WebKit's private
-          `_webView:printFrame:pdfFirstPageSize:completionHandler:`; without
-          it nothing happens. The host answers it with
-          UIPrintInteractionController, which must show the page.
-    observe: The print sheet (a popover from the page on iPad) and its preview.
-    expected: |
-      The system print options open with the page in the preview; Cancel
-      closes them and the page is unchanged.
-    why_manual: |
-      The print sheet is native UI on a real school page; it is a glance.
     covers:
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
     verified: null

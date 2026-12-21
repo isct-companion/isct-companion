@@ -359,7 +359,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     section: "developer",
     id: "sources",
     title: "settings.developer.dataSourceURLs",
-    terms: "index url github subscription",
+    terms: "index url isct-data subscription source",
   },
   {
     section: "agent",

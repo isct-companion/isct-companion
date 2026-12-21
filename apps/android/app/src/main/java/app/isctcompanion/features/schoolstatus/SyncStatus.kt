@@ -139,7 +139,7 @@ fun heldText(held: Held): String = when (held) {
 }
 
 /** "Could not update Deadlines · reason · retrying at 14:05". */
-private fun failureText(failure: SyncFailure, name: String): String =
+internal fun failureText(failure: SyncFailure, name: String): String =
     listOfNotNull(
         t("syncStatus.couldNotUpdateSource", "source" to name),
         label(failure.reason),

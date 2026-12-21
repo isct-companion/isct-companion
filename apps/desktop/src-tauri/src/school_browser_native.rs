@@ -290,12 +290,12 @@ impl NativeBrowser {
                 let sent = self.with_view(browser, |view| {
                     let url = view
                         .url()
-                        .map_err(|_| "OTP page is unavailable.".to_string())?;
+                        .map_err(|_| "The page is unavailable.".to_string())?;
                     if self.current_page(browser) != Some(page)
                         || !view.window().is_visible().unwrap_or(false)
                         || !listener.script_allowed(page, action, &url)
                     {
-                        return Err("OTP page changed.".into());
+                        return Err("The page changed.".into());
                     }
                     let listener = listener.clone();
                     view.eval_with_callback(script.0, move |raw| {
@@ -305,7 +305,7 @@ impl NativeBrowser {
                             serde_json::from_str::<String>(&raw).ok(),
                         );
                     })
-                    .map_err(|_| "OTP script could not run.".into())
+                    .map_err(|_| "The page script could not run.".into())
                 });
                 if sent.is_err() {
                     listener.script_result(page, action, None);

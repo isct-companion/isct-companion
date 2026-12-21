@@ -243,6 +243,12 @@ struct Assignment {
     due_at: Option<String>,
     submission: String,
     grade: Option<String>,
+    /// When an `lms.assign` read found this grade, for Today's new items;
+    /// none for a grade the row's first read already had.
+    graded_at: Option<String>,
+    /// Whether an `lms.assign` read has given this row its state, which a
+    /// later read compares grades against.
+    state_read: bool,
     accepts_submission: Option<bool>,
 }
 
@@ -257,6 +263,8 @@ impl Assignment {
             due_at: None,
             submission: "unknown".into(),
             grade: None,
+            graded_at: None,
+            state_read: false,
             accepts_submission: None,
         }
     }
@@ -284,6 +292,8 @@ impl Assignment {
             due_at: text("dueAt"),
             submission: text("submission").unwrap_or_else(|| "unknown".into()),
             grade: text("grade"),
+            graded_at: text("gradedAt"),
+            state_read: value.get("stateRead").and_then(Value::as_bool) == Some(true),
             accepts_submission: value.get("acceptsSubmission").and_then(Value::as_bool),
         }))
     }
@@ -308,6 +318,12 @@ impl Assignment {
             "dueAt":self.due_at,"submission":self.submission});
         if let Some(grade) = &self.grade {
             assignment["grade"] = grade.clone().into();
+        }
+        if let Some(at) = &self.graded_at {
+            assignment["gradedAt"] = at.clone().into();
+        }
+        if self.state_read {
+            assignment["stateRead"] = true.into();
         }
         if let Some(accepts) = self.accepts_submission {
             assignment["acceptsSubmission"] = accepts.into();
@@ -392,6 +408,16 @@ pub fn apply_lms_enrolment(
     Ok(changed)
 }
 
+/// Whether a read of a course read before shows `item` to the student for
+/// the first time: a module LMS did not list before, or one it now shows.
+/// LMS dates a changed file or a new post itself (`schedule::news_at`), so
+/// only this news gets a stamp; any other rewrite of a row (a resolved link,
+/// a moved section, a row that came back) is not news.
+fn first_shown(previous: Option<&Value>, item: &Value) -> bool {
+    let shown = |row: &Value| row.get("visible").and_then(Value::as_bool) == Some(true);
+    shown(item) && previous.is_none_or(|previous| !shown(previous))
+}
+
 /// Commits `lms.course/{id}`: the course's sections and every module as one
 /// unit. Modules the outline no longer lists, and their assignment rows, are
 /// marked missing in the same transaction.
@@ -404,6 +430,8 @@ pub fn apply_lms_course(
     let lms_course_id = format!("lms-course:{course_id}");
     let stored = enrolled_course(tx, course_id)?.ok_or(IngestError::NotEnrolled(course_id))?;
     let linked = linked_course(tx, course_id, &stored)?;
+    let read_before = sync_state::get(tx, &Key::new(Dataset::LmsCourse, course_id.to_string()))?
+        .is_some_and(|state| state.fetched_at.is_some());
     let mut changed = 0;
 
     // Sections: the new outline; a section read without a body keeps its
@@ -485,6 +513,12 @@ pub fn apply_lms_course(
             "visible":cm.get("visible").and_then(Value::as_bool).unwrap_or(false) && cm.get("uservisible").and_then(Value::as_bool).unwrap_or(false)});
         if let Some(posts) = posts {
             item["forumPosts"] = posts.clone();
+        }
+        // Only a row with news carries the stamp, so the others keep their hash.
+        if read_before && first_shown(previous.as_ref(), &item) {
+            item["newAt"] = now.to_rfc3339().into();
+        } else if let Some(at) = previous.as_ref().and_then(|row| row.get("newAt")) {
+            item["newAt"] = at.clone();
         }
         changed += usize::from(upsert_versioned(tx, "lms_items", &item_id, &item)?);
         if matches!(module, "assign" | "quiz") {
@@ -688,6 +722,12 @@ pub fn apply_lms_assign(
             continue;
         }
         let state = &states.states[cmid];
+        if state.grade.is_none() {
+            row.graded_at = None;
+        } else if row.state_read && row.grade != state.grade {
+            row.graded_at = Some(now.to_rfc3339());
+        }
+        row.state_read = true;
         row.submission = state.submission.clone();
         row.grade = state.grade.clone();
         row.accepts_submission = state.accepts_submission;

@@ -12,6 +12,9 @@ internal suspend fun AppModel.handIn(
         t("failure.preparingYourLMSUpload"),
         t("failure.filesSentToTheUpload"),
         t("failure.theUploadAreaIsNot"),
+        t("failure.handInRefused"),
+        t("failure.handInTooManyFiles"),
+        t("failure.handInFileTooLarge"),
     )
     val files = selection.files.map { SharedFile(it.file.path, it.name) }
     return session.prepareHandIn(assignmentId, files, messages).value() as? OperationResult.DraftUpload

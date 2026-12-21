@@ -1,70 +1,62 @@
+// Core uploads the files itself, over the token, into the draft area this
+// page names; the script only reads that area's id, shows a status line and
+// lists the files again in place. Reloading would make a new draft area.
 (request => {
+  const STATUS = 'isct-assignment-upload-status';
   if (request.cancelRequest) {
-    // A cancel can reach the UI thread before the upload evaluation.
+    // A cancel can reach the UI thread before the probe evaluation.
     (globalThis.__isctCancelledAssignmentUploads ??= new Set()).add(request.cancelRequest);
-    const upload = globalThis.__isctAssignmentUpload;
-    if (upload?.request === request.cancelRequest) upload.cancel(true);
+    if (globalThis.__isctAssignmentUpload === request.cancelRequest) document.getElementById(STATUS)?.remove();
     return;
   }
-  if (globalThis.__isctCancelledAssignmentUploads?.has(request.request)) return;
+  const none = JSON.stringify(null);
+  if (globalThis.__isctCancelledAssignmentUploads?.has(request.request)) return none;
   const target = new URL(request.url);
-  const matches = () => {
-    const here = new URL(location.href);
-    return here.searchParams.getAll('id').length === 1 && here.searchParams.getAll('action').length === 1 &&
-      here.origin === target.origin && here.pathname === target.pathname &&
-      here.searchParams.get('id') === target.searchParams.get('id') &&
-      here.searchParams.get('action') === 'editsubmission' &&
-      (!request.scoped || (here.searchParams.getAll('isctDraftRequest').length === 1 &&
-        here.searchParams.get('isctDraftRequest') === request.request));
+  const here = new URL(location.href);
+  const matches = here.searchParams.getAll('id').length === 1 && here.searchParams.getAll('action').length === 1 &&
+    here.origin === target.origin && here.pathname === target.pathname &&
+    here.searchParams.get('id') === target.searchParams.get('id') &&
+    here.searchParams.get('action') === 'editsubmission' &&
+    (!request.scoped || (here.searchParams.getAll('isctDraftRequest').length === 1 &&
+      here.searchParams.get('isctDraftRequest') === request.request));
+  if (!matches) return none;
+  const input = document.querySelector('input[name="files_filemanager"]');
+  const show = () => {
+    let status = document.getElementById(STATUS);
+    if (!status) {
+      status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.id = STATUS;
+      (input?.form || document.body).prepend(status);
+    }
+    status.textContent = request.status;
   };
-  if (!matches()) return;
-  if (globalThis.__isctAssignmentUpload?.request === request.request) return;
-  globalThis.__isctAssignmentUpload?.cancel();
+  if (request.mode === 'probe') {
+    const draft = Number(input?.value);
+    if (!input?.form || input.disabled || input.closest('.disabled') || !Number.isSafeInteger(draft) || draft <= 0) {
+      return none;
+    }
+    globalThis.__isctAssignmentUpload = request.request;
+    show();
+    return JSON.stringify({ draft });
+  }
+  if (globalThis.__isctAssignmentUpload !== request.request) return;
+  show();
+  // Moodle keeps no handle on its file manager; the path bar's root folder
+  // is the one control that fetches the list again, and only outside the
+  // tree view.
+  const area = input?.closest('.fitem')?.querySelector('.filemanager');
+  if (!area) return;
   let observer, timer;
-  const cancel = (removeStatus = false) => {
-    observer?.disconnect();
+  const refresh = () => {
+    if (!area.classList.contains('fm-loaded') || area.classList.contains('fm-updating')) return;
+    observer.disconnect();
     clearTimeout(timer);
-    removeEventListener('pagehide', cancelOnHide);
-    request.files = [];
-    if (removeStatus) banner.remove();
+    if (!area.querySelector('.fp-path-folder-name')) area.querySelector('.fp-vb-icons')?.click();
+    area.querySelector('.fp-path-folder-name')?.click();
   };
-  const cancelOnHide = () => cancel();
-  globalThis.__isctAssignmentUpload = { request: request.request, cancel };
-  addEventListener('pagehide', cancelOnHide, { once: true });
-  const banner = document.createElement('p');
-  banner.setAttribute('role', 'status');
-  banner.id = 'isct-assignment-upload-status';
-  banner.textContent = request.messages.waiting;
-  const field = () => document.querySelector('input[name="files_filemanager"]');
-  const form = field()?.form;
-  document.getElementById(banner.id)?.remove();
-  (form || document.body).prepend(banner);
-  const fail = () => { banner.textContent = request.messages.failed; cancel(); };
-  const upload = () => {
-    if (!request.files.length || !matches()) return cancel();
-    const input = field();
-    const area = input?.closest('.fitem')?.querySelector('.filemanager.fm-loaded');
-    if (!area || area.classList.contains('fm-updating')) return;
-    try {
-      if (!input.form || input.disabled || input.closest('.disabled')) return fail();
-      // Reuse Moodle's own drag-and-drop uploader, including its draft-area
-      // validation and progress UI. Do not reproduce its authenticated API.
-      const transfer = new DataTransfer();
-      for (const file of request.files) {
-        const bytes = Uint8Array.from(atob(file.data), character => character.charCodeAt(0));
-        transfer.items.add(new File([bytes], file.name, { type: 'application/octet-stream' }));
-      }
-      const dropzone = area.querySelector('.filemanager-container') || area;
-      for (const type of ['dragenter', 'dragover']) {
-        dropzone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
-      }
-      const accepted = !dropzone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
-      banner.textContent = accepted ? request.messages.queued : request.messages.failed;
-      cancel();
-    } catch { fail(); }
-  };
-  observer = new MutationObserver(upload);
-  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-  timer = setTimeout(fail, 15000);
-  upload();
+  observer = new MutationObserver(refresh);
+  observer.observe(area, { attributes: true, attributeFilter: ['class'] });
+  timer = setTimeout(() => observer.disconnect(), 15000);
+  refresh();
 })
