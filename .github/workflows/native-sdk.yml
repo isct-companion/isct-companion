@@ -200,6 +200,11 @@ jobs:
       - name: Compile the app against this AAR
         working-directory: apps/android
         run: ./gradlew :app:compileDebugKotlin --no-daemon
+      # Match the fatal lint checks that can stop assembleRelease before signing.
+      - name: Check Android release lint
+        if: inputs.full && !inputs.warm-only
+        working-directory: apps/android
+        run: ./gradlew :app:lintVitalRelease --no-daemon
       - name: Enable Android emulator acceleration
         if: inputs.full && !inputs.warm-only
         run: |

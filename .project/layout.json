@@ -133,11 +133,11 @@
    "members": [
     "approach/main-squash-integration",
     "approach/deps-latest-stable-weekly",
-    "d/m5s6cv",
     "approach/ios-device-verification",
     "d/ccttrn",
     "d/b587tn",
-    "d/wy3v7q"
+    "d/wy3v7q",
+    "d/m5s6cv"
    ],
    "names": [
     {
@@ -194,6 +194,46 @@
      "kind": "cond",
      "name": "PR 中途的改动",
      "def": "PR 进行中冒出的无关问题或扩大 CI 范围的改动"
+    },
+    {
+     "kind": "object",
+     "name": "版本候选",
+     "def": "准备发布的 release/X.Y.Z 分支提交"
+    },
+    {
+     "kind": "object",
+     "name": "版本发布",
+     "def": "发布安装包及相关文件"
+    },
+    {
+     "kind": "object",
+     "name": "版本标签",
+     "def": "与应用版本对应的 Git 标签"
+    },
+    {
+     "kind": "cond",
+     "name": "发布阶段",
+     "def": "候选验收、合入主分支或正式发布"
+    },
+    {
+     "kind": "cond",
+     "name": "源码树",
+     "def": "合并结果与通过验收的 Git 树是否相同"
+    },
+    {
+     "kind": "cond",
+     "name": "标签来源",
+     "def": "打标签的身份"
+    },
+    {
+     "kind": "cond",
+     "name": "候选产物",
+     "def": "验收产物是否齐全、有效、来源相符"
+    },
+    {
+     "kind": "cond",
+     "name": "已有版本",
+     "def": "目标版本是否已经发布"
     }
    ]
   },

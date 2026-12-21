@@ -63,13 +63,13 @@ else
         select_jobs frontend rust core-contracts ;;
       apps/desktop/src/*|apps/desktop/tests/*|apps/desktop/public/*|apps/desktop/index.html)
         select_jobs frontend ;;
-      apps/desktop/*|scripts/desktop/*|.github/workflows/desktop-release.yml)
+      apps/desktop/*|scripts/desktop/*|.github/workflows/desktop-release.yml|.github/workflows/desktop-build.yml)
         select_jobs frontend apple windows ;;
       apps/ios/appstore/*|scripts/app-store/*|resources/app-store/*|.github/workflows/app-store.yml)
         select_jobs app-store-tools ;;
-      apps/ios/*|.github/workflows/ios-release.yml|.github/workflows/apple-signing-check.yml)
+      apps/ios/*|.github/workflows/ios-release.yml|.github/workflows/ios-build.yml|.github/workflows/apple-signing-check.yml)
         select_jobs ios ;;
-      apps/android/*|bindings/kotlin/*|scripts/bindings/build-android.mjs|.github/actions/android-build-tools/*|.github/workflows/android-release.yml)
+      apps/android/*|bindings/kotlin/*|scripts/bindings/build-android.mjs|.github/actions/android-build-tools/*|.github/workflows/android-release.yml|.github/workflows/android-build.yml)
         select_jobs android ;;
       scripts/release/attach-mobile-assets.sh)
         select_jobs ios android-config ;;

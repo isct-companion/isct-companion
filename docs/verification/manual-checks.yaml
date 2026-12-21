@@ -218,6 +218,7 @@ checks:
       - bindings/apple-widgets/**
       - scripts/desktop/macos-widgets.mjs
       - scripts/desktop/tauri.mjs
+      - .github/workflows/desktop-build.yml
       - .github/workflows/desktop-release.yml
     verified: null
 
@@ -1488,7 +1489,9 @@ checks:
       - apps/ios/IsctCompanion/Core/AppModelCampusMap.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt
+      - .github/workflows/ios-build.yml
       - .github/workflows/ios-release.yml
+      - .github/workflows/android-build.yml
       - .github/workflows/android-release.yml
   - id: SCHOOL-MATRIX-TITECH-APP-IMPORT
     area: school
@@ -3957,6 +3960,7 @@ checks:
       Needs Apple credentials and the notarization service.
     covers:
       - scripts/desktop/macos-signing.mjs
+      - .github/workflows/desktop-build.yml
       - .github/workflows/desktop-release.yml
       - .github/workflows/apple-signing-check.yml
     verified: null
@@ -4027,49 +4031,53 @@ checks:
       Requires private signing materials, App Store Connect access, Apple's
       processing service and an enrolled physical iPhone.
     covers:
+      - .github/workflows/ios-build.yml
       - .github/workflows/ios-release.yml
       - docs/mobile-release.md
     verified: null
 
   - id: RELEASE-DRAFT-ASSEMBLY
     area: release
-    title: Mobile builds attach to the tag's draft before the desktop publishes
+    title: Release jobs publish the verified candidate packages together
     persona: careless-multidevice
     preconditions: |
-      A version tag has just been pushed; IOS_TESTFLIGHT_ENABLED is true.
+      A signed release candidate passed Full Candidate Checks. A maintainer
+      is publishing it with IOS_TESTFLIGHT_ENABLED set to true.
     steps:
       - action: |
-          Within a few minutes of the push, open the repository's Releases page
-          and the Desktop release run.
+          Compare the run ID in Tag & Promote and the three upload workflows
+          with the candidate that passed. Inspect the tag's Releases page.
         reason: |
-          The "Open the version's draft release" job must create exactly one
-          draft before the slow builds; a missing or second draft for the tag
-          would leave the mobile uploads waiting or split across releases.
+          A later candidate may have different signatures or an iOS build number.
+          Using one run keeps the three platforms together.
       - action: |
-          When the iOS and Android release runs finish, look at the draft's
-          assets and at whether the App Store release workflow started.
+          Compare the build number in the signed IPA with the TestFlight upload
+          and the build selected in App Store Connect.
         reason: |
-          The IPA and APK must land in the draft without waiting for the
-          desktop installers, so iOS release succeeds and App Store submission
-          is not skipped by a slow desktop runner.
+          Multiple uploads can have the same marketing version.
       - action: |
-          After Desktop release publishes, read the release notes and assets.
+          Open the published release and check its notes and five installers.
         reason: |
-          Publishing must replace the draft's placeholder notes with the full
-          notes and keep the mobile assets beside the installers.
+          Parallel uploads must keep the mobile assets when the desktop job
+          replaces the draft notes and publishes the release.
     observe: |
-      The Releases page, and the Desktop, iOS, Android and App Store release
-      runs in Actions.
+      The candidate and upload runs, GitHub Releases, TestFlight and App Store Connect.
     expected: |
-      One draft appears right after the push, gains the IPA and APK when their
-      builds finish, and is published with the full notes and all five
-      installers; App Store release runs after iOS release succeeds.
+      One release has all five installers from the same verified candidate.
+      TestFlight and App Store Connect use the candidate's build number.
     why_manual: |
       Only a real version tag runs these workflows together against GitHub
       Releases and App Store Connect; no tag may be pushed to rehearse it.
     covers:
+      - .github/workflows/release-checks.yml
+      - .github/workflows/release-source.yml
+      - .github/workflows/promote-release.yml
+      - scripts/release/verify-candidate.sh
+      - .github/workflows/desktop-build.yml
       - .github/workflows/desktop-release.yml
+      - .github/workflows/ios-build.yml
       - .github/workflows/ios-release.yml
+      - .github/workflows/android-build.yml
       - .github/workflows/android-release.yml
     verified: null
 
@@ -4107,6 +4115,7 @@ checks:
       - crates/app-local/src/store/migrations.rs
       - apps/desktop/src-tauri/src/lib.rs
       - scripts/desktop/desktop-release.mjs
+      - .github/workflows/desktop-build.yml
       - .github/workflows/desktop-release.yml
       - apps/desktop/src-tauri/src/main.rs
       - scripts/desktop/tauri.mjs

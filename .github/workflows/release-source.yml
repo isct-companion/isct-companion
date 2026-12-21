@@ -1,0 +1,53 @@
+name: Release / Verify candidate packages
+
+on:
+  workflow_call:
+    inputs:
+      source_run_id:
+        type: string
+        default: ""
+      release_tag:
+        type: string
+        default: ""
+    outputs:
+      run_id:
+        value: ${{ jobs.source.outputs.run_id }}
+      tag:
+        value: ${{ jobs.source.outputs.tag }}
+      version:
+        value: ${{ jobs.source.outputs.version }}
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.verify.outputs.run_id }}
+      tag: ${{ steps.verify.outputs.tag }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            test "$GITHUB_REF_TYPE" = tag || { echo 'Select the version tag to publish.' >&2; exit 1; }
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          fi
+          run=$(bash scripts/release/verify-candidate.sh packages "$RELEASE_TAG" "$GITHUB_SHA")
+          GITHUB_REF="refs/tags/$RELEASE_TAG" node scripts/desktop/desktop-release.mjs validate
+          {
+            echo "run_id=$run"
+            echo "tag=$RELEASE_TAG"
+            echo "version=${RELEASE_TAG#v}"
+          } >> "$GITHUB_OUTPUT"

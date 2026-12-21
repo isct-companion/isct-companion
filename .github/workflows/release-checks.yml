@@ -15,6 +15,8 @@ concurrency:
 jobs:
   candidate:
     name: Validate release candidate
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,10 +27,19 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Match branch, version, and release notes
+        id: release
+        env:
+          ANDROID_SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
+          IOS_SIGNED: ${{ vars.IOS_TESTFLIGHT_ENABLED == 'true' }}
+          UPDATES: ${{ vars.ISCT_UPDATER_PUBLIC_KEY != '' }}
         run: |
           test "$GITHUB_REF_TYPE" = branch
           version=$(bash scripts/release/verify-candidate.sh version "$GITHUB_REF_NAME")
           GITHUB_REF="refs/tags/v$version" node scripts/desktop/desktop-release.mjs validate
+          test "$ANDROID_SIGNED" = true || { echo "Missing ANDROID_KEYSTORE"; exit 1; }
+          test "$IOS_SIGNED" = true || { echo "Enable IOS_TESTFLIGHT_ENABLED to export the IPA"; exit 1; }
+          test "$UPDATES" = true || { echo "Missing ISCT_UPDATER_PUBLIC_KEY"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   suite:
     name: Full release suite
@@ -36,3 +47,35 @@ jobs:
     uses: ./.github/workflows/platform-checks.yml
     with:
       full: true
+
+  # Only a manually dispatched release branch builds distribution packages.
+  # All builders have read-only repository access. Publishing runs on the tag.
+  android:
+    needs: candidate
+    uses: ./.github/workflows/android-build.yml
+    secrets: inherit
+
+  ios:
+    needs: candidate
+    uses: ./.github/workflows/ios-build.yml
+    secrets: inherit
+
+  desktop:
+    needs: candidate
+    uses: ./.github/workflows/desktop-build.yml
+    secrets: inherit
+
+  packages:
+    name: Check distribution artifacts
+    needs: [candidate, android, ios, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: bash scripts/release/verify-candidate.sh inventory "$VERSION" "$GITHUB_RUN_ID"

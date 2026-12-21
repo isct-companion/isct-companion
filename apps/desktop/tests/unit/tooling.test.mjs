@@ -302,7 +302,7 @@ describe("manual acceptance table", () => {
   });
 });
 
-describe("desktop release publication", () => {
+describe("release publication", () => {
   it("rejects a prerelease tag at the stable release gate", () => {
     const result = spawnSync(
       "bash",
@@ -311,6 +311,121 @@ describe("desktop release publication", () => {
     );
     expect(result.status, result.stderr).toBe(1);
     expect(result.stderr).toContain("Expected an existing vX.Y.Z release tag");
+  });
+
+  it("publishes only the selected candidate with a matching tree and all distribution packages", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "isct-candidate-"));
+    try {
+      // The GitHub API has no offline mode. Drive the real gate with only
+      // the external gh responses substituted, including a newer run.
+      writeFileSync(
+        path.join(dir, "gh"),
+        `#!/bin/sh
+case "$2" in
+  */git/ref/tags/*) echo "$TAG_OBJECT" ;;
+  */commits/*/pulls) echo "$PULLS" ;;
+  */git/commits/*) echo "$CANDIDATE_TREE" ;;
+  */actions/workflows/release-checks.yml/runs) echo "$RUNS" ;;
+  */actions/runs/41/artifacts\?*) echo "$PACKAGES" ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      const git = (ref) =>
+        spawnSync("git", ["rev-parse", ref], {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+        }).stdout.trim();
+      const tag = git("HEAD");
+      const candidate = "a".repeat(40);
+      const repo = { full_name: "example/app" };
+      const run = {
+        head_sha: candidate,
+        head_branch: "release/1.2.3",
+        head_repository: repo,
+        event: "workflow_dispatch",
+        conclusion: "success",
+      };
+      const packages = [
+        "desktop-aarch64-apple-darwin",
+        "desktop-x86_64-apple-darwin",
+        "desktop-x86_64-pc-windows-msvc",
+        "android-apk",
+        "android-r8-mapping-1.2.3",
+        "ios-ipa",
+        "ios-dsyms",
+      ].map((name) => ({
+        name,
+        expired: false,
+        size_in_bytes: 42,
+        digest: "sha256:" + "c".repeat(64),
+      }));
+      const verify = (overrides = {}) =>
+        spawnSync(
+          "bash",
+          ["scripts/release/verify-candidate.sh", "packages", "v1.2.3", tag],
+          {
+            cwd: repositoryRoot,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: dir + path.delimiter + process.env.PATH,
+              GH_REPO: repo.full_name,
+              SOURCE_RUN_ID: "41",
+              TAG_OBJECT: JSON.stringify({ type: "commit", sha: tag }),
+              PULLS: JSON.stringify([
+                {
+                  merged_at: "2026-01-01",
+                  merge_commit_sha: tag,
+                  base: { ref: "main" },
+                  head: { repo, ref: run.head_branch, sha: candidate },
+                },
+              ]),
+              CANDIDATE_TREE: git("HEAD^{tree}"),
+              RUNS: JSON.stringify({
+                workflow_runs: [
+                  { ...run, id: 42 },
+                  { ...run, id: 41 },
+                ],
+              }),
+              PACKAGES: JSON.stringify({ artifacts: packages }),
+              ...overrides,
+            },
+          },
+        );
+      const selected = verify();
+      expect(selected.status, selected.stderr).toBe(0);
+      expect(selected.stdout.trim()).toBe("41");
+      expect(verify({ CANDIDATE_TREE: "different" }).stderr).toContain(
+        "Merged source differs",
+      );
+      expect(verify({ SOURCE_RUN_ID: "99" }).stderr).toContain(
+        "No matching successful",
+      );
+      for (const change of [
+        { event: "pull_request" },
+        { head_sha: tag },
+        { head_branch: "main" },
+        { conclusion: "failure" },
+      ]) {
+        expect(
+          verify({
+            RUNS: JSON.stringify({
+              workflow_runs: [{ ...run, id: 41, ...change }],
+            }),
+          }).stderr,
+        ).toContain("No matching successful");
+      }
+      packages[0].expired = true;
+      packages[1].digest = "";
+      packages.pop();
+      expect(verify().stderr).toMatch(
+        /desktop-aarch64.*desktop-x86_64.*ios-dsyms/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // Publication reuses the early draft, or creates it if it is missing.

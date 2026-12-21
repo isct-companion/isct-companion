@@ -26,10 +26,13 @@ jobs:
         run: |
           set -euo pipefail
           endpoint="repos/$GH_REPO/actions/runs"
+          # Keep successful candidate runs for the lifetime of their distribution artifacts.
           # Collect every page before deleting anything so page boundaries stay stable.
           gh api --paginate "$endpoint?per_page=100" \
-            --jq '.workflow_runs[] | {id, created_at, status, path}' |
+            --jq '.workflow_runs[] | {id, created_at, status, conclusion, path}' |
             jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse
+              | map(select((.path == ".github/workflows/release-checks.yml" and .conclusion == "success"
+                  and (.created_at | fromdateiso8601) > now - 14 * 86400) | not))
               | group_by(.path == ".github/workflows/pr-check-board.yml")
               | (.[0][25:] + (.[1] // []))[] | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
 
