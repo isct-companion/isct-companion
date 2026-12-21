@@ -2,13 +2,8 @@ import IsctCore
 import PDFKit
 import SwiftUI
 
-/// The app's own print screen, the same one Android has: the campus printer
-/// for a PDF or a picture, from the share sheet's "Print via campus printer"
-/// or a reader's print button. The person picks pages from the thumbnails
-/// or by number, copies, sides and colour (and, for a picture, its page);
-/// Core checks the account and the printer as the screen opens, keeps only
-/// the chosen pages, bills the student ID and sends. The send outlives the
-/// screen (`CampusPrintRun`).
+/// The campus printer for a PDF or a picture. The send outlives the screen
+/// (`CampusPrintRun`).
 struct CampusPrintScreen: View {
     let request: CampusPrintRequest
     @Environment(AppModel.self) private var model
@@ -55,7 +50,6 @@ struct CampusPrintScreen: View {
                 if id == submittedID { dismiss() }
             }, again: id == submittedID ? { run.acknowledge(model, id: id) } : nil)
         case .idle:
-            // Without Core's printer settings there is nothing to offer.
             if let capabilities = try? campusPrinterCapabilities() {
                 switch loaded {
                 case .loading:
@@ -144,7 +138,7 @@ private struct PrintSettings: View {
                 }
             }
             Section {
-                Stepper(value: $copies, in: 1...max(maxCopies, 1)) {
+                Stepper(value: $copies, in: 1...maxCopies) {
                     LabeledContent(t("campusPrint.window.copies"), value: "\(copies)")
                 }
                 if canChoose { pagesRow }
@@ -256,7 +250,7 @@ private struct PrintSettings: View {
     private func pageStrip(_ pdf: PDFDocument) -> some View {
         // Every page is marked while all of them print.
         let current = selection()
-        let chosen: Set<Int> = current?.text == nil ? Set(1...max(total, 1)) : Set((current?.pages ?? []).map(Int.init))
+        let chosen: Set<Int> = current?.text == nil ? Set(1...total) : Set((current?.pages ?? []).map(Int.init))
         let all = chosen.count == total
         return VStack(alignment: .leading, spacing: Theme.space3) {
             if canChoose {
@@ -277,10 +271,10 @@ private struct PrintSettings: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: Theme.space5) {
-                    ForEach(1...max(total, 1), id: \.self) { number in
+                    ForEach(1...total, id: \.self) { number in
                         let marked = canChoose && chosen.contains(number)
                         Button { toggle(number) } label: {
-                            PageThumb(pdf: pdf, index: number - 1, number: number, marked: marked)
+                            PageThumb(pdf: pdf, number: number, marked: marked)
                                 .opacity(!canChoose || marked ? 1 : 0.45)
                         }
                         .buttonStyle(.plain)
@@ -303,7 +297,6 @@ private struct PrintSettings: View {
         pagesText = next.text ?? ""
     }
 
-    /// Larger than Core takes: refused here, before anything is read.
     private var tooLarge: Bool { document.isPDF && document.tooLarge(maxBytes) }
     private var maxBytes: UInt64 { capabilities.maxDocumentBytes }
 
@@ -353,10 +346,8 @@ private struct PrintSettings: View {
     }
 }
 
-/// One page of a PDF, drawn small.
 private struct PageThumb: View {
     let pdf: PDFDocument
-    let index: Int
     let number: Int
     let marked: Bool
     @State private var picture: UIImage?
@@ -392,8 +383,8 @@ private struct PageThumb: View {
                 .frame(width: 52)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .task(id: index) {
-            picture = pdf.page(at: index)?.thumbnail(of: CGSize(width: 104, height: 144), for: .mediaBox)
+        .task(id: number) {
+            picture = pdf.page(at: number - 1)?.thumbnail(of: CGSize(width: 104, height: 144), for: .mediaBox)
         }
     }
 }

@@ -10,7 +10,6 @@ final class InboxModel {
     private(set) var working = false
     private var generation = 0
     private var upload: (id: String, selection: SharedInbox.Transfer, receipt: UploadReceipt)?
-    /// The upload that did not reach the draft area, and why.
     private(set) var failedUpload: (id: String, text: String)?
     var error: String?
 

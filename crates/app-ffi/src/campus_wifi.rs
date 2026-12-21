@@ -28,13 +28,11 @@ enum CampusWifiOutcome {
     Saved,
 }
 
-/// The key of an outcome's copy in the shared locale catalogs.
 #[uniffi::export]
 pub fn campus_wifi_copy_key(outcome: CampusWifiOutcome) -> String {
     outcome.copy_key().into()
 }
 
-/// Shows the stage a sign-in has reached, as the key of its copy.
 #[uniffi::export(rust, foreign)]
 pub trait NativeWifiProgress: Send + Sync {
     fn show(&self, copy_key: String);
@@ -53,7 +51,6 @@ pub trait NativeWifiJoin: Send + Sync {
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeAndroidWifi: Send + Sync {
-    /// The addresses of the Wi-Fi network now; none when there is none.
     fn addresses(&self) -> Vec<String>;
     /// Returns once the Wi-Fi network or its addresses change.
     async fn changed(&self) -> Result<(), SdkError>;
@@ -66,7 +63,6 @@ pub trait NativeAndroidWifi: Send + Sync {
     async fn request(&self, url: String, form: Option<String>) -> Result<WifiReply, SdkError>;
 }
 
-/// A native port's failure keeps the code the shell gave it.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn platform(error: SdkError) -> WifiError {
     WifiError::Platform(error.failure())

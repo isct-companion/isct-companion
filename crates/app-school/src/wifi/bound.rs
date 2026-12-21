@@ -8,7 +8,6 @@ use hickory_resolver::{
     net::runtime::TokioRuntimeProvider,
     TokioResolver,
 };
-/// The client `client` builds, for ports to name.
 pub use reqwest::Client;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -34,7 +33,6 @@ pub fn addresses(interface: &str) -> Vec<IpAddr> {
         .collect()
 }
 
-/// The network `interface` is on.
 pub fn network(interface: &str) -> Network {
     Network::from_addresses(addresses(interface))
 }

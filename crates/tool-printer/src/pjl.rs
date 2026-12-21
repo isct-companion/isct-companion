@@ -38,7 +38,6 @@ impl Language {
     }
 }
 
-/// Which sides of the sheet a page goes on, from Windows IPP or the phones' print settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sides {
     OneSided,

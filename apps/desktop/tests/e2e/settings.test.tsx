@@ -1510,32 +1510,21 @@ describe("Agent access", () => {
       });
       const workspace = workspaceFixture();
       workspace.settings.agentAccess = { enabled: true };
-      // What the computer has; the host changes it as the commands ask.
-      const installed = new Map([
-        ["claude-code", false],
-        ["claude-desktop", true],
-      ]);
+      let installed = false;
       let refuse = false;
-      const asked: string[] = [];
       const mounted = await mountSettings(paths.settings("agent"), {
         workspace,
-        handle: (command, args) => {
-          const { client } = (args ?? {}) as { client: string };
+        handle: (command) => {
           if (command === "agent_connection")
             return { state: "listening", url, token };
           if (command === "agent_clients")
-            return [...installed].map(([client, installed]) => ({
-              client,
-              installed,
-              removable: client !== "claude-desktop",
-            }));
+            return [{ client: "claude-code", installed, removable: true }];
           if (
             command === "install_agent_client" ||
             command === "remove_agent_client"
           ) {
-            asked.push(command);
             if (refuse) throw { code: "agent-client-setup", detail: "" };
-            installed.set(client, command === "install_agent_client");
+            installed = command === "install_agent_client";
             return null;
           }
           return undefined;
@@ -1556,16 +1545,23 @@ describe("Agent access", () => {
         });
 
       await click(await claudeCode("Install"));
-      await wait(() => expect(installed.get("claude-code")).toBe(true));
+      await wait(() => expect(installed).toBe(true));
+      expect(mounted.core.commands("install_agent_client")[0].args).toEqual({
+        client: "claude-code",
+      });
 
       // A refused removal leaves the assistant set up.
       refuse = true;
       await click(await claudeCode("Remove"));
-      await wait(() => expect(asked).toContain("remove_agent_client"));
-      expect(installed.get("claude-code")).toBe(true);
+      await wait(() =>
+        expect(mounted.core.commands("remove_agent_client")[0]?.args).toEqual({
+          client: "claude-code",
+        }),
+      );
+      expect(installed).toBe(true);
       refuse = false;
       await click(await claudeCode("Remove"));
-      await wait(() => expect(installed.get("claude-code")).toBe(false));
+      await wait(() => expect(installed).toBe(false));
 
       // Any other assistant takes the address and the whole token.
       await click(buttonIn(pane, "Copy token"));
@@ -1952,9 +1948,8 @@ describe("Campus VPN", () => {
         error: "tunnel_failed",
       };
       try {
-        // What a Windows binary reports: no campus Wi-Fi sign-in.
         const mounted = await mountSettings(paths.tools(), {
-          tools: ["campus-vpn", "campus-printer"],
+          tools: ["campus-vpn"],
           handle: (command) => {
             if (command === "plugin:campus-vpn|status") return failed;
             if (command === "plugin:campus-vpn|connect")

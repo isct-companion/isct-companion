@@ -225,7 +225,6 @@ version = "1.0.0-rc.1"
 dependencies = [
  "app-infra",
  "app-rules",
- "base64 0.23.1",
  "chrono",
  "data-encoding",
  "encoding_rs",

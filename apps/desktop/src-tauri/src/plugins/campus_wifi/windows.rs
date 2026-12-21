@@ -45,7 +45,6 @@ fn system(error: windows::core::Error) -> WifiError {
     WifiError::System(error.to_string())
 }
 
-/// A WLAN service session.
 struct Wlan(HANDLE);
 
 impl Wlan {
@@ -91,7 +90,6 @@ pub(super) fn interface() -> Option<String> {
     Some(format!("{{{guid:?}}}"))
 }
 
-/// What the WLAN service reports while `join` waits.
 enum Report {
     Scanned,
     /// An attempt to join ScienceTokyo ended with this WLAN reason code.

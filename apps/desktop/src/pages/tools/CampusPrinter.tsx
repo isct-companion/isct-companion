@@ -31,8 +31,7 @@ const resultText = (result: Result) =>
  * The campus printer: Core verifies the Tokyo Tech account, tries the
  * printer and asks the system for its queue each time the page or the window
  * is shown again and on Check, never in the background. The system print
- * dialog sends jobs through the queue. Adding again stays possible once the
- * queue is there: it updates the queue in place.
+ * dialog sends jobs through the queue; adding again updates it in place.
  */
 export function CampusPrinter({
   notify,
@@ -84,8 +83,7 @@ export function CampusPrinter({
   const ready = status?.account.kind === "ready";
   const reachable = status?.reach === "reachable";
   // One line: what stops printing first, else that it can print and whose
-  // ID it bills. An Add that did not work takes its place until the next
-  // check.
+  // ID it bills. A failed Add takes its place until the next check.
   const line = checking
     ? t("settings.academicCalendar.checking")
     : result

@@ -40,7 +40,7 @@ pub fn exam_association(
     let conflicts = match course_id {
         Some(course_id) => {
             require_link_course(&courses, course_id)?;
-            // The course is one of the exam's year; other years are not walked.
+            // The course is one of the exam's year.
             let year = Term::parse(&source.term)?.year;
             let mut terms = exam_terms(workspace, school);
             terms.retain(|term| Term::parse(term).is_ok_and(|term| term.year == year));

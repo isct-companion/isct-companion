@@ -2,8 +2,7 @@
 //! its arguments, its answer, its side effect and the changes it reads. The
 //! desktop's HTTP adapter only exposes that list; it holds no tool names or
 //! schemas of its own. Only the desktop serves MCP, so only it compiles
-//! this module (the `agent` feature, which brings the desktop's campus
-//! printer).
+//! this module (the `agent` feature).
 
 mod assignments;
 mod campus_printer;
@@ -129,8 +128,6 @@ pub struct AgentService {
     submissions: Submissions,
     /// The moment a call answers for; tests fix it.
     now: fn() -> chrono::DateTime<chrono::Utc>,
-    /// The school sessions: the printer's verified account, and what the
-    /// dev-only school tools send with.
     sessions: session::SchoolSessions,
 }
 

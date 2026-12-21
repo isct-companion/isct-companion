@@ -2,7 +2,6 @@ package app.isctcompanion.features.map
 
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,7 +134,7 @@ fun FloorMapView(
         )
         val current = scene
         val picture = stack?.takeIf { current?.stacked == true && it.page == current.page && it.hash == current.dataHash }
-        StackDrawing(picture, icons, painter::didDraw)
+        StackDrawing(picture, painter::didDraw)
         if (current != null) {
             // The stack draws no marks, so it has none to speak; the card names the room.
             val spoken = if (current.stacked) emptyList()

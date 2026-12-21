@@ -23,13 +23,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.max
 
-/** A document larger than Core takes (`maxDocumentBytes`): not read whole,
- * and not sent. */
 internal class DocumentTooLarge : IOException()
 
-/** The most Core sends in one job. */
-internal fun maxDocumentBytes(): Long =
-    campusPrinterCapabilities().maxDocumentBytes.toLong()
+private fun maxDocumentBytes(): Long = campusPrinterCapabilities().maxDocumentBytes.toLong()
 
 /** On the first import in each process, every existing copy belongs to an ended session. */
 internal fun preparePrintShareDirectory(cacheDir: File): File = File(cacheDir, "print-share").apply {
@@ -37,8 +33,9 @@ internal fun preparePrintShareDirectory(cacheDir: File): File = File(cacheDir, "
     mkdirs()
 }
 
-/** A reader-owned file or a bounded cache copy of an external share. [pages] is 0 when a PDF's pages
- * cannot be counted (one locked with a password): it prints whole. */
+/** A reader's own file, or a [temporary] copy of a shared one. [pages] is 0
+ * when a PDF's pages cannot be counted (one locked with a password): it
+ * prints whole. */
 internal class PrintDocument(
     val file: File,
     val name: String,
@@ -156,13 +153,12 @@ internal fun decodeUpright(file: File, maxSide: Int, turn: Int = 0): Bitmap? {
 }
 
 /** The bytes to send: a PDF as it is, read at most one byte past Core's
- * limit so a larger one is refused ([DocumentTooLarge]) without being read
- * whole; an image as [layout] puts it, as large as fits inside the
- * printer's margin and centred. */
+ * limit so a larger one is refused without being read whole; an image on
+ * the page [layout] gives it. */
 internal fun documentBytes(document: PrintDocument, layout: CampusPrintImageLayout?, quarterTurns: Int): ByteArray? {
     if (document.isPdf) {
         val limit = maxDocumentBytes()
-        val bytes = document.file.inputStream().use { input -> input.readNBytes((limit + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+        val bytes = document.file.inputStream().use { input -> input.readNBytes((limit + 1).toInt()) }
         if (bytes.size > limit) throw DocumentTooLarge()
         return bytes
     }

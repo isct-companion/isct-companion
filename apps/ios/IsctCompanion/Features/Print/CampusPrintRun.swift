@@ -68,7 +68,6 @@ final class CampusPrintRun {
         return op.id()
     }
 
-    /// Core's words for how a print ended or why it would not go through.
     static func text(_ message: CampusPrintMessage) -> String {
         t(message.key, message.args.mapValues { $0 as Any })
     }

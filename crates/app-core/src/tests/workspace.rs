@@ -1258,8 +1258,7 @@ fn subscription_toggle_is_one_checked_intent() {
             .unwrap();
         assert_eq!(row["id"], format!("subscription:public:{kind}"));
         assert_eq!(row["enabled"], false);
-        // 1.4.2 rejects a synced document whose subscription has no `url`
-        // (slotledger n5v4q6).
+        // 1.4.2 rejects a synced row without it (slotledger n5v4q6).
         assert_eq!(row["url"], PUBLIC_INDEX);
         assert!(!followed(&off.workspace).iter().any(|(k, _)| k == kind));
 
@@ -1885,7 +1884,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
         .unwrap();
     let directory = device.store.directory().to_path_buf();
     drop(device);
-    let device = WorkspaceService::new(DataStore::initialize_dir(directory.clone()).unwrap().0);
+    let device = WorkspaceService::new(DataStore::initialize_dir(directory).unwrap().0);
     let backup = BackupService::new(device.store.clone());
     let apply = |document| {
         backup
@@ -1927,8 +1926,6 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
         .unwrap();
     apply(&merged);
     assert_eq!(live_ids(), HashSet::from([old_id]));
-    drop(backup);
-    drop(device);
 }
 
 #[test]
@@ -1979,7 +1976,6 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
         undo.join().unwrap().unwrap();
     });
     assert!(live_plans(&service.read_back().unwrap().workspace).is_empty());
-    drop(service);
 }
 
 #[test]

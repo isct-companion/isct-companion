@@ -52,8 +52,6 @@ struct ExamDocumentScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let file {
-                // A PDF or a picture goes to the campus printer from here,
-                // under the uploader's name like a shared copy.
                 if file.viewer == .pdf || file.viewer == .image {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(t("campusPrint.window.printToCampusPrinter"), systemImage: "printer") {

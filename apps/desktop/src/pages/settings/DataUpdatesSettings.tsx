@@ -169,8 +169,7 @@ export function DataUpdatesSettings({
   );
 }
 
-/** Developer option: the file each dataset was last read from. Every
- * dataset reads the public Isct-Data index; there is no address to edit. */
+/** Developer option: the file each dataset was last read from. */
 export function DataSources() {
   const views = useSubscriptionViews().value;
   return (

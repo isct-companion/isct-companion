@@ -122,7 +122,6 @@ import app.isctcompanion.features.today.TodayScreen
 import app.isctcompanion.features.web.WebPageScreen
 import app.isctcompanion.features.web.WebTabScreen
 import app.isctcompanion.features.print.PrintGuideScreen
-import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -262,8 +261,6 @@ class Navigator(private val controller: NavHostController) {
     fun openExamRequest(id: String, mine: Boolean) =
         controller.navigate("past-exams/request/${Uri.encode(id)}?mine=$mine")
 
-    /** How to print on the campus printer, with a file picker that opens the
-     * print screen: 今日's print button. */
     fun openPrintGuide() = controller.navigate("print-guide")
 
     /** Opens the campus map full screen, on a room string or on none to browse. */

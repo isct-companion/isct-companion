@@ -12,8 +12,8 @@ import { schoolProfiles } from "@tests/harness";
 
 /**
  * Every school-web contract reachable from the webview: child-webview geometry
- * and the session projection the shell renders. Which pages a view may load, open or save from is
- * Core's rule table, tested where it runs
+ * and the session projection the shell renders. Which pages a view may load,
+ * open or save from is Core's rule table, tested where it runs
  * (`crates/app-school/src/tests/school__browser*.rs`); how Core reads the school's
  * sign-in pages is tested in `crates/app-school/src/tests/school__pages__login.rs`.
  */

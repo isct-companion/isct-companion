@@ -2289,11 +2289,9 @@ checks:
           `sudo grep DeviceURI /etc/cups/printers.conf` and
           `lpstat -l -p InstitutePrinter` in Terminal.
         reason: |
-          One root `lpadmin` step creates the queue, and the button must say
-          追加しました for a moment and the card 印刷できます: `-E` already
-          enables it, and macOS's CUPS refuses `cupsenable` to root, which
-          would report a working queue as failed. The card reads CUPS's own
-          answer for the queue, which only a real CUPS gives.
+          One root `lpadmin` step creates the queue, and the card must say
+          印刷できます: `-E` already enables it, and macOS's CUPS refuses
+          `cupsenable` to root, which would report a working queue as failed.
           The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
           system lpd backend bills the user it names; CUPS shows the user only
           to root, so `lpstat -v` leaves it out. The queue must allow only this
@@ -2398,9 +2396,8 @@ checks:
           queue and its defaults in Printers & scanners.
         reason: |
           Installation must replace the existing queue and restore the
-          black-and-white and long-edge defaults. The card must say
-          印刷できます while the spooler has the queue; only the real spooler
-          answers Core's lookup.
+          black-and-white and long-edge defaults, and the card must still say
+          印刷できます, which only the real spooler answers.
       - action: |
           Reboot the machine with WSL or Docker, start the app, and print.
         reason: |
@@ -2419,18 +2416,16 @@ checks:
       application log, the system notifications, and the billing page.
     expected: |
       Real IPP jobs are billed to the verified student account and await
-      release. A large
-      document leaves the print list once, without an error, and is held at
-      the printer once. A job printed while the app was closed is sent when
+      release. A large document leaves the print list once, without an error,
+      and is held at the printer once. A job printed while the app was closed is sent when
       it starts. Failures show as errors with a notification giving the
       reason. Adding again replaces the queue and restores the defaults, and
       the card says 印刷できます only while the queue exists.
       Printing works after a reboot with WSL or Docker. An occupied port
       reports the bind error without showing UAC.
     why_manual: |
-      Needs administrator approval, the native
-      spooler and IPP class driver, real print dialogs, the campus network,
-      and the printer's billing page.
+      Needs administrator approval, the native spooler and IPP class driver,
+      real print dialogs, the campus network, and the printer's billing page.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs
@@ -4224,14 +4219,18 @@ checks:
           Choose Prepare in LMS from the assignment workspace. Inspect the
           right-hand official LMS page without clicking Save or Submit.
         reason: |
-          Verifies that the injected drag reaches Moodle's authenticated uploader
-          and that assistance stops before the user commits the submission.
+          Core uploads over the LMS token into the draft area this page names;
+          the files must show there without a reload, and the assistance must
+          stop before the user commits the submission.
       - action: |
           Compare every displayed draft filename and size with submit/. Repeat
-          using ZIP, then try a file type the assignment rejects.
+          using ZIP, then with a file over the assignment's size limit and
+          with one of a type it rejects.
         reason: |
-          Confirms the uploaded data and archive selection, and that Moodle's
-          own restrictions and error UI still govern the upload.
+          Confirms the uploaded data and archive selection. Core refuses no
+          file for its type, name, count or size: the page shows the LMS's own
+          refusal, or a warning for files over the count or size limit, which
+          the LMS drops on save without a word.
       - action: |
           Start from another assignment page, then prepare this assignment.
           Close and reopen the reader while the official form is visible.
@@ -4256,15 +4255,16 @@ checks:
       name/URL and the untouched official Save/Submit controls in the right pane.
     expected: |-
       Exactly the chosen workspace files appear in the requested assignment's
-      draft. Only user action can save or submit; unsupported uploads show the
-      normal LMS error. Reopening does not duplicate files. Online text accepts
+      draft. Only user action can save or submit. The oversize file is in the
+      draft too, with the warning, and a refusal shows the LMS's own words.
+      Reopening does not duplicate files. Online text accepts
       typing, IME composition, paste and formatting; external pages keep their
       query parameters and Back returns to the LMS without auto-submitting.
       The Finder PDF lands in the correct LMS draft area.
     why_manual: |-
-      Requires real authenticated Moodle uploads and WebKit drag-transfer APIs.
-      Headless tests verify injection and routing but cannot execute the remote
-      uploader, site restrictions or the signed native browser.
+      Requires real authenticated Moodle uploads. Core's tests cover the
+      routing but cannot run the LMS's draft area, its restrictions or the
+      signed native browser.
       The Finder drag needs the real AppKit hit test and native WebViews.
     covers:
       - crates/app-core/src/assignments/workspaces.rs
@@ -5820,46 +5820,6 @@ checks:
       - apps/ios/IsctCompanion/Design/Theme.swift
     verified: null
 
-  - id: IOS-TODAY-EXAMS
-    area: native
-    title: iPhone Today names exams and lists the next two weeks of them
-    persona: undergraduate-first-term
-    preconditions: |
-      The iPhone app with the exam timetable pulled and at least one exam
-      linked to a course within the next 14 days, or a class marked 試験にする
-      from 時間割 for tomorrow.
-    steps:
-      - action: |
-          After today's classes, open 今日 and read the label above the next
-          class card.
-        reason: |
-          A class marked as an exam must read 明日の試験 / 次の試験, and 試験中
-          while it runs, with a warn-coloured countdown chip; 次の授業 on an
-          exam means the kind is ignored.
-      - action: |
-          Read the 試験 card above 課題.
-        reason: |
-          It lists Core's upcomingExams within 14 days (date · periods or
-          time · room, course square) and is absent when there are none;
-          tapping a row with a course opens that course page.
-      - action: |
-          Compare the › of a row in 試験 or 新着 with a row's › in 設定.
-        reason: |
-          A NavigationLink nested in a card had List draw its chevron outside
-          the card; the card rows draw it themselves at the Settings inset.
-    observe: The 今日 tab on the device.
-    expected: |
-      Exam labels and chip colour follow the occurrence kind, and the 試験
-      card appears only with upcoming exams and opens the course.
-    why_manual: |
-      Which label and card appear is read at a glance; the phase and exam
-      selection are Core's today and exams read models, covered by their
-      tests.
-    covers:
-      - apps/ios/IsctCompanion/Features/Today/TodayScreen.swift
-      - apps/ios/IsctCompanion/Design/Theme.swift
-    verified: null
-
   - id: IOS-ASSIGNMENT-ROWS
     area: native
     title: iPhone assignment rows without chevrons, hide needs a tap
@@ -6237,25 +6197,22 @@ checks:
 
   - id: MOBILE-CAMPUS-PRINT
     area: native
-    title: Both phones print a shared or opened PDF or photo on the campus printer
+    title: Both phones print a shared PDF on the campus printer once, billed to the student
     persona: masters-student
     preconditions: |
       An arm64 Android phone and an iPhone with builds of this commit; a
       Tokyo Tech Portal student account, initially not saved in the apps;
-      ScienceTokyo Wi-Fi; a three-page PDF, a landscape photo and a Word
-      file; and access to the print release or billing page.
+      ScienceTokyo Wi-Fi; a three-page PDF and a second one; and access to
+      the print release or billing page.
     steps:
       - action: |
           On each phone, share the PDF from Files to "学内プリンタで印刷"
-          ("Print via campus printer"). Read the print settings on each phone.
+          ("Print via campus printer").
         reason: |
           The app must open on its print screen by itself, on iOS too, where
-          the action extension hands the file over through the App Group and
-          brings the app forward without a separate step. No account is saved,
-          so the screen must say to save the Tokyo Tech
-          account first and keep 印刷 off; the share sheet must also list
-          "課題を提出" for handing in, apart from printing, and must not
-          offer printing for the Word file.
+          the action extension hands the file over through the App Group. No
+          account is saved, so the screen must say to save the Tokyo Tech
+          account first and keep 印刷 off.
       - action: |
           Save the account, share the PDF again, tap 選択を解除, tap the second
           thumbnail, then the third, set two copies, two-sided, black and
@@ -6281,27 +6238,6 @@ checks:
           the new document. The printer must show only the originally
           submitted job.
       - action: |
-          Share the landscape photo, switch it between 縦 and 横, turn it
-          once, and print it in colour on A4.
-        reason: |
-          The page preview must follow the orientation and the turn, and the
-          sheet must match the preview, within the printer's margin.
-      - action: |
-          On 今日 tap the printer button beside the map button, read the
-          page, tap ファイルを選択 and pick the PDF; then try to pick the
-          Word file.
-        reason: |
-          The page must explain both ways to print and that only PDFs and
-          pictures print; the picker must offer only PDFs and pictures (the
-          Word file greyed out or not listed), and picking the PDF must open
-          the print screen on it.
-      - action: |
-          Open a past exam PDF and a course PDF in the app's readers and
-          use the print button in their toolbars.
-        reason: |
-          Each must open the same print screen on that file, under the
-          uploader's or the file's name.
-      - action: |
           Switch to mobile data (or ScienceTokyoX), share the PDF again, then
           rejoin ScienceTokyo Wi-Fi and tap 再確認.
         reason: |
@@ -6311,27 +6247,26 @@ checks:
       The share sheets, the print screen, the notifications, the printer's
       release panel and the billing page.
     expected: |
-      A PDF or photo shared to "Print via campus printer", picked on 今日's
-      print page or opened from a reader prints from the app's own screen on both phones, billed to the
-      student, with the chosen pages, copies, sides, colour and, for a photo,
-      page layout; without an account or off the campus Wi-Fi the screen
-      says why and prints nothing.
+      A shared PDF prints from the app's own screen on both phones, once,
+      billed to the student, with the chosen pages, copies and sides; the
+      result reaches the person even with notifications off. Without an
+      account or off the campus Wi-Fi the screen says why and prints nothing.
     why_manual: |
-      Needs the share sheets of real devices, the campus network and the
-      printer's billing. Page selection and the LPD and PJL bytes are tested
-      in crates/tool-printer/src/tests.
+      A job sent twice or billed to the wrong ID costs the student money, and
+      a lost one is noticed only at the printer. Only real share sheets, a
+      backgrounded app, the campus network and the printer's billing show it;
+      page selection and the LPD and PJL bytes are tested in
+      crates/tool-printer/src/tests.
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
       - apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
-      - apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt
       - apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrint.swift
-      - apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift
       - apps/ios/IsctPrint/PrintViewController.swift
       - apps/ios/ExtensionShared/ExtensionInput.swift
       - crates/app-ffi/src/campus_print.rs

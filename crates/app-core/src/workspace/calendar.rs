@@ -118,9 +118,8 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            // Not read by this version. 1.4.2 requires the field and rejects
-            // the whole synced document without it; stop writing it once no
-            // 1.4.2 device syncs (slotledger n5v4q6).
+            // Only 1.4.2 needs it (`contracts::Subscription`); stop writing
+            // it once no 1.4.2 device syncs.
             "url":reference::PUBLIC_INDEX,
             "enabled":true
         })

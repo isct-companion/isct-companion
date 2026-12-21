@@ -60,7 +60,6 @@ fun CourseFileScreen(path: String, title: String, viewer: Viewer) {
         title.ifEmpty { file.name },
         navigationIcon = { BackButton { navigator.back() } },
         actions = {
-            // A PDF or a picture goes to the campus printer from here.
             if (viewer == Viewer.PDF || viewer == Viewer.IMAGE) {
                 IconButton(onClick = { CampusPrintActivity.print(context, file, title.ifEmpty { file.name }) }) {
                     Icon(Icons.Rounded.Print, t("campusPrint.window.printToCampusPrinter"))

@@ -228,8 +228,6 @@ struct RootView: View {
                 } else if url.host == "inbox" {
                     inbox.refresh()
                 } else if url.host == "print" {
-                    // The "Print via campus printer" action handed a file
-                    // over; the print sheet opens on it.
                     NotificationCenter.default.post(name: CampusPrintRequest.handedOver, object: nil)
                 } else if url.host == "widget" {
                     widgetURL = url
@@ -265,9 +263,7 @@ struct RootView: View {
         }
         .onChange(of: stacked, initial: true) { _, stacked in navigator.setWorkbench(!stacked) }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active {
-                inbox.refresh()
-            }
+            if phase == .active { inbox.refresh() }
         }
         .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {

@@ -37,8 +37,7 @@ private class CampusWifi(
     private val ask: suspend (Intent) -> ActivityResult,
     private val hintPick: () -> Unit,
 ) : NativeAndroidWifi, AutoCloseable {
-    // A one-shot snapshot also sees Wi-Fi when cellular is the default; the
-    // callback below keeps it current.
+    // Unlike `activeNetwork`, sees Wi-Fi when cellular is the default.
     @Suppress("DEPRECATION")
     @Volatile
     var network: Network? = manager.allNetworks.firstOrNull { network ->
@@ -154,9 +153,8 @@ private class CampusWifi(
     }
 }
 
-/** One tap: Core signs in when the phone is on ScienceTokyo, and otherwise
- * keeps it or has the person pick it through [ask], waits for the phone to
- * move onto it, then signs in.
+/** Core signs in when the phone is on ScienceTokyo, and otherwise first gets
+ * the phone onto it through [ask].
  * [progress] gets the copy key of each stage as it starts. */
 internal suspend fun Session.signInOnCampusWifi(
     context: Context,
@@ -164,7 +162,6 @@ internal suspend fun Session.signInOnCampusWifi(
     progress: (String) -> Unit,
 ): CampusWifiOutcome {
     val manager = context.getSystemService(ConnectivityManager::class.java)
-        ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "no ConnectivityManager")
     val stages = object : NativeWifiProgress {
         override fun show(copyKey: String) = progress(copyKey)
     }

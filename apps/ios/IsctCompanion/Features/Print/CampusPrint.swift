@@ -4,9 +4,8 @@ import PDFKit
 import SwiftUI
 import UIKit
 
-/// A file to open the print screen on: one a reader shows, or one the
-/// "Print via campus printer" action handed over (`transfer`, discarded
-/// when the screen closes).
+/// A file to open the print screen on: one a reader shows, or one the print
+/// action handed over (`transfer`, discarded when the screen closes).
 final class CampusPrintRequest: Identifiable, Sendable {
     let id = UUID()
     let url: URL
@@ -26,12 +25,10 @@ final class CampusPrintRequest: Identifiable, Sendable {
         transfer?.discard()
     }
 
-    /// Posted when the action brings the app forward on a file it handed
-    /// over (the `print` link), which may come while the app is
-    /// already in front, so no change of phase would take it.
+    /// Posted for the action's `print` link, which may come while the app is
+    /// already in front, so no change of phase would take the file.
     static let handedOver = Notification.Name("app.isctcompanion.print.handedOver")
 
-    /// The print the action handed over, if one waits.
     static func shared() -> CampusPrintRequest? {
         guard let transfer = SharedInbox.take(from: .print) else { return nil }
         guard let file = transfer.files.first else {
@@ -43,14 +40,11 @@ final class CampusPrintRequest: Identifiable, Sendable {
 }
 
 extension EnvironmentValues {
-    /// Opens the print screen on a file and its name for the person: a
-    /// reader's print button.
     @Entry var openCampusPrint: (CampusPrintRequest) -> Void = { _ in }
 }
 
-/// The shared or opened file as the print screen reads it. `pages` is 0
-/// when a PDF's pages cannot be counted (one locked with a password): it
-/// prints whole.
+/// `pages` is 0 when a PDF's pages cannot be counted (one locked with a
+/// password): it prints whole.
 struct PrintDocument {
     enum Kind {
         case pdf(PDFDocument?)
@@ -68,7 +62,6 @@ struct PrintDocument {
         return false
     }
 
-    /// A PDF or a picture; `nil` for anything else.
     static func load(_ request: CampusPrintRequest) -> PrintDocument? {
         let url = request.url
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
@@ -94,12 +87,9 @@ extension CampusPrintImageLayout {
     var picture: CGRect { page.insetBy(dx: insetX, dy: insetY) }
 }
 
-/// A document larger than Core takes (`maxDocumentBytes`): not read whole,
-/// and not sent.
 struct DocumentTooLarge: Error {}
 
 extension PrintDocument {
-    /// Whether the file is larger than Core takes, by its size on disk.
     func tooLarge(_ limit: UInt64) -> Bool {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
         return UInt64(size) > limit
@@ -107,8 +97,7 @@ extension PrintDocument {
 
     /// The bytes to send: a PDF as it is, read at most one byte past
     /// `limit` so a larger one is refused without being read whole; a
-    /// picture as `layout` puts it, as large as fits inside the printer's
-    /// margin and centred on one page.
+    /// picture on the page `layout` gives it.
     func bytes(_ layout: CampusPrintImageLayout?, turns: Int, limit: UInt64) throws -> Data? {
         switch kind {
         case .pdf:

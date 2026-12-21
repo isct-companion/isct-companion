@@ -23,7 +23,6 @@ struct WeekGrid: View, Equatable {
     let dayArea: CGFloat
     /// How far the days scroll: the columns past one screen's worth.
     let maxShift: CGFloat
-    /// The day the grid marks as today.
     let today: Date
     /// The block of the class in progress.
     let current: String?

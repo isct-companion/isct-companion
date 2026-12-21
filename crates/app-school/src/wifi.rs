@@ -40,7 +40,7 @@ impl Network {
 
 pub const SSID: &str = "ScienceTokyo";
 /// Published on https://www.noc.cii.isct.ac.jp/wireless/st-guide/, as is the
-/// client range in `campus_network`.
+/// client range in `is_science_tokyo_address`.
 pub const PASSPHRASE: &str = "STWireless";
 const PROBE: &str = "http://captive.apple.com/hotspot-detect.html";
 
@@ -61,7 +61,6 @@ pub enum CampusWifiOutcome {
 }
 
 impl CampusWifiOutcome {
-    /// The key of the outcome's copy in the shared locale catalogs.
     pub fn copy_key(self) -> &'static str {
         match self {
             Self::SignedIn => "tools.campusWifi.signedInToScienceTokyo",
@@ -86,7 +85,6 @@ pub enum Step {
 }
 
 impl Step {
-    /// The key of the stage's copy in the shared locale catalogs.
     pub fn copy_key(self) -> &'static str {
         match self {
             Self::Joining => "tools.campusWifi.joiningScienceTokyo",
@@ -97,7 +95,6 @@ impl Step {
     }
 }
 
-/// Mapped to codes in `error_code`.
 #[derive(Debug, thiserror::Error)]
 pub enum WifiError {
     #[error("no Wi-Fi interface")]
@@ -120,7 +117,6 @@ pub enum WifiError {
     Credentials(#[from] SchoolAuthError),
     #[error("{0}")]
     System(String),
-    /// A platform port's own failure, with the code it chose.
     #[error(transparent)]
     Platform(app_rules::error::CoreFailure),
 }
@@ -192,10 +188,8 @@ pub async fn lease(
         .transpose()
 }
 
-/// The platform half of one sign-in.
 pub trait WifiPorts: Sync {
     type Http: WifiHttp + Send;
-    /// The network the Wi-Fi is on now.
     fn network(&self) -> Network;
     /// Brings the device onto ScienceTokyo from another network or none.
     fn join(&self) -> impl Future<Output = Result<Joined, WifiError>> + Send;

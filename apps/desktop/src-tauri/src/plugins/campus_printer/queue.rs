@@ -44,9 +44,8 @@ use tokio_util::sync::CancellationToken;
 
 /// Below Windows' default dynamic range (49152+), where Hyper-V and WSL
 /// reserve ports at boot, and above the well-known service ports.
-/// A debug build, the development app, has its own port and queue (Core's
-/// `WINDOWS_QUEUE`), so it runs beside the release app without replacing the
-/// release app's printer.
+/// A debug build has its own port and queue (Core's `WINDOWS_QUEUE`), so it
+/// runs beside the release app without replacing that app's printer.
 const PORT: u16 = if cfg!(debug_assertions) {
     24_762
 } else {

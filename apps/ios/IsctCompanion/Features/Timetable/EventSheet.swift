@@ -2,8 +2,8 @@ import IsctCore
 import SwiftUI
 
 /// What a weekly event's form opens on: a new event from a long press on an
-/// empty cell (that day and its periods), or the stored
-/// event a long press on its block names.
+/// empty cell (that day and its periods), or the stored event a long press on
+/// its block names.
 struct EventRequest: Identifiable {
     enum Source {
         case new(day: Date, periods: Data?)
@@ -13,7 +13,7 @@ struct EventRequest: Identifiable {
     let id = UUID()
     let source: Source
 
-    static func new(day: Date, periods: Data? = nil) -> Self { Self(source: .new(day: day, periods: periods)) }
+    static func new(day: Date, periods: Data?) -> Self { Self(source: .new(day: day, periods: periods)) }
     static func stored(_ id: String) -> Self { Self(source: .stored(id: id)) }
 
     var editsStored: Bool {

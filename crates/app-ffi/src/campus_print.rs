@@ -2,12 +2,9 @@
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
-//! Both phones' print screen hands Core a PDF (a picture already laid out
-//! on its page) with the pages chosen; Core verifies whose student ID is
-//! billed, sends it to the campus printer and words how it ended. The binding is one surface
-//! for both phones (it is generated from the host's library), so the calls
-//! exist everywhere and only the phones' libraries have the printer behind
-//! them.
+//! The phones' print screen. The binding is one surface for both phones (it
+//! is generated from the host's library), so the calls exist everywhere and
+//! only the phones' libraries have the printer behind them.
 
 use crate::{Operation, SdkError, Session};
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -132,8 +129,6 @@ pub fn campus_print_selection(
     }
 }
 
-/// What the campus printer offers: Core's one capability set, which the
-/// print screen offers its choices from.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CampusPrinterCapabilities {
     /// The paper it takes; the first is the default.
@@ -147,7 +142,7 @@ pub struct CampusPrinterCapabilities {
     pub pdf_header_bytes: u32,
 }
 
-/// Options chosen on a phone's print screen. Omitted settings use the printer's defaults.
+/// Omitted settings use the printer's defaults.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CampusPrintJob {
     pub title: String,
@@ -158,8 +153,6 @@ pub struct CampusPrintJob {
     pub pages: Vec<u32>,
 }
 
-/// Whether a print would go through now, for the print screen to show
-/// before anything is sent: the student ID it bills, or why not.
 #[derive(Clone, Debug, uniffi::Enum)]
 pub enum CampusPrinterState {
     Ready { student_id: String },
@@ -235,8 +228,6 @@ pub fn campus_printer_capabilities() -> Result<CampusPrinterCapabilities, SdkErr
 
 #[uniffi::export]
 impl Session {
-    /// Verifies the account and tries the printer, as the print screen
-    /// opens and when the person checks again.
     pub fn campus_printer_state(&self) -> Result<Arc<Operation>, SdkError> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {

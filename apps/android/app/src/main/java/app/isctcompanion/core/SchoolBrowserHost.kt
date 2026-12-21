@@ -10,8 +10,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
-import android.print.PrintAttributes
-import android.print.PrintManager
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -200,16 +198,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
      * hand in its place, as the bar over it does. */
     fun closeFront(site: SchoolSite) {
         (signInOver(site) ?: views[site]?.popups?.lastOrNull())?.let(::close)
-    }
-
-    /** Prints the page on screen through the system print panel. Pages that
-     * call `window.print()` reach nothing: WebView has no hook for it, and
-     * no script is injected to add one. */
-    fun print(site: SchoolSite, activity: Context) {
-        val webView = front(site) ?: return
-        val name = webView.title?.takeIf { it.isNotBlank() } ?: WebRouter.name(site)
-        activity.getSystemService(PrintManager::class.java)
-            ?.print(name, webView.createPrintDocumentAdapter(name), PrintAttributes.Builder().build())
     }
 
     /** Hands every view the activity now in front, for the windows its

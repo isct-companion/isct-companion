@@ -13,7 +13,6 @@
 mod endpoint;
 mod student_id;
 
-/// Page selection for the phones and its host-side tests.
 #[cfg(any(test, target_os = "android", target_os = "ios"))]
 pub mod pages;
 

@@ -59,8 +59,7 @@
                 <data android:scheme="isctcompanion" android:host="signed-in" />
             </intent-filter>
             <!-- Files shared from another app wait in the inbox to be handed in
-                 (slotledger `goal/ios-share-to-submit`). The share sheet
-                 calls it "Hand in assignment", apart from printing. -->
+                 (slotledger `goal/ios-share-to-submit`). -->
             <intent-filter android:label="@string/hand_in_share">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -71,10 +70,8 @@
                 <data android:mimeType="text/*" />
             </intent-filter>
         </activity>
-        <!-- "Print to campus printer" in the share sheet: the app's own print
-             screen, the same on every phone whatever its system print dialog
-             lists (CampusPrintActivity.kt). Turning the phone keeps the screen
-             as it is rather than reading the shared file again. -->
+        <!-- Turning the phone keeps the screen as it is rather than reading the
+             shared file again. -->
         <activity
             android:name=".CampusPrintActivity"
             android:exported="true"
@@ -123,8 +120,6 @@
             android:name=".core.SignInService"
             android:exported="false"
             android:foregroundServiceType="shortService" />
-        <!-- Keeps the app awake while a print job is sent, so HyperOS does not
-             freeze it once the print screen is left (CampusPrintSending.kt). -->
         <service
             android:name=".CampusPrintSending"
             android:exported="false"

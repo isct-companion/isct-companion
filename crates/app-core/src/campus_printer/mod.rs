@@ -69,10 +69,9 @@ impl Core {
         outcome
     }
 
-    /// Sends only `pages` (1-based) of `document`, as [`Core::campus_print`]
-    /// sends a whole one; no pages means every page. The phones' own print
-    /// screen chooses pages, which the printer cannot pick out of a PDF it
-    /// renders itself, so the document sent holds just those pages.
+    /// [`Core::campus_print`] for the chosen `pages` (1-based; empty means
+    /// all). The printer cannot pick pages out of a PDF, so the document sent
+    /// holds just those.
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub async fn campus_print_pages(
         &self,

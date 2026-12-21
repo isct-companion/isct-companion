@@ -3,11 +3,7 @@ import { t } from "../../i18n";
 import { MoreToggle, Tag, UiButton } from "../../components/ui";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 
-/**
- * Today's new grades and materials, as the phones' Today shows them: Core's
- * first few and the rest in a fold. Opening one records it as seen, and
- * "Mark all as read" records every one.
- */
+/** Today's new grades and materials: Core's first few, the rest in a fold. */
 export function TodayRecent({
   first,
   more,

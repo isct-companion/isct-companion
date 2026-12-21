@@ -94,7 +94,6 @@ import app.isctcompanion.design.t
 import app.isctcompanion.features.schoolstatus.failureText
 import app.isctcompanion.features.schoolstatus.heldText
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import app.isctcompanion.core.campusMapOpen

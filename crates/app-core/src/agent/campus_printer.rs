@@ -1,5 +1,3 @@
-//! The campus printer as the person's own app sees it, the same answer as
-//! the printer setting and `campus-printer.status`.
 use super::reads::NoArgs;
 use super::registry::{Effect, Tool};
 use super::{runtime, AgentError, Context};

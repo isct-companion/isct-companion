@@ -1,12 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What the campus printer takes and the two ways in, opened from 今日's
-/// print button, as on Android: share a file to "Print via campus printer"
-/// from another app, or pick one here and go straight to the print screen.
-/// The picker offers only what the print screen prints, PDFs and pictures.
 struct PrintGuideRoute: Hashable {}
 
+/// The two ways to print, opened from 今日's print button: share a file from
+/// another app, or pick one here.
 struct PrintGuideScreen: View {
     @Environment(\.openCampusPrint) private var openCampusPrint
     @State private var picking = false

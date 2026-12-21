@@ -2,9 +2,9 @@ import Foundation
 import IsctCore
 
 extension AppModel {
-    /// Whether a print would go through now, as the print screen opens and
-    /// when the person checks again: Core verifies the student ID and tries
-    /// the printer. `nil` when the session is not open.
+    /// Whether a print would go through now: Core verifies the student ID and
+    /// tries the printer. `nil` when there is no session or the check itself
+    /// failed.
     func campusPrinterState() async -> CampusPrinterState? {
         guard let session,
               case let .campusPrinterState(state)? = try? await session.campusPrinterState().value()

@@ -148,9 +148,7 @@ pub(crate) fn calendar_between_with_options(
         ));
     }
     let periods = teaching_periods(workspace)?;
-    // Only the years the range reaches, those of the classes and exams moved
-    // into it included: a quarter's class can be moved across a quarter or
-    // year boundary, but older years are never walked.
+    // A quarter's class can be moved across a quarter or year boundary.
     let years = years_reaching(workspace, from, to)?;
     let mut terms = exam_terms(workspace, school);
     for event in array(workspace, "events").iter().filter(|row| visible(row)) {

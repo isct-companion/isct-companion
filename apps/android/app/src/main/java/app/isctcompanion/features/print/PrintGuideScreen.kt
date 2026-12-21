@@ -41,10 +41,8 @@ import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
-/** What the campus printer takes and the two ways in, opened from 今日's
- * print button, as on iOS: share a file to "Print via campus printer"
- * from another app, or pick one here and go straight to the print screen.
- * The picker offers only what the print screen prints, PDFs and pictures. */
+/** The two ways to print, opened from 今日's print button: share a file from
+ * another app, or pick one here. */
 @Composable
 fun PrintGuideScreen() {
     val navigator = LocalNavigator.current
@@ -80,7 +78,6 @@ fun PrintGuideScreen() {
     }
 }
 
-/** One way to print: an icon, its name and how. */
 @Composable
 private fun Way(icon: ImageVector, title: String, content: @Composable ColumnScope.() -> Unit) {
     Card {

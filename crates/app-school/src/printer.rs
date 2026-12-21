@@ -144,7 +144,6 @@ async fn installed() -> bool {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 impl CampusPrinterStatus {
-    /// A print can go ahead only with a verified account and a reachable printer.
     pub fn readiness(self) -> Result<String, CampusPrintMessage> {
         match (self.account, self.reach) {
             (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => Ok(student_id),
@@ -250,7 +249,6 @@ impl CampusPrintMessage {
     }
 }
 
-/// How a print ended, with its message for the shell.
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CampusPrintReport {
@@ -349,7 +347,6 @@ impl Media {
     }
 }
 
-/// The capabilities shared by the Windows IPP queue and the phones' print screen.
 #[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub struct Capabilities {
     /// The paper it takes; the first is the default.
@@ -382,9 +379,7 @@ pub async fn account(sessions: &SchoolSessions) -> PrinterAccount {
     PrinterAccount::of(sessions.verified_account_name(STUDENT_ACCOUNT).await)
 }
 
-/// What the printer setting, `campus-printer.status` and the agent show: the
-/// verified student ID and whether the printer answers, found together, and
-/// on the desktops whether the system has the app's queue.
+/// What the printer setting, `campus-printer.status` and the agent show.
 pub async fn status(sessions: &SchoolSessions) -> CampusPrinterStatus {
     let (account, reach) = tokio::join!(
         account(sessions),

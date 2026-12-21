@@ -3,7 +3,6 @@ package app.isctcompanion.core
 import app.isctcompanion.shared.screenNow
 import app.isctcompanion.shared.waitUntil
 import app.isctcompanion.BackgroundWake
-import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -255,10 +254,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
     }
 
-    /** Whether a print would go through now, for the app's own print screen
-     * (`CampusPrintActivity`) as it opens and when the person checks again:
-     * Core verifies the student ID and tries the printer. `null` when there
-     * is no session or the check itself failed. */
+    /** Whether a print would go through now: Core verifies the student ID and
+     * tries the printer. `null` when there is no session or the check itself
+     * failed. */
     suspend fun campusPrinterState(): CampusPrinterState? {
         start()
         val session = session ?: return null
@@ -832,9 +830,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
 
     /** What a new weekly event starts as (Core's `NewEventDraft`): the
-     * weekday and quarter of [day], at [periods] when a cell chose them,
-     * else 5–6限. */
-    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
+     * weekday and quarter of [day], at [periods]. */
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray): NewEventDraft? {
         val session = session ?: return null
         val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
         return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1

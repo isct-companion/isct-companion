@@ -11,6 +11,7 @@ import app.isctcompanion.core.CampusMapFloorPlan
 import app.isctcompanion.core.CampusMapLayerRole
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapPolygon
+import app.isctcompanion.design.Palette
 import kotlin.math.cos
 import kotlin.math.hypot
 
@@ -87,8 +88,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             return CampusMapStackHit.Floor(point)
         }
 
-        fun draw(canvas: Canvas, icons: FloorMapIcons, density: Float, drawBorder: () -> Unit) {
-            val colors = icons.palette
+        fun draw(canvas: Canvas, colors: Palette, density: Float) {
             val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
             val saved = canvas.save()
             canvas.concat(matrix)
@@ -119,7 +119,6 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             groups.forEach(::drawGroup)
             selection.highlight?.let(::drawGroup)
             canvas.restoreToCount(saved)
-            drawBorder()
         }
     }
 }

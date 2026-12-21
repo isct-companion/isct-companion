@@ -639,19 +639,14 @@ struct FloorMapView: UIViewRepresentable {
             }
         }
 
-        func draw(_ records: [CampusMapMark], on map: MKMapView,
-                  coordinateFor: (CampusMapMark) -> CLLocationCoordinate2D? = { $0.point.coordinate }) {
+        func draw(_ records: [CampusMapMark], on map: MKMapView) {
             var removed = marks
             var added: [FloorMark] = []
             for record in records {
-                guard let coordinate = coordinateFor(record) else { continue }
                 if let old = marks[record.id], old.record == record {
                     removed.removeValue(forKey: record.id)
-                    if old.coordinate.latitude != coordinate.latitude || old.coordinate.longitude != coordinate.longitude {
-                        old.coordinate = coordinate
-                    }
                 } else {
-                    added.append(FloorMark(record, coordinate: coordinate))
+                    added.append(FloorMark(record))
                 }
             }
             if !removed.isEmpty {

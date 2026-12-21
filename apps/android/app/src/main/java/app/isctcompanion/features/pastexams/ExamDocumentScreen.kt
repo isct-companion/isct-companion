@@ -34,7 +34,6 @@ import app.isctcompanion.core.ExamAction
 import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamLocalDocument
-import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.FileViewer
 import app.isctcompanion.design.shareCopy
 import app.isctcompanion.design.Theme
@@ -71,8 +70,6 @@ fun ExamDocumentScreen(id: String) {
         current?.let { documentTitle(it.document) }.orEmpty(),
         navigationIcon = { BackButton { navigator.back() } },
         actions = {
-            // A PDF or a picture goes to the campus printer from here,
-            // under the uploader's name like a shared copy.
             if (current != null && (current.viewer == Viewer.PDF || current.viewer == Viewer.IMAGE)) {
                 IconButton(onClick = { CampusPrintActivity.print(context, File(current.path), current.exportName) }) {
                     Icon(Icons.Rounded.Print, t("campusPrint.window.printToCampusPrinter"))

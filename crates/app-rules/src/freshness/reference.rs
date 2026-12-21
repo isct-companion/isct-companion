@@ -255,9 +255,9 @@ pub fn subscriptions(workspace: &Value) -> Vec<Subscription> {
         .collect()
 }
 
-/// The settings view of each subscription: its year, switch and the
-/// address its file was last read from.
-/// How its file was last read is the sync snapshot's `references` status.
+/// The settings view of each subscription: its year, switch and the address
+/// its file was last read from. How that read went is the sync snapshot's
+/// `references` status.
 pub fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
     for subscription in subscriptions(workspace) {

@@ -340,6 +340,7 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
     );
     assert!(document["tables"].get("lms_courses").is_none());
 }
+
 /// A copy restored on a device that never saw the cleared item keeps it
 /// cleared against an older copy arriving later.
 #[test]

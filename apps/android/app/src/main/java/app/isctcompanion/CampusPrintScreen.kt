@@ -98,11 +98,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Core's words for a document past its limit. */
 private fun tooLargeText(capabilities: CampusPrinterCapabilities): String =
     t("campusPrint.notice.tooLarge", "megabytes" to capabilities.maxDocumentBytes.toLong() / (1024 * 1024))
-
-// ---- The screen ----
 
 @Composable
 internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClose: () -> Unit) {
@@ -120,7 +117,6 @@ internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClo
         }
     }
     var submittedID by rememberSaveable { mutableStateOf<Long?>(null) }
-    // As on iOS: without Core's printer settings there is nothing to offer.
     val capabilities = remember { runCatching { campusPrinterCapabilities() }.getOrNull() }
     TabPage(
         t("campusPrint.window.printToCampusPrinter"),
@@ -262,7 +258,7 @@ private fun ColumnScope.SettingsView(
                         )
                     }
                 }
-                PageStrip(document, chosen = chosen.takeIf { canChoose }, enabled = canChoose, onToggle = toggle)
+                PageStrip(document, chosen = chosen.takeIf { canChoose }, onToggle = toggle)
             }
         }
 
@@ -351,7 +347,6 @@ private fun ColumnScope.SettingsView(
         )
     }
 
-    // Larger than Core takes: refused here, before anything is read.
     val tooLarge = remember(document.file) { document.isPdf && document.file.length() > capabilities.maxDocumentBytes.toLong() }
     val blocked = pagesBad || tooLarge || check !is CampusPrinterState.Ready
     BottomBar(
@@ -432,8 +427,9 @@ private fun ImagePage(document: PrintDocument, layout: CampusPrintImageLayout, t
     }
 }
 
+/** The pages in small, tapped to choose; [chosen] is null when there is nothing to choose. */
 @Composable
-private fun PageStrip(document: PrintDocument, chosen: Set<Int>?, enabled: Boolean, onToggle: (Int) -> Unit) {
+private fun PageStrip(document: PrintDocument, chosen: Set<Int>?, onToggle: (Int) -> Unit) {
     val pdf = rememberPdfPages(document.file)?.getOrNull()
     val widthPx = with(LocalDensity.current) { THUMB_WIDTH.roundToPx() }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
@@ -448,7 +444,7 @@ private fun PageStrip(document: PrintDocument, chosen: Set<Int>?, enabled: Boole
             Column(
                 Modifier
                     .alpha(if (on) 1f else 0.45f)
-                    .toggleable(value = marked, enabled = enabled, role = Role.Checkbox) { onToggle(number) }
+                    .toggleable(value = marked, enabled = chosen != null, role = Role.Checkbox) { onToggle(number) }
                     .semantics { contentDescription = label }
                     .padding(vertical = Theme.space2),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -567,8 +563,6 @@ private fun PrintCard(verticalPadding: Dp = Theme.cardPadding, content: @Composa
     }
 }
 
-/** One option: its name and its control, beside it ([inline]) or below,
- * with a rule under every row but the [last]. */
 @Composable
 private fun OptionRow(label: String, inline: Boolean = false, last: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {

@@ -158,7 +158,6 @@ async fn confirm(
             log::info!(target: "app_school::session", "the sign-in had finished after all");
             Ok(())
         }
-        // The site is under maintenance: no verdict on the credentials.
         Ok(Some(notice)) => Err(Fail::Maintenance(notice)),
         // Also a verdict: the account holds as after any other 429.
         Err(super::site::SsoError::Walk(limited @ WalkError::RateLimited(_))) => {

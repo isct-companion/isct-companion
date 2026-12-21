@@ -46,7 +46,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 uuid = { version = "1", features = ["v4", "v7"] }
 base64 = "0.23"
 # TLS comes from Core: build clients with `app_core::process::client_builder()`.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy", "json", "form", "stream", "cookies"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy", "json"] }
 url = "2.5"
 tauri-plugin-clipboard-manager = "2"
 # The embedded MCP HTTP transport.
@@ -57,7 +57,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 # Native v2 EXE and macOS tar.gz updates; legacy v1 ZIP installers are unused.
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
 # This device's addresses, for Core to tell the campus network apart
-# (campus Wi-Fi and the campus VPN).
+# (campus_vpn/mod.rs).
 if-addrs = "0.15"
 
 # A second launch shows the running app's hidden window instead of starting
@@ -77,7 +77,7 @@ libc = "0.2"
 objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext", "LAError", "LAPublicDefines"] }
 block2 = "0.6"
 objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKError", "CKRecord", "CKRecordID", "block2"] }
-# Campus Wi-Fi: interface address notifications and the Wi-Fi interface (campus_wifi/macos.rs).
+# The Wi-Fi interface and its address changes (campus_wifi/macos.rs).
 socket2 = { version = "0.6", features = ["all"] }
 objc2-core-wlan = { version = "0.3.2", default-features = false, features = ["std", "CWWiFiClient", "CWInterface"] }
 # The computer name the restore list shows for this Mac (cloud_sync.rs).
@@ -106,7 +106,8 @@ windows-version = "0.1"
 # CF_HDROP and the share UI for a course file (file_share_windows.rs), and
 # the campus VPN service check and UAC install (vpn_windows.rs), and suspend,
 # resume, network interface and clock changes (system_events/windows.rs), and
-# joining the campus Wi-Fi (campus_wifi/windows.rs); the version tauri and wry already use.
+# joining the campus Wi-Fi (campus_wifi/windows.rs); the version tauri and wry
+# already use.
 windows = { version = "0.62", features = [
     "ApplicationModel_DataTransfer",
     "Foundation_Collections",

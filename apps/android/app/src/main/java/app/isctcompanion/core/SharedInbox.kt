@@ -24,7 +24,6 @@ object SharedInbox {
 
     private data class Upload(val id: String, val selection: Selection, val receipt: UploadReceipt)
 
-    /** The upload that did not reach the draft area, and why. */
     data class FailedUpload(val id: String, val text: String)
 
     private var generation = 0L

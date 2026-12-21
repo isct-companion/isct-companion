@@ -25,7 +25,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -79,7 +78,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.CourseContent
 import app.isctcompanion.core.CourseDetail
-import app.isctcompanion.core.CourseKey
 import app.isctcompanion.core.ExamView
 import app.isctcompanion.core.LessonContent
 import app.isctcompanion.core.LessonItem

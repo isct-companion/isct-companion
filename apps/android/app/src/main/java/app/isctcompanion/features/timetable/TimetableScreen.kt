@@ -140,9 +140,8 @@ private const val weekCenter = weekPages / 2
  * (`TimetableYear`). A long press marks one session as an exam, a quiz or
  * 休講 (choosing the checked mark again makes it a plain class); the header
  * exports the quarter as an .ics. A weekly event is added from a long press
- * on an empty cell (that day and periods), and a
- * long press on one opens it to edit or delete; adding and planning courses
- * stay on desktop. */
+ * on an empty cell (that day and periods), and a long press on one opens it to
+ * edit or delete; adding and planning courses stay on desktop. */
 @Composable
 fun TimetableScreen() {
     val model = LocalModel.current
@@ -617,8 +616,7 @@ private fun DayColumn(
     }
 }
 
-/** One cell per teaching block under the classes: a long press opens a
- * new weekly event there. */
+/** One cell per teaching block, under the classes. */
 @Composable
 private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray) -> Unit) {
     Box(Modifier.fillMaxSize()) {

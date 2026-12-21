@@ -539,23 +539,6 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
         // A view is not one a script opened, so only popups close this way.
         if page.parent != nil { closePopup(page.id) }
     }
-
-    /// `window.print()`: the system print panel for a page on screen.
-    @MainActor fileprivate func printPage(_ page: SchoolPage) {
-        guard let presenter = presenter(for: page) else { return }
-        let controller = UIPrintInteractionController.shared
-        let info = UIPrintInfo.printInfo()
-        info.outputType = .general
-        info.jobName = page.webView.title ?? ""
-        controller.printInfo = info
-        controller.printFormatter = page.webView.viewPrintFormatter()
-        if presenter.traitCollection.userInterfaceIdiom == .pad {
-            let view = page.webView
-            controller.present(from: CGRect(x: view.bounds.midX, y: view.bounds.minY, width: 1, height: 1), in: view, animated: true)
-        } else {
-            controller.present(animated: true)
-        }
-    }
 }
 
 /// A page dialog's answer, given to WebKit exactly once: a string is OK (the

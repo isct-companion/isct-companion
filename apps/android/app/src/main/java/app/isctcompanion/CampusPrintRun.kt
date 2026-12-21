@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Core's words for how a print ended or why it would not go through. */
 internal fun text(message: CampusPrintMessage): String =
     t(message.key, *message.args.map { (name, value) -> Pair<String, Any>(name, value) }.toTypedArray())
 
@@ -81,9 +80,7 @@ internal object CampusPrintRun {
                 runCatching { op.value() }
                 refresh(app.model)
                 val ended = current.value as? CampusPrintProgress.Ended
-                // As on iOS: a notification only when the app is not in
-                // front. In front, the print screen or the app's own
-                // dialog (CampusPrintResultDialog) shows how it ended.
+                // In front, the print screen or CampusPrintResultDialog says so.
                 if (ended != null && ended.id == id && !inFront()) notify(app, ended)
             } finally {
                 CampusPrintSending.release(app)
@@ -119,7 +116,6 @@ internal object CampusPrintRun {
     private const val RESULT_CHANNEL = "campus-print-result"
     private const val RESULT_ID = 7303
 }
-
 
 /** Return the result to the app even when system notifications are disabled. */
 @Composable

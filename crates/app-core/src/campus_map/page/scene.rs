@@ -64,9 +64,8 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
-                    // The stack shows where the room is at a glance, so the
-                    // raised floor carries no names or icons: only the floor
-                    // and the picked room's highlight. The card names it.
+                    // No names or icons on the raised floor: the stack shows
+                    // where the room is at a glance, and the card names it.
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,

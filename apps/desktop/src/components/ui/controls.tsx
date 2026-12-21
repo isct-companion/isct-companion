@@ -179,9 +179,7 @@ export function MoreToggle({
   onToggle,
 }: {
   open: boolean;
-  /** The rows the fold hides. */
   count: number;
-  /** What the folded button says instead of "N more". */
   label?: string;
   onToggle: () => void;
 }) {

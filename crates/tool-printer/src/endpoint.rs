@@ -5,6 +5,5 @@
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
 pub(crate) const QUEUE: &str = "kyocera";
-/// The campus device on the standard LPD port.
 pub const ADDRESS: SocketAddr =
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(172, 20, 83, 212), 515));

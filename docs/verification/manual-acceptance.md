@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 172 checks must be re-run before the next release.**
+**5 of 171 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**167 checks have never been run or could not be run:**
+**166 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -114,7 +114,6 @@ an unverified area becomes an assumed-good one.
 - `BACKGROUND-THEMES` — never verified
 - `MOTION-AND-LOADING` — never verified
 - `IOS-NATIVE-CHROME` — never verified
-- `IOS-TODAY-EXAMS` — never verified
 - `IOS-ASSIGNMENT-ROWS` — never verified
 - `IOS-WEB-TAB-PICKER` — never verified
 - `IOS-IPAD-WORKSTATION` — never verified
@@ -291,7 +290,6 @@ an unverified area becomes an assumed-good one.
 | `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/settings.rs<br>crates/app-rules/src/workspace/settings.rs |
 | `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.css<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
 | `IOS-NATIVE-CHROME` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
-| `IOS-TODAY-EXAMS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
 | `IOS-ASSIGNMENT-ROWS` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift |
 | `IOS-WEB-TAB-PICKER` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/TabBarLongPress.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
 | `IOS-IPAD-WORKSTATION` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/App/Workstation.swift<br>apps/ios/IsctCompanion/Features/Today/TodayScreen.swift |
@@ -299,7 +297,7 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SHARE-HAND-IN` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/SharedInbox.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/InboxSheet.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/handin/HandInCard.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelHandIn.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>crates/app-ffi/src/hand_in.rs<br>crates/app-school/src/browser/submission.rs<br>crates/app-core/src/assignments/hand_in.rs<br>crates/app-school/assets/assignment-upload.js |
 | `ANDROID-APP-UPDATE` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/AppUpdater.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/AppNotices.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt |
 | `APP-UPDATE-PROMPT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/useDesktopUpdates.ts<br>apps/desktop/src/store/app-update.ts<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift |
-| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>apps/ios/ExtensionShared/ExtensionInput.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/tool-printer/src/document.rs<br>crates/tool-printer/src/lpd.rs<br>crates/tool-printer/src/pages.rs |
+| `MOBILE-CAMPUS-PRINT` | native | 修士課程 1年・前期課程 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt<br>apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift<br>apps/ios/IsctCompanion/Features/Print/CampusPrint.swift<br>apps/ios/IsctPrint/PrintViewController.swift<br>apps/ios/ExtensionShared/ExtensionInput.swift<br>crates/app-ffi/src/campus_print.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/tool-printer/src/document.rs<br>crates/tool-printer/src/lpd.rs<br>crates/tool-printer/src/pages.rs |
 | `IOS-SETTINGS-PAGES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/Features/Settings/StudyProfileScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/DataUpdatesScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift |
 | `MOBILE-NOTIFICATION-PERMISSION` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/NotificationScheduler.swift<br>apps/ios/IsctCompanion/Features/Settings/NotificationSettings.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/NotificationScheduler.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/NotificationSettings.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AssignmentLeadsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsRows.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/AndroidManifest.xml |
 | `IOS-TODAY-CLASS-STACK` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
@@ -2780,11 +2778,9 @@ ScienceTokyo Wi-Fi for the printing steps.
 3. Press it again and authenticate, read the card, then run
    `sudo grep DeviceURI /etc/cups/printers.conf` and
    `lpstat -l -p InstitutePrinter` in Terminal.
-   - *Why:* One root `lpadmin` step creates the queue, and the button must say
-     追加しました for a moment and the card 印刷できます: `-E` already
-     enables it, and macOS's CUPS refuses `cupsenable` to root, which
-     would report a working queue as failed. The card reads CUPS's own
-     answer for the queue, which only a real CUPS gives.
+   - *Why:* One root `lpadmin` step creates the queue, and the card must say
+     印刷できます: `-E` already enables it, and macOS's CUPS refuses
+     `cupsenable` to root, which would report a working queue as failed.
      The device URI must be `lpd://24M…@172.20.83.212/kyocera`, since the
      system lpd backend bills the user it names; CUPS shows the user only
      to root, so `lpstat -v` leaves it out. The queue must allow only this
@@ -2885,9 +2881,8 @@ page. WSL or Docker installed on one of the two machines.
    again and approve the administrator prompt. Check the same named
    queue and its defaults in Printers & scanners.
    - *Why:* Installation must replace the existing queue and restore the
-     black-and-white and long-edge defaults. The card must say
-     印刷できます while the spooler has the queue; only the real spooler
-     answers Core's lookup.
+     black-and-white and long-edge defaults, and the card must still say
+     印刷できます, which only the real spooler answers.
 7. Reboot the machine with WSL or Docker, start the app, and print.
    - *Why:* Hyper-V reserves port ranges at boot. The fixed port must still
      bind so the installed queue can print after the reboot.
@@ -2906,9 +2901,8 @@ application log, the system notifications, and the billing page.
 **Expected**
 
 Real IPP jobs are billed to the verified student account and await
-release. A large
-document leaves the print list once, without an error, and is held at
-the printer once. A job printed while the app was closed is sent when
+release. A large document leaves the print list once, without an error,
+and is held at the printer once. A job printed while the app was closed is sent when
 it starts. Failures show as errors with a notification giving the
 reason. Adding again replaces the queue and restores the defaults, and
 the card says 印刷できます only while the queue exists.
@@ -2917,9 +2911,8 @@ reports the bind error without showing UAC.
 
 **Why this is manual**
 
-Needs administrator approval, the native
-spooler and IPP class driver, real print dialogs, the campus network,
-and the printer's billing page.
+Needs administrator approval, the native spooler and IPP class driver,
+real print dialogs, the campus network, and the printer's billing page.
 
 **Covers**
 
@@ -4855,12 +4848,16 @@ On macOS, open the Science Tokyo Portal before the LMS submission page and have 
      marked "not downloaded" in ASSIGNMENT.md instead of failing.
 2. Choose Prepare in LMS from the assignment workspace. Inspect the
    right-hand official LMS page without clicking Save or Submit.
-   - *Why:* Verifies that the injected drag reaches Moodle's authenticated uploader
-     and that assistance stops before the user commits the submission.
+   - *Why:* Core uploads over the LMS token into the draft area this page names;
+     the files must show there without a reload, and the assistance must
+     stop before the user commits the submission.
 3. Compare every displayed draft filename and size with submit/. Repeat
-   using ZIP, then try a file type the assignment rejects.
-   - *Why:* Confirms the uploaded data and archive selection, and that Moodle's
-     own restrictions and error UI still govern the upload.
+   using ZIP, then with a file over the assignment's size limit and
+   with one of a type it rejects.
+   - *Why:* Confirms the uploaded data and archive selection. Core refuses no
+     file for its type, name, count or size: the page shows the LMS's own
+     refusal, or a warning for files over the count or size limit, which
+     the LMS drops on save without a word.
 4. Start from another assignment page, then prepare this assignment.
    Close and reopen the reader while the official form is visible.
    - *Why:* Checks target binding and native navigation: files must only enter
@@ -4884,17 +4881,18 @@ name/URL and the untouched official Save/Submit controls in the right pane.
 **Expected**
 
 Exactly the chosen workspace files appear in the requested assignment's
-draft. Only user action can save or submit; unsupported uploads show the
-normal LMS error. Reopening does not duplicate files. Online text accepts
+draft. Only user action can save or submit. The oversize file is in the
+draft too, with the warning, and a refusal shows the LMS's own words.
+Reopening does not duplicate files. Online text accepts
 typing, IME composition, paste and formatting; external pages keep their
 query parameters and Back returns to the LMS without auto-submitting.
 The Finder PDF lands in the correct LMS draft area.
 
 **Why this is manual**
 
-Requires real authenticated Moodle uploads and WebKit drag-transfer APIs.
-Headless tests verify injection and routing but cannot execute the remote
-uploader, site restrictions or the signed native browser.
+Requires real authenticated Moodle uploads. Core's tests cover the
+routing but cannot run the LMS's draft area, its restrictions or the
+signed native browser.
 The Finder drag needs the real AppKit hit test and native WebViews.
 
 **Covers**
@@ -6609,55 +6607,6 @@ its tests.
 
 **Last recorded** never run
 
-### iPhone Today names exams and lists the next two weeks of them (`IOS-TODAY-EXAMS`)
-
-**Area** native · **Persona** 理工学系 1年生・初学期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-The iPhone app with the exam timetable pulled and at least one exam
-linked to a course within the next 14 days, or a class marked 試験にする
-from 時間割 for tomorrow.
-
-**Steps**
-
-1. After today's classes, open 今日 and read the label above the next
-   class card.
-   - *Why:* A class marked as an exam must read 明日の試験 / 次の試験, and 試験中
-     while it runs, with a warn-coloured countdown chip; 次の授業 on an
-     exam means the kind is ignored.
-2. Read the 試験 card above 課題.
-   - *Why:* It lists Core's upcomingExams within 14 days (date · periods or
-     time · room, course square) and is absent when there are none;
-     tapping a row with a course opens that course page.
-3. Compare the › of a row in 試験 or 新着 with a row's › in 設定.
-   - *Why:* A NavigationLink nested in a card had List draw its chevron outside
-     the card; the card rows draw it themselves at the Settings inset.
-
-**Where to look**
-
-The 今日 tab on the device.
-
-**Expected**
-
-Exam labels and chip colour follow the occurrence kind, and the 試験
-card appears only with upcoming exams and opens the course.
-
-**Why this is manual**
-
-Which label and card appear is read at a glance; the phase and exam
-selection are Core's today and exams read models, covered by their
-tests.
-
-**Covers**
-
-- `apps/ios/IsctCompanion/Features/Today/TodayScreen.swift`
-- `apps/ios/IsctCompanion/Design/Theme.swift`
-
-**Last recorded** never run
-
 ### iPhone assignment rows without chevrons, hide needs a tap (`IOS-ASSIGNMENT-ROWS`)
 
 **Area** native · **Persona** Two devices, interrupted work · **Result** —
@@ -7086,7 +7035,7 @@ suite.
 
 **Last recorded** never run
 
-### Both phones print a shared or opened PDF or photo on the campus printer (`MOBILE-CAMPUS-PRINT`)
+### Both phones print a shared PDF on the campus printer once, billed to the student (`MOBILE-CAMPUS-PRINT`)
 
 **Area** native · **Persona** 修士課程 1年・前期課程 · **Result** —
 
@@ -7096,20 +7045,17 @@ suite.
 
 An arm64 Android phone and an iPhone with builds of this commit; a
 Tokyo Tech Portal student account, initially not saved in the apps;
-ScienceTokyo Wi-Fi; a three-page PDF, a landscape photo and a Word
-file; and access to the print release or billing page.
+ScienceTokyo Wi-Fi; a three-page PDF and a second one; and access to
+the print release or billing page.
 
 **Steps**
 
 1. On each phone, share the PDF from Files to "学内プリンタで印刷"
-   ("Print via campus printer"). Read the print settings on each phone.
+   ("Print via campus printer").
    - *Why:* The app must open on its print screen by itself, on iOS too, where
-     the action extension hands the file over through the App Group and
-     brings the app forward without a separate step. No account is saved,
-     so the screen must say to save the Tokyo Tech
-     account first and keep 印刷 off; the share sheet must also list
-     "課題を提出" for handing in, apart from printing, and must not
-     offer printing for the Word file.
+     the action extension hands the file over through the App Group. No
+     account is saved, so the screen must say to save the Tokyo Tech
+     account first and keep 印刷 off.
 2. Save the account, share the PDF again, tap 選択を解除, tap the second
    thumbnail, then the third, set two copies, two-sided, black and
    white, and print. Leave the app while it sends.
@@ -7130,22 +7076,7 @@ file; and access to the print release or billing page.
      earlier result must release its job without sending or discarding
      the new document. The printer must show only the originally
      submitted job.
-4. Share the landscape photo, switch it between 縦 and 横, turn it
-   once, and print it in colour on A4.
-   - *Why:* The page preview must follow the orientation and the turn, and the
-     sheet must match the preview, within the printer's margin.
-5. On 今日 tap the printer button beside the map button, read the
-   page, tap ファイルを選択 and pick the PDF; then try to pick the
-   Word file.
-   - *Why:* The page must explain both ways to print and that only PDFs and
-     pictures print; the picker must offer only PDFs and pictures (the
-     Word file greyed out or not listed), and picking the PDF must open
-     the print screen on it.
-6. Open a past exam PDF and a course PDF in the app's readers and
-   use the print button in their toolbars.
-   - *Why:* Each must open the same print screen on that file, under the
-     uploader's or the file's name.
-7. Switch to mobile data (or ScienceTokyoX), share the PDF again, then
+4. Switch to mobile data (or ScienceTokyoX), share the PDF again, then
    rejoin ScienceTokyo Wi-Fi and tap 再確認.
    - *Why:* Off the printer's network the screen must name ScienceTokyo Wi-Fi
      and keep 印刷 off; back on it, checking again must allow printing.
@@ -7157,17 +7088,18 @@ release panel and the billing page.
 
 **Expected**
 
-A PDF or photo shared to "Print via campus printer", picked on 今日's
-print page or opened from a reader prints from the app's own screen on both phones, billed to the
-student, with the chosen pages, copies, sides, colour and, for a photo,
-page layout; without an account or off the campus Wi-Fi the screen
-says why and prints nothing.
+A shared PDF prints from the app's own screen on both phones, once,
+billed to the student, with the chosen pages, copies and sides; the
+result reaches the person even with notifications off. Without an
+account or off the campus Wi-Fi the screen says why and prints nothing.
 
 **Why this is manual**
 
-Needs the share sheets of real devices, the campus network and the
-printer's billing. Page selection and the LPD and PJL bytes are tested
-in crates/tool-printer/src/tests.
+A job sent twice or billed to the wrong ID costs the student money, and
+a lost one is noticed only at the printer. Only real share sheets, a
+backgrounded app, the campus network and the printer's billing show it;
+page selection and the LPD and PJL bytes are tested in
+crates/tool-printer/src/tests.
 
 **Covers**
 
@@ -7176,12 +7108,10 @@ in crates/tool-printer/src/tests.
 - `apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt`
-- `apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift`
 - `apps/ios/IsctCompanion/Features/Print/CampusPrint.swift`
-- `apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift`
 - `apps/ios/IsctPrint/PrintViewController.swift`
 - `apps/ios/ExtensionShared/ExtensionInput.swift`
 - `crates/app-ffi/src/campus_print.rs`

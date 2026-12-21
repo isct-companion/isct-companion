@@ -150,7 +150,6 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .all(|pair| pair[0].base_m > pair[1].base_m));
         assert!(overview.levels.iter().filter(|l| l.entered).count() > 1);
         let level_id = level.to_string();
-        // W9-324, where the flat floor names it.
         let label = found
             .marks
             .iter()

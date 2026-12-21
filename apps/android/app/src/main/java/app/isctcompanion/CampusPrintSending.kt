@@ -12,15 +12,10 @@ import android.util.Log
 import app.isctcompanion.design.t
 
 /**
- * Keeps the app awake while a print job is read and sent. Once the person
- * leaves the print screen, the app is in the background, and HyperOS
- * freezes it within seconds (as it does a browser sign-in, see
+ * Keeps the app awake while a print job is read and sent. HyperOS freezes an
+ * app in the background within seconds (as it does a browser sign-in, see
  * `SignInService`): the job would wait, half sent, until the app is opened
- * again. A short foreground service with a quiet "Sending…" notification
- * keeps it running until the job is done; Android ends it after three
- * minutes at most.
- *
- * The print screen starts it as it sends, while the app is in front.
+ * again. Android ends a short service after three minutes at most.
  */
 class CampusPrintSending : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -48,7 +43,6 @@ class CampusPrintSending : Service() {
         private const val TAG = "isct-print"
         private var held = 0
 
-        /** One job starts; the first one keeps the app awake. */
         @Synchronized
         fun hold(context: Context) {
             held += 1
@@ -61,10 +55,8 @@ class CampusPrintSending : Service() {
             }
         }
 
-        /** One job ends; the last one lets the app sleep again. */
         @Synchronized
         fun release(context: Context) {
-            if (held == 0) return
             held -= 1
             if (held == 0) context.stopService(Intent(context, CampusPrintSending::class.java))
         }

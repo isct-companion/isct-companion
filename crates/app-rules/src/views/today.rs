@@ -564,8 +564,7 @@ pub(crate) fn today_view(
     Ok(view)
 }
 
-/// Today's new items, the same on every platform: the first few, and the
-/// rest for the fold under them.
+/// The first few of Today's new items, and the rest for the fold under them.
 pub(super) fn recent_items(
     workspace: &Value,
     now: DateTime<FixedOffset>,
@@ -584,8 +583,7 @@ pub fn unseen_recent(workspace: &Value, now: DateTime<FixedOffset>) -> Vec<(Stri
         .collect()
 }
 
-/// A new recent item with its `recentSeen` entry: the key and the
-/// time of its news, which seeing it records.
+/// A new recent item with its `recentSeen` key and version.
 struct Unseen {
     key: String,
     version: String,

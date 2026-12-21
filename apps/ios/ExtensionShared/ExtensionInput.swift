@@ -21,8 +21,6 @@ enum ExtensionInput {
         }
     }
 
-    /// Where the app opens: its hand-in inbox, or the print screen on the
-    /// file the "Print via campus printer" action handed over.
     enum Destination: String {
         case inbox
         case print

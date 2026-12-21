@@ -103,7 +103,6 @@ struct TodayScreen: View {
                     .foregroundStyle(Theme.ink)
             }
             Spacer()
-            // How to print on the campus printer, and a file to print.
             Button { push(PrintGuideRoute()) } label: {
                 Image(systemName: "printer")
                     .font(.body.weight(.semibold))

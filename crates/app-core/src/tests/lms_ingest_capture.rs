@@ -15,7 +15,6 @@ fn missing(connection: &rusqlite::Connection, table: &str, id: &str) -> bool {
         .unwrap()
 }
 
-/// The items LMS ingest stamped as shown to the student for the first time.
 fn stamped_new(connection: &rusqlite::Connection) -> Vec<String> {
     let mut statement = connection
         .prepare(

@@ -221,9 +221,8 @@ internal class FloorPainter(private val view: MapView) {
         drawnStack = picture
     }
 
-    fun canActivate(item: PlacedMark, source: CampusMapScene): Boolean {
-        return scene === source && item.hash == source.dataHash && item.level == source.levelId && !source.stacked
-    }
+    fun canActivate(item: PlacedMark, source: CampusMapScene): Boolean =
+        scene === source && item.hash == source.dataHash && item.level == source.levelId
 
     /** MapLibre's compass and attribution button sit clear of the page's
      * controls: the compass heads the rail, the button rests on the panel. */

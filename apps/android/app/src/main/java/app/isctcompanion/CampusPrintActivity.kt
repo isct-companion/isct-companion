@@ -12,16 +12,10 @@ import app.isctcompanion.design.IsctTheme
 import java.io.File
 
 /**
- * The app's own print screen, "Print to campus printer" in the share sheet.
- *
- * A shared PDF or image opens here instead of in the system's print dialog,
- * so the campus printer is reached the same way on every phone, whatever
- * the maker did to that dialog (HyperOS lists only its built-in printers
- * in its own). The person picks pages from the thumbnails or by number,
- * copies, sides and colour; Core checks the account and the printer as the
- * screen opens, keeps only the chosen pages, bills the student ID and
- * sends. The send outlives the screen ([CampusPrintRun]): the person may
- * leave, and a notification tells how it ended.
+ * The app's own print screen, "Print via campus printer" in the share sheet.
+ * The system's print dialog would not do: makers change it, and HyperOS lists
+ * only its built-in printers. The send outlives the screen
+ * ([CampusPrintRun]).
  *
  * The shared file is copied into the cache first: the sender's read grant
  * ends with this activity, and the thumbnails and the send read it later.

@@ -9,9 +9,7 @@
 //! reported and not retried.
 //!
 //! Core runs the sign-in (`campus_wifi::connect`) over a client bound to the
-//! Wi-Fi (`campus_wifi::bound`). The system half (`system`) finds the
-//! interface, joins ScienceTokyo, reports address changes and reads the
-//! lease's DNS server.
+//! Wi-Fi (`campus_wifi::bound`); `system` is the part each OS does its own way.
 use crate::CommandError;
 
 use app_core::{
@@ -33,7 +31,6 @@ mod system;
 #[path = "windows.rs"]
 mod system;
 
-/// What the Wi-Fi interface is on right now, checked when the page opens.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum CampusWifiStatus {
@@ -103,7 +100,6 @@ async fn connect(
     Ok(outcome)
 }
 
-/// This computer's Wi-Fi interface, as Core's ports.
 struct Wifi {
     interface: String,
 }

@@ -1,5 +1,3 @@
-//! The Windows print spooler, asked whether it has a queue.
-
 use windows::{
     core::HSTRING,
     Win32::{
@@ -12,8 +10,7 @@ use windows::{
 };
 
 /// Whether the spooler has the queue `name`. A queue being deleted does not
-/// count: it still opens until its last job ends. Blocks for the call: the
-/// spooler may take its time to answer.
+/// count: it still opens until its last job ends. Blocks for the call.
 pub fn has_queue(name: &str) -> windows::core::Result<bool> {
     let mut printer = PRINTER_HANDLE::default();
     // SAFETY: the name and the handle's slot outlive the call, and the handle

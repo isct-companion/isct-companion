@@ -44,8 +44,7 @@ enum SharedInbox {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
 
-    /// Where a share waits: to be handed in, or to be printed on the campus
-    /// printer (the "Print via campus printer" action).
+    /// What a share waits for.
     enum Box: String {
         case handIn = "HandIn"
         case print = "Print"

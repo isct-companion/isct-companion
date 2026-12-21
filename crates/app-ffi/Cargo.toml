@@ -34,7 +34,6 @@ async-trait = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 url = "2.5"
-# Core's application log keeps this crate's records (campus_wifi.rs).
 log = "0.4"
 
 # Android TLS: rustls-platform-verifier needs the app Context through JNI
@@ -45,8 +44,6 @@ app-core = { path = "../app-core", features = ["campus-printer"] }
 jni = { version = "0.22", default-features = false }
 rustls-platform-verifier = "0.7"
 
-# The campus printer behind the app's own print screen and its share sheet
-# entry (campus_print.rs).
 [target.'cfg(target_os = "ios")'.dependencies]
 app-core = { path = "../app-core", features = ["campus-printer"] }
 

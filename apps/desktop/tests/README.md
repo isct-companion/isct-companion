@@ -31,7 +31,7 @@ with `// @vitest-environment jsdom`; everything else runs in plain node.
 | ---------------------------------------------------------------- | -------------------------------------------------- |
 | Dates, quarters, timetable geometry, locales, text, message keys | `unit/schedule-and-dates`, `unit/text-and-locales` |
 | LMS files, previews, lessons, assignments, OCR input             | `unit/lms-content`                                 |
-| School hosts, sessions, injected web scripts                     | `unit/school-sites`                                |
+| School view bounds, school sessions                              | `unit/school-sites`                                |
 | Bridge contracts, capability policy, query caches, store, routes | `unit/workspace-store`                             |
 | Build/release tooling, generated artifacts                       | `unit/tooling`                                     |
 | Shell navigation, retention, shortcuts                           | `e2e/app-shell`                                    |

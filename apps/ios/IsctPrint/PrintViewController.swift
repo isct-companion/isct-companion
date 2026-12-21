@@ -2,10 +2,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Receives one document while the provider's grant is live, then brings
-/// the app forward on its print screen, as "Hand in assignment" brings it
-/// forward on its inbox. Should the app not open, the file waits in the App
-/// Group and the sheet says to open the app.
+/// Receives one document while the provider's grant is live, then brings the
+/// app forward on its print screen. Should the app not open, the file waits
+/// in the App Group and the sheet says to open the app.
 final class PrintViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
