@@ -195,9 +195,8 @@ After a successful TestFlight upload, **Release / iOS** passes that upload's
 marketing version and build number to **Release / App Store Metadata**. It waits up to
 30 minutes for Apple to process that exact build, applies the checked-in
 screenshots and `docs/releases/<version>.md` as What's New, and selects the
-build. An initial release submits
-for App Store review with automatic release after approval. A same-version
-refresh only updates the editable App Store draft. Turning the variable off
-keeps TestFlight uploads running. Re-running a version already submitted leaves
-its selected build and metadata in place. An older run cannot rename a newer
-editable version.
+build. It then submits for App Store review with automatic release after
+approval, for a same-version refresh too. Turning the variable off keeps
+TestFlight uploads running. A version already in review or on sale keeps its
+selected build and metadata. A withdrawn or rejected one is submitted again.
+An older run cannot rename a newer editable version.

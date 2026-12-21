@@ -234,6 +234,16 @@
      "kind": "cond",
      "name": "已有版本",
      "def": "目标版本是否已经发布"
+    },
+    {
+     "kind": "cond",
+     "name": "商店状态",
+     "def": "目标版本在 App Store Connect 里的审核或上架状态"
+    },
+    {
+     "kind": "object",
+     "name": "App Store 审核",
+     "def": "把已上传 TestFlight 的构建提交 Apple 审核"
     }
    ]
   },
