@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Finished check-board updates all go: each PR run starts two, and they
-      # would push CI and Release checks runs out of the 25 kept.
+      # would push CI runs out of the 25 kept.
       - name: Keep the latest page of workflow runs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,10 +29,12 @@ jobs:
           # Keep successful candidate runs for the lifetime of their distribution artifacts.
           # Collect every page before deleting anything so page boundaries stay stable.
           gh api --paginate "$endpoint?per_page=100" \
-            --jq '.workflow_runs[] | {id, created_at, status, conclusion, path}' |
+            --jq '.workflow_runs[] | {id, created_at, updated_at, status, conclusion, path, event, head_branch}' |
             jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse
-              | map(select((.path == ".github/workflows/release-checks.yml" and .conclusion == "success"
-                  and (.created_at | fromdateiso8601) > now - 14 * 86400) | not))
+              | map(select(((.path == ".github/workflows/release-checks.yml" or
+                  (.path == ".github/workflows/platform-checks.yml" and .event == "pull_request"
+                    and (.head_branch // "" | startswith("release/")))) and .conclusion == "success"
+                  and (.updated_at | fromdateiso8601) > now - 14 * 86400) | not))
               | group_by(.path == ".github/workflows/pr-check-board.yml")
               | (.[0][25:] + (.[1] // []))[] | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
 

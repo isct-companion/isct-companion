@@ -42,10 +42,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # A release PR looks up its candidate's Release checks run.
+      # The queue checks the release PR's source and artifacts before merging.
       actions: read
+      pull-requests: read
     # One output per job below; each job and the result gate read only these.
     outputs:
+      full: ${{ inputs.full || steps.route.outputs.release == 'true' }}
+      release: ${{ steps.route.outputs.release || 'false' }}
       frontend: ${{ steps.route.outputs.frontend }}
       apple: ${{ steps.route.outputs.apple }}
       windows: ${{ steps.route.outputs.windows }}
@@ -99,12 +102,18 @@ jobs:
             pull_request)
               if [[ "$PR_BASE" == main && "$PR_HEAD" == release/* ]]; then
                 test "$PR_HEAD_REPO" = "$GH_REPO" || { echo "Open release PRs from this repository." >&2; exit 1; }
-                bash scripts/release/verify-candidate.sh candidate "$PR_HEAD" "$PR_HEAD_SHA" "$GITHUB_SHA"
+                if [[ "$PR_DRAFT" == false ]]; then
+                  bash scripts/release/verify-candidate.sh tree "$PR_HEAD_SHA" "$GITHUB_SHA"
+                  echo "release=true" >> "$GITHUB_OUTPUT"
+                  bash "$route" --full --all | tee -a "$GITHUB_OUTPUT"
+                  exit 0
+                fi
               fi
               # Jobs build this same merge commit. Its first parent is the base.
               range=(HEAD^1 HEAD)
               ;;
             merge_group)
+              bash scripts/release/verify-candidate.sh queue "$BRANCH" "$GITHUB_SHA"
               if [[ -n "$MERGE_GROUP_BASE" ]] && git cat-file -e "$MERGE_GROUP_BASE^{commit}" 2>/dev/null; then
                 range=("$MERGE_GROUP_BASE" HEAD)
               else
@@ -146,6 +155,20 @@ jobs:
           name: deferred-checks-${{ github.run_attempt }}
           path: ${{ runner.temp }}/deferred-checks
           retention-days: 30
+
+  release:
+    name: Release packages
+    needs: route
+    if: >-
+      needs.route.outputs.release == 'true' && github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release/')
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/release-checks.yml
+    secrets: inherit
 
   app-store-tools:
     name: Release / App Store tooling
@@ -213,37 +236,37 @@ jobs:
       # The release suite lints and tests instead of checking: its own key.
       - uses: ./.github/actions/rust-caches
         with:
-          key: ${{ inputs.full && 'full' || '' }}
+          key: ${{ needs.route.outputs.full == 'true' && 'full' || '' }}
           cache-on-failure: true
           compiler-cache: true
       # Any warning fails, dead code and unreachable pub included: the
       # desktop's own feature set, which a --workspace build would mix with
       # the phones'. The full suite's clippy covers test targets.
       - name: Check desktop
-        if: "!inputs.full"
+        if: "needs.route.outputs.full != 'true'"
         shell: bash
         run: |
           cargo check -p isct-companion -p tool-vpn-helper --locked --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
       - name: Prepare Isct-Data fixtures
-        if: inputs.full
+        if: needs.route.outputs.full == 'true'
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       # The same lint as the Mac job: each OS compiles code the other never sees.
       # app-ffi needs the phones' features, which a build with the shell mixes up
       # and fails: Native Core SDK checks it.
       - name: Desktop lint
-        if: inputs.full
+        if: needs.route.outputs.full == 'true'
         run: cargo clippy --workspace --exclude app-ffi --all-targets --locked -- -D warnings
       # GitHub's Windows Server image cannot start the Tauri GUI test host
       # (STATUS_ENTRYPOINT_NOT_FOUND), so the shell's tests only compile and link.
-      - if: inputs.full
+      - if: needs.route.outputs.full == 'true'
         run: cargo test -p isct-companion --locked --no-run
       # Everything else runs: Unix accepts what Windows refuses, so a compile
       # alone misses it (1.3.0 could not open its data folder on Windows). The
       # features are the shell's, which leaving it out would otherwise turn off.
       # app-ffi only serves the phones; Native Core SDK runs its tests.
       - name: Core and adapter tests
-        if: inputs.full
+        if: needs.route.outputs.full == 'true'
         run: >-
           cargo test --workspace --exclude isct-companion --exclude app-ffi --locked --no-fail-fast
           --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
@@ -256,7 +279,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(inputs.full && '["aarch64-apple-darwin","x86_64-apple-darwin"]' || '["aarch64-apple-darwin"]') }}
+        target: ${{ fromJSON(needs.route.outputs.full == 'true' && '["aarch64-apple-darwin","x86_64-apple-darwin"]' || '["aarch64-apple-darwin"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -264,7 +287,7 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: ./.github/actions/rust-caches
         with:
-          key: ${{ matrix.target }}${{ inputs.full && '-full' || '' }}
+          key: ${{ matrix.target }}${{ needs.route.outputs.full == 'true' && '-full' || '' }}
           cache-on-failure: true
           compiler-cache: true
       # Any warning fails, dead code and unreachable pub included: the
@@ -281,24 +304,24 @@ jobs:
       # the command line: each desktop command and SDK method has its place in
       # the operation list, and the operations run with no shell.
       - name: Desktop Core and command line contracts
-        if: "!inputs.full"
+        if: "needs.route.outputs.full != 'true'"
         run: >-
           cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-jobs -p app-school --locked --target ${{ matrix.target }} ${{ inputs.warm && '--no-run' || '' }}
           --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
       - name: Standalone VPN duty and demo jobs
-        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
         run: |
           cargo check -p app-core --features campus-vpn --locked
           cargo test -p app-jobs --features demo --locked
       - name: Desktop Rust contracts
-        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
         run: cargo test --workspace --exclude app-ffi --features app-core/ts,app-core/cli --locked
       - name: OCR disabled-backend contracts
-        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
         run: |
           cargo test -p tool-matrix --no-default-features --locked
       - name: Desktop lint
-        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
         run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
   rust:
@@ -379,7 +402,7 @@ jobs:
       ios: ${{ needs.route.outputs.native-ios == 'true' }}
       rust-contracts: ${{ needs.route.outputs.native-ios == 'true' }}
       android: ${{ needs.route.outputs.native-android == 'true' }}
-      full: ${{ inputs.full == true }}
+      full: ${{ needs.route.outputs.full == 'true' }}
 
   campus-map:
     name: Data / Campus map rules
@@ -402,6 +425,7 @@ jobs:
     needs:
       [
         route,
+        release,
         app-store-tools,
         frontend,
         windows,

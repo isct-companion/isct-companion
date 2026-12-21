@@ -1,6 +1,6 @@
 ---
 name: release
-description: Release a new IsctCompanion version by passing Release checks on release/X.Y.Z and merging it to main for automatic tagging. Use when the user asks to release, cut, tag or mark a version ("发布 1.1.8", "标记为 1.1.8", "release a patch").
+description: Release a new IsctCompanion version by merging a verified release/X.Y.Z PR into main for automatic tagging and publication. Use when the user asks to release, cut, tag or mark a version ("发布 1.1.8", "标记为 1.1.8", "release a patch").
 ---
 
 # Release a desktop version
@@ -22,7 +22,12 @@ but not committed are theirs: leave them alone and stage only by path in step 5.
 
 ## 2. Bump
 
-The user names the version; ask if they did not. A fix release is a patch
+For an explicitly requested refresh of the current published stable version,
+keep its version, include the requested fix or release note changes and
+continue at step 4. Stage only those changes in step 5 and name the refresh
+in the PR. See [the refresh procedure](../../../docs/desktop-release.md#refresh-the-current-stable-version).
+
+The user names the version. Ask if they did not. A fix release is a patch
 (`1.1.7` → `1.1.8`).
 
 ```bash
@@ -58,7 +63,7 @@ GITHUB_REF=refs/tags/v<version> node scripts/desktop/desktop-release.mjs validat
 
 If `docs/verification/manual-checks.yaml` changed since the last tag, run
 `node scripts/checks/manual-acceptance.mjs render` and include the regenerated
-`docs/verification/manual-acceptance.md`. The full tests run in Release checks.
+`docs/verification/manual-acceptance.md`. The full suite runs on the ready PR.
 
 ## 5. Commit
 
@@ -76,22 +81,16 @@ attribution line.
 
 ```bash
 git push -u origin release/<version>
-gh workflow run release-checks.yml --ref release/<version>
 ```
 
-Wait for **Release / Full Candidate Checks** on the release branch commit.
-It builds and signs all distribution packages. Keep its run ID for retries.
-After it passes,
-open the release PR to `main` with the user's approval.
+With the user's approval, open a PR to `main` using the repository template.
+Mark the PR ready when the candidate is complete. **CI / PR & Merge Checks**
+automatically runs the full suite and builds and signs every platform.
+Keep the run ID for retries. If CI reports a different merge tree, update
+the branch from `main` and push again.
 
-```bash
-gh pr create --base main --head release/<version> \
-  --title "Release IsctCompanion <version>" --body-file docs/releases/<version>.md
-```
-
-If the PR already exists, rerun the failed Plan / Route checks job after Release checks
-passes. If the branch content changes, run Release checks again on the updated
-commit. Check the squash message and all human authors before queueing the PR.
+Wait for `Platform checks`. Check the squash message and all human authors
+before queueing the PR. The queue verifies the existing packages.
 
 ## 7. Watch automatic tagging and publishing
 
