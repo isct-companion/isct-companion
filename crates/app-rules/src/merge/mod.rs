@@ -5,6 +5,7 @@ pub mod order;
 
 pub mod cloud;
 pub mod edit_history;
+pub mod local_edit;
 
 pub mod overlays;
 

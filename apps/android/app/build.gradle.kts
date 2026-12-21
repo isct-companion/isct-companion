@@ -103,6 +103,8 @@ android {
             assets.directories.add("../../../resources/locales")
             assets.directories.add("../../../resources/otp-guide")
             assets.directories.add("../../../resources/markdown-viewer")
+            // The campus map's offline label glyphs (`scripts/android/map-glyphs.mjs`).
+            assets.directories.add("../../../resources/map-glyphs")
         }
     }
     // Only the app's languages (resources/locales, res/values-ja, values-zh).

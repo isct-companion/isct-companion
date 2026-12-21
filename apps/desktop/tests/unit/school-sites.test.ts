@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// @ts-expect-error jsdom ships without type declarations here.
-import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -10,22 +8,15 @@ import type {
 } from "@app/generated/persistence";
 import { schoolSessions } from "@app/platform/school-session";
 import { schoolWebBounds } from "@app/platform/school-web-bounds";
-import { readRepoFile, schoolProfiles } from "@tests/harness";
+import { schoolProfiles } from "@tests/harness";
 
 /**
- * Every school-web contract reachable from the webview: child-webview geometry,
- * the script Core runs in LMS assignment pages and the session projection the
- * shell renders.
- *
- * The script is shipped by Rust; this suite runs the shipped file rather than
- * a transcription of it. Which pages a view may load, open or save from is
- * Core's rule table, tested where it runs
+ * Every school-web contract reachable from the webview: child-webview geometry
+ * and the session projection the shell renders. Which pages a view may load,
+ * open or save from is Core's rule table, tested where it runs
  * (`crates/app-school/src/tests/school__browser*.rs`); how Core reads the school's
  * sign-in pages is tested in `crates/app-school/src/tests/school__pages__login.rs`.
  */
-
-const readScript = (name: string) =>
-  readRepoFile(`crates/app-school/assets/${name}`);
 
 /* ------------------------------------------------------------------ *
  * School webview bounds
@@ -267,140 +258,5 @@ describe("school session projection", () => {
     native.retrySchool.mockResolvedValueOnce(snapshotOf(9, "normal", "normal"));
     await schoolSessions.retry(native, "science");
     expect(stateOf("science")).toBe("not-configured");
-  });
-});
-
-/* Assignment draft upload: the external Moodle uploader owns the network work. */
-describe("assignment upload injection", () => {
-  const DRAFT_PAGE =
-    "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission";
-  const pages: { window: { close(): void } }[] = [];
-  afterEach(() => pages.splice(0).forEach((page) => page.window.close()));
-
-  function uploadPage(url = DRAFT_PAGE, loaded = true) {
-    const page = new JSDOM(
-      `<form><div class="fitem"><input name="files_filemanager"><div class="filemanager ${loaded ? "fm-loaded" : "fm-loading"}"><div class="filemanager-container"></div></div></div><button type="submit" id="final-submit">Submit</button></form>`,
-      { url, runScripts: "outside-only" },
-    );
-    pages.push(page);
-    const w = page.window;
-    // jsdom has no drag-transfer APIs; retain real File, DOM events and the injected script.
-    w.DataTransfer = class {
-      files: File[] = [];
-      types = ["Files"];
-      items = { add: (file: File) => this.files.push(file) };
-    };
-    w.DragEvent = class extends w.Event {
-      dataTransfer: unknown;
-      constructor(type: string, options: { dataTransfer: unknown }) {
-        super(type, options);
-        this.dataTransfer = options.dataTransfer;
-      }
-    };
-    const drops: File[][] = [];
-    w.document
-      .querySelector(".filemanager-container")!
-      .addEventListener("drop", (event: Event) => {
-        event.preventDefault();
-        drops.push([
-          ...(event as unknown as { dataTransfer: { files: File[] } })
-            .dataTransfer.files,
-        ]);
-      });
-    const submitted = vi.fn((event: Event) => event.preventDefault());
-    w.document.querySelector("form")!.addEventListener("submit", submitted);
-    const evaluate = (payload: object) =>
-      w.eval(
-        `${readScript("assignment-upload.js")}(${JSON.stringify(payload)})`,
-      );
-    const start = (request = "test-upload", scoped = false) =>
-      evaluate({
-        request,
-        scoped,
-        url: DRAFT_PAGE,
-        files: [
-          {
-            name: "report.txt",
-            data: Buffer.from("my report").toString("base64"),
-          },
-        ],
-        messages: {
-          waiting: "waiting",
-          queued: "Review and submit yourself.",
-          failed: "Choose files in LMS.",
-        },
-      });
-    return {
-      w,
-      drops,
-      submitted,
-      start,
-      /** Moodle finishes loading its file manager. */
-      ready: async () => {
-        w.document.querySelector(".filemanager")!.className =
-          "filemanager fm-loaded";
-        await Promise.resolve();
-      },
-      status: (): string | undefined =>
-        w.document.querySelector('[role="status"]')?.textContent,
-      cancel: (request: string) => evaluate({ cancelRequest: request }),
-    };
-  }
-
-  it("hands files to Moodle once and leaves the final submission to the user", () => {
-    const page = uploadPage();
-    page.start();
-    page.start();
-    expect(page.drops).toHaveLength(1);
-    expect(page.drops[0][0].name).toBe("report.txt");
-    expect(page.drops[0][0].size).toBe(9);
-    expect(page.status()).toBe("Review and submit yourself.");
-    expect(page.submitted).not.toHaveBeenCalled();
-    page.w.document.querySelector("#final-submit")!.click();
-    expect(page.submitted).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=200&action=editsubmission",
-    "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
-    "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&id=200&action=editsubmission",
-    "https://example.com/2025/mod/assign/view.php?id=100&action=editsubmission",
-  ])("never transfers files on an unrequested page: %s", (url) => {
-    const page = uploadPage(url);
-    page.start();
-    expect(page.drops).toHaveLength(0);
-    expect(page.submitted).not.toHaveBeenCalled();
-  });
-
-  it("waits for Moodle initialization and cancels on navigation", async () => {
-    const page = uploadPage(undefined, false);
-    page.start();
-    expect(page.drops).toHaveLength(0);
-    await page.ready();
-    expect(page.drops).toHaveLength(1);
-    const leaving = uploadPage(undefined, false);
-    leaving.start();
-    leaving.w.dispatchEvent(new leaving.w.Event("pagehide"));
-    await leaving.ready();
-    expect(leaving.drops).toHaveLength(0);
-    const changed = uploadPage(undefined, false);
-    changed.start();
-    changed.w.history.replaceState(null, "", "?id=200&action=editsubmission");
-    await changed.ready();
-    expect(changed.drops).toHaveLength(0);
-    // A mobile screen can leave the resident view without navigating its document.
-    const resident = uploadPage(`${DRAFT_PAGE}&isctDraftRequest=B`, false);
-    resident.start("A", true);
-    expect(resident.status()).toBeUndefined();
-    resident.start("B", true);
-    expect(resident.status()).toBe("waiting");
-    resident.cancel("A");
-    expect(resident.status()).toBe("waiting");
-    resident.cancel("B");
-    const loaded = resident.ready();
-    resident.start("B", true);
-    await loaded;
-    expect(resident.drops).toHaveLength(0);
-    expect(resident.status()).toBeUndefined();
   });
 });

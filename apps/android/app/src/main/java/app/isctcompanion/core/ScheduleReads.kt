@@ -64,6 +64,8 @@ internal class TimetableWeeks {
     private val reads = ScheduleReads()
     private val shown = mutableStateMapOf<LocalDate, TimetablePage>()
     private val fresh = mutableSetOf<LocalDate>()
+    /** The read that wrote [shown] last, with Core's digest of its answer. */
+    private var lastWrite: Triple<LocalDate, UByte, String>? = null
     var revision by mutableLongStateOf(0L)
         private set
 
@@ -79,7 +81,10 @@ internal class TimetableWeeks {
         reads.invalidate()
         fresh.clear()
         revision++
-        if (discard) shown.clear()
+        if (discard) {
+            shown.clear()
+            lastWrite = null
+        }
     }
 
     suspend fun week(
@@ -104,7 +109,14 @@ internal class TimetableWeeks {
             // A commit may already be visible to Core before its event arrives.
             if (reads.publishedVersion != previousVersion) fresh.clear()
             val loaded = weeks.associateBy { LocalDate.parse(it.monday) }
-            shown.putAll(loaded)
+            // The same read answering as it did when it wrote last keeps its
+            // weeks' instances: pages compare them by identity, so new equal
+            // ones would recompose them all.
+            val write = Triple(monday, reach, snapshot.hashes.single())
+            if (write != lastWrite) {
+                shown.putAll(loaded)
+                lastWrite = write
+            }
             fresh.addAll(loaded.keys)
             return shown[monday]
         }

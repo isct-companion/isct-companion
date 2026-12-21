@@ -169,6 +169,10 @@ impl Inner {
     /// site on screen is told; `open` and `page` stamp the others.
     pub(super) fn publish_page(&self, site: SchoolSite) {
         self.sync_cover(site);
+        // A page that shows only now, or no longer covered, takes its upload.
+        if site == SchoolSite::ScienceLms {
+            self.offer_submission();
+        }
         let hold = self.held_firm(site);
         let page = self.state.with(|state| {
             if state.views.screen.site() != Some(site) {

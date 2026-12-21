@@ -66,7 +66,6 @@ codes! {
     HandInUnavailable => "hand-in-unavailable",
     HandInEmpty => "hand-in-empty",
     HandInNeedsZip => "hand-in-needs-zip",
-    HandInTooLarge => "hand-in-too-large",
     NoteTooLarge => "note-too-large",
     StudyAdmissionTerm => "study-admission-term",
     StudyEntryGrade => "study-entry-grade",

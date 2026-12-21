@@ -3,9 +3,7 @@
 use crate::error::RuleError;
 use crate::workspace::colors::is_hex_color;
 use crate::workspace::contracts;
-use crate::workspace::contracts::Subscription;
 use crate::workspace::dates::parse_civil_date;
-use crate::workspace::fields::HISTORY;
 use crate::workspace::periods::validate_period_range;
 use chrono::NaiveTime;
 use serde::de::DeserializeOwned;
@@ -201,42 +199,54 @@ pub fn validate_local_record(table: &str, value: &Value) -> Result<(), RuleError
     }
 }
 
-/// `row` as its table's type has it, for the tables whose rows once carried
-/// more: an older build kept a subscription's last fetch time and error on
-/// it, which are this device's and never enter a backup or a new edit.
-pub fn current_shape(table: &str, row: Value) -> Result<Value, RuleError> {
-    if table != "subscriptions" {
-        return Ok(row);
-    }
-    let history = row.get(HISTORY).cloned();
-    let typed: Subscription = serde_json::from_value(row)
-        .map_err(|error| RuleError::from(format!("{table} validation failed: {error}")))?;
-    let mut row = serde_json::to_value(typed).map_err(RuleError::from)?;
-    if row["deletedAt"].is_null() {
-        if let Some(object) = row.as_object_mut() {
-            object.remove("deletedAt");
+/// The fetch state older builds kept on a subscription is this device's,
+/// and a subscription has no writer `source`.
+const SUBSCRIPTION_DEVICE_FIELDS: &[&str] = &[
+    "dataUrl",
+    "indexHash",
+    "remoteHash",
+    "sourceTs",
+    "fetchedAt",
+    "lastError",
+    "source",
+];
+
+pub fn current_shape(table: &str, mut row: Value) -> Value {
+    if let Some(object) = row.as_object_mut().filter(|_| table == "subscriptions") {
+        for field in SUBSCRIPTION_DEVICE_FIELDS {
+            object.remove(*field);
         }
     }
-    if let Some(history) = history {
-        row[HISTORY] = history;
-    }
-    Ok(row)
+    row
 }
 
 pub fn validate_user_record(table: &str, value: &Value) -> Result<(), RuleError> {
+    contract_shape(table, value).map(|_| ())
+}
+
+pub(crate) fn read_as<T: DeserializeOwned + serde::Serialize>(
+    name: &str,
+    value: &Value,
+) -> Result<Value, RuleError> {
+    let typed = serde_json::from_value::<T>(value.clone())
+        .map_err(|error| RuleError::from(format!("{name} validation failed: {error}")))?;
+    serde_json::to_value(typed).map_err(RuleError::from)
+}
+
+pub(crate) fn contract_shape(table: &str, value: &Value) -> Result<Value, RuleError> {
     use crate::workspace::contracts::*;
     match table {
-        "manual_courses" => validate_contract::<Course>(table, value),
-        "manual_memberships" => validate_contract::<Membership>(table, value),
-        "plan_items" => validate_contract::<PlanItem>(table, value),
-        "personal_events" => validate_contract::<PersonalEvent>(table, value),
-        "calendar_exceptions" => validate_contract::<CalendarException>(table, value),
-        "assignment_marks" => validate_contract::<AssignmentMark>(table, value),
-        "course_overrides" => validate_contract::<CourseOverride>(table, value),
-        "intensive_schedules" => validate_contract::<IntensiveSchedule>(table, value),
-        "schedule_overrides" => validate_contract::<ScheduleOverride>(table, value),
-        "subscriptions" => validate_contract::<Subscription>(table, value),
-        "scheduled_tasks" => validate_contract::<ScheduledTask>(table, value),
+        "manual_courses" => read_as::<Course>(table, value),
+        "manual_memberships" => read_as::<Membership>(table, value),
+        "plan_items" => read_as::<PlanItem>(table, value),
+        "personal_events" => read_as::<PersonalEvent>(table, value),
+        "calendar_exceptions" => read_as::<CalendarException>(table, value),
+        "assignment_marks" => read_as::<AssignmentMark>(table, value),
+        "course_overrides" => read_as::<CourseOverride>(table, value),
+        "intensive_schedules" => read_as::<IntensiveSchedule>(table, value),
+        "schedule_overrides" => read_as::<ScheduleOverride>(table, value),
+        "subscriptions" => read_as::<Subscription>(table, value),
+        "scheduled_tasks" => read_as::<ScheduledTask>(table, value),
         _ => Err("table has no user-data contract".into()),
     }
 }

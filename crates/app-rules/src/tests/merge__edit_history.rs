@@ -20,7 +20,7 @@ fn stamped(rev: u64, at: &str, by: &str, content: Value) -> Value {
 /// `previous` edited on `by`, as a local write stores it.
 fn edit(kind: &str, previous: Option<&Value>, at: &str, by: &str, content: Value) -> Value {
     let mut next = stamped(previous.map_or(0, revision) + 1, at, by, content);
-    record(kind, previous, &mut next);
+    record(kind, previous, &mut next, &Restored::default());
     next
 }
 
@@ -134,28 +134,34 @@ fn a_deletion_holds_until_a_later_edit() {
 }
 
 #[test]
-fn records_of_earlier_versions_merge_by_their_edit_time() {
+fn records_of_earlier_versions_merge_by_their_edit_time_and_leave_out_no_one_elses() {
+    let room = json!({"slot":"2026-1Q:1:5-8","room":"M-178","base":"M-157"});
     let old = stamped(5, "01", "phone", json!({"color":"#111111","title":"Old"}));
     let laptop = edit(
         T,
         Some(&old),
         "02",
         "laptop",
-        json!({"color":"#222222","title":"Old"}),
+        json!({"color":"#222222","title":"Old","rooms":[room],"extraClasses":["2026-05-01"]}),
     );
     assert_eq!(merged(T, &old, &laptop), laptop);
-    // An earlier version's edit leaves the history behind, or drops it. What
-    // it cleared stays cleared.
+    // An earlier version rewrites the row from the fields it knows, leaving
+    // the history behind or dropping it (1.4.2 drops rooms and extra classes).
     let mut aware = laptop.clone();
     aware["rev"] = json!(7);
     aware["updatedBy"] = json!("old phone");
     aware["updatedAt"] = json!("2026-01-03T00:00:00Z");
-    aware.as_object_mut().unwrap().remove("title");
-    let blind = stamped(7, "03", "old phone", json!({"color":"#222222"}));
+    aware["color"] = json!("#333333");
+    for field in ["title", "rooms", "extraClasses"] {
+        aware.as_object_mut().unwrap().remove(field);
+    }
+    let blind = stamped(7, "03", "old phone", json!({"color":"#333333"}));
     for edited in [aware, blind] {
         let joined = merged(T, &laptop, &edited);
-        assert!(joined.get("title").is_none());
-        assert_eq!(joined["color"], "#222222");
+        assert_eq!(joined["color"], "#333333");
+        assert_eq!(joined["title"], "Old");
+        assert_eq!(joined["rooms"], json!([room]));
+        assert_eq!(joined["extraClasses"], json!(["2026-05-01"]));
     }
 }
 
@@ -183,6 +189,13 @@ fn the_defaults_a_new_device_starts_with_give_way_to_any_edit() {
     assert_eq!(joined["value"]["name"], "Mine");
     assert_eq!(joined["value"]["admissionYear"], 2025);
     assert_eq!(joined["value"]["teachingPeriods"], json!([1]));
+    // An earlier version writing a key out null clears it.
+    let mut cleared = joined.clone();
+    cleared["value"]["teachingPeriods"] = Value::Null;
+    cleared.as_object_mut().unwrap().remove(HISTORY);
+    cleared["rev"] = json!(revision(&joined) + 1);
+    cleared["updatedAt"] = json!("2026-01-11T00:00:00Z");
+    assert!(merged(kind, &joined, &cleared)["value"]["teachingPeriods"].is_null());
 
     // A default quarter removed here is not brought back by a device that
     // never touched its own.

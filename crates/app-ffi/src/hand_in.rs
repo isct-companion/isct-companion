@@ -15,8 +15,9 @@ impl std::fmt::Debug for UploadReceipt {
 
 #[uniffi::export]
 impl UploadReceipt {
-    pub async fn dispatched(&self) -> bool {
-        self.0.dispatched().await
+    /// Whether the files reached the page's draft area, or why not.
+    pub async fn uploaded(&self) -> Result<(), SdkError> {
+        Ok(self.0.uploaded().await?)
     }
 }
 
@@ -34,6 +35,12 @@ pub struct UploadMessages {
     pub waiting: String,
     pub queued: String,
     pub failed: String,
+    /// `{reason}` is the LMS's own words.
+    pub refused: String,
+    /// Warnings for files over a limit of the assignment; `{file}` names the
+    /// file and `{max}` the limit.
+    pub too_many_files: String,
+    pub file_too_large: String,
 }
 
 #[uniffi::export]
@@ -60,6 +67,9 @@ impl Session {
                     waiting: messages.waiting,
                     queued: messages.queued,
                     failed: messages.failed,
+                    refused: messages.refused,
+                    too_many_files: messages.too_many_files,
+                    file_too_large: messages.file_too_large,
                 },
             )?;
             Ok(OperationResult::DraftUpload {

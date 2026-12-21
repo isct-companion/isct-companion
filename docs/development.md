@@ -353,7 +353,10 @@ one `<job>=true|false` line per job for the changed paths and suite mode.
 Draft pull requests run only the fast Linux checks (`frontend`, `rust` and
 `core-contracts`) and defer macOS, Windows, iOS and Android jobs until the PR
 is marked ready for review; `merge_group` (GitHub Merge Queue) always runs every
-routed check. A branch without a pull request runs none. A pull request whose
+routed check. A branch without a pull request runs none; when it
+needs a cross-platform check, start one with
+`gh workflow run platform-checks.yml --ref <branch>`, which runs every quick
+job. A pull request whose
 base is neither `main` nor `release/*` runs the same checks under the name
 `Platform checks (branch)`, which does not satisfy `main`'s required check:
 push again after retargeting it.

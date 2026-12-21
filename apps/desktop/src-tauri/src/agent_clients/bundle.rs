@@ -13,7 +13,6 @@ use zip::write::SimpleFileOptions;
 
 const PROXY: &str = include_str!("claude-desktop.mjs");
 
-/// Claude's desktop app, as the system knows it.
 pub(super) struct ClaudeDesktop {
     #[cfg(target_os = "macos")]
     path: String,
@@ -46,7 +45,7 @@ pub(super) fn claude_desktop() -> Option<ClaudeDesktop> {
     let system = PathBuf::from(std::env::var_os("SystemRoot")?);
     let known = std::process::Command::new(system.join("System32/reg.exe"))
         .args(["query", r"HKCR\.mcpb"])
-        .creation_flags(0x0800_0000)
+        .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
         .output()
         .ok()?
         .status
@@ -84,16 +83,25 @@ pub(super) fn write(
     let folder = app.path().app_cache_dir().map_err(unfinished)?;
     std::fs::create_dir_all(&folder).map_err(unfinished)?;
     let path = folder.join(format!("{SERVER}.mcpb"));
-    let contents = pack(url, token_path).map_err(unfinished)?;
+    let name = app
+        .config()
+        .product_name
+        .as_deref()
+        .ok_or_else(|| unfinished("the app has no product name"))?;
+    let contents = pack(name, url, token_path).map_err(unfinished)?;
     std::fs::write(&path, contents).map_err(unfinished)?;
     Ok(path)
 }
 
-pub(super) fn pack(url: &str, token_path: &Path) -> zip::result::ZipResult<Vec<u8>> {
+pub(super) fn pack(
+    display_name: &str,
+    url: &str,
+    token_path: &Path,
+) -> zip::result::ZipResult<Vec<u8>> {
     let manifest = json!({
         "manifest_version": "0.3",
         "name": SERVER,
-        "display_name": if cfg!(isolated_dev) { "IsctCompanion (dev)" } else { "IsctCompanion" },
+        "display_name": display_name,
         "version": env!("CARGO_PKG_VERSION"),
         "description": "Your Science Tokyo timetable, assignments and courses, from the IsctCompanion app on this computer.",
         "author": {"name": "IsctCompanion"},

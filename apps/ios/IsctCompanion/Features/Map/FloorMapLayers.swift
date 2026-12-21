@@ -60,19 +60,19 @@ final class FloorMark: NSObject, MKAnnotation {
         }
     }
     let record: CampusMapMark
-    @objc dynamic var coordinate: CLLocationCoordinate2D
+    let coordinate: CLLocationCoordinate2D
 
-    init(_ mark: CampusMapMark, coordinate: CLLocationCoordinate2D) {
+    init(_ mark: CampusMapMark) {
         id = mark.id
         record = mark
-        self.coordinate = coordinate
+        coordinate = mark.point.coordinate
     }
 }
 
 /// MapKit hides crowded annotations by display priority. Visible room names draw above icons.
 final class FloorMarkView: MKAnnotationView {
     static let reuse = "floor-mark"
-    // Stack floor artwork occupies .min; its symbols sit just above it.
+    // Above the stack artwork, which occupies `.min`.
     private static let iconZPriority = MKAnnotationViewZPriority(rawValue: 1)
     private static let touchSide: CGFloat = 44
     private let label = UILabel()

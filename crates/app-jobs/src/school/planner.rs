@@ -49,8 +49,6 @@ pub(crate) struct Candidate {
     pub(crate) group: Group,
     /// What the key reads, in the person's words, for progress.
     pub(crate) title: Option<String>,
-    /// Where the key is read from, when the key alone does not say.
-    pub(crate) locator: Option<String>,
     pub(crate) depth: Depth,
     /// The key its read also writes, in the same operation.
     pub(crate) beside: Option<Key>,
@@ -72,7 +70,6 @@ struct Watch {
     term: Term,
     scope: Option<String>,
     title: Option<String>,
-    locator: Option<String>,
     due: Option<Due>,
 }
 
@@ -107,7 +104,6 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
         term: Term::Current,
         scope: None,
         title: None,
-        locator: None,
         due: None,
     };
     let course = match key.dataset {
@@ -126,19 +122,14 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
         Dataset::KyomuPage => watch.title = Some(key.key.clone()),
         Dataset::Reference => {
             match inputs.references.iter().find(|watch| watch.key == *key) {
-                Some(reference) => {
-                    watch.locator = Some(reference.index_url.clone());
-                    watch.due = Some(reference.due);
-                }
+                Some(reference) => watch.due = Some(reference.due),
                 // A finder's catalog of a year other than the one viewed
-                // (`catalog_keys`): read from the public index, due by its
-                // dataset's TTL.
+                // (`catalog_keys`): due by its dataset's TTL.
                 None => {
                     let (kind, _) = app_rules::freshness::reference::parse_key(&key.key)?;
                     if kind != app_rules::freshness::reference::COURSES_KIND {
                         return None;
                     }
-                    watch.locator = Some(app_rules::freshness::reference::PUBLIC_INDEX.into());
                 }
             }
             watch.title = Some(key.key.clone());
@@ -429,7 +420,6 @@ pub(crate) fn plan(
                 held,
                 group,
                 title: watch.title,
-                locator: watch.locator,
                 depth,
                 beside: read_beside(&key),
                 front_only: !can_run_in_background(key.dataset),

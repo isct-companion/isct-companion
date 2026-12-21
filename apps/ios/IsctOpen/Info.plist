@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Open in $(ISCT_DISPLAY_NAME)</string>
+	<string>Hand in assignment</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>IsctURLScheme</key>
+	<string>$(ISCT_URL_SCHEME)</string>
 	<key>IsctWidgetGroup</key>
 	<string>$(ISCT_APP_GROUP)</string>
 	<key>NSExtension</key>
@@ -31,11 +33,11 @@
 			<key>NSExtensionActivationRule</key>
 			<dict>
 				<key>NSExtensionActivationSupportsFileWithMaxCount</key>
-				<integer>32</integer>
+				<integer>100</integer>
 				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
-				<integer>32</integer>
+				<integer>100</integer>
 				<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
-				<integer>32</integer>
+				<integer>100</integer>
 			</dict>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>

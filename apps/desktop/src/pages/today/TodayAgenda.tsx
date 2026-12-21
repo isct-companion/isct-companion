@@ -3,7 +3,13 @@ import { CalendarCheck } from "lucide-react";
 import { useState } from "react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
+import {
+  UiButton,
+  EmptyState,
+  MoreToggle,
+  Skeleton,
+  Tag,
+} from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
 import "./today.css";
@@ -129,14 +135,6 @@ export function TodayAgenda({
       </UiButton>
     );
   };
-  const more = (hidden: number, expanded: boolean, toggle: () => void) =>
-    hidden > 0 || expanded ? (
-      <UiButton className="textButton moreToggle" onClick={toggle}>
-        {expanded
-          ? t("common.showLess")
-          : t("common.countMore", { count: hidden })}
-      </UiButton>
-    ) : null;
   return (
     <section className="todaySection" data-today-section="classes">
       <header>
@@ -156,10 +154,13 @@ export function TodayAgenda({
                 highlighted,
               ),
           )}
-          {rows.length > CLASS_ROWS &&
-            more(allClasses ? 0 : rows.length - CLASS_ROWS, allClasses, () =>
-              setAllClasses((value) => !value),
-            )}
+          {rows.length > CLASS_ROWS && (
+            <MoreToggle
+              open={allClasses}
+              count={rows.length - CLASS_ROWS}
+              onToggle={() => setAllClasses((value) => !value)}
+            />
+          )}
           {!rows.length && (
             <EmptyState compact icon={CalendarCheck}>
               {t("today.nothingScheduledToday")}

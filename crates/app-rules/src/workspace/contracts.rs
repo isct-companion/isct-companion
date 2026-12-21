@@ -39,8 +39,9 @@ pub enum Quarter {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum InstructionLanguage {
+pub enum InstructionLanguage {
     Ja,
     En,
     JaEn,
@@ -442,6 +443,8 @@ impl ScheduleOverride {
 }
 contract!(Subscription {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
+    /// Always `PUBLIC_INDEX` and never read; kept only because 1.4.2 rejects
+    /// a synced row without it (slotledger n5v4q6).
     pub url: String,
     #[cfg_attr(feature = "ts", ts(type = "(typeof REFERENCE_KINDS)[number]"))] pub kind: String, pub enabled: bool,
 });

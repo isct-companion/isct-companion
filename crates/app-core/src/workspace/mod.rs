@@ -34,7 +34,6 @@ use app_rules::{
         study_profile::StudyEnrollment,
     },
 };
-pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
 use catalog::*;
 #[cfg(feature = "agent")]
@@ -173,15 +172,10 @@ pub enum WorkspaceIntent {
     },
     /// Deletes the exception as the editor opened on it.
     DeleteCalendarException { exception: EditedRow },
-    /// Follows published data or stops, or reads it from another address.
+    /// Follows a kind of published data or stops.
     SetSubscription {
         subscription_kind: String,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        enabled: Option<bool>,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        url: Option<String>,
+        enabled: bool,
     },
     /// Replaces an exam's personal date, time and room. A field that is
     /// empty or equals the published value follows the source.
@@ -690,8 +684,7 @@ fn apply_intent(
         WorkspaceIntent::SetSubscription {
             subscription_kind,
             enabled,
-            url,
-        } => set_subscription(write, current, subscription_kind, enabled, url),
+        } => set_subscription(write, current, subscription_kind, enabled),
         WorkspaceIntent::EditExam {
             exam_key,
             date,
@@ -826,8 +819,7 @@ fn apply_intent(
         }
         WorkspaceIntent::MarkRecentSeen { list, id } => {
             let version = today::recent_version(current, list, &id)
-                .ok_or_else(|| DataError::from("recent item was not found"))?
-                .to_string();
+                .ok_or_else(|| DataError::from("recent item was not found"))?;
             save_recent_seen(write, current, [(today::recent_key(list, &id), version)])
         }
         WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
@@ -855,7 +847,7 @@ fn apply_intent(
     }
 }
 
-/// Records recent items as seen at the `updatedAt` they were shown for.
+/// Records recent items as seen at the news they were shown for.
 fn save_recent_seen(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

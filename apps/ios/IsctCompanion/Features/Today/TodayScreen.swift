@@ -14,6 +14,7 @@ struct TodayScreen: View {
     var columns = false
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
+    @Environment(\.push) private var push
 
     /// The dashboard's list margin, which its header lines up with.
     private static let margin = Theme.gutter
@@ -102,6 +103,15 @@ struct TodayScreen: View {
                     .foregroundStyle(Theme.ink)
             }
             Spacer()
+            Button { push(PrintGuideRoute()) } label: {
+                Image(systemName: "printer")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("campusPrint.guide.title"))
             // The whole campus, to look a building or room up.
             RoomMapButton(room: nil) {
                 Image(systemName: "map")
@@ -179,24 +189,30 @@ private struct TodayContent: View {
     }
 }
 
-/// Rows of 新着 added each time the list reaches its end.
+/// Rows of 新着's fold added each time the list reaches its end.
 private let recentPage = 30
 
-/// Core's first recent items, then the rest a page at a time as the list
-/// scrolls to its end: hundreds of rows never lay out at once. The marker is
-/// a row of its own, so the list makes it appear only when it is reached.
+/// Core's first recent items, and the rest in a fold. The open fold adds a
+/// page at a time as the list scrolls to its end: hundreds of rows never lay
+/// out at once. The marker is a row of its own, so the list makes it appear
+/// only when it is reached.
 private struct RecentFeed: View {
     let first: [RecentItem]
     let more: [RecentItem]
-    @State private var shown = 0
+    @State private var shown = recentPage
 
     var body: some View {
-        RecentCard(items: first + more.prefix(shown))
-        if shown < more.count {
-            Color.clear
-                .frame(height: 1)
-                .listRowBackground(Color.clear)
-                .onAppear { shown = min(shown + recentPage, more.count) }
+        RecentCard(items: first)
+        if !more.isEmpty {
+            DisclosureGroup(t("common.countMore", ["count": more.count])) {
+                RecentCard(items: Array(more.prefix(shown)))
+                if shown < more.count {
+                    Color.clear
+                        .frame(height: 1)
+                        .listRowBackground(Color.clear)
+                        .onAppear { shown = min(shown + recentPage, more.count) }
+                }
+            }
         }
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -43,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.RowScope
@@ -92,9 +92,10 @@ fun BackButton(onBack: () -> Unit) {
 @Composable
 fun androidx.compose.ui.text.TextStyle.tabular() = merge(tabular)
 
+/** Stays open when the person comes back from a page opened inside it. */
 @Composable
 fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) t("common.showLess") else label)
     }
@@ -159,7 +160,7 @@ fun roomChangedText(conflict: RoomConflict): String =
  * makes the whole row taller, so every segment keeps the row's outline. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Choices(options: List<Pair<String, String>>, selected: String, choose: (String) -> Unit) {
+internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, choose: (T) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, (value, label) ->
             SegmentedButton(

@@ -16,7 +16,6 @@ pub const READS: [WorkspaceChange; 2] = [WorkspaceChange::Settings, WorkspaceCha
 #[derive(Clone, Debug)]
 pub(crate) struct ReferenceWatch {
     pub(crate) key: Key,
-    pub(crate) index_url: String,
     /// `references::reference_due`: the validator and held-version
     /// rules of public files on top of `freshness::due`.
     pub(crate) due: Due,

@@ -175,10 +175,22 @@ fn signed_out() -> SchoolSessions {
     SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)))
 }
 
+/// The hand-in uploader, over an account with no credentials.
+fn uploads(sessions: &SchoolSessions) -> Arc<crate::moodle::HandInUploads> {
+    let auth = Arc::new(SchoolAuthService::new(NoVault));
+    let client = Arc::new(crate::moodle::MoodleClient::new(
+        auth,
+        sessions.credential_signal(),
+    ));
+    Arc::new(crate::moodle::HandInUploads::new(client, sessions.clone()))
+}
+
 fn engine_over(sessions: SchoolSessions) -> (SchoolBrowserEngine, Arc<FakeBrowser>, Arc<Events>) {
     let browser = Arc::new(FakeBrowser::default());
     let events = Arc::new(Events::default());
-    let engine = SchoolBrowserEngine::new(sessions, events.sink(), browser.clone()).unwrap();
+    let uploads = uploads(&sessions);
+    let engine =
+        SchoolBrowserEngine::new(sessions, uploads, events.sink(), browser.clone()).unwrap();
     (engine, browser, events)
 }
 
@@ -288,18 +300,27 @@ async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
 // through page callbacks.
 #[tokio::test(start_paused = true)]
 async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinations() {
-    use app_rules::files::submission::SubmissionFile;
+    use crate::moodle::submission::{LmsModule, UploadFile};
     let (engine, browser, _) = engine();
+    // Nothing reads the file before the page names its draft area.
     let files = || {
-        vec![SubmissionFile::from_bytes(
-            "report.txt".into(),
-            b"my report",
-        )]
+        vec![UploadFile {
+            name: "report.txt".into(),
+            path: "report.txt".into(),
+            bytes: 9,
+        }]
+    };
+    let module = LmsModule {
+        cmid: 100,
+        course: Some(1),
     };
     let messages = || SubmissionMessages {
         waiting: "waiting".into(),
         queued: "queued".into(),
         failed: "failed".into(),
+        refused: "refused {reason}".into(),
+        too_many_files: "too many {max}".into(),
+        file_too_large: "{file} over {max}".into(),
     };
     for invalid in [
         "https://example.com/mod/assign/view.php?id=100",
@@ -308,12 +329,13 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&id=200",
     ] {
         assert!(engine
-            .prepare_submission(invalid, files(), messages())
+            .prepare_submission(invalid, module, files(), messages())
             .is_err());
     }
     let target = engine
         .prepare_submission(
             "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
+            module,
             files(),
             messages(),
         )
@@ -330,9 +352,24 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
     assert_eq!(browser.current.lock().unwrap()[&id].as_str(), target);
     engine.navigate(SchoolSite::ScienceLms, &target).unwrap();
     assert_eq!(browser.current.lock().unwrap()[&id].as_str(), target);
-    let count_uploads = || {
-        browser.commands.lock().unwrap().iter().filter(|command| matches!(&command.command, BrowserAction::Eval(script) if script.contains("__isctAssignmentUpload"))).count()
+    // Each page that takes an upload is asked once for its draft area.
+    let probes = || {
+        browser
+            .commands
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|command| match &command.command {
+                BrowserAction::EvalOnPage { page, script }
+                    if script.0.contains("__isctAssignmentUpload") =>
+                {
+                    Some((*page, command.action))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
     };
+    let count_uploads = || probes().len();
     let listener = browser.listener();
     for (sequence, url) in [
         (
@@ -349,10 +386,10 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
     // The phone hands over a selection rather than a workspace, under a
     // request of its own.
     let page = "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100";
-    let prepare = || engine.prepare_draft_upload(page, files(), messages());
+    let prepare = || engine.prepare_draft_upload(page, module, files(), messages());
     let cancelled = prepare().unwrap();
     engine.cancel_submission(&cancelled.id);
-    assert!(!cancelled.dispatched().await);
+    assert!(cancelled.uploaded().await.is_err());
     let current = prepare().unwrap();
     engine.cancel_submission(&cancelled.id);
     engine
@@ -367,8 +404,22 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         tokio::task::yield_now().await;
         assert_eq!(count_uploads(), expected_uploads);
     }
-    assert!(current.dispatched().await);
-    engine.cancel_submission(&current.id);
+    // The page's draft area goes to the uploader, which here has no account
+    // to upload with.
+    let (probed, action) = *probes().last().unwrap();
+    listener.script_result(probed, action, Some(r#"{"draft":5}"#.into()));
+    assert!(matches!(
+        current.uploaded().await,
+        Err(SubmissionError::Upload(_))
+    ));
+    // A page that closes while its draft area is being read stops the upload.
+    let leaving = prepare().unwrap();
+    engine
+        .navigate(SchoolSite::ScienceLms, &leaving.url)
+        .unwrap();
+    listener.page_loaded(loaded(id, 7, &leaving.url));
+    tokio::task::yield_now().await;
+    engine.cancel_submission(&leaving.id);
     assert!(browser
         .commands
         .lock()
@@ -376,13 +427,14 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         .iter()
         .any(|command| matches!(
             &command.command, BrowserAction::Eval(script)
-                if script.contains(&format!("{{\"cancelRequest\":\"{}\"}}", current.id))
+                if script.contains(&format!("{{\"cancelRequest\":\"{}\"}}", leaving.id))
         )));
+    assert!(leaving.uploaded().await.is_err());
     let expired = prepare().unwrap();
     tokio::time::advance(std::time::Duration::from_secs(301)).await;
-    assert!(!expired.dispatched().await);
+    assert!(expired.uploaded().await.is_err());
     let before_expired_callback = count_uploads();
-    listener.page_loaded(loaded(id, 7, &expired.url));
+    listener.page_loaded(loaded(id, 8, &expired.url));
     tokio::task::yield_now().await;
     assert_eq!(count_uploads(), before_expired_callback);
 
@@ -391,8 +443,8 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         .navigate(SchoolSite::ScienceLms, &failed.url)
         .unwrap();
     browser.unavailable.store(true, Ordering::Release);
-    listener.page_loaded(loaded(id, 8, &failed.url));
-    assert!(!failed.dispatched().await);
+    listener.page_loaded(loaded(id, 9, &failed.url));
+    assert!(failed.uploaded().await.is_err());
     assert!(!browser.unavailable.load(Ordering::Acquire));
     engine.shutdown().await;
 }
@@ -2379,9 +2431,14 @@ impl HandClock {
     }
 
     fn engine(&self, sessions: SchoolSessions, browser: Arc<FakeBrowser>) -> SchoolBrowserEngine {
-        let engine =
-            SchoolBrowserEngine::new(sessions, Arc::new(Events::default()).sink(), browser)
-                .unwrap();
+        let uploads = uploads(&sessions);
+        let engine = SchoolBrowserEngine::new(
+            sessions,
+            uploads,
+            Arc::new(Events::default()).sink(),
+            browser,
+        )
+        .unwrap();
         engine.set_clock(self.0.clone());
         engine
     }

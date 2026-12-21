@@ -26,38 +26,36 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,7 +88,6 @@ import app.isctcompanion.design.CourseSquare
 import app.isctcompanion.design.DeadlineChip
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.RowChevron
-import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.PageSubtitle
@@ -131,6 +128,17 @@ fun TodayScreen() {
     TabPage(
         t("common.today"),
         actions = {
+            val printLabel = t("campusPrint.guide.title")
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { navigator.openPrintGuide() }
+                    .semantics { contentDescription = printLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Print, null, tint = Theme.colors.accent)
+            }
             // The whole campus, to look a building or room up.
             RoomMapButton(null, Modifier.clip(CircleShape)) {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -220,23 +228,27 @@ private fun TodayContent(today: TodayView, now: Instant) {
     }
 }
 
-/** Rows of 新着 added each time the list reaches its end. */
+/** Rows of 新着's fold added each time the list reaches its end. */
 private const val RECENT_PAGE = 30
 
-/** Core's first recent items, then the rest a page at a time as the list
- * scrolls to its end: hundreds of rows never lay out at once. */
+/** Core's first recent items, and the rest in a fold. The open fold adds a
+ * page at a time as the list scrolls to its end: hundreds of rows never lay
+ * out at once. */
 @Composable
 private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
-    var shown by rememberSaveable { mutableIntStateOf(0) }
-    RecentCard(first + more.take(shown))
-    if (shown < more.size) {
-        // On screen once the page scrolls to it; its clipped bounds are empty
-        // while it is below the fold.
-        Box(
-            Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
-                if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
-            },
-        )
+    RecentCard(first)
+    if (more.isEmpty()) return
+    InlineDisclosure(t("common.countMore", "count" to more.size)) {
+        var shown by rememberSaveable { mutableIntStateOf(RECENT_PAGE) }
+        RecentCard(more.take(shown))
+        if (shown < more.size) {
+            // Its clipped bounds are empty until the page scrolls to it.
+            Box(
+                Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
+                    if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
+                },
+            )
+        }
     }
 }
 

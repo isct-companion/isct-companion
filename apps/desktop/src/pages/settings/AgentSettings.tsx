@@ -170,10 +170,10 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
   const { status, checking, check } = useToolStatus<AgentClientStatus[]>(
     async () => desktopBridge?.agentClients?.(),
   );
-  const [busy, setBusy] = useState<AgentClient>();
+  const [busy, setBusy] = useState(false);
   const change = async (client: AgentClient, install: boolean) => {
     const { name, done } = ASSISTANTS[client];
-    setBusy(client);
+    setBusy(true);
     try {
       if (install) await desktopBridge?.installAgentClient?.(client);
       else await desktopBridge?.removeAgentClient?.(client);
@@ -182,7 +182,7 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
       notify(errorText(error));
     }
     await check();
-    setBusy(undefined);
+    setBusy(false);
   };
   if (!status?.length)
     return (
@@ -190,9 +190,8 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
         {checking ? t("common.loading") : t("settings.agent.noneFound")}
       </EmptyState>
     );
-  return status.map(({ client, installed }) => {
-    // Only Claude takes an extension out again.
-    const fixed = installed && client === "claude-desktop";
+  return status.map(({ client, installed, removable }) => {
+    const fixed = installed && !removable;
     return (
       <Row
         key={client}
@@ -207,7 +206,7 @@ function AssistantList({ notify }: { notify: (message: string) => void }) {
         {!fixed && (
           <UiButton
             className="button small"
-            disabled={busy !== undefined}
+            disabled={busy}
             onClick={() => void change(client, !installed)}
           >
             {installed ? t("common.remove") : t("settings.agent.install")}

@@ -26,8 +26,6 @@ pub(crate) struct Lease {
     pub(crate) key: Key,
     /// Correlates the stored records of one run in the snapshot.
     pub(crate) run: String,
-    /// Where the key is read from, when the plan says (`Candidate::locator`).
-    pub(crate) locator: Option<String>,
     pub(crate) depth: Depth,
     pub(crate) started: DateTime<Utc>,
     pub(crate) cancel: CancellationToken,
@@ -190,7 +188,6 @@ impl Lease {
         Self {
             key,
             run: uuid::Uuid::new_v4().to_string(),
-            locator: None,
             depth: Depth::Full,
             started: app_infra::clock::now(),
             cancel: CancellationToken::new(),
@@ -206,11 +203,5 @@ impl Lease {
                 || {},
             )),
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_locator(mut self, locator: &str) -> Self {
-        self.locator = Some(locator.into());
-        self
     }
 }

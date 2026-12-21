@@ -64,13 +64,11 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
+                    // No names or icons on the raised floor: the stack shows
+                    // where the room is at a glance, and the card names it.
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels: self
-                            .amenity_marks(&record.id)
-                            .chain(self.room_marks(&record.id))
-                            .collect(),
                     });
                 }
             } else {

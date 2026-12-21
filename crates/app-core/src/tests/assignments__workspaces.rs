@@ -80,7 +80,7 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
     save(true);
     let (destination, prepared) = service.prepare_draft("a", Some(&folder.path)).unwrap();
     assert_eq!(destination, page);
-    assert_eq!(prepared.files[0].name, "answer.txt");
+    assert_eq!(prepared.files[0].1, "answer.txt");
 
     save(false);
     assert!(matches!(

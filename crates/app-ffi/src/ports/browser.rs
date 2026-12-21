@@ -22,12 +22,12 @@ pub enum BrowserAction {
         script: String,
     },
     /// Evaluate only the authorized, visible main document and return its result.
-    EvaluateOtp {
+    EvaluateOnPage {
         page: PageId,
         script: String,
     },
 }
-// OTP scripts may contain the seed or a live code; never include them in diagnostics.
+// Page scripts may contain an OTP seed or a live code; never include them in diagnostics.
 impl std::fmt::Debug for BrowserAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -35,7 +35,9 @@ impl std::fmt::Debug for BrowserAction {
             Self::GoBack => f.write_str("GoBack"),
             Self::GoForward => f.write_str("GoForward"),
             Self::Evaluate { .. } => f.write_str("Evaluate"),
-            Self::EvaluateOtp { page, .. } => f.debug_tuple("EvaluateOtp").field(page).finish(),
+            Self::EvaluateOnPage { page, .. } => {
+                f.debug_tuple("EvaluateOnPage").field(page).finish()
+            }
         }
     }
 }
@@ -221,7 +223,7 @@ impl BrowserEvents {
         Ok(())
     }
     /// Recheck Core's authorization immediately before native execution.
-    pub fn otp_script_allowed(
+    pub fn page_script_allowed(
         &self,
         page: PageId,
         action_id: u64,
@@ -234,7 +236,7 @@ impl BrowserEvents {
         ))
     }
     /// The script's string result, or none if the document changed or evaluation failed.
-    pub fn otp_script_result(
+    pub fn page_script_result(
         &self,
         page: PageId,
         action_id: u64,
@@ -422,7 +424,7 @@ impl core::Browser<app_core::school::SchoolSite> for Browser {
             core::BrowserAction::GoBack => BrowserAction::GoBack,
             core::BrowserAction::GoForward => BrowserAction::GoForward,
             core::BrowserAction::Eval(script) => BrowserAction::Evaluate { script },
-            core::BrowserAction::EvalOnPage { page, script } => BrowserAction::EvaluateOtp {
+            core::BrowserAction::EvalOnPage { page, script } => BrowserAction::EvaluateOnPage {
                 page: project(page).map_err(dispatch_error)?,
                 script: script.0,
             },

@@ -27,12 +27,38 @@
     "goal/cloud-any-provider-combination",
     "approach/cloud-drive-in-core",
     "approach/cloud-upload-queue",
-    "approach/cloud-record-merge",
     "approach/cloud-recovery-retention",
     "constraint/cloud-sync-scope",
-    "d/5ets5z"
+    "d/5ets5z",
+    "approach/cloud-record-merge"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "记录副本",
+     "def": "同一条用户记录在两台设备或云端的两份内容"
+    },
+    {
+     "kind": "object",
+     "name": "字段值",
+     "def": "记录里一个字段（或一组、一个列表条目）的值"
+    },
+    {
+     "kind": "object",
+     "name": "不认识的字段",
+     "def": "当前版本的记录格式里没有的字段及其时间戳"
+    },
+    {
+     "kind": "cond",
+     "name": "字段在记录里",
+     "def": "这份副本是否写出了该字段（值为空也算写出）"
+    },
+    {
+     "kind": "cond",
+     "name": "旧版记录",
+     "def": "记录没有本版本的字段时间戳"
+    }
+   ],
    "title": "云同步",
    "kind": "behavior",
    "desc": "iCloud 与 Google Drive 云同步的开关、拉取、上传与凭据规则"

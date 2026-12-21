@@ -266,8 +266,7 @@ async fn a_followed_dataset_turned_off_leaves_the_plan_at_once() {
     core.workspace
         .commit(WorkspaceIntent::SetSubscription {
             subscription_kind: "calendar".into(),
-            enabled: Some(false),
-            url: None,
+            enabled: false,
         })
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

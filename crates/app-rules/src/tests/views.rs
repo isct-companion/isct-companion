@@ -602,6 +602,26 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(moved[0].start_time, "13:30");
     assert_eq!(moved[0].overridden, Some(true));
 
+    // A range reads only the years it reaches, yet a class moved into it
+    // from an earlier year still shows there.
+    data["scheduleOverrides"][0]["date"] = json!("2027-04-13");
+    let next_year = calendar_between(
+        &data,
+        &SchoolReads::fixture(&data),
+        "2027-04-12",
+        "2027-04-18",
+    )
+    .unwrap();
+    let shown: Vec<_> = next_year
+        .iter()
+        .flat_map(|day| {
+            day.occurrences
+                .iter()
+                .map(|block| (day.date.as_str(), block.room.as_str()))
+        })
+        .collect();
+    assert_eq!(shown, [("2027-04-13", "Moved")]);
+
     // Classes moved to one day come in the order of their keys, so what they
     // clash with names them in the same order on every read.
     let mut meetings = Vec::new();
@@ -1285,10 +1305,10 @@ fn phone_workspace() -> Value {
     // Rows as LMS ingest writes them: `type` is always "link", the module
     // says what the item is, and a label has no address.
     data["materials"] = json!([
-        {"id":"slides-1","courseId":"course","title":"Slides 1","type":"link","module":"resource","sectionNumber":1,"updatedAt":"2026-04-06T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=101"},
-        {"id":"slides-2","courseId":"course","title":"Slides 2","type":"link","module":"resource","sectionNumber":2,"updatedAt":"2026-04-13T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=102","resourceUrl":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2002/mod_resource/content/1/slides-2.pdf"},
-        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"updatedAt":"2026-04-13T08:30:00+09:00","url":""},
-        {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"updatedAt":"2026-04-13T08:00:00+09:00"}
+        {"id":"slides-1","courseId":"course","title":"Slides 1","type":"link","module":"resource","sectionNumber":1,"newAt":"2026-04-06T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=101"},
+        {"id":"slides-2","courseId":"course","title":"Slides 2","type":"link","module":"resource","sectionNumber":2,"newAt":"2026-04-13T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=102","resourceUrl":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2002/mod_resource/content/1/slides-2.pdf"},
+        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"newAt":"2026-04-13T08:30:00+09:00","url":""},
+        {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"newAt":"2026-04-13T08:00:00+09:00"}
     ]);
     data["assignments"] = json!([
         {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
@@ -1299,7 +1319,7 @@ fn phone_workspace() -> Value {
         {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
         {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
         {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","updatedAt":"2026-04-12T09:00:00+09:00"},
+        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
         {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
     ]);
     data
@@ -1554,8 +1574,13 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(holiday.upcoming[0].occurrence.date, "2026-04-20");
     // An item opened since its last change is no longer new; one opened
     // before a newer change is new again.
+    let opened = crate::views::today::recent_version(
+        &off,
+        crate::views::today::RecentKind::Material,
+        "slides-2",
+    );
     off["recentSeen"] = json!({
-        "material:slides-2": "2026-04-13T08:00:00+09:00",
+        "material:slides-2": opened,
         "grade:graded": "2026-04-11T09:00:00+09:00",
     });
     let seen = today_at(&off, "2026-04-13T12:00:00+09:00");
@@ -2396,6 +2421,20 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             "reference:moved",
         ]
     );
+    assert_eq!(
+        upcoming_exams(
+            &data,
+            &SchoolReads::fixture(&data),
+            parse_timestamp("2026-04-01T00:00:00+09:00").unwrap(),
+            "2026-04-01",
+            "2027-03-31",
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(view, _)| view.id)
+        .collect::<Vec<_>>(),
+        ["final", "monday-exam", "edited-monday-exam"]
+    );
     // Today's upcoming exams drop one the moment it ends.
     let upcoming_at = |now: &str| {
         upcoming_exams(
@@ -2403,8 +2442,9 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             &SchoolReads::fixture(&data),
             parse_timestamp(now).unwrap(),
             "2026-04-13",
-            None,
+            "2027-03-31",
         )
+        .unwrap()
         .into_iter()
         .map(|(view, _)| view.id)
         .collect::<Vec<_>>()
@@ -2674,8 +2714,9 @@ fn a_user_mark_decides_what_a_session_is() {
             &SchoolReads::fixture(data),
             parse_timestamp("2026-04-01T00:00:00+09:00").unwrap(),
             "2026-04-01",
-            None,
+            "2027-03-31",
         )
+        .unwrap()
         .into_iter()
         .map(|(view, _)| view.key)
         .collect::<Vec<_>>()

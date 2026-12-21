@@ -13,7 +13,7 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
-import { DataSourceUrls } from "./DataUpdatesSettings";
+import { DataSources } from "./DataUpdatesSettings";
 
 const DEVELOPER_KEY = "isct-developer-mode";
 const quarters = ["1Q", "2Q", "3Q", "4Q"] as const;
@@ -89,10 +89,10 @@ export function DeveloperSettings({
           </SettingsGroup>
           <SettingsGroup
             title="settings.developer.dataSourceURLs"
-            footer={t("settings.developer.eachURLPointsToAn")}
+            footer={t("settings.developer.everyDatasetReadsThePublic")}
           >
             <div data-setting="sources">
-              <DataSourceUrls />
+              <DataSources />
             </div>
           </SettingsGroup>
         </>

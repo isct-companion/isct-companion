@@ -6,7 +6,9 @@ use crate::schedule::exams::{today_exams, ExamView};
 use crate::schedule::occurrence::Occurrence;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{next_assignment_boundary, task_view, TaskView};
-use crate::views::today::{class_moment, timed_classes, today_agenda_between, LOOKAHEAD_DAYS};
+use crate::views::today::{
+    class_moment, recent_items, timed_classes, today_agenda_between, RecentItem, LOOKAHEAD_DAYS,
+};
 use crate::workspace::dates::{add_days, at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::text;
@@ -31,6 +33,11 @@ pub struct TodayAgenda {
     pub next_class: Option<Occurrence>,
     pub exams: Vec<ExamView>,
     pub tasks: TaskView,
+    /// Today's new grades and materials, still unopened, whatever date is
+    /// browsed: the first few, as the phones' Today has them.
+    pub recent: Vec<RecentItem>,
+    /// The rest of them, in the same order, for the fold.
+    pub more_recent: Vec<RecentItem>,
     pub next_boundary: String,
 }
 
@@ -152,6 +159,7 @@ pub fn read(
         boundary = boundary.min(at);
     }
     let next_class = next.filter(|row| row.date.as_str() > date).cloned();
+    let (recent, more_recent) = recent_items(workspace, now, &today);
     Ok(TodayAgenda {
         date: date.into(),
         today,
@@ -176,6 +184,8 @@ pub fn read(
         next_class,
         exams,
         tasks: task_view(workspace, now)?,
+        recent,
+        more_recent,
         next_boundary: boundary.to_rfc3339(),
     })
 }

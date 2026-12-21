@@ -4,8 +4,8 @@
 use crate::error::RuleError;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::schedule::calendar::{academic_year_of, calendar_state, current_term_for, shown_label};
-use crate::schedule::exams::{exam_terms, published_sessions_by_date};
+use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
+use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reaching};
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
@@ -148,22 +148,22 @@ pub(crate) fn calendar_between_with_options(
         ));
     }
     let periods = teaching_periods(workspace)?;
+    // A quarter's class can be moved across a quarter or year boundary.
+    let years = years_reaching(workspace, from, to)?;
     let mut terms = exam_terms(workspace, school);
     for event in array(workspace, "events").iter().filter(|row| visible(row)) {
         if let Some(term) = text(event, "termId") {
             terms.insert(term.into());
         }
     }
-    for year in academic_year_of(from)?..=academic_year_of(to)? {
+    for year in &years {
         for quarter in 1..=4 {
             terms.insert(format!("{year}-{quarter}Q"));
         }
     }
-    // Keep source terms even when their ranges do not overlap the request:
-    // an explicit override can move a class across a quarter or year boundary.
     let sources = terms
         .iter()
-        .filter(|term| Term::parse(term).is_ok())
+        .filter(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)))
         .map(|term| {
             Ok((
                 CourseSessions::new(workspace, &school.rooms, term)?,

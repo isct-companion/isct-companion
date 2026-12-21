@@ -6,7 +6,11 @@
 const TOOLS: &[(&str, &[&str])] = &[
     (
         "campus-wifi",
-        &["aarch64-apple-darwin", "x86_64-apple-darwin"],
+        &[
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ],
     ),
     (
         "campus-vpn",

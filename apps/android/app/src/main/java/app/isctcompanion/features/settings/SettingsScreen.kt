@@ -24,7 +24,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,17 +51,17 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,7 +78,6 @@ import app.isctcompanion.widgets.AssignmentsWidgetReceiver
 import app.isctcompanion.widgets.ClassesWidgetReceiver
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
@@ -237,6 +235,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
         }
         Card(Modifier.padding(top = Theme.space8)) {
+            CampusWifiRow()
+            RowDivider(inset = ICON_ROW_INSET)
             NavRow(
                 t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,

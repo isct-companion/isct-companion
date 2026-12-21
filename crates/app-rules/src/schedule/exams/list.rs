@@ -6,8 +6,9 @@ use super::published::{course_code_keys, source_view_with};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::course_scope::{placement_terms, term_courses};
+use crate::schedule::occurrence::{key_date, names_session};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::dates::add_days;
+use crate::workspace::dates::{add_days, Term};
 use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, text, visible};
@@ -95,6 +96,59 @@ pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::
         .collect()
 }
 
+/// The academic years a read of `from..=to` draws from: those the dates fall
+/// in, and those of the classes and exams the person moved into the window
+/// from another year. Older years stay stored and are never walked.
+pub(crate) fn years_reaching(
+    workspace: &Value,
+    from: &str,
+    to: &str,
+) -> Result<std::collections::BTreeSet<i32>, RuleError> {
+    let mut years: std::collections::BTreeSet<i32> =
+        (crate::schedule::calendar::academic_year_of(from)?
+            ..=crate::schedule::calendar::academic_year_of(to)?)
+            .collect();
+    for row in array(workspace, "scheduleOverrides")
+        .iter()
+        .filter(|row| visible(row))
+    {
+        let session = names_session(row);
+        let date = if session {
+            crate::schedule::occurrence::session_date(row)
+        } else {
+            text(row, "date")
+        };
+        if !date.is_some_and(|date| date >= from && date <= to) {
+            continue;
+        }
+        let origin = if session {
+            text(row, "targetKey")
+                .and_then(key_date)
+                .and_then(|date| crate::schedule::calendar::academic_year_of(date).ok())
+        } else {
+            row.pointer("/base/term")
+                .and_then(Value::as_str)
+                .and_then(|term| Term::parse(term).ok())
+                .map(|term| term.year)
+        };
+        years.extend(origin);
+    }
+    Ok(years)
+}
+
+/// `exam_terms` a read of `from..=to` draws from (`years_reaching`).
+pub(crate) fn exam_terms_reaching(
+    workspace: &Value,
+    school: &SchoolReads,
+    from: &str,
+    to: &str,
+) -> Result<std::collections::BTreeSet<String>, RuleError> {
+    let years = years_reaching(workspace, from, to)?;
+    let mut terms = exam_terms(workspace, school);
+    terms.retain(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)));
+    Ok(terms)
+}
+
 pub(crate) fn today_exams(
     workspace: &Value,
     school: &SchoolReads,
@@ -102,7 +156,7 @@ pub(crate) fn today_exams(
     from: &str,
 ) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, RuleError> {
     let last = add_days(from, 14)?;
-    Ok(upcoming_exams(workspace, school, now, from, Some(&last)))
+    upcoming_exams(workspace, school, now, from, &last)
 }
 
 pub(crate) fn upcoming_exams(
@@ -110,10 +164,10 @@ pub(crate) fn upcoming_exams(
     school: &SchoolReads,
     now: DateTime<FixedOffset>,
     from: &str,
-    to: Option<&str>,
-) -> Vec<(ExamView, DateTime<FixedOffset>)> {
+    to: &str,
+) -> Result<Vec<(ExamView, DateTime<FixedOffset>)>, RuleError> {
     let quizzes = quizzes_count(workspace);
-    let mut exams: Vec<_> = exam_terms(workspace, school)
+    let mut exams: Vec<_> = exam_terms_reaching(workspace, school, from, to)?
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
         .filter(|exam| {
@@ -121,7 +175,7 @@ pub(crate) fn upcoming_exams(
                 && exam.course_id.is_some()
                 && exam.status == "scheduled"
                 && exam.date.as_str() >= from
-                && to.is_none_or(|last| exam.date.as_str() <= last)
+                && exam.date.as_str() <= to
         })
         .collect();
     sort_views(&mut exams);
@@ -131,7 +185,7 @@ pub(crate) fn upcoming_exams(
             upcoming.push((exam, end));
         }
     }
-    upcoming
+    Ok(upcoming)
 }
 
 /// Whether quizzes count as exams for Today and reminders.

@@ -1,8 +1,9 @@
 //! Phone read models: what Today shows right now and the quarter's assignments
 //! as rows. Core decides the phase, the hero and every list; which assignment
 //! belongs to which group comes from the one task timeline (`tasks.rs`) that
-//! desktop also renders. Shells render the fields in order and format
-//! countdowns from the timestamps.
+//! desktop also renders, and the new items (`recent_items`) are the desktop
+//! agenda's too. Shells render the fields in order and format countdowns from
+//! the timestamps.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::error::RuleError;
@@ -16,6 +17,7 @@ use crate::schedule::tasks::{
     assignment_state, deadline_view, hand_in_availability, next_assignment_boundary,
     shows_when_pinned, AssignmentState, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
+use crate::school::lms::ForumPost;
 use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignment_groups;
 use crate::views::course_content::{item_source, kind_of, LessonItemKind};
@@ -24,7 +26,7 @@ use crate::workspace::colors::display_color;
 use crate::workspace::dates::{at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text, visible, visible_by_id};
-use chrono::{DateTime, Duration, FixedOffset};
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -115,6 +117,7 @@ pub struct MaterialItem {
     /// The address `open_material` opens, the same as the course page's
     /// `LessonItem.source`.
     pub url: String,
+    /// When it was added or last changed for the student, where known.
     pub updated_at: Option<String>,
     pub added_today: bool,
 }
@@ -145,8 +148,37 @@ pub fn recent_key(kind: RecentKind, id: &str) -> String {
     }
 }
 
-/// The `updatedAt` a recent item is shown for; seeing it records this value.
-pub fn recent_version<'a>(workspace: &'a Value, kind: RecentKind, id: &str) -> Option<&'a str> {
+/// When a row last had news for the student, in UTC so its text sorts and
+/// compares as the time does. Its `updatedAt` does not say so: it moves with
+/// every rewrite of the row, such as a link resolved by opening it. LMS dates
+/// a material's file and its forum posts itself; what it does not date, a
+/// module shown for the first time (`newAt`) or a grade found (`gradedAt`),
+/// LMS ingest stamps when a read sees it.
+fn news_at(kind: RecentKind, row: &Value) -> Option<DateTime<Utc>> {
+    let stamp = |key: &str| Some(DateTime::parse_from_rfc3339(text(row, key)?).ok()?.to_utc());
+    match kind {
+        RecentKind::Grade => stamp("gradedAt"),
+        RecentKind::Material => {
+            let modified = row
+                .get("modified")
+                .and_then(Value::as_i64)
+                .and_then(|at| DateTime::from_timestamp(at, 0));
+            let posted = row
+                .get("forumPosts")
+                .and_then(|posts| Vec::<ForumPost>::deserialize(posts).ok())
+                .into_iter()
+                .flatten()
+                .filter_map(|post| DateTime::parse_from_rfc3339(&post.posted_at?).ok())
+                .map(|at| at.to_utc())
+                .max();
+            stamp("newAt").max(modified).max(posted)
+        }
+    }
+}
+
+/// The time of the news a recent item is shown for; seeing it records this
+/// value.
+pub fn recent_version(workspace: &Value, kind: RecentKind, id: &str) -> Option<String> {
     let field = match kind {
         RecentKind::Grade => "assignments",
         RecentKind::Material => "materials",
@@ -154,7 +186,8 @@ pub fn recent_version<'a>(workspace: &'a Value, kind: RecentKind, id: &str) -> O
     array(workspace, field)
         .iter()
         .find(|row| text(row, "id") == Some(id))
-        .and_then(|row| text(row, "updatedAt"))
+        .and_then(|row| news_at(kind, row))
+        .map(|at| at.to_rfc3339())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -269,7 +302,7 @@ pub(crate) fn deadline_item_with_course(
 fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
     let course_id = text(row, "courseId")?;
     let course = visible_by_id(workspace, "courses", course_id);
-    let updated_at = text(row, "updatedAt");
+    let updated_at = news_at(RecentKind::Material, row);
     Some(MaterialItem {
         material_id: text(row, "id")?.into(),
         course_id: course_id.into(),
@@ -288,10 +321,8 @@ fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialI
             })
         }),
         url: item_source(row)?.into(),
-        updated_at: updated_at.map(str::to_owned),
-        added_today: updated_at
-            .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-            .is_some_and(|at| tokyo_date(at) == date),
+        added_today: updated_at.is_some_and(|at| tokyo_date(at.fixed_offset()) == date),
+        updated_at: updated_at.map(|at| at.to_rfc3339()),
     })
 }
 
@@ -452,9 +483,7 @@ pub(crate) fn today_view(
             .is_some_and(|due| due < limit)
     };
 
-    let mut items = unseen(workspace, now, &date)
-        .into_iter()
-        .map(|row| row.item);
+    let (recent, more_recent) = recent_items(workspace, now, &date);
     let mut view = TodayView {
         timetable_monday: class_week_monday(workspace, school, &date)?,
         date: date.clone(),
@@ -471,8 +500,8 @@ pub(crate) fn today_view(
         class_materials: Vec::new(),
         class_assignments: Vec::new(),
         deadline_hero: None,
-        recent: items.by_ref().take(RECENT_ITEMS).collect(),
-        more_recent: items.collect(),
+        recent,
+        more_recent,
         next_boundary: None,
     };
     match phase {
@@ -535,6 +564,16 @@ pub(crate) fn today_view(
     Ok(view)
 }
 
+/// The first few of Today's new items, and the rest for the fold under them.
+pub(super) fn recent_items(
+    workspace: &Value,
+    now: DateTime<FixedOffset>,
+    date: &str,
+) -> (Vec<RecentItem>, Vec<RecentItem>) {
+    let mut items = unseen(workspace, now, date).into_iter().map(|row| row.item);
+    (items.by_ref().take(RECENT_ITEMS).collect(), items.collect())
+}
+
 /// Every item that is new now, past the few Today shows: read all marks
 /// them, so the list does not refill from the ones it held back.
 pub fn unseen_recent(workspace: &Value, now: DateTime<FixedOffset>) -> Vec<(String, String)> {
@@ -544,8 +583,7 @@ pub fn unseen_recent(workspace: &Value, now: DateTime<FixedOffset>) -> Vec<(Stri
         .collect()
 }
 
-/// A new recent item with its `recentSeen` entry: the key and the
-/// `updatedAt` seeing it records.
+/// A new recent item with its `recentSeen` key and version.
 struct Unseen {
     key: String,
     version: String,
@@ -556,38 +594,29 @@ fn unseen(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<Unse
     let since = now - Duration::days(RECENT_DAYS);
     let seen = workspace.get("recentSeen");
     let changed = |kind: RecentKind, row: &Value| {
-        let raw = text(row, "updatedAt")?;
+        let at = news_at(kind, row).filter(|at| *at >= since && *at <= now)?;
         let key = recent_key(kind, text(row, "id")?);
-        if seen.and_then(|seen| seen.get(&key)).and_then(Value::as_str) == Some(raw) {
-            return None;
-        }
-        DateTime::parse_from_rfc3339(raw)
-            .ok()
-            .filter(|at| *at >= since && *at <= now)
+        let version = at.to_rfc3339();
+        (seen.and_then(|seen| seen.get(&key)?.as_str()) != Some(version.as_str()))
+            .then_some((at, key, version))
     };
-    let entry = |kind: RecentKind, row: &Value, item: RecentItem| {
-        Some(Unseen {
-            key: recent_key(kind, text(row, "id")?),
-            version: text(row, "updatedAt")?.to_owned(),
-            item,
-        })
-    };
-    let mut items: Vec<(DateTime<FixedOffset>, Unseen)> = array(workspace, "assignments")
+    let mut items: Vec<(DateTime<Utc>, Unseen)> = array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row) && text(row, "submission") == Some("graded"))
         .filter_map(|row| {
-            let at = changed(RecentKind::Grade, row)?;
+            let (at, key, version) = changed(RecentKind::Grade, row)?;
             let item = deadline_item(workspace, row, now)?;
             if item.hidden || item.grade.is_none() {
                 return None;
             }
-            Some((at, entry(RecentKind::Grade, row, RecentItem::Grade(item))?))
+            let item = RecentItem::Grade(item);
+            Some((at, Unseen { key, version, item }))
         })
         .collect();
     items.extend(materials(workspace).filter_map(|row| {
-        let at = changed(RecentKind::Material, row)?;
+        let (at, key, version) = changed(RecentKind::Material, row)?;
         let item = RecentItem::Material(material_item(workspace, row, date)?);
-        Some((at, entry(RecentKind::Material, row, item)?))
+        Some((at, Unseen { key, version, item }))
     }));
     items.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     items.into_iter().map(|(_, unseen)| unseen).collect()

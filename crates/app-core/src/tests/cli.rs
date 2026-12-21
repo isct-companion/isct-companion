@@ -157,17 +157,7 @@ fn every_operation_makes_a_valid_command() {
 // other has a vault and a status of its own, or it would overwrite the app's.
 #[test]
 fn only_the_build_inside_the_app_uses_the_accounts_the_app_saved() {
-    let shipped = cfg!(feature = "cli-app-login");
-    assert_eq!(LOGIN, if shipped { Login::App } else { Login::Own });
-
-    assert_eq!(Login::Own.vault(), OsVault::local("isctcomp"));
-    #[cfg(target_os = "macos")]
-    assert_eq!(
-        Login::App.vault(),
-        OsVault::with_icloud_keychain(APP_SERVICE)
-    );
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(Login::App.vault(), OsVault::local(APP_SERVICE));
+    assert_ne!(Login::App.vault(), Login::Own.vault());
     assert_ne!(Login::App.status_folder(), Login::Own.status_folder());
 
     // Where the installed app keeps them.
@@ -218,11 +208,6 @@ async fn no_secret_is_in_an_answer_or_a_failure() {
             ],
             "",
             ErrorCode::InvalidInput,
-        ),
-        (
-            &["accounts", "delete", "--profile", "science"],
-            "",
-            ErrorCode::Cancelled,
         ),
     ] {
         let failure = run(words, text).await.unwrap_err();

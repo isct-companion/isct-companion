@@ -29,7 +29,7 @@ internal class FloorMapIcons(private val context: Context, val palette: Palette,
     val selectedEntrance = badge(R.drawable.campus_map_entrance, palette.accentInk.toArgb(), palette.accent.toArgb())
 
     private fun badge(drawable: Int, tint: Int, fill: Int, tone: CampusMapAmenityTone? = null): Bitmap {
-        val side = sidePx(tone, density)
+        val side = ((if (tone == CampusMapAmenityTone.PASSAGE) 24 else 28) * density).roundToInt()
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,11 +49,6 @@ internal class FloorMapIcons(private val context: Context, val palette: Palette,
             draw(canvas)
         }
         return bitmap
-    }
-
-    companion object {
-        fun sidePx(tone: CampusMapAmenityTone?, density: Float): Int =
-            ((if (tone == CampusMapAmenityTone.PASSAGE) 24 else 28) * density).roundToInt()
     }
 }
 

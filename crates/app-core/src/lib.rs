@@ -61,6 +61,9 @@ pub mod campus_printer;
 #[cfg(feature = "campus-vpn")]
 pub mod campus_vpn;
 
+#[cfg(feature = "campus-wifi")]
+pub use app_school::wifi as campus_wifi;
+
 #[cfg(feature = "operations")]
 pub mod operations;
 

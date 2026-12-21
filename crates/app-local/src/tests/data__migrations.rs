@@ -36,7 +36,7 @@ fn each_table_belongs_to_one_group() {
     let every: BTreeSet<String> = groups.iter().flatten().cloned().collect();
     assert_eq!(tables_of(&connection), every);
     assert_eq!(every.len(), groups.iter().map(BTreeSet::len).sum::<usize>());
-    for table in crate::store::USER_BACKUP_TABLES {
+    for table in app_rules::workspace::backup::USER_BACKUP_TABLES {
         assert!(USER_TABLES.contains(table), "{table}");
     }
 }

@@ -237,7 +237,6 @@ impl PlanEngine {
         Some(Lease {
             key: candidate.key,
             run,
-            locator: candidate.locator,
             depth: candidate.depth,
             started: now,
             cancel,

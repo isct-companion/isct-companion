@@ -1,23 +1,29 @@
 //! One user-requested upload to an assignment's draft file area. Never submits the form.
 //! Every shell hands files here: desktop from an assignment workspace, the
-//! phones from what was shared into the app.
+//! phones from what was shared into the app. The page names its draft area,
+//! Core uploads the files into it over the token (`HandInUploads`), and the
+//! page lists them; the person saves the form.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use app_rules::files::submission::SubmissionFile;
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Read, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::Instant};
 use url::Url;
 
-use app_rules::files::submission::{MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES};
+use crate::moodle::submission::{
+    excess, Excess, LmsModule, RemoteSubmission, TransportError, UploadFile,
+};
 use app_rules::school::lms::is_lms_origin;
 
-/// Fills the draft area of an assignment's page; run with one request, or with
-/// the id of one to stop.
+/// Reads the draft area of an assignment's page, then shows how the upload
+/// went and lists the files; run with one request, or with the id of one to
+/// stop.
 const ASSIGNMENT_UPLOAD: &str = include_str!("../../assets/assignment-upload.js");
 const REQUEST_PARAM: &str = "isctDraftRequest";
+/// How long a queued upload waits for its page to load.
+const PAGE_WAIT: Duration = Duration::from_secs(300);
 
-#[derive(Debug, thiserror::Error, Serialize)]
+#[derive(Clone, Debug, thiserror::Error, Serialize)]
 #[serde(tag = "kind", content = "message", rename_all = "camelCase")]
 pub enum SubmissionError {
     #[error("{0}")]
@@ -30,8 +36,8 @@ pub enum SubmissionError {
     AssignmentUnavailable,
     #[error("Only files can be handed in.")]
     FilesOnly,
-    #[error("Upload assistance supports at most 20 MiB.")]
-    TooLarge,
+    #[error(transparent)]
+    Upload(TransportError),
     #[cfg(feature = "desktop-workspaces")]
     #[error("The workspace folder no longer exists")]
     WorkspaceMissing,
@@ -46,120 +52,128 @@ impl app_rules::error::Coded for SubmissionError {
             Self::Browser(_) => C::Platform,
             Self::AssignmentUnavailable => C::HandInUnavailable,
             Self::FilesOnly => C::HandInFilesOnly,
-            Self::TooLarge => C::HandInTooLarge,
+            Self::Upload(error) => error.code(),
             #[cfg(feature = "desktop-workspaces")]
             Self::WorkspaceMissing => C::WorkspaceFolderMissing,
         }
     }
 }
 
-/// Reads an entire selection without changing its files or any other stored data.
-pub fn selected_files(
-    paths: Vec<(PathBuf, String)>,
-) -> Result<Vec<SubmissionFile>, SubmissionError> {
-    if paths.is_empty() || paths.len() > MAX_SUBMISSION_FILES {
+/// The chosen files as they are now, by size; none is opened until it goes
+/// up, and a file whose size changed by then is not sent.
+pub fn selected_files(paths: Vec<(PathBuf, String)>) -> Result<Vec<UploadFile>, SubmissionError> {
+    if paths.is_empty() {
         return Err(SubmissionError::InvalidInput(
-            "Choose up to 32 files totalling at most 20 MiB.".into(),
+            "Choose at least one file.".into(),
         ));
     }
-    let storage = |error: std::io::Error| SubmissionError::Storage(error.to_string());
-    let mut remaining = MAX_SUBMISSION_BYTES;
-    let mut files = Vec::with_capacity(paths.len());
-    for (path, name) in paths {
-        if !path.symlink_metadata().map_err(storage)?.is_file() {
-            return Err(SubmissionError::FilesOnly);
-        }
-        let mut bytes = Vec::new();
-        File::open(path)
-            .map_err(storage)?
-            .take(remaining as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(storage)?;
-        remaining = remaining
-            .checked_sub(bytes.len())
-            .ok_or(SubmissionError::TooLarge)?;
-        files.push(SubmissionFile::from_bytes(name, &bytes));
-    }
-    Ok(files)
+    paths
+        .into_iter()
+        .map(|(path, name)| {
+            let metadata = path
+                .symlink_metadata()
+                .map_err(|error| SubmissionError::Storage(error.to_string()))?;
+            if !metadata.is_file() {
+                return Err(SubmissionError::FilesOnly);
+            }
+            Ok(UploadFile {
+                name,
+                bytes: metadata.len(),
+                path,
+            })
+        })
+        .collect()
 }
 
-/// The pending browser request a phone's hand-in page can cancel when it closes.
+type Outcome = Option<Result<(), SubmissionError>>;
+
+/// The pending upload a phone's hand-in page waits on and can cancel when
+/// it closes.
 pub struct DraftUpload {
     pub id: String,
     pub url: String,
-    dispatched: watch::Receiver<Option<bool>>,
-    expires: Instant,
+    outcome: watch::Receiver<Outcome>,
 }
 
 impl DraftUpload {
-    /// The phone waits for dispatch of this request while the draft page is open.
-    pub async fn dispatched(&self) -> bool {
-        let mut result = self.dispatched.clone();
-        result
-            .wait_for(Option::is_some)
-            .await
-            .is_ok_and(|outcome| *outcome == Some(true))
-    }
-
-    pub(crate) fn wait_for_expiry(
-        &self,
-    ) -> impl std::future::Future<Output = bool> + Send + 'static {
-        let expires = self.expires;
-        let mut result = self.dispatched.clone();
-        async move {
-            tokio::time::timeout_at(expires, result.wait_for(Option::is_some))
-                .await
-                .is_err()
+    /// Whether the files reached the page's draft area. Ends with an error
+    /// when the page did not open in time or the upload was cancelled.
+    pub async fn uploaded(&self) -> Result<(), SubmissionError> {
+        let mut outcome = self.outcome.clone();
+        let ended = outcome.wait_for(Option::is_some).await;
+        match ended.as_deref() {
+            Ok(Some(result)) => result.clone(),
+            _ => Err(SubmissionError::Browser(
+                "The upload stopped before the files went up.".into(),
+            )),
         }
     }
 }
 
+/// The page's status line while and after the files go up, in the person's
+/// language. `refused` gives the LMS's own words as `{reason}`; the last two
+/// warn about files that went up, naming the file as `{file}` and the
+/// assignment's limit as `{max}`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmissionMessages {
     pub waiting: String,
     pub queued: String,
     pub failed: String,
+    pub refused: String,
+    pub too_many_files: String,
+    pub file_too_large: String,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+/// A size as Moodle's own pickers show it, in binary units.
+fn size(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    let (value, unit) = match bytes {
+        b if b >= KB * KB * KB => (b as f64 / (KB * KB * KB) as f64, "GB"),
+        b if b >= KB * KB => (b as f64 / (KB * KB) as f64, "MB"),
+        b if b >= KB => (b as f64 / KB as f64, "KB"),
+        b => (b as f64, "bytes"),
+    };
+    if value.fract() == 0.0 {
+        format!("{value:.0} {unit}")
+    } else {
+        format!("{value:.1} {unit}")
+    }
+}
+
 pub(crate) struct PendingSubmission {
     pub request: String,
     pub url: String,
-    files: Vec<SubmissionFile>,
-    messages: SubmissionMessages,
+    pub module: LmsModule,
+    pub files: Vec<UploadFile>,
+    pub messages: SubmissionMessages,
     scoped: bool,
-    #[serde(skip)]
     expires: Instant,
-    #[serde(skip)]
-    dispatch_result: Option<watch::Sender<Option<bool>>>,
+    outcome: Option<watch::Sender<Outcome>>,
 }
 
 impl PendingSubmission {
     pub(super) fn new(
         raw: &str,
-        files: Vec<SubmissionFile>,
+        module: LmsModule,
+        files: Vec<UploadFile>,
         messages: SubmissionMessages,
     ) -> Result<Self, SubmissionError> {
         let url = submission_url(raw)?.to_string();
-        if files.is_empty()
-            || files.len() > MAX_SUBMISSION_FILES
-            || files.iter().map(|file| file.data.len()).sum::<usize>()
-                > MAX_SUBMISSION_BYTES.div_ceil(3) * 4 + MAX_SUBMISSION_FILES * 4
-        {
+        if files.is_empty() {
             return Err(SubmissionError::InvalidInput(
-                "Choose up to 32 files totalling at most 20 MiB.".into(),
+                "Choose at least one file.".into(),
             ));
         }
         Ok(Self {
             request: uuid::Uuid::new_v4().to_string(),
             url,
+            module,
             files,
             messages,
             scoped: false,
-            expires: Instant::now() + Duration::from_secs(300),
-            dispatch_result: None,
+            expires: Instant::now() + PAGE_WAIT,
+            outcome: None,
         })
     }
 
@@ -171,24 +185,23 @@ impl PendingSubmission {
             .append_pair(REQUEST_PARAM, &self.request);
         self.url = url.to_string();
         self.scoped = true;
-        let (sender, dispatched) = watch::channel(None);
-        self.dispatch_result = Some(sender);
+        let (sender, outcome) = watch::channel(None);
+        self.outcome = Some(sender);
         Ok(DraftUpload {
             id: self.request.clone(),
             url: self.url.clone(),
-            dispatched,
-            expires: self.expires,
+            outcome,
         })
     }
 
-    pub(crate) fn report_dispatch(&self, sent: bool) {
-        if let Some(result) = &self.dispatch_result {
-            result.send_replace(Some(sent));
+    pub(crate) fn report(&self, result: Result<(), SubmissionError>) {
+        if let Some(outcome) = &self.outcome {
+            outcome.send_replace(Some(result));
         }
     }
 
-    pub(crate) fn scoped(&self) -> bool {
-        self.scoped
+    pub(crate) fn expires(&self) -> Instant {
+        self.expires
     }
 
     pub(crate) fn expired(&self) -> bool {
@@ -226,16 +239,79 @@ impl PendingSubmission {
         canonical.as_str() == self.url
     }
 
-    pub(super) fn script(&self) -> Result<String, SubmissionError> {
-        let request = serde_json::to_string(self)
-            .map_err(|error| SubmissionError::Storage(error.to_string()))?;
-        Ok(format!("{}({request});", ASSIGNMENT_UPLOAD))
+    /// Shows the waiting line and answers the page's draft item id, as
+    /// `{"draft": id}`, or `null` when the page has no file area to fill.
+    pub(super) fn probe_script(&self) -> String {
+        script(&serde_json::json!({
+            "mode": "probe",
+            "request": self.request,
+            "url": self.url,
+            "scoped": self.scoped,
+            "status": self.messages.waiting,
+        }))
+    }
+
+    /// The warning when the files are over a limit of the assignment `remote`,
+    /// whose submitted files the page's draft area still holds unless the
+    /// person deleted some there.
+    pub(super) fn over_limit(&self, remote: &RemoteSubmission) -> Option<String> {
+        let files: Vec<_> = self
+            .files
+            .iter()
+            .map(|file| (file.name.as_str(), file.bytes))
+            .collect();
+        let count = remote.state.files.len() + files.len();
+        excess(count, &files, &remote.rules).map(|excess| match excess {
+            Excess::Files => self
+                .messages
+                .too_many_files
+                .replace("{max}", &remote.rules.max_files.to_string()),
+            Excess::FileSize(name) => self
+                .messages
+                .file_too_large
+                .replace("{max}", &size(remote.rules.max_file_bytes))
+                .replace("{file}", name),
+        })
+    }
+
+    /// The page lists its files again whatever `result`, which holds the
+    /// warning if any: a failure may come after some files went up.
+    pub(super) fn finish_script(&self, result: &Result<Option<String>, SubmissionError>) -> String {
+        let status = match result {
+            Ok(warning) => warning.as_ref().unwrap_or(&self.messages.queued).clone(),
+            Err(SubmissionError::Upload(TransportError::Rejected(reason))) => {
+                self.messages.refused.replace("{reason}", reason)
+            }
+            Err(_) => self.messages.failed.clone(),
+        };
+        script(&serde_json::json!({
+            "mode": "finish",
+            "request": self.request,
+            "url": self.url,
+            "scoped": self.scoped,
+            "status": status,
+        }))
     }
 }
 
+fn script(request: &serde_json::Value) -> String {
+    format!("{ASSIGNMENT_UPLOAD}({request});")
+}
+
+pub(super) fn probed_draft(raw: Option<&str>) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct Probe {
+        draft: u64,
+    }
+    raw.filter(|value| value.len() <= 256)
+        .and_then(|value| serde_json::from_str::<Option<Probe>>(value).ok())
+        .flatten()
+        .map(|probe| probe.draft)
+        .filter(|draft| *draft > 0)
+}
+
 pub(crate) fn cancel_script(id: &str) -> String {
-    let request = serde_json::json!({ "cancelRequest": id });
-    format!("{}({request});", ASSIGNMENT_UPLOAD)
+    script(&serde_json::json!({ "cancelRequest": id }))
 }
 
 /// The LMS activity (cmid) `url` hands work in to: an assignment's edit page

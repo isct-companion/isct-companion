@@ -3061,20 +3061,6 @@ textarea.codeArea {
     Menlo,
     monospace;
 }
-.configField {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-4) 0;
-}
-.configField > span {
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.configField a {
-  overflow-wrap: anywhere;
-  font-size: calc(var(--type-block-size) * var(--text));
-  color: var(--muted);
-}
 .row > button:not(.uiSwitch) {
   justify-self: end;
   width: auto;
