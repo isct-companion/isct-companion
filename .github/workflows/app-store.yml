@@ -1,4 +1,4 @@
-name: App Store release
+name: Release / App Store Metadata
 
 on:
   workflow_call:

@@ -1,4 +1,4 @@
-name: Clean up workflow runs
+name: Ops / Prune Old Runs
 
 on:
   schedule:
@@ -16,6 +16,8 @@ jobs:
   prune:
     runs-on: ubuntu-latest
     steps:
+      # Finished check-board updates all go: each PR run starts two, and they
+      # would push CI and Release checks runs out of the 25 kept.
       - name: Keep the latest page of workflow runs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -26,9 +28,10 @@ jobs:
           endpoint="repos/$GH_REPO/actions/runs"
           # Collect every page before deleting anything so page boundaries stay stable.
           gh api --paginate "$endpoint?per_page=100" \
-            --jq '.workflow_runs[] | {id, created_at, status}' |
-            jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse | .[25:][]
-              | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
+            --jq '.workflow_runs[] | {id, created_at, status, path}' |
+            jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse
+              | group_by(.path == ".github/workflows/pr-check-board.yml")
+              | (.[0][25:] + (.[1] // []))[] | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
 
           while read -r id; do
             gh api --method DELETE "$endpoint/$id"

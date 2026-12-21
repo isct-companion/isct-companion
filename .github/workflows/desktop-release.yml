@@ -1,4 +1,4 @@
-name: Desktop release
+name: Release / Desktop (macOS & Windows)
 
 on:
   push:

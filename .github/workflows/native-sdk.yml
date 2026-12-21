@@ -1,4 +1,4 @@
-name: Native Core SDK
+name: CI / Native SDK (Reusable)
 
 on:
   workflow_call:
@@ -27,7 +27,7 @@ env:
 
 jobs:
   rust-contracts:
-    name: Rust contracts and lint
+    name: Core / SDK contracts & lint
     if: inputs.rust-contracts
     runs-on: macos-15
     timeout-minutes: 50
@@ -62,7 +62,7 @@ jobs:
           cargo clippy -p app-local -p app-core -p app-jobs -p app-school --features app-core/cli --all-targets --locked -j 2 -- -D warnings
 
   ios:
-    name: ${{ inputs.warm-only && 'Warm iOS SDK cache' || 'Swift SDK and iOS Simulator' }}
+    name: iOS / Swift SDK & Simulator
     if: inputs.ios
     runs-on: macos-15
     timeout-minutes: 50
@@ -148,7 +148,7 @@ jobs:
           retention-days: 7
 
   android:
-    name: ${{ inputs.full && 'Android AAR and emulator' || 'Android Kotlin compile' }}
+    name: Android / AAR & Kotlin compile
     if: inputs.android
     runs-on: ubuntu-latest
     timeout-minutes: 50

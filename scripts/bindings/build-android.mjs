@@ -53,14 +53,16 @@ const ocr = !process.argv.includes("--no-ocr");
 // campus map's records and calls are in the Kotlin SDK.
 const bindingFeatures = sdkFeatureArgs({ bindgen: true, ocr, campusMap: true });
 const targetFeatures = sdkFeatureArgs({ ocr, campusMap: true });
+const cargoJobs = process.env.ISCT_CARGO_JOBS
+  ? ["-j", process.env.ISCT_CARGO_JOBS]
+  : [];
 run("cargo", [
   "build",
   "-p",
   "app-ffi",
   ...bindingFeatures,
   "--locked",
-  "-j",
-  "2",
+  ...cargoJobs,
 ]);
 generate(["kotlin"]);
 const windows = process.platform === "win32";
@@ -118,8 +120,7 @@ for (const [triple, abi, clang] of abis) {
       profile,
       ...targetFeatures,
       "--locked",
-      "-j",
-      "2",
+      ...cargoJobs,
     ],
     { env },
   );

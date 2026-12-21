@@ -153,7 +153,7 @@ newer than the last. The marketing version is the release version.
 upload an IPA. It uses the same three `APPLE_API_*` secrets as the iOS workflow,
 with fastlane pinned in `scripts/app-store/Gemfile.lock`.
 
-For the first submission, run **App Store release** manually with the marketing
+For the first submission, run **Release / App Store Metadata** manually with the marketing
 version and mode `prepare`. This updates the editable store version, uploads
 the screenshots in `resources/app-store/screenshots/`, checks their order,
 checksums and processing state, and selects the newest valid build of exactly
@@ -184,8 +184,8 @@ Once the first listing is ready, enable automatic App Store promotion:
 gh variable set IOS_APP_STORE_ENABLED --body true
 ```
 
-After a successful TestFlight upload, **iOS release** passes that upload's
-marketing version and build number to **App Store release**. It waits up to
+After a successful TestFlight upload, **Release / iOS** passes that upload's
+marketing version and build number to **Release / App Store Metadata**. It waits up to
 30 minutes for Apple to process that exact build, applies the checked-in
 screenshots and `docs/releases/<version>.md` as What's New, and selects the
 build. An initial release submits

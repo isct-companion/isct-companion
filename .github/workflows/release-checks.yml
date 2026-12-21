@@ -1,4 +1,4 @@
-name: Release checks
+name: Release / Full Candidate Checks
 
 on:
   workflow_dispatch:

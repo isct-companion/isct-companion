@@ -1,4 +1,4 @@
-name: Android release
+name: Release / Android
 
 # Builds the Android APK for a version tag and attaches it to the GitHub
 # release the Desktop release workflow opens as a draft for the same tag. Signing

@@ -1,4 +1,4 @@
-name: Isct-Data contracts
+name: CI / Isct-Data Contracts (Reusable)
 
 # Core's reads of Isct-Data (the subject registry, study guides of format 2,
 # the course catalog, the academic calendar) checked against the published

@@ -87,13 +87,13 @@ gh pr create --base main --head release/<version> \
   --title "Release IsctCompanion <version>" --body-file docs/releases/<version>.md
 ```
 
-If the PR already exists, rerun the failed Route job after Release checks
+If the PR already exists, rerun the failed Plan / Route checks job after Release checks
 passes. If the branch content changes, run Release checks again on the updated
 commit. Squash merge only after the required PR checks pass.
 
 ## 7. Watch automatic tagging and publishing
 
-Check **Tag merged release** first, then the three platform release workflows
+Check **Release / Tag & Promote** first, then the three platform release workflows
 it starts on `v<version>`. Report the run links and any failed check. Retry a
 failed build or upload job on the same version. If source needs to change
 after the tag is created, ship the change in the next patch version.

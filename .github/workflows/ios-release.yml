@@ -1,4 +1,4 @@
-name: iOS release
+name: Release / iOS
 
 # Archives the iPhone/iPad app for a version tag and uploads it to TestFlight;
 # a tag also gets the IPA for sideloading and its dSYMs on its GitHub release.

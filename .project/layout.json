@@ -133,12 +133,69 @@
    "members": [
     "approach/main-squash-integration",
     "approach/deps-latest-stable-weekly",
-    "d/wy3v7q",
     "d/m5s6cv",
     "approach/ios-device-verification",
-    "d/ccttrn"
+    "d/ccttrn",
+    "d/b587tn",
+    "d/wy3v7q"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "object",
+     "name": "平台检查",
+     "def": "PR 与 Merge Queue 上按改动范围选出的 CI 检查"
+    },
+    {
+     "kind": "object",
+     "name": "Linux 快速检查",
+     "def": "只在 Linux runner 上跑的前端、Rust 和 Core 契约检查"
+    },
+    {
+     "kind": "object",
+     "name": "重平台任务",
+     "def": "要用 macOS、Windows、iOS 或 Android 环境的检查任务"
+    },
+    {
+     "kind": "object",
+     "name": "全平台重验证",
+     "def": "全平台测试、SDK 集成和模拟器验证"
+    },
+    {
+     "kind": "object",
+     "name": "远端分支",
+     "def": "推送到 origin 的工作分支"
+    },
+    {
+     "kind": "object",
+     "name": "用户确认",
+     "def": "由用户对名称、范围或去向作出决定"
+    },
+    {
+     "kind": "cond",
+     "name": "事件",
+     "def": "触发 CI 的 GitHub 事件"
+    },
+    {
+     "kind": "cond",
+     "name": "PR 状态",
+     "def": "PR 是 Draft 还是 Ready"
+    },
+    {
+     "kind": "cond",
+     "name": "PR 目标",
+     "def": "PR 要合入的分支"
+    },
+    {
+     "kind": "cond",
+     "name": "分支用途",
+     "def": "分支是探索、AI 子任务，还是用于 PR"
+    },
+    {
+     "kind": "cond",
+     "name": "PR 中途的改动",
+     "def": "PR 进行中冒出的无关问题或扩大 CI 范围的改动"
+    }
+   ]
   },
   {
    "id": "t9",

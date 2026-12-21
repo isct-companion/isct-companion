@@ -1,4 +1,10 @@
-name: Platform checks
+name: CI / PR & Merge Checks
+# Tells whose run it is in the Actions list. The PR check board also finds a
+# pull request's runs by the part before the author.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('PR #{0} {1} → {2} · {3}: {4}',
+  github.event.number, github.event.pull_request.draft && 'Draft' || 'Ready', github.base_ref,
+  github.event.pull_request.user.login, github.event.pull_request.title) || '' }}
 
 on:
   workflow_dispatch:
@@ -14,34 +20,31 @@ on:
       warm:
         type: boolean
         default: false
-  # Work branches and PRs run the quick checks.
-  push:
-    branches-ignore: [main]
-  # A fork's pushes happen outside this repository, so only this trigger sees
-  # them. The pull request's run is the one main requires.
+  # Draft PRs run fast Linux checks; Ready PRs and Merge Queue run every routed
+  # check. A PR stacked on another branch runs them too.
   pull_request:
-    branches: [main, "release/**"]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
 
 permissions:
   contents: read
 
-# A newer branch commit supersedes CI. Main prewarms each push delta, so
-# a later push cannot discard an earlier dependency change.
+# A newer PR commit supersedes in-flight CI. Merge queue checks and main cache
+# prewarms are never cancelled mid-flight.
 concurrency:
   group: platform-checks-${{ inputs.full && 'full' || inputs.warm && 'warm' || 'quick' }}-${{ inputs.warm && github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'merge_group' && !inputs.warm }}
 
 jobs:
   route:
-    name: Route
+    name: Plan / Route checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
+      # A release PR looks up its candidate's Release checks run.
       actions: read
-    # One output per job below; the route script folds in the suite mode, so
-    # each job and the result gate read only these.
+    # One output per job below; each job and the result gate read only these.
     outputs:
       frontend: ${{ steps.route.outputs.frontend }}
       apple: ${{ steps.route.outputs.apple }}
@@ -49,7 +52,6 @@ jobs:
       app-store-tools: ${{ steps.route.outputs.app-store-tools }}
       rust: ${{ steps.route.outputs.rust }}
       core-contracts: ${{ steps.route.outputs.core-contracts }}
-      plan: ${{ steps.route.outputs.plan }}
       ios-types: ${{ steps.route.outputs.ios-types }}
       android-config: ${{ steps.route.outputs.android-config }}
       native-sdk: ${{ steps.route.outputs.native-sdk }}
@@ -70,12 +72,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
           BRANCH: ${{ github.ref_name }}
           PR_HEAD: ${{ github.head_ref }}
           PR_BASE: ${{ github.base_ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           BEFORE: ${{ github.event.before }}
           FULL: ${{ inputs.full }}
           WARM: ${{ inputs.warm }}
@@ -84,6 +87,9 @@ jobs:
           mode=()
           if [[ "$FULL" == true ]]; then mode=(--full); fi
           if [[ "$WARM" == true ]]; then mode+=(--warm); fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$PR_DRAFT" == true && "$FULL" != true && "$WARM" != true ]]; then
+            mode+=(--draft)
+          fi
           for branch in "$BRANCH" "$PR_HEAD" "$PR_BASE"; do
             if [[ "$branch" == release/* ]]; then
               bash scripts/release/verify-candidate.sh version "$branch"
@@ -98,23 +104,16 @@ jobs:
               # Jobs build this same merge commit. Its first parent is the base.
               range=(HEAD^1 HEAD)
               ;;
-            push)
-              if [[ "$WARM" == true ]]; then
-                range=("$BEFORE" HEAD)
+            merge_group)
+              if [[ -n "$MERGE_GROUP_BASE" ]] && git cat-file -e "$MERGE_GROUP_BASE^{commit}" 2>/dev/null; then
+                range=("$MERGE_GROUP_BASE" HEAD)
               else
-                open=$(gh api "repos/$GH_REPO/pulls" --method GET -f head="$OWNER:$BRANCH" -f state=open \
-                  --jq '[.[] | select(.base.ref == "main" or (.base.ref | startswith("release/")))] | length')
-                if [[ "$open" != 0 ]]; then
-                  echo "The open pull request's run covers this commit."
-                  bash "$route" "${mode[@]}" </dev/null | tee -a "$GITHUB_OUTPUT"
-                  exit 0
-                fi
-                if [[ "$BRANCH" == release/* ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-                  range=("$BEFORE" HEAD)
-                else
-                  range=(origin/main...HEAD)
-                fi
+                range=(HEAD^1 HEAD)
               fi
+              ;;
+            push)
+              # Only the cache prewarm on main runs on a push.
+              range=("$BEFORE" HEAD)
               ;;
             workflow_dispatch)
               if [[ "$WARM" == true && "$GITHUB_REF" != refs/heads/main ]]; then
@@ -137,22 +136,19 @@ jobs:
             echo "Could not compare changes. Running all checks."
             bash "$route" "${mode[@]}" --all > "$plan"
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push && "$WARM" != true ]] && grep -q '=true$' "$plan"; then
-            {
-              echo 'plan<<CHECK_PLAN'
-              cat "$plan"
-              echo 'CHECK_PLAN'
-            } >> "$GITHUB_OUTPUT"
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && grep -Eq '^(apple|windows|rust|ios-types|android-config|native-sdk|app-store-tools)=true$' "$plan" \
-            && bash scripts/checks/reuse-platform-checks.sh "$plan"; then
-            sed '/^frontend=/!s/=true$/=false/' "$plan" | tee -a "$GITHUB_OUTPUT"
-          else
-            tee -a "$GITHUB_OUTPUT" < "$plan"
-          fi
+          tee -a "$GITHUB_OUTPUT" < "$plan"
+          sed -n 's/^deferred=//p' "$plan" > "$RUNNER_TEMP/deferred-checks"
+      # The PR check board reads which jobs a Draft run left for later.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: deferred-checks-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deferred-checks
+          retention-days: 30
 
   app-store-tools:
-    name: App Store tooling
+    name: Release / App Store tooling
     needs: route
     if: needs.route.outputs.app-store-tools == 'true'
     runs-on: ubuntu-latest
@@ -172,7 +168,7 @@ jobs:
         run: bundle exec fastlane lanes
 
   frontend:
-    name: Frontend
+    name: Desktop / Frontend
     needs: route
     if: needs.route.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -205,7 +201,7 @@ jobs:
         if: "!inputs.warm"
 
   windows:
-    name: Windows backend
+    name: Desktop / Windows Rust
     needs: route
     if: needs.route.outputs.windows == 'true'
     runs-on: windows-latest
@@ -253,7 +249,7 @@ jobs:
           --features app-core/ts,app-core/cli,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/volatile-web-sessions
 
   apple:
-    name: macOS Rust (${{ matrix.target }})
+    name: Desktop / macOS Rust (${{ matrix.target }})
     needs: route
     if: needs.route.outputs.apple == 'true'
     runs-on: macos-15
@@ -306,7 +302,7 @@ jobs:
         run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
   rust:
-    name: ${{ needs.route.outputs.core-contracts == 'true' && 'Core and FFI contracts' || 'Portable Rust and FFI' }}
+    name: Core / Rust & FFI
     needs: route
     if: needs.route.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -336,7 +332,7 @@ jobs:
         run: cargo test -p app-rules -p app-infra -p app-local -p app-core -p app-jobs -p app-school -p app-ffi --lib --features app-ffi/campus-map,app-ffi/volatile-web-sessions,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-types:
-    name: iOS app against Core
+    name: iOS / Swift type-check
     needs: route
     if: needs.route.outputs.ios-types == 'true'
     runs-on: macos-15
@@ -359,7 +355,7 @@ jobs:
           node scripts/bindings/check-ios.mjs ${{ inputs.warm && '--build-only' || '' }}
 
   android-config:
-    name: Android Gradle configuration
+    name: Android / Gradle config
     needs: route
     if: needs.route.outputs.android-config == 'true'
     runs-on: ubuntu-latest
@@ -375,7 +371,7 @@ jobs:
         working-directory: apps/android
 
   native-sdk:
-    name: Native Core SDK
+    name: Mobile / Native SDK
     needs: route
     if: needs.route.outputs.native-sdk == 'true'
     uses: ./.github/workflows/native-sdk.yml
@@ -386,18 +382,22 @@ jobs:
       full: ${{ inputs.full == true }}
 
   campus-map:
+    name: Data / Campus map rules
     needs: route
     if: needs.route.outputs.campus-map == 'true'
     uses: ./.github/workflows/campus-map.yml
 
   isct-data:
+    name: Data / Isct-Data contracts
     needs: route
     if: needs.route.outputs.isct-data == 'true'
     uses: ./.github/workflows/isct-data.yml
 
-  # Match the branch ruleset's check name only for PRs.
+  # The name main's ruleset requires, for PRs into main or a release and for
+  # Merge Queue. A stacked PR's run covers only its own diff, so it must not
+  # satisfy that rule once the PR is retargeted.
   result:
-    name: ${{ github.event_name == 'pull_request' && 'Platform checks' || 'Platform checks (branch)' }}
+    name: ${{ (github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || github.event_name == 'merge_group') && 'Platform checks' || 'Platform checks (branch)' }}
     if: always()
     needs:
       [
@@ -433,16 +433,3 @@ jobs:
             jq 'map_values(.result)' <<< "$CHECKS" >&2
             exit 1
           }
-      - name: Write the verified push plan
-        if: needs.route.outputs.plan != ''
-        env:
-          PLAN: ${{ needs.route.outputs.plan }}
-        run: printf '%s\n' "$PLAN" > "$RUNNER_TEMP/platform-check-plan"
-      - name: Publish the verified push plan
-        if: needs.route.outputs.plan != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: platform-check-plan-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/platform-check-plan
-          retention-days: 7

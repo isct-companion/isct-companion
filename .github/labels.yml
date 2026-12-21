@@ -122,6 +122,12 @@
 - name: kind:refactor
   color: "1a7f37"
   description: Internal restructuring for existing behaviour
+- name: kind:infra
+  color: "1a7f37"
+  description: CI/CD, build tooling, repository rules and developer workflow
+- name: kind:chore
+  color: "1a7f37"
+  description: Lightweight maintenance such as dependencies, labels or recorded decisions
 - name: kind:tests
   color: "1a7f37"
   description: Changes limited to tests or their fixtures
