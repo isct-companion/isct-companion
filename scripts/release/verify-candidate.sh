@@ -16,17 +16,37 @@ commit_tree() {
 }
 
 verify_candidate() {
-  local branch=$1 candidate=$2 release_sha=$3 run candidate_tree release_tree
+  local branch=$1 candidate=$2 release_sha=$3 candidate_tree release_tree
   release_version "$branch" >/dev/null
   candidate_tree=$(commit_tree "$candidate")
   release_tree=$(commit_tree "$release_sha")
   [[ -n "$candidate_tree" && "$candidate_tree" == "$release_tree" ]] ||
     fail "Merged source differs from the release candidate. Update the release branch from main and verify the resulting release content."
-  run=$(gh api "repos/$GH_REPO/actions/workflows/release-checks.yml/runs" --method GET \
-    -f branch="$branch" -f head_sha="$candidate" -f event=workflow_dispatch -f status=success \
-    --jq '.workflow_runs[0].html_url // empty')
-  [[ -n "$run" ]] || fail "Run Release checks on $branch at $candidate before publishing."
-  echo "Release candidate verified: $run" >&2
+  # Restrict even an explicitly supplied run ID to the approved workflow,
+  # release branch and exact candidate commit. Never accept a PR's artifacts.
+  run_id=$(gh api "repos/$GH_REPO/actions/workflows/release-checks.yml/runs" --method GET \
+    -f branch="$branch" -f head_sha="$candidate" -f event=workflow_dispatch -f status=success -F per_page=100 |
+    jq -r --arg requested "${SOURCE_RUN_ID:-}" --arg repo "$GH_REPO" --arg branch "$branch" --arg sha "$candidate" '
+      [ .workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == $branch and
+        .head_sha == $sha and .event == "workflow_dispatch" and .conclusion == "success" and
+        ($requested == "" or (.id | tostring) == $requested)) ][0].id // empty')
+  [[ "$run_id" =~ ^[0-9]+$ ]] || fail "No matching successful Release checks run for $branch at $candidate."
+  echo "Release candidate verified: https://github.com/$GH_REPO/actions/runs/$run_id" >&2
+}
+
+# Check the complete set before moving a tag. download-artifact also checks
+# each archive's digest on download, before an uploader sees its contents.
+inventory() {
+  local version=$1 id=$2
+  [[ $id =~ ^[0-9]+$ ]] || fail "Invalid candidate run ID."
+  gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" |
+    jq -e --arg v "$version" '
+      [.artifacts[] | select(.expired == false and .size_in_bytes > 0 and
+        ((.digest // "") | test("^sha256:[0-9a-f]{64}$"))) | .name] as $live |
+      ["desktop-aarch64-apple-darwin", "desktop-x86_64-apple-darwin", "desktop-x86_64-pc-windows-msvc",
+       "android-apk", "android-r8-mapping-\($v)", "ios-ipa", "ios-dsyms"] - $live |
+      if length == 0 then true else error("Missing or expired candidate packages: " + join(", ")) end
+    ' >/dev/null
 }
 
 verify_refresh() {
@@ -54,10 +74,19 @@ tag_commit() {
 
 case "$1" in
   version) release_version "$2" ;;
-  candidate) verify_candidate "$2" "$3" "$4" ;;
-  refresh) verify_refresh "$2" "$3" ;;
+  inventory) inventory "$2" "$3" ;;
+  candidate)
+    verify_candidate "$2" "$3" "$4"
+    inventory "${2#release/}" "$run_id"
+    echo "$run_id"
+    ;;
+  refresh)
+    verify_refresh "$2" "$3"
+    inventory "${2#v}" "$run_id"
+    echo "$run_id"
+    ;;
   tag-commit) tag_commit "$2" ;;
-  tag)
+  tag|packages)
     tag=$2
     sha=$3
     [[ $(tag_commit "$tag") == "$sha" ]] ||
@@ -69,11 +98,17 @@ case "$1" in
         .base.ref == "main" and .head.repo.full_name == $repo and .head.ref == $branch) ][0].head.sha // empty')
     if [[ -n "$candidate" ]]; then
       verify_candidate "$branch" "$candidate" "$sha"
-      echo initial
+      source=initial
     else
       verify_refresh "$tag" "$sha"
-      echo refresh
+      source=refresh
+    fi
+    if [[ $1 == packages ]]; then
+      inventory "${tag#v}" "$run_id"
+      echo "$run_id"
+    else
+      echo "$source"
     fi
     ;;
-  *) fail "Usage: verify-candidate.sh version BRANCH | candidate BRANCH TESTED_SHA MERGED_SHA | refresh TAG SOURCE_SHA | tag-commit TAG | tag TAG SOURCE_SHA" ;;
+  *) fail "Usage: verify-candidate.sh version BRANCH | candidate BRANCH TESTED_SHA MERGED_SHA | refresh TAG SOURCE_SHA | tag-commit TAG | tag TAG SOURCE_SHA | packages TAG SOURCE_SHA | inventory VERSION RUN_ID" ;;
 esac

@@ -7,24 +7,26 @@ Merging a verified `release/X.Y.Z` into `main` creates `vX.Y.Z` and starts two w
 | `android-release.yml` | `IsctCompanion_<version>_android.apk` (arm64 only) | Attached to the version's GitHub release, which the Desktop release workflow opens as a draft when the tag is pushed and publishes once its installers are built; also kept as a run artifact |
 | `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` and `IsctCompanion_<version>_ios-dSYMs.zip` | The IPA is uploaded to TestFlight with its symbols; on a tag a copy without `Symbols/` is attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading, with the dSYMs zip beside it; both kept as run artifacts |
 
-Both build the Core SDK with the release profile from the tagged commit, take
-the version from `package.json`, and can be started by hand (workflow dispatch)
-to build without a tag. Publishing requires a tag backed by successful Release
-checks for the same source. The iOS workflow builds only the device SDK for its IPA.
+Full Candidate Checks builds and signs both mobile packages on `release/X.Y.Z`.
+It runs `:app:lintVitalRelease` and requires the Android keystore and iOS export
+configuration. No TestFlight upload runs on the release branch. Tag workflows
+download the packages from the same verified candidate run as desktop. The
+TestFlight job reads the build number from the signed IPA.
+A manual dispatch on an ordinary branch still builds without publishing.
 
 When `IOS_TESTFLIGHT_ENABLED` is true, a manual iOS run signs, archives and
 exports the IPA. To upload on a manual run, select the verified release tag
 and enable `upload_testflight`. Automatic release dispatches enable the
 TestFlight upload when this variable is enabled.
 
-If a mobile upload fails, rerun the failed upload job while its run artifact
+If a mobile upload fails, rerun the failed upload job while the candidate artifact
 is still available (14 days). It downloads the existing APK or IPA. Android
 also downloads the R8 mapping for signed builds, iOS its dSYMs. The TestFlight
 and GitHub uploads can be retried independently.
 
 ## Android
 
-Without signing secrets the workflow builds a debug-signed APK named
+A manual build without signing secrets produces a debug-signed APK named
 `…_android-debug.apk`. It installs, but every run signs it with a different
 key, so it cannot update an earlier install. For releases, create one release
 key and keep it forever: Android refuses updates signed by another key.

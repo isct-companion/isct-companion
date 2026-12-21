@@ -21,8 +21,11 @@ in Actions:
 gh workflow run release-checks.yml --ref release/X.Y.Z
 ```
 
-This checks the version and notes and runs the full desktop, iOS, and Android
-suite. After it passes, open the release PR to `main` and squash merge once
+This checks the version and notes, runs the full suite (including Android
+release lint), and builds the distribution packages in parallel. A candidate
+needs a signed APK with its R8 map, an exported IPA with dSYMs, and all three
+desktop installers with signed updates. Signing and notarization happen here.
+No release or TestFlight upload starts on the candidate branch. After it passes, open the release PR to `main` and queue it for squash merge once
 `Platform checks` passes. If the PR was already open, rerun its failed
 `Plan / Route checks` job after the candidate checks complete. If the branch
 content needs to change to catch up with `main`, rerun the candidate checks on
@@ -30,24 +33,29 @@ the resulting commit.
 
 **Release / Tag & Promote** compares the squash commit's source tree with the
 tested candidate, creates `vX.Y.Z` on the squash commit, and starts Desktop,
-Android and iOS release jobs on that tag. Each publishing workflow verifies
-the tag and successful candidate run before it signs or uploads anything.
+Android and iOS release jobs on that tag. The three upload workflows receive the same
+candidate run ID. Each checks the tag, candidate commit, source tree and complete
+artifact set before downloading the packages with digest verification.
+The tagged source and candidate must have the same Git tree even when squash
+changes the commit ID. Missing or expired artifacts stop promotion.
 Claude Code follows the same flow through the `release` skill.
 
 For a build without publishing, dispatch **Release / Desktop (macOS & Windows)** with
 `publish=false`. To retry publishing select the existing `vX.Y.Z` tag with
-`publish=true`. Supply `source_run_id` to reuse a successful Desktop release
-build for the same tagged commit.
+`publish=true`. Use `source_run_id` to select the same successful
+Full Candidate Checks run. Without an ID a manual retry uses the latest
+successful run on the exact candidate. For expired packages, run candidate
+checks again on the same source before retrying.
 
 To refresh an existing stable release, point `release/X.Y.Z` at the new
 `main` commit and dispatch **Release / Full Candidate Checks** on that branch.
 After the checks pass, dispatch **Release / Tag & Promote** on `main` with
 `refresh_tag=vX.Y.Z`.
-The workflow advances the existing tag and rebuilds all installers. With App
+The workflow advances the existing tag and publishes that run’s packages. With App
 Store promotion enabled, the uploaded TestFlight build also updates the App
 Store draft. A refreshed build is ready for an explicit review submission.
 
-All three desktop builds must succeed before publication. Publication uses the source
+All three desktop packages must come from the verified candidate. Publication uses the source
 repository's `GITHUB_TOKEN`. The Desktop workflow opens the version's draft after validating the source,
 while the desktop builds run, so the iOS and Android workflows can attach their builds
 whatever happens to the desktop runners; a desktop failure then needs only a desktop

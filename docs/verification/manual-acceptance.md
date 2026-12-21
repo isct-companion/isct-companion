@@ -198,7 +198,7 @@ an unverified area becomes an assumed-good one.
 
 | Check | Area | Persona | Result | Covers |
 | --- | --- | --- | --- | --- |
-| `WIDGET-MAC-DISTRIBUTION` | desktop | International student | —<br>not run | apps/apple-widgets/**<br>apps/desktop/src-tauri/src/widgets_macos.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>bindings/apple-widgets/**<br>scripts/desktop/macos-widgets.mjs<br>scripts/desktop/tauri.mjs<br>.github/workflows/desktop-release.yml |
+| `WIDGET-MAC-DISTRIBUTION` | desktop | International student | —<br>not run | apps/apple-widgets/**<br>apps/desktop/src-tauri/src/widgets_macos.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>bindings/apple-widgets/**<br>scripts/desktop/macos-widgets.mjs<br>scripts/desktop/tauri.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml |
 | `WIDGET-IOS-LOCKED` | native | Mobile commuter checking class and assignment widgets | —<br>not run | apps/apple-widgets/Extension/**<br>apps/ios/IsctCompanion/Core/WidgetStorage.swift<br>apps/ios/project.yml<br>bindings/apple-widgets/**<br>crates/app-rules/src/views/widgets.rs |
 | `WIDGET-ANDROID-BACKGROUND` | native | Mobile commuter checking class and assignment widgets | —<br>not run | apps/android/app/src/main/AndroidManifest.xml<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/java/app/isctcompanion/widgets/**<br>crates/app-core/src/widgets.rs |
 | `SCHOOL-SIGNIN-SCIENCE` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-school/src/session/**<br>crates/app-school/src/pages/login.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx |
@@ -217,7 +217,7 @@ an unverified area becomes an assumed-good one.
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-jobs/src/cloud/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/tool-matrix/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
 | `ANDROID-CAMPUS-MAP-SYSTEM` | native | 理工学系 1年生・初学期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/map/FloorMapView.kt |
-| `CAMPUS-MAP-FLOOR-PHOTO-RELEASE` | native | International student | —<br>not run | crates/app-core/src/campus_map/photos.rs<br>apps/ios/IsctCompanion/Features/Map/CampusMapScreen.swift<br>apps/ios/IsctCompanion/Features/Map/FloorPhotoCamera.swift<br>apps/ios/IsctCompanion/Core/AppModelCampusMap.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt<br>.github/workflows/ios-release.yml<br>.github/workflows/android-release.yml |
+| `CAMPUS-MAP-FLOOR-PHOTO-RELEASE` | native | International student | —<br>not run | crates/app-core/src/campus_map/photos.rs<br>apps/ios/IsctCompanion/Features/Map/CampusMapScreen.swift<br>apps/ios/IsctCompanion/Features/Map/FloorPhotoCamera.swift<br>apps/ios/IsctCompanion/Core/AppModelCampusMap.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
 | `SCHOOL-MATRIX-TITECH-APP-IMPORT` | school | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt |
 | `OCR-CAMERA-GEOMETRY` | ocr | 理工学系 1年生・初学期 | —<br>not run | crates/tool-matrix/src/engine/backend/grid/**<br>crates/tool-matrix/src/engine/backend/vendor/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs |
 | `DESKTOP-SCHOOL-WEBVIEW` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/browser/engine/presentation.rs<br>crates/app-school/src/browser/engine/requests.rs<br>crates/app-school/src/browser/engine/toolbar.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src/pages/web/WebPage.tsx |
@@ -256,11 +256,11 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-FINDER-IME-PINYIN` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
 | `DESKTOP-SYLLABUS-IN-APP` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/courses/syllabus-frame.tsx<br>apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/features/lms/useLmsReader.ts<br>crates/app-school/src/kyomu.rs<br>crates/app-rules/src/school/syllabus.rs |
 | `NATIVE-DEVICE-FLOWS` | native | 理工学系 1年生・初学期 | **unreached**<br>2026-10-16 · human · `b598ae6` | apps/android/**<br>apps/ios/**<br>bindings/**<br>crates/app-ffi/** |
-| `RELEASE-SIGNING` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-signing.mjs<br>.github/workflows/desktop-release.yml<br>.github/workflows/apple-signing-check.yml |
+| `RELEASE-SIGNING` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-signing.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/apple-signing-check.yml |
 | `RELEASE-MAC-COMMAND-LINE` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-cli.mjs<br>apps/desktop/src-tauri/isctcomp/**<br>crates/app-core/src/bin/isctcomp/**<br>crates/app-core/src/os_vault.rs |
-| `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-release.yml<br>docs/mobile-release.md |
-| `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/desktop-release.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-release.yml |
-| `RELEASE-INSTALL` | release | Two devices, interrupted work | —<br>not run | crates/app-local/src/store/migrations.rs<br>apps/desktop/src-tauri/src/lib.rs<br>scripts/desktop/desktop-release.mjs<br>.github/workflows/desktop-release.yml<br>apps/desktop/src-tauri/src/main.rs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/src/lms_protocol.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
+| `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>docs/mobile-release.md |
+| `RELEASE-DRAFT-ASSEMBLY` | release | Two devices, interrupted work | —<br>not run | .github/workflows/release-checks.yml<br>.github/workflows/release-source.yml<br>.github/workflows/promote-release.yml<br>scripts/release/verify-candidate.sh<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>.github/workflows/ios-build.yml<br>.github/workflows/ios-release.yml<br>.github/workflows/android-build.yml<br>.github/workflows/android-release.yml |
+| `RELEASE-INSTALL` | release | Two devices, interrupted work | —<br>not run | crates/app-local/src/store/migrations.rs<br>apps/desktop/src-tauri/src/lib.rs<br>scripts/desktop/desktop-release.mjs<br>.github/workflows/desktop-build.yml<br>.github/workflows/desktop-release.yml<br>apps/desktop/src-tauri/src/main.rs<br>scripts/desktop/tauri.mjs<br>apps/desktop/src-tauri/src/lms_protocol.rs<br>apps/desktop/src/features/lms/FilePreview.tsx |
 | `WORKSPACE-NATIVE-RESIZE` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src/components/ResizableWorkspace.tsx<br>apps/desktop/src/components/resizable-workspace.css<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/components/confirm.tsx<br>apps/desktop/src/components/files/ReaderPane.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/components/workspace-chrome.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/platform/desktop-bridge/school-web.ts |
 | `SCHOOL-ASSIGNMENT-UPLOAD` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/assignments/workspaces.rs<br>crates/app-school/src/browser/policy.rs<br>crates/app-infra/src/web_view/rules.rs<br>crates/app-school/src/session/address.rs<br>crates/app-school/src/browser/engine/requests.rs<br>crates/app-school/src/browser/engine/uploads.rs<br>crates/app-school/src/browser/submission.rs<br>crates/app-core/src/assignments/hand_in.rs<br>crates/app-school/assets/assignment-upload.js<br>apps/desktop/src-tauri/src/workspaces.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx<br>apps/desktop/src/features/lms/LmsAssignmentCard.tsx<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>crates/app-local/src/files/workspaces.rs |
 | `SCHOOL-ASSIGNMENT-LMS-EXIT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-school/src/pages/lms/content.rs<br>crates/app-school/src/moodle/mapping.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx |
@@ -528,6 +528,7 @@ controls, WidgetKit and an actual updater installation.
 - `bindings/apple-widgets/**`
 - `scripts/desktop/macos-widgets.mjs`
 - `scripts/desktop/tauri.mjs`
+- `.github/workflows/desktop-build.yml`
 - `.github/workflows/desktop-release.yml`
 
 **Last recorded** never run
@@ -1896,7 +1897,9 @@ vector on both sides.
 - `apps/ios/IsctCompanion/Core/AppModelCampusMap.swift`
 - `apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt`
+- `.github/workflows/ios-build.yml`
 - `.github/workflows/ios-release.yml`
+- `.github/workflows/android-build.yml`
 - `.github/workflows/android-release.yml`
 
 **Last recorded** never run
@@ -4553,6 +4556,7 @@ Needs Apple credentials and the notarization service.
 **Covers**
 
 - `scripts/desktop/macos-signing.mjs`
+- `.github/workflows/desktop-build.yml`
 - `.github/workflows/desktop-release.yml`
 - `.github/workflows/apple-signing-check.yml`
 
@@ -4643,12 +4647,13 @@ processing service and an enrolled physical iPhone.
 
 **Covers**
 
+- `.github/workflows/ios-build.yml`
 - `.github/workflows/ios-release.yml`
 - `docs/mobile-release.md`
 
 **Last recorded** never run
 
-### Mobile builds attach to the tag's draft before the desktop publishes (`RELEASE-DRAFT-ASSEMBLY`)
+### Release jobs publish the verified candidate packages together (`RELEASE-DRAFT-ASSEMBLY`)
 
 **Area** release · **Persona** Two devices, interrupted work · **Result** —
 
@@ -4656,34 +4661,30 @@ processing service and an enrolled physical iPhone.
 
 **Preconditions**
 
-A version tag has just been pushed; IOS_TESTFLIGHT_ENABLED is true.
+A signed release candidate passed Full Candidate Checks. A maintainer
+is publishing it with IOS_TESTFLIGHT_ENABLED set to true.
 
 **Steps**
 
-1. Within a few minutes of the push, open the repository's Releases page
-   and the Desktop release run.
-   - *Why:* The "Open the version's draft release" job must create exactly one
-     draft before the slow builds; a missing or second draft for the tag
-     would leave the mobile uploads waiting or split across releases.
-2. When the iOS and Android release runs finish, look at the draft's
-   assets and at whether the App Store release workflow started.
-   - *Why:* The IPA and APK must land in the draft without waiting for the
-     desktop installers, so iOS release succeeds and App Store submission
-     is not skipped by a slow desktop runner.
-3. After Desktop release publishes, read the release notes and assets.
-   - *Why:* Publishing must replace the draft's placeholder notes with the full
-     notes and keep the mobile assets beside the installers.
+1. Compare the run ID in Tag & Promote and the three upload workflows
+   with the candidate that passed. Inspect the tag's Releases page.
+   - *Why:* A later candidate may have different signatures or an iOS build number.
+     Using one run keeps the three platforms together.
+2. Compare the build number in the signed IPA with the TestFlight upload
+   and the build selected in App Store Connect.
+   - *Why:* Multiple uploads can have the same marketing version.
+3. Open the published release and check its notes and five installers.
+   - *Why:* Parallel uploads must keep the mobile assets when the desktop job
+     replaces the draft notes and publishes the release.
 
 **Where to look**
 
-The Releases page, and the Desktop, iOS, Android and App Store release
-runs in Actions.
+The candidate and upload runs, GitHub Releases, TestFlight and App Store Connect.
 
 **Expected**
 
-One draft appears right after the push, gains the IPA and APK when their
-builds finish, and is published with the full notes and all five
-installers; App Store release runs after iOS release succeeds.
+One release has all five installers from the same verified candidate.
+TestFlight and App Store Connect use the candidate's build number.
 
 **Why this is manual**
 
@@ -4692,8 +4693,15 @@ Releases and App Store Connect; no tag may be pushed to rehearse it.
 
 **Covers**
 
+- `.github/workflows/release-checks.yml`
+- `.github/workflows/release-source.yml`
+- `.github/workflows/promote-release.yml`
+- `scripts/release/verify-candidate.sh`
+- `.github/workflows/desktop-build.yml`
 - `.github/workflows/desktop-release.yml`
+- `.github/workflows/ios-build.yml`
 - `.github/workflows/ios-release.yml`
+- `.github/workflows/android-build.yml`
 - `.github/workflows/android-release.yml`
 
 **Last recorded** never run
@@ -4736,6 +4744,7 @@ Clean machines, real OS installers and Windows security policy, signing credenti
 - `crates/app-local/src/store/migrations.rs`
 - `apps/desktop/src-tauri/src/lib.rs`
 - `scripts/desktop/desktop-release.mjs`
+- `.github/workflows/desktop-build.yml`
 - `.github/workflows/desktop-release.yml`
 - `apps/desktop/src-tauri/src/main.rs`
 - `scripts/desktop/tauri.mjs`

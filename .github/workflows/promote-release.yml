@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       refresh_tag:
-        description: Existing stable release tag to rebuild from the checked main commit
+        description: Existing stable release tag to refresh from the checked main commit
         type: string
         required: true
 
@@ -28,6 +28,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      run_id: ${{ steps.tag.outputs.run_id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,12 +49,12 @@ jobs:
           verify=scripts/release/verify-candidate.sh
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             tag="$REFRESH_TAG"
-            bash "$verify" refresh "$tag" "$MERGED_SHA"
+            run=$(bash "$verify" refresh "$tag" "$MERGED_SHA")
             gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" \
               -f sha="$MERGED_SHA" -F force=false >/dev/null
           else
             version=$(bash "$verify" version "$RELEASE_BRANCH")
-            bash "$verify" candidate "$RELEASE_BRANCH" "$CANDIDATE_SHA" "$MERGED_SHA"
+            run=$(bash "$verify" candidate "$RELEASE_BRANCH" "$CANDIDATE_SHA" "$MERGED_SHA")
             tag="v$version"
             if ! gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
               gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$MERGED_SHA" >/dev/null
@@ -62,6 +63,7 @@ jobs:
           test "$(bash "$verify" tag-commit "$tag")" = "$MERGED_SHA" ||
             { echo "$tag already points to another commit." >&2; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "run_id=$run" >> "$GITHUB_OUTPUT"
 
   start:
     name: Start ${{ matrix.workflow }}
@@ -86,9 +88,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           WORKFLOW: ${{ matrix.workflow }}
           INPUTS: ${{ matrix.inputs }}
+          SOURCE_RUN_ID: ${{ needs.tag.outputs.run_id }}
           RELEASE_TAG: ${{ needs.tag.outputs.tag }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$WORKFLOW" == desktop-release.yml ]]; then
             INPUTS='{"publish":"true","replace_existing":"true"}'
           fi
-          gh workflow run "$WORKFLOW" --ref "$RELEASE_TAG" --json <<< "$INPUTS"
+          jq --arg id "$SOURCE_RUN_ID" '.source_run_id = $id' <<< "$INPUTS" |
+            gh workflow run "$WORKFLOW" --ref "$RELEASE_TAG" --json

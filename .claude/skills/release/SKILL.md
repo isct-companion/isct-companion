@@ -79,7 +79,9 @@ git push -u origin release/<version>
 gh workflow run release-checks.yml --ref release/<version>
 ```
 
-Wait for **Release checks** on the release branch commit. After it passes,
+Wait for **Release / Full Candidate Checks** on the release branch commit.
+It builds and signs all distribution packages. Keep its run ID for retries.
+After it passes,
 open the release PR to `main` with the user's approval.
 
 ```bash
@@ -89,11 +91,12 @@ gh pr create --base main --head release/<version> \
 
 If the PR already exists, rerun the failed Plan / Route checks job after Release checks
 passes. If the branch content changes, run Release checks again on the updated
-commit. Squash merge only after the required PR checks pass.
+commit. Check the squash message and all human authors before queueing the PR.
 
 ## 7. Watch automatic tagging and publishing
 
 Check **Release / Tag & Promote** first, then the three platform release workflows
-it starts on `v<version>`. Report the run links and any failed check. Retry a
-failed build or upload job on the same version. If source needs to change
-after the tag is created, ship the change in the next patch version.
+it starts on `v<version>`. Report the run links and any failed check. The tag uploads the
+verified candidate packages. Retry failed uploads with the same candidate run ID.
+Use the documented stable refresh in `docs/desktop-release.md` only when the user
+requests a same-version refresh. Otherwise ship source fixes in the next patch.
