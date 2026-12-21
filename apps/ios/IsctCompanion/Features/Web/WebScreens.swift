@@ -341,8 +341,8 @@ struct WebPageScreen: View {
                 refresh: { web.reload(page.site) }
             )
             SignInCover(site: page.site)
-            if let id = page.uploadId, inbox.failedUpload == id {
-                WebProblem(text: t("failure.theDraftUploadFailed"), retry: { inbox.retryUpload(id) })
+            if let id = page.uploadId, let failed = inbox.failedUpload, failed.id == id {
+                WebProblem(text: failed.text, retry: { inbox.retryUpload(id) })
             } else if let error = web.error {
                 WebProblem(text: error, dismiss: web.dismissError)
             }

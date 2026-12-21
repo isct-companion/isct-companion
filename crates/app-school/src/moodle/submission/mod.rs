@@ -1,10 +1,14 @@
-//! The submission service's LMS transport over the token REST service: the
-//! closed list of writes, the draft upload, and the reads every write is
-//! checked against and settled by (`approach/lms-token-rest-transport`).
+//! The LMS writes over the token REST service: the closed list of writes,
+//! the draft upload, and the reads every write is checked against and
+//! settled by (`approach/lms-token-rest-transport`). The submission service
+//! (desktop, `agent`) uploads, saves and removes; the person's own hand-in
+//! ([`HandInUploads`], every shell) only uploads into the draft area of the
+//! edit page they have open, and they save it there.
 //!
-//! No read path reaches a write. [`MoodleWrite`] never leaves this module,
-//! and every method that sends one takes the submission service's
-//! `WriteGrant`, which only who makes the transport gets. Writes follow the read rules:
+//! No read path reaches a write. [`MoodleWrite`] never leaves this module.
+//! Every save or removal takes the submission service's `WriteGrant`, which
+//! only who makes the transport gets; an upload goes only into a draft area,
+//! which changes no submission until it is saved. Writes follow the read rules:
 //! a POST form with the token in the body, redirects off, TLS verified, the
 //! app User-Agent (all from `hosts::Http`), the error envelope and any warning
 //! taken as failure, and no token in a URL or a log line. Reads run as
@@ -15,27 +19,37 @@
 //! (a POST to `webservice/pluginfile.php`, a read) so the service can
 //! compare their content with the snapshot.
 mod contract;
+mod hand_in;
+mod limits;
 
 pub use contract::{
     LmsIdentity, LmsModule, RemoteContent, RemoteFile, RemoteState, RemoteStatus, RemoteSubmission,
-    SubmissionRules, SubmissionTransport, TransportError, UploadFile, WriteGrant, WritePermit,
+    SubmissionRules, TransportError, UploadFile, WritePermit,
 };
+#[cfg(feature = "agent")]
+pub use contract::{SubmissionTransport, WriteGrant};
+pub use hand_in::HandInUploads;
+pub use limits::{within_limits, Breach, Exceeded, Limit};
 
+#[cfg(feature = "agent")]
+use super::envelope::form_fields;
 use super::{
-    envelope::{form_fields, has_warnings, rest_result},
+    envelope::{has_warnings, rest_result},
     lms_url,
     rest::TokenTransport,
     MoodleClient, MoodleError, MoodleFunction,
 };
+#[cfg(feature = "agent")]
+use crate::session::auth::SchoolAuthProfile;
 use crate::{
     hosts::{Host, NetError, NetRequest, Response},
-    session::auth::SchoolAuthProfile,
     session::{AccountWait, Attempt, Blocked, Operation, Permit, RunError, SchoolSessions, Site},
 };
 use app_infra::http::{Body, BoxFuture, Limits};
 use app_rules::school::lms::{id_of, LMS_WWWROOT};
 use reqwest::Method;
 use serde_json::{json, Value};
+#[cfg(feature = "agent")]
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
 
@@ -46,8 +60,10 @@ enum MoodleWrite {
     UploadDraftFile,
     /// `mod_assign_save_submission`: the draft area replaces the file area;
     /// with drafts off, this is the submission.
+    #[cfg(feature = "agent")]
     SaveSubmission,
     /// `mod_assign_remove_submission`: deletes the submission's content.
+    #[cfg(feature = "agent")]
     RemoveSubmission,
 }
 
@@ -55,7 +71,9 @@ impl MoodleWrite {
     const fn name(self) -> &'static str {
         match self {
             Self::UploadDraftFile => "webservice/upload.php",
+            #[cfg(feature = "agent")]
             Self::SaveSubmission => "mod_assign_save_submission",
+            #[cfg(feature = "agent")]
             Self::RemoveSubmission => "mod_assign_remove_submission",
         }
     }
@@ -67,7 +85,8 @@ const READ_DEADLINE: Duration = Duration::from_secs(5 * 60);
 /// A write's attempt outlives its requests, which carry their own limits.
 const WRITE_DEADLINE: Duration = Duration::from_secs(60 * 60);
 
-/// The transport `Core` gives the submission service on every shell.
+/// The transport `Core` gives the submission service.
+#[cfg(feature = "agent")]
 pub struct LmsSubmissions {
     client: Arc<MoodleClient>,
     sessions: SchoolSessions,
@@ -75,7 +94,7 @@ pub struct LmsSubmissions {
 
 /// The submission read, as an operation of the LMS site session.
 struct ReadSubmission<'a> {
-    submissions: &'a LmsSubmissions,
+    client: &'a Arc<MoodleClient>,
     module: LmsModule,
     content: bool,
 }
@@ -88,17 +107,52 @@ impl Operation for ReadSubmission<'_> {
         &mut self,
         attempt: Attempt,
     ) -> BoxFuture<'_, Result<RemoteSubmission, MoodleError>> {
-        Box::pin(async move {
-            self.submissions
-                .read_submission(&attempt, self.module, self.content)
-                .await
-        })
+        Box::pin(
+            async move { read_submission(self.client, &attempt, self.module, self.content).await },
+        )
     }
 }
 
+/// One assignment's submission over `permit`, as the LMS holds it now.
+async fn read(
+    client: &Arc<MoodleClient>,
+    sessions: &SchoolSessions,
+    permit: &Permit,
+    module: LmsModule,
+    content: bool,
+) -> Result<RemoteSubmission, TransportError> {
+    sessions
+        .run(
+            Site::Lms,
+            permit,
+            tokio::time::Instant::now() + READ_DEADLINE,
+            &mut ReadSubmission {
+                client,
+                module,
+                content,
+            },
+        )
+        .await
+        .map_err(run_error)
+}
+
+/// A write's attempt: nothing sent yet. Its token writes need no site
+/// session; only a token launch gets one.
+async fn write_attempt(sessions: &SchoolSessions, permit: &Permit) -> Attempt {
+    sessions
+        .write_attempt(
+            Site::Lms,
+            permit,
+            tokio::time::Instant::now() + WRITE_DEADLINE,
+        )
+        .await
+}
+
 /// The user id a removal names, as an operation.
+#[cfg(feature = "agent")]
 struct ReadUser<'a>(&'a LmsSubmissions);
 
+#[cfg(feature = "agent")]
 impl Operation for ReadUser<'_> {
     type Output = u64;
     type Error = MoodleError;
@@ -130,213 +184,219 @@ fn run_error(error: RunError<MoodleError>) -> TransportError {
     }
 }
 
+/// The site, the assignment's settings and its current submission.
+async fn read_submission(
+    client: &Arc<MoodleClient>,
+    attempt: &Attempt,
+    module: LmsModule,
+    content: bool,
+) -> Result<RemoteSubmission, MoodleError> {
+    let course = module
+        .course
+        .ok_or(MoodleError::Malformed("assignment course"))?;
+    let transport = TokenTransport::new(client.clone());
+    let info = transport
+        .call(attempt, MoodleFunction::SiteInfo, &json!({}))
+        .await?;
+    let user_id = id_of(info.get("userid")).ok_or(MoodleError::Malformed("site user"))?;
+    let site = info
+        .get("siteurl")
+        .and_then(Value::as_str)
+        .unwrap_or(LMS_WWWROOT)
+        .trim_end_matches('/')
+        .to_string();
+    let listed = transport
+        .call_bulk(
+            attempt,
+            MoodleFunction::AssignGetAssignments,
+            &json!({"courseids": [course]}),
+        )
+        .await?;
+    if has_warnings(&listed) {
+        return Err(MoodleError::Partial);
+    }
+    let assignment = listed
+        .get("courses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|course| course.get("assignments").and_then(Value::as_array))
+        .flatten()
+        .find(|assignment| id_of(assignment.get("cmid")) == Some(module.cmid))
+        .ok_or(MoodleError::Malformed("assignment not listed"))?;
+    let assign_id = id_of(assignment.get("id")).ok_or(MoodleError::Malformed("assignment id"))?;
+    let status = transport
+        .call(
+            attempt,
+            MoodleFunction::AssignGetSubmissionStatus,
+            &json!({"assignid": assign_id}),
+        )
+        .await?;
+    // A partial status could hide the submission a write would replace.
+    if status
+        .get("warnings")
+        .and_then(Value::as_array)
+        .is_some_and(|warnings| !warnings.is_empty())
+    {
+        return Err(MoodleError::Partial);
+    }
+    let state = remote_state(&status)?;
+    // Only the submission service compares what it wrote.
+    #[cfg(feature = "agent")]
+    let content = if content {
+        submitted_content(client, attempt, &status, &site).await
+    } else {
+        None
+    };
+    #[cfg(not(feature = "agent"))]
+    let content = {
+        let _ = content;
+        None
+    };
+    Ok(RemoteSubmission {
+        identity: LmsIdentity { site, user_id },
+        assign_id,
+        cmid: module.cmid,
+        state,
+        rules: rules(assignment, &status, &info),
+        content,
+    })
+}
+
+/// Each submitted file's sha256, downloaded over the token from the
+/// address the status names, which must be the LMS's own. `None` when
+/// any file cannot be read: the service then cannot tell content apart.
+#[cfg(feature = "agent")]
+async fn submitted_content(
+    client: &MoodleClient,
+    attempt: &Attempt,
+    status: &Value,
+    site: &str,
+) -> Option<Vec<RemoteContent>> {
+    let token = client.token(attempt).await.ok()?;
+    let mut content = Vec::new();
+    for (name, bytes, url) in submitted_files(status)? {
+        let url = url::Url::parse(&url).ok()?;
+        let own = url::Url::parse(site).ok()?;
+        if url.scheme() != "https" || url.host_str() != own.host_str() {
+            return None;
+        }
+        let response = attempt
+            .bare(NetRequest {
+                host: Host::Moodle.name(),
+                method: Method::POST,
+                url,
+                headers: Vec::new(),
+                body: Body::Form(vec![("token".into(), token.expose().to_string())]),
+                limits: download_limits(bytes),
+            })
+            .await
+            .ok()?;
+        if response.status != 200 || response.body.len() as u64 != bytes {
+            return None;
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(&response.body);
+        content.push(RemoteContent {
+            name,
+            sha256: data_encoding::HEXLOWER.encode(&hasher.finalize()),
+        });
+    }
+    Some(content)
+}
+
+/// Each file into the draft area `draft`, whose id each answer must name
+/// again; with 0, into one new area: the first file creates it and the rest
+/// go into the id its answer names.
+async fn upload_files(
+    client: &MoodleClient,
+    sessions: &SchoolSessions,
+    permit: &WritePermit,
+    draft: u64,
+    files: &[UploadFile],
+) -> Result<u64, TransportError> {
+    let attempt = write_attempt(sessions, &permit.0).await;
+    let token = client.token(&attempt).await.map_err(read_error)?;
+    let url = lms_url(MoodleWrite::UploadDraftFile.name()).map_err(read_error)?;
+    let mut draft = draft;
+    for file in files {
+        // Moodle stores the multipart file name as it is; one it would
+        // have to alter never leaves the device.
+        if file.name.is_empty()
+            || file
+                .name
+                .chars()
+                .any(|character| character.is_control() || "\"\\/".contains(character))
+        {
+            return Err(TransportError::Rejected("file name".into()));
+        }
+        // The path was checked when the file was chosen; a link put there
+        // since is not followed.
+        let kind = tokio::fs::symlink_metadata(&file.path)
+            .await
+            .map_err(|error| TransportError::NotSent(error.to_string()))?;
+        if !kind.is_file() {
+            return Err(TransportError::NotSent("not a file".into()));
+        }
+        let contents = tokio::fs::read(&file.path)
+            .await
+            .map_err(|error| TransportError::NotSent(error.to_string()))?;
+        if contents.len() as u64 != file.bytes {
+            return Err(TransportError::NotSent("the snapshot changed".into()));
+        }
+        let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
+        let item = draft.to_string();
+        let body = multipart(
+            &boundary,
+            &[
+                ("token", token.expose()),
+                ("filearea", "draft"),
+                ("filepath", "/"),
+                ("itemid", item.as_str()),
+            ],
+            &file.name,
+            &contents,
+        );
+        let response = attempt
+            .bare(NetRequest {
+                host: Host::Moodle.name(),
+                method: Method::POST,
+                url: url.clone(),
+                headers: Vec::new(),
+                body: Body::Bytes {
+                    content_type: format!("multipart/form-data; boundary={boundary}"),
+                    bytes: body.into(),
+                },
+                limits: upload_limits(file.bytes),
+            })
+            .await
+            .map_err(sent_error)?;
+        let value = answer(&attempt, &response)?;
+        let record = value
+            .as_array()
+            .and_then(|records| records.first())
+            .ok_or_else(|| TransportError::Uncertain("upload answer".into()))?;
+        if let Some(kind) = record.get("errortype").and_then(Value::as_str) {
+            return Err(TransportError::Rejected(kind.chars().take(64).collect()));
+        }
+        if record.get("filename").and_then(Value::as_str) != Some(file.name.as_str()) {
+            return Err(TransportError::Rejected("stored under another name".into()));
+        }
+        draft = id_of(record.get("itemid"))
+            .filter(|item| draft == 0 || *item == draft)
+            .ok_or_else(|| TransportError::Uncertain("draft area".into()))?;
+    }
+    if draft == 0 {
+        return Err(TransportError::NotSent("no files".into()));
+    }
+    Ok(draft)
+}
+
+#[cfg(feature = "agent")]
 impl LmsSubmissions {
     /// The transport, and the grant its writes take (`WriteGrant`).
     pub fn new(client: Arc<MoodleClient>, sessions: SchoolSessions) -> (Self, WriteGrant) {
         (Self { client, sessions }, WriteGrant { _sealed: () })
-    }
-
-    /// A write's attempt: nothing sent yet. Its token writes need no site
-    /// session; only a token launch gets one.
-    async fn write_attempt(&self, permit: &Permit) -> Attempt {
-        self.sessions
-            .write_attempt(
-                Site::Lms,
-                permit,
-                tokio::time::Instant::now() + WRITE_DEADLINE,
-            )
-            .await
-    }
-
-    /// The site, the assignment's settings and its current submission.
-    async fn read_submission(
-        &self,
-        attempt: &Attempt,
-        module: LmsModule,
-        content: bool,
-    ) -> Result<RemoteSubmission, MoodleError> {
-        let course = module
-            .course
-            .ok_or(MoodleError::Malformed("assignment course"))?;
-        let transport = TokenTransport::new(self.client.clone());
-        let info = transport
-            .call(attempt, MoodleFunction::SiteInfo, &json!({}))
-            .await?;
-        let user_id = id_of(info.get("userid")).ok_or(MoodleError::Malformed("site user"))?;
-        let site = info
-            .get("siteurl")
-            .and_then(Value::as_str)
-            .unwrap_or(LMS_WWWROOT)
-            .trim_end_matches('/')
-            .to_string();
-        let listed = transport
-            .call_bulk(
-                attempt,
-                MoodleFunction::AssignGetAssignments,
-                &json!({"courseids": [course]}),
-            )
-            .await?;
-        if has_warnings(&listed) {
-            return Err(MoodleError::Partial);
-        }
-        let assignment = listed
-            .get("courses")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|course| course.get("assignments").and_then(Value::as_array))
-            .flatten()
-            .find(|assignment| id_of(assignment.get("cmid")) == Some(module.cmid))
-            .ok_or(MoodleError::Malformed("assignment not listed"))?;
-        let assign_id =
-            id_of(assignment.get("id")).ok_or(MoodleError::Malformed("assignment id"))?;
-        let status = transport
-            .call(
-                attempt,
-                MoodleFunction::AssignGetSubmissionStatus,
-                &json!({"assignid": assign_id}),
-            )
-            .await?;
-        // A partial status could hide the submission a write would replace.
-        if status
-            .get("warnings")
-            .and_then(Value::as_array)
-            .is_some_and(|warnings| !warnings.is_empty())
-        {
-            return Err(MoodleError::Partial);
-        }
-        let state = remote_state(&status)?;
-        let content = if content {
-            self.content(attempt, &status, &site).await
-        } else {
-            None
-        };
-        Ok(RemoteSubmission {
-            identity: LmsIdentity { site, user_id },
-            assign_id,
-            cmid: module.cmid,
-            state,
-            rules: rules(assignment, &status, &info),
-            content,
-        })
-    }
-
-    /// Each submitted file's sha256, downloaded over the token from the
-    /// address the status names, which must be the LMS's own. `None` when
-    /// any file cannot be read: the service then cannot tell content apart.
-    async fn content(
-        &self,
-        attempt: &Attempt,
-        status: &Value,
-        site: &str,
-    ) -> Option<Vec<RemoteContent>> {
-        let token = self.client.token(attempt).await.ok()?;
-        let mut content = Vec::new();
-        for (name, bytes, url) in submitted_files(status)? {
-            let url = url::Url::parse(&url).ok()?;
-            let own = url::Url::parse(site).ok()?;
-            if url.scheme() != "https" || url.host_str() != own.host_str() {
-                return None;
-            }
-            let response = attempt
-                .bare(NetRequest {
-                    host: Host::Moodle.name(),
-                    method: Method::POST,
-                    url,
-                    headers: Vec::new(),
-                    body: Body::Form(vec![("token".into(), token.expose().to_string())]),
-                    limits: download_limits(bytes),
-                })
-                .await
-                .ok()?;
-            if response.status != 200 || response.body.len() as u64 != bytes {
-                return None;
-            }
-            let mut hasher = Sha256::new();
-            hasher.update(&response.body);
-            content.push(RemoteContent {
-                name,
-                sha256: data_encoding::HEXLOWER.encode(&hasher.finalize()),
-            });
-        }
-        Some(content)
-    }
-
-    /// Each file into one new draft area: the first with item id 0, the
-    /// rest into the item id the first answer names.
-    async fn upload_files(
-        &self,
-        _grant: &WriteGrant,
-        permit: &WritePermit,
-        files: &[UploadFile],
-    ) -> Result<u64, TransportError> {
-        let attempt = self.write_attempt(&permit.0).await;
-        let token = self.client.token(&attempt).await.map_err(read_error)?;
-        let url = lms_url(MoodleWrite::UploadDraftFile.name()).map_err(read_error)?;
-        let mut draft = 0_u64;
-        for file in files {
-            // Moodle stores the multipart file name as it is; one it would
-            // have to alter never leaves the device.
-            if file.name.is_empty()
-                || file
-                    .name
-                    .chars()
-                    .any(|character| character.is_control() || "\"\\/".contains(character))
-            {
-                return Err(TransportError::Rejected("file name".into()));
-            }
-            let contents = tokio::fs::read(&file.path)
-                .await
-                .map_err(|error| TransportError::NotSent(error.to_string()))?;
-            if contents.len() as u64 != file.bytes {
-                return Err(TransportError::NotSent("the snapshot changed".into()));
-            }
-            let boundary = format!("IsctCompanion{}", uuid::Uuid::new_v4().simple());
-            let item = draft.to_string();
-            let body = multipart(
-                &boundary,
-                &[
-                    ("token", token.expose()),
-                    ("filearea", "draft"),
-                    ("filepath", "/"),
-                    ("itemid", item.as_str()),
-                ],
-                &file.name,
-                &contents,
-            );
-            let response = attempt
-                .bare(NetRequest {
-                    host: Host::Moodle.name(),
-                    method: Method::POST,
-                    url: url.clone(),
-                    headers: Vec::new(),
-                    body: Body::Bytes {
-                        content_type: format!("multipart/form-data; boundary={boundary}"),
-                        bytes: body.into(),
-                    },
-                    limits: upload_limits(file.bytes),
-                })
-                .await
-                .map_err(sent_error)?;
-            let value = answer(&attempt, &response)?;
-            let record = value
-                .as_array()
-                .and_then(|records| records.first())
-                .ok_or_else(|| TransportError::Uncertain("upload answer".into()))?;
-            if let Some(kind) = record.get("errortype").and_then(Value::as_str) {
-                return Err(TransportError::Rejected(kind.chars().take(64).collect()));
-            }
-            if record.get("filename").and_then(Value::as_str) != Some(file.name.as_str()) {
-                return Err(TransportError::Rejected("stored under another name".into()));
-            }
-            draft = id_of(record.get("itemid"))
-                .filter(|item| draft == 0 || *item == draft)
-                .ok_or_else(|| TransportError::Uncertain("draft area".into()))?;
-        }
-        if draft == 0 {
-            return Err(TransportError::NotSent("no files".into()));
-        }
-        Ok(draft)
     }
 
     /// One write over REST. Moodle checks the token before running the
@@ -348,7 +408,7 @@ impl LmsSubmissions {
         write: MoodleWrite,
         args: &Value,
     ) -> Result<Value, TransportError> {
-        let attempt = self.write_attempt(&permit.0).await;
+        let attempt = write_attempt(&self.sessions, &permit.0).await;
         let token = self.client.token(&attempt).await.map_err(read_error)?;
         let mut form = vec![
             ("wstoken".to_string(), token.expose().to_string()),
@@ -384,6 +444,7 @@ impl LmsSubmissions {
     }
 }
 
+#[cfg(feature = "agent")]
 impl SubmissionTransport for LmsSubmissions {
     fn permit(&self) -> Result<WritePermit, TransportError> {
         let permit = self
@@ -399,21 +460,9 @@ impl SubmissionTransport for LmsSubmissions {
         module: LmsModule,
         content: bool,
     ) -> BoxFuture<'static, Result<RemoteSubmission, TransportError>> {
-        Box::pin(async move {
-            self.sessions
-                .run(
-                    Site::Lms,
-                    &permit.0,
-                    tokio::time::Instant::now() + READ_DEADLINE,
-                    &mut ReadSubmission {
-                        submissions: &self,
-                        module,
-                        content,
-                    },
-                )
-                .await
-                .map_err(run_error)
-        })
+        Box::pin(
+            async move { read(&self.client, &self.sessions, &permit.0, module, content).await },
+        )
     }
 
     fn upload<'a>(
@@ -422,7 +471,8 @@ impl SubmissionTransport for LmsSubmissions {
         permit: &'a WritePermit,
         files: &'a [UploadFile],
     ) -> BoxFuture<'a, Result<u64, TransportError>> {
-        Box::pin(self.upload_files(grant, permit, files))
+        let _ = grant;
+        Box::pin(upload_files(&self.client, &self.sessions, permit, 0, files))
     }
 
     fn save<'a>(
@@ -577,6 +627,7 @@ fn rules(assignment: &Value, status: &Value, info: &Value) -> SubmissionRules {
 
 /// The submitted files with their sizes and download addresses, by the
 /// same names `remote_state` gives them; `None` when one has no address.
+#[cfg(feature = "agent")]
 fn submitted_files(status: &Value) -> Option<Vec<(String, u64, String)>> {
     let Some(submission) = status.pointer("/lastattempt/submission") else {
         return Some(Vec::new());
@@ -624,6 +675,7 @@ fn parse_submission_files(
 }
 
 /// A submitted file's download: its size, plus Moodle's answer.
+#[cfg(feature = "agent")]
 fn download_limits(bytes: u64) -> Limits {
     Limits {
         max_bytes: usize::try_from(bytes)
@@ -647,6 +699,7 @@ fn number(value: Option<&Value>) -> i64 {
 }
 
 /// The warning codes of a refused write, for logs; never their messages.
+#[cfg(feature = "agent")]
 fn warning_codes(warnings: &[Value]) -> String {
     warnings
         .iter()

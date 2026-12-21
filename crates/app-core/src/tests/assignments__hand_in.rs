@@ -1,15 +1,16 @@
 use super::*;
 
 // The phone starts with a selection rather than a workspace: the stored
-// assignment decides, before any file is opened and whatever the school's
-// page last said, and the files stay as they are.
+// assignment decides, whatever the school's page last said; the files are
+// measured, not read, and stay as they are.
 #[test]
 fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
     let store = crate::test_support::data("isct-hand-in-store");
     let update_availability = |accepts: bool| {
         let row = serde_json::json!({
             "id": "a", "sourceUrl": "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
-            "dueAt": "2025-01-01T00:00:00Z", "acceptsSubmission": accepts
+            "dueAt": "2025-01-01T00:00:00Z", "acceptsSubmission": accepts,
+            "lmsCmid": 100, "lmsCourseId": 7
         });
         store
             .write(None, |transaction| {
@@ -26,24 +27,36 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
             .unwrap();
     };
     let source = crate::test_support::folder("isct-hand-in");
-    let select = || selection(&store, "a", vec![(source.clone(), "report.txt".into())]);
+    let select = || {
+        let page = current_draft_page(&store, "a")?;
+        let (module, files) =
+            selection(&store, &page, vec![(source.clone(), "report.txt".into())])?;
+        Ok::<_, SubmissionError>((page, module, files))
+    };
     update_availability(false);
     // This selection does not yet exist: the stale target has to fail before
-    // Core even tries to open a file.
+    // Core even looks at a file.
     assert!(matches!(
         select(),
         Err(SubmissionError::AssignmentUnavailable)
     ));
     std::fs::write(&source, b"my report").unwrap();
     update_availability(true);
-    let (page, files) = select().unwrap();
+    let (page, module, files) = select().unwrap();
     assert_eq!(
         page,
         "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission"
     );
-    let expected = SubmissionFile::from_bytes("report.txt".into(), b"my report");
+    // The limits read lists the assignment's course.
+    assert_eq!(
+        module,
+        LmsModule {
+            cmid: 100,
+            course: Some(7)
+        }
+    );
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0].name, expected.name);
-    assert_eq!(files[0].data, expected.data);
+    assert_eq!(files[0].name, "report.txt");
+    assert_eq!(files[0].bytes, 9);
     assert_eq!(std::fs::read(&source).unwrap(), b"my report");
 }

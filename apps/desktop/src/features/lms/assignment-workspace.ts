@@ -61,6 +61,11 @@ export const prepareSubmission = (path: string, assignment: string) =>
         waiting: t("failure.preparingYourLMSUpload"),
         queued: t("failure.filesSentToTheUpload"),
         failed: t("failure.theUploadAreaIsNot"),
+        tooManyFiles: t("failure.handInTooManyFiles"),
+        fileTooLarge: t("failure.handInFileTooLarge"),
+        fileType: t("failure.handInFileType"),
+        fileName: t("failure.handInFileName"),
+        fileNameTaken: t("failure.handInFileNameTaken"),
       },
     },
   );

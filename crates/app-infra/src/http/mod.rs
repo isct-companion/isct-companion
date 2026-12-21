@@ -138,7 +138,6 @@ pub enum Body {
     /// Bytes under their content type, such as a multipart upload. Sending
     /// them is bounded by the deadline alone: a large upload outlasts the
     /// stall window before the server can answer.
-    #[cfg(feature = "agent")]
     Bytes {
         content_type: String,
         bytes: bytes::Bytes,

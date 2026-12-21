@@ -8,7 +8,6 @@ use super::{
 use app_infra::files;
 use app_rules::{
     error::{Coded, ErrorCode as C},
-    files::submission::{SubmissionFile, MAX_SUBMISSION_BYTES, MAX_SUBMISSION_FILES},
     views::course_detail::CourseKey,
 };
 use serde::{Deserialize, Serialize};
@@ -55,8 +54,6 @@ pub enum HandInError {
     Empty,
     #[error("Use ZIP to upload folders.")]
     NeedsZip,
-    #[error("Upload assistance supports at most 20 MiB.")]
-    TooLarge,
 }
 
 impl From<StorageError> for WorkspaceError {
@@ -93,7 +90,8 @@ pub struct WorkspaceInfo {
 
 pub struct PreparedUpload {
     pub info: WorkspaceInfo,
-    pub files: Vec<SubmissionFile>,
+    /// Each file's path and the name it goes up under; none is read here.
+    pub files: Vec<(PathBuf, String)>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -202,7 +200,8 @@ impl Workspaces {
         Ok(current)
     }
 
-    /// Read only the files explicitly placed in this assignment's submission area.
+    /// The files explicitly placed in this assignment's submission area, or
+    /// their ZIP.
     pub fn prepare_upload(
         &self,
         path: &str,
@@ -230,10 +229,6 @@ impl Workspaces {
                 .map(|name| submit.join(name))
                 .collect()
         };
-        if paths.len() > MAX_SUBMISSION_FILES {
-            return Err(WorkspaceError::Input("Upload up to 32 files, or use ZIP.".into()).into());
-        }
-        let mut total = 0;
         let mut files = Vec::new();
         for path in paths {
             if fs::symlink_metadata(&path)
@@ -244,22 +239,12 @@ impl Workspaces {
             }
             let path = storage::stored_file(&self.root, &path.to_string_lossy())
                 .map_err(WorkspaceError::from)?;
-            let mut bytes = Vec::new();
-            fs::File::open(&path)
-                .map_err(WorkspaceError::from)?
-                .take(MAX_SUBMISSION_BYTES as u64 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(WorkspaceError::from)?;
-            total += bytes.len();
-            if total > MAX_SUBMISSION_BYTES {
-                return Err(HandInError::TooLarge);
-            }
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .ok_or_else(|| WorkspaceError::Input("Invalid submission file name.".into()))?
                 .to_owned();
-            files.push(SubmissionFile::from_bytes(name, &bytes));
+            files.push((path, name));
         }
         Ok(PreparedUpload { info, files })
     }
@@ -680,7 +665,6 @@ impl Coded for HandInError {
             Self::FilesOnly => C::HandInFilesOnly,
             Self::Empty => C::HandInEmpty,
             Self::NeedsZip => C::HandInNeedsZip,
-            Self::TooLarge => C::HandInTooLarge,
         }
     }
 }

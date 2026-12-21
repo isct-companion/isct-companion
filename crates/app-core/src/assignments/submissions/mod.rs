@@ -58,8 +58,8 @@ use app_rules::{
 };
 use app_school::{
     moodle::submission::{
-        LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission, SubmissionTransport,
-        TransportError, WriteGrant, WritePermit,
+        Limit, LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission,
+        SubmissionTransport, TransportError, WriteGrant, WritePermit,
     },
     session::auth::SchoolAuthProfile,
 };
@@ -364,30 +364,6 @@ impl Unsupported {
             Self::Closed => "closed",
             Self::Zip => "zip",
             Self::FileTypeGroups => "file-type-groups",
-        }
-    }
-}
-
-/// A limit of the assignment the files exceed. The LMS skips such files
-/// silently or does not check at all, so Core refuses before uploading.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Limit {
-    Files,
-    FileSize,
-    FileType,
-    /// A name the LMS would store under another name, so the write could
-    /// never be read back as applied.
-    FileName,
-}
-
-impl Limit {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Files => "files",
-            Self::FileSize => "file-size",
-            Self::FileType => "file-type",
-            Self::FileName => "file-name",
         }
     }
 }

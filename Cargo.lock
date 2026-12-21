@@ -246,7 +246,6 @@ dependencies = [
 name = "app-rules"
 version = "1.0.0-rc.1"
 dependencies = [
- "base64 0.23.1",
  "capture-gate",
  "chrono",
  "data-encoding",

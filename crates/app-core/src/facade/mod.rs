@@ -77,6 +77,8 @@ pub struct Core {
     #[cfg(not(feature = "demo"))]
     exam_share: ExamShareSlot,
     school_browser: Mutex<Option<SchoolBrowserEngine>>,
+    /// Uploads the files a hand-in page takes into its draft area.
+    hand_in_uploads: Arc<app_school::moodle::HandInUploads>,
     /// The shell's device check in front of saved secrets.
     owner_gate: OwnerGate,
     events: Option<Arc<CoreEvents>>,

@@ -29,13 +29,21 @@ impl BrowserListener<SchoolSite> for Listener {
         }
     }
     fn script_allowed(&self, page: PageId, action: ActionId, url: &Url) -> bool {
-        self.0
-            .upgrade()
-            .is_some_and(|inner| inner.otp_script_allowed(page, action, url))
+        self.0.upgrade().is_some_and(|inner| {
+            if inner.probing(page, action) {
+                inner.probe_allowed(page, action, url)
+            } else {
+                inner.otp_script_allowed(page, action, url)
+            }
+        })
     }
     fn script_result(&self, page: PageId, action: ActionId, result: Option<String>) {
         if let Some(inner) = self.0.upgrade() {
-            inner.otp_result(page, action, result);
+            if inner.probing(page, action) {
+                inner.probe_result(page, action, result);
+            } else {
+                inner.otp_result(page, action, result);
+            }
         }
     }
     fn load_failed(&self, event: LoadFailed) {
@@ -87,6 +95,7 @@ impl Inner {
         if self.tasks.is_closed() {
             return;
         }
+        self.submission_page_replaced(event.page);
         if self
             .state
             .with(|state| state.views.is_view(event.page.browser))
@@ -217,7 +226,7 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        let _ = self.inject_submission(browser, event.url.as_str());
+        self.offer_submission();
         if let Some(guide) = guide {
             let _ = self.dispatch_eval(browser, guide);
         }
@@ -335,13 +344,7 @@ impl Inner {
     pub(super) fn closed(&self, browser: BrowserId) {
         let view = self.state.with(|state| {
             let view = state.views.close(browser)?;
-            if state
-                .active_submission
-                .as_ref()
-                .is_some_and(|(_, owner)| *owner == browser)
-            {
-                state.active_submission = None;
-            }
+            state.end_submission(|active| active.page.browser == browser);
             if browser.site == SchoolSite::SciencePortal {
                 if let Some(otp) = state.otp.as_mut() {
                     otp.stop();

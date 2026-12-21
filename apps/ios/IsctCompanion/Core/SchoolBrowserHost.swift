@@ -321,19 +321,19 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             webView.goBack()
         case .goForward:
             webView.goForward()
-        case let .evaluateOtp(expected, script):
+        case let .evaluateOnPage(expected, script):
             guard let listener = listener() else { return }
             // Check the native surface at execution time, after queued navigation or presentation.
             guard page.parent == nil, page.page == expected, !webView.isLoading,
                 webView.isUserInteractionEnabled, presenter(for: page) != nil,
                 let url = webView.url?.absoluteString,
-                (try? listener.otpScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
+                (try? listener.pageScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
             else {
-                try? listener.otpScriptResult(page: expected, actionId: command.actionId, result: nil)
+                try? listener.pageScriptResult(page: expected, actionId: command.actionId, result: nil)
                 return
             }
             webView.evaluateJavaScript(script) { result, error in
-                try? listener.otpScriptResult(
+                try? listener.pageScriptResult(
                     page: expected, actionId: command.actionId, result: error == nil ? result as? String : nil)
             }
         case let .evaluate(script):

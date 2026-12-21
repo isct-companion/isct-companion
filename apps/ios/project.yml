@@ -245,9 +245,9 @@ targets:
           NSExtensionAttributes:
             # Core's draft upload takes at most 32 files.
             NSExtensionActivationRule:
-              NSExtensionActivationSupportsFileWithMaxCount: 32
-              NSExtensionActivationSupportsImageWithMaxCount: 32
-              NSExtensionActivationSupportsMovieWithMaxCount: 32
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 100
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ISCT_APP_ID).share
@@ -290,9 +290,9 @@ targets:
             NSExtensionActionWantsFullScreenPresentation: false
             # Core's draft upload takes at most 32 files.
             NSExtensionActivationRule:
-              NSExtensionActivationSupportsFileWithMaxCount: 32
-              NSExtensionActivationSupportsImageWithMaxCount: 32
-              NSExtensionActivationSupportsMovieWithMaxCount: 32
+              NSExtensionActivationSupportsFileWithMaxCount: 100
+              NSExtensionActivationSupportsImageWithMaxCount: 100
+              NSExtensionActivationSupportsMovieWithMaxCount: 100
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ISCT_APP_ID).open

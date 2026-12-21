@@ -290,7 +290,6 @@ impl SchoolSessions {
     /// An attempt for a write: nothing has been sent yet, and the site's
     /// session is got (signing in if needed) only when a request needs
     /// cookies. Never recovered or run again.
-    #[cfg(feature = "agent")]
     pub(crate) async fn write_attempt(
         &self,
         site: Site,

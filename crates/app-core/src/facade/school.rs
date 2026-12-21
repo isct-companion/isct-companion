@@ -42,7 +42,12 @@ impl Core {
                 let _ = events.emit(event.into());
             }
         });
-        let engine = SchoolBrowserEngine::new(self.sessions.clone(), events, browser)?;
+        let engine = SchoolBrowserEngine::new(
+            self.sessions.clone(),
+            self.hand_in_uploads.clone(),
+            events,
+            browser,
+        )?;
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));
         let (plan, store) = (self.sync.hints(), self.store.clone());

@@ -1,19 +1,21 @@
 //! Files handed to an assignment's LMS draft area: which assignment takes
-//! them now, from the store. The school gateway opens its page and fills the
-//! area; nothing here submits.
+//! them now, from the store. The school gateway opens its page and uploads
+//! the files into the area it names; nothing here submits.
 
 use app_local::store::{DataError, DataStore};
 use app_rules::{
-    files::submission::SubmissionFile,
     schedule::tasks::HandInAvailability,
     views::{
         course_detail::{self, AssignmentDetail},
         query::{self, WorkspaceQuery},
     },
 };
-use app_school::browser::{
-    selected_files, submission_url, DraftUpload, SchoolBrowserEngine, SubmissionError,
-    SubmissionMessages,
+use app_school::{
+    browser::{
+        selected_files, submission_url, DraftUpload, SchoolBrowserEngine, SubmissionError,
+        SubmissionMessages,
+    },
+    moodle::submission::{LmsModule, UploadFile},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -26,23 +28,49 @@ pub fn prepare_assignment_submission(
     paths: Vec<(PathBuf, String)>,
     messages: SubmissionMessages,
 ) -> Result<DraftUpload, SubmissionError> {
-    let (page, files) = selection(store, assignment, paths)?;
-    browser.prepare_draft_upload(&page, files, messages)
+    let page = current_draft_page(store, assignment)?;
+    let (module, files) = selection(store, &page, paths)?;
+    browser.prepare_draft_upload(&page, module, files, messages)
 }
 
-/// The assignment's draft page and the files' content. The assignment is
-/// read before any file is opened and once more after the last.
+/// Queues a desktop workspace's files for the draft page `page`, which the
+/// workspace service read from the store; answers the page to open.
+#[cfg(feature = "desktop-workspaces")]
+pub fn prepare_workspace_submission(
+    browser: &SchoolBrowserEngine,
+    store: &DataStore,
+    page: &str,
+    paths: Vec<(PathBuf, String)>,
+    messages: SubmissionMessages,
+) -> Result<String, SubmissionError> {
+    let (module, files) = selection(store, page, paths)?;
+    browser.prepare_submission(page, module, files, messages)
+}
+
+/// The LMS module of the draft page `page` and the chosen files.
 fn selection(
     store: &DataStore,
-    assignment: &str,
+    page: &str,
     paths: Vec<(PathBuf, String)>,
-) -> Result<(String, Vec<SubmissionFile>), SubmissionError> {
-    let page = current_draft_page(store, assignment)?;
+) -> Result<(LmsModule, Vec<UploadFile>), SubmissionError> {
+    let cmid = submission_url(page)?
+        .query_pairs()
+        .find(|(key, _)| key == "id")
+        .and_then(|(_, value)| value.parse::<u64>().ok())
+        .ok_or(SubmissionError::AssignmentUnavailable)?;
+    // The limits read lists the course's assignments.
+    let course = store
+        .lms_course_of(cmid)
+        .map_err(|error| SubmissionError::Storage(error.to_string()))?
+        .ok_or(SubmissionError::AssignmentUnavailable)?;
     let files = selected_files(paths)?;
-    if current_draft_page(store, assignment)? != page {
-        return Err(SubmissionError::AssignmentUnavailable);
-    }
-    Ok((page, files))
+    Ok((
+        LmsModule {
+            cmid,
+            course: Some(course),
+        },
+        files,
+    ))
 }
 
 /// Reads the same current detail used for the assignment page and the desktop workspace.

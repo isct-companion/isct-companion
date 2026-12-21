@@ -27,7 +27,6 @@ mod functions;
 mod mapping;
 mod reader;
 mod rest;
-#[cfg(feature = "agent")]
 pub mod submission;
 mod token;
 pub(crate) mod validate;
@@ -38,6 +37,7 @@ use app_rules::school::lms::{is_lms_origin, LMS_WWWROOT};
 pub use functions::MoodleFunction;
 pub use mapping::months_to_read;
 pub use reader::{LmsReader, Via};
+pub use submission::HandInUploads;
 #[cfg(feature = "agent")]
 pub use submission::LmsSubmissions;
 

@@ -1,9 +1,10 @@
 use super::{
-    refusal, snapshots, Limit, Purpose, SubmissionAction, SubmissionError, SubmissionService,
-    Unsupported,
+    refusal, snapshots, Purpose, SubmissionAction, SubmissionError, SubmissionService, Unsupported,
 };
 use app_local::files::workspaces::{HandInError, SubmitFile};
-use app_school::moodle::submission::{LmsIdentity, LmsModule, RemoteState, SubmissionRules};
+use app_school::moodle::submission::{
+    Breach, LmsIdentity, LmsModule, RemoteState, SubmissionRules,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
@@ -292,51 +293,19 @@ pub(super) fn reversibility(action: SubmissionAction, rules: &SubmissionRules) -
     }
 }
 
+/// The assignment's limits, which the LMS would not enforce on this write.
 pub(super) fn within_limits(
     files: &[SnapshotFile],
     rules: &SubmissionRules,
 ) -> Result<(), SubmissionError> {
-    if rules.max_files > 0 && files.len() > rules.max_files as usize {
-        return Err(SubmissionError::Limit(Limit::Files));
-    }
-    if rules.max_file_bytes > 0 && files.iter().any(|file| file.bytes > rules.max_file_bytes) {
-        return Err(SubmissionError::Limit(Limit::FileSize));
-    }
-    // Moodle's `PARAM_FILE` drops these characters from an uploaded name.
-    let kept = |name: &str| {
-        name != "."
-            && name != ".."
-            && !name
-                .chars()
-                .any(|character| character.is_control() || "&<>\"`|':\\/".contains(character))
-    };
-    if !files.iter().all(|file| kept(&file.name)) {
-        return Err(SubmissionError::Limit(Limit::FileName));
-    }
-    let types: Vec<String> = rules
-        .file_types
+    let files: Vec<(&str, u64)> = files
         .iter()
-        .flat_map(|entry| entry.split([',', ';', ' ']))
-        .map(|entry| entry.trim().to_lowercase())
-        .filter(|entry| !entry.is_empty())
+        .map(|file| (file.name.as_str(), file.bytes))
         .collect();
-    if types.is_empty() || types.iter().any(|entry| entry == "*") {
-        return Ok(());
-    }
-    if types.iter().any(|entry| !entry.starts_with('.')) {
-        return Err(Unsupported::FileTypeGroups.into());
-    }
-    let accepted = |name: &str| {
-        let name = name.to_lowercase();
-        types
-            .iter()
-            .any(|extension| name.ends_with(extension.as_str()))
-    };
-    if files.iter().all(|file| accepted(&file.name)) {
-        Ok(())
-    } else {
-        Err(SubmissionError::Limit(Limit::FileType))
-    }
+    app_school::moodle::submission::within_limits(&files, rules).map_err(|breach| match breach {
+        Breach::Limit(exceeded) => SubmissionError::Limit(exceeded.limit),
+        Breach::TypeGroups => Unsupported::FileTypeGroups.into(),
+    })
 }
 
 /// What the write changes. A save never replaces a submission the LMS

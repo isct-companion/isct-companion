@@ -336,21 +336,21 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
             is BrowserAction.GoBack -> webView.goBack()
             is BrowserAction.GoForward -> webView.goForward()
-            is BrowserAction.EvaluateOtp -> {
+            is BrowserAction.EvaluateOnPage -> {
                 val events = listener() ?: return
                 // Recheck the visible main document after commands reach the UI thread.
                 val allowed = tab.opener == null && tab.page == action.page && !tab.loading && webView.isShown
                     && webView.hasWindowFocus() && webView.windowVisibility == View.VISIBLE
                     && runCatching {
-                        events.otpScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
+                        events.pageScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
                     }.getOrDefault(false)
                 if (!allowed) {
-                    runCatching { events.otpScriptResult(action.page, command.actionId, null) }
+                    runCatching { events.pageScriptResult(action.page, command.actionId, null) }
                     return
                 }
                 webView.evaluateJavascript(action.script) { raw ->
                     val result = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
-                    runCatching { events.otpScriptResult(action.page, command.actionId, result) }
+                    runCatching { events.pageScriptResult(action.page, command.actionId, result) }
                 }
             }
             // Scripts report through navigation relays.

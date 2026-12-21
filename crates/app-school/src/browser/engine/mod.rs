@@ -65,6 +65,8 @@ struct Inner {
     /// The accounts' identities, written into the web view before an
     /// App-initiated navigation.
     sessions: SchoolSessions,
+    /// Puts the files a hand-in page takes into its draft area.
+    uploads: Arc<crate::moodle::HandInUploads>,
     browser: Arc<dyn Browser<SchoolSite>>,
     state: Mutex<State>,
     tasks: RuntimeTasks,
@@ -100,8 +102,8 @@ struct State {
     customizations: HashMap<SchoolSite, SchoolPageCustomization>,
     guide: Vec<crate::browser::kyomu_guide::GuideItem>,
     submission: Option<super::submission::PendingSubmission>,
-    /// The mobile request whose script may still be waiting in a resident view.
-    active_submission: Option<(String, BrowserId)>,
+    /// The upload a page took, until it ends or the page goes.
+    active_submission: Option<uploads::ActiveSubmission>,
     restore: Option<(std::path::PathBuf, u64)>,
     restore_epoch: u64,
     /// The page last published for each site (`school-web-page`).
@@ -188,6 +190,7 @@ fn site_profile(site: SchoolSite) -> Option<SchoolAuthProfile> {
 impl SchoolBrowserEngine {
     pub fn new(
         sessions: SchoolSessions,
+        uploads: Arc<crate::moodle::HandInUploads>,
         events: SchoolWebEvents,
         browser: Arc<dyn Browser<SchoolSite>>,
     ) -> Result<Self, SchoolBrowserError> {
@@ -197,6 +200,7 @@ impl SchoolBrowserEngine {
         let inner = Arc::new(Inner {
             events,
             sessions,
+            uploads,
             browser: browser.clone(),
             state: Mutex::new(State::default()),
             tasks: RuntimeTasks::default(),
@@ -251,7 +255,7 @@ impl SchoolBrowserEngine {
     pub async fn shutdown(&self) {
         self.0.state.with(|state| {
             state.submission = None;
-            state.active_submission = None;
+            state.end_submission(|_| true);
         });
         self.0.tasks.close();
         self.0.tasks.wait().await;

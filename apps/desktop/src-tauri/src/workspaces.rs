@@ -123,9 +123,14 @@ pub(crate) async fn prepare_workspace_submission(
             .map_err(CommandError::from)
         })
         .await??;
-    let url = controller
-        .engine
-        .prepare_submission(&page, prepared.files, messages)?;
+    let core = crate::core_ports::core(&app);
+    let url = app_core::hand_in::prepare_workspace_submission(
+        &controller.engine,
+        &core.store,
+        &page,
+        prepared.files,
+        messages,
+    )?;
     Ok(SubmissionReady {
         workspace: prepared.info,
         url,
