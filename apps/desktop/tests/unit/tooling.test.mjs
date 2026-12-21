@@ -387,6 +387,48 @@ describe("release publication", () => {
     }
   });
 
+  it("dispatches Android from main for the update publisher while pinning the same release packages", () => {
+    const { start } = parseYaml(
+      readRepoFile(".github/workflows/promote-release.yml"),
+    ).jobs;
+    for (const { workflow, inputs } of start.strategy.matrix.include) {
+      // Exercise the actual dispatch step without starting a live publication.
+      const result = spawnSync(
+        "bash",
+        [
+          "-eo",
+          "pipefail",
+          "-c",
+          `
+        gh() { jq --arg ref "$5" --arg workflow "$3" '. + {$ref, $workflow}'; }
+        ${start.steps[0].run}
+      `,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            WORKFLOW: workflow,
+            INPUTS: inputs,
+            SOURCE_RUN_ID: "41",
+            RELEASE_TAG: "v1.2.3",
+            KIND: "refresh",
+          },
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const dispatch = JSON.parse(result.stdout);
+      expect(dispatch).toMatchObject({ workflow, source_run_id: "41" });
+      if (workflow === "android-release.yml") {
+        expect(dispatch).toMatchObject({ ref: "main", release_tag: "v1.2.3" });
+      } else {
+        expect(dispatch.ref).toBe("v1.2.3");
+        if (workflow === "desktop-release.yml")
+          expect(dispatch.replace_existing).toBe("true");
+      }
+    }
+  });
+
   it("publishes only the selected candidate with a matching tree and all distribution packages", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "isct-candidate-"));
     try {

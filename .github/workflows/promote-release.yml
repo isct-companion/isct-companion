@@ -85,8 +85,13 @@ jobs:
           RELEASE_TAG: ${{ needs.tag.outputs.tag }}
           KIND: ${{ needs.tag.outputs.kind }}
         run: |
-          if [[ "$KIND" == refresh && "$WORKFLOW" == desktop-release.yml ]]; then
+          ref="$RELEASE_TAG"
+          if [[ "$WORKFLOW" == android-release.yml ]]; then
+            # The Android publisher accepts a tag push or a dispatch on main.
+            ref=main
+            INPUTS=$(jq -n --arg tag "$RELEASE_TAG" '{release_tag: $tag}')
+          elif [[ "$KIND" == refresh && "$WORKFLOW" == desktop-release.yml ]]; then
             INPUTS='{"publish":"true","replace_existing":"true"}'
           fi
           jq --arg id "$SOURCE_RUN_ID" '.source_run_id = $id' <<< "$INPUTS" |
-            gh workflow run "$WORKFLOW" --ref "$RELEASE_TAG" --json
+            gh workflow run "$WORKFLOW" --ref "$ref" --json

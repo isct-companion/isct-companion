@@ -24,7 +24,10 @@ TestFlight upload when this variable is enabled.
 If a mobile upload fails, rerun the failed upload job while the candidate artifact
 is still available (14 days). It downloads the existing APK or IPA. Android
 also downloads the R8 mapping for signed builds, iOS its dSYMs. The TestFlight
-and GitHub uploads can be retried independently.
+and GitHub uploads can be retried independently. To dispatch Android again,
+select `main` and supply `release_tag=vX.Y.Z` and the original `source_run_id`.
+The update service accepts a dispatch on `main` or a push of that version tag.
+The dispatch verifies the tag's source even if `main` has advanced.
 
 ## Android
 

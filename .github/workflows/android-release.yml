@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Attach the APK to this version's draft or published release (e.g. v1.1.9); blank builds only
+        description: Select main and enter vX.Y.Z to publish the verified APK. Leave blank to build only.
         type: string
         default: ""
       source_run_id:
@@ -25,12 +25,12 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !(github.ref_type == 'tag' || inputs.release_tag != '') }}
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
     uses: ./.github/workflows/android-build.yml
     secrets: inherit
 
   gate:
-    if: github.ref_type == 'tag' || inputs.release_tag != ''
+    if: github.event_name == 'push' || inputs.release_tag != ''
     uses: ./.github/workflows/release-source.yml
     with:
       source_run_id: ${{ inputs.source_run_id || '' }}
