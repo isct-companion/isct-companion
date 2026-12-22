@@ -9,7 +9,7 @@
   display: grid;
   grid-template-columns: repeat(
     auto-fit,
-    minmax(min(100%, calc(300px * var(--text))), 1fr)
+    minmax(min(100%, calc(210px * var(--text))), 1fr)
   );
   gap: var(--space-6);
   margin-top: var(--space-4);
@@ -18,7 +18,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--space-6) var(--space-9) 0;
+  padding: var(--space-5) var(--space-9) var(--space-2);
   border-radius: var(--radius-panel);
   background: var(--surface-3);
 }
@@ -62,7 +62,7 @@
 /* Three rows, the middle one at rest; a row's room above the first and below
    the last lets every row get there. */
 .focusCard > ul {
-  --row: calc(68px * var(--text));
+  --row: calc(54px * var(--text));
   height: calc(var(--row) * 3);
   box-sizing: border-box;
   margin: 0;
@@ -84,7 +84,7 @@
   display: grid;
   align-content: center;
   justify-items: start;
-  gap: var(--space-3);
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: none;
@@ -179,6 +179,8 @@
 }
 /* The strip closes with its own line. */
 .todaySection[data-today-section="days"] + .todaySection {
+  margin-top: 0;
+  padding-top: var(--space-4);
   border-top: 0;
 }
 /* The height holds before any week is drawn: without it there is nothing to
@@ -186,7 +188,7 @@
 .dayStripWeeks {
   box-sizing: border-box;
   display: flex;
-  min-height: calc(260px * var(--text));
+  min-height: calc(200px * var(--text));
 }
 .stripWeek {
   flex: none;
@@ -242,7 +244,12 @@
   border-radius: var(--radius-course-marker);
   background: var(--course);
 }
-.stripSession > time,
+.stripMeta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+.stripSession time,
 .stripSession .sessionDetail {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
@@ -286,6 +293,18 @@
 }
 .stripSession.cancelled > b {
   text-decoration: line-through;
+}
+
+/* New items take a line each, so the page fits the window it opens in. */
+[data-today-section="recent"] .dueRow {
+  min-height: 0;
+  padding-block: var(--space-3);
+}
+[data-today-section="recent"] .dueAssignment > span {
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: baseline;
+  gap: var(--space-5);
 }
 
 /* One day down a line: time, the course's square on the line, the session. */

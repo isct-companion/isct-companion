@@ -1395,7 +1395,7 @@ fieldset.sheetCol {
 .todayFlow {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-4) var(--space-6) 36px;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 .importantDates {
   display: flex;

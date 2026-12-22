@@ -229,9 +229,11 @@ function StripDay({
             sessions={sessions}
             className={cx("stripSession", block.kind)}
           >
-            <time>{clockLabel(block.startTime)}</time>
             <b>{block.title}</b>
-            <SessionDetail block={block} />
+            <span className="stripMeta">
+              <time>{clockLabel(block.startTime)}</time>
+              <SessionDetail block={block} />
+            </span>
           </SessionButton>
           {due
             .filter(
