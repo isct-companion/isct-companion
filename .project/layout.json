@@ -72,7 +72,9 @@
  {"kind":"object","name":"隔离的 Cookie 存储","def":"只属于一个网页视图、和其他视图分开的 Cookie 存储"},
  {"kind":"object","name":"顶层模块","def":"一个 crate 的 src 下直接声明的模块"},
  {"kind":"object","name":"顶层目录","def":"一个 crate 的 src 下的顶层目录"}]},
-{"id":"t24","members":["approach/data-root-single-owner","approach/jst-date-rules","approach/reset-scopes","approach/single-file-wal-store","approach/snapshot-reference-publication","approach/store-generation-publication","approach/view-cache-table-versions"],"title":"本地数据存储与格式","kind":"behavior","desc":"store.db 表的归属、日期时间格式、重置范围与升级兼容","names":[]},
+{"id":"t24","members":["approach/data-root-single-owner","approach/jst-date-rules","approach/reset-scopes","approach/single-file-wal-store","approach/snapshot-reference-publication","approach/store-generation-publication","approach/view-cache-table-versions","d/epwda9"],"title":"本地数据存储与格式","kind":"behavior","desc":"store.db 表的归属、日期时间格式、重置范围与升级兼容","names":[
+ {"kind":"cond","name":"课程行可读","def":"课程行能否解码成 Course 类型，取值为是或否"},
+ {"kind":"object","name":"课程行","def":"工作区里一门课程连同上课时间的一行记录"}]},
 {"id":"t25","members":["approach/otp-qr-import","approach/school-credentials-bundle","approach/school-second-factor-user-managed","constraint/credential-custody","d/gfac7y","d/q4f1f6"],"title":"凭据与敏感数据","kind":"behavior","desc":"学校凭据等敏感数据的保管、加密备份与不同步范围","names":[
  {"kind":"cond","name":"凭据验证结果","def":"学校对这份凭据的验证结果"},
  {"kind":"cond","name":"时机","def":"操作发生的时刻，例如 App 启动"},
