@@ -407,6 +407,14 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
         }),
     ));
     data["planItems"] = json!([{"id":"no-placement","courseId":"course"}]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{"id":"intensive","courseId":"course","from":"2026-04-13","to":"2026-04-15","days":[
+            {"date":"2026-04-13","periods":[5,3]},{"date":"2026-04-15","periods":[1,2]}
+        ]}]),
+    );
+    // Its readable day still has the class.
+    assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-15").len(), 1);
     let day = resolve_day_agenda(&data, "2026-1Q", "2026-04-13");
     assert_eq!(
         day.iter()
@@ -428,12 +436,16 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
         .iter()
         .map(|problem| (problem.kind, problem.id.as_str()))
         .collect();
-    assert_eq!(problems.len(), 5);
+    assert_eq!(problems.len(), 6);
     for expected in [
         (ScheduleProblemKind::ScheduleOverride, "descending"),
         (ScheduleProblemKind::ScheduleOverride, "wrapped"),
         (ScheduleProblemKind::CourseMeeting, "bad-course:0"),
         (ScheduleProblemKind::Course, "no-course"),
+        (
+            ScheduleProblemKind::IntensiveSchedule,
+            "intensive:2026-04-13",
+        ),
         (ScheduleProblemKind::Placement, "no-placement"),
     ] {
         assert!(problems.contains(&expected), "{expected:?}");

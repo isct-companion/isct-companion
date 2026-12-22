@@ -128,9 +128,7 @@ impl<'a> CourseSessions<'a> {
             blocks.extend(self.weekly_sessions(course, &day, only));
             let added = self.added_session(course, &day, only, &blocks);
             blocks.extend(added);
-            for session in self.intensive_sessions(course, &day, only) {
-                blocks.push(session?);
-            }
+            blocks.extend(self.intensive_sessions(course, &day, only));
         }
         Ok(blocks)
     }
@@ -258,13 +256,14 @@ impl<'a> CourseSessions<'a> {
             .is_some_and(|changed| changed.date != session.date)
     }
 
-    /// The days set for an intensive course, whatever the calendar says.
+    /// The days set for an intensive course, whatever the calendar says. A day
+    /// whose periods cannot be read is left out; `schedule_problems` reports it.
     fn intensive_sessions<'s>(
         &'s self,
         course: &'s Course,
         day: &'s Day<'s>,
         only: Option<&'s str>,
-    ) -> impl Iterator<Item = Result<Occurrence, RuleError>> + 's {
+    ) -> impl Iterator<Item = Occurrence> + 's {
         let schedules = self.intensive_schedules(&course.meta.id);
         schedules.filter_map(move |row| {
             if day.date < row.from.as_str() || day.date > row.to.as_str() {
@@ -276,13 +275,10 @@ impl<'a> CourseSessions<'a> {
             }
             let mut days = row.days.iter().flatten();
             let (first, last) = days.find(|set| set.date == day.date)?.periods?;
+            let (start, end) = clock_for_periods(&self.periods, [first, last]).ok()?;
             let room = RoomText::typed(row.room.as_deref().unwrap_or_default());
-            Some(
-                clock_for_periods(&self.periods, [first, last]).map(|(start, end)| {
-                    let clock = (start.into(), end.into());
-                    course_occurrence(course, key, day.date, room, clock)
-                }),
-            )
+            let clock = (start.into(), end.into());
+            Some(course_occurrence(course, key, day.date, room, clock))
         })
     }
 

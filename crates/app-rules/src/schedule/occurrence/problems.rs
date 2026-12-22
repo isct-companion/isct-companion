@@ -4,7 +4,7 @@ use super::times::meeting_clock;
 use crate::workspace::contracts::{
     Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
-use crate::workspace::periods::{teaching_periods, validate_period_range};
+use crate::workspace::periods::{clock_for_periods, teaching_periods, validate_period_range};
 use crate::workspace::records::{array, text_or_empty, visible};
 use crate::workspace::rows::{self, Row};
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ pub enum ScheduleProblemKind {
     CourseMeeting,
     /// A weekly event no rule can read.
     Event,
-    /// An intensive course's days no rule can read.
+    /// An intensive course's days no rule can read, or one of them.
     IntensiveSchedule,
     /// A membership or plan item no rule can read.
     Placement,
@@ -43,7 +43,25 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     use ScheduleProblemKind as Kind;
     let mut problems = Vec::new();
     let courses = readable::<Course>(workspace, Kind::Course, &mut problems);
+    let intensive =
+        readable::<IntensiveSchedule>(workspace, Kind::IntensiveSchedule, &mut problems);
     if let Ok(teaching_periods) = teaching_periods(workspace) {
+        for schedule in intensive {
+            let course = courses.iter().find(|row| row.meta.id == schedule.course_id);
+            for day in schedule.days.iter().flatten() {
+                let Some((first, last)) = day.periods else {
+                    continue;
+                };
+                if let Err(error) = clock_for_periods(&teaching_periods, [first, last]) {
+                    problems.push(ScheduleProblem {
+                        kind: Kind::IntensiveSchedule,
+                        id: format!("{}:{}", schedule.meta.id, day.date),
+                        title: course.map(|row| row.title.clone()).unwrap_or_default(),
+                        message: error.to_string(),
+                    });
+                }
+            }
+        }
         for course in courses {
             for (index, meeting) in course.meetings.iter().enumerate() {
                 if let Err(error) = meeting_clock(meeting, &teaching_periods) {
@@ -76,7 +94,6 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     readable::<PersonalEvent>(workspace, Kind::Event, &mut problems);
     readable::<Membership>(workspace, Kind::Placement, &mut problems);
     readable::<PlanItem>(workspace, Kind::Placement, &mut problems);
-    readable::<IntensiveSchedule>(workspace, Kind::IntensiveSchedule, &mut problems);
     problems
 }
 
