@@ -6,17 +6,16 @@ use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_local::store::DataError;
+use app_rules::workspace::records::string;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct PlanArgs {
+pub(super) struct PlanAddArgs {
     /// A catalog offering id from `search_catalog`.
     offering_id: String,
-    /// YYYY-nQ. Adding uses one of the offering's quarters.
-    term: String,
 }
 
 pub(super) struct PlanAdd;
@@ -25,72 +24,55 @@ pub(super) struct PlanAdd;
 #[serde(rename_all = "camelCase")]
 pub(super) struct PlanAdded {
     course_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    plan_item_id: Option<String>,
-    /// Every quarter the offering was planned into.
+    /// Every quarter the offering is planned in.
     terms: Vec<String>,
 }
 
 impl Tool for PlanAdd {
     const NAME: &'static str = "plan_add";
-    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan. term is YYYY-nQ and must be one of the offering's quarters; an offering running over several quarters (e.g. 3Q–4Q) is planned into all of them.";
+    const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan, in every quarter it is taught in (3Q–4Q goes into both).";
     const EFFECT: Effect = Effect::LocalWrite;
     const IDEMPOTENT: bool = true;
-    type Args = PlanArgs;
+    type Args = PlanAddArgs;
     type Output = PlanAdded;
 
-    fn run(cx: &Context<'_>, args: PlanArgs) -> Result<PlanAdded, AgentError> {
+    fn run(cx: &Context<'_>, args: PlanAddArgs) -> Result<PlanAdded, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
-        let term = non_empty(&args.term, "term")?;
-        let parsed = parse_term(term)?;
         Ok(cx.store.agent_write(
             crate::workspace::reads::CATALOG_PLANS,
             |write, latest_workspace| {
-                let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
-                    DataError::InvalidInput("offering was not found in the local catalog".into())
-                })?;
-                if offering.get("year").and_then(Value::as_i64) != Some(i64::from(parsed.year)) {
-                    return Err(DataError::InvalidInput(
-                        "offering does not belong to the requested academic year".into(),
-                    ));
-                }
-                let quarters = offering
-                    .get("quarters")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>();
-                let quarter = format!("{}Q", parsed.quarter);
-                if !quarters.is_empty() && !quarters.contains(&quarter.as_str()) {
-                    return Err(DataError::InvalidInput(format!(
-                        "offering is taught in {}, not {quarter}",
-                        quarters.join(", ")
-                    )));
-                }
-                let receipt = crate::workspace::plan_catalog_courses(
+                crate::workspace::add_catalog_courses(
                     write,
                     latest_workspace,
-                    term,
-                    vec![offering],
+                    vec![offering_id.to_owned()],
                 )?;
-                let placement = receipt
-                    .placements
+                let plans = write.rows("plan_items")?;
+                let planned: Vec<_> = plans
                     .iter()
-                    .find(|placement| placement.term_id == term)
-                    .ok_or_else(|| DataError::storage("the requested term was not planned"))?;
-                Ok(PlanAdded {
-                    course_id: placement.course_id.clone(),
-                    plan_item_id: Some(placement.plan_id.clone()),
-                    terms: receipt
-                        .placements
-                        .into_iter()
-                        .map(|placement| placement.term_id)
-                        .collect(),
-                })
+                    .filter(|row| row["deletedAt"].is_null() && row["offeringId"] == offering_id)
+                    .collect();
+                let course = planned
+                    .first()
+                    .ok_or_else(|| DataError::storage("the offering was not planned"))?;
+                let course_id = string(course, "courseId")?.to_owned();
+                let mut terms = planned
+                    .iter()
+                    .map(|row| Ok(string(row, "termId")?.to_owned()))
+                    .collect::<Result<Vec<_>, DataError>>()?;
+                terms.sort();
+                Ok(PlanAdded { course_id, terms })
             },
         )?)
     }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct PlanRemoveArgs {
+    /// The offering id the plan was added with.
+    offering_id: String,
+    /// YYYY-nQ, the one quarter to take it out of.
+    term: String,
 }
 
 pub(super) struct PlanRemove;
@@ -105,10 +87,10 @@ impl Tool for PlanRemove {
     const DESCRIPTION: &'static str = "Remove an offering from the person's local plan.";
     const EFFECT: Effect = Effect::LocalWrite;
     const DESTRUCTIVE: bool = true;
-    type Args = PlanArgs;
+    type Args = PlanRemoveArgs;
     type Output = PlanRemoved;
 
-    fn run(cx: &Context<'_>, args: PlanArgs) -> Result<PlanRemoved, AgentError> {
+    fn run(cx: &Context<'_>, args: PlanRemoveArgs) -> Result<PlanRemoved, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         parse_term(term)?;

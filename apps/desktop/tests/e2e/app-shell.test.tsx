@@ -168,7 +168,6 @@ const baseHandle: Handle = (command, args) => {
 /** The finder page Core returns when nothing is stored, placed or searched. */
 const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   context: {
-    currentQuarter: 3,
     recommended: {},
     departments: [],
   },
@@ -188,6 +187,7 @@ const emptyFinder = (request: Record<string, unknown>): FinderPage => ({
   pasteHandled: false,
   pasted: [],
   missingCodes: [],
+  otherQuarterCodes: [],
   ineligibleCodes: [],
   catalogVersion: 0,
   contentRevision: "",

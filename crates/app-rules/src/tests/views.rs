@@ -356,12 +356,8 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert!(view.all_terms.contains(&"2027-1Q".to_string()));
     assert_eq!(view.enrolled_course_ids, vec!["course"]);
     assert_eq!(view.term_course_ids, vec!["course"]);
-    assert_eq!(
-        view.default_finder_keys,
-        vec!["curr".to_string(), "cs".to_string()]
-    );
+    assert_eq!(view.default_finder_keys, ["cs"]);
     let future = overview(&data, "2027-1Q");
-    assert_eq!(future.default_finder_keys, vec!["1Q", "cs"]);
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);

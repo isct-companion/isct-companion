@@ -7,10 +7,10 @@ use crate::finder::conditions::normalized;
 use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::WorkspaceChange;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::records::text_or_empty as text;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
     sync::Arc,
@@ -36,7 +36,6 @@ pub use personal::{chosen_department, FinderPersonal};
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FinderContext {
-    pub current_quarter: u8,
     #[serde(default)]
     pub recommended: BTreeMap<String, Recommendation>,
     #[serde(default)]
@@ -117,7 +116,7 @@ pub struct FinderPage {
     pub rows: Vec<FinderRowView>,
     /// Stored rows of the year's catalog.
     pub stored: usize,
-    /// Stored rows this study profile cannot newly plan.
+    /// Courses of the term this study profile cannot newly plan.
     pub ineligible: usize,
     pub active_slots: Vec<String>,
     /// Catalog offering IDs on the term's timetable.
@@ -126,6 +125,8 @@ pub struct FinderPage {
     pub paste_handled: bool,
     pub pasted: Vec<FinderRowView>,
     pub missing_codes: Vec<String>,
+    /// Pasted codes the year has, but not in the term.
+    pub other_quarter_codes: Vec<String>,
     pub ineligible_codes: Vec<String>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub catalog_version: u64,
@@ -183,7 +184,6 @@ pub fn page(
         .map(|department| FinderDepartment::shown(department, catalog.language))
         .collect();
     let ctx = FinderContext {
-        current_quarter: personal.current_quarter,
         recommended: personal.recommended.clone(),
         departments,
         taken: personal.taken.clone(),
@@ -220,12 +220,12 @@ pub fn page(
         .iter()
         .flat_map(|f| f.alts.iter().map(|c| c.key.clone()))
         .collect();
-    let visible = catalog
-        .courses
+    let visible = personal
+        .taught
         .iter()
         .zip(&personal.eligible)
         .filter(|(_, eligible)| request.include_ineligible || **eligible)
-        .map(|(course, _)| course)
+        .map(|(course, _)| course.as_ref())
         .collect::<Vec<_>>();
     let row = |c: &IndexedCourse| personal.row(c, Vec::new());
     let suggestions = suggest(&request.input, &keys, &visible, &ctx, &row);
@@ -271,6 +271,7 @@ pub fn page(
     let mut paste_handled = false;
     let mut pasted = Vec::new();
     let mut missing_codes = Vec::new();
+    let mut other_quarter_codes = Vec::new();
     let mut ineligible_codes = Vec::new();
     if let Some(FinderAction::Paste { text: raw }) = &request.action {
         if raw.len() > 64 * 1024 {
@@ -288,21 +289,16 @@ pub fn page(
             .filter(|code| seen.insert(code.clone()))
             .collect::<Vec<_>>();
         paste_handled = codes.len() >= 2;
-        let courses = || catalog.courses.iter();
         for code in codes.into_iter().filter(|_| paste_handled) {
-            let quarter = request.term.rsplit('-').next().unwrap_or("");
-            let found = courses()
-                .find(|c| {
-                    text(&c.course, "code") == code
-                        && array(&c.course, "quarters").contains(&json!(quarter))
-                })
-                .or_else(|| courses().find(|c| text(&c.course, "code") == code));
-            if let Some(c) = found {
+            let named = |c: &&Arc<IndexedCourse>| text(&c.course, "code") == code;
+            if let Some(c) = personal.taught.iter().find(named) {
                 if personal.ineligible(text(&c.course, "id")) {
                     ineligible_codes.push(code);
                 } else if !personal.placed_offerings.contains(text(&c.course, "id")) {
                     pasted.push(personal.row(c, Vec::new()));
                 }
+            } else if catalog.courses.iter().any(|c| named(&c)) {
+                other_quarter_codes.push(code);
             } else {
                 missing_codes.push(code);
             }
@@ -326,6 +322,7 @@ pub fn page(
         paste_handled,
         pasted,
         missing_codes,
+        other_quarter_codes,
         ineligible_codes,
         catalog_version,
         content_revision: content_revision.into(),

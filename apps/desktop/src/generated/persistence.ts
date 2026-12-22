@@ -1760,7 +1760,7 @@ changes: Array<WorkspaceChange>,
  */
 seq: number, };
 
-export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", termId: string, offerings: unknown[], } | { "kind": "undoCatalogCourses", termId: string, offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
+export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Preference>, } | { "kind": "updateSettings", shown?: Partial<Settings>, edited: Partial<Settings>, } | { "kind": "setStudyProfile", admissionYear: number | null, studyEnrollments: Array<StudyEnrollment>, } | { "kind": "editAcademicProfile", shown: AcademicProfile, edited: AcademicProfile, } | { "kind": "selectTerm", termId: string, } | { "kind": "addTerm", termId: string, } | { "kind": "removeTerm", termId: string, } | { "kind": "saveCourse", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteCourseBatch", courses: Array<EditedRow>, } | { "kind": "removeCatalogPlans", courseIds: Array<string>, termId: string, } | { "kind": "setCourseOnTimetable", courseId: string, onTimetable: boolean, } | { "kind": "addCatalogCourses", offeringIds: Array<string>, } | { "kind": "undoCatalogCourses", offeringIds: Array<string>, } | { "kind": "saveEvent", draft: unknown, termId: string, editing?: EditedRow, } | { "kind": "deleteEvent", event: EditedRow, } | { "kind": "copyEvents", fromTermId: string, termId: string, } | { "kind": "saveCalendarException", draft: unknown, editing?: EditedRow, } | { "kind": "deleteCalendarException", exception: EditedRow, } | { "kind": "setSubscription", subscriptionKind: string, enabled: boolean, } | { "kind": "editExam", examKey: string, date?: string, startTime?: string, endTime?: string, room?: string, 
 /**
  * Only when the values differ from what the exam shows: an unchanged
  * form saved for another reason must not settle a published-timetable
@@ -1799,12 +1799,12 @@ clashes: Array<FinderClash>, credits: number, eligibility?: CourseEligibility, r
 export type Suggestion = { "kind": "category", key: string, label: string, } | { "kind": "condition", key: string, condition: Condition, count: number, } | { "kind": "course", row: FinderRowView, 
 /**
  * The course misses a condition already chosen: a typed name finds
- * a course in any quarter or department, listed after the ones that
+ * a course of the term in any department, listed after the ones that
  * fit and shown as outside the filters.
  */
 outside: boolean, } | { "kind": "text", key: string, count: number, };
 
-export type FinderContext = { currentQuarter: number, recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, };
+export type FinderContext = { recommended: { [key in string]: Recommendation }, departments: Array<FinderDepartment>, };
 
 export type Recommendation = { group: string, mark?: string | null, };
 
@@ -1856,13 +1856,17 @@ total: number, offset: number, rows: Array<FinderRowView>,
  */
 stored: number, 
 /**
- * Stored rows this study profile cannot newly plan.
+ * Courses of the term this study profile cannot newly plan.
  */
 ineligible: number, activeSlots: Array<string>, 
 /**
  * Catalog offering IDs on the term's timetable.
  */
-placedOfferingIds: Array<string>, commitKey: string | null, pasteHandled: boolean, pasted: Array<FinderRowView>, missingCodes: Array<string>, ineligibleCodes: Array<string>, catalogVersion: number, contentRevision: string, 
+placedOfferingIds: Array<string>, commitKey: string | null, pasteHandled: boolean, pasted: Array<FinderRowView>, missingCodes: Array<string>, 
+/**
+ * Pasted codes the year has, but not in the term.
+ */
+otherQuarterCodes: Array<string>, ineligibleCodes: Array<string>, catalogVersion: number, contentRevision: string, 
 /**
  * The changes the page reads besides the catalog (`FINDER_READS`); a
  * change of the shown year's catalog arrives as its own event.
