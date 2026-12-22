@@ -1,5 +1,4 @@
 crates/app-core/tests/fixtures/subscriptions/** text eol=lf
-.project/events.jsonl merge=union linguist-generated
 # slotledger's compiled tables: folded in pull requests, one line in a local diff.
 .project/compiled.json -diff linguist-generated
 .project/layout.json -diff linguist-generated
