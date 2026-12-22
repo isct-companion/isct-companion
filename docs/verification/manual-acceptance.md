@@ -229,7 +229,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
-| `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
+| `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/pages/today/sessions.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
 | `DESKTOP-CAMPUS-PRINTER-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | crates/tool-printer/src/cups.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx |
 | `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/tool-printer/src/spooler.rs<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-school/src/printer.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
@@ -288,7 +288,7 @@ an unverified area becomes an assumed-good one.
 | `IOS-TIMETABLE-WEEK-AND-MARKS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift<br>apps/ios/IsctCompanion/Shared/ShareSheet.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableAxisLayout.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift |
 | `TIMETABLE-BLOCK-STATES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
 | `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-local/src/store/settings.rs<br>crates/app-rules/src/workspace/settings.rs |
-| `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.css<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
+| `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.css<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx<br>apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
 | `IOS-NATIVE-CHROME` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Today/TodayScreen.swift<br>apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Design/Theme.swift |
 | `IOS-ASSIGNMENT-ROWS` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Assignments/AssignmentLists.swift |
 | `IOS-WEB-TAB-PICKER` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/TabBarLongPress.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift |
@@ -319,7 +319,7 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SCHOOL-NATIVE-CONFIRM` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-SELECT-AND-FILES` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt |
 | `MOBILE-UI-LANGUAGE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Design/Localization.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>resources/locales/**<br>apps/desktop/src/i18n/**<br>apps/desktop/src/lib/model.ts |
-| `DESKTOP-CALENDAR-NOW-LINE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/styles.css<br>apps/desktop/src/lib/timetable-layout.ts<br>resources/locales/en.json<br>resources/locales/ja.json<br>resources/locales/zh.json<br>apps/desktop/src/components/timetable/workspace.ts<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/components/ui/ui.css<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/app/useCoreLifecycle.ts |
+| `DESKTOP-CALENDAR-NOW-LINE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/styles.css<br>apps/desktop/src/lib/timetable-layout.ts<br>resources/locales/en.json<br>resources/locales/ja.json<br>resources/locales/zh.json<br>apps/desktop/src/components/timetable/workspace.ts<br>apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/components/ui/ui.css<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/app/useCoreLifecycle.ts |
 | `DESKTOP-COURSE-OUTLINE-STILL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
 | `COURSE-LESSON-SERIES-LABELS` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-rules/src/views/course_content.rs<br>crates/app-rules/src/views/lms_html.rs<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/RichContent.tsx<br>apps/desktop/src/features/lms/CoursePicture.tsx<br>apps/desktop/src/features/lms/content.ts<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/features/lms/useOutlineReading.ts<br>apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift<br>apps/ios/IsctCompanion/Design/HTMLText.swift<br>apps/ios/IsctCompanion/Design/LMSPicture.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/LmsPicture.kt<br>apps/ios/IsctCompanion/Design/PageDrag.swift |
 | `IOS-ICLOUD-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/CloudKitStore.swift<br>apps/ios/IsctCompanion/Features/Settings/BackupScreen.swift<br>apps/desktop/src-tauri/src/icloud.rs<br>apps/desktop/src-tauri/Entitlements.plist<br>apps/desktop/src/pages/settings/BackupSettings.tsx |
@@ -342,7 +342,7 @@ an unverified area becomes an assumed-good one.
 | `NOW-TINT-APPEARANCE` | native | Two devices, interrupted work | —<br>not run | design/tokens/color.light.json<br>design/tokens/color.dark.json<br>apps/desktop/src/styles.css<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt |
 | `DESKTOP-WINDOW-MATERIAL` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/useAppearance.ts |
 | `DESKTOP-NATIVE-CHROME` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/components/ui/ui.css |
-| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
+| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/pages/today/WeekOverview.tsx<br>apps/desktop/src/pages/today/sessions.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
 | `SCHOOL-COURSE-AFTER-ENROLMENT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/planner.rs<br>crates/app-jobs/src/school/keys.rs<br>crates/app-jobs/src/engine/**<br>crates/app-jobs/src/sync/**<br>crates/app-jobs/src/school/lms.rs<br>apps/desktop/src/lib/sync-text.ts |
 | `IOS-SIGNIN-REASON-AND-RETRY` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>crates/app-school/src/session/identity/** |
 | `IOS-LMS-ATTACHMENT-SESSION` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
@@ -362,7 +362,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-ACCOUNT-STATES` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src/app/SchoolStatus.tsx<br>apps/ios/IsctCompanion/Features/SchoolStatus/SchoolStatusViews.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/schoolstatus/SyncStatus.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt |
 | `SCHOOL-REFUSAL-UNSAVED-COPY` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src/lib/sync-text.ts<br>crates/app-school/src/session/auth/refusals.rs<br>crates/app-school/src/session/auth/matrix.rs<br>crates/app-school/src/session/auth/otp_setup.rs |
 | `DESKTOP-ERROR-CODE-COPY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/platform/native-error.ts<br>apps/desktop/src-tauri/src/command_error.rs<br>crates/app-core/src/surface/error.rs<br>crates/app-rules/src/error.rs<br>resources/locales/*.json |
-| `DESKTOP-WEEKLY-EVENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/pages/courses/TimetableExportButton.tsx<br>apps/desktop/src/pages/courses/editors.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayPage.tsx |
+| `DESKTOP-WEEKLY-EVENTS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/pages/courses/TimetableExportButton.tsx<br>apps/desktop/src/pages/courses/editors.tsx<br>apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/pages/today/TodayPage.tsx |
 | `MOBILE-ERROR-CODE-COPY` | native | International student | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/error.rs |
 | `DESKTOP-QUERY-CACHE-INVALIDATION` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/platform/query-client.ts<br>apps/desktop/src/platform/view-query.ts<br>apps/desktop/src/platform/records.ts<br>apps/desktop/src/store/workspace.ts<br>crates/app-local/src/store/views.rs<br>crates/app-core/src/facade/relay.rs<br>crates/app-core/src/read_models/schedule.rs<br>crates/app-local/src/store/workspace_changes.rs<br>crates/app-rules/src/workspace/changes.rs<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-local/src/store/mod.rs<br>crates/app-local/src/store/workspace_write.rs<br>crates/app-jobs/src/runtime.rs<br>crates/app-local/src/files/notes.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src/storage/repository.ts<br>crates/app-local/src/ingest/lms.rs<br>crates/app-rules/src/school/lms.rs |
 | `MOBILE-VIEW-QUERIES` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt<br>crates/app-ffi/src/session.rs |
@@ -2654,8 +2654,8 @@ A desktop build with classes, a Lectures course with an exam, and tips reset in 
 
 **Steps**
 
-1. Open the timetable export menu, then right-click a Today calendar class near window edges. Step weeks and right-click both during and after the slide.
-   - *Why:* Menus must flip at edges and stay anchored to the pointer during week transitions.
+1. Open the timetable export menu, then right-click a class on Today's timeline near window edges. Step days and right-click both during and after the slide.
+   - *Why:* Menus must flip at edges and stay anchored to the pointer during day transitions.
 2. Open a Today exam editor and a Lectures course exam editor; inspect the backdrop, dialog and a tip near the course pane edge.
    - *Why:* Dialogs and tips must escape pane clipping and cover the navigation rail and status bar.
 3. With a menu or tip open, switch pages and return; switch the Lectures sidebar between a course and Exams. Collapse the lecture sidebar and return to Lectures while moving the pointer over the rail.
@@ -2687,9 +2687,9 @@ Native WebKit clipping, stacking and animated position are visual checks; page r
 - `apps/desktop/src/app/KeptPage.tsx`
 - `apps/desktop/src/pages/lectures/LectureDesk.tsx`
 - `apps/desktop/src/components/guide.tsx`
-- `apps/desktop/src/components/timetable/timetable.tsx`
+- `apps/desktop/src/pages/today/sessions.tsx`
 - `apps/desktop/src/components/ui/overlays.tsx`
-- `apps/desktop/src/pages/today/CalendarView.tsx`
+- `apps/desktop/src/pages/today/DayTimeline.tsx`
 - `apps/desktop/src/styles.css`
 - `apps/desktop/src/pages/lectures/lectures.css`
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
@@ -5105,19 +5105,19 @@ published for them.
 2. Click each half.
    - *Why:* Each half must open its own course; both opening the exercise means
      the halves lost their course ids.
-3. Open Today → Calendar and step back to a 1Q week.
-   - *Why:* The dated calendar goes through the day agenda, a separate path from
-     the template; it must show the same split without a conflict.
+3. On Today, step the class timeline back to that weekday of a 1Q week.
+   - *Why:* Dated days go through the day agenda, a separate path from the
+     template; they must list the two halves without a conflict.
 
 **Where to look**
 
 The Timetable grid cell, the course detail each half opens, and the same
-slot in the Today calendar.
+day on Today's timeline.
 
 **Expected**
 
-Both views show one split cell with no conflict, and each half opens its
-own course.
+The Timetable shows one split cell and the timeline two rows, with no
+conflict, and each half opens its own course.
 
 **Why this is manual**
 
@@ -6519,13 +6519,13 @@ Desktop, iPhone and Android with current data, then a fresh install or cleared d
 
 **Steps**
 
-1. Swipe the timetable slowly and quickly on phones, step a week on desktop, and open and close courses from timetable blocks and Today rows; on an Android tablet also open a Lectures row.
+1. Swipe the timetable slowly and quickly on phones, step a day on desktop, and open and close courses from timetable blocks and Today rows; on an Android tablet also open a Lectures row.
    - *Why:* Week movement should follow the gesture and courses should transition from the selected source without overshoot.
 2. On desktop Lectures select another course and an exam, then open a course from Today.
    - *Why:* Only the course pane should animate during an in-page selection; navigation from Today retains its transition.
 3. Watch Android changing minute digits and the week range, then clear data and open Today, timetable and a course during the first read.
    - *Why:* Changing digits should roll, and uncached screens should show shaped placeholders while cached screens show content immediately.
-4. Enable Reduce Motion or remove animations on each platform and repeat; pin or hide an assignment and mark a class, then swipe cards and change weeks.
+4. Enable Reduce Motion or remove animations on each platform and repeat; pin or hide an assignment and mark a class, then swipe cards and change weeks or days.
    - *Why:* Reduced-motion behavior must follow each platform setting and haptics must distinguish writes from navigation.
 
 **Where to look**
@@ -6554,7 +6554,7 @@ Motion, haptics, loading appearance and system accessibility settings require re
 - `apps/desktop/src/pages/lectures/lectures.css`
 - `apps/desktop/src/app/App.tsx`
 - `apps/desktop/src/pages/lectures/LectureExams.tsx`
-- `apps/desktop/src/pages/today/TodayAgenda.tsx`
+- `apps/desktop/src/pages/today/DayTimeline.tsx`
 - `apps/desktop/src/pages/today/TodayAssignments.tsx`
 
 **Last recorded** never run
@@ -8466,8 +8466,8 @@ The desktop app during a teaching weekday, with a class or exam and a Mac able t
 
 **Steps**
 
-1. Open Today → Calendar and Timetable; wait a minute and inspect the line across a class or exam.
-   - *Why:* Both views must tint today and update the line above all blocks.
+1. Open Timetable; wait a minute and inspect the line across a class. On Today, watch the timeline as a class begins or ends.
+   - *Why:* Timetable must mark today and update the line above all blocks; Today must move its tint to the class now on or next.
 2. Inspect the date field and the break label in English, Japanese and Chinese at the largest text size.
    - *Why:* The date must be aligned and the translated label must fit on one line.
 3. Leave Today hidden while the Mac sleeps overnight; wake it and immediately return to Today and Timetable.
@@ -8475,11 +8475,11 @@ The desktop app during a teaching weekday, with a class or exam and a Mac able t
 
 **Where to look**
 
-Today Calendar and Timetable, especially the tinted column, line and break band.
+Today's timeline and Timetable, especially the tinted row, line and break band.
 
 **Expected**
 
-The line tracks the clock over every block in today’s column, moves to the new day after sleep, and the date and translated break label remain aligned and legible.
+The line tracks the clock over every block in today’s column, the line and Today's date move to the new day after sleep, and the date and translated break label remain aligned and legible.
 
 **Why this is manual**
 
@@ -8493,7 +8493,7 @@ Position and typography are visual; real sleep and WebView timer throttling requ
 - `resources/locales/ja.json`
 - `resources/locales/zh.json`
 - `apps/desktop/src/components/timetable/workspace.ts`
-- `apps/desktop/src/pages/today/CalendarView.tsx`
+- `apps/desktop/src/pages/today/DayTimeline.tsx`
 - `apps/desktop/src/components/ui/ui.css`
 - `apps/desktop/src/pages/courses/CoursesPage.tsx`
 - `apps/desktop/src/app/useCoreLifecycle.ts`
@@ -9629,7 +9629,7 @@ relaunch the app, so TipKit forgets the tips it has shown).
 
 **Where to look**
 
-The welcome sheet, Today, the week grid and the Lectures rail on desktop; the sheet and the four pages on the iPhone.
+The welcome sheet, Today, its timeline and the Lectures rail on desktop; the sheet and the four pages on the iPhone.
 
 **Expected**
 
@@ -9804,7 +9804,7 @@ to assert on.
 
 **Last recorded** never run
 
-### Marked exams and quizzes stand out on the calendar and appear in every exam list (`DESKTOP-EXAM-MARKS`)
+### Marked exams and quizzes stand out on Today and appear in every exam list (`DESKTOP-EXAM-MARKS`)
 
 **Area** desktop · **Persona** 理工学系 3年生・履修計画期 · **Result** —
 
@@ -9812,7 +9812,7 @@ to assert on.
 
 **Preconditions**
 
-The desktop app with this week's classes on the Calendar, in light and
+The desktop app with this week's classes on Today, in light and
 then dark appearance.
 
 **Steps**
@@ -9822,16 +9822,17 @@ then dark appearance.
    - *Why:* The menu has three exclusive checkable items and no "normal class";
      choosing the checked one must return the session to a plain class.
      A stale check mark or a session that stays an exam is the bug.
-2. Compare the exam and quiz blocks with the plain classes around them.
+2. In This week at a glance on Today, compare the exam and quiz cards with
+   the plain classes around them.
    - *Why:* The exam was drawn lighter than a class (17% against 22%) and could
-     not be told apart; it now takes the stronger fill, a ring in the
-     course colour and a solid tag. The quiz is a little weaker, with an
+     not be told apart; it now takes the stronger fill and
+     a solid tag. The quiz is a little weaker, with an
      outlined tag, and never striped, since stripes mean cancelled.
 3. Open Lectures → Exams, then the marked course's panel and Today's
    upcoming exams.
-   - *Why:* A marked session used to change only the calendar block. It must be
+   - *Why:* A marked session used to change only its own block. It must be
      listed under Exams as "Marked on the calendar", in the course's
-     exams and on Today; clicking the calendar block must open it there.
+     exams and on Today; clicking it on Today must open it there.
 4. Settings → Notifications, turn off Count quizzes as exams, look at
    Today, then turn it back on.
    - *Why:* The switch decides whether quizzes count on Today and in exam
@@ -9848,12 +9849,12 @@ then dark appearance.
 
 **Where to look**
 
-The calendar blocks, the Exams list and editor in Lectures, the notice
+Today's cards and timeline, the Exams list and editor in Lectures, the notice
 at the bottom, the course panel and Today's upcoming exams.
 
 **Expected**
 
-The exam block is clearly darker and ringed with a solid Exam tag, the
+The exam card is clearly darker, with a solid Exam tag, the
 quiz a step lighter, unstriped, with an outlined Quiz tag, both readable
 in dark mode;
 both sessions are listed in Exams (the quiz labelled Quiz), the course
@@ -9869,8 +9870,9 @@ Core's schedule tests and the lecture-desk e2e suite.
 
 **Covers**
 
-- `apps/desktop/src/pages/today/CalendarView.tsx`
-- `apps/desktop/src/components/timetable/timetable.tsx`
+- `apps/desktop/src/pages/today/DayTimeline.tsx`
+- `apps/desktop/src/pages/today/WeekOverview.tsx`
+- `apps/desktop/src/pages/today/sessions.tsx`
 - `apps/desktop/src/components/exams/ExamEditor.tsx`
 - `apps/desktop/src/components/notifications/notify.ts`
 - `apps/desktop/src/styles.css`
@@ -11029,7 +11031,7 @@ export logic is pinned by the Core schedule and workspace suites.
 - `apps/desktop/src/pages/courses/CoursesPage.tsx`
 - `apps/desktop/src/pages/courses/TimetableExportButton.tsx`
 - `apps/desktop/src/pages/courses/editors.tsx`
-- `apps/desktop/src/pages/today/TodayAgenda.tsx`
+- `apps/desktop/src/pages/today/DayTimeline.tsx`
 - `apps/desktop/src/pages/today/TodayPage.tsx`
 
 **Last recorded** never run

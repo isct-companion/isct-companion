@@ -7,7 +7,7 @@ import {
   mountApp,
   planningWeekFor,
   shellQueries,
-  todayAgendaFor,
+  timetableWeekFor,
   until,
   workspaceFixture,
   type FakeCore,
@@ -182,29 +182,27 @@ describe("The weekly event editor", () => {
         workspace: eventWorkspace(),
         queries: {
           ...eventQueries,
-          todayAgenda: (query) =>
-            todayAgendaFor(query, {
-              rows: [
-                {
-                  status: "now",
-                  highlighted: false,
-                  occurrence: {
-                    key: `${event.id}-${today}`,
-                    id: event.id,
-                    kind: "event",
-                    courseId: null,
-                    date: today,
-                    title: event.title,
-                    subtitle: null,
-                    room: event.room,
-                    roomLabel: event.room,
-                    startTime: "00:00",
-                    endTime: "23:59",
-                    color: "#556b8d",
-                  },
-                },
-              ],
-            }),
+          timetableWeeks: (query) =>
+            timetableWeekFor(query, (date) =>
+              date === today
+                ? [
+                    {
+                      key: `${event.id}-${today}`,
+                      id: event.id,
+                      kind: "event",
+                      courseId: null,
+                      date: today,
+                      title: event.title,
+                      subtitle: null,
+                      room: event.room,
+                      roomLabel: event.room,
+                      startTime: "00:00",
+                      endTime: "23:59",
+                      color: "#556b8d",
+                    },
+                  ]
+                : [],
+            ),
         },
       },
       { route: paths.home() },

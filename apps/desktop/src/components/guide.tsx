@@ -120,7 +120,7 @@ export function DataNoticeLine() {
         {t("dataNotice.summary")}{" "}
         {!details && (
           <UiButton className="textButton" onClick={() => setDetails(true)}>
-            {t("dataNotice.viewDetails")}
+            {t("common.viewDetails")}
           </UiButton>
         )}
       </p>

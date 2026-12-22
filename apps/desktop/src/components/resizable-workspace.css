@@ -27,14 +27,17 @@
   touch-action: none;
   cursor: col-resize;
   outline: none;
-  transition: background var(--motion-duration-fast) var(--motion-easing-standard);
+  transition: background var(--motion-duration-fast)
+    var(--motion-easing-standard);
 }
 .workspaceSeparator::after {
   content: "";
   position: absolute;
   inset: 0 -4px;
 }
-.workspaceSeparator:focus-visible { outline: none; }
+.workspaceSeparator:focus-visible {
+  outline: none;
+}
 .workspaceSeparator:hover,
 .workspaceSeparator:focus-visible,
 .workspaceSeparator[data-separator="active"] {
@@ -74,7 +77,6 @@
 .splitWorkspace[data-resizable="false"] > .workspaceSeparator {
   display: none;
 }
-.splitWorkspace[data-resizable="true"] .homeDay,
 .splitWorkspace[data-resizable="true"] .lectureList {
   padding-right: 0;
   border-right: 0;

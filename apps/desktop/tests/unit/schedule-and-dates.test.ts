@@ -8,11 +8,8 @@ import {
   tokyoDate,
 } from "@app/lib/civil-date";
 import { axisPosition, nowPercent } from "@app/lib/timetable-layout";
-import {
-  agendaColumns,
-  planningColumns,
-} from "@app/components/timetable/workspace";
-import type { DatedAgenda, PlanningWeek } from "@app/platform/core-query";
+import { planningColumns } from "@app/components/timetable/workspace";
+import type { PlanningWeek } from "@app/platform/core-query";
 import { DEFAULT_TIMETABLE_AXIS } from "@tests/harness/fixtures";
 import {
   minuteNow,
@@ -169,15 +166,8 @@ describe("timetable axis placement", () => {
   });
 
   // The now line and today tint follow `isToday`; a column adapter that
-  // dropped it once left the calendar without a now line.
-  it("marks the Tokyo civil date's column as today, dated or recurring", () => {
-    const agendas = ["2026-10-19", "2026-10-20", "2026-10-21"].map(
-      (date) =>
-        ({ date, occurrences: [], noClasses: false }) as unknown as DatedAgenda,
-    );
-    expect(
-      agendaColumns(agendas, "2026-10-20").map((column) => column.isToday),
-    ).toEqual([false, true, false]);
+  // dropped it once left the timetable without a now line.
+  it("marks the weekday of the Tokyo civil date as today", () => {
     const planning = {
       days: [1, 2, 3].map((day) => ({ day, blocks: [] })),
     } as unknown as PlanningWeek;

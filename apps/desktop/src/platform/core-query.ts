@@ -60,6 +60,17 @@ export type LectureList = Omit<Protocol.LectureList, "allTerms"> &
 export type TimetablePage = Omit<Protocol.TimetablePage, "agendas"> & {
   agendas: DatedAgenda[];
 };
+export type TodayAgendaRow = Omit<Protocol.AgendaRow, "occurrence"> & {
+  occurrence: ScheduleOccurrence;
+};
+export type TodayAgenda = Omit<
+  Protocol.TodayAgenda,
+  "rows" | "nextClass" | "importantDates"
+> & {
+  rows: TodayAgendaRow[];
+  nextClass: ScheduleOccurrence | null;
+  importantDates: ImportantDateView[];
+};
 export type PlanningWeek = Omit<Protocol.PlanningWeek, "days"> & {
   days: { day: number; blocks: ScheduleOccurrence[] }[];
 };

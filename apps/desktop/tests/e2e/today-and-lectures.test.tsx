@@ -9,17 +9,17 @@ import {
   chooseOption,
   emptyTaskView,
   mountApp,
-  DEFAULT_TIMETABLE_AXIS,
   lectureListFor,
   required,
   shellQueries,
+  timetableWeekFor,
   todayAgendaFor,
   until,
   workspaceFixture,
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import { tokyoDate } from "@app/lib/civil-date";
+import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
 /**
@@ -122,7 +122,7 @@ function lectureTasks(): TaskView {
 }
 
 /* ------------------------------------------------------------------ *
- * Today's assignments.
+ * Today's assignments and days.
  * ------------------------------------------------------------------ */
 
 async function mountToday(
@@ -156,6 +156,67 @@ async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
   );
 }
 
+describe("Today's days", () => {
+  it("steps the timeline's day without moving the week's, and the reverse", async () => {
+    const today = tokyoDate(new Date());
+    app = await mountApp(
+      {
+        workspace: lectureWorkspace(),
+        queries: {
+          ...shellQueries,
+          todayAgenda: (query) => todayAgendaFor(query),
+          timetableWeeks: (query) =>
+            timetableWeekFor(query, (date) => [
+              lectureBlock(`on ${date}`, date, "08:50", "10:30", "R3"),
+            ]),
+        },
+        handle: nativeNoise,
+      },
+      { route: paths.home() },
+    );
+    const { host } = app;
+    const key = (selector: string) =>
+      host.querySelector(`${selector} b`)?.textContent;
+    const shown = () => ({
+      timeline: key(".dayTimeline .dayAgendaRow"),
+      week: key(".sessionCards .sessionCard"),
+    });
+    const on = (date: string) => `Course on ${date}`;
+    await until(() =>
+      expect(shown()).toEqual({
+        timeline: on(today),
+        week: on(today),
+      }),
+    );
+
+    const tomorrow = addCivilDays(today, 1);
+    await click(
+      host.querySelector<HTMLButtonElement>(
+        '.dayTimeline [aria-label="Next day"]',
+      ),
+    );
+    await until(() =>
+      expect(shown()).toEqual({
+        timeline: on(tomorrow),
+        week: on(today),
+      }),
+    );
+
+    const other = [
+      ...host.querySelectorAll<HTMLButtonElement>(
+        '[data-today-section="week"] .uiSegment',
+      ),
+    ].find((tab) => tab.dataset.state === "off")!;
+    await click(other);
+    await until(() =>
+      expect(shown()).toEqual({
+        timeline: on(tomorrow),
+        week: on(other.dataset.value!),
+      }),
+    );
+  }, 20_000);
+});
+
 describe("Today's assignments", () => {
   it("restores a previous quarter's hidden assignment from Today's full archive", async () => {
     const workspace = lectureWorkspace();
@@ -167,6 +228,12 @@ describe("Today's assignments", () => {
         hidden: true,
       }),
     );
+    for (const [id, title, dueAt] of [
+      ["a3", "Overdue report", "2026-10-01T00:00:00Z"],
+      ["a4", "Later report", "2026-12-01T00:00:00Z"],
+      ["a5", "Handed-in report", "2026-10-02T00:00:00Z"],
+    ])
+      workspace.assignments.push(assignmentRow(id, "old", title, dueAt));
     const tasks = lectureTasks();
     tasks.record = { ...tasks.record, hiddenIds: ["a2"] };
     tasks.byTerm["2026-2Q"] = { ...emptyTaskView().record, hiddenIds: ["a2"] };
@@ -174,11 +241,17 @@ describe("Today's assignments", () => {
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
     await required(
-      () => section.querySelector(".dueList"),
+      () => section.querySelector(".uiEmpty"),
       "the initial agenda",
     );
 
+    // Core's groups, the overdue one last in its type's order.
+    tasks.today.laterIds = ["a4"];
     tasks.today.dueThisWeekIds = ["a1"];
+    tasks.today.pastRecentIds = ["a3"];
+    // The full list also holds what is handed in.
+    tasks.record.pastRecentIds = ["a5", "a3"];
+    tasks.states = { a5: "submitted" };
     await act(async () => {
       mounted.core.emit("workspace-changed", {
         seq: mounted.core.commit().seq,
@@ -190,6 +263,14 @@ describe("Today's assignments", () => {
       () => section.querySelector(".dueAssignment"),
       "the refreshed assignment",
     );
+    // Two rows, overdue first; the rest is a number that leads to the list.
+    const titles = (root: ParentNode, rows: string) =>
+      [...root.querySelectorAll(`${rows} b`)].map((node) => node.textContent);
+    expect(titles(section, ".dueAssignment")).toEqual([
+      "Overdue report",
+      workspace.assignments.find((item) => item.id === "a1")!.title,
+    ]);
+    expect(section.querySelector(".dueMore")?.textContent).toContain("1");
     const all = await required(
       () =>
         [...section.querySelectorAll<HTMLButtonElement>("header button")].find(
@@ -200,6 +281,24 @@ describe("Today's assignments", () => {
     await click(all);
     await until(() => expect(window.location.hash).toContain(paths.lectures()));
     expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
+    await until(() =>
+      expect(titles(mounted.host, ".lectureList .lectureRow")[0]).toBe(
+        "Overdue report",
+      ),
+    );
+    expect(titles(mounted.host, ".lectureList .lectureRow")).not.toContain(
+      "Handed-in report",
+    );
+    await click(
+      [
+        ...mounted.host.querySelectorAll<HTMLButtonElement>(
+          ".lectureList .completed button",
+        ),
+      ][0],
+    );
+    expect(titles(mounted.host, ".lectureList .completed")).toEqual([
+      "Handed-in report",
+    ]);
     const toggle = await required(
       () =>
         [
@@ -290,7 +389,7 @@ async function assignmentModeButton(
 }
 
 describe("the lecture desk", () => {
-  it("asks once about data accuracy and marks a calendar session from its right-click menu", async () => {
+  it("asks once about data accuracy and marks a session on the timeline from its right-click menu", async () => {
     const workspace = lectureWorkspace();
     delete workspace.settings.dataNoticeAcknowledgedAt;
     const today = tokyoDate(new Date());
@@ -299,22 +398,12 @@ describe("the lecture desk", () => {
         workspace,
         queries: {
           ...shellQueries,
-          timetableWeeks: (query) => [
-            {
-              monday: (query as { monday: string }).monday,
-              axis: DEFAULT_TIMETABLE_AXIS,
-              agendas: [
-                {
-                  date: today,
-                  occurrences: [
-                    lectureBlock("now", today, "00:00", "23:59", "R3"),
-                  ],
-                  importantDates: [],
-                  noClasses: false,
-                },
-              ],
-            },
-          ],
+          timetableWeeks: (query) =>
+            timetableWeekFor(query, (date) =>
+              date === today
+                ? [lectureBlock("now", today, "00:00", "23:59", "R3")]
+                : [],
+            ),
           taskView: lectureTasks(),
         },
         handle: nativeNoise,
@@ -344,9 +433,9 @@ describe("the lecture desk", () => {
     const block = await required(
       () =>
         app!.host.querySelector<HTMLElement>(
-          ".calendarWorkspace .ttBlock.course",
+          ".dayTimeline .dayAgendaRow.course",
         ),
-      "a class on the calendar",
+      "a class on the timeline",
     );
     await act(async () => {
       block.dispatchEvent(

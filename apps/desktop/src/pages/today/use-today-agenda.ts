@@ -1,21 +1,26 @@
 import { useEffect } from "react";
-import type { TodayAgenda } from "../../generated/persistence";
-import { scheduleAnswers } from "../../platform/core-query";
+import { scheduleAnswers, type TodayAgenda } from "../../platform/core-query";
 import { wallNow } from "../../platform/use-clock";
 import { useViewQuery } from "../../platform/view-query";
 
-export function useTodayAgenda(date: string | null, active: boolean) {
-  const state = useViewQuery(
-    ["schedule", "todayAgenda", date],
+/** Core's Today for the civil date `today`, read again when it next changes.
+ * Yesterday's answer is no answer: a window that slept past midnight waits
+ * for the new day. */
+export function useTodayAgenda(today: string, active: boolean) {
+  const { value, error, pending, retry } = useViewQuery(
+    ["schedule", "todayAgenda"],
     () =>
       scheduleAnswers<[TodayAgenda]>([
-        { kind: "todayAgenda", date, now: new Date(wallNow()).toISOString() },
+        {
+          kind: "todayAgenda",
+          date: null,
+          now: new Date(wallNow()).toISOString(),
+        },
       ]),
     active,
   );
-  const { error, pending, retry } = state;
-  const value = state.value?.[0];
-  const nextBoundary = value?.nextBoundary;
+  const answer = value?.[0];
+  const nextBoundary = answer?.nextBoundary;
   useEffect(() => {
     if (!active || pending || error || !retry || !nextBoundary) return;
     const timer = setTimeout(
@@ -24,5 +29,12 @@ export function useTodayAgenda(date: string | null, active: boolean) {
     );
     return () => clearTimeout(timer);
   }, [active, error, nextBoundary, pending, retry]);
-  return { ...state, value };
+  const agenda = answer?.today === today ? answer : undefined;
+  return {
+    agenda,
+    loading: pending && !agenda,
+    // A failed read with nothing cached is not an empty day.
+    failed: !agenda && !pending ? error : undefined,
+    retry,
+  };
 }

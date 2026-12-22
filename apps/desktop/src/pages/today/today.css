@@ -1,51 +1,29 @@
-/* Today's schedule: the agenda rows and the next day's card (TodayAgenda). */
-/* The agenda's columns are the list's, and every row takes them as a
-   subgrid: the state and time columns grow to their widest label in any row
-   instead of letting it paint over the course square, and stay aligned. A
-   row's inline padding counts toward its edge columns, so the first floor
-   adds it back. */
-.dayAgenda {
-  display: grid;
-  grid-template-columns:
-    minmax(calc(58px + var(--space-row-x)), max-content)
-    minmax(58px, max-content) 16px minmax(0, 1fr);
-  column-gap: var(--space-row-gap);
+/* The page's two columns. Left: the overview (TodayPage). Right: one day's
+   timeline over the nearest deadlines, which keep their height. */
+.todayPage {
+  flex: 1;
 }
-.dayAgenda > * {
-  grid-column: 1 / -1;
+.homeSide {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-.dayAgendaRow {
-  --course: var(--muted);
-  width: 100%;
-  min-height: 66px;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
-  padding: var(--space-row-y) var(--space-row-x);
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  background: transparent;
-  text-align: left;
-}
-/* Before :hover and .focus, which share its specificity and must win. */
-.dayAgendaRow.exam {
-  background: color-mix(in srgb, var(--course) 5%, transparent);
-}
-.dayAgendaRow:not(:disabled):hover {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
-}
+
+/* What Core points at, now or next: the hero (NextUp) and its row in the
+   timeline. The tint the phone's hero card uses (design/README.md): the
+   course hue at the theme's hero lightness and capped chroma, fading
+   slightly from top to bottom, with a hairline in the tint. */
+.nextUp,
 .dayAgendaRow.focus {
-  margin: var(--space-2) 0;
-  border-bottom-color: transparent;
-  border-radius: var(--radius-surface);
-  /* The 'now' tint the phone's hero card uses (design/README.md): the
-     course hue at the theme's hero lightness and capped chroma, fading
-     slightly from top to bottom, with a hairline in the tint. */
-  background: var(--surface);
-  box-shadow: inset 0 0 0 0.5px
+  --tint-line: inset 0 0 0 0.5px
     color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  box-shadow: var(--tint-line);
 }
 @supports (color: oklch(from red l c h)) {
+  .nextUp,
   .dayAgendaRow.focus {
     --hero: oklch(
       from var(--course) var(--hero-lightness) min(c, var(--hero-chroma)) h
@@ -61,29 +39,165 @@
     );
   }
 }
-.agendaState {
-  color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-/* The focus row draws its hairline as an inset shadow, so its states repeat
-   it under the shared ink layer (ui.css). */
-.dayAgendaRow.focus:not(:disabled):hover {
+/* The hairline is an inset shadow, so the states repeat it under the shared
+   ink layer (ui.css). */
+:is(.nextUp, .dayAgendaRow.focus):not([aria-disabled="true"]):hover {
   box-shadow:
-    inset 0 0 0 0.5px
-      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
+    var(--tint-line),
     inset 0 0 0 100vmax var(--state-hover);
 }
-.dayAgendaRow.focus:not(:disabled):active {
+:is(.nextUp, .dayAgendaRow.focus):not([aria-disabled="true"]):active {
   box-shadow:
-    inset 0 0 0 0.5px
-      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
+    var(--tint-line),
     inset 0 0 0 100vmax var(--state-press);
 }
-.dayAgendaRow.focus .agendaState {
-  color: var(--course);
+.nextUpState,
+.agendaState {
+  color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 600;
+}
+
+/* A paired class is two heroes side by side. */
+.nextUps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.nextUp {
+  --course: var(--muted);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-8);
+  border: 0;
+  color: var(--ink);
+  text-align: left;
+}
+.nextUp > b {
+  font-size: calc(var(--type-title-size) * var(--text));
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.nextUp > time {
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.nextUp > .sessionDetail {
+  font-size: calc(var(--type-row-size) * var(--text));
+}
+.nextUpOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+/* The line under a session's title (SessionDetail). */
+.sessionDetail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.sessionDetail .conflict {
+  color: var(--danger);
+}
+.dayNotice {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+/* The chosen day of the week: its sessions side by side, wrapping. */
+.sessionCards {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, calc(148px * var(--text))), 1fr)
+  );
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+.sessionCard {
+  --course: var(--muted);
+  --session-fill: var(--course-tint-fill);
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-5);
+  border: 0;
+  border-radius: var(--radius-surface);
+  background: color-mix(
+    in srgb,
+    var(--course) var(--session-fill),
+    var(--surface)
+  );
+  color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
+  text-align: left;
+}
+.sessionCard.exam {
+  --session-fill: var(--course-tint-exam);
+}
+.sessionCard > time {
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.sessionCard > b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: calc(var(--type-row-size) * var(--text));
+  overflow-wrap: anywhere;
+}
+.sessionCard .sessionDetail {
+  color: inherit;
+}
+.sessionCard.cancelled {
+  background: var(--not-held-fill);
+  color: var(--muted);
+}
+:is(.sessionCard, .dayAgendaRow).cancelled b {
+  text-decoration: line-through;
+}
+
+/* One day down a line: time, the course's square on the line, the session. */
+.dayTimeline {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dayTimelineBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+}
+.dayTimeline .dayNotice {
+  padding: 0 var(--space-row-x) var(--space-3);
+}
+.dayAgendaRow {
+  --course: var(--muted);
+  width: 100%;
+  min-height: 60px;
+  display: grid;
+  grid-template-columns: calc(40px * var(--text)) 10px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-row-gap);
+  padding: var(--space-row-y) var(--space-row-x);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
 }
 .dayAgendaRow time {
   font-size: calc(var(--type-row-size) * var(--text));
@@ -92,42 +206,62 @@
 .dayAgendaRow time small {
   display: block;
   color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  font-weight: 700;
-  white-space: nowrap;
+  font-size: calc(var(--type-block-size) * var(--text));
 }
-.agendaCourse .uiTag {
-  margin-inline-end: var(--space-2);
-}
-.dayAgendaRow.conflict .agendaCourse small {
-  color: var(--danger);
-}
+/* The line runs through the row's padding to the next row's. */
 .agendaLine {
+  position: relative;
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+}
+.agendaLine::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(-1 * var(--space-row-y));
+  left: 50%;
+  border-left: 1px solid var(--line);
+}
+.dayAgendaRow:first-of-type .agendaLine::before {
+  top: 50%;
+}
+.dayAgendaRow:last-of-type .agendaLine::before {
+  bottom: 50%;
+}
+.agendaLine::after {
+  content: "";
+  position: relative;
   width: 10px;
   height: 10px;
   border-radius: var(--radius-course-marker);
   background: var(--course);
-  justify-self: center;
 }
 .agendaCourse {
   min-width: 0;
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
-.agendaCourse b,
-.agendaCourse small {
+.agendaCourse b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.agendaCourse b {
   font-size: calc(var(--type-row-size) * var(--text));
 }
-.agendaCourse small {
+/* What is over steps back. */
+.dayAgendaRow.earlier :is(b, time) {
   color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
 }
-.nextClass time {
-  display: grid;
-  gap: var(--space-1);
+.dayAgendaRow.earlier .agendaLine::after {
+  opacity: 0.4;
+}
+
+/* The nearest deadlines keep one height whatever they hold: the heading, two
+   rows and the way to the rest. */
+.homeSide > .dueSection {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: calc(204px * var(--text));
+  overflow: hidden;
+  padding: var(--space-4) var(--space-5) 0;
+  border-top: 1px solid var(--line);
 }

@@ -1,46 +1,21 @@
-import { useState, type ComponentProps } from "react";
-import { usePanelRef } from "react-resizable-panels";
-import {
-  ResizableWorkspace,
-  WorkspaceSidebarToggle,
-} from "../../components/ResizableWorkspace";
-import { TitlebarNav } from "../../components/TitleRow";
+import type { ComponentProps } from "react";
+import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../components/notifications/notify";
 import { UiButton } from "../../components/ui";
 import type { CourseEntry } from "../../features/lms";
-import { t, type MessageKey } from "../../i18n";
+import { t } from "../../i18n";
+import { tokyoDate } from "../../lib/civil-date";
+import type { Workspace } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { courseEditors } from "../../store/course-editors";
-import { workspaceActions } from "../../store/workspace";
-import { CalendarView } from "./CalendarView";
+import { useClock } from "../../platform/use-clock";
+import { DayTimeline } from "./DayTimeline";
+import { useSessions } from "./sessions";
+import { TodayAssignments } from "./TodayAssignments";
 import { Today } from "./TodayPage";
+import { useTodayAgenda } from "./use-today-agenda";
+import "./today.css";
 
-type MarkSession = NonNullable<ComponentProps<typeof CalendarView>["mark"]>;
-
-/** What the Undo toast says after a session's mark changed. */
-const SESSION_MARKED: Record<Parameters<MarkSession>[1], MessageKey> = {
-  exam: "app.markedExam",
-  quiz: "app.markedQuiz",
-  cancelled: "app.markedCancelled",
-  class: "app.markedClass",
-};
-
-const markSession: MarkSession = (block, mark) =>
-  void workspaceActions
-    .mutate({ kind: "markSession", key: block.key, mark })
-    .then(
-      () =>
-        notify.undoable(
-          t(SESSION_MARKED[mark]),
-          () =>
-            void workspaceActions
-              .mutate({ kind: "undoMarkSession", key: block.key })
-              .catch(notify.error),
-        ),
-      notify.error,
-    );
-
-/** Today beside the week. */
+/** Today: the overview beside one day's timeline and the nearest deadlines. */
 export function HomePage({
   data,
   active,
@@ -53,6 +28,7 @@ export function HomePage({
   openAssignments,
   academicIntentOrThrow,
 }: {
+  data: Workspace;
   active: boolean;
   readOnly: boolean;
   /** No school account and no course yet. */
@@ -63,14 +39,17 @@ export function HomePage({
     context?: Omit<CourseEntry, "courseId" | "request">,
   ) => void;
   openExam: (key: string, term: string) => void;
+  openAssignments: () => void;
   academicIntentOrThrow: (intent: WorkspaceIntent) => Promise<unknown>;
-} & Pick<
-  ComponentProps<typeof Today>,
-  "data" | "announcements" | "openAssignments"
->) {
-  // Today folds away beside the calendar as the lecture list does.
-  const todayPanel = usePanelRef();
-  const [todayFolded, setTodayFolded] = useState(false);
+} & Pick<ComponentProps<typeof Today>, "announcements">) {
+  const today = tokyoDate(new Date(useClock(active)));
+  const dashboard = useTodayAgenda(today, active);
+  const { sessions, editor } = useSessions({
+    events: data.events,
+    readOnly,
+    openLecture,
+    openExam,
+  });
   const setHidden = (assignmentId: string, hidden: boolean) =>
     academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
   const hideAssignment = (assignmentId: string) =>
@@ -82,18 +61,14 @@ export function HomePage({
         ),
       notify.error,
     );
-  const todayToggle = (
-    <WorkspaceSidebarToggle
-      panel={todayPanel}
-      collapsed={todayFolded}
-      controls="home-today"
-    />
-  );
+  const openTask = (assignmentId: string) => {
+    const assignment = data.assignments.find(
+      (item) => item.id === assignmentId,
+    );
+    if (assignment) openLecture(assignment.courseId, { assignmentId });
+  };
   return (
-    <div
-      className={`homePage${needsSetup ? " needsSetup" : ""}`}
-      data-sidebar-collapsed={todayFolded}
-    >
+    <div className={`homePage${needsSetup ? " needsSetup" : ""}`}>
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
@@ -109,85 +84,63 @@ export function HomePage({
         </aside>
       )}
       <ResizableWorkspace
-        id="home"
+        id="today"
         enabled
-        firstSize={360}
-        firstCollapsible
-        firstPanelRef={todayPanel}
-        onFirstCollapse={setTodayFolded}
-        firstMin={240}
-        firstMax="50%"
-        secondMin="45%"
+        firstMin="45%"
+        secondSize={360}
+        secondMin={280}
+        secondMax="50%"
       >
-        <div className="homeDay" id="home-today" inert={todayFolded}>
-          <Today
-            data={data}
-            sidebar={todayFolded ? undefined : todayToggle}
-            active={active && !todayFolded}
-            announcements={announcements}
-            openExam={openExam}
-            open={(courseId, _tab, context) => openLecture(courseId, context)}
-            openEvent={
-              readOnly
-                ? undefined
-                : (event) =>
-                    courseEditors.editEvent({ event, term: event.termId })
-            }
-            openTask={(assignmentId) => {
-              const assignment = data.assignments.find(
-                (item) => item.id === assignmentId,
-              );
-              if (assignment)
-                openLecture(assignment.courseId, { assignmentId });
-            }}
-            hideAssignment={hideAssignment}
-            markRecentSeen={
-              readOnly
-                ? undefined
-                : (list, id) =>
-                    void academicIntentOrThrow({
-                      kind: "markRecentSeen",
-                      list,
-                      id,
-                    }).catch(notify.error)
-            }
-            markAllRecentSeen={
-              readOnly
-                ? undefined
-                : () =>
-                    void academicIntentOrThrow({
-                      kind: "markAllRecentSeen",
-                    }).catch(notify.error)
-            }
-            openAssignments={openAssignments}
+        <Today
+          today={today}
+          dashboard={dashboard}
+          locale={data.settings.locale}
+          active={active}
+          announcements={announcements}
+          sessions={sessions}
+          open={openLecture}
+          openExam={openExam}
+          openTask={openTask}
+          markRecentSeen={
+            readOnly
+              ? undefined
+              : (list, id) =>
+                  void academicIntentOrThrow({
+                    kind: "markRecentSeen",
+                    list,
+                    id,
+                  }).catch(notify.error)
+          }
+          markAllRecentSeen={
+            readOnly
+              ? undefined
+              : () =>
+                  void academicIntentOrThrow({
+                    kind: "markAllRecentSeen",
+                  }).catch(notify.error)
+          }
+        />
+        <div className="homeSide">
+          <DayTimeline
+            today={today}
+            todayRows={dashboard.agenda?.rows}
+            active={active}
+            locale={data.settings.locale}
+            sessions={sessions}
           />
-        </div>
-        <div className="homeWeek">
-          <CalendarView
-            data={data}
-            titleStart={
-              todayFolded ? <TitlebarNav sidebar={todayToggle} /> : undefined
-            }
-            mark={readOnly ? undefined : markSession}
-            open={(block) => {
-              if (block.kind === "exam" && block.termId)
-                openExam(block.key, block.termId);
-              else if (block.kind === "course")
-                openLecture(block.id, {
-                  term: block.termId,
-                  date: block.date,
-                  startTime: block.startTime,
-                  endTime: block.endTime,
-                });
-              else {
-                const event = data.events.find((row) => row.id === block.id);
-                if (event && !readOnly)
-                  courseEditors.editEvent({ event, term: event.termId });
-              }
-            }}
-          />
+          {/* A failed read is said once, in the overview. */}
+          {!dashboard.failed && (
+            <TodayAssignments
+              data={data}
+              tasks={dashboard.agenda?.tasks}
+              openTask={openTask}
+              hideAssignment={hideAssignment}
+              openAssignments={openAssignments}
+            />
+          )}
         </div>
       </ResizableWorkspace>
+      {editor}
     </div>
   );
 }

@@ -1,22 +1,21 @@
+import { useState } from "react";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { t } from "../../i18n";
-import { ErrorBanner, MoreToggle, useReveal } from "../../components/ui";
-import { type PersonalEvent, type Workspace } from "../../lib/model";
-import { formatJst, tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
 import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
+import { MoreToggle } from "../../components/ui";
 import type {
   AgendaDayKind,
   AnnouncementView,
   RecentKind,
 } from "../../generated/persistence";
-import type { ImportantDateView } from "../../platform/core-query";
-import { useTodayAgenda } from "./use-today-agenda";
-import { TodayAssignments } from "./TodayAssignments";
-import { TodayAgenda } from "./TodayAgenda";
+import { t } from "../../i18n";
+import { formatJst } from "../../lib/civil-date";
+import { ScheduleRead } from "./days";
+import { NextUp } from "./NextUp";
+import type { Sessions } from "./sessions";
 import { TodayRecent } from "./TodayRecent";
+import type { useTodayAgenda } from "./use-today-agenda";
+import { WeekOverview } from "./WeekOverview";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -29,87 +28,52 @@ const teachingLabel = {
  * (iOS and Android TodayScreen). */
 const FOLDED_EXAMS = 3;
 
+/** Today at a glance: what is next, what is new, the week and its exams. */
 export function Today({
-  data,
+  today,
+  dashboard,
+  locale,
+  active,
   announcements,
+  sessions,
   open,
   openExam,
-  openEvent,
   openTask,
-  openAssignments,
-  hideAssignment,
   markRecentSeen,
   markAllRecentSeen,
-  focusSection,
-  selection,
-  sidebar,
-  active = true,
 }: {
-  data: Workspace;
+  today: string;
+  dashboard: ReturnType<typeof useTodayAgenda>;
+  locale: string;
+  active: boolean;
   announcements?: readonly AnnouncementView[];
-  open: (
-    courseId: string,
-    tab?: "assignments",
-    context?: { date: string; startTime: string; endTime: string },
-  ) => void;
-  openExam?: (key: string, term: string) => void;
-  /** Absent when the workspace is read-only. */
-  openEvent?: (event: PersonalEvent) => void;
+  sessions: Sessions;
+  open: (courseId: string) => void;
+  openExam: (key: string, term: string) => void;
   openTask: (assignmentId: string) => void;
-  /** Lecture Desk's full assignment archive. */
-  openAssignments?: () => void;
-  hideAssignment: (assignmentId: string) => void;
   /** Absent when the workspace is read-only. */
   markRecentSeen?: (list: RecentKind, id: string) => void;
   markAllRecentSeen?: () => void;
-  active?: boolean;
-  selection?: { courseId: string; assignmentId?: string };
-  focusSection?: { section: "classes" | "assignments"; request: number };
-  /** The button that folds Today away beside the calendar. */
-  sidebar?: ReactNode;
 }) {
-  const page = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusSection)
-      page.current
-        ?.querySelector(`[data-today-section="${focusSection.section}"]`)
-        ?.scrollIntoView?.({ block: "start" });
-  }, [focusSection]);
-  const dashboard = useTodayAgenda(null, active);
   const [examsExpanded, setExamsExpanded] = useState(false);
-  const todayIso = tokyoDate(new Date(wallNow()));
-  const agenda =
-    dashboard.value?.today === todayIso ? dashboard.value : undefined;
-  const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
-  const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
-  const scheduleLoading = dashboard.pending && !agenda;
-  // A failed read with nothing cached is not an empty day: say so and offer
-  // a retry instead of "nothing today".
-  const failed = !agenda && !dashboard.pending && dashboard.error;
-  const reveal = useReveal(scheduleLoading);
-  const tasks = agenda?.tasks;
-  const tasksLoading = dashboard.pending && !tasks;
-  const tasksReveal = useReveal(tasksLoading);
-  const stateLabel =
-    agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
-
+  const { agenda } = dashboard;
+  const importantDates = agenda?.importantDates ?? [];
+  const exams = agenda?.exams ?? [];
   return (
-    <div className="page todayPage" ref={page}>
-      <TitleRow nav sidebar={sidebar} className="todayHeader">
+    <div className="page todayPage">
+      <TitleRow nav className="todayHeader">
         <h1>
-          {formatJst(viewDate, data.settings.locale, {
-            date: true,
-          })}
+          {formatJst(today, locale, { date: true })}
           <span className="todayEyebrow">
-            {formatJst(viewDate, data.settings.locale, {
-              weekday: "long",
-            })}
+            {formatJst(today, locale, { weekday: "long" })}
           </span>
         </h1>
         <span className="titleRowSpacer" />
-        <span className="teachingState">{stateLabel}</span>
+        <span className="teachingState">
+          {agenda &&
+            (agenda.calendarNotice || t(teachingLabel[agenda.dayKind]))}
+        </span>
       </TitleRow>
-
       <div className="todayFlow">
         <AnnouncementBanners items={announcements} />
         {importantDates.length > 0 && (
@@ -129,7 +93,22 @@ export function Today({
             ))}
           </aside>
         )}
-        {agenda && agenda.exams.length > 0 && (
+        <ScheduleRead read={dashboard} rows={2}>
+          {agenda && (
+            <>
+              <NextUp agenda={agenda} locale={locale} sessions={sessions} />
+              <TodayRecent
+                items={[...agenda.recent, ...agenda.moreRecent]}
+                open={open}
+                openTask={openTask}
+                markSeen={markRecentSeen}
+                markAllSeen={markAllRecentSeen}
+              />
+            </>
+          )}
+        </ScheduleRead>
+        <WeekOverview today={today} active={active} sessions={sessions} />
+        {exams.length > 0 && (
           <section
             className="todaySection"
             aria-label={t("today.upcomingExams")}
@@ -138,62 +117,18 @@ export function Today({
               <h2>{t("today.upcomingExams")}</h2>
             </header>
             <ExamCards
-              exams={
-                examsExpanded
-                  ? agenda.exams
-                  : agenda.exams.slice(0, FOLDED_EXAMS)
-              }
-              open={(id) => open(id)}
+              exams={examsExpanded ? exams : exams.slice(0, FOLDED_EXAMS)}
+              open={open}
               openExam={openExam}
             />
-            {agenda.exams.length > FOLDED_EXAMS && (
+            {exams.length > FOLDED_EXAMS && (
               <MoreToggle
                 open={examsExpanded}
-                count={agenda.exams.length - FOLDED_EXAMS}
+                count={exams.length - FOLDED_EXAMS}
                 onToggle={() => setExamsExpanded((value) => !value)}
               />
             )}
           </section>
-        )}
-        {failed ? (
-          <ErrorBanner onRetry={dashboard.retry} title={failed}>
-            {t("today.scheduleLoadFailed")}
-          </ErrorBanner>
-        ) : (
-          <>
-            <TodayAgenda
-              data={data}
-              rows={agenda?.rows}
-              nextClass={agenda?.nextClass}
-              todayIso={todayIso}
-              scheduleLoading={scheduleLoading}
-              scheduleReveal={reveal}
-              selection={selection}
-              open={open}
-              openExam={openExam}
-              openEvent={openEvent}
-            />
-            {agenda && (
-              <TodayRecent
-                first={agenda.recent}
-                more={agenda.moreRecent}
-                open={open}
-                openTask={openTask}
-                markSeen={markRecentSeen}
-                markAllSeen={markAllRecentSeen}
-              />
-            )}
-            <TodayAssignments
-              data={data}
-              taskView={tasks}
-              tasksLoading={tasksLoading}
-              tasksReveal={tasksReveal}
-              selection={selection}
-              openTask={openTask}
-              hideAssignment={hideAssignment}
-              openAssignments={openAssignments}
-            />
-          </>
         )}
       </div>
     </div>

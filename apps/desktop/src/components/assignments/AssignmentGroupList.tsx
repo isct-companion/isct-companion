@@ -1,21 +1,50 @@
 import { useState, type ReactNode } from "react";
-import { t } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 import { EmptyState, FoldToggle, MoreToggle } from "../ui";
 import type { Assignment } from "../../lib/model";
 import type { AssignmentGroups } from "../../generated/persistence";
 
+/** Core's open groups in the order every list shows them: what is overdue,
+ * what is pinned, then the nearest deadline first. */
+export const openGroups = (groups: AssignmentGroups | undefined) =>
+  (
+    [
+      ["past", groups?.pastRecentIds],
+      ["pinned", groups?.pinnedIds],
+      ["today", groups?.dueTodayIds],
+      ["tomorrow", groups?.dueTomorrowIds],
+      ["thisWeek", groups?.dueThisWeekIds],
+      ["nextWeek", groups?.dueNextWeekIds],
+      ["later", groups?.laterIds],
+      ["undated", groups?.undatedIds],
+    ] as const
+  ).map(([name, ids]) => ({ name, ids: ids ?? [] }));
+
+const GROUP_LABELS = {
+  past: "lectures.pastDeadline",
+  pinned: "common.pinned",
+  today: "common.today",
+  tomorrow: "common.tomorrow",
+  thisWeek: "common.thisWeek",
+  nextWeek: "common.nextWeek",
+  later: "common.later",
+  undated: "common.noDeadline",
+} as const satisfies Record<
+  ReturnType<typeof openGroups>[number]["name"],
+  MessageKey
+>;
+
 /**
- * Core's assignment groups in their fixed order. Pages supply the row; older
- * past work and hidden work stay folded until asked.
+ * Core's assignment groups, open work first. The page supplies the row; older
+ * past work, handed-in work and hidden work stay folded until asked.
  */
 export function AssignmentGroupList({
   groups,
   assignments,
   row,
   hiddenRow,
-  matches = () => true,
-  upcomingLimit,
-  pastLabel,
+  completed,
+  matches,
   empty,
 }: {
   groups: AssignmentGroups | undefined;
@@ -23,97 +52,52 @@ export function AssignmentGroupList({
   row: (assignment: Assignment) => ReactNode;
   /** Shown under a folded "Hidden" toggle when given. */
   hiddenRow?: (assignment: Assignment) => ReactNode;
+  completed: (assignment: Assignment) => boolean;
+  /** A search: only these rows, completed ones in the open. */
   matches?: (assignment: Assignment) => boolean;
-  /** Upcoming rows, counted across the calendar groups, shown before "+N more". */
-  upcomingLimit?: number;
-  pastLabel: string;
   empty: string;
 }) {
-  const [allUpcoming, setAllUpcoming] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
-  const list = (ids: string[] | undefined) =>
-    (ids ?? []).flatMap((id) => {
+  const list = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
       const assignment = assignments.get(id);
-      return assignment && matches(assignment) ? [assignment] : [];
+      return assignment && (!matches || matches(assignment))
+        ? [assignment]
+        : [];
     });
-  const pinned = list(groups?.pinnedIds);
-  // Core's calendar groups, nearest first. A limit folds the furthest rows.
-  let budget =
-    upcomingLimit !== undefined && !allUpcoming ? upcomingLimit : Infinity;
-  const upcoming = (
-    [
-      ["today", t("common.today"), groups?.dueTodayIds],
-      ["tomorrow", t("common.tomorrow"), groups?.dueTomorrowIds],
-      ["thisWeek", t("common.thisWeek"), groups?.dueThisWeekIds],
-      ["nextWeek", t("common.nextWeek"), groups?.dueNextWeekIds],
-      ["later", t("common.later"), groups?.laterIds],
-    ] as const
-  ).map(([name, label, ids]) => {
-    const items = list(ids);
-    const shown = items.slice(0, Math.max(0, budget));
-    budget -= items.length;
-    return { name, label, items, shown };
-  });
-  const upcomingCount = upcoming.reduce(
-    (count, { items }) => count + items.length,
-    0,
+  const isOpen = (assignment: Assignment) => !completed(assignment);
+  const all = openGroups(groups).map(({ name, ids }) => ({
+    name,
+    items: list(ids),
+  }));
+  const allEarlier = list(groups?.pastEarlierIds ?? []);
+  const open = all.map(({ name, items }) => ({
+    name,
+    items: items.filter(isOpen),
+  }));
+  const earlier = allEarlier.filter(isOpen);
+  const done = [...all.flatMap(({ items }) => items), ...allEarlier].filter(
+    completed,
   );
-  const folded = upcoming.reduce(
-    (count, { items, shown }) => count + items.length - shown.length,
-    0,
-  );
-  const lastShown = [...upcoming]
-    .reverse()
-    .find(({ shown }) => shown.length > 0)?.name;
-  const undated = list(groups?.undatedIds);
-  const past = list(groups?.pastRecentIds);
-  const earlier = list(groups?.pastEarlierIds);
-  const hidden = hiddenRow ? list(groups?.hiddenIds) : [];
-  const group = (
-    name: string,
-    label: string,
-    items: Assignment[],
-    shown: Assignment[] = items,
-    extra?: ReactNode,
-  ) =>
-    shown.length > 0 && (
-      <div className={`dueGroup ${name}`} key={name}>
-        <small>
-          {label} · {items.length}
-        </small>
-        {shown.map(row)}
-        {extra}
-      </div>
-    );
-  const moreToggle = (folded > 0 || allUpcoming) && (
-    <MoreToggle
-      open={allUpcoming}
-      count={folded}
-      onToggle={() => setAllUpcoming((value) => !value)}
-    />
-  );
+  const hidden = hiddenRow ? list(groups?.hiddenIds ?? []) : [];
   const nothing =
-    !pinned.length &&
-    !upcomingCount &&
-    !undated.length &&
-    !past.length &&
-    !earlier.length;
+    !done.length && !earlier.length && open.every(({ items }) => !items.length);
   return (
     <>
       {nothing && <EmptyState compact>{empty}</EmptyState>}
-      {group("pinned", t("common.pinned"), pinned)}
-      {upcoming.map(({ name, label, items, shown }) =>
-        group(
-          name,
-          label,
-          items,
-          shown,
-          name === lastShown ? moreToggle : undefined,
-        ),
+      {open.map(
+        ({ name, items }) =>
+          items.length > 0 && (
+            <div className={`dueGroup ${name}`} key={name}>
+              <small>
+                {t(GROUP_LABELS[name])} · {items.length}
+              </small>
+              {items.map(row)}
+            </div>
+          ),
       )}
-      {group("undated", t("common.noDeadline"), undated)}
-      {group("past", pastLabel, past)}
       {earlier.length > 0 && (
         <div className="dueGroup earlier">
           <MoreToggle
@@ -125,6 +109,17 @@ export function AssignmentGroupList({
             onToggle={() => setShowEarlier((value) => !value)}
           />
           {showEarlier && earlier.map(row)}
+        </div>
+      )}
+      {done.length > 0 && (
+        <div className="dueGroup completed">
+          <FoldToggle
+            open={showCompleted || Boolean(matches)}
+            onToggle={() => setShowCompleted((value) => !value)}
+          >
+            {t("assignments.completed")} · {done.length}
+          </FoldToggle>
+          {(showCompleted || matches) && done.map(row)}
         </div>
       )}
       {hidden.length > 0 && hiddenRow && (
