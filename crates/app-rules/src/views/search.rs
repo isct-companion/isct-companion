@@ -8,7 +8,9 @@ use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
 use crate::text::html::plain_text;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
-use crate::workspace::records::{array, text, visible, visible_by_id};
+use crate::workspace::contracts::{Assignment, Course};
+use crate::workspace::records::{array, text};
+use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -56,7 +58,7 @@ fn course_code_parts(code: &str) -> Option<regex::Captures<'_>> {
 
 /// In `PRIMARY(ALIAS)`, the alias may be a different historical subject's
 /// own code. Exclude it even if another local source lists it on its own.
-pub fn subject_codes(workspace: &Value, school: &SchoolReads, course: &Value) -> Vec<String> {
+pub fn subject_codes(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<String> {
     let codes = source_course_codes(workspace, school, course);
     let parts: Vec<_> = codes
         .iter()
@@ -77,17 +79,15 @@ pub fn subject_codes(workspace: &Value, school: &SchoolReads, course: &Value) ->
     subjects
 }
 
-fn source_course_codes(workspace: &Value, school: &SchoolReads, course: &Value) -> Vec<String> {
-    let mut codes: Vec<_> = text(course, "code")
-        .into_iter()
-        .map(course_code_key)
-        .collect();
-    if let Some(offering) = text(course, "offeringId").and_then(|id| school.offering(id)) {
+fn source_course_codes(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<String> {
+    let mut codes = vec![course_code_key(&course.code)];
+    let offering = course.offering_id.as_deref();
+    if let Some(offering) = offering.and_then(|id| school.offering(id)) {
         codes.push(course_code_key(&offering.code));
     }
     if let Some(lms) = array(workspace, "lmsCourses")
         .iter()
-        .find(|lms| lms["lmsId"].is_number() && lms["lmsId"] == course["lmsCourseId"])
+        .find(|lms| course.lms_course_id.is_some() && lms["lmsId"].as_u64() == course.lms_course_id)
     {
         if let Some(shortname) = text(lms, "shortname") {
             codes.push(course_code_key(&lms_course_code(shortname)));
@@ -96,7 +96,7 @@ fn source_course_codes(workspace: &Value, school: &SchoolReads, course: &Value) 
     codes
 }
 
-fn course_code_aliases(workspace: &Value, school: &SchoolReads, course: &Value) -> Vec<String> {
+fn course_code_aliases(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<String> {
     let mut codes = source_course_codes(workspace, school, course);
     // LMS sometimes prints two official codes in one shortname, with a
     // shared class suffix: ENT.B101(LAS.F101)-02. Both remain searchable.
@@ -120,12 +120,12 @@ fn course_code_aliases(workspace: &Value, school: &SchoolReads, course: &Value) 
     codes
 }
 
-fn course_fields(workspace: &Value, school: &SchoolReads, course: &Value) -> Vec<Value> {
+fn course_fields(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<Value> {
     vec![
         serde_json::json!(course_code_aliases(workspace, school, course)),
-        course["title"].clone(),
-        course["names"].clone(),
-        course["instructor"].clone(),
+        course.title.clone().into(),
+        serde_json::json!(course.names),
+        course.instructor.clone().into(),
     ]
 }
 
@@ -182,12 +182,13 @@ pub(crate) fn course_search(
         return Ok(None);
     };
     let assignment_hit = |id: &str| {
-        visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
+        rows::shown::<Assignment>(workspace, id).is_some_and(|assignment| {
+            let source = html_field(assignment_source_html(workspace, &assignment), None);
             matches(
                 &[
-                    assignment["title"].clone(),
-                    assignment["details"].clone(),
-                    html_field(assignment_source_html(workspace, assignment), None),
+                    Value::String(assignment.title),
+                    Value::String(assignment.details),
+                    source,
                 ],
                 query,
             )
@@ -272,44 +273,34 @@ pub fn lecture_search(
 ) -> LectureSearch {
     let courses = lecture_courses(workspace, term);
     let mut result = LectureSearch::default();
-    for course in &courses {
-        let mut fields = course_fields(workspace, school, course);
-        for (raw, _) in course_rooms(school, course) {
+    for course in courses {
+        let mut fields = course_fields(workspace, school, &course);
+        for (raw, _) in course_rooms(school, &course) {
             fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
         }
         if matches(&fields, query) {
-            if let Some(id) = text(course, "id") {
-                result.course_ids.push(id.into());
-            }
+            result.course_ids.push(course.meta.id);
         }
     }
     let assignment_courses = match term {
         Some(term) => term_courses(workspace, term),
-        None => array(workspace, "courses")
-            .iter()
-            .filter(|row| visible(row))
-            .collect(),
+        None => rows::all::<Course>(workspace).collect(),
     };
     let assignment_courses: std::collections::HashMap<_, _> = assignment_courses
         .into_iter()
-        .filter_map(|row| Some((text(row, "id")?, row)))
+        .map(|course| (course.meta.id.clone(), course))
         .collect();
-    for assignment in array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let course = text(assignment, "courseId").and_then(|id| assignment_courses.get(id));
+    for assignment in rows::all::<Assignment>(workspace) {
+        let course = assignment_courses.get(&assignment.course_id);
         if term.is_some() && course.is_none() {
             continue;
         }
         let mut fields = course
             .map(|course| course_fields(workspace, school, course))
             .unwrap_or_default();
-        fields.push(assignment["title"].clone());
+        fields.push(Value::String(assignment.title));
         if matches(&fields, query) {
-            if let Some(id) = text(assignment, "id") {
-                result.assignment_ids.push(id.into());
-            }
+            result.assignment_ids.push(assignment.meta.id);
         }
     }
     let terms = term
@@ -323,14 +314,14 @@ pub fn lecture_search(
             .exams
             .rows()
             .iter()
-            .find(|row| text(row, "id") == Some(exam.id.as_str()));
+            .find(|row| row.meta.id == exam.id);
         if matches(
             &[
                 Value::String(exam.code),
                 Value::String(exam.title),
                 serde_json::json!(school.rooms.spellings(&exam.room)),
                 Value::String(exam.room_label),
-                raw.map(|row| row["label"].clone()).unwrap_or(Value::Null),
+                raw.map_or(Value::Null, |row| serde_json::json!(row.label)),
             ],
             query,
         ) {

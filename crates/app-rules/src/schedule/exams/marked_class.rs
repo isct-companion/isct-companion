@@ -3,9 +3,10 @@ use super::view::{ExamSchedule, ExamView};
 use crate::rooms::Rooms;
 use crate::schedule::calendar::quarter_range;
 use crate::schedule::course_scope::placement_terms;
-use crate::schedule::occurrence::{key_date, names_session, CourseSessions, OccurrenceKind};
+use crate::schedule::occurrence::{key_date, CourseSessions, OccurrenceKind};
 use crate::school::syllabus::course_code_key;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::contracts::ScheduleChange;
+use crate::workspace::rows;
 use serde_json::Value;
 
 /// Class sessions marked as exams or quizzes use the same source and
@@ -21,10 +22,9 @@ pub(super) fn session_exam_views(
     let Ok(sessions) = CourseSessions::new(workspace, rooms, term) else {
         return Vec::new();
     };
-    array(workspace, "scheduleOverrides")
-        .iter()
-        .filter(|row| visible(row) && names_session(row))
-        .filter_map(|row| session_exam_view(&sessions, term, text(row, "targetKey")?, row))
+    rows::all::<ScheduleChange>(workspace)
+        .filter(ScheduleChange::names_session)
+        .filter_map(|change| session_exam_view(&sessions, term, &change))
         .filter(|view| {
             !published.iter().any(|row| {
                 row.date == view.date
@@ -39,10 +39,13 @@ pub(super) fn session_exam_views(
 pub(super) fn session_exam_view(
     sessions: &CourseSessions<'_>,
     term: &str,
-    key: &str,
-    change: &Value,
+    change: &ScheduleChange,
 ) -> Option<ExamView> {
-    let mark = text(change, "mark").filter(|mark| matches!(*mark, "exam" | "quiz"))?;
+    let key = change.target_key.as_str();
+    let mark = change
+        .mark
+        .as_deref()
+        .filter(|mark| matches!(*mark, "exam" | "quiz"))?;
     let original = sessions.original(key).ok()??;
     let source = ExamSchedule {
         date: original.date.clone(),
@@ -88,14 +91,12 @@ pub(super) fn session_exam_view(
 /// The quarter a marked session belongs to: the one whose dates hold it.
 /// A quarter ends before the next one starts, and one without known dates
 /// schedules nothing.
-pub(super) fn session_term(workspace: &Value, change: &Value) -> Option<String> {
-    let date = text(change, "targetKey").and_then(key_date)?;
-    placement_terms(workspace)
-        .find(|term| {
-            quarter_range(workspace, term)
-                .ok()
-                .flatten()
-                .is_some_and(|range| range.contains(date))
-        })
-        .map(str::to_owned)
+pub(super) fn session_term(workspace: &Value, change: &ScheduleChange) -> Option<String> {
+    let date = key_date(&change.target_key)?;
+    placement_terms(workspace).into_iter().find(|term| {
+        quarter_range(workspace, term)
+            .ok()
+            .flatten()
+            .is_some_and(|range| range.contains(date))
+    })
 }

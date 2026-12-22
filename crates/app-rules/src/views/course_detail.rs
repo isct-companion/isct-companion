@@ -7,16 +7,17 @@ use crate::schedule::exams::{exam_views, ExamView};
 use crate::schedule::occurrence::covering_meetings;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
-    assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
-    TaskDeadlineView,
+    assignment_state, deadline_view, due_at, hand_in_availability, AssignmentState,
+    HandInAvailability, TaskDeadlineView,
 };
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_offering;
 use crate::text::locale::ContentLanguage;
 use crate::views::lms_html::{preferred_language, project_html};
-use crate::workspace::dates::parse_timestamp;
+use crate::workspace::contracts::{Assignment, Course, SourceProvider};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, not_deleted as visible, text, visible_by_id};
+use crate::workspace::records::{array, not_deleted as visible, text};
+use crate::workspace::rows::{self, Row};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,13 +98,15 @@ pub struct CourseRoom {
 /// School and personal room text shared by the course page and lecture search.
 pub fn course_rooms<'a>(
     school: &'a SchoolReads,
-    course: &'a Value,
+    course: &'a Course,
 ) -> impl Iterator<Item = (&'a str, bool)> {
-    let timed = array(course, "meetings")
+    let timed = course
+        .meetings
         .iter()
-        .filter_map(|meeting| text(meeting, "room"))
-        .map(|raw| (raw, true));
-    let untimed = text(course, "offeringId")
+        .map(|meeting| (meeting.room.as_str(), true));
+    let untimed = course
+        .offering_id
+        .as_deref()
         .and_then(|id| school.offering(id))
         .into_iter()
         .flat_map(|offering| &offering.untimed_rooms)
@@ -112,11 +115,11 @@ pub fn course_rooms<'a>(
 }
 
 /// The distinct rooms of `course`, in order.
-fn rooms(school: &SchoolReads, course: &Value) -> Vec<CourseRoom> {
+fn rooms(school: &SchoolReads, course: &Course) -> Vec<CourseRoom> {
     let mut rooms = Vec::<CourseRoom>::new();
     for (raw, timed) in course_rooms(school, course) {
         let room = if timed {
-            school.rooms.of_course(course, raw)
+            course.room(&school.rooms, raw)
         } else {
             school.rooms.printed(raw)
         };
@@ -145,67 +148,63 @@ impl CourseDetail {
     }
 }
 
-fn lms_url(workspace: &Value, course: &Value) -> Option<String> {
-    let provider = course.pointer("/source/provider").and_then(Value::as_str);
-    if let Some(url) = text(course, "url").filter(|url| {
-        provider == Some("lms")
+fn lms_url(workspace: &Value, course: &Course) -> Option<String> {
+    if let Some(url) = course.url.as_ref().filter(|url| {
+        course.source.provider == SourceProvider::Lms
             && url::Url::parse(url).is_ok_and(|url| crate::school::lms::is_lms_origin(&url))
     }) {
-        return Some(url.into());
+        return Some(url.clone());
     }
     lms_record(workspace, course)
         .and_then(|row| text(row, "url"))
         .map(str::to_owned)
 }
 
+/// The LMS id an LMS-sourced course carries.
+fn own_lms_id(course: &Course) -> Option<&str> {
+    let external = course.source.external_id.as_deref();
+    external.filter(|_| course.source.provider == SourceProvider::Lms)
+}
+
 /// The course's LMS id: its LMS record's, or an LMS-sourced course's own.
-fn lms_course_id(workspace: &Value, course: &Value) -> Option<u64> {
+fn lms_course_id(workspace: &Value, course: &Course) -> Option<u64> {
     lms_record(workspace, course)
         .and_then(|row| row.get("lmsId").and_then(Value::as_u64))
-        .or_else(|| {
-            let provider = course.pointer("/source/provider").and_then(Value::as_str);
-            let external = course.pointer("/source/externalId").and_then(Value::as_str);
-            external
-                .filter(|_| provider == Some("lms"))
-                .and_then(|id| id.parse().ok())
-        })
+        .or_else(|| own_lms_id(course)?.parse().ok())
 }
 
 /// The course's LMS record (school records' `lmsCourses`), by offering or by
 /// the LMS id an LMS-only course carries.
-pub(crate) fn lms_record<'a>(workspace: &'a Value, course: &Value) -> Option<&'a Value> {
-    let provider = course.pointer("/source/provider").and_then(Value::as_str);
-    let offering = text(course, "offeringId");
-    let external = course.pointer("/source/externalId").and_then(Value::as_str);
+pub(crate) fn lms_record<'a>(workspace: &'a Value, course: &Course) -> Option<&'a Value> {
+    let offering = course.offering_id.as_deref();
+    let own = own_lms_id(course);
     array(workspace, "lmsCourses").iter().find(|row| {
+        let id = row.get("lmsId").and_then(Value::as_u64);
         (offering.is_some() && text(row, "offeringId") == offering)
-            || (provider == Some("lms")
-                && row
-                    .get("lmsId")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|id| Some(id.to_string().as_str()) == external))
+            || (own.is_some() && id.map(|id| id.to_string()).as_deref() == own)
     })
 }
 
 /// The course's シラバス page in the content language, from its offering or
 /// a シラバス link the course or its materials carry.
 #[cfg(not(feature = "demo"))]
-fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Option<String> {
+fn syllabus_url(workspace: &Value, course: &Course, materials: &[&Value]) -> Option<String> {
     let linked = || {
-        std::iter::once(text(course, "url"))
+        std::iter::once(course.url.as_deref())
             .chain(materials.iter().map(|row| text(row, "resourceUrl")))
             .flatten()
             .find_map(syllabus_offering)
     };
-    text(course, "offeringId")
-        .map(str::to_owned)
+    course
+        .offering_id
+        .clone()
         .or_else(linked)
         .map(|id| crate::school::syllabus::syllabus_url(&id, ContentLanguage::of(workspace).code()))
 }
 
 pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
-    let Some(course) = visible_by_id(workspace, "courses", course_id) else {
+    let Some(mut course) = rows::shown::<Course>(workspace, course_id) else {
         return CourseDetail {
             content_language,
             ..CourseDetail::default()
@@ -221,11 +220,11 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
         })
         .collect();
     #[cfg(not(feature = "demo"))]
-    let syllabus_url = syllabus_url(workspace, course, &materials);
+    let syllabus_url = syllabus_url(workspace, &course, &materials);
     // The demo scene's offerings have no syllabus page.
     #[cfg(feature = "demo")]
     let syllabus_url = None;
-    let lms_url = lms_url(workspace, course);
+    let lms_url = lms_url(workspace, &course);
     let section = |row: &&Value| {
         row.get("sectionNumber")
             .and_then(Value::as_i64)
@@ -235,81 +234,108 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
     materials.sort_by_key(section);
     let mut sections: Vec<_> = materials.iter().map(section).collect();
     sections.dedup();
-    let mut assignments: Vec<_> = array(workspace, "assignments")
-        .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "courseId") == Some(course_id)
-                && row.get("hidden").and_then(Value::as_bool) != Some(true)
-        })
-        .collect();
-    assignments.sort_by_key(|row| text(row, "dueAt").unwrap_or("~"));
-    let (exam_classes, exams) = course_terms(workspace, course)
+    let mut assignments: Vec<_> = course_assignments(workspace, course_id).collect();
+    assignments.sort_by_cached_key(|row| row.due_at.clone().unwrap_or("~".into()));
+    let (exam_classes, exams) = course_terms(workspace, &course)
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
         .partition(|exam| exam.kind == "class");
-    let ids = |rows: Vec<&Value>| {
-        rows.iter()
-            .filter_map(|row| text(row, "id").map(str::to_owned))
-            .collect()
-    };
     // The same classes as the timetable's.
-    let mut listed = course.clone();
-    listed["meetings"] = covering_meetings(
-        array(course, "meetings"),
+    course.meetings = covering_meetings(
+        course.meetings,
         &teaching_periods(workspace).unwrap_or_default(),
-    )
-    .into();
-    let meetings = array(&listed, "meetings");
+    );
     let mut room_conflicts = Vec::new();
-    for meeting in meetings {
-        if let Some(conflict) = class_room::conflict(course, meeting, &school.rooms) {
+    for meeting in &course.meetings {
+        if let Some(conflict) = class_room::conflict(&course, meeting, &school.rooms) {
             if !room_conflicts.contains(&conflict) {
                 room_conflicts.push(conflict);
             }
         }
     }
     CourseDetail {
-        title: text(course, "title").unwrap_or_default().into(),
-        code: text(course, "code")
-            .filter(|code| !code.is_empty())
-            .map(str::to_owned),
-        meetings: meetings
+        rooms: rooms(school, &course),
+        meetings: course
+            .meetings
             .iter()
-            .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
-            .map(|meeting: CourseMeeting| CourseMeeting {
-                room_label: school.rooms.of_course(course, &meeting.room).label,
-                ..meeting
+            .map(|meeting| CourseMeeting {
+                days: meeting.days.clone(),
+                periods: Some(meeting.periods.clone()),
+                start_time: meeting.start_time.clone(),
+                end_time: meeting.end_time.clone(),
+                room: meeting.room.clone(),
+                room_label: course.room(&school.rooms, &meeting.room).label,
             })
             .collect(),
         room_conflicts,
-        rooms: rooms(school, &listed),
-        material_ids: ids(materials),
+        material_ids: materials
+            .iter()
+            .filter_map(|row| text(row, "id").map(str::to_owned))
+            .collect(),
         sections,
-        assignment_ids: ids(assignments),
+        assignment_ids: assignments.into_iter().map(|row| row.meta.id).collect(),
         exams,
         exam_classes,
-        format: text(course, "offeringId")
+        format: course
+            .offering_id
+            .as_deref()
             .and_then(|id| school.offering(id))
             .map(|offering| offering.format.clone()),
         lms_url,
         content_language,
-        lms_course_id: lms_course_id(workspace, course),
+        lms_course_id: lms_course_id(workspace, &course),
         syllabus_url,
+        title: course.title,
+        code: Some(course.code).filter(|code| !code.is_empty()),
     }
 }
 
-pub fn files_of(course: &Value) -> Option<CourseKey> {
-    text(course, "termId").map(|term| CourseKey {
-        term: folder_name(term),
-        course: folder_name(
-            text(course, "code")
-                .filter(|code| !code.is_empty())
-                .or_else(|| text(course, "id"))
-                .unwrap_or_default(),
-        ),
-    })
+/// A course's assignments the person has not hidden, those the school no
+/// longer lists included.
+pub(crate) fn course_assignments<'a>(
+    workspace: &'a Value,
+    course_id: &'a str,
+) -> impl Iterator<Item = Assignment> + 'a {
+    array(workspace, Assignment::FIELD)
+        .iter()
+        .filter(move |row| visible(row) && text(row, "courseId") == Some(course_id))
+        .filter_map(|row| rows::read::<Assignment>(row).ok())
+        .filter(|row| row.hidden != Some(true))
+}
+
+pub fn files_of(course: &Course) -> CourseKey {
+    CourseKey::new(&course.term_id, &course.code, &course.meta.id)
+}
+
+/// The part of a course row that names its folder, read alone: a course no
+/// page can show for want of anything else keeps its files and notes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CourseFiles {
+    id: String,
+    term_id: String,
+    #[serde(default)]
+    code: String,
+}
+
+impl Row for CourseFiles {
+    const FIELD: &'static str = Course::FIELD;
+}
+
+impl CourseFiles {
+    pub fn folder(&self) -> CourseKey {
+        CourseKey::new(&self.term_id, &self.code, &self.id)
+    }
+}
+
+impl CourseKey {
+    fn new(term: &str, code: &str, id: &str) -> Self {
+        Self {
+            term: folder_name(term),
+            course: folder_name(if code.is_empty() { id } else { code }),
+        }
+    }
 }
 
 /// One assignment as the course page shows it: state, the teacher's text and
@@ -357,42 +383,36 @@ pub fn assignment_detail(
     assignment_id: &str,
     now: DateTime<FixedOffset>,
 ) -> Option<AssignmentDetail> {
-    let assignment = visible_by_id(workspace, "assignments", assignment_id)?;
-    let course_id = text(assignment, "courseId").unwrap_or_default();
-    let raw = assignment_source_html(workspace, assignment);
-    let owned = |key: &str| text(assignment, key).map(str::to_owned);
-    let state = assignment_state(assignment, now);
+    let assignment = rows::shown::<Assignment>(workspace, assignment_id)?;
+    let raw = assignment_source_html(workspace, &assignment);
+    let state = assignment_state(&assignment, now);
     let html = project_html(raw, true, preferred_language(workspace));
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
-        course_id: course_id.into(),
-        course_title: visible_by_id(workspace, "courses", course_id)
-            .and_then(|course| text(course, "title"))
-            .unwrap_or_default()
-            .into(),
-        title: text(assignment, "title").unwrap_or_default().into(),
-        due_at: owned("dueAt"),
-        deadline: text(assignment, "dueAt")
-            .and_then(|due| parse_timestamp(due).ok())
-            .map(|due| deadline_view(due, now)),
+        course_title: rows::shown::<Course>(workspace, &assignment.course_id)
+            .map(|course| course.title)
+            .unwrap_or_default(),
+        deadline: due_at(&assignment).map(|due| deadline_view(due, now)),
         state,
-        hand_in_availability: hand_in_availability(assignment, state),
-        submission: owned("submission"),
-        submission_status: owned("submissionStatus"),
-        grade: owned("grade"),
-        source_url: owned("sourceUrl"),
+        hand_in_availability: hand_in_availability(&assignment, state),
+        course_id: assignment.course_id,
+        title: assignment.title,
+        due_at: assignment.due_at,
+        submission: assignment.submission,
+        submission_status: assignment.submission_status,
+        grade: assignment.grade,
+        source_url: assignment.source_url,
         attachments: attachments(raw),
         body_html: html.preferred,
         original_body_html: html.original,
-        details: text(assignment, "details").unwrap_or_default().into(),
+        details: assignment.details,
     })
 }
 
 /// The LMS text of an assignment: the module row with the same cmid.
-pub(crate) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Value) -> &'a str {
+pub(crate) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Assignment) -> &'a str {
     assignment
-        .get("lmsCmid")
-        .and_then(Value::as_u64)
+        .lms_cmid
         .and_then(|cmid| {
             array(workspace, "materials")
                 .iter()

@@ -8,7 +8,9 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
     let store = crate::test_support::data("isct-hand-in-store");
     let update_availability = |accepts: bool| {
         let row = serde_json::json!({
-            "id": "a", "sourceUrl": "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
+            "id": "a", "kind": "assignment", "rev": 1, "updatedAt": "2025-01-01T00:00:00Z",
+            "updatedBy": "seed", "courseId": "", "title": "", "details": "",
+            "source": {"provider": "lms"}, "sourceUrl": "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
             "dueAt": "2025-01-01T00:00:00Z", "acceptsSubmission": accepts,
             "lmsCmid": 100, "lmsCourseId": 7
         });

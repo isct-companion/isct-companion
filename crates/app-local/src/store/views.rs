@@ -11,7 +11,6 @@ use app_rules::workspace::changes::{loaded_fields, WorkspaceChange};
 use app_rules::workspace::contracts::{Exam, Workspace};
 use app_rules::workspace::dates::japan_today;
 use app_rules::workspace::notifications::resolve;
-use app_rules::workspace::records::normalize_optional_nulls;
 use app_rules::workspace::settings::{
     apply_preferences, fits_preference, retire_providers, set_at, SYNCED_PREFERENCES,
 };
@@ -60,13 +59,9 @@ impl SharedExams {
         if let Some(cached) = cached.filter(|cached| versions.latest([EXAMS]) <= cached.as_of) {
             return Ok(cached.clone());
         }
-        let mut rows = Value::Array(read_visible_rows(connection, EXAMS)?);
-        normalize_optional_nulls(&mut rows);
-        Vec::<Exam>::deserialize(&rows)
+        let rows = Value::Array(read_visible_rows(connection, EXAMS)?);
+        let rows = Vec::<Exam>::deserialize(&rows)
             .map_err(|error| format!("workspace validation failed: {error}"))?;
-        let Value::Array(rows) = rows else {
-            return Err(DataError::storage("exams did not read as rows"));
-        };
         Ok(Arc::new(Self {
             as_of,
             timetable: Arc::new(ExamTimetable::new(rows)),

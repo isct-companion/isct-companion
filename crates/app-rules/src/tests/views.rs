@@ -7,9 +7,8 @@ use crate::schedule::calendar::academic_year_calendar;
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::credits::declared_term_credits;
 use crate::schedule::exams::{
-    adopted_exam_override, corrected_exam_override, exam_association, exam_views,
-    linked_exam_override, marked_session_override, removed_exam_override, upcoming_exams,
-    ExamCorrection, ExamView,
+    corrected_exam_override, effective_change, exam_association, exam_views, linked_exam_override,
+    marked_session_override, removed_exam_override, upcoming_exams, ExamCorrection, ExamView,
 };
 use crate::schedule::lesson_plan::{course_classes, ClassDayDraft, ClassDayEdit, ClassStatus};
 use crate::schedule::occurrence::problems::{schedule_problems, ScheduleProblemKind};
@@ -52,7 +51,9 @@ use crate::workspace::colors::COURSE_PALETTE;
 use crate::workspace::dates::{japan_today, parse_timestamp, Term};
 use crate::workspace::notifications::DEFAULT_ASSIGNMENT_LEADS;
 use crate::workspace::periods::{default_teaching_periods, teaching_periods, TeachingPeriod};
-use crate::workspace::records::visible_by_id;
+use crate::workspace::records::{array, merge_object};
+use crate::workspace::rows;
+use crate::workspace::rows::{read, shown};
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
 use serde_json::{json, Value};
 
@@ -118,13 +119,84 @@ fn today_at(data: &Value, now: &str) -> TodayView {
     view
 }
 
+/// `row` with every field the contract requires of a course: a row without
+/// one cannot be stored, so no view holds it.
+pub(crate) fn course(row: Value) -> Value {
+    let mut full = json!({
+        "kind":"course", "rev":1, "updatedAt":"2026-04-01T00:00:00Z", "updatedBy":"test",
+        "code":"", "title":"", "instructor":"", "credits":0, "color":"#526e91",
+        "creditSplit":{"lecture":0,"exercise":0,"lab":0}, "instructionLanguage":"ja",
+        "source":{"provider":"school"}, "meetings":[]
+    });
+    merge_object(&mut full, row);
+    full["meetings"] = meetings(full["meetings"].take());
+    full
+}
+
+fn courses(rows: Value) -> Value {
+    array(&json!({ "rows": rows }), "rows")
+        .iter()
+        .cloned()
+        .map(course)
+        .collect()
+}
+
+/// `row` likewise as one of the document's `field`.
+pub(crate) fn stored(field: &str, row: Value) -> Value {
+    let mut full = match field {
+        "memberships" => {
+            json!({"kind":"membership","status":"registered","evidence":{"provider":"school"}})
+        }
+        "events" => json!({"kind":"event","title":"","room":""}),
+        "intensiveSchedules" => json!({"from":"","to":"","periods":[1,2]}),
+        "scheduleOverrides" => json!({"hidden":false}),
+        "assignments" => json!({
+            "kind":"assignment","courseId":"","title":"","details":"","source":{"provider":"lms"}
+        }),
+        "exams" => json!({
+            "academicYear":2026,"level":"undergraduate","quarter":"1Q","label":{},
+            "rooms":[],"status":"scheduled","sourceIds":[],"sourcePages":[]
+        }),
+        "planItems" => json!({"kind":"plan-item","state":"planned"}),
+        field => panic!("no defaults for {field}"),
+    };
+    merge_object(
+        &mut full,
+        json!({"id":field,"rev":1,"updatedAt":"2026-04-01T00:00:00Z","updatedBy":"test"}),
+    );
+    merge_object(&mut full, row);
+    full
+}
+
+pub(crate) fn stored_rows(field: &str, rows: Value) -> Value {
+    array(&json!({ "rows": rows }), "rows")
+        .iter()
+        .map(|each| stored(field, each.clone()))
+        .collect()
+}
+
+/// `row` likewise as one meeting of a course.
+pub(crate) fn meeting(row: Value) -> Value {
+    let mut full = json!({"days":[],"periods":[],"startTime":"","endTime":"","room":""});
+    merge_object(&mut full, row);
+    full
+}
+
+fn meetings(rows: Value) -> Value {
+    array(&json!({ "rows": rows }), "rows")
+        .iter()
+        .cloned()
+        .map(meeting)
+        .collect()
+}
+
 pub(crate) fn workspace() -> Value {
     json!({
         "currentTerm":"2026-1Q", "selectedTerm":"2026-1Q", "terms":[],
         "settings":{"contentLanguage":"en","notifications":{"classes":true,"assignments":true,"classLeadMinutes":10}},
         "academicProfile":{"years":[]},
-        "courses":[{"id":"course","termId":"2026-1Q","title":"授業, A; B","code":"CSC.T241","color":"#526e91","meetings":[{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101"}]}],
-        "memberships":[{"id":"member","termId":"2026-1Q","courseId":"course","status":"registered","evidence":{"provider":"school"}}],
+        "courses":[course(json!({"id":"course","termId":"2026-1Q","title":"授業, A; B","code":"CSC.T241","meetings":[{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101"}]}))],
+        "memberships":stored_rows("memberships", json!([{"id":"member","termId":"2026-1Q","courseId":"course","status":"registered","evidence":{"provider":"school"}}])),
         "planItems":[], "events":[], "intensiveSchedules":[], "exceptions":[], "scheduleOverrides":[], "exams":[], "assignments":[], "registrations":[], "importantDates":[],
         "academicCalendar":[
           {"id":"calendar:2026:quarter-start:1Q","academicYear":2026,"quarter":"1Q","date":"2026-04-07","type":"quarter-start","label":{"en":"start"},"teachingRanges":[{"start":"2026-04-07","end":"2026-05-27"}]},
@@ -135,7 +207,10 @@ pub(crate) fn workspace() -> Value {
 
 /// One row of 1Q's exam timetable for `workspace`'s course.
 fn timetable_row(id: &str, kind: &str, date: &str, periods: [u8; 2]) -> Value {
-    json!({"id":id,"kind":kind,"sourceKey":format!("reference:{id}"),"academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":date,"periods":periods,"room":{"ja":"W8E-E207"},"label":{"ja":"授業"},"status":"scheduled"})
+    stored(
+        "exams",
+        json!({"id":id,"kind":kind,"sourceKey":format!("reference:{id}"),"academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":date,"periods":periods,"room":{"ja":"W8E-E207"},"label":{"ja":"授業"},"status":"scheduled"}),
+    )
 }
 
 fn mark_session(data: &mut Value, key: &str, mark: &str) {
@@ -144,7 +219,7 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
     rows.retain(|row| row["targetKey"] != key);
     if let Some(mut row) = change {
         row["id"] = json!(key);
-        rows.push(row);
+        rows.push(stored("scheduleOverrides", row));
     }
 }
 
@@ -161,7 +236,10 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","date":"2026-12-02","type":"quarter-end","label":{"en":"3Q ends"}},
         {"id":"festival","academicYear":2026,"date":"2026-10-09","type":"no-class","label":{"en":"No classes due to Campus Festival","ja":"工大祭のため授業休み"}}
     ]);
-    data["events"] = json!([{"id":"seminar","termId":"2026-3Q","days":[1],"title":"Seminar","room":"","startTime":"18:00","endTime":"19:00"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"seminar","termId":"2026-3Q","days":[1],"title":"Seminar","room":"","startTime":"18:00","endTime":"19:00"}]),
+    );
 
     let template = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
     assert_eq!(template.days[4].blocks.len(), 1);
@@ -213,7 +291,7 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
 
     // A Saturday event of the quarter adds Saturday to every week of it,
     // and Saturday then opens its own week; Sunday still looks ahead.
-    data["events"].as_array_mut().unwrap().push(json!({"id":"club","termId":"2026-3Q","days":[6],"title":"Club","room":"","startTime":"10:00","endTime":"12:00"}));
+    data["events"].as_array_mut().unwrap().push(stored("events", json!({"id":"club","termId":"2026-3Q","days":[6],"title":"Club","room":"","startTime":"10:00","endTime":"12:00"})));
     let template = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
     assert_eq!(template.week_length, 6);
     let weeks = timetable_weeks(&data, "2026-11-02", 1);
@@ -276,10 +354,10 @@ fn period_backed_meetings_follow_profile_clock_while_custom_clocks_stay_explicit
     let mut table = default_teaching_periods();
     table[2].start_time = "13:00".into();
     data["academicProfile"]["teachingPeriods"] = serde_json::to_value(table).unwrap();
-    data["courses"][0]["meetings"] = json!([
+    data["courses"][0]["meetings"] = meetings(json!([
         {"days":[1],"periods":[5,6,7,8],"startTime":"13:30","endTime":"17:05","room":"M-101"},
         {"days":[1],"periods":[],"startTime":"07:30","endTime":"09:00","room":"Custom"}
-    ]);
+    ]));
 
     let template = planning_week(&data, &Default::default(), "2026-1Q").unwrap();
     assert_eq!(template.days[0].blocks[0].start_time, "07:30");
@@ -290,22 +368,52 @@ fn period_backed_meetings_follow_profile_clock_while_custom_clocks_stay_explicit
 #[test]
 fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
     let mut data = workspace();
-    data["events"] = json!([
-        {"id":"good","termId":"2026-1Q","title":"Study","room":"","days":[1],"startTime":"18:00","endTime":"19:00"}
-    ]);
-    data["scheduleOverrides"] = json!([
-        {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,3],"room":"Elsewhere","mark":"exam","hidden":false},
-        {"id":"wrapped","targetKey":"elsewhere","targetKind":"course","periods":[257,258],"hidden":false}
-    ]);
-    data["courses"].as_array_mut().unwrap().push(json!({
+    data["events"] = stored_rows(
+        "events",
+        json!([
+            {"id":"good","termId":"2026-1Q","title":"Study","room":"","days":[1],"startTime":"18:00","endTime":"19:00"}
+        ]),
+    );
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,3],"room":"Elsewhere","mark":"exam","hidden":false},
+            {"id":"wrapped","targetKey":"elsewhere","targetKind":"course","periods":[257,258],"hidden":false}
+        ]),
+    );
+    data["courses"].as_array_mut().unwrap().push(course(json!({
         "id":"bad-course", "termId":"2026-1Q", "title":"Broken course",
         "code":"BAD.1", "color":"#000000",
+        "meetings":[{"days":[1],"periods":[1,3],"startTime":"09:00","endTime":"10:00","room":""}]
+    })));
+    // A row no version of the contract reads.
+    data["courses"].as_array_mut().unwrap().push(course(json!({
+        "id":"no-course", "termId":"2026-1Q", "title":"Unreadable course",
         "meetings":[{"days":[1],"periods":[257,258],"startTime":"09:00","endTime":"10:00","room":""}]
-    }));
-    data["memberships"].as_array_mut().unwrap().push(json!({
-        "id":"bad-member", "termId":"2026-1Q", "courseId":"bad-course",
-        "status":"registered", "evidence":{"provider":"school"}
-    }));
+    })));
+    data["memberships"].as_array_mut().unwrap().push(stored(
+        "memberships",
+        json!({
+            "id":"bad-member", "termId":"2026-1Q", "courseId":"bad-course",
+            "status":"registered", "evidence":{"provider":"school"}
+        }),
+    ));
+    data["memberships"].as_array_mut().unwrap().push(stored(
+        "memberships",
+        json!({
+            "id":"no-member", "termId":"2026-1Q", "courseId":"no-course",
+            "status":"registered", "evidence":{"provider":"school"}
+        }),
+    ));
+    data["planItems"] = json!([{"id":"no-placement","courseId":"course"}]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{"id":"intensive","courseId":"course","from":"2026-04-13","to":"2026-04-15","days":[
+            {"date":"2026-04-13","periods":[5,3]},{"date":"2026-04-15","periods":[1,2]}
+        ]}]),
+    );
+    // Its readable day still has the class.
+    assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-15").len(), 1);
     let day = resolve_day_agenda(&data, "2026-1Q", "2026-04-13");
     assert_eq!(
         day.iter()
@@ -320,20 +428,32 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
     assert_eq!(day[0].start_time, "08:50");
     assert_eq!(day[0].room, "M-101");
     assert_eq!(day[0].overridden, None);
-    // Each bad record is named, a course meeting by its index.
+    // Each bad record is named, a course meeting by its index and a row that
+    // cannot be read by its own id.
     let problems = schedule_problems(&data);
     let problems: Vec<_> = problems
         .iter()
         .map(|problem| (problem.kind, problem.id.as_str()))
         .collect();
-    assert_eq!(problems.len(), 3);
+    assert_eq!(problems.len(), 6);
     for expected in [
         (ScheduleProblemKind::ScheduleOverride, "descending"),
         (ScheduleProblemKind::ScheduleOverride, "wrapped"),
         (ScheduleProblemKind::CourseMeeting, "bad-course:0"),
+        (ScheduleProblemKind::Course, "no-course"),
+        (
+            ScheduleProblemKind::IntensiveSchedule,
+            "intensive:2026-04-13",
+        ),
+        (ScheduleProblemKind::Placement, "no-placement"),
     ] {
         assert!(problems.contains(&expected), "{expected:?}");
     }
+    // A write is refused instead of taking a row it cannot read for none.
+    let key = "course-weekly-0-2026-04-13";
+    data["scheduleOverrides"] = json!([{"id":"unreadable","targetKey":key,"room":"Mine"}]);
+    let school = SchoolReads::fixture(&data);
+    assert!(marked_session_override(&data, &school, key, "quiz").is_err());
 }
 
 #[test]
@@ -341,13 +461,13 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     let mut data = workspace();
     data["selectedTerm"] = json!("2099-4Q");
     data["settings"]["departmentId"] = json!("cs");
-    data["courses"].as_array_mut().unwrap().push(json!({
+    data["courses"].as_array_mut().unwrap().push(course(json!({
         "id":"future-course","termId":"2027-1Q","title":"Future","credits":2,
         "meetings":[]
-    }));
-    data["memberships"].as_array_mut().unwrap().push(json!({
+    })));
+    data["memberships"].as_array_mut().unwrap().push(stored("memberships", json!({
         "id":"future-membership","termId":"2027-1Q","courseId":"future-course","status":"registered"
-    }));
+    })));
     let view = overview(&data, "");
     assert_eq!(view.courses_term, "2026-1Q");
     assert_eq!(view.term, "2026-1Q");
@@ -361,6 +481,37 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);
+
+    // A course the person withdrew from leaves the timetable and the roster
+    // alike, and one they still try out stays as a plan.
+    assert_eq!(
+        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
+        None
+    );
+    data["memberships"][0]["status"] = json!("withdrawn");
+    assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
+    assert!(overview(&data, "2026-1Q").enrolled_course_ids.is_empty());
+    // Nor does its exam come back when the feed names the course itself.
+    let mut exam = timetable_row("final", "exam", "2026-04-13", [3, 4]);
+    exam["courseId"] = json!("course");
+    data["exams"] = json!([exam]);
+    let linked = |data: &Value| {
+        let views = exam_views(data, &SchoolReads::fixture(data), "2026-1Q");
+        views[0].course_id.clone()
+    };
+    assert_eq!(linked(&data), None);
+    data["memberships"][0]["status"] = json!("registered");
+    assert_eq!(linked(&data).as_deref(), Some("course"));
+    data["memberships"][0]["status"] = json!("withdrawn");
+    data["exams"] = json!([]);
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"plan","termId":"2026-1Q","courseId":"course"}]),
+    );
+    assert_eq!(
+        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
+        Some(true)
+    );
 }
 
 #[test]
@@ -400,7 +551,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     );
     // A weekly event keeps its own weekday; only classes follow the
     // replacement day.
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"Personal","room":"","startTime":"09:00","endTime":"10:00"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"Personal","room":"","startTime":"09:00","endTime":"10:00"}]),
+    );
     let replacement = on(&data, "2026-04-14");
     assert_eq!(
         replacement.iter().map(|row| row.kind).collect::<Vec<_>>(),
@@ -440,11 +594,14 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         .any(|row| row.kind == OccurrenceKind::Course));
 
     data["events"] = json!([]);
-    data["courses"][0]["meetings"] = json!([]);
-    data["intensiveSchedules"] = json!([{
-        "id":"intensive","courseId":"course","from":"2026-04-12","to":"2026-04-14",
-        "periods":[1,2],"days":[{"date":"2026-04-12","periods":[3,4]},{"date":"2026-04-14","periods":null}]
-    }]);
+    data["courses"][0]["meetings"] = meetings(json!([]));
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"intensive","courseId":"course","from":"2026-04-12","to":"2026-04-14",
+            "periods":[1,2],"days":[{"date":"2026-04-12","periods":[3,4]},{"date":"2026-04-14","periods":null}]
+        }]),
+    );
     data["academicCalendar"]
         .as_array_mut()
         .unwrap()
@@ -466,9 +623,9 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     // classes and after the teaching weeks. An added day meets at the time of
     // its weekday's meeting, else of the first one, and only where the weekly
     // class does not run already.
-    data["courses"][0]["meetings"] = json!([
+    data["courses"][0]["meetings"] = meetings(json!([
         {"days":[1],"periods":[1,2],"room":"M-101"}, {"days":[2],"periods":[5,6],"room":"M-102"}
-    ]);
+    ]));
     data["courses"][0]["overrides"] =
         json!({"extraClasses":["2026-04-12","2026-04-13","2026-04-14","2026-06-02"]});
     data["intensiveSchedules"][0]["to"] = json!("2026-06-03");
@@ -507,8 +664,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     data["intensiveSchedules"][0]["days"][1]["periods"] = json!([9, 10]);
     for (moved, stays) in [("weekly-1", "extra"), ("extra", "weekly-1")] {
         let key = format!("course-{moved}-2026-04-14");
-        data["scheduleOverrides"] =
-            json!([{"id":"move","targetKey":key,"date":"2026-04-16","hidden":false}]);
+        data["scheduleOverrides"] = stored_rows(
+            "scheduleOverrides",
+            json!([{"id":"move","targetKey":key,"date":"2026-04-16","hidden":false}]),
+        );
         assert_eq!(shown(&data, "2026-04-16"), [block(&key, "13:30")]);
         let left: Vec<_> = days_between(&data, "2026-04-14", "2026-04-14")[0]
             .occurrences
@@ -525,7 +684,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     }
     // Once the weekly class is moved off its day, a day added there is the
     // day's class.
-    data["scheduleOverrides"] = json!([{"id":"move","targetKey":"course-weekly-0-2026-04-13","date":"2026-04-16","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"move","targetKey":"course-weekly-0-2026-04-13","date":"2026-04-16","hidden":false}]),
+    );
     assert_eq!(
         shown(&data, "2026-04-13"),
         [block("course-extra-2026-04-13", "08:50")]
@@ -533,10 +695,12 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     data["scheduleOverrides"] = json!([]);
 
     data["intensiveSchedules"] = json!([]);
-    data["courses"][0]["meetings"] = json!([{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101","validFrom":"2026-04-20","validTo":"2026-04-27"}]);
-    data["courses"][0]["overrides"] = json!({"title":"My title"});
+    data["courses"][0]["meetings"] = meetings(
+        json!([{"days":[1],"startTime":"08:50","endTime":"10:30","room":"M-101","validFrom":"2026-04-20","validTo":"2026-04-27"}]),
+    );
+    data["courses"][0]["overrides"] = json!({});
     assert!(on(&data, "2026-04-13").is_empty());
-    assert_eq!(on(&data, "2026-04-20")[0].title, "My title");
+    assert_eq!(on(&data, "2026-04-20").len(), 1);
     assert!(on(&data, "2026-05-11").is_empty());
 }
 
@@ -544,16 +708,37 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
 fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     let mut data = workspace();
     data["courses"][0]["meetings"][0]["days"] = json!([2]);
-    data["exams"] = json!([{"id":"exam","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([{"id":"exam","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]),
+    );
     let rows = resolve_day_agenda(&data, "2026-1Q", "2026-04-13");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].kind, OccurrenceKind::Exam);
     assert_eq!(rows[0].course_id.as_deref(), Some("course"));
     assert_eq!(rows[0].start_time, "10:45");
     assert_eq!(rows[0].room, "W9-101");
+    // A recorded base no rule can read is not taken for none: writing today's
+    // timetable over it would hide what the person corrected.
+    // Neither is a change that misses anything else.
+    let mut unreadable = data.clone();
+    for change in [
+        json!({"date":"2026-04-14","hidden":false,"base":{"date":"2026-04-10"}}),
+        json!({"date":"2026-04-14"}),
+    ] {
+        let mut row = json!({"id":"o","targetKey":"exam","targetKind":"exam"});
+        merge_object(&mut row, change);
+        unreadable["scheduleOverrides"] = json!([row]);
+        let school = SchoolReads::fixture(&unreadable);
+        assert!(marked_session_override(&unreadable, &school, "exam", "quiz").is_err());
+        assert!(linked_exam_override(&unreadable, &school, "exam", None).is_err());
+    }
 
     data["exams"][0]["periods"] = json!([1, 2]);
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[1],"room":"Online","startTime":"08:50","endTime":"10:30"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[1],"room":"Online","startTime":"08:50","endTime":"10:30"}]),
+    );
     let rows = resolve_day_agenda(&data, "2026-1Q", "2026-04-13");
     assert_eq!(rows.len(), 2);
     assert_eq!(
@@ -591,7 +776,10 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 
     data["exams"] = json!([]);
     data["courses"][0]["meetings"][0]["days"] = json!([1]);
-    data["scheduleOverrides"] = json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]),
+    );
     assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
     let moved = resolve_day_agenda(&data, "2026-1Q", "2026-04-14");
     assert_eq!(moved[0].room, "Moved");
@@ -620,16 +808,19 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 
     // Classes moved to one day come in the order of their keys, so what they
     // clash with names them in the same order on every read.
-    let mut meetings = Vec::new();
+    let mut rows = Vec::new();
     let mut moves = Vec::new();
     for index in 0..6 {
-        meetings.push(json!({"days":[1],"periods":[1,2],"room":format!("M-10{index}")}));
+        rows.push(json!({"days":[1],"periods":[1,2],"room":format!("M-10{index}")}));
         moves.push(json!({"id":format!("move-{index}"),"targetKey":format!("course-weekly-{index}-2026-04-13"),"targetKind":"course","date":"2026-04-14","title":format!("Class {index}"),"hidden":false}));
     }
     moves.reverse();
-    data["courses"][0]["meetings"] = json!(meetings);
-    data["scheduleOverrides"] = json!(moves);
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[2],"room":"Online","startTime":"08:50","endTime":"10:30"}]);
+    data["courses"][0]["meetings"] = meetings(json!(rows));
+    data["scheduleOverrides"] = stored_rows("scheduleOverrides", json!(moves));
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[2],"room":"Online","startTime":"08:50","endTime":"10:30"}]),
+    );
     let day = resolve_day_agenda(&data, "2026-1Q", "2026-04-14");
     let interview = day.iter().find(|row| row.id == "event").unwrap();
     assert_eq!(
@@ -643,7 +834,10 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 #[test]
 fn ics_and_cancelled_context_cover_desktop_boundaries() {
     let mut data = workspace();
-    data["events"] = json!([{"id":"seminar","termId":"2026-1Q","days":[1],"title":"Weekly seminar","room":"","startTime":"18:00","endTime":"19:00"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"seminar","termId":"2026-1Q","days":[1],"title":"Weekly seminar","room":"","startTime":"18:00","endTime":"19:00"}]),
+    );
     data["academicCalendar"]
         .as_array_mut()
         .unwrap()
@@ -669,7 +863,10 @@ fn ics_and_cancelled_context_cover_desktop_boundaries() {
     assert!(expanded.contains("UID:seminar-2026-04-13@isctcompanion.local"));
     assert!(expanded.contains("UID:seminar-2026-04-20@isctcompanion.local"));
 
-    data["events"] = json!([{"id":"personal","termId":"2026-1Q","title":"Personal","days":[1],"room":"","startTime":"09:00","endTime":"10:00"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"personal","termId":"2026-1Q","title":"Personal","days":[1],"room":"","startTime":"09:00","endTime":"10:00"}]),
+    );
     for kind in ["holiday", "no-class", "break"] {
         data["academicCalendar"]
             .as_array_mut()
@@ -843,25 +1040,34 @@ fn class_reminders_preserve_lead_grace_calendar_and_toggle_policy() {
 #[test]
 fn assignment_reminders_preserve_leads_and_open_work_filter() {
     let mut data = workspace();
-    data["assignments"] = json!([{
-        "id":"assignment","courseId":"course","title":"Local report",
-        "dueAt":"2026-04-14T23:59:00+09:00"
-    }]);
-    let key = |lead: i64| format!("assignment:assignment:{lead}");
-    assert_eq!(
-        due_plan(&data, "2026-04-13T23:59:00+09:00").items[0].key,
-        key(DEFAULT_ASSIGNMENT_LEADS[0])
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{
+            "id":"assignment","courseId":"course","title":"Local report",
+            "dueAt":"2026-04-14T23:59:00+09:00"
+        }]),
     );
+    // The person's own name for the course, over the school's (`names`).
+    data["courses"][0]["title"] = json!("Compilers");
+    data["courses"][0]["names"] =
+        json!({"title":{"ja":"授業","en":"School name"},"instructor":{"ja":"","en":""}});
+    let key = |lead: i64| format!("assignment:assignment:{lead}");
+    let first = &due_plan(&data, "2026-04-13T23:59:00+09:00").items[0];
+    assert_eq!(first.key, key(DEFAULT_ASSIGNMENT_LEADS[0]));
+    assert!(first.body.ends_with(" · Compilers"), "{}", first.body);
     assert_eq!(
         due_plan(&data, "2026-04-14T22:59:30+09:00").items[0].key,
         key(DEFAULT_ASSIGNMENT_LEADS[1])
     );
 
-    data["assignments"] = json!([
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"hidden","courseId":"course","title":"Hidden","dueAt":"2026-04-14T23:59:00+09:00","hidden":true},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
+            {"id":"hidden","courseId":"course","title":"Hidden","dueAt":"2026-04-14T23:59:00+09:00","hidden":true},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null}
+        ]),
+    );
     assert!(due_plan(&data, "2026-04-13T23:59:00+09:00")
         .items
         .is_empty());
@@ -948,13 +1154,16 @@ fn assignment_ids(rows: &[DeadlineItem]) -> Vec<&str> {
 #[test]
 fn upcoming_work_is_grouped_by_calendar_day_in_japan() {
     let mut data = workspace();
-    data["assignments"] = json!([
-        {"id":"midnight","courseId":"course","title":"Closes tonight","dueAt":"2026-04-19T00:00:00+09:00"},
-        {"id":"sunday","courseId":"course","title":"Sunday","dueAt":"2026-04-19T12:00:00+09:00"},
-        {"id":"utc","courseId":"course","title":"Monday in Japan","dueAt":"2026-04-19T16:00:00Z"},
-        {"id":"next-sunday","courseId":"course","title":"Next Sunday","dueAt":"2026-04-26T23:59:00+09:00"},
-        {"id":"far","courseId":"course","title":"Far","dueAt":"2026-04-27T09:00:00+09:00"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"midnight","courseId":"course","title":"Closes tonight","dueAt":"2026-04-19T00:00:00+09:00"},
+            {"id":"sunday","courseId":"course","title":"Sunday","dueAt":"2026-04-19T12:00:00+09:00"},
+            {"id":"utc","courseId":"course","title":"Monday in Japan","dueAt":"2026-04-19T16:00:00Z"},
+            {"id":"next-sunday","courseId":"course","title":"Next Sunday","dueAt":"2026-04-26T23:59:00+09:00"},
+            {"id":"far","courseId":"course","title":"Far","dueAt":"2026-04-27T09:00:00+09:00"}
+        ]),
+    );
     // Saturday night: a deadline at midnight closes today, Sunday is
     // tomorrow (so nothing is left of this week), and next week runs
     // Monday to Sunday by the Japanese calendar, whatever the stored offset.
@@ -980,22 +1189,25 @@ fn upcoming_work_is_grouped_by_calendar_day_in_japan() {
 #[test]
 fn task_view_strictly_classifies_today_and_lecture_work() {
     let mut data = workspace();
-    data["assignments"] = json!([
-        {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-13T10:00:00+09:00"},
-        {"id":"later","courseId":"course","title":"Later","dueAt":"2026-04-22T10:00:00+09:00","pinned":true},
-        {"id":"past","courseId":"course","title":"Past","dueAt":"2026-04-12T10:00:00+09:00","pinned":true},
-        {"id":"past-done","courseId":"course","title":"Past done","dueAt":"2026-04-11T10:00:00+09:00","submission":"graded","pinned":true},
-        {"id":"missed","courseId":"course","title":"Missed","dueAt":"2026-04-10T10:00:00+09:00","acceptsSubmission":true},
-        {"id":"old","courseId":"course","title":"Old","dueAt":"2026-03-20T10:00:00+09:00","submission":"submitted"},
-        {"id":"orphan","courseId":"gone","title":"Unlinked","dueAt":"2026-04-12T12:00:00+09:00"},
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T10:00:00+09:00","submission":"submitted"},
-        {"id":"undated-done","courseId":"course","title":"Graded without date","dueAt":null,"submission":"graded"},
-        {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
-        {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
-        {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
-        {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-13T10:00:00+09:00"},
+            {"id":"later","courseId":"course","title":"Later","dueAt":"2026-04-22T10:00:00+09:00","pinned":true},
+            {"id":"past","courseId":"course","title":"Past","dueAt":"2026-04-12T10:00:00+09:00","pinned":true},
+            {"id":"past-done","courseId":"course","title":"Past done","dueAt":"2026-04-11T10:00:00+09:00","submission":"graded","pinned":true},
+            {"id":"missed","courseId":"course","title":"Missed","dueAt":"2026-04-10T10:00:00+09:00","acceptsSubmission":true},
+            {"id":"old","courseId":"course","title":"Old","dueAt":"2026-03-20T10:00:00+09:00","submission":"submitted"},
+            {"id":"orphan","courseId":"gone","title":"Unlinked","dueAt":"2026-04-12T12:00:00+09:00"},
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T10:00:00+09:00","submission":"submitted"},
+            {"id":"undated-done","courseId":"course","title":"Graded without date","dueAt":null,"submission":"graded"},
+            {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
+            {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
+            {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
+        ]),
+    );
     for row in data["assignments"].as_array_mut().unwrap() {
         if row["id"] != "undated" {
             row["sourceUrl"] = json!("https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7");
@@ -1064,8 +1276,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             HandInAvailability::Unavailable,
         ),
     ] {
-        let row = visible_by_id(&data, "assignments", id).unwrap();
-        let item = deadline_item(&data, row, now).unwrap();
+        let row = rows::shown(&data, id).unwrap();
+        let item = deadline_item(&data, &row, now);
         let detail = assignment_detail(&data, id, now).unwrap();
         assert_eq!(view.states[id], state);
         assert_eq!(view.hand_in_availability[id], availability);
@@ -1083,11 +1295,14 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     data["courses"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"id":"next","termId":"2026-2Q"}));
-    data["assignments"].as_array_mut().unwrap().push(json!({
-        "id": "next-report", "courseId": "next", "title": "Field report",
-        "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
-    }));
+        .push(course(json!({"id":"next","termId":"2026-2Q"})));
+    data["assignments"].as_array_mut().unwrap().push(stored(
+        "assignments",
+        json!({
+            "id": "next-report", "courseId": "next", "title": "Field report",
+            "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
+        }),
+    ));
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
     let before = board(&data);
     assert!(assignment_ids(&before.today.due_tomorrow).contains(&"next-report"));
@@ -1162,20 +1377,28 @@ pub(crate) fn multi_quarter_workspace() -> Value {
     let mut data = workspace();
     data["currentTerm"] = json!("2026-4Q");
     data["selectedTerm"] = json!("2026-3Q");
-    data["courses"] = json!([{"id":"multi","termId":"2026-3Q","title":"Long Course","code":"MTH.B301","color":"#526e91",
-        "meetings":[{"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"W-1"}]}]);
+    data["courses"] = courses(
+        json!([{"id":"multi","termId":"2026-3Q","title":"Long Course","code":"MTH.B301","color":"#526e91",
+        "meetings":[{"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"W-1"}]}]),
+    );
     data["memberships"] = json!([]);
-    data["planItems"] = json!([
-        {"id":"plan-3q","termId":"2026-3Q","courseId":"multi","offeringId":"202630001","state":"planned"},
-        {"id":"plan-4q","termId":"2026-4Q","courseId":"multi","offeringId":"202630001","state":"planned"}
-    ]);
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([
+            {"id":"plan-3q","termId":"2026-3Q","courseId":"multi","offeringId":"202630001","state":"planned"},
+            {"id":"plan-4q","termId":"2026-4Q","courseId":"multi","offeringId":"202630001","state":"planned"}
+        ]),
+    );
     data["academicCalendar"] = json!([
         {"id":"q3s","academicYear":2026,"quarter":"3Q","date":"2026-10-01","type":"quarter-start","label":{"en":"3Q"}},
         {"id":"q3e","academicYear":2026,"quarter":"3Q","date":"2026-11-25","type":"quarter-end","label":{"en":"3Q end"}},
         {"id":"q4s","academicYear":2026,"quarter":"4Q","date":"2026-12-01","type":"quarter-start","label":{"en":"4Q"}},
         {"id":"q4e","academicYear":2026,"quarter":"4Q","date":"2027-02-05","type":"quarter-end","label":{"en":"4Q end"}}
     ]);
-    data["assignments"] = json!([{"id":"report","courseId":"multi","title":"Report","dueAt":"2026-12-10T23:59:00+09:00"}]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{"id":"report","courseId":"multi","title":"Report","dueAt":"2026-12-10T23:59:00+09:00"}]),
+    );
     data
 }
 
@@ -1186,21 +1409,27 @@ fn past_exam_courses_are_this_quarters_enrolled_courses_by_primary_code() {
     // A syllabus code written PRIMARY(ALIAS) is looked up by its primary
     // code only (ScienceTokyoExam files the subject there); a lone code of
     // unknown standing stays.
-    data["courses"] = json!([
+    data["courses"] = courses(json!([
         {"id":"cross","termId":"2026-4Q","title":"Frontiers","code":"ＥＮＴ．Ｂ１０１（ＬＡＳ．Ｆ１０１）-02"},
         {"id":"alias-only","termId":"2026-4Q","title":"Creativity","code":"LAW.X376"},
         {"id":"manual","termId":"2026-4Q","title":"Independent Study","code":""},
         {"id":"withdrawn","termId":"2026-4Q","title":"Dropped","code":"CSC.T101"},
         {"id":"multi","termId":"2026-3Q","title":"Long Course","code":"MTH.B301"}
-    ]);
+    ]));
     // The exam timetable names one of them; the page folds away the rest.
-    data["exams"] = json!([{"id":"final","academicYear":2026,"level":"undergraduate","quarter":"4Q","courseCode":"LAW.X376","date":"2027-01-25","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]);
-    data["memberships"] = json!([
-        {"courseId":"cross","termId":"2026-4Q","status":"registered"},
-        {"courseId":"alias-only","termId":"2026-4Q","status":"lms-member"},
-        {"courseId":"manual","termId":"2026-4Q","status":"declared"},
-        {"courseId":"withdrawn","termId":"2026-4Q","status":"withdrawn"}
-    ]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([{"id":"final","academicYear":2026,"level":"undergraduate","quarter":"4Q","courseCode":"LAW.X376","date":"2027-01-25","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]),
+    );
+    data["memberships"] = stored_rows(
+        "memberships",
+        json!([
+            {"courseId":"cross","termId":"2026-4Q","status":"registered"},
+            {"courseId":"alias-only","termId":"2026-4Q","status":"lms-member"},
+            {"courseId":"manual","termId":"2026-4Q","status":"declared"},
+            {"courseId":"withdrawn","termId":"2026-4Q","status":"withdrawn"}
+        ]),
+    );
 
     let WorkspaceQueryResult::ExamCourses(list) = query(
         &data,
@@ -1237,16 +1466,16 @@ fn past_exam_courses_are_this_quarters_enrolled_courses_by_primary_code() {
 fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     let data = multi_quarter_workspace();
     let at = |raw: &str| DateTime::parse_from_rfc3339(raw).unwrap();
-    assert_eq!(scheduled_courses(&data, "2026-4Q")[0]["id"], "multi");
+    assert_eq!(scheduled_courses(&data, "2026-4Q")[0].meta.id, "multi");
     assert_eq!(
-        course_terms(&data, &data["courses"][0]),
+        course_terms(&data, &read(&data["courses"][0]).unwrap()),
         vec!["2026-3Q", "2026-4Q"]
     );
 
     // Timetable and Today: 4Q has the course, so Today follows 4Q.
     let overview = overview(&data, "2026-4Q");
     assert_eq!(overview.today_term, "2026-4Q");
-    assert_eq!(overview.courses[0]["id"], "multi");
+    assert_eq!(overview.courses[0].meta.id, "multi");
     assert_eq!(overview.term_course_ids, vec!["multi"]);
     assert!(overview.all_terms.contains(&"2026-4Q".to_string()));
     let monday = resolve_day_agenda(&data, "2026-4Q", "2026-12-07");
@@ -1296,8 +1525,8 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
 /// A Monday with two classes, recent materials and assignments in every group.
 fn phone_workspace() -> Value {
     let mut data = workspace();
-    data["courses"].as_array_mut().unwrap().push(json!({"id":"afternoon","termId":"2026-1Q","title":"Afternoon","code":"CSC.T300","color":"#526e91","meetings":[{"days":[1],"startTime":"13:30","endTime":"15:10","room":"W9-325"}]}));
-    data["memberships"].as_array_mut().unwrap().push(json!({"id":"member-2","termId":"2026-1Q","courseId":"afternoon","status":"registered","evidence":{"provider":"school"}}));
+    data["courses"].as_array_mut().unwrap().push(course(json!({"id":"afternoon","termId":"2026-1Q","title":"Afternoon","code":"CSC.T300","color":"#526e91","meetings":[{"days":[1],"startTime":"13:30","endTime":"15:10","room":"W9-325"}]})));
+    data["memberships"].as_array_mut().unwrap().push(stored("memberships", json!({"id":"member-2","termId":"2026-1Q","courseId":"afternoon","status":"registered","evidence":{"provider":"school"}})));
     // Rows as LMS ingest writes them: `type` is always "link", the module
     // says what the item is, and a label has no address.
     data["materials"] = json!([
@@ -1306,18 +1535,21 @@ fn phone_workspace() -> Value {
         {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"newAt":"2026-04-13T08:30:00+09:00","url":""},
         {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"newAt":"2026-04-13T08:00:00+09:00"}
     ]);
-    data["assignments"] = json!([
-        {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
-        {"id":"ancient","courseId":"course","title":"Ancient","dueAt":"2026-03-01T23:59:00+09:00"},
-        {"id":"tonight","courseId":"afternoon","title":"Tonight","dueAt":"2026-04-13T23:59:00+09:00"},
-        {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-16T12:00:00+09:00"},
-        {"id":"next-week","courseId":"afternoon","title":"Next week","dueAt":"2026-04-22T23:59:00+09:00"},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
-        {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
-        {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
+            {"id":"ancient","courseId":"course","title":"Ancient","dueAt":"2026-03-01T23:59:00+09:00"},
+            {"id":"tonight","courseId":"afternoon","title":"Tonight","dueAt":"2026-04-13T23:59:00+09:00"},
+            {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-16T12:00:00+09:00"},
+            {"id":"next-week","courseId":"afternoon","title":"Next week","dueAt":"2026-04-22T23:59:00+09:00"},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
+            {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
+            {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
+        ]),
+    );
     data
 }
 
@@ -1329,9 +1561,9 @@ fn today_surfaces_expire_the_same_exam_and_keep_overlapping_classes_running() {
     data["courses"][1]["meetings"]
         .as_array_mut()
         .unwrap()
-        .push(json!({
+        .push(meeting(json!({
             "days":[1], "startTime":"13:30", "endTime":"15:10"
-        }));
+        })));
     let exam_key = "afternoon-weekly-0-2026-04-13";
     mark_session(&mut data, exam_key, "exam");
     let school = SchoolReads::fixture(&data);
@@ -1655,7 +1887,10 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
 #[test]
 fn ics_folds_utf8() {
     let mut data = workspace();
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"日本語".repeat(30),"room":"","startTime":"22:30","endTime":"23:30"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"日本語".repeat(30),"room":"","startTime":"22:30","endTime":"23:30"}]),
+    );
     let ics = export_quarter_ics(
         &data,
         &SchoolReads::fixture(&data),
@@ -1671,8 +1906,8 @@ fn ics_folds_utf8() {
 #[test]
 fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     let data = json!({
-        "courses":[{"id":"c","code":" csc.t101 ","offeringId":"o","termId":"2026-3Q"}],
-        "memberships":[{"courseId":"c","termId":"2026-3Q","status":"lms-member","evidence":{"provider":"lms"}}],
+        "courses":[course(json!({"id":"c","code":" csc.t101 ","offeringId":"o","termId":"2026-3Q"}))],
+        "memberships":stored_rows("memberships", json!([{"courseId":"c","termId":"2026-3Q","status":"lms-member","evidence":{"provider":"lms"}}])),
         "offerings":[{"id":"o","code":"LAS.A101","format":{"kinds":["lecture"]}}],
         "materials":[
             {"id":"later","courseId":"c","session":2},
@@ -1684,19 +1919,19 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
             {"id":"quiz-module","courseId":"c","module":"quiz"},
             {"id":"other-course","courseId":"other","session":0}
         ],
-        "assignments":[
+        "assignments":stored_rows("assignments", json!([
             {"id":"no-date","courseId":"c","dueAt":null},
             {"id":"later","courseId":"c","dueAt":"2026-10-20T00:00:00Z"},
             {"id":"early","courseId":"c","dueAt":"2026-10-17T00:00:00Z"},
             {"id":"hidden","courseId":"c","hidden":true},
             {"id":"deleted","courseId":"c","deletedAt":"x"}
-        ],
-        "exams":[
+        ])),
+        "exams":stored_rows("exams", json!([
             {"id":"late","academicYear":2026,"quarter":"3Q","courseCode":"CSC.T101","date":"2026-11-02","status":"scheduled"},
             {"id":"early","academicYear":2026,"quarter":"3Q","courseCode":"csc.t101 ","date":"2026-11-01","status":"scheduled"},
             {"id":"missing","courseCode":"CSC.T101","status":"scheduled","missingSince":"x"},
-            {"id":"cancelled","courseCode":"CSC.T101","status":"cancelled"}
-        ]
+            {"id":"cancelled","courseCode":"CSC.T101","date":"2026-05-29","status":"cancelled"}
+        ]))
     });
     let request: WorkspaceQuery = serde_json::from_value(
         json!({"kind":"courseDetail","courseId":"c","now":"2026-04-01T00:00:00+09:00"}),
@@ -1736,7 +1971,7 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     );
     // Files go where earlier desktop releases put them: every other UTF-16
     // unit is replaced, so an emoji takes two underscores.
-    let files = files_of(visible_by_id(&data, "courses", "c").unwrap()).unwrap();
+    let files = files_of(&shown(&data, "c").unwrap());
     assert_eq!(
         (files.term.as_str(), files.course.as_str()),
         ("2026-3Q", "_csc.t101_")
@@ -1790,7 +2025,7 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
         ),
         ("https://example.invalid/courses?jwc=202602431", None),
     ] {
-        let manual = json!({"courses":[{"id":"m","url":url}]});
+        let manual = json!({"courses":[course(json!({"id":"m","termId":"2026-3Q","url":url}))]});
         assert_eq!(
             course_detail(&manual, &SchoolReads::fixture(&manual), "m")
                 .syllabus_url
@@ -1800,7 +2035,7 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
         );
     }
     // An LMS-sourced course links to itself and has no syllabus without an offering.
-    let lms = json!({"courses":[{"id":"l","source":{"provider":"lms","externalId":"9"},"url":"https://lms.s.isct.ac.jp/2026/course/view.php?id=9"}]});
+    let lms = json!({"courses":[course(json!({"id":"l","termId":"2026-3Q","source":{"provider":"lms","externalId":"9"},"url":"https://lms.s.isct.ac.jp/2026/course/view.php?id=9"}))]});
     let view = course_detail(&lms, &SchoolReads::fixture(&lms), "l");
     assert_eq!(
         view.lms_url.as_deref(),
@@ -1831,31 +2066,43 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         {"id":"off","date":"2026-12-01","type":"holiday","label":{"en":"Rest day"}}
     ]);
     data["courses"][0]["termId"] = json!("2026-3Q");
-    data["courses"][0]["meetings"] = json!([
+    data["courses"][0]["meetings"] = meetings(json!([
         {"days":[1,2],"periods":[1,2]}, {"days":[3],"periods":[3,4]}
-    ]);
+    ]));
     let mut fourth = data["courses"][0].clone();
     fourth["id"] = json!("fourth");
     fourth["termId"] = json!("2026-4Q");
-    fourth["meetings"] = json!([{"days":[4,5],"periods":[1,2]}]);
-    let mut maybe = data["courses"][1].clone();
-    maybe["id"] = json!("maybe");
-    maybe["meetings"] = json!([{"days":[4],"periods":[5,6]}]);
+    fourth["meetings"] = meetings(json!([{"days":[4,5],"periods":[1,2]}]));
+    let maybe = course(json!({
+        "id":"maybe","termId":"2026-4Q","meetings":[{"days":[4],"periods":[5,6]}]
+    }));
     data["courses"].as_array_mut().unwrap().push(fourth);
     data["courses"].as_array_mut().unwrap().push(maybe);
-    data["memberships"] = json!([
-        {"id":"m3","courseId":"course","termId":"2026-3Q"},
-        {"id":"m4","courseId":"fourth","termId":"2026-4Q"}
-    ]);
+    data["memberships"] = stored_rows(
+        "memberships",
+        json!([
+            {"id":"m3","courseId":"course","termId":"2026-3Q"},
+            {"id":"m4","courseId":"fourth","termId":"2026-4Q"}
+        ]),
+    );
     // Only planned for 4Q: on the timetable, without a membership there.
-    data["planItems"] = json!([{"id":"p4","courseId":"maybe","termId":"2026-4Q"}]);
-    data["events"] = json!([
-        {"id":"weekly3","termId":"2026-3Q","title":"Third-quarter event","days":[1],"startTime":"07:10","endTime":"08:00"},
-        {"id":"weekly4","termId":"2026-4Q","title":"Fourth-quarter event","days":[1],"startTime":"12:30","endTime":"13:00"},
-        {"id":"dated","termId":"2026-4Q","title":"Dated event","date":"2026-12-02","startTime":"12:30","endTime":"13:00"},
-        {"id":"bad-clock","termId":"2026-3Q","title":"Imported event","days":[1],"startTime":"09:00","endTime":"24:00"}
-    ]);
-    data["scheduleOverrides"] = json!([{"id":"move","targetKind":"course","targetKey":"course-weekly-1-2026-12-02","date":"2026-12-04","periods":[3,4]}]);
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"p4","courseId":"maybe","termId":"2026-4Q"}]),
+    );
+    data["events"] = stored_rows(
+        "events",
+        json!([
+            {"id":"weekly3","termId":"2026-3Q","title":"Third-quarter event","days":[1],"startTime":"07:10","endTime":"08:00"},
+            {"id":"weekly4","termId":"2026-4Q","title":"Fourth-quarter event","days":[1],"startTime":"12:30","endTime":"13:00"},
+            {"id":"dated","termId":"2026-4Q","title":"Dated event","date":"2026-12-02","startTime":"12:30","endTime":"13:00"},
+            {"id":"bad-clock","termId":"2026-3Q","title":"Imported event","days":[1],"startTime":"09:00","endTime":"24:00"}
+        ]),
+    );
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"move","targetKind":"course","targetKey":"course-weekly-1-2026-12-02","date":"2026-12-04","periods":[3,4]}]),
+    );
     mark_session(&mut data, "fourth-weekly-0-2026-12-04", "cancelled");
     let agendas = days_between(&data, "2026-11-30", "2026-12-06");
     assert_eq!(agendas.len(), 7);
@@ -2050,11 +2297,17 @@ fn date_range_crosses_academic_years_and_merges_conflicts_once() {
     data["courses"][0]["meetings"][0]["days"] = json!([1, 4]);
     // One course is placed in both academic years; do not show its 4Q
     // template on Thursday before/after the actual quarter boundary.
-    data["memberships"] = json!([
-        {"id":"old","courseId":"course","termId":"2026-4Q"},
-        {"id":"new","courseId":"course","termId":"2027-1Q"}
-    ]);
-    data["events"] = json!([{"id":"event","termId":"2027-1Q","days":[4],"title":"Appointment","room":"","startTime":"09:00","endTime":"09:30"}]);
+    data["memberships"] = stored_rows(
+        "memberships",
+        json!([
+            {"id":"old","courseId":"course","termId":"2026-4Q"},
+            {"id":"new","courseId":"course","termId":"2027-1Q"}
+        ]),
+    );
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2027-1Q","days":[4],"title":"Appointment","room":"","startTime":"09:00","endTime":"09:30"}]),
+    );
     let days = days_between(&data, "2027-03-29", "2027-04-04");
     assert_eq!(days[0].occurrences.len(), 1);
     assert_eq!(days[3].occurrences.len(), 2);
@@ -2065,8 +2318,10 @@ fn date_range_crosses_academic_years_and_merges_conflicts_once() {
 fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
     let mut data = workspace();
     data["settings"]["notifications"]["classes"] = json!(false);
-    data["assignments"] =
-        json!([{"id":"report","title":"Report","dueAt":"2026-04-14T18:00:00+09:00"}]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{"id":"report","title":"Report","dueAt":"2026-04-14T18:00:00+09:00"}]),
+    );
     data["settings"]["notifications"]["assignmentLeadMinutes"] = json!([180, 30]);
     let from = DateTime::parse_from_rfc3339("2026-04-13T00:00:00+09:00").unwrap();
     let to = DateTime::parse_from_rfc3339("2026-04-14T18:00:00+09:00").unwrap();
@@ -2100,12 +2355,12 @@ fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
 #[test]
 fn contained_import_slots_do_not_make_a_course_conflict_with_itself() {
     let mut data = workspace();
-    data["courses"][0]["meetings"] = json!([
+    data["courses"][0]["meetings"] = meetings(json!([
         {"days":[1],"periods":[5,6,7,8],"room":"M-156"},
         {"days":[1],"periods":[7,8],"room":"M-156"},
         {"days":[4],"periods":[5,6,7,8],"room":"M-156"},
         {"days":[4],"periods":[5,6],"room":"M-156"}
-    ]);
+    ]));
     let template = planning_week(&data, &Default::default(), "2026-1Q").unwrap();
     assert_eq!(template.conflict_count, 0);
     assert_eq!(template.days[0].blocks.len(), 1);
@@ -2120,12 +2375,12 @@ fn contained_import_slots_do_not_make_a_course_conflict_with_itself() {
     let mut other = data["courses"][0].clone();
     other["id"] = json!("other");
     other["title"] = json!("Other course");
-    other["meetings"] = json!([{"days":[1],"periods":[7,8],"room":"M-156"}]);
+    other["meetings"] = meetings(json!([{"days":[1],"periods":[7,8],"room":"M-156"}]));
     data["courses"].as_array_mut().unwrap().push(other);
-    data["memberships"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":"other-member","courseId":"other","termId":"2026-1Q"}));
+    data["memberships"].as_array_mut().unwrap().push(stored(
+        "memberships",
+        json!({"id":"other-member","courseId":"other","termId":"2026-1Q"}),
+    ));
     let clash = planning_week(&data, &Default::default(), "2026-1Q").unwrap();
     assert_eq!(clash.conflict_count, 1);
     // Each side names the other, so a click on either block can explain it.
@@ -2163,12 +2418,15 @@ fn contained_import_slots_do_not_make_a_course_conflict_with_itself() {
 #[test]
 fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
     let mut data = workspace();
-    data["courses"][0]["meetings"] = json!([{"days":[1],"periods":[7,8],"room":"M-156"}]);
-    data["events"] = json!([
-        {"id":"lab","termId":"2026-1Q","days":[1],"title":"Lab meeting","room":"","startTime":"15:00","endTime":"16:00"},
-        {"id":"club","termId":"2026-1Q","days":[5],"title":"Club","room":"","startTime":"18:00","endTime":"19:00","color":"#a34e5d"},
-        {"id":"old","termId":"2025-4Q","days":[2],"title":"Old seminar","room":"","startTime":"10:00","endTime":"11:00"}
-    ]);
+    data["courses"][0]["meetings"] = meetings(json!([{"days":[1],"periods":[7,8],"room":"M-156"}]));
+    data["events"] = stored_rows(
+        "events",
+        json!([
+            {"id":"lab","termId":"2026-1Q","days":[1],"title":"Lab meeting","room":"","startTime":"15:00","endTime":"16:00"},
+            {"id":"club","termId":"2026-1Q","days":[5],"title":"Club","room":"","startTime":"18:00","endTime":"19:00","color":"#a34e5d"},
+            {"id":"old","termId":"2025-4Q","days":[2],"title":"Old seminar","room":"","startTime":"10:00","endTime":"11:00"}
+        ]),
+    );
     let week = planning_week(&data, &Default::default(), "2026-1Q").unwrap();
     assert_eq!(week.conflict_count, 1);
     let course = data["courses"][0]["id"].as_str().unwrap();
@@ -2208,12 +2466,15 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
 #[test]
 fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits() {
     let mut data = workspace();
-    data["exams"] = json!([
-        {"id":"mine","sourceKey":"reference:mine","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","periods":[1,2],"status":"scheduled"},
-        {"id":"other-class","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241-02","date":"2026-04-14","status":"scheduled"},
-        {"id":"old-year","academicYear":2025,"quarter":"1Q","courseCode":"CSC.T241","date":"2025-04-14","status":"scheduled"},
-        {"id":"stale","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","status":"scheduled","missingSince":"x"}
-    ]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([
+            {"id":"mine","sourceKey":"reference:mine","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","periods":[1,2],"status":"scheduled"},
+            {"id":"other-class","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241-02","date":"2026-04-14","status":"scheduled"},
+            {"id":"old-year","academicYear":2025,"quarter":"1Q","courseCode":"CSC.T241","date":"2025-04-14","status":"scheduled"},
+            {"id":"stale","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","status":"scheduled","missingSince":"x"}
+        ]),
+    );
     let views = exam_views(&data, &SchoolReads::fixture(&data), "2026-1Q");
     assert_eq!(views.len(), 2);
     let mine = views.iter().find(|row| row.id == "mine").unwrap();
@@ -2235,7 +2496,10 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
         ["mine"]
     );
 
-    data["scheduleOverrides"] = json!([{"id":"edit","targetKey":"reference:mine","targetKind":"exam","courseId":"course","date":"2026-10-19","startTime":"00:30","endTime":"01:30","room":"My room","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"edit","targetKey":"reference:mine","targetKind":"exam","courseId":"course","date":"2026-10-19","startTime":"00:30","endTime":"01:30","room":"My room","hidden":false}]),
+    );
     data["currentTerm"] = json!("2026-3Q");
     data["settings"]["notifications"] =
         json!({"classes":false,"exams":true,"examLeadMinutes":1440,"assignments":false});
@@ -2282,7 +2546,10 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
     data["academicProfile"]["years"] = json!([{"academicYear":2026,"quarterStarts":{
         "2Q":"2026-06-01","3Q":"2026-10-01"
     }}]);
-    data["planItems"] = json!([{"id":"second-quarter","termId":"2026-2Q","courseId":"course"}]);
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"second-quarter","termId":"2026-2Q","courseId":"course"}]),
+    );
     let key = "course-weekly-0-2026-06-08";
     mark_session(&mut data, key, "exam");
     let association = exam_association(
@@ -2312,10 +2579,13 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
     ]);
     // A session the person re-roomed outranks the timetable. A stored row
     // without `targetKind` names a class session too.
-    data["scheduleOverrides"] = json!([
-        {"id":"mine","targetKey":"course-weekly-0-2026-04-20","room":"My room","hidden":false},
-        {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","hidden":false}
-    ]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"mine","targetKey":"course-weekly-0-2026-04-20","room":"My room","hidden":false},
+            {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","hidden":false}
+        ]),
+    );
     let agenda = |date| {
         resolve_day_agenda(&data, "2026-1Q", date)
             .into_iter()
@@ -2487,10 +2757,13 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             .collect::<Vec<_>>()
     };
     data["courses"][0]["overrides"] = json!({"extraClasses":["2026-04-15"]});
-    data["intensiveSchedules"] = json!([{
-        "id":"camp","courseId":"course","from":"2026-04-15","to":"2026-04-15",
-        "days":[{"date":"2026-04-15","periods":[3,4]}]
-    }]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"camp","courseId":"course","from":"2026-04-15","to":"2026-04-15",
+            "days":[{"date":"2026-04-15","periods":[3,4]}]
+        }]),
+    );
     assert_eq!(
         keys(&data, "2026-04-15"),
         [
@@ -2530,7 +2803,7 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
                     .unwrap_or_else(|| panic!("published exam {id} is missing from the fixture"))
                     .clone();
                 exam["academicYear"] = feed["academicYear"].clone();
-                exam
+                stored("exams", exam)
             })
             .collect(),
     );
@@ -2552,14 +2825,17 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     // Regular rooms and periods from the corresponding university syllabus entries:
     // https://syllabus.s.isct.ac.jp/courses/2026/2/0-902-321500-0-0/202601895?hl=en
     // https://syllabus.s.isct.ac.jp/courses/2026/4/0-904-342300-0-0/202602425?hl=en
-    data["courses"] = json!([
+    data["courses"] = courses(json!([
         {"id":"fluid","termId":"2026-3Q","code":"MEC.F201","title":"Fundamentals of Fluid Mechanics","meetings":[{"days":[4],"periods":[5,6,7,8],"room":"M-278"}]},
         {"id":"logic","termId":"2026-3Q","code":"CSC.T261","title":"Logic in Computer Science","meetings":[{"days":[2,5],"periods":[5,6],"room":"S2-203"}]}
-    ]);
-    data["memberships"] = json!([
-        {"id":"fluid-member","termId":"2026-3Q","courseId":"fluid","status":"registered","evidence":{"provider":"school"}},
-        {"id":"logic-member","termId":"2026-3Q","courseId":"logic","status":"registered","evidence":{"provider":"school"}}
-    ]);
+    ]));
+    data["memberships"] = stored_rows(
+        "memberships",
+        json!([
+            {"id":"fluid-member","termId":"2026-3Q","courseId":"fluid","status":"registered","evidence":{"provider":"school"}},
+            {"id":"logic-member","termId":"2026-3Q","courseId":"logic","status":"registered","evidence":{"provider":"school"}}
+        ]),
+    );
     let exam_on = |data: &Value, date, key| {
         days_between(data, date, date)
             .into_iter()
@@ -2585,7 +2861,10 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
         .as_array_mut()
         .unwrap()
         .retain(|row| row["courseId"] != "fluid");
-    planned["planItems"] = json!([{"id":"fluid-plan","courseId":"fluid","termId":"2026-3Q"}]);
+    planned["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"fluid-plan","courseId":"fluid","termId":"2026-3Q"}]),
+    );
     let mut link = linked_exam_override(
         &planned,
         &SchoolReads::fixture(&planned),
@@ -2595,7 +2874,7 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     .unwrap()
     .unwrap();
     link["id"] = json!(fluid_key);
-    planned["scheduleOverrides"] = json!([link]);
+    planned["scheduleOverrides"] = stored_rows("scheduleOverrides", json!([link]));
     let fluid = fluid_on(&planned);
     assert_eq!(fluid.planned, Some(true));
     assert!(fluid.usual_room.is_none());
@@ -2614,7 +2893,9 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     data["courses"][0]["meetings"][0]["room"] = json!("W2-401");
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401"));
     let meetings = data["courses"][0]["meetings"].as_array_mut().unwrap();
-    meetings.push(json!({"days":[5],"periods":[5,6,7,8],"room":"M-278"}));
+    meetings.push(meeting(
+        json!({"days":[5],"periods":[5,6,7,8],"room":"M-278"}),
+    ));
     assert_eq!(
         fluid_on(&data).usual_room.as_deref(),
         Some("W2-401 / M-278")
@@ -2630,7 +2911,10 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     }
     data["courses"][0]["meetings"][0]["room"] = json!("");
     assert!(fluid_on(&data).usual_room.is_none());
-    data["intensiveSchedules"] = json!([{"id":"camp","courseId":"fluid","room":"M-278","days":[]}]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{"id":"camp","courseId":"fluid","room":"M-278","days":[]}]),
+    );
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("M-278"));
 }
 
@@ -2766,7 +3050,7 @@ fn a_user_mark_decides_what_a_session_is() {
     rows.retain(|existing| existing["targetKey"] != "course-weekly-0-2026-04-20");
     rows.extend(row.map(|mut row| {
         row["id"] = json!("course-weekly-0-2026-04-20");
-        row
+        stored("scheduleOverrides", row)
     }));
     assert_eq!(
         agenda(&data, "2026-04-21"),
@@ -2814,7 +3098,7 @@ fn a_user_mark_decides_what_a_session_is() {
         rows.retain(|existing| existing["targetKey"] != key);
         rows.extend(row.map(|mut row| {
             row["id"] = json!(key);
-            row
+            stored("scheduleOverrides", row)
         }));
     };
     replace(&mut data, Some(corrected));
@@ -2891,7 +3175,7 @@ fn a_user_mark_decides_what_a_session_is() {
         [(OccurrenceKind::Course, Some(true))]
     );
     // Moved to another day, the session takes place there.
-    data["scheduleOverrides"].as_array_mut().unwrap().push(json!({"id":"moved-out","targetKey":"course-weekly-0-2026-06-08","targetKind":"course","date":"2026-06-09","hidden":false}));
+    data["scheduleOverrides"].as_array_mut().unwrap().push(stored("scheduleOverrides", json!({"id":"moved-out","targetKey":"course-weekly-0-2026-06-08","targetKind":"course","date":"2026-06-09","hidden":false})));
     assert!(calendar(&data, "2026-06-08").is_empty());
     assert_eq!(
         calendar(&data, "2026-06-09"),
@@ -2938,7 +3222,7 @@ fn a_user_mark_decides_what_a_session_is() {
         rows.retain(|row| row["targetKey"] != key);
         fields["id"] = json!(key);
         fields["targetKey"] = json!(key);
-        rows.push(fields);
+        rows.push(stored("scheduleOverrides", fields));
     };
     let holiday = "course-weekly-0-2026-05-04";
     mark_session(&mut data, holiday, "exam");
@@ -2985,10 +3269,13 @@ fn a_user_mark_decides_what_a_session_is() {
     assert!(calendar(&data, "2026-05-26").is_empty());
     // An added day and an intensive day take the same changes.
     data["courses"][0]["overrides"] = json!({"extraClasses":["2026-05-20"]});
-    data["intensiveSchedules"] = json!([{
-        "id":"camp","courseId":"course","from":"2026-05-21","to":"2026-05-22",
-        "days":[{"date":"2026-05-21","periods":[3,4]},{"date":"2026-05-22","periods":[3,4]}]
-    }]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"camp","courseId":"course","from":"2026-05-21","to":"2026-05-22",
+            "days":[{"date":"2026-05-21","periods":[3,4]},{"date":"2026-05-22","periods":[3,4]}]
+        }]),
+    );
     mark_session(&mut data, "course-extra-2026-05-20", "cancelled");
     assert_eq!(
         calendar(&data, "2026-05-20"),
@@ -3014,16 +3301,18 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     let mut data = workspace();
     let row = |id: &str, date: &str| timetable_row(id, "exam", date, [3, 4]);
     data["exams"] = json!([row("final", "2026-04-23")]);
+    let applied = |data: &Value, key: &str| {
+        let school = SchoolReads::fixture(data);
+        let stored = effective_change(data, &school, key).unwrap();
+        stored.map(|stored| stored.row["id"].clone())
+    };
     let save = |data: &mut Value, key: &str, change: Option<Value>| {
-        let adopted = adopted_exam_override(data, &SchoolReads::fixture(data), key);
+        let replaced = applied(data, key);
         let rows = data["scheduleOverrides"].as_array_mut().unwrap();
-        rows.retain(|existing| {
-            existing["targetKey"] != key
-                && Some(existing["id"].as_str().unwrap_or_default()) != adopted.as_deref()
-        });
+        rows.retain(|existing| replaced.as_ref() != Some(&existing["id"]));
         if let Some(mut change) = change {
             change["id"] = json!(format!("override:{key}"));
-            rows.push(change);
+            rows.push(stored("scheduleOverrides", change));
         }
     };
     let correct = |data: &mut Value, key: &str, date: &str| {
@@ -3072,6 +3361,18 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     assert_eq!(moved.conflict.unwrap().base.date, "2026-04-23");
     let block = resolve_day_agenda(&data, "2026-1Q", "2026-04-24");
     assert_eq!(block[0].source_changed, Some(true));
+    // Asked for that day alone, the calendar finds the exam the school
+    // publishes on another, and none on the school's day.
+    let exams_on = |data: &Value, date: &str| {
+        let day = days_between(data, date, date).remove(0);
+        let exams = day.occurrences.into_iter();
+        exams
+            .filter(|block| block.key.starts_with("reference:"))
+            .map(|block| block.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final"]);
+    assert!(exams_on(&data, "2026-04-27").is_empty());
     // Marking the exam keeps the conflict; only editing the schedule decides.
     let marked = marked_session_override(
         &data,
@@ -3100,14 +3401,10 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         ("reference:final-renamed", "2026-04-24", "quiz")
     );
     assert!(renamed.conflict.is_some_and(|conflict| !conflict.removed));
+    assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final-renamed"]);
     assert_eq!(
-        adopted_exam_override(
-            &data,
-            &SchoolReads::fixture(&data),
-            "reference:final-renamed"
-        )
-        .as_deref(),
-        Some("override:reference:final")
+        applied(&data, "reference:final-renamed"),
+        Some(json!("override:reference:final"))
     );
     // Saving moves the correction to the new key ("use the published date").
     correct(&mut data, "reference:final-renamed", "2026-05-01");
@@ -3390,10 +3687,13 @@ fn a_course_search_finds_sections_items_and_assignments() {
         {"id":"slides","courseId":"multi","sectionId":102,"module":"resource","title":"slides","bodyHtml":"<p>About grammars</p>"},
         {"id":"task","courseId":"multi","sectionId":103,"module":"assign","cmid":55,"title":"Report","bodyHtml":"<p>Implement a tokenizer.</p>"}
     ]);
-    data["assignments"] = json!([
-        {"id":"report","courseId":"multi","title":"Report 1","lmsCmid":55,"dueAt":"2026-12-10T23:59:00+09:00"},
-        {"id":"bonus","courseId":"multi","title":"Bonus","details":"Optional extra credit"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"report","courseId":"multi","title":"Report 1","lmsCmid":55,"dueAt":"2026-12-10T23:59:00+09:00"},
+            {"id":"bonus","courseId":"multi","title":"Bonus","details":"Optional extra credit"}
+        ]),
+    );
     let search = |data: &Value, text: &str| {
         let request: WorkspaceQuery =
             serde_json::from_value(json!({"kind":"courseSearch","courseId":"multi","query":text}))
@@ -3460,10 +3760,13 @@ fn a_course_search_finds_sections_items_and_assignments() {
 #[test]
 fn a_new_event_starts_on_its_day_periods_and_quarter() {
     let mut data = multi_quarter_workspace();
-    data["events"] = json!([
-        {"id":"club","termId":"2026-3Q","days":[2,6],"title":"Club","room":"W8E","startTime":"18:00","endTime":"19:30","color":"#2a6f97","editVersion":"v7"},
-        {"id":"gone","termId":"2026-3Q","days":[1],"title":"Gone","room":"","startTime":"18:00","endTime":"19:00","deletedAt":"2026-10-01T00:00:00Z"}
-    ]);
+    data["events"] = stored_rows(
+        "events",
+        json!([
+            {"id":"club","termId":"2026-3Q","days":[2,6],"title":"Club","room":"W8E","startTime":"18:00","endTime":"19:30","color":"#2a6f97","editVersion":"v7"},
+            {"id":"gone","termId":"2026-3Q","days":[1],"title":"Gone","room":"","startTime":"18:00","endTime":"19:00","deletedAt":"2026-10-01T00:00:00Z"}
+        ]),
+    );
     let draft = |raw: Value| {
         let request: WorkspaceQuery = serde_json::from_value(raw).unwrap();
         match query(&data, &SchoolReads::fixture(&data), request) {
@@ -3818,9 +4121,15 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
 #[test]
 fn every_query_lists_the_changes_its_result_reads() {
     let mut data = phone_workspace();
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"Club","room":"","startTime":"18:00","endTime":"19:00"}]);
-    data["courses"].as_array_mut().unwrap().push(json!({"id":"planned","termId":"2026-1Q","title":"Planned","code":"CSC.T400","meetings":[{"days":[2],"startTime":"10:45","endTime":"12:25"}]}));
-    data["planItems"] = json!([{"id":"item","termId":"2026-1Q","courseId":"planned"}]);
+    data["events"] = stored_rows(
+        "events",
+        json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"Club","room":"","startTime":"18:00","endTime":"19:00"}]),
+    );
+    data["courses"].as_array_mut().unwrap().push(course(json!({"id":"planned","termId":"2026-1Q","title":"Planned","code":"CSC.T400","meetings":[{"days":[2],"startTime":"10:45","endTime":"12:25"}]})));
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"item","termId":"2026-1Q","courseId":"planned"}]),
+    );
     data["exceptions"] =
         json!([{"id":"mine","date":"2026-04-20","type":"no-class","label":"Trip"}]);
     data["registrations"] = json!([{"id":"r","termId":"2026-1Q","code":"CSC.T241","credits":2}]);

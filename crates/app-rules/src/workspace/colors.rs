@@ -30,11 +30,11 @@ pub(crate) fn display_color(course: &Value) -> String {
 /// A weekly personal event's colour: the one the person chose, else a
 /// palette colour picked by its title, so one meeting keeps its colour in
 /// every quarter it is copied to.
-pub fn event_color(event: &Value) -> String {
-    text(event, "color")
+pub fn event_color(chosen: Option<&str>, title: &str) -> String {
+    chosen
         .filter(|color| is_hex_color(color))
         .map(str::to_owned)
-        .unwrap_or_else(|| palette_color(text(event, "title").unwrap_or_default().trim()).into())
+        .unwrap_or_else(|| palette_color(title.trim()).into())
 }
 
 pub fn is_hex_color(value: &str) -> bool {

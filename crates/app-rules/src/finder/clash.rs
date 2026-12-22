@@ -7,6 +7,7 @@ use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
 use crate::schedule::alternation::takes_turns;
 use crate::schedule::occurrence::{planning_week, Occurrence, PlanningWeek};
+use crate::workspace::contracts::Course;
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
@@ -113,13 +114,13 @@ fn is_offering(week: &PlanningWeek, block: &Occurrence, offering: &Value) -> boo
     block.course_id.as_deref().is_some_and(|id| {
         week.courses
             .iter()
-            .any(|course| course["id"] == id && same_offering(course, offering))
+            .any(|course| course.meta.id == id && same_offering(course, offering))
     })
 }
 
-fn same_offering(placed: &Value, offering: &Value) -> bool {
-    match placed["offeringId"].as_str() {
+fn same_offering(placed: &Course, offering: &Value) -> bool {
+    match placed.offering_id.as_deref() {
         Some(id) => offering["id"] == id,
-        None => !text(placed, "code").is_empty() && text(placed, "code") == text(offering, "code"),
+        None => !placed.code.is_empty() && placed.code == text(offering, "code"),
     }
 }

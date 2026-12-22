@@ -398,7 +398,7 @@ pub enum WorkspaceQueryResult {
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
-    ScheduledCourses(#[cfg_attr(feature = "ts", ts(type = "unknown[]"))] Vec<Value>),
+    ScheduledCourses(Vec<crate::workspace::contracts::Course>),
     ExamCourses(ExamCourseList),
     AcademicYear(AcademicYearCalendar),
     TimetableYear(TimetableYear),

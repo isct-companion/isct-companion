@@ -37,7 +37,6 @@ pub fn complete(workspace: &mut Value, today: NaiveDate) -> Result<(), RuleError
             }
         }
         course["color"] = display_color(course).into();
-        apply(course);
     }
 
     let mut current = current_term_for(workspace, today)
@@ -60,6 +59,10 @@ pub fn complete(workspace: &mut Value, today: NaiveDate) -> Result<(), RuleError
     }
     normalize_optional_nulls(workspace);
     normalize_meeting_clocks(workspace)?;
+    // After the clocks: a slot is named by a meeting its type can read.
+    for course in workspace["courses"].as_array_mut().into_iter().flatten() {
+        apply(course);
+    }
     Ok(())
 }
 

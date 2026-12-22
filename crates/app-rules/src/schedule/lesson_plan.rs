@@ -15,14 +15,15 @@ use crate::error::RuleError;
 use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::exams::{marked_session_override, published_exam_views};
-use crate::schedule::occurrence::{
-    extra_class_dates, AgendaOptions, CourseSessions, OccurrenceKind, SessionMark,
-};
+use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::contracts::{Course, ScheduleChange};
+use crate::workspace::records::{text, visible};
+use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::HashSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -169,14 +170,15 @@ pub fn course_classes(
     school: &SchoolReads,
     course_id: &str,
 ) -> Result<Vec<ClassTime>, RuleError> {
-    let Some(course) = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-    else {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(Vec::new());
     };
+    let cancelled_by_person: HashSet<String> = rows::all::<ScheduleChange>(workspace)
+        .filter(|change| change.mark.as_deref() == Some("cancelled"))
+        .map(|change| change.target_key)
+        .collect();
     let mut classes: Vec<ClassTime> = Vec::new();
-    for term in course_terms(workspace, course) {
+    for term in course_terms(workspace, &course) {
         let sessions = CourseSessions::new(workspace, &school.rooms, &term)?;
         let Some(range) = sessions.range.clone() else {
             continue;
@@ -204,11 +206,7 @@ pub fn course_classes(
                 let cancelled = block.cancelled == Some(true);
                 // `Occurrence.mark` is the session's state; whether the
                 // person cancelled it is their stored mark.
-                let by_person = array(workspace, "scheduleOverrides").iter().any(|row| {
-                    visible(row)
-                        && text(row, "targetKey") == Some(block.key.as_str())
-                        && text(row, "mark") == Some("cancelled")
-                });
+                let by_person = cancelled_by_person.contains(&block.key);
                 if cancelled && !by_person && range.outside_teaching(&date) {
                     continue;
                 }
@@ -417,11 +415,13 @@ const UNREAD_BY_CLASS_DAYS: &[&str] = &[
 ];
 
 /// The course's added dates once `draft` adds and takes some away, sorted.
-pub fn drafted_extra_dates(course: &Value, draft: &ClassDayDraft) -> Vec<String> {
-    let mut dates: Vec<String> = extra_class_dates(course)
-        .filter(|date| !draft.remove.iter().any(|removed| removed == date))
-        .map(str::to_owned)
-        .chain(draft.add.iter().cloned())
+pub fn drafted_extra_dates(course: &Course, draft: &ClassDayDraft) -> Vec<String> {
+    let mut dates: Vec<String> = course
+        .extra_classes()
+        .iter()
+        .filter(|date| !draft.remove.contains(date))
+        .chain(&draft.add)
+        .cloned()
         .collect();
     dates.sort();
     dates.dedup();
@@ -444,6 +444,9 @@ pub fn with_class_draft(
         .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
         .map(|(field, value)| (field.clone(), value.clone()))
         .collect();
+    let dates = rows::shown::<Course>(workspace, course_id)
+        .map(|course| drafted_extra_dates(&course, draft))
+        .unwrap_or_default();
     if let Some(course) = preview
         .get_mut("courses")
         .and_then(Value::as_array_mut)
@@ -453,11 +456,10 @@ pub fn with_class_draft(
                 .find(|row| visible(row) && text(row, "id") == Some(course_id))
         })
     {
-        let dates = drafted_extra_dates(course, draft);
         if !course["overrides"].is_object() {
-            course["overrides"] = serde_json::json!({});
+            course["overrides"] = json!({});
         }
-        course["overrides"]["extraClasses"] = serde_json::json!(dates);
+        course["overrides"]["extraClasses"] = json!(dates);
     }
     let mut preview = Value::Object(preview);
     for DayMark { key, mark } in &draft.marks {
@@ -466,12 +468,11 @@ pub fn with_class_draft(
             .as_array_mut()
             .map(std::mem::take)
             .unwrap_or_default();
-        let mut overrides: Vec<Value> = overrides
+        preview["scheduleOverrides"] = overrides
             .into_iter()
             .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
+            .chain(row)
             .collect();
-        overrides.extend(row);
-        preview["scheduleOverrides"] = Value::Array(overrides);
     }
     Ok(preview)
 }
@@ -484,18 +485,11 @@ pub(crate) fn next_class_date(
     classes: &[ClassLesson],
     span: Option<&(String, String)>,
 ) -> Option<String> {
-    let course = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
-    let weekdays: Vec<u64> = course
-        .get("meetings")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|meeting| meeting["days"].as_array())
-        .flatten()
-        .filter_map(Value::as_u64)
-        .collect();
+    let course = rows::shown::<Course>(workspace, course_id)?;
+    let meets_on = |weekday: u32| {
+        let mut days = course.meetings.iter().flat_map(|meeting| &meeting.days);
+        days.any(|day| u32::from(*day) == weekday)
+    };
     let (_, to) = span?;
     let to = NaiveDate::parse_from_str(to, "%Y-%m-%d").ok()?;
     let last = NaiveDate::parse_from_str(&classes.last()?.date, "%Y-%m-%d").ok()?;
@@ -504,7 +498,7 @@ pub(crate) fn next_class_date(
         .take_while(|day| *day <= to)
         .find(|day| {
             // Meetings number Monday 1 … Sunday 7.
-            weekdays.contains(&u64::from(day.weekday().number_from_monday()))
+            meets_on(day.weekday().number_from_monday())
                 && !classes.iter().any(|class| class.date == day.to_string())
         })
         .map(|day| day.to_string())
@@ -516,14 +510,11 @@ pub fn class_day_span(
     workspace: &Value,
     course_id: &str,
 ) -> Result<Option<(String, String)>, RuleError> {
-    let Some(course) = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-    else {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(None);
     };
     let mut span: Option<(String, String)> = None;
-    for term in course_terms(workspace, course) {
+    for term in course_terms(workspace, &course) {
         let Some(range) = quarter_range(workspace, &term)? else {
             continue;
         };
@@ -682,17 +673,15 @@ pub(crate) fn align(
 }
 
 /// The marks a course stores (`overrides.lessonLog`), in the order set.
-pub fn stored_marks(course: &Value) -> Vec<LessonAnchor> {
-    course
-        .pointer("/overrides/lessonLog")
-        .and_then(Value::as_array)
+pub fn stored_marks(course: &Course) -> Vec<LessonAnchor> {
+    let overrides = course.overrides.as_ref();
+    overrides
+        .and_then(|overrides| overrides.lesson_log.as_ref())
         .into_iter()
         .flatten()
-        .filter_map(|mark| {
-            Some(LessonAnchor {
-                occurrence: text(mark, "occurrence")?.to_owned(),
-                section_id: mark.get("sectionId").and_then(Value::as_u64)?,
-            })
+        .map(|mark| LessonAnchor {
+            occurrence: mark.occurrence.clone(),
+            section_id: mark.section_id,
         })
         .collect()
 }

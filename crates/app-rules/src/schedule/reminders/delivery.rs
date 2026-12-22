@@ -7,7 +7,8 @@ use crate::schedule::reminders::{
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_state, AssignmentState};
-use crate::workspace::records::{array, text};
+use crate::workspace::contracts::Assignment;
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -116,8 +117,7 @@ pub fn reconcile_workspace(
         now + Duration::days(REGISTRATION_DAYS),
         &tracked,
     )?;
-    let open_assignments = array(workspace, "assignments")
-        .iter()
+    let open: Vec<Assignment> = rows::all(workspace)
         .filter(|row| {
             open_assignment(row)
                 && matches!(
@@ -125,8 +125,8 @@ pub fn reconcile_workspace(
                     AssignmentState::Open | AssignmentState::Overdue
                 )
         })
-        .filter_map(|row| text(row, "id"))
         .collect();
+    let open_assignments = open.iter().map(|row| row.meta.id.as_str()).collect();
     plan_delivery(logs, now, facts, candidates.items, &open_assignments)
 }
 

@@ -64,7 +64,9 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
     let page = "https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7";
     let save = |accepts: bool| {
         let row = json!({
-            "id": "a", "sourceUrl": page, "dueAt": "2026-01-01T00:00:00Z",
+            "id": "a", "kind": "assignment", "rev": 1, "updatedAt": "2026-01-01T00:00:00Z",
+            "updatedBy": "seed", "courseId": "", "title": "", "details": "",
+            "source": {"provider": "lms"}, "sourceUrl": page, "dueAt": "2026-01-01T00:00:00Z",
             "acceptsSubmission": accepts
         });
         store.write(None, |transaction| {

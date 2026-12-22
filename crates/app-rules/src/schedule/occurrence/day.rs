@@ -7,8 +7,10 @@ use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::exams::ExamView;
+use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::periods::canonical_clock;
-use crate::workspace::records::{array, text};
+use crate::workspace::rows;
+#[cfg(test)]
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +48,7 @@ impl CourseSessions<'_> {
                 .filter_map(|exam| published_block(exam, include_cancelled)),
         );
         for block in &mut blocks {
-            block.term_id = Some(self.term.into());
+            block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
         }
         for exam in &mut blocks[classes..] {
@@ -77,13 +79,14 @@ impl CourseSessions<'_> {
         let course = self
             .courses
             .iter()
-            .find(|row| text(row, "id") == Some(course_id))?;
-        let weekly = array(course, "meetings")
+            .find(|course| course.meta.id == course_id)?;
+        let weekly = course
+            .meetings
             .iter()
-            .filter_map(|row| Some(self.rooms.of_course(course, text(row, "room")?.trim())));
+            .map(|meeting| course.room(self.rooms, meeting.room.trim()));
         let intensive = self
             .intensive_schedules(course_id)
-            .filter_map(|row| Some(RoomText::typed(text(row, "room")?.trim())));
+            .filter_map(|row| Some(RoomText::typed(row.room.as_deref()?.trim())));
         let usual: Vec<_> = weekly
             .chain(intensive)
             .filter(|room| !room.raw.is_empty())
@@ -109,12 +112,10 @@ impl CourseSessions<'_> {
     ) -> Result<Vec<Occurrence>, RuleError> {
         let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
         if options.include_personal {
-            let events: Vec<Value> = array(self.workspace, "events")
-                .iter()
-                .filter(|row| text(row, "termId") == Some(self.term))
-                .cloned()
+            let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
+                .filter(|event| event.term_id == self.term)
                 .collect();
-            blocks.extend(personal_occurrences(date, &events)?);
+            blocks.extend(personal_occurrences(date, events.iter())?);
         }
         finalize_agenda(blocks, &self.periods)
     }

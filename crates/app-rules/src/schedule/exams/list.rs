@@ -1,17 +1,18 @@
 //! The lists of exams: a quarter's, by date, and the ones still to come.
-use super::adoption::{existing_override, Orphans};
+use super::adoption::{stored_changes, Orphans};
 use super::correction::{apply_override, removed_view};
 use super::marked_class::session_exam_views;
-use super::published::{course_code_keys, source_view_with};
+use super::published::{source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
-use crate::schedule::course_scope::{placement_terms, term_courses};
-use crate::schedule::occurrence::{key_date, names_session};
+use crate::schedule::course_scope::placement_terms;
+use crate::schedule::occurrence::key_date;
 use crate::schedule::school_reads::SchoolReads;
+use crate::workspace::contracts::{Exam, ScheduleChange};
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -19,7 +20,17 @@ use std::collections::HashMap;
 /// Every exam of the quarter: the exam timetable with the user's corrections,
 /// and the class sessions the user marked as an exam or a quiz.
 pub fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
-    let mut result = published_exam_views(workspace, school, term);
+    exam_views_with(workspace, school, term, |_| true)
+}
+
+/// `exam_views` with the timetable's rows `wanted_exam_views` gives.
+fn exam_views_with(
+    workspace: &Value,
+    school: &SchoolReads,
+    term: &str,
+    wanted: impl Fn(&Exam) -> bool,
+) -> Vec<ExamView> {
+    let mut result = wanted_exam_views(workspace, school, term, wanted);
     let sessions = session_exam_views(workspace, &school.rooms, term, &result);
     result.extend(sessions);
     sort_views(&mut result);
@@ -34,23 +45,41 @@ pub(crate) fn published_exam_views(
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
-    let teaching = teaching_periods(workspace).unwrap_or_default();
-    let courses = term_courses(workspace, term);
-    let codes = course_code_keys(&courses);
+    wanted_exam_views(workspace, school, term, |_| true)
+}
+
+/// `published_exam_views` without the exams that are not `wanted` as the
+/// school publishes them. One the person changed is always there: the change
+/// can put it on any day.
+fn wanted_exam_views(
+    workspace: &Value,
+    school: &SchoolReads,
+    term: &str,
+    wanted: impl Fn(&Exam) -> bool,
+) -> Vec<ExamView> {
+    let changes = stored_changes(workspace);
     let orphans = Orphans::read(workspace, school);
+    // An orphaned correction may belong to any exam of its quarter.
+    let orphaned = orphans.any_in(term);
+    let exams: Vec<_> = school
+        .exams
+        .of(term)
+        .filter(|exam| orphaned || changes.contains_key(exam.key()) || wanted(exam))
+        .collect();
+    if exams.is_empty() && !orphaned {
+        return Vec::new();
+    }
+    let teaching = teaching_periods(workspace).unwrap_or_default();
+    let courses = TermCourses::new(workspace, term);
     let mut result = Vec::new();
-    for exam in school.exams.of(term) {
-        let mut view = source_view_with(
-            workspace,
-            &school.rooms,
-            exam,
-            term,
-            &teaching,
-            &courses,
-            &codes,
-        );
-        let change = existing_override(workspace, &view.key)
-            .or_else(|| orphans.adopted_by(workspace, school, exam, term));
+    for exam in exams {
+        let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
+        let own = changes.get(exam.key());
+        let own = own.and_then(|row| rows::read::<ScheduleChange>(row).ok());
+        let change = own.as_ref().or_else(|| {
+            let adopted = orphans.adopted_by(workspace, school, exam, term);
+            adopted.map(|row| &row.change)
+        });
         if let Some(change) = change {
             apply_override(&mut view, change, &school.rooms, &courses, &teaching);
         }
@@ -66,14 +95,16 @@ pub(crate) fn published_exam_views(
     result
 }
 
-/// A range or notification plan can reuse the term's dated rows.
+/// The term's exams by the day they are on, for a range or a notification
+/// plan that asks for the `wanted` ones (`wanted_exam_views`).
 pub(crate) fn published_sessions_by_date(
     workspace: &Value,
     school: &SchoolReads,
     term: &str,
+    wanted: impl Fn(&Exam) -> bool,
 ) -> HashMap<String, Vec<ExamView>> {
     let mut dates: HashMap<_, Vec<_>> = HashMap::new();
-    for view in published_exam_views(workspace, school, term) {
+    for view in wanted_exam_views(workspace, school, term, wanted) {
         dates.entry(view.date.clone()).or_default().push(view);
     }
     dates
@@ -82,18 +113,12 @@ pub(crate) fn published_sessions_by_date(
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
 pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::BTreeSet<String> {
-    school
-        .exams
-        .terms()
-        .chain(placement_terms(workspace))
-        .chain(
-            array(workspace, "scheduleOverrides")
-                .iter()
-                .filter(|row| visible(row) && text(row, "targetKind") == Some("exam"))
-                .filter_map(|row| row.pointer("/base/term").and_then(Value::as_str)),
-        )
-        .map(str::to_owned)
-        .collect()
+    let corrected = rows::all::<ScheduleChange>(workspace)
+        .filter(ScheduleChange::names_exam)
+        .filter_map(|change| Some(change.base?.term));
+    let mut terms = placement_terms(workspace);
+    terms.extend(school.exams.terms().map(str::to_owned).chain(corrected));
+    terms
 }
 
 /// The academic years a read of `from..=to` draws from: those the dates fall
@@ -108,27 +133,22 @@ pub(crate) fn years_reaching(
         (crate::schedule::calendar::academic_year_of(from)?
             ..=crate::schedule::calendar::academic_year_of(to)?)
             .collect();
-    for row in array(workspace, "scheduleOverrides")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let session = names_session(row);
+    for change in rows::all::<ScheduleChange>(workspace) {
+        let session = change.names_session();
         let date = if session {
-            crate::schedule::occurrence::session_date(row)
+            change.session_date()
         } else {
-            text(row, "date")
+            change.date.as_deref()
         };
         if !date.is_some_and(|date| date >= from && date <= to) {
             continue;
         }
         let origin = if session {
-            text(row, "targetKey")
-                .and_then(key_date)
+            key_date(&change.target_key)
                 .and_then(|date| crate::schedule::calendar::academic_year_of(date).ok())
         } else {
-            row.pointer("/base/term")
-                .and_then(Value::as_str)
-                .and_then(|term| Term::parse(term).ok())
+            let base = change.base.as_ref();
+            base.and_then(|base| Term::parse(&base.term).ok())
                 .map(|term| term.year)
         };
         years.extend(origin);
@@ -169,7 +189,11 @@ pub(crate) fn upcoming_exams(
     let quizzes = quizzes_count(workspace);
     let mut exams: Vec<_> = exam_terms_reaching(workspace, school, from, to)?
         .iter()
-        .flat_map(|term| exam_views(workspace, school, term))
+        .flat_map(|term| {
+            exam_views_with(workspace, school, term, |exam| {
+                (from..=to).contains(&exam.date.as_str())
+            })
+        })
         .filter(|exam| {
             (exam.kind == "exam" || (quizzes && exam.kind == "quiz"))
                 && exam.course_id.is_some()

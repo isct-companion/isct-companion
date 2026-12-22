@@ -290,7 +290,8 @@ pub(super) fn edit_class_days(
                 ));
             }
         }
-        let dates = lesson_plan::drafted_extra_dates(course, draft);
+        let known = app_rules::workspace::rows::read(course)?;
+        let dates = lesson_plan::drafted_extra_dates(&known, draft);
         if dates.len() > EXTRA_CLASSES {
             return Err(DataError::InvalidInput("too many added class dates".into()));
         }
@@ -322,7 +323,7 @@ pub(super) fn edit_class_days(
 }
 
 fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {
-    let course = visible_row(current, "courses", course_id)
+    let course = app_rules::workspace::rows::by_id(current, course_id)?
         .ok_or_else(|| "course was not found".to_string())?;
-    Ok(lesson_plan::stored_marks(course))
+    Ok(lesson_plan::stored_marks(&course))
 }

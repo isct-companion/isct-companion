@@ -140,7 +140,12 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
 
 /// A workspace whose timetable holds these published courses as drafts.
 fn drafts(term: &str, plans: &[(&str, &str)]) -> Value {
-    let plan = |(id, term): &(&str, &str)| json!({"id":format!("{term}:{id}"),"termId":term,"courseId":id,"offeringId":id});
+    let plan = |(id, term): &(&str, &str)| {
+        json!({
+            "id":format!("{term}:{id}"), "kind":"plan-item", "rev":1, "updatedAt":"2026-04-01T00:00:00Z",
+            "updatedBy":"test", "termId":term, "courseId":id, "offeringId":id, "state":"planned"
+        })
+    };
     json!({
         "currentTerm":term, "settings":{}, "memberships":[],
         "courses":plans.iter().map(|(id, term)| planned(id, term)).collect::<Vec<_>>(),
@@ -239,7 +244,8 @@ fn clashes_follow_the_clock_the_timetable_draws() {
     assert!(found(&workspace, science("202602427")).is_empty());
 
     // The person's weekly event is named too, and leaves the slot free.
-    workspace["events"] = json!([{"id":"work","termId":"2026-3Q","title":"Work","days":[2],
+    workspace["events"] = json!([{"id":"work","kind":"event","rev":1,"updatedAt":"2026-04-01T00:00:00Z",
+        "updatedBy":"test","termId":"2026-3Q","title":"Work","room":"","days":[2],
         "startTime":"12:00","endTime":"13:00"}]);
     assert_eq!(found(&workspace, science("202602427")), ["Work"]);
     assert_eq!(
@@ -260,15 +266,20 @@ fn clashes_follow_the_clock_the_timetable_draws() {
     assert_eq!(found(&turns, half("LAS.P106-01")), ["202602396"]);
 }
 
+/// A planned course as the store holds it, with the fields a write adds.
 fn planned(id: &str, term: &str) -> Value {
-    app_rules::merge::catalog::planned_catalog_course(
+    let mut course = app_rules::merge::catalog::planned_catalog_course(
         &science(id),
         id,
         term,
         ContentLanguage::En,
         &app_rules::workspace::periods::default_teaching_periods(),
     )
-    .unwrap()
+    .unwrap();
+    course["rev"] = 1.into();
+    course["updatedAt"] = "2026-04-01T00:00:00Z".into();
+    course["updatedBy"] = "test".into();
+    course
 }
 
 #[test]

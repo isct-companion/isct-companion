@@ -9,13 +9,15 @@ use crate::schedule::lesson_plan::{
     RailLesson,
 };
 use crate::schedule::school_reads::SchoolReads;
-use crate::views::course_detail::lms_record;
+use crate::views::course_detail::{course_assignments, lms_record};
 use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
 };
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::tokyo_date;
 use crate::workspace::records::{array, not_deleted as visible, text};
+use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -326,8 +328,8 @@ pub(crate) fn kind_of(module: Option<&str>) -> LessonItemKind {
 /// A course's sections with their items and assignments placed, labelled
 /// and numbered: what every reading of the content starts from, before the
 /// lesson the course is at gets marked.
-pub(crate) struct CourseLayout<'a> {
-    course: &'a Value,
+pub(crate) struct CourseLayout {
+    course: Course,
     pub(crate) lessons: Vec<LessonContent>,
     pub(crate) material_reader_html: BTreeMap<String, LmsTextVariants>,
     pub(crate) other_assignment_ids: Vec<String>,
@@ -338,14 +340,11 @@ pub(crate) struct CourseLayout<'a> {
     lesson_course: bool,
 }
 
-pub(crate) fn course_layout<'a>(
-    workspace: &'a Value,
+pub(crate) fn course_layout(
+    workspace: &Value,
     course_id: &str,
-) -> Result<Option<CourseLayout<'a>>, RuleError> {
-    let Some(course) = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-    else {
+) -> Result<Option<CourseLayout>, RuleError> {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(None);
     };
     let rows: Vec<&Value> = array(workspace, "materials")
@@ -362,7 +361,7 @@ pub(crate) fn course_layout<'a>(
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
-    for section in lms_record(workspace, course)
+    for section in lms_record(workspace, &course)
         .and_then(|record| record.get("sections"))
         .and_then(Value::as_array)
         .into_iter()
@@ -455,32 +454,21 @@ pub(crate) fn course_layout<'a>(
     let mut other_assignment_ids = Vec::new();
     #[cfg_attr(not(feature = "desktop-workspaces"), allow(unused_mut))]
     let mut search_text = BTreeMap::new();
-    for assignment in array(workspace, "assignments").iter().filter(|row| {
-        visible(row)
-            && text(row, "courseId") == Some(course_id)
-            && row.get("hidden").and_then(Value::as_bool) != Some(true)
-    }) {
-        let Some(id) = text(assignment, "id") else {
-            continue;
-        };
-        let source = assignment
-            .get("lmsCmid")
-            .and_then(Value::as_u64)
-            .and_then(|cmid| {
-                rows.iter()
-                    .find(|row| row.get("cmid").and_then(Value::as_u64) == Some(cmid))
-            });
+    for assignment in course_assignments(workspace, course_id) {
+        let id = assignment.meta.id;
+        let source = assignment.lms_cmid.and_then(|cmid| {
+            rows.iter()
+                .find(|row| row.get("cmid").and_then(Value::as_u64) == Some(cmid))
+        });
         match source {
             Some(row) => {
                 let index = place(&mut lessons, row);
-                lessons[index].1.assignment_ids.push(id.into());
+                lessons[index].1.assignment_ids.push(id);
             }
             None => {
-                other_assignment_ids.push(id.into());
                 #[cfg(feature = "desktop-workspaces")]
-                if let Some(details) = text(assignment, "details") {
-                    index_text(&mut search_text, id, details, None);
-                }
+                index_text(&mut search_text, &id, &assignment.details, None);
+                other_assignment_ids.push(id);
             }
         }
     }
@@ -591,7 +579,7 @@ pub fn class_days(
     let mut classes = align(
         &course_classes(&preview, school, course_id)?,
         &rail,
-        &stored_marks(course),
+        &stored_marks(&course),
         &plan,
         lesson_course,
         now,
@@ -687,7 +675,7 @@ pub fn course_content(
         .filter(|lesson| !lesson_course || lesson.number.is_some())
         .collect();
     let (rail_lessons, plan) = rail_and_plan(&lessons, lesson_course);
-    let marks = stored_marks(course);
+    let marks = stored_marks(&course);
     // The class times only place lessons; content reads without them, so a
     // timetable Core cannot resolve leaves the page without classes.
     let class_times = course_classes(workspace, school, course_id).unwrap_or_default();

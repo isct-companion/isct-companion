@@ -9,7 +9,9 @@ use app_rules::text::locale::pick;
 use app_rules::text::merge::lf;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::colors::is_hex_color;
+use app_rules::workspace::contracts::ScheduleChange;
 use app_rules::workspace::records::{content_value, string_field};
+use app_rules::workspace::rows;
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -483,8 +485,10 @@ type Held = Result<Day, &'static str>;
 /// day without it.
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     let day = key_date(key);
-    let recorded = change.filter(|change| change["base"].is_object());
-    let held = |change: Option<&Value>| match recorded {
+    // A change no rule can read leaves the day as it is without one.
+    let read = change.and_then(|row| rows::read::<ScheduleChange>(row).ok());
+    let recorded = read.as_ref().filter(|change| change.base.is_some());
+    let held = |change: Option<&ScheduleChange>| match recorded {
         Some(record) => exam(names, record, change),
         None => class(names, key, change),
     };
@@ -512,20 +516,20 @@ fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
         exists: false,
         name: names
             .session(key)
-            .or_else(|| recorded?["base"]["title"].as_str().map(text))
+            .or_else(|| Some(text(&recorded?.base.as_ref()?.title)))
             .unwrap_or_else(|| label("restorePreview.unknownCourse")),
         detail: recorded
-            .and_then(|record| record["base"]["date"].as_str())
+            .and_then(|record| Some(record.base.as_ref()?.date.as_str()))
             .or(day)
             .map(date),
-        fields: BTreeMap::from([(None, (value, reading(&held(change), &base, day)))]),
+        fields: BTreeMap::from([(None, (value, reading(&held(read.as_ref()), &base, day)))]),
         defaults: BTreeMap::from([(None, reading(&base, &base, day))]),
     }
 }
 
 /// A class session as the timetable holds it with `change`.
-fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
-    if change.is_some_and(|change| change["hidden"] == true) {
+fn class(names: &Names<'_>, key: &str, change: Option<&ScheduleChange>) -> Held {
+    if change.is_some_and(|change| change.hidden) {
         return Err("restorePreview.noClass");
     }
     let Ok(Some(session)) = session_with(names.workspace, names.rooms, key, change) else {
@@ -550,8 +554,8 @@ fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
 
 /// A published exam as its correction recorded it, with the correction
 /// `change` when there is one.
-fn exam(names: &Names<'_>, record: &Value, change: Option<&Value>) -> Held {
-    if change.is_some_and(|change| change["hidden"] == true) {
+fn exam(names: &Names<'_>, record: &ScheduleChange, change: Option<&ScheduleChange>) -> Held {
+    if change.is_some_and(|change| change.hidden) {
         return Err("assignments.hidden");
     }
     let Some(view) = recorded_exam(names.workspace, names.rooms, record, change.is_some()) else {

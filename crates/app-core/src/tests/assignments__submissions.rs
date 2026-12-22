@@ -237,13 +237,15 @@ impl Fixture {
         let root = crate::test_support::made_folder("isct-submissions");
         let store = DataStore::initialize_dir(root.join("data")).unwrap().0;
         let course = json!({
-            "id":"2026-c1", "kind":"course", "termId":"2026-3Q", "code":"CSC.T251",
+            "id":"2026-c1", "kind":"course", "rev":1, "updatedAt":"2026-10-01T00:00:00Z",
+            "updatedBy":"seed", "termId":"2026-3Q", "code":"CSC.T251",
             "title":"Algorithms", "instructor":"", "credits":2,
             "creditSplit":{"lecture":2,"exercise":0,"lab":0}, "instructionLanguage":"en",
             "color":"#526e91", "meetings":[], "source":{"provider":"kyomu"}
         });
         let assignment = json!({
-            "id":ASSIGNMENT, "kind":"assignment", "courseId":"2026-c1", "lmsCmid":77,
+            "id":ASSIGNMENT, "kind":"assignment", "rev":1, "updatedAt":"2026-10-01T00:00:00Z",
+            "updatedBy":"seed", "courseId":"2026-c1", "lmsCmid":77,
             "lmsCourseId":5, "title":"Report 3", "details":"", "source":{"provider":"lms"}
         });
         store

@@ -2,73 +2,62 @@
 //! finding the row, its clock times, and the course it belongs to.
 use super::view::{ExamSchedule, ExamView};
 use crate::rooms::Rooms;
+use crate::schedule::course_scope::{enrolments, term_courses};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::text::locale::pick;
-use crate::workspace::colors::display_color;
+use crate::workspace::contracts::{Course, Exam};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
-use crate::workspace::records::{array, enrolled, text};
 use serde_json::Value;
+use std::collections::HashSet;
 
-pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Value, String)> {
+pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Exam, String)> {
     school
         .exams
         .rows()
         .iter()
-        .filter(|exam| exam_key(exam) == key)
-        .find_map(|exam| Some((exam, exam_term(exam)?)))
+        .find(|exam| exam.key() == key)
+        .map(|exam| (exam, exam.term()))
 }
 
 pub(super) fn source_view_with(
-    workspace: &Value,
     rooms: &Rooms,
-    exam: &Value,
+    exam: &Exam,
     term: &str,
     teaching: &[TeachingPeriod],
-    courses: &[&Value],
-    codes: &[String],
+    courses: &TermCourses,
 ) -> ExamView {
     let language = rooms.language();
-    let id = text(exam, "id").unwrap_or_default();
-    // A feed-resolved offering names the course; otherwise match by code.
-    let course = match text(exam, "courseId") {
-        Some(id) => courses
-            .iter()
-            .copied()
-            .find(|course| text(course, "id") == Some(id)),
-        None => matched_course(workspace, courses, codes, term, exam),
-    };
-    let periods = period_range(exam, teaching);
+    let room = exam.room.as_ref().and_then(|room| room.pick(language));
+    let notes = exam.notes.as_ref().and_then(|notes| notes.pick(language));
+    let course = courses.matched(exam);
+    let periods = exam.periods.and_then(|pair| period_range(pair, teaching));
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
         Some((start, end)) => (Some(start), Some(end)),
         None => (
-            text(exam, "startTime").and_then(canonical_clock),
-            text(exam, "endTime").and_then(canonical_clock),
+            exam.start_time.as_deref().and_then(canonical_clock),
+            exam.end_time.as_deref().and_then(canonical_clock),
         ),
     };
     let source = ExamSchedule {
-        date: text(exam, "date").unwrap_or_default().into(),
+        date: exam.date.clone(),
         start_time,
         end_time,
-        room: pick(exam.get("room"), language).unwrap_or_default().into(),
+        room: room.unwrap_or_default().into(),
     };
     let room = rooms.printed(&source.room);
     ExamView {
-        id: id.into(),
-        key: exam_key(exam).into(),
-        kind: if text(exam, "kind") == Some("class") {
-            "class"
-        } else {
-            "exam"
-        }
-        .into(),
+        id: exam.meta.id.clone(),
+        key: exam.key().into(),
+        kind: exam.row_kind().into(),
         origin: "published".into(),
         term: term.into(),
-        course_id: course.and_then(|row| text(row, "id")).map(str::to_owned),
+        course_id: course.map(|course| course.meta.id.clone()),
         auto_linked: course.is_some(),
-        code: course_code_key(text(exam, "courseCode").unwrap_or_default()),
-        title: pick(exam.get("label"), language)
-            .or_else(|| course.and_then(|row| text(row, "title")))
+        code: course_code_key(&exam.course_code),
+        title: exam
+            .label
+            .pick(language)
+            .or_else(|| course.map(|course| course.title.as_str()))
             .unwrap_or_default()
             .into(),
         date: source.date.clone(),
@@ -78,11 +67,9 @@ pub(super) fn source_view_with(
         room: room.raw,
         room_label: room.label,
         room_place: room.place,
-        notes: pick(exam.get("notes"), language).map(str::to_owned),
-        color: course
-            .map(display_color)
-            .unwrap_or_else(|| "#c98245".into()),
-        status: text(exam, "status").unwrap_or("scheduled").into(),
+        notes: notes.map(str::to_owned),
+        color: course_color(course),
+        status: exam.status.clone(),
         source,
         edited: false,
         mark: None,
@@ -90,81 +77,97 @@ pub(super) fn source_view_with(
     }
 }
 
-/// Each of `courses`' code as exam matching compares it, in their order.
-pub(super) fn course_code_keys(courses: &[&Value]) -> Vec<String> {
-    courses
-        .iter()
-        .map(|course| {
-            text(course, "code")
-                .map(course_code_key)
-                .unwrap_or_default()
-        })
-        .collect()
+/// An exam's colour: its course's, or that of an exam without one.
+pub(super) fn course_color(course: Option<&Course>) -> String {
+    course.map_or_else(|| "#c98245".into(), |course| course.color.clone())
 }
 
-/// A class suffix is part of the identity. Never guess a neighbouring class or
-/// a different academic year's course from the base code.
-/// `codes` are `courses`' code keys, in their order. Code is a lookup key
-/// inside one term, and only the canonical full code counts: a historical
-/// LMS alias cannot silently bind an exam.
-fn matched_course<'a>(
-    workspace: &Value,
-    courses: &[&'a Value],
-    codes: &[String],
-    term: &str,
-    exam: &Value,
-) -> Option<&'a Value> {
-    let code = course_code_key(text(exam, "courseCode").unwrap_or_default());
-    let offering = text(exam, "syllabusCourseId");
-    let candidates: Vec<_> = courses
-        .iter()
-        .copied()
-        .zip(codes)
-        .filter(|(course, course_code)| {
-            (if let Some(offering) = offering {
-                text(course, "offeringId") == Some(offering)
-            } else {
-                !code.is_empty() && **course_code == code
-            }) && array(workspace, "memberships").iter().any(|row| {
-                enrolled(row)
-                    && text(row, "termId") == Some(term)
-                    && text(row, "courseId") == text(course, "id")
-                    && row.pointer("/evidence/provider").and_then(Value::as_str) != Some("manual")
-            })
-        })
-        .map(|(course, _)| course)
-        .collect();
-    candidates
-        .first()
-        .filter(|_| candidates.len() == 1)
-        .copied()
+/// The courses an exam of one term can belong to.
+pub(super) struct TermCourses {
+    pub(super) courses: Vec<Course>,
+    /// Each course's code as exam matching compares it, in their order.
+    codes: Vec<String>,
+    /// The courses a school record, not the person, says they take this term.
+    enrolled: HashSet<String>,
 }
 
-pub(super) fn exam_key(exam: &Value) -> &str {
-    text(exam, "sourceKey")
-        .or_else(|| text(exam, "id"))
-        .unwrap_or_default()
-}
-
-pub(crate) fn exam_term(exam: &Value) -> Option<String> {
-    Some(format!(
-        "{}-{}",
-        exam["academicYear"].as_i64()?,
-        text(exam, "quarter")?
-    ))
-}
-
-pub(super) fn period_range(row: &Value, teaching: &[TeachingPeriod]) -> Option<[u8; 2]> {
-    let values = row.get("periods")?.as_array()?;
-    if values.len() != 2 {
-        return None;
+impl TermCourses {
+    pub(super) fn new(workspace: &Value, term: &str) -> Self {
+        let courses = term_courses(workspace, term);
+        Self {
+            codes: courses
+                .iter()
+                .map(|course| course_code_key(&course.code))
+                .collect(),
+            courses,
+            enrolled: enrolments(workspace)
+                .filter(|row| row.term_id == term && !row.is_manual())
+                .map(|row| row.course_id)
+                .collect(),
+        }
     }
-    let range = [
-        u8::try_from(values[0].as_u64()?).ok()?,
-        u8::try_from(values[1].as_u64()?).ok()?,
-    ];
-    clock_for_periods(teaching, range).ok()?;
-    Some(range)
+
+    pub(super) fn find(&self, id: &str) -> Option<&Course> {
+        self.courses.iter().find(|course| course.meta.id == id)
+    }
+
+    /// The course the timetable's row is for, when a school record says the
+    /// person takes it; one they only try out or left is linked by hand. The
+    /// feed names the course, its offering or its code, the surest first.
+    ///
+    /// A class suffix is part of the identity. Never guess a neighbouring class or
+    /// a different academic year's course from the base code.
+    /// Code is a lookup key inside one term, and only the canonical full code
+    /// counts: a historical LMS alias cannot silently bind an exam.
+    fn matched(&self, exam: &Exam) -> Option<&Course> {
+        let code = course_code_key(&exam.course_code);
+        let offering = exam.syllabus_course_id.as_deref();
+        let mut candidates = self
+            .courses
+            .iter()
+            .zip(&self.codes)
+            .filter(|(course, course_code)| {
+                (if let Some(id) = &exam.course_id {
+                    course.meta.id == *id
+                } else if let Some(offering) = offering {
+                    course.offering_id.as_deref() == Some(offering)
+                } else {
+                    !code.is_empty() && **course_code == code
+                }) && self.enrolled.contains(&course.meta.id)
+            })
+            .map(|(course, _)| course);
+        candidates.next().filter(|_| candidates.next().is_none())
+    }
+}
+
+impl Exam {
+    /// What the timetable names the row by, which corrections go by too.
+    pub(crate) fn key(&self) -> &str {
+        self.source_key.as_deref().unwrap_or(&self.meta.id)
+    }
+
+    /// Its quarter, like `2026-1Q`.
+    pub(crate) fn term(&self) -> String {
+        format!("{}-{}", self.academic_year, self.quarter.as_str())
+    }
+
+    /// A class the timetable lists in the exam period is a `class`; every
+    /// other row is an `exam`.
+    pub(super) fn row_kind(&self) -> &'static str {
+        match self.kind.as_deref() {
+            Some("class") => "class",
+            _ => "exam",
+        }
+    }
+}
+
+/// The pair a timetable gives, when the teaching table has it.
+pub(super) fn period_range(
+    (first, last): (u8, u8),
+    teaching: &[TeachingPeriod],
+) -> Option<[u8; 2]> {
+    clock_for_periods(teaching, [first, last]).ok()?;
+    Some([first, last])
 }
 
 pub(super) fn clock(teaching: &[TeachingPeriod], range: [u8; 2]) -> Option<(String, String)> {

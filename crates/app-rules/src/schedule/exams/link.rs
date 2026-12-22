@@ -1,12 +1,12 @@
 //! The course a published exam belongs to: the choices and clashes the link
 //! form shows, and the stored row a choice becomes.
 use super::list::{exam_terms, exam_views};
+use super::published::TermCourses;
 use super::stored_row::{finish_override, override_base, published_source};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::Term;
-use crate::workspace::records::text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -36,7 +36,8 @@ pub fn exam_association(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<ExamAssociation, RuleError> {
-    let (source, courses) = published_source(workspace, school, key)?;
+    let (source, courses) =
+        published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     let conflicts = match course_id {
         Some(course_id) => {
             require_link_course(&courses, course_id)?;
@@ -57,13 +58,12 @@ pub fn exam_association(
         None => Vec::new(),
     };
     let courses = courses
+        .courses
         .into_iter()
-        .filter_map(|course| {
-            Some(ExamLinkCourse {
-                id: text(course, "id")?.into(),
-                title: text(course, "title").unwrap_or_default().into(),
-                code: text(course, "code").unwrap_or_default().into(),
-            })
+        .map(|course| ExamLinkCourse {
+            id: course.meta.id,
+            title: course.title,
+            code: course.code,
         })
         .collect();
     Ok(ExamAssociation { courses, conflicts })
@@ -78,7 +78,8 @@ pub fn linked_exam_override(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<Option<Value>, RuleError> {
-    let (source, courses) = published_source(workspace, school, key)?;
+    let (source, courses) =
+        published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     if let Some(course_id) = course_id {
         require_link_course(&courses, course_id)?;
     }
@@ -91,7 +92,7 @@ pub(super) fn linked_source_override(
     source: &ExamView,
     course_id: Option<&str>,
 ) -> Result<Option<Value>, RuleError> {
-    let mut row = override_base(workspace, school, source);
+    let mut row = override_base(workspace, school, source)?;
     row.remove("courseId");
     if course_id != source.course_id.as_deref() {
         row.insert("courseId".into(), course_id.unwrap_or_default().into());
@@ -99,11 +100,8 @@ pub(super) fn linked_source_override(
     finish_override(row)
 }
 
-fn require_link_course(courses: &[&Value], course_id: &str) -> Result<(), RuleError> {
-    if courses
-        .iter()
-        .any(|course| text(course, "id") == Some(course_id))
-    {
+fn require_link_course(courses: &TermCourses, course_id: &str) -> Result<(), RuleError> {
+    if courses.find(course_id).is_some() {
         Ok(())
     } else {
         Err(RuleError::InvalidInput(

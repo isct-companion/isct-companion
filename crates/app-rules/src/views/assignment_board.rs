@@ -2,8 +2,10 @@
 use crate::error::RuleError;
 use crate::schedule::tasks::{task_view, AssignmentGroups, HandInAvailability};
 use crate::views::today::{deadline_item_with_course, DeadlineItem};
+use crate::workspace::contracts::{Assignment, Course};
 use crate::workspace::dates::jst;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::text;
+use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -60,19 +62,16 @@ fn item_lookup(
     workspace: &Value,
     now: DateTime<FixedOffset>,
 ) -> impl Fn(&str) -> Option<DeadlineItem> + '_ {
-    let index = |field| {
-        array(workspace, field)
-            .iter()
-            .filter(|row| visible(row))
-            .filter_map(|row| Some((text(row, "id")?, row)))
-            .collect::<HashMap<_, _>>()
-    };
-    let assignments = index("assignments");
-    let courses = index("courses");
+    let assignments: HashMap<_, _> = rows::all::<Assignment>(workspace)
+        .map(|row| (row.meta.id.clone(), row))
+        .collect();
+    let courses: HashMap<_, _> = rows::all::<Course>(workspace)
+        .map(|course| (course.meta.id.clone(), course))
+        .collect();
     move |id| {
         let row = assignments.get(id)?;
-        let course = text(row, "courseId").and_then(|id| courses.get(id).copied());
-        deadline_item_with_course(row, course, now)
+        let course = courses.get(&row.course_id);
+        Some(deadline_item_with_course(row, course, now))
     }
 }
 

@@ -7,9 +7,10 @@ use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
 use crate::school::departments::department_key;
-use crate::workspace::colors::display_color;
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::{array, text};
+use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -25,8 +26,7 @@ pub struct WorkspaceOverview {
     pub today_term: String,
     pub courses_term: String,
     pub range: Option<QuarterRange>,
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub courses: Vec<Value>,
+    pub courses: Vec<crate::workspace::contracts::Course>,
     /// The quarter's lecture roster, including courses with no meeting time.
     pub term_course_ids: Vec<String>,
     pub declared_credits: Option<f64>,
@@ -104,20 +104,17 @@ pub(crate) fn workspace_overview(
     let earned = credits::earned_credits_by_term(array(workspace, "grades"));
     let terms = workspace_terms(workspace, school, term, earned.keys().cloned())?;
     let term = terms.shown.to_string();
-    let colors = array(workspace, "courses")
-        .iter()
-        .filter(|course| visible(course))
-        .filter_map(|course| Some((text(course, "id")?.to_owned(), display_color(course))))
+    let colors = rows::all::<Course>(workspace)
+        .map(|course| (course.meta.id, course.color))
         .collect();
     let courses = scheduled_courses(workspace, &term);
     let term_course_ids = course_scope::lecture_courses(workspace, Some(&term))
         .into_iter()
-        .filter_map(|course| text(course, "id").map(str::to_owned))
+        .map(|course| course.meta.id)
         .collect();
-    let enrolled_course_ids: Vec<String> = array(workspace, "memberships")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId") == Some(term.as_str()))
-        .filter_map(|row| text(row, "courseId").map(str::to_owned))
+    let enrolled_course_ids: Vec<String> = course_scope::enrolments(workspace)
+        .filter(|row| row.term_id == term)
+        .map(|row| row.course_id)
         .collect();
     let declared_credits = declared_term_credits(array(workspace, "registrations"), &term)?;
     let current = terms.current;
@@ -133,7 +130,7 @@ pub(crate) fn workspace_overview(
     .unwrap_or_else(|| {
         courses
             .iter()
-            .filter_map(|course| course.get("credits").and_then(Value::as_f64))
+            .map(|course| course.credits)
             // Not `sum`: of no course it is -0.
             .fold(0.0, |total, credits| total + credits)
     });

@@ -1,6 +1,6 @@
 //! What the person changes about an exam or a class session — its date, time
 //! and room, its mark, its removal — as the stored row each change becomes.
-use super::adoption::existing_override;
+use super::adoption::{effective_change, StoredChange};
 use super::correction::base_record;
 use super::link::linked_source_override;
 use super::list::exam_views;
@@ -15,7 +15,6 @@ use crate::schedule::class_room::no_class;
 use crate::schedule::occurrence::{session_with, CourseSessions};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::parse_civil_date;
-use crate::workspace::records::text;
 use serde_json::{json, Map, Value};
 
 /// Values from the exam form. An empty or source-equal field follows the
@@ -37,11 +36,11 @@ pub fn corrected_exam_override(
     key: &str,
     correction: ExamCorrection,
 ) -> Result<Option<Value>, RuleError> {
-    let Ok((view, _)) = published_source(workspace, school, key) else {
+    let Some((view, _)) = published_source(workspace, school, key)? else {
         return corrected_session_override(workspace, school, key, correction);
     };
     let source = &view.source;
-    let mut row = override_base(workspace, school, &view);
+    let mut row = override_base(workspace, school, &view)?;
     for field in EXAM_SCHEDULE_FIELDS {
         row.remove(field);
     }
@@ -58,15 +57,17 @@ fn corrected_session_override(
     key: &str,
     correction: ExamCorrection,
 ) -> Result<Option<Value>, RuleError> {
-    let view = existing_override(workspace, key)
-        .and_then(|change| {
+    let stored = effective_change(workspace, school, key)?;
+    let view = stored
+        .as_ref()
+        .and_then(|StoredChange { change, .. }| {
             let term = session_term(workspace, change)?;
             let sessions = CourseSessions::new(workspace, &school.rooms, &term).ok()?;
-            session_exam_view(&sessions, &term, key, change)
+            session_exam_view(&sessions, &term, change)
         })
         .ok_or(RuleError::ExamUnavailable)?;
     let source = &view.source;
-    let mut row = session_override_base(workspace, key);
+    let mut row = session_override_base(stored.as_ref(), key);
     row.insert("mark".into(), view.kind.into());
     // The exam's own fields, never the class's: unmarking or deleting the
     // exam must leave the class where it was.
@@ -87,6 +88,7 @@ pub fn correction_changes_exam(
 ) -> bool {
     let Some(shown) = published_source(workspace, school, key)
         .ok()
+        .flatten()
         .and_then(|(source, _)| {
             exam_views(workspace, school, &source.term)
                 .into_iter()
@@ -155,8 +157,8 @@ pub fn marked_session_override(
             "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
         ));
     }
-    if let Ok((source, _)) = published_source(workspace, school, key) {
-        let mut row = override_base(workspace, school, &source);
+    if let Some((source, _)) = published_source(workspace, school, key)? {
+        let mut row = override_base(workspace, school, &source)?;
         row.remove("mark");
         if mark == "cancelled" || mark != source.kind || source.status == "cancelled" {
             row.insert("mark".into(), mark.into());
@@ -166,7 +168,8 @@ pub fn marked_session_override(
     if key.trim().is_empty() {
         return Err(RuleError::InvalidInput("Choose a session to mark.".into()));
     }
-    let mut row = session_override_base(workspace, key);
+    let stored = effective_change(workspace, school, key)?;
+    let mut row = session_override_base(stored.as_ref(), key);
     if mark == "class" && !source_cancels_session(workspace, school, key)? {
         return Ok(unmarked(row));
     }
@@ -174,8 +177,8 @@ pub fn marked_session_override(
     if matches!(mark, "exam" | "quiz") {
         // Always present on an exam mark, even empty, so a marked session is
         // never read as one from before exams kept their own fields.
-        let exam = existing_override(workspace, key)
-            .and_then(|row| row.get("exam"))
+        let exam = stored
+            .and_then(|stored| stored.row.get("exam"))
             .filter(|exam| exam.is_object())
             .cloned()
             .unwrap_or_else(|| json!({}));
@@ -204,14 +207,15 @@ pub fn session_room_override(
     room: &str,
 ) -> Result<Option<Value>, RuleError> {
     let usual = session_with(workspace, &school.rooms, key, None)?.ok_or_else(no_class)?;
-    let mut row = session_override_base(workspace, key);
-    let mark = existing_override(workspace, key).and_then(|row| text(row, "mark"));
+    let stored = effective_change(workspace, school, key)?;
+    let mut row = session_override_base(stored.as_ref(), key);
+    let mark = stored.and_then(|stored| stored.change.mark);
     row.remove("room");
     if crate::schedule::class_room::differs(school.rooms.table(), room, &usual.room) {
         row.insert("room".into(), room.into());
         row.insert("courseId".into(), usual.course_id.into());
     }
-    match mark {
+    match mark.as_deref() {
         Some("class") => {
             row.insert("mark".into(), "class".into());
             Ok(Some(Value::Object(row)))
@@ -232,14 +236,11 @@ pub fn removed_exam_override(
     school: &SchoolReads,
     key: &str,
 ) -> Result<Option<Value>, RuleError> {
-    if let Ok((source, _)) = published_source(workspace, school, key) {
+    if let Some((source, _)) = published_source(workspace, school, key)? {
         return linked_source_override(workspace, school, &source, None);
     }
-    if existing_override(workspace, key)
-        .and_then(|row| text(row, "mark"))
-        .is_none()
-    {
-        return Err(RuleError::ExamUnavailable);
-    }
-    Ok(unmarked(session_override_base(workspace, key)))
+    let stored = effective_change(workspace, school, key)?
+        .filter(|stored| stored.change.mark.is_some())
+        .ok_or(RuleError::ExamUnavailable)?;
+    Ok(unmarked(session_override_base(Some(&stored), key)))
 }

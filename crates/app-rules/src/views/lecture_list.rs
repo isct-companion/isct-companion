@@ -9,9 +9,8 @@ use crate::schedule::occurrence::OccurrenceKind;
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::overview::workspace_terms;
 use crate::views::timetable::calendar_between_with_personal;
-use crate::workspace::colors::display_color;
 use crate::workspace::dates::{add_days, at, tokyo_date};
-use crate::workspace::records::{array, text};
+use crate::workspace::records::array;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -134,13 +133,11 @@ pub(crate) fn lecture_list(
     }
     let mut courses: Vec<_> = lecture_courses(workspace, Some(&term))
         .into_iter()
-        .filter_map(|course| {
-            Some(LectureCourse {
-                id: text(course, "id")?.into(),
-                title: text(course, "title").unwrap_or_default().into(),
-                code: text(course, "code").unwrap_or_default().into(),
-                color: display_color(course),
-            })
+        .map(|course| LectureCourse {
+            id: course.meta.id,
+            title: course.title,
+            code: course.code,
+            color: course.color,
         })
         .collect();
     courses.sort_by_cached_key(|course| {
