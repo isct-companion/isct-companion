@@ -11,13 +11,16 @@ set -euo pipefail
 #   --warm   select the caches affected by build input changes
 #   --draft  run only fast Linux checks (frontend, rust, core-contracts) and
 #            record the remaining selected jobs in `deferred=`
-all=false full=false warm=false draft=false
+#   --macos-checked  leave out the macOS and iOS jobs, which passed on this
+#            same source before it was queued
+all=false full=false warm=false draft=false macos_checked=false
 for arg; do
   case "$arg" in
     --all) all=true ;;
     --full) full=true ;;
     --warm) warm=true ;;
     --draft) draft=true ;;
+    --macos-checked) macos_checked=true ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -130,6 +133,8 @@ native_sdk=false
 if [[ $native_ios == true || $native_android == true ]]; then native_sdk=true; fi
 campus_map=$([[ $full == true ]] && has campus-map || echo false)
 isct_data=$(has isct-data)
+
+if [[ $macos_checked == true ]]; then apple=false ios_types=false; fi
 
 deferred=
 if [[ $draft == true ]]; then

@@ -440,6 +440,7 @@ describe("release publication", () => {
 case "$2" in
   */git/ref/tags/*) echo "$TAG_OBJECT" ;;
   */commits/*/pulls) echo "$PULLS" ;;
+  */compare/*) echo "$BEHIND" ;;
   */git/commits/*) echo "$CANDIDATE_TREE" ;;
   */actions/workflows/platform-checks.yml/runs) echo "$RUNS" ;;
   */pulls/7) echo "$PULLS" | jq '.[0]' ;;
@@ -546,6 +547,61 @@ esac
       const queued = verify({}, queue);
       expect(queued.status, queued.stderr).toBe(0);
       expect(verify({ CANDIDATE_TREE: "changed" }, queue).status).toBe(1);
+      // The queue leaves out only the macOS and iOS jobs, and only for a PR
+      // whose own run passed on the queued source.
+      const { route } = parseYaml(
+        readRepoFile(".github/workflows/platform-checks.yml"),
+      ).jobs;
+      const step = route.steps.find(({ id }) => id === "route").run;
+      const root = spawnSync("git", ["rev-list", "--max-parents=0", "HEAD"], {
+        cwd: repositoryRoot,
+        encoding: "utf8",
+      })
+        .stdout.trim()
+        .split("\n")[0];
+      const queuedJobs = (overrides = {}, change = {}) => {
+        writeFileSync(path.join(dir, "plan"), "");
+        const result = spawnSync("bash", ["-eo", "pipefail", "-c", step], {
+          cwd: repositoryRoot,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: dir + path.delimiter + process.env.PATH,
+            GH_REPO: repo.full_name,
+            GITHUB_EVENT_NAME: "merge_group",
+            GITHUB_SHA: tag,
+            GITHUB_OUTPUT: path.join(dir, "plan"),
+            RUNNER_TEMP: dir,
+            BRANCH: "gh-readonly-queue/main/pr-7-base",
+            MERGE_GROUP_BASE: root,
+            PULLS: JSON.stringify([
+              { head: { repo, ref: "fix/bug", sha: candidate } },
+            ]),
+            CANDIDATE_TREE: git("HEAD^{tree}"),
+            BEHIND: "0",
+            RUNS: JSON.stringify({
+              workflow_runs: [
+                { ...run, id: 41, head_branch: "fix/bug", ...change },
+              ],
+            }),
+            ...overrides,
+          },
+        });
+        expect(result.status, result.stderr).toBe(0);
+        return readFileSync(path.join(dir, "plan"), "utf8");
+      };
+      const all = queuedJobs({ BEHIND: "1" });
+      expect(all).toMatch(/^apple=true$/m);
+      expect(all).toMatch(/^ios-types=true$/m);
+      expect(queuedJobs()).toBe(
+        all
+          .replace("apple=true", "apple=false")
+          .replace("ios-types=true", "ios-types=false"),
+      );
+      const draft = "PR #7 Draft → main · maintainer: Fix a bug";
+      expect(queuedJobs({ CANDIDATE_TREE: "changed" })).toBe(all);
+      expect(queuedJobs({ RUNS: "" })).toBe(all);
+      expect(queuedJobs({}, { display_title: draft })).toBe(all);
       // A retry after the tag moved must reach the same decision from the
       // original main parent.
       const kind = (version, overrides = {}) =>

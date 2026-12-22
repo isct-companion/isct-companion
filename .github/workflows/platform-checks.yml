@@ -20,8 +20,9 @@ on:
       warm:
         type: boolean
         default: false
-  # Draft PRs run fast Linux checks; Ready PRs and Merge Queue run every routed
-  # check. A PR stacked on another branch runs them too.
+  # Draft PRs run fast Linux checks; Ready PRs run every routed check, and so
+  # does a PR stacked on another branch. Merge Queue leaves out the macOS and
+  # iOS jobs when they passed on the same source.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
@@ -114,6 +115,12 @@ jobs:
               ;;
             merge_group)
               bash scripts/release/verify-candidate.sh queue "$BRANCH" "$GITHUB_SHA"
+              # GitHub can run out of macOS machines. It cancels a job that waits
+              # 15 minutes for one, which throws the PR out of the queue. When
+              # anything here is unclear, every routed check runs.
+              if bash scripts/release/verify-candidate.sh checked "$BRANCH" "$GITHUB_SHA"; then
+                mode+=(--macos-checked)
+              fi
               if [[ -n "$MERGE_GROUP_BASE" ]] && git cat-file -e "$MERGE_GROUP_BASE^{commit}" 2>/dev/null; then
                 range=("$MERGE_GROUP_BASE" HEAD)
               else
