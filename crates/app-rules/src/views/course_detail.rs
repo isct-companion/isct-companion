@@ -305,10 +305,36 @@ pub(crate) fn course_assignments<'a>(
 }
 
 pub fn files_of(course: &Course) -> CourseKey {
-    let name = Some(&course.code).filter(|code| !code.is_empty());
-    CourseKey {
-        term: folder_name(&course.term_id),
-        course: folder_name(name.unwrap_or(&course.meta.id)),
+    CourseKey::new(&course.term_id, &course.code, &course.meta.id)
+}
+
+/// The part of a course row that names its folder, read alone: a course no
+/// page can show for want of anything else keeps its files and notes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CourseFiles {
+    id: String,
+    term_id: String,
+    #[serde(default)]
+    code: String,
+}
+
+impl Row for CourseFiles {
+    const FIELD: &'static str = Course::FIELD;
+}
+
+impl CourseFiles {
+    pub fn folder(&self) -> CourseKey {
+        CourseKey::new(&self.term_id, &self.code, &self.id)
+    }
+}
+
+impl CourseKey {
+    fn new(term: &str, code: &str, id: &str) -> Self {
+        Self {
+            term: folder_name(term),
+            course: folder_name(if code.is_empty() { id } else { code }),
+        }
     }
 }
 
