@@ -1,7 +1,8 @@
 //! Rows of the workspace document as their types (`workspace::contracts`), for
-//! every rule that reads one. A stored row may hold fields a later version
-//! added, which the type leaves out: a write changes the row itself, never a
-//! type written back.
+//! every rule that reads one. A type leaves out the fields a later version
+//! added. The store puts a row's own back on every write
+//! (`merge::local_edit`), but not those inside a nested object, so a write
+//! changes the stored row and never writes a type back.
 use crate::workspace::contracts::{
     Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
