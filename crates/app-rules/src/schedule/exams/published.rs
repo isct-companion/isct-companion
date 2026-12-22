@@ -29,11 +29,7 @@ pub(super) fn source_view_with(
     let language = rooms.language();
     let room = exam.room.as_ref().and_then(|room| room.pick(language));
     let notes = exam.notes.as_ref().and_then(|notes| notes.pick(language));
-    // A feed-resolved offering names the course; otherwise match by code.
-    let course = match &exam.course_id {
-        Some(id) => courses.find(id),
-        None => courses.matched(exam),
-    };
+    let course = courses.matched(exam);
     let periods = exam.periods.and_then(|pair| period_range(pair, teaching));
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
         Some((start, end)) => (Some(start), Some(end)),
@@ -115,6 +111,10 @@ impl TermCourses {
         self.courses.iter().find(|course| course.meta.id == id)
     }
 
+    /// The course the timetable's row is for, when a school record says the
+    /// person takes it; one they only try out or left is linked by hand. The
+    /// feed names the course, its offering or its code, the surest first.
+    ///
     /// A class suffix is part of the identity. Never guess a neighbouring class or
     /// a different academic year's course from the base code.
     /// Code is a lookup key inside one term, and only the canonical full code
@@ -127,7 +127,9 @@ impl TermCourses {
             .iter()
             .zip(&self.codes)
             .filter(|(course, course_code)| {
-                (if let Some(offering) = offering {
+                (if let Some(id) = &exam.course_id {
+                    course.meta.id == *id
+                } else if let Some(offering) = offering {
                     course.offering_id.as_deref() == Some(offering)
                 } else {
                     !code.is_empty() && **course_code == code

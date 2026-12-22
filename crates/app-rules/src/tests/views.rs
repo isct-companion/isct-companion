@@ -495,6 +495,19 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     data["memberships"][0]["status"] = json!("withdrawn");
     assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
     assert!(overview(&data, "2026-1Q").enrolled_course_ids.is_empty());
+    // Nor does its exam come back when the feed names the course itself.
+    let mut exam = timetable_row("final", "exam", "2026-04-13", [3, 4]);
+    exam["courseId"] = json!("course");
+    data["exams"] = json!([exam]);
+    let linked = |data: &Value| {
+        let views = exam_views(data, &SchoolReads::fixture(data), "2026-1Q");
+        views[0].course_id.clone()
+    };
+    assert_eq!(linked(&data), None);
+    data["memberships"][0]["status"] = json!("registered");
+    assert_eq!(linked(&data).as_deref(), Some("course"));
+    data["memberships"][0]["status"] = json!("withdrawn");
+    data["exams"] = json!([]);
     data["planItems"] = stored_rows(
         "planItems",
         json!([{"id":"plan","termId":"2026-1Q","courseId":"course"}]),
