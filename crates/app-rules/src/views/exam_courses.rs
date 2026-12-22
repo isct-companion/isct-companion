@@ -2,10 +2,11 @@
 //! from the device, each marked with whether it has an exam this quarter. Each opens its subject on ScienceTokyoExam only when
 //! tapped, so listing them asks the site nothing.
 use crate::error::RuleError;
+use crate::schedule::course_scope::enrolments;
 use crate::schedule::exams::{exam_views, quizzes_count};
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::search::subject_codes;
-use crate::workspace::contracts::{Course, Membership};
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
 use crate::workspace::records::text;
 use crate::workspace::rows;
@@ -47,8 +48,8 @@ pub(crate) fn current(
     let term = text(workspace, "currentTerm")
         .ok_or_else(|| RuleError::InvalidInput("Current term is unavailable.".into()))?;
     let term = Term::parse(term)?.to_string();
-    let taken: HashSet<String> = rows::all::<Membership>(workspace)
-        .filter(|row| row.enrolled() && row.term_id == term)
+    let taken: HashSet<String> = enrolments(workspace)
+        .filter(|row| row.term_id == term)
         .map(|row| row.course_id)
         .collect();
     let quizzes = quizzes_count(workspace);

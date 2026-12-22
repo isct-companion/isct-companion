@@ -2,12 +2,11 @@
 //! finding the row, its clock times, and the course it belongs to.
 use super::view::{ExamSchedule, ExamView};
 use crate::rooms::Rooms;
-use crate::schedule::course_scope::term_courses;
+use crate::schedule::course_scope::{enrolments, term_courses};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::workspace::contracts::{Course, Exam, Membership, SourceProvider};
+use crate::workspace::contracts::{Course, Exam};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
-use crate::workspace::rows;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -105,12 +104,8 @@ impl TermCourses {
                 .map(|course| course_code_key(&course.code))
                 .collect(),
             courses,
-            enrolled: rows::all::<Membership>(workspace)
-                .filter(|row| {
-                    row.enrolled()
-                        && row.term_id == term
-                        && row.evidence.provider != SourceProvider::Manual
-                })
+            enrolled: enrolments(workspace)
+                .filter(|row| row.term_id == term && !row.is_manual())
                 .map(|row| row.course_id)
                 .collect(),
         }

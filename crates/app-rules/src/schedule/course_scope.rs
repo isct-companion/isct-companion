@@ -10,23 +10,26 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-/// A live membership or plan item: what places a course on the timetable of a
-/// quarter.
+/// The courses the person takes, by quarter: the live memberships they did not
+/// withdraw from. A plan item only tries a course out.
+pub fn enrolments(workspace: &Value) -> impl Iterator<Item = Membership> + '_ {
+    rows::all::<Membership>(workspace).filter(Membership::enrolled)
+}
+
+/// What places a course on the timetable of a quarter: an enrolment or a plan
+/// item.
 pub(crate) struct Placement {
     pub(crate) term_id: String,
     /// A plan item may name an offering no course was made of yet.
     pub(crate) course_id: Option<String>,
-    withdrawn: bool,
 }
 
 pub(crate) fn placements(workspace: &Value) -> impl Iterator<Item = Placement> + '_ {
-    let memberships = rows::all::<Membership>(workspace).map(|row| Placement {
-        withdrawn: !row.enrolled(),
+    let enrolments = enrolments(workspace).map(|row| Placement {
         term_id: row.term_id,
         course_id: Some(row.course_id),
     });
-    memberships.chain(rows::all::<PlanItem>(workspace).map(|row| Placement {
-        withdrawn: false,
+    enrolments.chain(rows::all::<PlanItem>(workspace).map(|row| Placement {
         term_id: row.term_id,
         course_id: row.course_id,
     }))
@@ -45,7 +48,10 @@ pub(crate) fn placement_actions(
     term: &str,
 ) -> BTreeMap<String, CoursePlacementActions> {
     let planned = planned_courses(workspace, term);
-    let mut manual = HashSet::new();
+    let manual: HashSet<_> = enrolments(workspace)
+        .filter(Membership::is_manual)
+        .map(|row| row.course_id)
+        .collect();
     let mut lms = HashMap::new();
     let lms_placements = current_lms_placements(workspace);
     // A quarter the person took a course off is a deleted membership.
@@ -54,12 +60,10 @@ pub(crate) fn placement_actions(
             continue;
         };
         if lms_placements.contains(&membership.meta.id) {
+            let is_visible = visible(row) && membership.enrolled();
             let (shown, can_restore) = lms.entry(membership.course_id).or_insert((false, false));
-            let is_visible = visible(row);
             *shown |= is_visible;
-            *can_restore |= !is_visible;
-        } else if membership.evidence.provider == SourceProvider::Manual && visible(row) {
-            manual.insert(membership.course_id);
+            *can_restore |= !visible(row);
         }
     }
     rows::all::<Course>(workspace)
@@ -105,7 +109,7 @@ struct ActiveTerms {
 impl ActiveTerms {
     fn new(workspace: &Value) -> Self {
         let mut terms = Self::default();
-        for row in placements(workspace).filter(|row| !row.withdrawn) {
+        for row in placements(workspace) {
             if let Some(id) = row.course_id {
                 terms.local.entry(id).or_default().push(row.term_id);
             }

@@ -3,8 +3,9 @@
 //! the reminder plan tells.
 use crate::error::RuleError;
 use crate::rooms::RoomTable;
+use crate::schedule::course_scope::enrolments;
 use crate::text::locale::{pick, ContentLanguage};
-use crate::workspace::contracts::{Course, Membership};
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text_or_empty as text};
 use crate::workspace::rows;
@@ -47,8 +48,8 @@ impl RoomChange {
 pub fn taken_courses(workspace: &Value) -> Result<Vec<Course>, RuleError> {
     let current = Term::parse(text(workspace, "currentTerm")).map_err(|e| e.to_string())?;
     let terms = [current, current.next()].map(|term| term.to_string());
-    let ids: BTreeSet<_> = rows::all::<Membership>(workspace)
-        .filter(|row| row.enrolled() && terms.contains(&row.term_id))
+    let ids: BTreeSet<_> = enrolments(workspace)
+        .filter(|row| terms.contains(&row.term_id))
         .map(|row| row.course_id)
         .collect();
     Ok(rows::all::<Course>(workspace)

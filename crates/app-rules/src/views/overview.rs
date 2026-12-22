@@ -7,7 +7,7 @@ use crate::schedule::occurrence::scheduled_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::{calendar, course_scope, credits, exams};
 use crate::school::departments::department_key;
-use crate::workspace::contracts::{Course, Membership};
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
 use crate::workspace::records::{array, text};
 use crate::workspace::rows;
@@ -112,7 +112,7 @@ pub(crate) fn workspace_overview(
         .into_iter()
         .map(|course| course.meta.id)
         .collect();
-    let enrolled_course_ids: Vec<String> = rows::all::<Membership>(workspace)
+    let enrolled_course_ids: Vec<String> = course_scope::enrolments(workspace)
         .filter(|row| row.term_id == term)
         .map(|row| row.course_id)
         .collect();

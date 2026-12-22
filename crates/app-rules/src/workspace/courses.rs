@@ -39,9 +39,15 @@ impl Course {
 }
 
 impl Membership {
-    /// The person takes the course: they did not withdraw from it.
+    /// The person did not withdraw from the course. Rules ask
+    /// `course_scope::enrolments`.
     pub(crate) fn enrolled(&self) -> bool {
         self.status != "withdrawn"
+    }
+
+    /// The person put the course on the quarter's timetable, no school did.
+    pub fn is_manual(&self) -> bool {
+        self.evidence.provider == SourceProvider::Manual
     }
 }
 

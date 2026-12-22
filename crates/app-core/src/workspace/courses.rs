@@ -1,4 +1,5 @@
 use super::*;
+use app_rules::schedule::course_scope::enrolments;
 use app_rules::schedule::lms_placements::{current_lms_placements, restores_lms_timetable};
 use app_rules::workspace::dates::Term;
 
@@ -268,9 +269,7 @@ pub(super) fn set_course_on_timetable(
         if !on {
             return remove_manual_memberships(write, current, course_id);
         }
-        let placed = rows(current, "memberships")?.any(|row| {
-            is_live(row) && row["courseId"] == course_id && row["evidence"]["provider"] == "manual"
-        });
+        let placed = enrolments(current).any(|row| row.is_manual() && row.course_id == course_id);
         if !placed {
             let term = string(course, "termId")?;
             write.put(

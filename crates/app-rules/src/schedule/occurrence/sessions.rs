@@ -10,10 +10,8 @@ use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
-use crate::schedule::course_scope::placement_terms;
-use crate::workspace::contracts::{
-    Course, IntensiveSchedule, Meeting, Membership, ScheduleOverride,
-};
+use crate::schedule::course_scope::{enrolments, placement_terms};
+use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleOverride};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::text;
@@ -75,7 +73,7 @@ impl<'a> CourseSessions<'a> {
             changes,
             moved,
             intensive: rows::all(workspace).collect(),
-            enrolled: rows::all::<Membership>(workspace)
+            enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
                 .map(|row| row.course_id)
                 .collect(),

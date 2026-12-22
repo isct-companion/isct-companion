@@ -474,6 +474,24 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);
+
+    // A course the person withdrew from leaves the timetable and the roster
+    // alike, and one they still try out stays as a plan.
+    assert_eq!(
+        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
+        None
+    );
+    data["memberships"][0]["status"] = json!("withdrawn");
+    assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
+    assert!(overview(&data, "2026-1Q").enrolled_course_ids.is_empty());
+    data["planItems"] = stored_rows(
+        "planItems",
+        json!([{"id":"plan","termId":"2026-1Q","courseId":"course"}]),
+    );
+    assert_eq!(
+        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
+        Some(true)
+    );
 }
 
 #[test]
