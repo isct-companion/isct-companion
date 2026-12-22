@@ -59,13 +59,14 @@ fn wanted_exam_views(
 ) -> Vec<ExamView> {
     let changes = stored_changes(workspace);
     let orphans = Orphans::read(workspace, school);
-    // An orphaned correction may belong to any exam of the quarter.
+    // An orphaned correction may belong to any exam of its quarter.
+    let orphaned = orphans.any_in(term);
     let exams: Vec<_> = school
         .exams
         .of(term)
-        .filter(|exam| !orphans.is_empty() || changes.contains_key(exam.key()) || wanted(exam))
+        .filter(|exam| orphaned || changes.contains_key(exam.key()) || wanted(exam))
         .collect();
-    if exams.is_empty() && orphans.is_empty() {
+    if exams.is_empty() && !orphaned {
         return Vec::new();
     }
     let teaching = teaching_periods(workspace).unwrap_or_default();

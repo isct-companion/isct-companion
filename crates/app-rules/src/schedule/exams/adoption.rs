@@ -99,8 +99,9 @@ impl Orphans {
         Self { rows }
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.rows.is_empty()
+    /// Whether one of them may belong to an exam of `term`.
+    pub(super) fn any_in(&self, term: &str) -> bool {
+        self.rows.iter().any(|(_, id)| id.term == term)
     }
 
     pub(super) fn adopted_by(
