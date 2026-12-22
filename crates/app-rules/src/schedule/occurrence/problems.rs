@@ -2,7 +2,7 @@
 //! in silence.
 use super::times::meeting_clock;
 use crate::workspace::contracts::{
-    Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
+    Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
 use crate::workspace::periods::{teaching_periods, validate_period_range};
 use crate::workspace::records::{array, text_or_empty, visible};
@@ -13,6 +13,8 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ScheduleProblemKind {
+    /// An assignment no rule can read.
+    Assignment,
     /// A course no rule can read.
     Course,
     CourseMeeting,
@@ -61,6 +63,10 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
             }
         }
     }
+    problems.extend(unreadable::<Assignment>(
+        workspace,
+        ScheduleProblemKind::Assignment,
+    ));
     problems.extend(unreadable::<Course>(workspace, ScheduleProblemKind::Course));
     problems.extend(unreadable::<PersonalEvent>(
         workspace,

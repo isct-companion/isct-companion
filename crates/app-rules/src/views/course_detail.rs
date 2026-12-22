@@ -7,18 +7,17 @@ use crate::schedule::exams::{exam_views, ExamView};
 use crate::schedule::occurrence::covering_meetings;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
-    assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
-    TaskDeadlineView,
+    assignment_state, deadline_view, due_at, hand_in_availability, AssignmentState,
+    HandInAvailability, TaskDeadlineView,
 };
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_offering;
 use crate::text::locale::ContentLanguage;
 use crate::views::lms_html::{preferred_language, project_html};
-use crate::workspace::contracts::{Course, SourceProvider};
-use crate::workspace::dates::parse_timestamp;
+use crate::workspace::contracts::{Assignment, Course, SourceProvider};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, not_deleted as visible, text, visible_by_id};
-use crate::workspace::rows;
+use crate::workspace::records::{array, not_deleted as visible, text};
+use crate::workspace::rows::{self, Row};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -235,25 +234,13 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
     materials.sort_by_key(section);
     let mut sections: Vec<_> = materials.iter().map(section).collect();
     sections.dedup();
-    let mut assignments: Vec<_> = array(workspace, "assignments")
-        .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "courseId") == Some(course_id)
-                && row.get("hidden").and_then(Value::as_bool) != Some(true)
-        })
-        .collect();
-    assignments.sort_by_key(|row| text(row, "dueAt").unwrap_or("~"));
+    let mut assignments: Vec<_> = course_assignments(workspace, course_id).collect();
+    assignments.sort_by_cached_key(|row| row.due_at.clone().unwrap_or("~".into()));
     let (exam_classes, exams) = course_terms(workspace, &course)
         .iter()
         .flat_map(|term| exam_views(workspace, school, term))
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
         .partition(|exam| exam.kind == "class");
-    let ids = |rows: Vec<&Value>| {
-        rows.iter()
-            .filter_map(|row| text(row, "id").map(str::to_owned))
-            .collect()
-    };
     // The same classes as the timetable's.
     course.meetings = covering_meetings(
         course.meetings,
@@ -282,9 +269,12 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
             })
             .collect(),
         room_conflicts,
-        material_ids: ids(materials),
+        material_ids: materials
+            .iter()
+            .filter_map(|row| text(row, "id").map(str::to_owned))
+            .collect(),
         sections,
-        assignment_ids: ids(assignments),
+        assignment_ids: assignments.into_iter().map(|row| row.meta.id).collect(),
         exams,
         exam_classes,
         format: course
@@ -299,6 +289,19 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
         title: course.title,
         code: Some(course.code).filter(|code| !code.is_empty()),
     }
+}
+
+/// A course's assignments the person has not hidden, those the school no
+/// longer lists included.
+pub(crate) fn course_assignments<'a>(
+    workspace: &'a Value,
+    course_id: &'a str,
+) -> impl Iterator<Item = Assignment> + 'a {
+    array(workspace, Assignment::FIELD)
+        .iter()
+        .filter(move |row| visible(row) && text(row, "courseId") == Some(course_id))
+        .filter_map(rows::read::<Assignment>)
+        .filter(|row| row.hidden != Some(true))
 }
 
 pub fn files_of(course: &Course) -> CourseKey {
@@ -354,41 +357,36 @@ pub fn assignment_detail(
     assignment_id: &str,
     now: DateTime<FixedOffset>,
 ) -> Option<AssignmentDetail> {
-    let assignment = visible_by_id(workspace, "assignments", assignment_id)?;
-    let course_id = text(assignment, "courseId").unwrap_or_default();
-    let raw = assignment_source_html(workspace, assignment);
-    let owned = |key: &str| text(assignment, key).map(str::to_owned);
-    let state = assignment_state(assignment, now);
+    let assignment = rows::by_id::<Assignment>(workspace, assignment_id)?;
+    let raw = assignment_source_html(workspace, &assignment);
+    let state = assignment_state(&assignment, now);
     let html = project_html(raw, true, preferred_language(workspace));
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
-        course_id: course_id.into(),
-        course_title: rows::by_id::<Course>(workspace, course_id)
+        course_title: rows::by_id::<Course>(workspace, &assignment.course_id)
             .map(|course| course.title)
             .unwrap_or_default(),
-        title: text(assignment, "title").unwrap_or_default().into(),
-        due_at: owned("dueAt"),
-        deadline: text(assignment, "dueAt")
-            .and_then(|due| parse_timestamp(due).ok())
-            .map(|due| deadline_view(due, now)),
+        deadline: due_at(&assignment).map(|due| deadline_view(due, now)),
         state,
-        hand_in_availability: hand_in_availability(assignment, state),
-        submission: owned("submission"),
-        submission_status: owned("submissionStatus"),
-        grade: owned("grade"),
-        source_url: owned("sourceUrl"),
+        hand_in_availability: hand_in_availability(&assignment, state),
+        course_id: assignment.course_id,
+        title: assignment.title,
+        due_at: assignment.due_at,
+        submission: assignment.submission,
+        submission_status: assignment.submission_status,
+        grade: assignment.grade,
+        source_url: assignment.source_url,
         attachments: attachments(raw),
         body_html: html.preferred,
         original_body_html: html.original,
-        details: text(assignment, "details").unwrap_or_default().into(),
+        details: assignment.details,
     })
 }
 
 /// The LMS text of an assignment: the module row with the same cmid.
-pub(crate) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Value) -> &'a str {
+pub(crate) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Assignment) -> &'a str {
     assignment
-        .get("lmsCmid")
-        .and_then(Value::as_u64)
+        .lms_cmid
         .and_then(|cmid| {
             array(workspace, "materials")
                 .iter()

@@ -244,7 +244,8 @@ impl Fixture {
             "color":"#526e91", "meetings":[], "source":{"provider":"kyomu"}
         });
         let assignment = json!({
-            "id":ASSIGNMENT, "kind":"assignment", "courseId":"2026-c1", "lmsCmid":77,
+            "id":ASSIGNMENT, "kind":"assignment", "rev":1, "updatedAt":"2026-10-01T00:00:00Z",
+            "updatedBy":"seed", "courseId":"2026-c1", "lmsCmid":77,
             "lmsCourseId":5, "title":"Report 3", "details":"", "source":{"provider":"lms"}
         });
         store

@@ -52,7 +52,8 @@ use crate::workspace::colors::COURSE_PALETTE;
 use crate::workspace::dates::{japan_today, parse_timestamp, Term};
 use crate::workspace::notifications::DEFAULT_ASSIGNMENT_LEADS;
 use crate::workspace::periods::{default_teaching_periods, teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, merge_object, visible_by_id};
+use crate::workspace::records::{array, merge_object};
+use crate::workspace::rows;
 use crate::workspace::rows::{by_id, read};
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
 use serde_json::{json, Value};
@@ -150,6 +151,9 @@ pub(crate) fn stored(field: &str, row: Value) -> Value {
         "events" => json!({"kind":"event","title":"","room":""}),
         "intensiveSchedules" => json!({"from":"","to":"","periods":[1,2]}),
         "scheduleOverrides" => json!({"hidden":false}),
+        "assignments" => json!({
+            "kind":"assignment","courseId":"","title":"","details":"","source":{"provider":"lms"}
+        }),
         "exams" => json!({
             "academicYear":2026,"level":"undergraduate","quarter":"1Q","label":{},
             "rooms":[],"status":"scheduled","sourceIds":[],"sourcePages":[]
@@ -978,10 +982,13 @@ fn class_reminders_preserve_lead_grace_calendar_and_toggle_policy() {
 #[test]
 fn assignment_reminders_preserve_leads_and_open_work_filter() {
     let mut data = workspace();
-    data["assignments"] = json!([{
-        "id":"assignment","courseId":"course","title":"Local report",
-        "dueAt":"2026-04-14T23:59:00+09:00"
-    }]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{
+            "id":"assignment","courseId":"course","title":"Local report",
+            "dueAt":"2026-04-14T23:59:00+09:00"
+        }]),
+    );
     let key = |lead: i64| format!("assignment:assignment:{lead}");
     assert_eq!(
         due_plan(&data, "2026-04-13T23:59:00+09:00").items[0].key,
@@ -992,11 +999,14 @@ fn assignment_reminders_preserve_leads_and_open_work_filter() {
         key(DEFAULT_ASSIGNMENT_LEADS[1])
     );
 
-    data["assignments"] = json!([
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"hidden","courseId":"course","title":"Hidden","dueAt":"2026-04-14T23:59:00+09:00","hidden":true},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
+            {"id":"hidden","courseId":"course","title":"Hidden","dueAt":"2026-04-14T23:59:00+09:00","hidden":true},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null}
+        ]),
+    );
     assert!(due_plan(&data, "2026-04-13T23:59:00+09:00")
         .items
         .is_empty());
@@ -1083,13 +1093,16 @@ fn assignment_ids(rows: &[DeadlineItem]) -> Vec<&str> {
 #[test]
 fn upcoming_work_is_grouped_by_calendar_day_in_japan() {
     let mut data = workspace();
-    data["assignments"] = json!([
-        {"id":"midnight","courseId":"course","title":"Closes tonight","dueAt":"2026-04-19T00:00:00+09:00"},
-        {"id":"sunday","courseId":"course","title":"Sunday","dueAt":"2026-04-19T12:00:00+09:00"},
-        {"id":"utc","courseId":"course","title":"Monday in Japan","dueAt":"2026-04-19T16:00:00Z"},
-        {"id":"next-sunday","courseId":"course","title":"Next Sunday","dueAt":"2026-04-26T23:59:00+09:00"},
-        {"id":"far","courseId":"course","title":"Far","dueAt":"2026-04-27T09:00:00+09:00"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"midnight","courseId":"course","title":"Closes tonight","dueAt":"2026-04-19T00:00:00+09:00"},
+            {"id":"sunday","courseId":"course","title":"Sunday","dueAt":"2026-04-19T12:00:00+09:00"},
+            {"id":"utc","courseId":"course","title":"Monday in Japan","dueAt":"2026-04-19T16:00:00Z"},
+            {"id":"next-sunday","courseId":"course","title":"Next Sunday","dueAt":"2026-04-26T23:59:00+09:00"},
+            {"id":"far","courseId":"course","title":"Far","dueAt":"2026-04-27T09:00:00+09:00"}
+        ]),
+    );
     // Saturday night: a deadline at midnight closes today, Sunday is
     // tomorrow (so nothing is left of this week), and next week runs
     // Monday to Sunday by the Japanese calendar, whatever the stored offset.
@@ -1115,22 +1128,25 @@ fn upcoming_work_is_grouped_by_calendar_day_in_japan() {
 #[test]
 fn task_view_strictly_classifies_today_and_lecture_work() {
     let mut data = workspace();
-    data["assignments"] = json!([
-        {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-13T10:00:00+09:00"},
-        {"id":"later","courseId":"course","title":"Later","dueAt":"2026-04-22T10:00:00+09:00","pinned":true},
-        {"id":"past","courseId":"course","title":"Past","dueAt":"2026-04-12T10:00:00+09:00","pinned":true},
-        {"id":"past-done","courseId":"course","title":"Past done","dueAt":"2026-04-11T10:00:00+09:00","submission":"graded","pinned":true},
-        {"id":"missed","courseId":"course","title":"Missed","dueAt":"2026-04-10T10:00:00+09:00","acceptsSubmission":true},
-        {"id":"old","courseId":"course","title":"Old","dueAt":"2026-03-20T10:00:00+09:00","submission":"submitted"},
-        {"id":"orphan","courseId":"gone","title":"Unlinked","dueAt":"2026-04-12T12:00:00+09:00"},
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T10:00:00+09:00","submission":"submitted"},
-        {"id":"undated-done","courseId":"course","title":"Graded without date","dueAt":null,"submission":"graded"},
-        {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
-        {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
-        {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
-        {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-13T10:00:00+09:00"},
+            {"id":"later","courseId":"course","title":"Later","dueAt":"2026-04-22T10:00:00+09:00","pinned":true},
+            {"id":"past","courseId":"course","title":"Past","dueAt":"2026-04-12T10:00:00+09:00","pinned":true},
+            {"id":"past-done","courseId":"course","title":"Past done","dueAt":"2026-04-11T10:00:00+09:00","submission":"graded","pinned":true},
+            {"id":"missed","courseId":"course","title":"Missed","dueAt":"2026-04-10T10:00:00+09:00","acceptsSubmission":true},
+            {"id":"old","courseId":"course","title":"Old","dueAt":"2026-03-20T10:00:00+09:00","submission":"submitted"},
+            {"id":"orphan","courseId":"gone","title":"Unlinked","dueAt":"2026-04-12T12:00:00+09:00"},
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T10:00:00+09:00","submission":"submitted"},
+            {"id":"undated-done","courseId":"course","title":"Graded without date","dueAt":null,"submission":"graded"},
+            {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
+            {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
+            {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
+        ]),
+    );
     for row in data["assignments"].as_array_mut().unwrap() {
         if row["id"] != "undated" {
             row["sourceUrl"] = json!("https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7");
@@ -1199,8 +1215,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             HandInAvailability::Unavailable,
         ),
     ] {
-        let row = visible_by_id(&data, "assignments", id).unwrap();
-        let item = deadline_item(&data, row, now).unwrap();
+        let row = rows::by_id(&data, id).unwrap();
+        let item = deadline_item(&data, &row, now);
         let detail = assignment_detail(&data, id, now).unwrap();
         assert_eq!(view.states[id], state);
         assert_eq!(view.hand_in_availability[id], availability);
@@ -1219,10 +1235,13 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .as_array_mut()
         .unwrap()
         .push(course(json!({"id":"next","termId":"2026-2Q"})));
-    data["assignments"].as_array_mut().unwrap().push(json!({
-        "id": "next-report", "courseId": "next", "title": "Field report",
-        "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
-    }));
+    data["assignments"].as_array_mut().unwrap().push(stored(
+        "assignments",
+        json!({
+            "id": "next-report", "courseId": "next", "title": "Field report",
+            "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
+        }),
+    ));
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
     let before = board(&data);
     assert!(assignment_ids(&before.today.due_tomorrow).contains(&"next-report"));
@@ -1315,7 +1334,10 @@ pub(crate) fn multi_quarter_workspace() -> Value {
         {"id":"q4s","academicYear":2026,"quarter":"4Q","date":"2026-12-01","type":"quarter-start","label":{"en":"4Q"}},
         {"id":"q4e","academicYear":2026,"quarter":"4Q","date":"2027-02-05","type":"quarter-end","label":{"en":"4Q end"}}
     ]);
-    data["assignments"] = json!([{"id":"report","courseId":"multi","title":"Report","dueAt":"2026-12-10T23:59:00+09:00"}]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{"id":"report","courseId":"multi","title":"Report","dueAt":"2026-12-10T23:59:00+09:00"}]),
+    );
     data
 }
 
@@ -1452,18 +1474,21 @@ fn phone_workspace() -> Value {
         {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"newAt":"2026-04-13T08:30:00+09:00","url":""},
         {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"newAt":"2026-04-13T08:00:00+09:00"}
     ]);
-    data["assignments"] = json!([
-        {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
-        {"id":"ancient","courseId":"course","title":"Ancient","dueAt":"2026-03-01T23:59:00+09:00"},
-        {"id":"tonight","courseId":"afternoon","title":"Tonight","dueAt":"2026-04-13T23:59:00+09:00"},
-        {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-16T12:00:00+09:00"},
-        {"id":"next-week","courseId":"afternoon","title":"Next week","dueAt":"2026-04-22T23:59:00+09:00"},
-        {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
-        {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
-        {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
-        {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
-        {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"late","courseId":"course","title":"Late","dueAt":"2026-04-11T23:59:00+09:00"},
+            {"id":"ancient","courseId":"course","title":"Ancient","dueAt":"2026-03-01T23:59:00+09:00"},
+            {"id":"tonight","courseId":"afternoon","title":"Tonight","dueAt":"2026-04-13T23:59:00+09:00"},
+            {"id":"soon","courseId":"course","title":"Soon","dueAt":"2026-04-16T12:00:00+09:00"},
+            {"id":"next-week","courseId":"afternoon","title":"Next week","dueAt":"2026-04-22T23:59:00+09:00"},
+            {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"pin","courseId":"course","title":"Pinned","dueAt":"2026-04-25T23:59:00+09:00","pinned":true},
+            {"id":"done","courseId":"course","title":"Done","dueAt":"2026-04-14T23:59:00+09:00","submission":"submitted"},
+            {"id":"graded","courseId":"afternoon","title":"Graded","dueAt":"2026-04-10T23:59:00+09:00","submission":"graded","grade":"8/10","gradedAt":"2026-04-12T09:00:00+09:00"},
+            {"id":"gone","courseId":"course","title":"Gone","dueAt":"2026-04-15T23:59:00+09:00","hidden":true}
+        ]),
+    );
     data
 }
 
@@ -1833,13 +1858,13 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
             {"id":"quiz-module","courseId":"c","module":"quiz"},
             {"id":"other-course","courseId":"other","session":0}
         ],
-        "assignments":[
+        "assignments":stored_rows("assignments", json!([
             {"id":"no-date","courseId":"c","dueAt":null},
             {"id":"later","courseId":"c","dueAt":"2026-10-20T00:00:00Z"},
             {"id":"early","courseId":"c","dueAt":"2026-10-17T00:00:00Z"},
             {"id":"hidden","courseId":"c","hidden":true},
             {"id":"deleted","courseId":"c","deletedAt":"x"}
-        ],
+        ])),
         "exams":stored_rows("exams", json!([
             {"id":"late","academicYear":2026,"quarter":"3Q","courseCode":"CSC.T101","date":"2026-11-02","status":"scheduled"},
             {"id":"early","academicYear":2026,"quarter":"3Q","courseCode":"csc.t101 ","date":"2026-11-01","status":"scheduled"},
@@ -2232,8 +2257,10 @@ fn date_range_crosses_academic_years_and_merges_conflicts_once() {
 fn assignment_reminders_use_configured_times_and_reject_invalid_ones() {
     let mut data = workspace();
     data["settings"]["notifications"]["classes"] = json!(false);
-    data["assignments"] =
-        json!([{"id":"report","title":"Report","dueAt":"2026-04-14T18:00:00+09:00"}]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([{"id":"report","title":"Report","dueAt":"2026-04-14T18:00:00+09:00"}]),
+    );
     data["settings"]["notifications"]["assignmentLeadMinutes"] = json!([180, 30]);
     let from = DateTime::parse_from_rfc3339("2026-04-13T00:00:00+09:00").unwrap();
     let to = DateTime::parse_from_rfc3339("2026-04-14T18:00:00+09:00").unwrap();
@@ -3589,10 +3616,13 @@ fn a_course_search_finds_sections_items_and_assignments() {
         {"id":"slides","courseId":"multi","sectionId":102,"module":"resource","title":"slides","bodyHtml":"<p>About grammars</p>"},
         {"id":"task","courseId":"multi","sectionId":103,"module":"assign","cmid":55,"title":"Report","bodyHtml":"<p>Implement a tokenizer.</p>"}
     ]);
-    data["assignments"] = json!([
-        {"id":"report","courseId":"multi","title":"Report 1","lmsCmid":55,"dueAt":"2026-12-10T23:59:00+09:00"},
-        {"id":"bonus","courseId":"multi","title":"Bonus","details":"Optional extra credit"}
-    ]);
+    data["assignments"] = stored_rows(
+        "assignments",
+        json!([
+            {"id":"report","courseId":"multi","title":"Report 1","lmsCmid":55,"dueAt":"2026-12-10T23:59:00+09:00"},
+            {"id":"bonus","courseId":"multi","title":"Bonus","details":"Optional extra credit"}
+        ]),
+    );
     let search = |data: &Value, text: &str| {
         let request: WorkspaceQuery =
             serde_json::from_value(json!({"kind":"courseSearch","courseId":"multi","query":text}))

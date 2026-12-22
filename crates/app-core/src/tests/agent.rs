@@ -624,7 +624,8 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         )
         .unwrap();
     let assignment = json!({
-        "id":"lms-assign:1", "kind":"assignment", "courseId":added["courseId"],
+        "id":"lms-assign:1", "kind":"assignment", "rev":1,
+        "updatedAt":"2026-10-01T00:00:00Z", "updatedBy":"lms", "courseId":added["courseId"],
         "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });

@@ -17,7 +17,11 @@ use app_rules::{
     schedule::tasks::HandInAvailability,
     text::html,
     views::course_detail::{AssignmentDetail, CourseKey},
-    workspace::records,
+    workspace::{
+        contracts::{Assignment, Course},
+        records,
+        rows::{self, Row},
+    },
 };
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
@@ -91,7 +95,7 @@ impl AssignmentWorkspaces {
             .find(|row| {
                 row.get("id").and_then(serde_json::Value::as_str) == Some(&detail.course_id)
             })
-            .and_then(app_rules::workspace::rows::read::<app_rules::workspace::contracts::Course>)
+            .and_then(rows::read::<Course>)
             .map(|course| course.title)
             .unwrap_or_default();
         Ok((detail, course))
@@ -109,17 +113,14 @@ impl AssignmentWorkspaces {
             .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        let row = records::visible_by_id(&workspace, "assignments", assignment)
+        let row = rows::by_id::<Assignment>(&workspace, assignment)
             .ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
-        let cmid = row
-            .get("lmsCmid")
-            .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| {
-                WorkspaceError::Input("This assignment is not an LMS assignment.".into())
-            })?;
+        let cmid = row.lms_cmid.ok_or_else(|| {
+            WorkspaceError::Input("This assignment is not an LMS assignment.".into())
+        })?;
         Ok(submission::LmsModule {
             cmid,
-            course: row.get("lmsCourseId").and_then(serde_json::Value::as_u64),
+            course: row.lms_course_id,
         })
     }
 
@@ -132,11 +133,11 @@ impl AssignmentWorkspaces {
             .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        Ok(records::array(&workspace, "assignments")
+        Ok(records::array(&workspace, Assignment::FIELD)
             .iter()
             .find(|row| records::not_deleted(row) && records::text(row, "id") == Some(assignment))
-            .and_then(|row| records::text(row, "courseId"))
-            .and_then(|course| course_folder(self.files.store(), course)))
+            .and_then(rows::read::<Assignment>)
+            .and_then(|row| course_folder(self.files.store(), &row.course_id)))
     }
 
     fn known_folder(&self, assignment: &str) -> Result<CourseKey, WorkspaceError> {

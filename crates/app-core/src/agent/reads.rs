@@ -4,9 +4,9 @@ use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_rules::{
     schedule::occurrence,
-    schedule::tasks::{deadline_passed, due_at, missed_lately},
+    schedule::tasks::{assignment_submitted, deadline_passed, due_at, missed_lately},
     views::timetable,
-    workspace::changes::WorkspaceChange as W,
+    workspace::{changes::WorkspaceChange as W, contracts::Assignment, rows},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -99,19 +99,17 @@ impl Tool for Today {
             .unwrap_or_else(|| fallback_term(date));
         let mut open = visible_rows(&workspace, "assignments")
             .into_iter()
-            .filter(|row| {
-                row.get("hidden") != Some(&Value::Bool(true))
-                    && !app_rules::schedule::tasks::assignment_submitted(row)
+            .filter_map(|row| {
+                let assignment = rows::read::<Assignment>(&row)?;
+                let open = assignment.hidden != Some(true) && !assignment_submitted(&assignment);
+                open.then(|| (due_at(&assignment), row))
             })
             .collect::<Vec<_>>();
-        open.sort_by_key(due_at);
-        let (upcoming, overdue): (Vec<_>, Vec<_>) = open
+        open.sort_by_key(|(due, _)| *due);
+        let (upcoming, mut overdue): (Vec<_>, Vec<_>) = open
             .into_iter()
-            .partition(|row| due_at(row).is_none_or(|due| !deadline_passed(due, now)));
-        let overdue = overdue
-            .into_iter()
-            .filter(|row| due_at(row).is_some_and(|due| missed_lately(due, now)))
-            .collect::<Vec<_>>();
+            .partition(|(due, _)| due.is_none_or(|due| !deadline_passed(due, now)));
+        overdue.retain(|(due, _)| due.is_some_and(|due| missed_lately(due, now)));
         let agenda = timetable::calendar_between(&workspace, &school, &iso, &iso)?
             .into_iter()
             .next()
@@ -131,11 +129,11 @@ impl Tool for Today {
                 .collect(),
             assignments: upcoming
                 .iter()
-                .map(dto::Assignment::from_row)
+                .map(|(_, row)| dto::Assignment::from_row(row))
                 .collect::<Result<_, _>>()?,
             overdue: overdue
                 .iter()
-                .map(dto::Assignment::from_row)
+                .map(|(_, row)| dto::Assignment::from_row(row))
                 .collect::<Result<_, _>>()?,
             academic_summary: pick_all(&visible_rows(&workspace, "gpaSummary"))?,
             problems: problems(&workspace),

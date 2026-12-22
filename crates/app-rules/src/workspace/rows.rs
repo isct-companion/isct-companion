@@ -3,7 +3,7 @@
 //! added, which the type leaves out: a write changes the row itself, never a
 //! type written back.
 use crate::workspace::contracts::{
-    Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
+    Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
 use crate::workspace::records::{array, visible, visible_by_id};
 use serde::de::DeserializeOwned;
@@ -31,6 +31,9 @@ impl Row for IntensiveSchedule {
 }
 impl Row for ScheduleOverride {
     const FIELD: &'static str = "scheduleOverrides";
+}
+impl Row for Assignment {
+    const FIELD: &'static str = "assignments";
 }
 
 /// None for a row its type cannot hold, which nothing can place or show;

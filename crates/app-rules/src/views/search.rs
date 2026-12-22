@@ -8,8 +8,8 @@ use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
 use crate::text::html::plain_text;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
-use crate::workspace::contracts::Course;
-use crate::workspace::records::{array, text, visible, visible_by_id};
+use crate::workspace::contracts::{Assignment, Course};
+use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -182,12 +182,13 @@ pub(crate) fn course_search(
         return Ok(None);
     };
     let assignment_hit = |id: &str| {
-        visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
+        rows::by_id::<Assignment>(workspace, id).is_some_and(|assignment| {
+            let source = html_field(assignment_source_html(workspace, &assignment), None);
             matches(
                 &[
-                    assignment["title"].clone(),
-                    assignment["details"].clone(),
-                    html_field(assignment_source_html(workspace, assignment), None),
+                    Value::String(assignment.title),
+                    Value::String(assignment.details),
+                    source,
                 ],
                 query,
             )
@@ -289,22 +290,17 @@ pub fn lecture_search(
         .into_iter()
         .map(|course| (course.meta.id.clone(), course))
         .collect();
-    for assignment in array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let course = text(assignment, "courseId").and_then(|id| assignment_courses.get(id));
+    for assignment in rows::all::<Assignment>(workspace) {
+        let course = assignment_courses.get(&assignment.course_id);
         if term.is_some() && course.is_none() {
             continue;
         }
         let mut fields = course
             .map(|course| course_fields(workspace, school, course))
             .unwrap_or_default();
-        fields.push(assignment["title"].clone());
+        fields.push(Value::String(assignment.title));
         if matches(&fields, query) {
-            if let Some(id) = text(assignment, "id") {
-                result.assignment_ids.push(id.into());
-            }
+            result.assignment_ids.push(assignment.meta.id);
         }
     }
     let terms = term

@@ -9,7 +9,7 @@ use crate::schedule::lesson_plan::{
     RailLesson,
 };
 use crate::schedule::school_reads::SchoolReads;
-use crate::views::course_detail::lms_record;
+use crate::views::course_detail::{course_assignments, lms_record};
 use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
@@ -458,32 +458,21 @@ pub(crate) fn course_layout(
     let mut other_assignment_ids = Vec::new();
     #[cfg_attr(not(feature = "desktop-workspaces"), allow(unused_mut))]
     let mut search_text = BTreeMap::new();
-    for assignment in array(workspace, "assignments").iter().filter(|row| {
-        visible(row)
-            && text(row, "courseId") == Some(course_id)
-            && row.get("hidden").and_then(Value::as_bool) != Some(true)
-    }) {
-        let Some(id) = text(assignment, "id") else {
-            continue;
-        };
-        let source = assignment
-            .get("lmsCmid")
-            .and_then(Value::as_u64)
-            .and_then(|cmid| {
-                rows.iter()
-                    .find(|row| row.get("cmid").and_then(Value::as_u64) == Some(cmid))
-            });
+    for assignment in course_assignments(workspace, course_id) {
+        let id = assignment.meta.id;
+        let source = assignment.lms_cmid.and_then(|cmid| {
+            rows.iter()
+                .find(|row| row.get("cmid").and_then(Value::as_u64) == Some(cmid))
+        });
         match source {
             Some(row) => {
                 let index = place(&mut lessons, row);
-                lessons[index].1.assignment_ids.push(id.into());
+                lessons[index].1.assignment_ids.push(id);
             }
             None => {
-                other_assignment_ids.push(id.into());
                 #[cfg(feature = "desktop-workspaces")]
-                if let Some(details) = text(assignment, "details") {
-                    index_text(&mut search_text, id, details, None);
-                }
+                index_text(&mut search_text, &id, &assignment.details, None);
+                other_assignment_ids.push(id);
             }
         }
     }

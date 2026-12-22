@@ -60,7 +60,15 @@ export type Assignment = { kind: "assignment", courseId: string, title: string, 
 /**
  * The grade as displayed by the LMS.
  */
-grade?: string, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
+grade?: string, 
+/**
+ * When a read of the LMS first found the grade.
+ */
+gradedAt?: string, 
+/**
+ * Whether the LMS still takes work after the deadline, once it said so.
+ */
+acceptsSubmission?: boolean, submissionStatus?: "unknown" | "draft" | "submitted" | "late" | "not-submitted", hidden?: boolean, pinned?: boolean, completedAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

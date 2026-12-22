@@ -13,9 +13,11 @@ use crate::views::assignment_board::open_assignment_groups;
 use crate::views::timetable::calendar_between;
 use crate::views::today::{class_moment, timed_classes, TodayClass, TodayPhase, LOOKAHEAD_DAYS};
 use crate::workspace::changes::WorkspaceChange;
+use crate::workspace::contracts::Assignment;
 use crate::workspace::dates::{at, parse_civil_date, parse_timestamp, tokyo_date};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, visible_by_id};
+use crate::workspace::records::array;
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -418,8 +420,8 @@ pub fn project(
     // out after the window starts. Time alone cannot add a new one.
     let assignment_keys: BTreeSet<_> = open_assignment_groups(workspace, start)?
         .into_open()
-        .filter_map(|item| visible_by_id(workspace, "assignments", &item.assignment_id))
-        .filter_map(|row| row["lmsCourseId"].as_u64())
+        .filter_map(|item| rows::by_id::<Assignment>(workspace, &item.assignment_id))
+        .filter_map(|row| row.lms_course_id)
         .collect();
     let current = current_lms_term(start.to_utc());
     for course in array(workspace, "lmsCourses")

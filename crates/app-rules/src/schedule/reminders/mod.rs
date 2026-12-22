@@ -8,10 +8,10 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_submitted, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::{Course, ScheduleOverride};
+use crate::workspace::contracts::{Assignment, Course, ScheduleOverride};
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
 use crate::workspace::notifications::{assignment_lead_minutes, notification_preferences};
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::{array, text};
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
 use serde::{Deserialize, Serialize};
@@ -228,19 +228,13 @@ fn notification_plan_with_tracked(
         ));
     }
     if preferences.assignments {
-        for assignment in array(workspace, "assignments")
-            .iter()
-            .filter(|row| open_assignment(row))
-        {
-            let Some(due) = due_at(assignment) else {
+        for assignment in rows::all::<Assignment>(workspace).filter(open_assignment) {
+            let Some(due) = due_at(&assignment) else {
                 continue;
             };
-            let course_title = text(assignment, "courseId")
-                .and_then(|id| {
-                    array(workspace, "courses")
-                        .iter()
-                        .find(|c| text(c, "id") == Some(id))
-                })
+            let course_title = array(workspace, "courses")
+                .iter()
+                .find(|course| text(course, "id") == Some(&assignment.course_id))
                 .and_then(rows::read::<Course>)
                 .map(|course| {
                     let names = course.names.as_ref();
@@ -251,10 +245,8 @@ fn notification_plan_with_tracked(
                 .unwrap_or_default();
             for &lead in &assignment_leads {
                 let at = due - Duration::minutes(lead);
-                let key = format!(
-                    "assignment:{}:{lead}",
-                    text(assignment, "id").unwrap_or_default()
-                );
+                let id = &assignment.meta.id;
+                let key = format!("assignment:{id}:{lead}");
                 if !(now..=horizon).contains(&at) && !tracked.contains(key.as_str()) {
                     continue;
                 }
@@ -279,16 +271,13 @@ fn notification_plan_with_tracked(
                 items.push(NotificationItem {
                     key,
                     at: at.to_rfc3339(),
-                    title: text(assignment, "title").unwrap_or_default().into(),
+                    title: assignment.title.clone(),
                     body: if course_title.is_empty() {
                         lead_text
                     } else {
                         format!("{lead_text} · {course_title}")
                     },
-                    deep_link: format!(
-                        "/assignments/{}",
-                        text(assignment, "id").unwrap_or_default()
-                    ),
+                    deep_link: format!("/assignments/{id}"),
                     priority: NotificationPriority::Deadline,
                 });
             }
@@ -313,11 +302,8 @@ pub(crate) fn reminder_term(workspace: &Value) -> String {
     }
 }
 
-fn open_assignment(row: &Value) -> bool {
-    visible(row)
-        && row.get("hidden").and_then(Value::as_bool) != Some(true)
-        && !assignment_submitted(row)
-        && text(row, "dueAt").is_some()
+fn open_assignment(row: &Assignment) -> bool {
+    row.hidden != Some(true) && !assignment_submitted(row) && row.due_at.is_some()
 }
 
 /// The changes a reminder plan is computed from.

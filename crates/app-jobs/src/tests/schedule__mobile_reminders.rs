@@ -88,7 +88,11 @@ fn report(due: &str) -> Value {
             "classes": false, "exams": false, "quizzes": false,
             "assignments": true, "assignmentLeadMinutes": [60]
         }},
-        "assignments": [{"id": "report", "title": "Report", "dueAt": due}],
+        "assignments": [{
+            "id": "report", "kind": "assignment", "rev": 1, "updatedAt": "2026-04-01T00:00:00Z",
+            "updatedBy": "test", "courseId": "", "title": "Report", "details": "", "dueAt": due,
+            "source": {"provider": "lms"}
+        }],
     })
 }
 

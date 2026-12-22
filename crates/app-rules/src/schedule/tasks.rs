@@ -2,8 +2,10 @@
 //! which group it belongs to.
 use crate::error::RuleError;
 use crate::schedule::course_scope::course_ids_by_term;
+use crate::workspace::contracts::Assignment;
 use crate::workspace::dates::{jst, parse_timestamp};
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::text;
+use crate::workspace::rows;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime};
@@ -136,8 +138,8 @@ pub enum HandInAvailability {
 
 /// An assignment's deadline; none without one, or with one that is no
 /// timestamp.
-pub fn due_at(row: &Value) -> Option<DateTime<FixedOffset>> {
-    parse_timestamp(text(row, "dueAt")?).ok()
+pub fn due_at(row: &Assignment) -> Option<DateTime<FixedOffset>> {
+    parse_timestamp(row.due_at.as_deref()?).ok()
 }
 
 /// Whether a deadline is over: from its own instant on, which is also when
@@ -146,12 +148,12 @@ pub fn deadline_passed(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -
     due <= now
 }
 
-pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> AssignmentState {
+pub(crate) fn assignment_state(row: &Assignment, now: DateTime<FixedOffset>) -> AssignmentState {
     if let Some(state) = assignment_completion(row) {
         return state;
     }
     if due_at(row).is_some_and(|due| deadline_passed(due, now)) {
-        if row.get("acceptsSubmission").and_then(Value::as_bool) == Some(true) {
+        if row.accepts_submission == Some(true) {
             AssignmentState::Overdue
         } else {
             AssignmentState::Closed
@@ -161,8 +163,9 @@ pub(crate) fn assignment_state(row: &Value, now: DateTime<FixedOffset>) -> Assig
     }
 }
 
-pub(crate) fn hand_in_availability(row: &Value, state: AssignmentState) -> HandInAvailability {
-    match (text(row, "sourceUrl").filter(|url| !url.is_empty()), state) {
+pub(crate) fn hand_in_availability(row: &Assignment, state: AssignmentState) -> HandInAvailability {
+    let url = row.source_url.as_ref().filter(|url| !url.is_empty());
+    match (url, state) {
         (None, _) => HandInAvailability::Unavailable,
         (Some(_), AssignmentState::Open | AssignmentState::Overdue) => {
             HandInAvailability::PrepareDraft
@@ -171,16 +174,18 @@ pub(crate) fn hand_in_availability(row: &Value, state: AssignmentState) -> HandI
     }
 }
 
-fn assignment_completion(row: &Value) -> Option<AssignmentState> {
-    match text(row, "submission") {
+fn assignment_completion(row: &Assignment) -> Option<AssignmentState> {
+    match row.submission.as_deref() {
         Some("graded") => Some(AssignmentState::Graded),
         Some("submitted") => Some(AssignmentState::Submitted),
-        _ if text(row, "submissionStatus") == Some("submitted") => Some(AssignmentState::Submitted),
+        _ if row.submission_status.as_deref() == Some("submitted") => {
+            Some(AssignmentState::Submitted)
+        }
         _ => None,
     }
 }
 
-pub fn assignment_submitted(row: &Value) -> bool {
+pub fn assignment_submitted(row: &Assignment) -> bool {
     assignment_completion(row).is_some()
 }
 
@@ -253,11 +258,9 @@ pub fn missed_lately(due: DateTime<FixedOffset>, now: DateTime<FixedOffset>) -> 
 pub(crate) fn assignment_boundaries(
     workspace: &Value,
 ) -> impl Iterator<Item = DateTime<FixedOffset>> + '_ {
-    array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row))
+    rows::all::<Assignment>(workspace)
         .filter_map(|row| {
-            let due = due_at(row)?;
+            let due = due_at(&row)?;
             let zone = jst().ok()?;
             let day = due_day(due, zone);
             let monday = monday_of(day);
@@ -310,14 +313,10 @@ pub(crate) fn task_view(
     let mut states = BTreeMap::new();
     let mut availability = BTreeMap::new();
     let mut course_of = BTreeMap::new();
-    for row in array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let Some(id) = text(row, "id") else { continue };
-        if let Some(course) = text(row, "courseId") {
-            course_of.insert(id, course);
-        }
+    let assignments: Vec<Assignment> = rows::all(workspace).collect();
+    for row in &assignments {
+        let id = row.meta.id.as_str();
+        course_of.insert(id, row.course_id.as_str());
         let state = assignment_state(row, now);
         states.insert(id.to_owned(), state);
         availability.insert(id.to_owned(), hand_in_availability(row, state));
@@ -327,15 +326,9 @@ pub(crate) fn task_view(
         }
     }
     let mut nearest_by_course = BTreeMap::<String, (DateTime<FixedOffset>, String)>::new();
-    for row in array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row) && row.get("hidden").and_then(Value::as_bool) != Some(true))
-    {
-        let (Some(id), Some(course), Some(due)) = (
-            text(row, "id"),
-            text(row, "courseId"),
-            text(row, "id").and_then(|id| parsed.get(id)),
-        ) else {
+    for row in assignments.iter().filter(|row| row.hidden != Some(true)) {
+        let (id, course) = (row.meta.id.as_str(), row.course_id.as_str());
+        let Some(due) = parsed.get(id) else {
             continue;
         };
         if deadline_passed(*due, now) || states.get(id).is_some_and(|state| state.is_submitted()) {
@@ -360,16 +353,12 @@ pub(crate) fn task_view(
     let mut hidden = Vec::new();
     // Pinned work stays on Today until it is submitted or unpinned.
     let mut today_pinned = Vec::new();
-    for row in array(workspace, "assignments")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let Some(id) = text(row, "id") else { continue };
+    for row in &assignments {
+        let id = row.meta.id.as_str();
         let due = parsed.get(id).copied();
-        let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
         let submitted = states.get(id).is_some_and(|state| state.is_submitted());
-        let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
-        if is_hidden {
+        let pinned = row.pinned == Some(true);
+        if row.hidden == Some(true) {
             hidden.push((due, id));
             continue;
         }
