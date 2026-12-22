@@ -140,7 +140,9 @@ fn notification_plan_with_tracked(
         }
         for source_term in terms {
             let sessions = CourseSessions::new(workspace, &school.rooms, &source_term)?;
-            let published = published_sessions_by_date(workspace, school, &source_term);
+            let published = published_sessions_by_date(workspace, school, &source_term, |exam| {
+                dates.contains(&exam.date) || class_keys.contains(exam.key())
+            });
             let published_dates = published.iter().filter_map(|(date, exams)| {
                 exams
                     .iter()

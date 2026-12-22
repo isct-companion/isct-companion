@@ -140,7 +140,7 @@ impl TermCourses {
 
 impl Exam {
     /// What the timetable names the row by, which corrections go by too.
-    pub(super) fn key(&self) -> &str {
+    pub(crate) fn key(&self) -> &str {
         self.source_key.as_deref().unwrap_or(&self.meta.id)
     }
 

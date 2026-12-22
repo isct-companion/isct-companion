@@ -166,7 +166,9 @@ pub(crate) fn calendar_between_with_options(
         .map(|term| {
             Ok((
                 CourseSessions::new(workspace, &school.rooms, term)?,
-                published_sessions_by_date(workspace, school, term),
+                published_sessions_by_date(workspace, school, term, |exam| {
+                    (from..=to).contains(&exam.date.as_str())
+                }),
             ))
         })
         .collect::<Result<Vec<_>, RuleError>>()?;

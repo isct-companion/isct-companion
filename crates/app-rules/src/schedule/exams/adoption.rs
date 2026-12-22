@@ -8,6 +8,7 @@ use crate::workspace::contracts::{Exam, ScheduleChange, ScheduleOverride};
 use crate::workspace::records::{array, text, visible, visible_by_id};
 use crate::workspace::rows::{self, Row};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// The id of a correction this exam adopted from a row that left the
 /// timetable, which a save replaces with one under the exam's own key.
@@ -38,6 +39,19 @@ pub(crate) fn existing_override(
     key: &str,
 ) -> Result<Option<ScheduleChange>, RuleError> {
     stored_change(workspace, key).map(rows::read).transpose()
+}
+
+/// The stored row of every change by the key it names, for a list that looks
+/// up each of its exams (`stored_change`).
+pub(super) fn stored_changes(workspace: &Value) -> HashMap<&str, &Value> {
+    let mut changes = HashMap::new();
+    let rows = array(workspace, ScheduleOverride::FIELD).iter();
+    for row in rows.filter(|row| visible(row)) {
+        if let Some(key) = text(row, "targetKey") {
+            changes.entry(key).or_insert(row);
+        }
+    }
+    changes
 }
 
 /// The stored row of the change to `key`, for a write that keeps what it holds.
@@ -79,6 +93,10 @@ impl Orphans {
             })
             .collect();
         Self { rows }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
     }
 
     pub(super) fn adopted_by(

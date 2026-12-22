@@ -3343,6 +3343,18 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     assert_eq!(moved.conflict.unwrap().base.date, "2026-04-23");
     let block = resolve_day_agenda(&data, "2026-1Q", "2026-04-24");
     assert_eq!(block[0].source_changed, Some(true));
+    // Asked for that day alone, the calendar finds the exam the school
+    // publishes on another, and none on the school's day.
+    let exams_on = |data: &Value, date: &str| {
+        let day = days_between(data, date, date).remove(0);
+        let exams = day.occurrences.into_iter();
+        exams
+            .filter(|block| block.key.starts_with("reference:"))
+            .map(|block| block.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final"]);
+    assert!(exams_on(&data, "2026-04-27").is_empty());
     // Marking the exam keeps the conflict; only editing the schedule decides.
     let marked = marked_session_override(
         &data,
@@ -3371,6 +3383,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         ("reference:final-renamed", "2026-04-24", "quiz")
     );
     assert!(renamed.conflict.is_some_and(|conflict| !conflict.removed));
+    assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final-renamed"]);
     assert_eq!(
         adopted_exam_override(
             &data,
