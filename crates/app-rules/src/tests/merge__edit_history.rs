@@ -1,4 +1,5 @@
 use super::*;
+use crate::merge::local_edit;
 use crate::merge::order::compare;
 use crate::workspace::{
     checks::validate_user_record, settings::validate_setting, versions::setting_version,
@@ -31,6 +32,43 @@ fn merged(kind: &str, a: &Value, b: &Value) -> Value {
     assert_eq!(one, merge(kind, &one, a));
     assert_eq!(one, merge(kind, b, &one));
     one
+}
+
+/// A writer builds its copy from the fields it knows. What a later version
+/// added to the record, to an object in it or to an item a key names stays;
+/// what this version knows and left out is cleared.
+#[test]
+fn a_local_write_keeps_the_fields_a_later_version_added() {
+    let write = |kind: &str, previous: &Value, mut next: Value| {
+        let at = "2026-01-02T00:00:00Z";
+        local_edit::edit(kind, Some(previous), &mut next, 2, at, "phone").unwrap();
+        next
+    };
+    let base = |date: &str| json!({"date":date,"room":"W1","term":"2026-1Q","code":"C","kind":"exam","title":"T"});
+    let mut content = json!({"id":"o","targetKey":"k","hidden":false,"later":1,
+        "base":base("2026-04-23"),"exam":{"room":"W2","date":"2026-04-24","later":{"deep":1}}});
+    content["base"]["later"] = json!(1);
+    let previous = stamped(1, "01", "laptop", content);
+    let next = json!({"id":"o","targetKey":"k","hidden":false,
+        "base":base("2026-04-27"),"exam":{"room":"W3"}});
+    let written = write("schedule_overrides", &previous, next);
+    assert_eq!(written["later"], 1);
+    assert_eq!(written["base"]["later"], 1);
+    assert_eq!(written["base"]["date"], "2026-04-27");
+    assert_eq!(
+        written["exam"],
+        json!({"room":"W3","later":{"deep":1}}),
+        "a cleared date stays cleared"
+    );
+
+    let content = json!({"id":"c","courseId":"course","sourceKey":"s","lessonLog":[
+        {"occurrence":"d1","sectionId":1,"later":1},{"occurrence":"d2","sectionId":2,"later":2}]});
+    let next = json!({"id":"c","courseId":"course","sourceKey":"s","lessonLog":[
+        {"occurrence":"d2","sectionId":3},{"occurrence":"d3","sectionId":4}]});
+    assert_eq!(
+        write(T, &stamped(1, "01", "laptop", content), next)["lessonLog"],
+        json!([{"occurrence":"d2","sectionId":3,"later":2},{"occurrence":"d3","sectionId":4}])
+    );
 }
 
 #[test]

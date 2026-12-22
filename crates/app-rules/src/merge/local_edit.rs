@@ -7,7 +7,7 @@ use crate::error::RuleError;
 use crate::workspace::{
     backup::{is_backup_setting, USER_BACKUP_TABLES},
     checks::{contract_shape, current_shape, read_as},
-    fields::HISTORY,
+    fields::{HISTORY, LISTS},
     versions::content_hash,
 };
 use serde_json::Value;
@@ -54,6 +54,7 @@ fn write(
             let known =
                 read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
             carry(
+                kind,
                 &previous["value"],
                 known,
                 &mut next["value"],
@@ -63,7 +64,7 @@ fn write(
         } else if USER_BACKUP_TABLES.contains(&kind) {
             let previous = current_shape(kind, previous.clone());
             let known = contract_shape(kind, &previous);
-            carry(&previous, known, next, "", &restored);
+            carry(kind, &previous, known, next, "", &restored);
         }
     }
     next["rev"] = rev.into();
@@ -85,6 +86,7 @@ fn write(
 
 /// Nothing is carried from a `from` this version cannot read.
 fn carry(
+    kind: &str,
     from: &Value,
     known: Result<Value, RuleError>,
     to: &mut Value,
@@ -95,13 +97,50 @@ fn carry(
         return;
     };
     for (field, value) in from {
-        if !value.is_null()
-            && !VIEW_FIELDS.contains(&field.as_str())
-            && known.get(field).is_none()
-            && !to.contains_key(field)
-            && !restored.names(&format!("{unit}{field}"))
+        if value.is_null()
+            || VIEW_FIELDS.contains(&field.as_str())
+            || restored.names(&format!("{unit}{field}"))
         {
-            to.insert(field.clone(), value.clone());
+            continue;
         }
+        match (known.get(field), to.get_mut(field)) {
+            (None, None) => {
+                to.insert(field.clone(), value.clone());
+            }
+            (Some(known), Some(to)) => {
+                let list = LISTS
+                    .iter()
+                    .find(|(table, name, key)| *table == kind && name == field && !key.is_empty());
+                carry_within(value, known, to, list.map(|(_, _, key)| *key));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// [`carry`] inside a field both copies have. Items of a list are the same
+/// only where `key` names them; any other list is written whole.
+fn carry_within(from: &Value, known: &Value, to: &mut Value, key: Option<&str>) {
+    match (from, known, to) {
+        (Value::Object(from), Value::Object(known), Value::Object(to)) => {
+            for (field, value) in from.iter().filter(|(_, value)| !value.is_null()) {
+                match (known.get(field), to.get_mut(field)) {
+                    (None, None) => {
+                        to.insert(field.clone(), value.clone());
+                    }
+                    (Some(known), Some(to)) => carry_within(value, known, to, None),
+                    _ => {}
+                }
+            }
+        }
+        (Value::Array(from), Value::Array(known), Value::Array(to)) => {
+            let Some(key) = key else { return };
+            for (from, known) in from.iter().zip(known) {
+                if let Some(to) = to.iter_mut().find(|to| to[key] == from[key]) {
+                    carry_within(from, known, to, None);
+                }
+            }
+        }
+        _ => {}
     }
 }
