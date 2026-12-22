@@ -32,6 +32,7 @@ struct CampusPrintScreen: View {
                     }
                 }
         }
+        .appNoticeFlow()
         .onAppear { run.refresh(model) }
         .task {
             let document = await Task.detached { [request] in PrintDocument.load(request) }.value

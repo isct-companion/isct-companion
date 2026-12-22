@@ -34,6 +34,7 @@ final class CampusPrintRun {
     }
 
     func acknowledge(_ model: AppModel, id: UInt64) {
+        if case let .ended(ended, _, report) = state, ended == id, report.printed { ReviewPrompt.shared.accomplish() }
         try? model.session?.acknowledgeCampusPrint(id: id)
         refresh(model)
     }

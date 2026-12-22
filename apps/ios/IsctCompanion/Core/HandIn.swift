@@ -53,6 +53,7 @@ final class InboxModel {
             try await upload.receipt.uploaded()
             guard !Task.isCancelled, self.upload?.id == id else { return }
             closeUpload(id)
+            ReviewPrompt.shared.accomplish()
         } catch {
             guard !Task.isCancelled, self.upload?.id == id else { return }
             web.cancelHandIn(id)
