@@ -11044,8 +11044,7 @@ export logic is pinned by the Core schedule and workspace suites.
 **Preconditions**
 
 iOS simulator and Android emulator builds of this commit, UI in
-English, signed in to Science Tokyo with an eligible file assignment
-and the network turned off.
+English, signed in to Science Tokyo, with the network turned off.
 
 **Steps**
 
@@ -11053,20 +11052,15 @@ and the network turned off.
    - *Why:* Core answers with a code as the SDK error's detail; text such as
      "network" or "offline" on screen means the shell showed the code
      itself instead of `error.<code>`.
-2. Turn the network on, select files totaling more than 20 MiB in an
-   assignment's hand-in.
-   - *Why:* A Core validation failure must read as its catalog copy, not as
-     "Invalid input: …" from the SDK error's description.
 
 **Where to look**
 
-The Today status line and the hand-in sheet's error text on each
-device.
+The Today status line on each device.
 
 **Expected**
 
-Both failures show plain English copy from the catalog on iOS and on
-Android, with no code names or "Invalid input:" prefixes.
+The failure shows plain English copy from the catalog on iOS and on
+Android, with no code name.
 
 **Why this is manual**
 

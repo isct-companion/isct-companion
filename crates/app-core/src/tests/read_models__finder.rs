@@ -62,7 +62,7 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
     let default = finder(
         &workspace,
         &offerings,
-        request("2026-3Q", vec!["3Q"], false, None),
+        request("2026-3Q", vec![], false, None),
     );
     assert_eq!((default.stored, default.ineligible), (5, 4));
     assert_eq!(ids(&default.rows), vec!["202623928"]);
@@ -70,7 +70,7 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
     let all = finder(
         &workspace,
         &offerings,
-        request("2026-3Q", vec!["3Q"], true, None),
+        request("2026-3Q", vec![], true, None),
     );
     assert_eq!(all.total, 5, "explicit all-course search stays visible");
     let humanities = all
@@ -90,7 +90,7 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         FinderRequest {
             offset: 3,
             limit: 1,
-            ..request("2026-3Q", vec!["3Q"], true, None)
+            ..request("2026-3Q", vec![], true, None)
         },
     );
     assert_eq!((second.total, second.offset), (5, 3));
@@ -114,12 +114,15 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
         vec!["CSC.T262", "LAH.T202", "LAW.W221", "CSC.T364"]
     );
 
+    let mut second_year = workspace.clone();
+    second_year["academicProfile"]["admissionYear"] = json!(2025);
+    second_year["academicProfile"]["studyEnrollments"][0]["admittedTerm"] = json!("2025-1Q");
     let second_year = finder(
-        &workspace,
+        &second_year,
         &offerings,
-        request("2027-3Q", vec![], false, None),
+        request("2026-3Q", vec![], false, None),
     );
-    assert_eq!(second_year.ineligible, 0);
+    assert_eq!((second_year.total, second_year.ineligible), (5, 0));
 
     let mut unknown = workspace;
     unknown["academicProfile"] = json!({});
@@ -186,15 +189,15 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     // The course itself, one in other periods and an intensive one are none.
     let same_quarter = drafts(
         "2026-3Q",
-        &["202602427", "202602425", "202602444", "202602451"].map(|id| (id, "2026-3Q")),
+        &["202602427", "202602425", "202602444", "202602455"].map(|id| (id, "2026-3Q")),
     );
     let rows = clashes(
         &same_quarter,
-        vec![science("202602427"), science("202602451")],
+        vec![science("202602427"), science("202602455")],
         &[],
     );
     assert_eq!(rows["202602427"], ["202602444"]);
-    assert!(rows["202602451"].is_empty());
+    assert!(rows["202602455"].is_empty());
 
     // 202602404 runs in 3Q and 4Q, so it counts in both; a 3Q course does
     // not meet what 4Q holds.
@@ -304,7 +307,7 @@ fn teacher_room_and_overlap_filters_run_on_the_stored_catalog() {
         .unwrap()
         .rows
     };
-    let rows = search(vec!["teacher:Gondow", "room:W9", "3Q", "火3-4"]);
+    let rows = search(vec!["teacher:Gondow", "room:W9", "火3-4"]);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].course["id"], "202602427");
     assert_eq!(rows[0].course["schedule"][0]["room"], "W9-324");
@@ -360,20 +363,39 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
     let saved = finder(&workspace, &courses, request(json!(["物理学系"]), ""));
     assert_eq!(saved.factors[0].alts[0].key, "physics");
     // A course named by the typed word is still suggested when it misses a
-    // chosen condition (the physics course is 3Q), marked as outside it.
-    let outside = |quarter: &str| {
-        let page = finder(
-            &workspace,
-            std::slice::from_ref(&physics),
-            request(json!([quarter]), "物理"),
-        );
+    // chosen condition, marked as outside it.
+    let physics = std::slice::from_ref(&physics);
+    let outside = |page: FinderPage| {
         page.suggestions.iter().find_map(|s| match s {
             Suggestion::Course { outside, .. } => Some(*outside),
             _ => None,
         })
     };
-    assert_eq!(outside("3Q"), Some(false));
-    assert_eq!(outside("1Q"), Some(true));
+    let named = |key: &str| outside(finder(&workspace, physics, request(json!([key]), "物理")));
+    assert_eq!(named("physics"), Some(false));
+    assert_eq!(named("cs"), Some(true));
+    // It is a 3Q course, so no search made in 1Q reaches it: not its rows, not
+    // its name typed, not its code pasted.
+    let search = |action: Value, input: &str| {
+        let request = json!({"year":2026,"term":"2026-1Q","includeIneligible":true,
+            "input":input,"action":action});
+        finder(
+            &workspace,
+            physics,
+            serde_json::from_value(request).unwrap(),
+        )
+    };
+    let first = search(Value::Null, "");
+    assert_eq!((first.stored, first.total), (0, 0));
+    assert_eq!(outside(search(Value::Null, "物理")), None);
+    let code = text(&physics[0], "code");
+    let pasted = search(
+        json!({"kind":"paste","text":format!("{code} ZZZ.Z999")}),
+        "",
+    );
+    assert!(pasted.pasted.is_empty());
+    assert_eq!(pasted.other_quarter_codes, [code]);
+    assert_eq!(pasted.missing_codes, ["ZZZ.Z999"]);
     let excluded = finder(&workspace, &courses, request(json!(["!400番台"]), ""));
     assert!(excluded.rows.is_empty());
 }

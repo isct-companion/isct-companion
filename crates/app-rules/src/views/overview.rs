@@ -134,17 +134,12 @@ pub(crate) fn workspace_overview(
             // Not `sum`: of no course it is -0.
             .fold(0.0, |total, credits| total + credits)
     });
-    let mut default_finder_keys = vec![if selected == current {
-        "curr".into()
-    } else {
-        format!("{}Q", selected.quarter)
-    }];
-    let department_id = workspace
+    let default_finder_keys = workspace
         .pointer("/settings/departmentId")
-        .and_then(Value::as_str);
-    if let Some(key) = department_id.and_then(department_key) {
-        default_finder_keys.push(key);
-    }
+        .and_then(Value::as_str)
+        .and_then(department_key)
+        .into_iter()
+        .collect();
     Ok(WorkspaceOverview {
         term: term.clone(),
         today_term: current_term.clone(),

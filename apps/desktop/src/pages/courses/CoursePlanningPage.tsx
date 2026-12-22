@@ -130,8 +130,8 @@ export function CoursePlanningPage({
     if (name)
       pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
   };
-  // Start from the quarter being planned ("curr" when it is the current one)
-  // and your own department; remove the department pill to search everywhere.
+  // Start from your own department; remove its pill to search every course of
+  // the quarter being planned.
   if (finderTerm !== courseTerm) {
     setFinderTerm(courseTerm);
     setPanelCourseId(null);
@@ -147,8 +147,7 @@ export function CoursePlanningPage({
   const addFinderCourses = async (rows: FinderCourse[]) => {
     await academicIntentOrThrow({
       kind: "addCatalogCourses",
-      termId: courseTerm,
-      offerings: rows,
+      offeringIds: rows.map((row) => row.id),
     });
   };
   const removePlan = async (courseId: string) => {
@@ -256,7 +255,6 @@ export function CoursePlanningPage({
             undo={(rows) =>
               academicIntentOrThrow({
                 kind: "undoCatalogCourses",
-                termId: courseTerm,
                 offeringIds: rows.map((row) => row.id),
               })
             }

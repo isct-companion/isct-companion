@@ -37,7 +37,7 @@ use app_rules::{
 use calendar::*;
 use catalog::*;
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
+pub(crate) use catalog::{add_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use serde::{Deserialize, Serialize};
@@ -129,18 +129,11 @@ pub enum WorkspaceIntent {
         course_id: String,
         on_timetable: bool,
     },
-    /// Plans catalog courses in a term, and in their other quarters.
-    AddCatalogCourses {
-        term_id: String,
-        #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-        offerings: Vec<Value>,
-    },
+    /// Plans catalog courses in every quarter they are taught in.
+    AddCatalogCourses { offering_ids: Vec<String> },
     /// Takes back the courses the last `AddCatalogCourses` planned.
     #[cfg_attr(feature = "operations", schemars(skip))]
-    UndoCatalogCourses {
-        term_id: String,
-        offering_ids: Vec<String>,
-    },
+    UndoCatalogCourses { offering_ids: Vec<String> },
     /// Saves a weekly event: a new one, or the changes to the one `editing` names.
     SaveEvent {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
@@ -649,16 +642,13 @@ fn apply_intent(
             course_id,
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
-        WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
-            undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
+        WorkspaceIntent::AddCatalogCourses { offering_ids } => {
+            undo.catalog = Some(add_catalog_courses(write, current, offering_ids)?);
             Ok(())
         }
-        WorkspaceIntent::UndoCatalogCourses {
-            term_id,
-            offering_ids,
-        } => {
+        WorkspaceIntent::UndoCatalogCourses { offering_ids } => {
             let receipt = undo.catalog.take();
-            undo_catalog_courses(write, &term_id, offering_ids, receipt)
+            undo_catalog_courses(write, offering_ids, receipt)
         }
         WorkspaceIntent::SaveEvent {
             draft,

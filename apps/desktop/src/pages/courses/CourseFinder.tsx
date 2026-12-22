@@ -29,7 +29,6 @@ import { unavailable, useFinderSelection } from "./useFinderSelection";
  * name its catalog key and leaves any other name as Core wrote it. */
 const GROUP_NAMES: Record<string, MessageKey> = {
   "Course level": "courses.finder.group.level",
-  Quarter: "common.quarter",
   "Day / delivery": "courses.finder.group.delivery",
   "Starting period": "courses.finder.group.start",
   "Course category": "courses.finder.group.category",
@@ -42,7 +41,6 @@ const groupName = (name: string) =>
   GROUP_NAMES[name] ? t(GROUP_NAMES[name]) : name;
 
 const TAG: Partial<Record<Condition["type"], MessageKey>> = {
-  quarter: "common.quarter",
   time: "courses.time",
   code: "courses.code",
   dept: "settings.main.department",
@@ -150,6 +148,7 @@ export function CourseFinder({
   /** What is on this quarter's timetable, e.g. "3 on timetable". */
   summary?: string;
 }) {
+  const quarter = term.slice(5);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const {
@@ -336,6 +335,9 @@ export function CourseFinder({
             next.ineligibleCodes.length
               ? `${t("courses.notEligible")}: ${next.ineligibleCodes.join(", ")}`
               : "",
+            next.otherQuarterCodes.length
+              ? `${t("courses.finder.notTaughtInQuarter", { quarter })}: ${next.otherQuarterCodes.join(", ")}`
+              : "",
             next.missingCodes.length
               ? `${t("courses.notFound")}: ${next.missingCodes.join(", ")}`
               : "",
@@ -351,8 +353,7 @@ export function CourseFinder({
     c.type === "code" ||
     c.type === "time" ||
     c.type === "level" ||
-    c.type === "dept" ||
-    c.type === "quarter"
+    c.type === "dept"
       ? c.label
       : groupName(c.label);
   const filteredByText = live
@@ -641,7 +642,7 @@ export function CourseFinder({
                 ? heldText(held, i18n.language)
                 : stored === 0
                   ? t("courses.noYearCourseCatalogIs", { year })
-                  : t("courses.noMatchingCoursesRemoveA")}
+                  : t("courses.finder.noMatchesInQuarter", { quarter })}
           </EmptyState>
         )}
         <div

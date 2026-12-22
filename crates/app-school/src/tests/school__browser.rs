@@ -298,7 +298,7 @@ async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
 
 // Native WebViews have no headless mode; drive their real Core coordinator
 // through page callbacks.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinations() {
     use crate::moodle::submission::{LmsModule, UploadFile};
     let (engine, browser, _) = engine();
@@ -329,21 +329,13 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&id=200",
     ] {
         assert!(engine
-            .prepare_submission(invalid, module, files(), messages())
+            .prepare_draft_upload(invalid, module, files(), messages())
             .is_err());
     }
-    let target = engine
-        .prepare_submission(
-            "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
-            module,
-            files(),
-            messages(),
-        )
-        .unwrap();
-    assert_eq!(
-        target,
-        "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission"
-    );
+    let page = "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100";
+    let prepare = || engine.prepare_draft_upload(page, module, files(), messages());
+    let first = prepare().unwrap();
+    let target = first.url.clone();
     engine
         .open(SchoolSite::ScienceLms, "web", go(&target))
         .unwrap();
@@ -383,10 +375,6 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         tokio::task::yield_now().await;
         assert_eq!(count_uploads(), if sequence == 1 { 0 } else { 1 });
     }
-    // The phone hands over a selection rather than a workspace, under a
-    // request of its own.
-    let page = "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100";
-    let prepare = || engine.prepare_draft_upload(page, module, files(), messages());
     let cancelled = prepare().unwrap();
     engine.cancel_submission(&cancelled.id);
     assert!(cancelled.uploaded().await.is_err());
@@ -412,14 +400,14 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         current.uploaded().await,
         Err(SubmissionError::Upload(_))
     ));
-    // A page that closes while its draft area is being read stops the upload.
+    // Leaving the page while its draft area is being read stops the upload.
     let leaving = prepare().unwrap();
     engine
         .navigate(SchoolSite::ScienceLms, &leaving.url)
         .unwrap();
     listener.page_loaded(loaded(id, 7, &leaving.url));
     tokio::task::yield_now().await;
-    engine.cancel_submission(&leaving.id);
+    engine.leave("web").unwrap();
     assert!(browser
         .commands
         .lock()
@@ -427,16 +415,30 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
         .iter()
         .any(|command| matches!(
             &command.command, BrowserAction::Eval(script)
-                if script.contains(&format!("{{\"cancelRequest\":\"{}\"}}", leaving.id))
+                if script.contains(r#""mode":"stop""#) && script.contains(&leaving.id)
         )));
     assert!(leaving.uploaded().await.is_err());
-    let expired = prepare().unwrap();
-    tokio::time::advance(std::time::Duration::from_secs(301)).await;
-    assert!(expired.uploaded().await.is_err());
-    let before_expired_callback = count_uploads();
-    listener.page_loaded(loaded(id, 8, &expired.url));
+    // Coming back to it uploads nothing.
+    let probed = count_uploads();
+    let back = SchoolWebEntry::Return {
+        url: leaving.url.clone(),
+    };
+    engine.open(SchoolSite::ScienceLms, "web", back).unwrap();
+    assert_eq!(count_uploads(), probed);
+
+    // Nor does a page left before it loaded.
+    let early = prepare().unwrap();
+    engine
+        .open(SchoolSite::ScienceLms, "web", go(&early.url))
+        .unwrap();
+    engine.leave("web").unwrap();
+    assert!(early.uploaded().await.is_err());
+    listener.page_loaded(loaded(id, 8, &early.url));
     tokio::task::yield_now().await;
-    assert_eq!(count_uploads(), before_expired_callback);
+    engine
+        .open(SchoolSite::ScienceLms, "web", SchoolWebEntry::Resume)
+        .unwrap();
+    assert_eq!(count_uploads(), probed);
 
     let failed = prepare().unwrap();
     engine

@@ -100,7 +100,7 @@ pub enum Suggestion {
     Course {
         row: FinderRowView,
         /// The course misses a condition already chosen: a typed name finds
-        /// a course in any quarter or department, listed after the ones that
+        /// a course of the term in any department, listed after the ones that
         /// fit and shown as outside the filters.
         outside: bool,
     },

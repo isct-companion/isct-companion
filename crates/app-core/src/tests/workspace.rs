@@ -51,16 +51,19 @@ fn settings_patch(fields: Value) -> WorkspaceIntent {
     }
 }
 
-fn add_courses(term: &str, offerings: Vec<Value>) -> WorkspaceIntent {
+/// Adds offerings the catalog publishes as given.
+fn add_courses(service: &WorkspaceService, offerings: &[Value]) -> WorkspaceIntent {
+    service.store.catalog_upsert_offerings(offerings).unwrap();
     WorkspaceIntent::AddCatalogCourses {
-        term_id: term.into(),
-        offerings,
+        offering_ids: offerings
+            .iter()
+            .map(|offering| offering["id"].as_str().unwrap().to_owned())
+            .collect(),
     }
 }
 
-fn undo_courses(term: &str, offerings: &[&str]) -> WorkspaceIntent {
+fn undo_courses(offerings: &[&str]) -> WorkspaceIntent {
     WorkspaceIntent::UndoCatalogCourses {
-        term_id: term.into(),
         offering_ids: offerings.iter().map(|id| (*id).to_owned()).collect(),
     }
 }
@@ -653,7 +656,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         test_support::{exams, science},
     };
     let service = service("exam-association");
-    let added = mutate(&service, add_courses("2026-3Q", vec![science("202602425")]));
+    let added = mutate(&service, add_courses(&service, &[science("202602425")]));
     let course_id = id_where(&added, "offeringId", "202602425");
     let publish = |raw| {
         let published = exams(raw);
@@ -866,7 +869,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         service.apply(link(second, Some(&course_id))),
         Err(DataError::InvalidInput(_))
     ));
-    let replanned = mutate(&service, add_courses("2026-3Q", vec![science("202602425")]));
+    let replanned = mutate(&service, add_courses(&service, &[science("202602425")]));
     for key in [first, second] {
         assert_eq!(
             view(&replanned, key).course_id.as_deref(),
@@ -916,14 +919,7 @@ fn a_course_form_is_judged_as_saving_judges_it() {
 }
 
 pub(crate) fn mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> ReadBack {
-    try_mutate(service, intent).unwrap()
-}
-
-fn try_mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> Result<ReadBack, DataError> {
-    if let WorkspaceIntent::AddCatalogCourses { offerings, .. } = &intent {
-        service.store.catalog_upsert_offerings(offerings).unwrap();
-    }
-    service.apply(intent)
+    service.apply(intent).unwrap()
 }
 
 fn course<'a>(snapshot: &'a ReadBack, id: &str) -> &'a Value {
@@ -964,7 +960,7 @@ fn systems() -> Value {
 #[test]
 fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     let add = |service: &WorkspaceService| {
-        let added = mutate(service, add_courses("2026-3Q", vec![systems()]));
+        let added = mutate(service, add_courses(service, &[systems()]));
         id_where(&added, "offeringId", "202600002")
     };
     let mark = |service: &WorkspaceService, course_id: &str, occurrence: &str, section_id| {
@@ -1080,7 +1076,7 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
 #[test]
 fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     let service = service("course-overlay");
-    let added = mutate(&service, add_courses("2026-3Q", vec![systems()]));
+    let added = mutate(&service, add_courses(&service, &[systems()]));
     let catalog_id = id_where(&added, "offeringId", "202600002");
     let manual = mutate(
         &service,
@@ -1200,10 +1196,8 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
 #[test]
 fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_ranges() {
     let service = service("catalog-course");
-    for (term, id) in [("2026-3Q", "202602375"), ("2026-4Q", "202602377")] {
-        let course = test_support::science(id);
-        mutate(&service, add_courses(term, vec![course]));
-    }
+    let courses = ["202602375", "202602377"].map(test_support::science);
+    mutate(&service, add_courses(&service, &courses));
     let switched = service
         .commit(settings_patch(json!({"contentLanguage": "ja"})))
         .unwrap();
@@ -1358,7 +1352,9 @@ fn calendar_exception_metadata_and_unique_date_are_core_owned() {
 }
 
 fn run(service: &WorkspaceService, intent: WorkspaceIntent) -> Result<Value, DataError> {
-    try_mutate(service, intent).map(|snapshot| Value::clone(&snapshot.workspace))
+    service
+        .apply(intent)
+        .map(|snapshot| Value::clone(&snapshot.workspace))
 }
 
 fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
@@ -1560,13 +1556,13 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
 }
 
 #[test]
-fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_whole_batch() {
+fn catalog_add_judges_every_placed_quarter_and_rejects_the_whole_batch() {
     use app_rules::workspace::study_profile::StudyStage::{Master, Undergraduate};
     let service = service("catalog-first-year");
     // Added before any study profile: an unknown identity does not block.
     mutate(
         &service,
-        add_courses("2026-3Q", vec![offering("202630300", "CSC.T301", &["3Q"])]),
+        add_courses(&service, &[offering("202630300", "CSC.T301", &["3Q"])]),
     );
     run(
         &service,
@@ -1580,22 +1576,14 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     )
     .unwrap();
     let allowed = offering("202630100", "CSC.T101", &["4Q"]);
-    let canonical = offering("202630209", "LAH.T209-01", &["3Q", "4Q"]);
-    service
-        .store
-        .catalog_upsert_offerings(&[allowed.clone(), canonical.clone()])
-        .unwrap();
+    let both = offering("202630209", "LAH.T209-01", &["3Q", "4Q"]);
+    let batch = add_courses(&service, &[allowed.clone(), both]);
     let before = service.read_back().unwrap();
 
-    // The requested 4Q is a master's term, but the stored offering would
-    // also be placed into undergraduate 3Q and must be rejected there, even
-    // though the submitted copy claims an allowed code. The allowed course
-    // in the same batch is not written either.
-    let mut submitted = canonical;
-    submitted["code"] = json!("CSC.T101");
-    let error = service
-        .apply(add_courses("2026-4Q", vec![allowed.clone(), submitted]))
-        .unwrap_err();
+    // 4Q is a master's term, but the 3Q–4Q offering would also be placed into
+    // undergraduate 3Q and must be rejected there. The allowed course in the
+    // same batch is not written either.
+    let error = service.apply(batch).unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
     let rejected = service.read_back().unwrap();
     assert_eq!(rejected.seq, before.seq);
@@ -1606,7 +1594,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
 
-    let accepted = run(&service, add_courses("2026-4Q", vec![allowed])).unwrap();
+    let accepted = run(&service, add_courses(&service, &[allowed])).unwrap();
     assert!(rows(&accepted, "courses")
         .unwrap()
         .any(|course| is_live(course) && course["code"] == "CSC.T101"));
@@ -1643,8 +1631,7 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
 #[test]
 fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let service = service("catalog-quarters");
-    let add =
-        |term: &str, offering: Value| run(&service, add_courses(term, vec![offering])).unwrap();
+    let add = |offering: Value| run(&service, add_courses(&service, &[offering])).unwrap();
     // A draft's course identity survives removal and can be used on re-add.
     let id = |offering: &str| -> String {
         rows(&service.read_back().unwrap().workspace, "planItems")
@@ -1655,16 +1642,12 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
             .unwrap()
             .to_string()
     };
-    // A 3Q–4Q offering added outside its quarters stays in the quarter on screen.
-    let outside = add("2026-2Q", offering("202630030", "CCC.C300", &["3Q", "4Q"]));
-    assert_eq!(placed_terms(&outside, &id("202630030")), vec!["2026-2Q"]);
-
-    add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
-    add("2026-4Q", offering("202630020", "BBB.B200", &["4Q"]));
+    add(offering("202630010", "AAA.A100", &["3Q"]));
+    add(offering("202630020", "BBB.B200", &["4Q"]));
     let before = live_plans(&service.read_back().unwrap().workspace);
-    // Added in 3Q, the 3Q–4Q offering goes into both quarters, beside the draft
-    // it clashes with in 3Q.
-    let added = add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
+    // Now published as 3Q–4Q, the offering goes into both quarters, beside the
+    // draft it clashes with in 3Q.
+    let added = add(offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     assert_eq!(
         placed_terms(&added, &id("202630020")),
         vec!["2026-3Q", "2026-4Q"]
@@ -1675,8 +1658,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
         .find(|row| row["id"] == id("202630020"))
         .unwrap();
     assert_eq!(
-        course["termId"], "2026-4Q",
-        "an existing course keeps its quarter"
+        course["termId"], "2026-3Q",
+        "a course starts in the first quarter it is taught in"
     );
     // The snapshot reads the offering an added course names from the catalog.
     let snapshot = service.read_back().unwrap();
@@ -1686,7 +1669,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
 
     // Undo removes the 3Q plan item the add placed and keeps the earlier 4Q
     // one.
-    let undo = || undo_courses("2026-3Q", &["202630020"]);
+    let undo = || undo_courses(&["202630020"]);
     let undone = run(&service, undo()).unwrap();
     assert_eq!(live_plans(&undone), before);
     assert!(matches!(
@@ -1695,7 +1678,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     ));
 
     // Desktop removal takes the course out of every planned quarter.
-    add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
+    add(offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     let course_id = id("202630020");
     let current = service.read_back().unwrap();
     let overview = |term: &str| {
@@ -1775,8 +1758,8 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let batch = mutate(
         &service,
         add_courses(
-            "2026-3Q",
-            vec![
+            &service,
+            &[
                 offering("202630010", "AAA.A100", &["3Q"]),
                 offering("202630020", "BBB.B200", &["3Q", "4Q"]),
             ],
@@ -1784,17 +1767,14 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     );
     assert!(!placed_terms(&batch.workspace, &id("202630010")).is_empty());
     assert!(!placed_terms(&batch.workspace, &id("202630020")).is_empty());
-    let undone = mutate(
-        &service,
-        undo_courses("2026-3Q", &["202630010", "202630020"]),
-    );
+    let undone = mutate(&service, undo_courses(&["202630010", "202630020"]));
     assert_eq!(live_plans(&undone.workspace), before_batch);
 
     let backup = backup::BackupService::new(service.store.clone());
     let before_add = backup.snapshot().unwrap();
-    add("2026-3Q", offering("202630010", "AAA.A100", &["3Q"]));
+    add(offering("202630010", "AAA.A100", &["3Q"]));
     let with_plan = backup.snapshot().unwrap();
-    add("2026-3Q", offering("202630020", "BBB.B200", &["3Q", "4Q"]));
+    add(offering("202630020", "BBB.B200", &["3Q", "4Q"]));
     backup
         .restore(&before_add, store::WorkspaceChangeSource::CloudRestore)
         .unwrap();
@@ -1810,7 +1790,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let other_device = self::service("catalog-plan-merged");
     mutate(
         &other_device,
-        add_courses("2026-3Q", vec![offering("202630010", "AAA.A100", &["3Q"])]),
+        add_courses(&other_device, &[offering("202630010", "AAA.A100", &["3Q"])]),
     );
     backup::BackupService::new(other_device.store.clone())
         .apply(&with_plan, store::WorkspaceChangeSource::CloudSync)
@@ -1835,7 +1815,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     );
     let mut revised = offering("202630010", "AAA.A100", &["3Q"]);
     revised["schedule"][0]["day"] = 2.into();
-    let refreshed = mutate(&other_device, add_courses("2026-3Q", vec![revised]));
+    let refreshed = mutate(&other_device, add_courses(&other_device, &[revised]));
     let check_tuesday = |workspace: &Value| {
         let courses = occurrence::scheduled_courses(workspace, "2026-3Q");
         assert_eq!(courses.len(), 1);
@@ -1869,7 +1849,7 @@ fn old_catalog_drafts_keep_their_own_edits_across_reopen_sync_and_restore() {
     let origin = service("old-catalog-draft");
     mutate(
         &origin,
-        add_courses(term, vec![offering("202630010", "AAA.A100", &["3Q"])]),
+        add_courses(&origin, &[offering("202630010", "AAA.A100", &["3Q"])]),
     );
     let mut old = origin.store.export_document().unwrap();
     let old_id = Uuid::now_v7().to_string();
@@ -1948,23 +1928,19 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     }
 
     let service = service("concurrent-catalog-undo");
-    let course = offering("202630010", "AAA.A100", &["3Q"]);
-    service
-        .store
-        .catalog_upsert_offerings(std::slice::from_ref(&course))
-        .unwrap();
+    let add = add_courses(&service, &[offering("202630010", "AAA.A100", &["3Q"])]);
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     service.store.observe(Arc::new(PauseCommit(Mutex::new(Some((
         entered_tx, release_rx,
     ))))));
     std::thread::scope(|scope| {
-        let add = scope.spawn(|| run(&service, add_courses("2026-3Q", vec![course])));
+        let add = scope.spawn(|| run(&service, add));
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let (finished_tx, finished_rx) = mpsc::channel();
         let current = &service;
         let undo = scope.spawn(move || {
-            let result = current.commit(undo_courses("2026-3Q", &["202630010"]));
+            let result = current.commit(undo_courses(&["202630010"]));
             finished_tx.send(()).unwrap();
             result
         });
@@ -2075,9 +2051,9 @@ use app_rules::{
     workspace::{checks, colors, periods, study_profile},
 };
 
-/// A device that plans these published courses in `term`, with the published
-/// calendar, and each course's id there.
-fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
+/// A device that plans these published courses, with the published calendar,
+/// and each course's id there.
+fn planning(name: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
     let service = service(name);
     let calendar = serde_json::from_str(include_str!(
         "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
@@ -2089,7 +2065,7 @@ fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, V
             app_local::ingest::subscriptions::apply_reference(tx, Some(&calendar), None)
         })
         .unwrap();
-    let added = mutate(&service, add_courses(term, offerings.to_vec()));
+    let added = mutate(&service, add_courses(&service, offerings));
     let ids = offerings
         .iter()
         .map(|offering| id_where(&added, "offeringId", offering["id"].as_str().unwrap()))
@@ -2150,7 +2126,7 @@ fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
 #[test]
 fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     let offering = test_support::science("202602375");
-    let (mac, ids) = planning("rooms-mac", "2026-3Q", std::slice::from_ref(&offering));
+    let (mac, ids) = planning("rooms-mac", std::slice::from_ref(&offering));
     let id = ids[0].as_str();
     let monday = |date: &str| format!("{id}-weekly-0-{date}");
     let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
@@ -2197,7 +2173,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     set_room(&mac, &second, "W9-321", RoomScope::Slot).unwrap();
 
     // Two devices that each set another class keep both.
-    let (pc, there) = planning("rooms-pc", "2026-3Q", &[offering]);
+    let (pc, there) = planning("rooms-pc", &[offering]);
     let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
     set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
     mac.store
@@ -2306,7 +2282,7 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
 /// A course of the person's own has no school room: its meeting takes the room.
 #[test]
 fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
-    let (service, _) = planning("rooms-own", "2026-3Q", &[]);
+    let (service, _) = planning("rooms-own", &[]);
     let saved = mutate(
         &service,
         WorkspaceIntent::SaveCourse {
@@ -2352,7 +2328,7 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
         ("M-178", "", "M-103"),
         ("M-103", "M-103", "M-103"),
     ] {
-        let (service, ids) = planning("rooms-changed", "2026-4Q", std::slice::from_ref(&before));
+        let (service, ids) = planning("rooms-changed", std::slice::from_ref(&before));
         let id = ids[0].as_str();
         let key = format!("{id}-weekly-0-2026-12-11");
         let flagged = |snapshot: &ReadBack| {
@@ -2388,7 +2364,7 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
 #[test]
 fn a_room_set_on_a_class_published_twice_keeps_it_one() {
     let offering = test_support::science("202630177");
-    let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
+    let (service, ids) = planning("rooms-doubled", &[offering]);
     let classes = |snapshot: &ReadBack| {
         occurrence::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]
             .meetings

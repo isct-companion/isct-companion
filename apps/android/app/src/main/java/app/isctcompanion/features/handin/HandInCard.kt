@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +53,7 @@ fun HandInCard(assignment: AssignmentDetail) {
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         scope.launch { SharedInbox.receive(context, it, target) }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(32)) {
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) {
         scope.launch { SharedInbox.receive(context, it, target) }
     }
     val drop = remember(target) {
@@ -95,7 +94,6 @@ fun HandInCard(assignment: AssignmentDetail) {
         ) {
             Icon(Icons.Rounded.UploadFile, null, tint = Theme.colors.accent)
             Text(t("handIn.tapToChoose"), fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
-            Text(t("handIn.upTo32Files20"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         }
         TextButton(
             onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },

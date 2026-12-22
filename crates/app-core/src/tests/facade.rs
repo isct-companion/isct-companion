@@ -1168,7 +1168,7 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
 }
 
 /// The desktop builds the finder before the first search: the catalog of the
-/// quarter the planner opens on, which that search then reuses instead of
+/// year the planner opens on, which that search then reuses instead of
 /// building its own.
 #[test]
 fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
@@ -1187,12 +1187,11 @@ fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
     else {
         panic!("no overview");
     };
-    let term = overview.courses_term;
+    // The year the planner opens on, in the quarter of the seeded course.
+    let year = &overview.courses_term[..4];
+    let request = json!({"year":year.parse::<u16>().unwrap(),"term":format!("{year}-3Q")});
     let page = core
-        .finder_query(
-            serde_json::from_value(json!({"year":term[..4].parse::<u16>().unwrap(),"term":term}))
-                .unwrap(),
-        )
+        .finder_query(serde_json::from_value(request).unwrap())
         .unwrap();
     assert!(page.stored > 0);
     assert!(Arc::ptr_eq(&prepared, &core.finder.built().unwrap()));

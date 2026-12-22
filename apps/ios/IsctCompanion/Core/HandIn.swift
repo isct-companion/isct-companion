@@ -50,9 +50,10 @@ final class InboxModel {
     func waitForUpload(_ id: String, web: WebRouter) async {
         guard let upload, upload.id == id else { return }
         do {
-            try await upload.receipt.uploaded()
+            let clean = try await upload.receipt.uploaded()
             guard !Task.isCancelled, self.upload?.id == id else { return }
             closeUpload(id)
+            if clean { ReviewPrompt.shared.accomplish() }
         } catch {
             guard !Task.isCancelled, self.upload?.id == id else { return }
             web.cancelHandIn(id)

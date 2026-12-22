@@ -29,20 +29,18 @@ pub struct FinderClash {
 
 /// The weekly timetable of the quarter on screen and of the rest of its
 /// year, where a course added now may be planned too.
-pub(crate) struct Timetable<'a> {
-    term: &'a str,
+pub(crate) struct Timetable {
     on_screen: PlanningWeek,
     others: Vec<(String, PlanningWeek)>,
     teaching: Vec<TeachingPeriod>,
 }
 
-impl<'a> Timetable<'a> {
-    pub(crate) fn new(workspace: &Value, term: &'a str) -> Result<Self, RuleError> {
+impl Timetable {
+    pub(crate) fn new(workspace: &Value, term: &str) -> Result<Self, RuleError> {
         // Clashes need no room names.
         let week = |term: &str| planning_week(workspace, &Rooms::default(), term);
         let year = term.split('-').next().unwrap_or_default();
         Ok(Self {
-            term,
             on_screen: week(term)?,
             others: ["1Q", "2Q", "3Q", "4Q"]
                 .map(|quarter| format!("{year}-{quarter}"))
@@ -80,7 +78,7 @@ impl<'a> Timetable<'a> {
         if classes.is_empty() {
             return found;
         }
-        let planned = catalog_plan_terms(offering, self.term);
+        let planned = catalog_plan_terms(offering);
         let others = self
             .others
             .iter()

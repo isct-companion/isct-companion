@@ -1,4 +1,5 @@
 import IsctCore
+import StoreKit
 import SwiftUI
 
 @MainActor @Observable
@@ -83,10 +84,13 @@ struct AppNoticeLayer: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.requestReview) private var requestReview
     @AppStorage(Guide.welcomeKey) private var welcomed = false
     @State private var welcome = false
     @State private var dialog: AppNotices.Dialog?
     let blocked: Bool
+    /// 今日 itself is showing, with nothing opened from it.
+    let atToday: Bool
     /// The tab bar's height; a toast outside the TabView has to clear it itself.
     let tabBar: CGFloat
     let connect: () -> Void
@@ -94,6 +98,14 @@ struct AppNoticeLayer: ViewModifier {
 
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
+
+    /// Back on 今日 after something went through, with nothing else to say
+    /// and no sign-in or sync problem showing.
+    private var reviewMoment: Bool {
+        ReviewPrompt.shared.accomplished && atToday && interactive && !busy && welcomed && dialog == nil
+            && model.notices.requests.isEmpty && model.notices.feedback == nil && model.undo == nil
+            && model.updateOffer == nil && model.problem == nil && model.syncSnapshot?.problem == nil
+    }
 
     private struct Eligibility: Equatable {
         let interactive, busy, welcomed: Bool
@@ -137,6 +149,13 @@ struct AppNoticeLayer: ViewModifier {
                 if let message = shown.message { Text(message) }
             }
             .onChange(of: eligibility, initial: true) { _, _ in advance() }
+            .task(id: reviewMoment) {
+                guard reviewMoment else { return }
+                // A pause, so the request does not land on the next tap.
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, ReviewPrompt.shared.take() else { return }
+                requestReview()
+            }
             .overlay(alignment: .bottom) {
                 Group {
                     if let undo = model.undo {
