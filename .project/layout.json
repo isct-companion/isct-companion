@@ -87,8 +87,12 @@
  {"kind":"object","name":"学校账号存储项","def":"系统安全存储里存放两个学校账号凭据的那一项"},
  {"kind":"object","name":"未验证的凭据","def":"还没有被学校接受的学校账号凭据"},
  {"kind":"object","name":"系统安全存储解锁","def":"读取系统安全存储中机密内容的操作"}]},
-{"id":"t27","title":"课程、日程与考试","kind":"behavior","desc":"课程身份、上课日期、学分、固定日程、考试列表与校正","members":["approach/calendar-actual-dates","approach/catalog-eligibility-evidence","approach/course-internal-id","approach/credit-split-by-quarter","approach/exam-correction-conflicts","approach/exam-unified-read-model","approach/physics-class-groups","assum/wellness-two-sections-one-grade","d/86vp5q","goal/weekly-commitments-only"],"names":[
- {"kind":"object","name":"每周固定日程","def":"每周固定的日程"}]},
+{"id":"t27","title":"课程、日程与考试","kind":"behavior","desc":"课程身份、上课日期、学分、固定日程、考试列表与校正","members":["approach/calendar-actual-dates","approach/catalog-eligibility-evidence","approach/course-internal-id","approach/credit-split-by-quarter","approach/exam-correction-conflicts","approach/exam-unified-read-model","approach/physics-class-groups","assum/wellness-two-sections-one-grade","d/86vp5q","d/akfyqz","goal/weekly-commitments-only"],"names":[
+ {"kind":"cond","name":"在选课计划里","def":"同一门课是否还有选课计划，取值为是或否"},
+ {"kind":"cond","name":"选课状态","def":"选课记录的状态，取值为已退课或其他"},
+ {"kind":"object","name":"每周固定日程","def":"每周固定的日程"},
+ {"kind":"object","name":"退课的课","def":"选课记录状态为已退课的课程"},
+ {"kind":"object","name":"选课判定","def":"判断哪些课算用户选了的规则"}]},
 {"id":"t28","title":"LMS 与学校页面读取","kind":"behavior","desc":"LMS token 与 cookie 读取、学校页面的解析边界和入库规则","members":["approach/lms-timetable-read-depth","approach/lms-token-rest-transport","approach/school-provider-boundary","assum/lms-token-lifetime","constraint/lms-generic-structure","d/sgfx8a"],"names":[
  {"kind":"cond","name":"场景","def":"产品是否要换到另一所学校"},
  {"kind":"cond","name":"脚本输出","def":"网页脚本的输出是否已被解析器接受"},
