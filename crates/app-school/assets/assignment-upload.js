@@ -3,23 +3,9 @@
 // lists the files again in place. Reloading would make a new draft area.
 (request => {
   const STATUS = 'isct-assignment-upload-status';
-  if (request.cancelRequest) {
-    // A cancel can reach the UI thread before the probe evaluation.
-    (globalThis.__isctCancelledAssignmentUploads ??= new Set()).add(request.cancelRequest);
-    if (globalThis.__isctAssignmentUpload === request.cancelRequest) document.getElementById(STATUS)?.remove();
-    return;
-  }
   const none = JSON.stringify(null);
-  if (globalThis.__isctCancelledAssignmentUploads?.has(request.request)) return none;
-  const target = new URL(request.url);
-  const here = new URL(location.href);
-  const matches = here.searchParams.getAll('id').length === 1 && here.searchParams.getAll('action').length === 1 &&
-    here.origin === target.origin && here.pathname === target.pathname &&
-    here.searchParams.get('id') === target.searchParams.get('id') &&
-    here.searchParams.get('action') === 'editsubmission' &&
-    (!request.scoped || (here.searchParams.getAll('isctDraftRequest').length === 1 &&
-      here.searchParams.get('isctDraftRequest') === request.request));
-  if (!matches) return none;
+  // The address names the one upload its page takes.
+  if (new URL(location.href).searchParams.get('isctDraftRequest') !== request.request) return none;
   const input = document.querySelector('input[name="files_filemanager"]');
   const show = () => {
     let status = document.getElementById(STATUS);
@@ -27,20 +13,28 @@
       status = document.createElement('p');
       status.setAttribute('role', 'status');
       status.id = STATUS;
-      (input?.form || document.body).prepend(status);
+      (input?.form || document.querySelector('#region-main') || document.body).prepend(status);
     }
     status.textContent = request.status;
   };
+  if (request.mode === 'stop') {
+    // A stop can reach the UI thread before the probe it ends.
+    globalThis.__isctAssignmentUploadStopped = true;
+    show();
+    return;
+  }
+  if (globalThis.__isctAssignmentUploadStopped) return none;
   if (request.mode === 'probe') {
+    globalThis.__isctAssignmentUpload = true;
     const draft = Number(input?.value);
     if (!input?.form || input.disabled || input.closest('.disabled') || !Number.isSafeInteger(draft) || draft <= 0) {
       return none;
     }
-    globalThis.__isctAssignmentUpload = request.request;
     show();
     return JSON.stringify({ draft });
   }
-  if (globalThis.__isctAssignmentUpload !== request.request) return;
+  // Another document at the same address, after a reload, has a draft area of its own.
+  if (!globalThis.__isctAssignmentUpload) return;
   show();
   // Moodle keeps no handle on its file manager; the path bar's root folder
   // is the one control that fetches the list again, and only outside the

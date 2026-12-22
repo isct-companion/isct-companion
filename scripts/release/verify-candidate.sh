@@ -25,7 +25,7 @@ verify_tree() {
 
 # A release PR builds GitHub's test merge. Its first parent is main, just
 # like the final squash commit. The version comparison survives tag moves
-# and retries, so a refresh can never turn into an App Store submission.
+# and retries, so a retry reaches the same decision.
 release_kind() {
   local version=$1 sha=$2 previous
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ ]] || fail "Invalid version or commit."

@@ -25,9 +25,17 @@ platform :ios do
     versions = app.get_app_store_versions(filter: { platform: "IOS" })
     current = versions.find { |v| v.version_string == version_number }
     # Re-running a completed submission must never replace an in-review build.
+    submitted = %w[WAITING_FOR_REVIEW IN_REVIEW WAITING_FOR_EXPORT_COMPLIANCE ACCEPTED
+                   PENDING_CONTRACT PENDING_APPLE_RELEASE PENDING_DEVELOPER_RELEASE
+                   PROCESSING_FOR_APP_STORE PREORDER_READY_FOR_SALE READY_FOR_SALE
+                   REPLACED_WITH_NEW_VERSION REMOVED_FROM_SALE DEVELOPER_REMOVED_FROM_SALE]
     editable = %w[PREPARE_FOR_SUBMISSION DEVELOPER_REJECTED REJECTED METADATA_REJECTED]
-    if mode != "inspect" && current && !editable.include?(current.app_store_state)
-      UI.success("#{version_number} already #{current.app_store_state}; leaving it in place")
+    if mode != "inspect" && current && submitted.include?(current.app_store_state)
+      UI.success("#{version_number} (#{current.build&.version}) already #{current.app_store_state}; leaving it in place")
+    elsif mode != "inspect" && current && !editable.include?(current.app_store_state)
+      # READY_FOR_REVIEW, for one: an earlier run added the version to a
+      # review submission and stopped before sending it.
+      UI.user_error!("#{version_number} is #{current.app_store_state}, not submitted; resolve it in App Store Connect, then run again")
     elsif mode != "inspect"
       builds = []
       30.times do |attempt|
@@ -112,11 +120,16 @@ platform :ios do
         current.get_app_store_version_localizations.each { |l| l.update(attributes: { whatsNew: notes }) }
       end
       if mode == "submit"
+        # deliver sets the release type only with the metadata it skips here.
+        after_approval = Spaceship::ConnectAPI::AppStoreVersion::ReleaseType::AFTER_APPROVAL
+        unless current.update(attributes: { releaseType: after_approval }).release_type == after_approval
+          UI.user_error!("#{version_number} is not set to release after approval")
+        end
         upload_to_app_store(
           api_key: key, app_identifier: "app.isctcompanion", platform: "ios",
           app_version: version_number, build_number: build.version,
           skip_binary_upload: true, skip_metadata: true, skip_screenshots: true,
-          submit_for_review: true, automatic_release: true, force: true,
+          submit_for_review: true, force: true,
           precheck_include_in_app_purchases: false,
           submission_information: { export_compliance_uses_encryption: false }
         )
@@ -136,7 +149,7 @@ platform :ios do
         release_type: v.release_type, build: v.build&.version,
         localizations: v.get_app_store_version_localizations.map do |l|
           { locale: l.locale, description_present: !l.description.to_s.empty?,
-            support_url: l.support_url, screenshots: l.get_app_screenshot_sets.map do |s|
+            keywords: l.keywords, support_url: l.support_url, screenshots: l.get_app_screenshot_sets.map do |s|
               { display_type: s.screenshot_display_type, files: s.app_screenshots.map do |f|
                 { name: f.file_name, checksum: f.source_file_checksum, state: f.asset_delivery_state }
               end }

@@ -11,6 +11,7 @@ use crate::text::locale::{ContentLanguage, Localized};
 use crate::workspace::records::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -52,7 +53,7 @@ impl FinderDepartment {
 /// with syllabus links and search text, and the subject registry the study
 /// guide's rows are matched through.
 pub struct FinderCatalog {
-    pub(crate) courses: Vec<IndexedCourse>,
+    pub(crate) courses: Vec<Arc<IndexedCourse>>,
     pub(crate) subjects: SubjectIndex,
     pub(crate) language: ContentLanguage,
 }
@@ -70,7 +71,7 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                IndexedCourse::new(course, rooms)
+                Arc::new(IndexedCourse::new(course, rooms))
             })
             .collect();
         Self {

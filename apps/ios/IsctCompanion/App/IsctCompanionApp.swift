@@ -263,7 +263,13 @@ struct RootView: View {
         }
         .onChange(of: stacked, initial: true) { _, stacked in navigator.setWorkbench(!stacked) }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { inbox.refresh() }
+            switch phase {
+            case .active:
+                inbox.refresh()
+                ReviewPrompt.shared.opened()
+            case .background: ReviewPrompt.shared.left()
+            default: break
+            }
         }
         .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
@@ -299,6 +305,7 @@ struct RootView: View {
         }
         .modifier(AppNoticeLayer(
             blocked: inbox.transfer != nil || calendarFile != nil || campusMapRequest != nil || !web.downloads.isEmpty,
+            atToday: navigator.tab == .today && navigator.bench == nil && navigator.paths[.today]?.isEmpty != false,
             tabBar: stacked ? max(0, pageBottom - proxy.safeAreaInsets.bottom) : 0,
             connect: {
                 navigator.tab = .today

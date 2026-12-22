@@ -9747,8 +9747,7 @@ checks:
     persona: international-student
     preconditions: |
       iOS simulator and Android emulator builds of this commit, UI in
-      English, signed in to Science Tokyo with an eligible file assignment
-      and the network turned off.
+      English, signed in to Science Tokyo, with the network turned off.
     steps:
       - action: |
           Pull to refresh on Today with the network off.
@@ -9756,18 +9755,11 @@ checks:
           Core answers with a code as the SDK error's detail; text such as
           "network" or "offline" on screen means the shell showed the code
           itself instead of `error.<code>`.
-      - action: |
-          Turn the network on, select files totaling more than 20 MiB in an
-          assignment's hand-in.
-        reason: |
-          A Core validation failure must read as its catalog copy, not as
-          "Invalid input: …" from the SDK error's description.
     observe: |
-      The Today status line and the hand-in sheet's error text on each
-      device.
+      The Today status line on each device.
     expected: |
-      Both failures show plain English copy from the catalog on iOS and on
-      Android, with no code names or "Invalid input:" prefixes.
+      The failure shows plain English copy from the catalog on iOS and on
+      Android, with no code name.
     why_manual: |
       Needs the native shells running on a simulator and an emulator; the
       shells' message mapping has no automated suite.

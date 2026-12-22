@@ -9,7 +9,7 @@ use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
 use crate::text::locale::pick;
 use crate::workspace::records::{array, text_or_empty as text};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
 
 /// A catalog row as the finder lists it, its names in the content language,
@@ -110,7 +110,6 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .as_str()
             .map(crate::rooms::key)
             .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(&needle))),
-        "quarter" => array(course, "quarters").contains(&json!(format!("{}Q", v))),
         "time" => weekly(course).any(|s| {
             (v.get("day").is_none() || v.get("day") == s.get("day"))
                 && v.get("from").and_then(Value::as_u64).is_none_or(|from| {
@@ -286,7 +285,7 @@ pub(crate) fn suggest(
         for key in if exclude {
             &["集中", "特課研", "英語", "演習"][..]
         } else {
-            &["curr", "推荐", "空き", "講義", "演習", "英語"][..]
+            &["推荐", "空き", "講義", "演習", "英語"][..]
         } {
             add(key, &mut out);
         }

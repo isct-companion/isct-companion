@@ -10,53 +10,31 @@ use app_rules::{
 
 #[derive(Clone)]
 pub(crate) struct CatalogAddReceipt {
-    term_id: String,
     offering_ids: Vec<String>,
     /// The plan rows it added or brought back.
     added: Vec<Value>,
-    #[cfg(feature = "agent")]
-    pub(crate) placements: Vec<CatalogPlacement>,
 }
 
-#[cfg(feature = "agent")]
-#[derive(Clone)]
-pub(crate) struct CatalogPlacement {
-    pub(crate) course_id: String,
-    pub(crate) plan_id: String,
-    pub(crate) term_id: String,
-}
-
-pub(super) fn add_catalog_courses(
+/// Plans the offerings beside whatever is on the timetable, each in every
+/// quarter it is taught in: an add takes nothing else off it.
+pub(crate) fn add_catalog_courses(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    term_id: &str,
-    offerings: Vec<Value>,
+    mut offering_ids: Vec<String>,
 ) -> Result<CatalogAddReceipt, DataError> {
-    let offerings = offerings
+    offering_ids.sort();
+    offering_ids.dedup();
+    let offerings = offering_ids
         .iter()
-        .map(|submitted| {
-            let id = string(submitted, "id")?;
+        .map(|id| {
             write.catalog_row(id)?.ok_or_else(|| {
                 DataError::InvalidInput(format!("catalog offering {id} is no longer available"))
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    plan_catalog_courses(write, current, term_id, offerings)
-}
-
-/// Plans the offerings beside whatever is on the timetable: an add takes
-/// nothing else off it.
-pub(crate) fn plan_catalog_courses(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    term_id: &str,
-    offerings: Vec<Value>,
-) -> Result<CatalogAddReceipt, DataError> {
-    let plan_year = validate_term(term_id)?.year;
     let teaching_periods = app_rules::workspace::periods::teaching_periods(current)?;
     for offering in &offerings {
-        for plan_term in catalog_plan_terms(offering, term_id) {
-            validate_term(&plan_term)?;
+        for plan_term in catalog_plan_terms(offering) {
             let eligibility = catalog_course_eligibility(current, &plan_term, offering);
             if let Some(message) = ineligibility_message(offering, eligibility) {
                 return Err(DataError::InvalidInput(message));
@@ -64,58 +42,51 @@ pub(crate) fn plan_catalog_courses(
         }
     }
     let language = ContentLanguage::of(current);
-    let mut offering_ids = offerings
-        .iter()
-        .map(|offering| string(offering, "id").map(str::to_string))
-        .collect::<Result<Vec<_>, _>>()?;
-    offering_ids.sort();
-    offering_ids.dedup();
     // Work with persisted plan rows so receipt checks keep the record's own
     // identity and revision even when its course is projected to another id.
     let mut descriptions = write.rows("manual_courses")?;
     let mut plans = write.rows("plan_items")?;
     let mut added = Vec::new();
-    #[cfg(feature = "agent")]
-    let mut placements = Vec::new();
     for offering in offerings {
         let offering_id = string(&offering, "id")?;
-        let year = offering
-            .get("year")
-            .and_then(Value::as_i64)
-            .unwrap_or(i64::from(plan_year));
-        let course_id = write.offering_course_id(
-            i32::try_from(year).map_err(|_| "academic year is invalid")?,
-            offering_id,
-        )?;
+        let plan_terms = catalog_plan_terms(&offering);
+        let first_term = plan_terms.first().ok_or_else(|| {
+            DataError::InvalidInput(format!("catalog offering {offering_id} has no quarter"))
+        })?;
+        let plan_year = validate_term(first_term)?.year;
+        let course_id = write.offering_course_id(plan_year, offering_id)?;
         let descriptor = app_rules::merge::drafts::description(&descriptions, offering_id);
         let draft = match descriptor {
             Some(previous) => {
                 let mut refreshed = previous.clone();
+                refreshed["termId"] = json!(first_term);
                 refreshed["meetings"] = catalog_meetings(&offering, &teaching_periods)?;
-                if refreshed["meetings"] != previous["meetings"] {
+                if refreshed != *previous {
                     write.put("manual_courses", refreshed, revision(previous))?
                 } else {
                     refreshed
                 }
             }
             None => {
-                let id = format!("catalog-description:{year}:{offering_id}");
-                let row =
-                    planned_catalog_course(&offering, &id, term_id, language, &teaching_periods)?;
+                let id = format!("catalog-description:{plan_year}:{offering_id}");
+                let row = planned_catalog_course(
+                    &offering,
+                    &id,
+                    first_term,
+                    language,
+                    &teaching_periods,
+                )?;
                 write.put("manual_courses", row, Some(0))?
             }
         };
         descriptions.retain(|row| row["id"] != draft["id"]);
         descriptions.push(draft);
-        for plan_term in catalog_plan_terms(&offering, term_id) {
-            let existing = plans.iter().find(|row| {
+        for plan_term in plan_terms {
+            let planned = plans.iter().any(|row| {
                 is_live(row) && row["termId"] == plan_term && row["offeringId"] == offering_id
             });
-            let plan_id = match existing {
-                Some(row) => string(row, "id")?.to_owned(),
-                None => format!("catalog-plan:{plan_term}:{offering_id}"),
-            };
-            if existing.is_none() {
+            if !planned {
+                let plan_id = format!("catalog-plan:{plan_term}:{offering_id}");
                 let row = match plans.iter().find(|row| row["id"] == plan_id) {
                     Some(removed) => {
                         let mut revived = removed.clone();
@@ -133,20 +104,11 @@ pub(crate) fn plan_catalog_courses(
                 plans.push(row.clone());
                 added.push(row);
             }
-            #[cfg(feature = "agent")]
-            placements.push(CatalogPlacement {
-                course_id: course_id.clone(),
-                plan_id,
-                term_id: plan_term,
-            });
         }
     }
     Ok(CatalogAddReceipt {
-        term_id: term_id.into(),
         offering_ids,
         added,
-        #[cfg(feature = "agent")]
-        placements,
     })
 }
 
@@ -176,15 +138,13 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
 /// affected plans still match the add's result.
 pub(super) fn undo_catalog_courses(
     write: &WorkspaceWrite<'_, '_>,
-    term_id: &str,
     mut offering_ids: Vec<String>,
     receipt: Option<CatalogAddReceipt>,
 ) -> Result<(), DataError> {
-    validate_term(term_id)?;
     offering_ids.sort();
     offering_ids.dedup();
     let receipt = receipt
-        .filter(|receipt| receipt.term_id == term_id && receipt.offering_ids == offering_ids)
+        .filter(|receipt| receipt.offering_ids == offering_ids)
         .ok_or_else(|| "this add can no longer be undone".to_string())?;
     let plans = write.rows("plan_items")?;
     if !receipt.added.iter().all(|row| plans.contains(row)) {

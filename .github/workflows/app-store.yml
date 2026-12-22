@@ -70,12 +70,10 @@ jobs:
           case "$mode" in
             auto)
               test -n "$BUILD_NUMBER" || { echo 'Expected the uploaded build number'; exit 1; }
-              source=$(bash "$verify" tag "$tag" "$GITHUB_SHA")
-              case "$source" in
-                initial) mode=submit ;;
-                refresh) mode=prepare ;;
-                *) echo "Unknown release source: $source" >&2; exit 1 ;;
-              esac
+              bash "$verify" tag "$tag" "$GITHUB_SHA"
+              # A refresh submits too: the first run may have failed before it
+              # did. The lane leaves a version in review or on sale in place.
+              mode=submit
               ;;
             submit)
               sha=$(bash "$verify" tag-commit "$tag")

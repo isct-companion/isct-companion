@@ -1,11 +1,11 @@
 use super::*;
 use crate::text::locale::ContentLanguage;
+use serde_json::json;
 
 #[test]
 fn finder_query_grammar() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("finder-grammar.json")).unwrap();
     let ctx = FinderContext {
-        current_quarter: 3,
         departments: SyllabusDepartment::all()
             .iter()
             .map(|d| FinderDepartment::shown(d, ContentLanguage::En))

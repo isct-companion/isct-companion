@@ -44,7 +44,8 @@ pub fn prepare_workspace_submission(
     messages: SubmissionMessages,
 ) -> Result<String, SubmissionError> {
     let (module, files) = selection(store, page, paths)?;
-    browser.prepare_submission(page, module, files, messages)
+    let upload = browser.prepare_draft_upload(page, module, files, messages)?;
+    Ok(upload.url)
 }
 
 /// The LMS module of the draft page `page` and the chosen files.

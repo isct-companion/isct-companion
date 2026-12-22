@@ -50,8 +50,8 @@ an existing published stable release. The workflow fast-forwards its tag,
 enables `replace_existing` and publishes the verified PR packages. A lower
 version or a tag that would need a forced update stops the release.
 
-With App Store promotion enabled, the uploaded TestFlight build updates the
-editable App Store draft. Review submission for a refresh stays manual.
+With App Store promotion enabled, a refresh submits the uploaded TestFlight
+build for review unless this version is already in review or on sale.
 
 ## Publication
 
