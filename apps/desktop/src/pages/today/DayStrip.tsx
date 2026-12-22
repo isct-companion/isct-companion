@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { deadlineTone } from "../../components/DueChip";
+import { openGroups } from "../../components/assignments/AssignmentGroupList";
 import {
   blockHalves,
   dayShort,
@@ -17,7 +18,6 @@ import {
 } from "../../lib/civil-date";
 import type { Assignment, Workspace } from "../../lib/model";
 import type { TaskView } from "../../platform/core-query";
-import { openWork } from "./open-work";
 import {
   SessionButton,
   SessionDetail,
@@ -44,8 +44,13 @@ type Deadline = {
 /** Work still to hand in, by the day it is due. */
 function deadlinesByDay(data: Workspace, tasks: TaskView | undefined) {
   const days = new Map<string, Deadline[]>();
-  for (const { assignment, course, deadline } of openWork(data, tasks)) {
-    if (!deadline) continue;
+  const assignments = new Map(data.assignments.map((item) => [item.id, item]));
+  const courses = new Map(data.courses.map((item) => [item.id, item]));
+  for (const id of openGroups(tasks?.today).flatMap(({ ids }) => ids)) {
+    const assignment = assignments.get(id);
+    const deadline = tasks?.deadlines?.[id];
+    if (!assignment || !deadline) continue;
+    const course = courses.get(assignment.courseId);
     const at = new Date(deadline.at);
     const date = tokyoDate(at);
     const due = {

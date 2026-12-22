@@ -255,10 +255,11 @@ describe("Today's assignments", () => {
     tasks.today = emptyTaskView().today;
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
-    await required(
-      () => section.querySelector(".uiEmpty"),
-      "the initial agenda",
-    );
+    const counts = () =>
+      [...section.querySelectorAll(".workCount")].map(
+        (node) => node.textContent,
+      );
+    expect(counts()).toEqual(["0Overdue", "0Today", "0Tomorrow", "0This week"]);
 
     // Core's groups, the overdue one last in its type's order.
     tasks.today.laterIds = ["a4"];
@@ -274,26 +275,20 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    await required(
-      () => section.querySelector(".focusRow"),
-      "the refreshed assignment",
+    // Core's counts, its empty later groups left out; the card leads to the
+    // full list, overdue first.
+    await until(() =>
+      expect(counts()).toEqual([
+        "1Overdue",
+        "0Today",
+        "0Tomorrow",
+        "1This week",
+        "1Later",
+      ]),
     );
-    // Everything still open, overdue first; the full list also has the rest.
     const titles = (root: ParentNode, rows: string) =>
       [...root.querySelectorAll(`${rows} b`)].map((node) => node.textContent);
-    expect(titles(section, ".focusRow")).toEqual([
-      "Overdue report",
-      workspace.assignments.find((item) => item.id === "a1")!.title,
-      "Later report",
-    ]);
-    const all = await required(
-      () =>
-        [...section.querySelectorAll<HTMLButtonElement>("header button")].find(
-          (button) => button.textContent?.includes("All assignments"),
-        ),
-      "the All assignments link",
-    );
-    await click(all);
+    await click(section as HTMLButtonElement);
     await until(() => expect(window.location.hash).toContain(paths.lectures()));
     expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
     await until(() =>

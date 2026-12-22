@@ -20,7 +20,7 @@ export const openGroups = (groups: AssignmentGroups | undefined) =>
     ] as const
   ).map(([name, ids]) => ({ name, ids: ids ?? [] }));
 
-const GROUP_LABELS = {
+export const GROUP_LABELS = {
   past: "lectures.pastDeadline",
   pinned: "common.pinned",
   today: "common.today",

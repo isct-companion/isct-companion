@@ -10,9 +10,9 @@ import { formatJst } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
 import { ScheduleRead } from "./days";
 import { DayStrip } from "./DayStrip";
+import { NextClass } from "./NextClass";
+import { OpenWork } from "./OpenWork";
 import type { Sessions } from "./sessions";
-import { TodayAssignments } from "./TodayAssignments";
-import { TodayCourses } from "./TodayCourses";
 import { TodayRecent } from "./TodayRecent";
 import type { useTodayAgenda } from "./use-today-agenda";
 
@@ -23,8 +23,8 @@ const teachingLabel = {
   noClasses: "today.noClasses",
 } as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
 
-/** Today at a glance: the classes and the work side by side, the days around
- * them, and what is new. */
+/** Today at a glance: the next class beside the work to hand in, the days
+ * around them, and what is new. */
 export function Today({
   data,
   now,
@@ -35,7 +35,6 @@ export function Today({
   sessions,
   open,
   openTask,
-  hideAssignment,
   openAssignments,
   markRecentSeen,
   markAllRecentSeen,
@@ -49,7 +48,6 @@ export function Today({
   sessions: Sessions;
   open: (courseId: string) => void;
   openTask: (assignmentId: string) => void;
-  hideAssignment: (assignmentId: string) => void;
   openAssignments: () => void;
   /** Absent when the workspace is read-only. */
   markRecentSeen?: (list: RecentKind, id: string) => void;
@@ -92,20 +90,17 @@ export function Today({
             ))}
           </aside>
         )}
-        <ScheduleRead read={dashboard} rows={2}>
+        <ScheduleRead read={dashboard} rows={1}>
           {agenda && (
-            <div className="focusCards">
-              <TodayCourses
+            <div className="leadCards">
+              <NextClass
                 agenda={agenda}
                 now={now}
                 locale={locale}
                 sessions={sessions}
               />
-              <TodayAssignments
-                data={data}
+              <OpenWork
                 tasks={agenda.tasks}
-                openTask={openTask}
-                hideAssignment={hideAssignment}
                 openAssignments={openAssignments}
               />
             </div>

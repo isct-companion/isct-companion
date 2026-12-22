@@ -3121,7 +3121,7 @@ checks:
       including a recent missed deadline and a submitted assignment.
     steps:
       - action: |
-          Read the assignment rows on Today, then open All assignments.
+          Read the deadlines in Day by day on Today, then click the Assignments card.
         reason: |
           Check that past-due styling is distinguishable from the countdown of
           upcoming work, and that a submitted row in the archive reads as submitted.
@@ -3130,7 +3130,7 @@ checks:
         reason: |
           Verify that the archive's selected scope and the course and state on
           each row remain legible when switching between the two lists.
-    observe: The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
+    observe: Today's counts and deadlines and the full and quarter-specific archives in Lecture Desk.
     expected: |
       The selected scope is visible. Course, submission status and deadline
       can be distinguished on the native desktop at the user's display scale.
@@ -3138,7 +3138,7 @@ checks:
       Legibility and visual distinction at native display scale require the
       desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
     covers:
-      - apps/desktop/src/pages/today/TodayAssignments.tsx
+      - apps/desktop/src/pages/today/DayStrip.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
     verified: null
@@ -5775,7 +5775,7 @@ checks:
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/pages/lectures/LectureExams.tsx
       - apps/desktop/src/pages/today/DayTimeline.tsx
-      - apps/desktop/src/pages/today/TodayAssignments.tsx
+      - apps/desktop/src/pages/today/DayStrip.tsx
     verified: null
 
 
@@ -8567,7 +8567,7 @@ checks:
       with tonight's deadline showing), in light and then dark appearance.
     steps:
       - action: |
-          Open Today on desktop and look at the Courses card;
+          Open Today on desktop and look at the next class card;
           open Today on the phones and look at the hero card.
         reason: |
           The tint comes from design/tokens `hero` in OKLCH and each shell
@@ -8581,7 +8581,7 @@ checks:
           own lightness; a mismatch or a murky dark card only shows on the real
           screens.
     observe: |
-      Desktop Today's Courses card; the hero card on iOS and Android.
+      Desktop Today's next class card; the hero card on iOS and Android.
     expected: |
       The whole card is a pale wash of the course's own hue that fades a little
       toward the bottom, the same on the left and right, with a thin outline in

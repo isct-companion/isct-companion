@@ -4,32 +4,45 @@
   flex: 1;
 }
 
-/* The two main cards, one under the other where the pane is narrow. */
-.focusCards {
+/* What leads the page: the next class and the work to hand in. */
+.leadCards {
   display: grid;
   grid-template-columns: repeat(
     auto-fit,
-    minmax(min(100%, calc(210px * var(--text))), 1fr)
+    minmax(min(100%, calc(240px * var(--text))), 1fr)
   );
   gap: var(--space-6);
   margin-top: var(--space-4);
 }
-.focusCard {
-  display: flex;
-  flex-direction: column;
+.nextClass {
   min-width: 0;
-  padding: var(--space-5) var(--space-9) var(--space-2);
+  display: grid;
+  gap: var(--space-4);
+}
+.leadCard {
+  --tint-line: inset 0 0 0 0 transparent;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(112px * var(--text));
+  display: grid;
+  align-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-9) var(--space-7);
+  border: 0;
   border-radius: var(--radius-panel);
   background: var(--surface-3);
+  color: var(--ink);
+  text-align: left;
 }
 /* The class card wears the course's hue at the tokens' `hero` tint, the same
    as the phones' hero card (approach/now-card-tint). */
-.focusCard.tinted {
-  box-shadow: inset 0 0 0 0.5px
+.leadCard.tinted {
+  --tint-line: inset 0 0 0 0.5px
     color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
+  box-shadow: var(--tint-line);
 }
 @supports (color: oklch(from red l c h)) {
-  .focusCard.tinted {
+  .leadCard.tinted {
     --hero: oklch(
       from var(--course) var(--hero-lightness) min(c, var(--hero-chroma)) h
     );
@@ -44,112 +57,77 @@
     );
   }
 }
-.focusCard > header {
+/* The hairline is an inset shadow, so the states repeat it under the shared
+   ink layer (ui.css). */
+button.leadCard:not([aria-disabled="true"]):hover {
+  box-shadow:
+    var(--tint-line),
+    inset 0 0 0 100vmax var(--state-hover);
+}
+button.leadCard:not([aria-disabled="true"]):active {
+  box-shadow:
+    var(--tint-line),
+    inset 0 0 0 100vmax var(--state-press);
+}
+.leadState {
   display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 28px;
   font-size: calc(var(--type-note-size) * var(--text));
   font-weight: 600;
 }
-.focusCard > header h2 {
-  font-size: calc(var(--type-row-size) * var(--text));
+.leadState > :last-child {
+  color: var(--muted);
 }
-.focusCard.tinted > header > span {
-  color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
-}
-/* Three rows, the middle one at rest; a row's room above the first and below
-   the last lets every row get there. */
-.focusCard > ul {
-  --row: calc(54px * var(--text));
-  height: calc(var(--row) * 3);
-  box-sizing: border-box;
-  margin: 0;
-  padding: var(--row) 0;
-  overflow-y: auto;
-  scroll-snap-type: y mandatory;
-  scrollbar-width: none;
-  list-style: none;
-  mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
-}
-.focusCard li {
-  position: relative;
-  height: var(--row);
-  scroll-snap-align: center;
-}
-.focusRow {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: var(--space-1);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  text-align: left;
-  opacity: 0.6;
-  transform: scale(0.8);
-  transform-origin: left center;
-  transition:
-    transform var(--motion-duration-base) var(--motion-easing-standard),
-    opacity var(--motion-duration-base) var(--motion-easing-standard);
-}
-.focusCard li[data-middle] > .focusRow {
-  opacity: 1;
-  transform: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .focusRow {
-    transition-property: opacity;
-  }
-}
-.focusRow > b {
-  max-width: 100%;
+.leadCard > b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: calc(var(--type-title-size) * var(--text));
   line-height: 1.3;
 }
-.focusRow.cancelled > b {
+.leadCard.cancelled > b {
   text-decoration: line-through;
 }
-.focusMeta {
-  max-width: 100%;
+.leadMeta {
   display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  white-space: nowrap;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-5);
 }
-.focusMeta > time:not(.dueChip) {
-  font-size: calc(var(--type-row-size) * var(--text));
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.focusMeta > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.focusMeta > .sessionDetail {
-  flex-wrap: nowrap;
+.leadMeta :is(time, .sessionDetail) {
   color: inherit;
   font-size: calc(var(--type-row-size) * var(--text));
 }
-.focusHide {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  background: var(--surface-3);
-  opacity: 0;
+.leadMeta > time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-:is(li:hover, li:focus-within) > .focusHide {
-  opacity: 1;
+/* One count per group; an empty one steps back. */
+.workCounts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.workCount {
+  display: grid;
+  gap: var(--space-2);
+}
+.workCount > b {
+  font-size: calc(var(--type-display-size) * var(--text));
+  font-weight: var(--type-display-weight);
+  line-height: 1;
+}
+.workCount > small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.workCount.past:not(.none) > b {
+  color: var(--danger);
+}
+.workCount.none > b {
+  color: var(--muted);
 }
 
 /* The line under a session's title (SessionDetail). */

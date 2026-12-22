@@ -9,7 +9,7 @@ import {
 import type { RecentItem, RecentKind } from "../../generated/persistence";
 
 /** Rows shown before the rest fold. */
-const FOLDED = 3;
+const FOLDED = 5;
 
 /** Today's new grades and materials. Notifications have no source in Core yet,
  * so their tab is drawn but cannot be chosen. */
