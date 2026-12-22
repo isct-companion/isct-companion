@@ -184,15 +184,15 @@ fn a_row_names_what_it_would_clash_with_in_every_quarter_it_joins() {
     // The course itself, one in other periods and an intensive one are none.
     let same_quarter = drafts(
         "2026-3Q",
-        &["202602427", "202602425", "202602444", "202602451"].map(|id| (id, "2026-3Q")),
+        &["202602427", "202602425", "202602444", "202602455"].map(|id| (id, "2026-3Q")),
     );
     let rows = clashes(
         &same_quarter,
-        vec![science("202602427"), science("202602451")],
+        vec![science("202602427"), science("202602455")],
         &[],
     );
     assert_eq!(rows["202602427"], ["202602444"]);
-    assert!(rows["202602451"].is_empty());
+    assert!(rows["202602455"].is_empty());
 
     // 202602404 runs in 3Q and 4Q, so it counts in both; a 3Q course does
     // not meet what 4Q holds.
@@ -375,7 +375,7 @@ fn isct_data_catalog_filters_work_with_published_course_levels_and_no_department
         )
     };
     let first = search(Value::Null, "");
-    assert_eq!((first.stored, first.total), (1, 0));
+    assert_eq!((first.stored, first.total), (0, 0));
     assert_eq!(outside(search(Value::Null, "物理")), None);
     let code = text(&physics[0], "code");
     let pasted = search(

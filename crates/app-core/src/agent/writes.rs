@@ -6,10 +6,11 @@ use super::reads::IdArgs;
 use super::registry::{Effect, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_local::store::DataError;
-use app_rules::workspace::records::string;
+use app_rules::workspace::{dates::Term, records::string};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -47,19 +48,17 @@ impl Tool for PlanAdd {
                     vec![offering_id.to_owned()],
                 )?;
                 let plans = write.rows("plan_items")?;
-                let planned: Vec<_> = plans
+                // Two devices can each hold a row for one placement.
+                let terms: BTreeSet<_> = plans
                     .iter()
                     .filter(|row| row["deletedAt"].is_null() && row["offeringId"] == offering_id)
-                    .collect();
-                let course = planned
+                    .map(|row| string(row, "termId"))
+                    .collect::<Result<_, _>>()?;
+                let first = terms
                     .first()
                     .ok_or_else(|| DataError::storage("the offering was not planned"))?;
-                let course_id = string(course, "courseId")?.to_owned();
-                let mut terms = planned
-                    .iter()
-                    .map(|row| Ok(string(row, "termId")?.to_owned()))
-                    .collect::<Result<Vec<_>, DataError>>()?;
-                terms.sort();
+                let course_id = write.offering_course_id(Term::parse(first)?.year, offering_id)?;
+                let terms = terms.into_iter().map(str::to_owned).collect();
                 Ok(PlanAdded { course_id, terms })
             },
         )?)

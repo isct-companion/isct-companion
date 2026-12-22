@@ -114,7 +114,7 @@ pub struct FinderPage {
     pub total: usize,
     pub offset: usize,
     pub rows: Vec<FinderRowView>,
-    /// Stored rows of the year's catalog.
+    /// Stored courses taught in the term.
     pub stored: usize,
     /// Courses of the term this study profile cannot newly plan.
     pub ineligible: usize,
@@ -314,7 +314,7 @@ pub fn page(
         total,
         offset,
         rows,
-        stored: catalog.courses.len(),
+        stored: personal.taught.len(),
         ineligible: personal.ineligible,
         active_slots,
         placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
