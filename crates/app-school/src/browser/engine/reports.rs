@@ -267,6 +267,7 @@ impl Inner {
                 }
             }
         });
+        self.submission_page_replaced(event.page);
         self.page_moves.moved();
         self.publish_page(browser.site);
         self.landed(browser, event.cause, Landing::Failed);

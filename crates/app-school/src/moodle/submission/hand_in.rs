@@ -60,7 +60,10 @@ impl HandInUploads {
             let text = |key: &str| record.get(key).and_then(Value::as_str);
             if let Some(kind) = text("errortype") {
                 let reason = text("error").unwrap_or(kind);
-                return Err(TransportError::Rejected(format!("{}: {reason}", file.name)));
+                return Err(TransportError::FileRefused(format!(
+                    "{}: {reason}",
+                    file.name
+                )));
             }
             if id_of(record.get("itemid")) != Some(draft) {
                 return Err(TransportError::Uncertain("draft area".into()));

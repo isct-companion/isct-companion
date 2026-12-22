@@ -262,6 +262,9 @@ impl SchoolBrowserEngine {
                 hook();
             }
         }
+        if previous == Some(SchoolSite::ScienceLms) {
+            self.0.submission_page_left();
+        }
         if let Some(site) = site {
             self.0.publish_page(site);
         }

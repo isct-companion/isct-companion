@@ -22,14 +22,13 @@ struct HandInCard: View {
                 VStack(spacing: Theme.space3) {
                     Image(systemName: "arrow.up.doc").font(.title2).foregroundStyle(Theme.accent)
                     Text(t("handIn.tapToChoose")).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text(t("handIn.upTo32Files20")).font(.footnote).foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.space8)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
-            PhotosPicker(selection: $photos, maxSelectionCount: 32, matching: .images) {
+            PhotosPicker(selection: $photos, matching: .images) {
                 Label(t("handIn.photos"), systemImage: "photo.on.rectangle")
                     .font(.subheadline.weight(.semibold))
             }

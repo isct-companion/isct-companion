@@ -84,7 +84,10 @@ fn a_script_counts_only_on_the_page_it_was_sent_to() {
     // Under a cover, and with another page on its way, it waits.
     assert_eq!(views.cover("site", true), Some(view));
     assert!(!views.script_allowed(page(view, 1), one, &url(first)));
+    // An answer that comes meanwhile does not count, yet frees the page.
+    assert!(!views.script_ended(page(view, 1), one));
     assert_eq!(views.cover("site", false), Some(view));
+    assert!(views.evaluate(page(view, 1), one));
     views.loading(view);
     assert!(!views.script_ended(page(view, 1), one));
 
