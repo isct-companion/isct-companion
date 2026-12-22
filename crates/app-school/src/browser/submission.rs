@@ -82,7 +82,7 @@ pub fn selected_files(paths: Vec<(PathBuf, String)>) -> Result<Vec<UploadFile>, 
         .collect()
 }
 
-type Outcome = Option<Result<(), SubmissionError>>;
+type Outcome = Option<Result<bool, SubmissionError>>;
 
 /// An upload waiting for its page to open at `url`. A phone's hand-in page
 /// waits on it and cancels it when it closes.
@@ -93,9 +93,10 @@ pub struct DraftUpload {
 }
 
 impl DraftUpload {
-    /// Whether the LMS answered for every file: the page itself says which it
-    /// refused. Ends with an error when the upload was stopped.
-    pub async fn uploaded(&self) -> Result<(), SubmissionError> {
+    /// Once the LMS answered for every file: whether it took them all with
+    /// nothing to warn of. The page itself says what it refused or may drop.
+    /// Ends with an error when the upload was stopped.
+    pub async fn uploaded(&self) -> Result<bool, SubmissionError> {
         let mut outcome = self.outcome.clone();
         let ended = outcome.wait_for(Option::is_some).await;
         match ended.as_deref() {
@@ -183,7 +184,7 @@ impl PendingSubmission {
         Ok((pending, upload))
     }
 
-    pub(crate) fn report(&self, result: Result<(), SubmissionError>) {
+    pub(crate) fn report(&self, result: Result<bool, SubmissionError>) {
         self.outcome.send_replace(Some(result));
     }
 

@@ -301,7 +301,7 @@ impl Inner {
             ))
         };
         let _ = self.dispatch_eval(page.browser, pending.finish_script(&result));
-        pending.report(result.map(|_| ()));
+        pending.report(result.map(|said| said.is_none()));
     }
 
     pub(super) fn left_hand_in(&self, activity: Option<u64>) {
