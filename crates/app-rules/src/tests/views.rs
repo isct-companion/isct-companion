@@ -989,11 +989,14 @@ fn assignment_reminders_preserve_leads_and_open_work_filter() {
             "dueAt":"2026-04-14T23:59:00+09:00"
         }]),
     );
+    // The person's own name for the course, over the school's (`names`).
+    data["courses"][0]["title"] = json!("Compilers");
+    data["courses"][0]["names"] =
+        json!({"title":{"ja":"授業","en":"School name"},"instructor":{"ja":"","en":""}});
     let key = |lead: i64| format!("assignment:assignment:{lead}");
-    assert_eq!(
-        due_plan(&data, "2026-04-13T23:59:00+09:00").items[0].key,
-        key(DEFAULT_ASSIGNMENT_LEADS[0])
-    );
+    let first = &due_plan(&data, "2026-04-13T23:59:00+09:00").items[0];
+    assert_eq!(first.key, key(DEFAULT_ASSIGNMENT_LEADS[0]));
+    assert!(first.body.ends_with(" · Compilers"), "{}", first.body);
     assert_eq!(
         due_plan(&data, "2026-04-14T22:59:30+09:00").items[0].key,
         key(DEFAULT_ASSIGNMENT_LEADS[1])

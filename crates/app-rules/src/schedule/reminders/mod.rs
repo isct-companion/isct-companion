@@ -236,12 +236,7 @@ fn notification_plan_with_tracked(
                 .iter()
                 .find(|course| text(course, "id") == Some(&assignment.course_id))
                 .and_then(rows::read::<Course>)
-                .map(|course| {
-                    let names = course.names.as_ref();
-                    names
-                        .and_then(|names| names.title.pick(language).map(str::to_owned))
-                        .unwrap_or(course.title)
-                })
+                .map(|course| course.title)
                 .unwrap_or_default();
             for &lead in &assignment_leads {
                 let at = due - Duration::minutes(lead);
