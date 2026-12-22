@@ -11,6 +11,12 @@ module AppStoreListing
     review.update(attributes: {
       demoAccountRequired: metadata.fetch("demoAccountRequired"), notes: metadata.fetch("reviewNotes")
     })
+    localizations = version.get_app_store_version_localizations
+    metadata.fetch("localizations").each do |locale, listing|
+      localization = localizations.find { |l| l.locale == locale }
+      raise "Missing localization #{locale}" unless localization
+      localization.update(attributes: { keywords: listing.fetch("keywords") })
+    end
     initialize_free_price(app)
   end
 

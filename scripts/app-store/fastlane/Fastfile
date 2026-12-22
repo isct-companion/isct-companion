@@ -149,7 +149,7 @@ platform :ios do
         release_type: v.release_type, build: v.build&.version,
         localizations: v.get_app_store_version_localizations.map do |l|
           { locale: l.locale, description_present: !l.description.to_s.empty?,
-            support_url: l.support_url, screenshots: l.get_app_screenshot_sets.map do |s|
+            keywords: l.keywords, support_url: l.support_url, screenshots: l.get_app_screenshot_sets.map do |s|
               { display_type: s.screenshot_display_type, files: s.app_screenshots.map do |f|
                 { name: f.file_name, checksum: f.source_file_checksum, state: f.asset_delivery_state }
               end }
