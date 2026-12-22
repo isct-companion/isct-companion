@@ -39,6 +39,17 @@ pub enum Quarter {
     Q4,
 }
 
+impl Quarter {
+    pub(crate) fn as_str(&self) -> &'static str {
+        match self {
+            Self::Q1 => "1Q",
+            Self::Q2 => "2Q",
+            Self::Q3 => "3Q",
+            Self::Q4 => "4Q",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]

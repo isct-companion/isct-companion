@@ -5,67 +5,63 @@ use crate::rooms::Rooms;
 use crate::schedule::course_scope::term_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::text::locale::pick;
-use crate::workspace::contracts::{Course, Membership, SourceProvider};
+use crate::workspace::contracts::{Course, Exam, Membership, SourceProvider};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
-use crate::workspace::records::text;
 use crate::workspace::rows;
 use serde_json::Value;
 use std::collections::HashSet;
 
-pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Value, String)> {
+pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Exam, String)> {
     school
         .exams
         .rows()
         .iter()
-        .filter(|exam| exam_key(exam) == key)
-        .find_map(|exam| Some((exam, exam_term(exam)?)))
+        .find(|exam| exam.key() == key)
+        .map(|exam| (exam, exam.term()))
 }
 
 pub(super) fn source_view_with(
     rooms: &Rooms,
-    exam: &Value,
+    exam: &Exam,
     term: &str,
     teaching: &[TeachingPeriod],
     courses: &TermCourses,
 ) -> ExamView {
     let language = rooms.language();
-    let id = text(exam, "id").unwrap_or_default();
+    let room = exam.room.as_ref().and_then(|room| room.pick(language));
+    let notes = exam.notes.as_ref().and_then(|notes| notes.pick(language));
     // A feed-resolved offering names the course; otherwise match by code.
-    let course = match text(exam, "courseId") {
+    let course = match &exam.course_id {
         Some(id) => courses.find(id),
         None => courses.matched(exam),
     };
-    let periods = period_pair(exam).and_then(|pair| period_range(pair, teaching));
+    let periods = exam.periods.and_then(|pair| period_range(pair, teaching));
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
         Some((start, end)) => (Some(start), Some(end)),
         None => (
-            text(exam, "startTime").and_then(canonical_clock),
-            text(exam, "endTime").and_then(canonical_clock),
+            exam.start_time.as_deref().and_then(canonical_clock),
+            exam.end_time.as_deref().and_then(canonical_clock),
         ),
     };
     let source = ExamSchedule {
-        date: text(exam, "date").unwrap_or_default().into(),
+        date: exam.date.clone(),
         start_time,
         end_time,
-        room: pick(exam.get("room"), language).unwrap_or_default().into(),
+        room: room.unwrap_or_default().into(),
     };
     let room = rooms.printed(&source.room);
     ExamView {
-        id: id.into(),
-        key: exam_key(exam).into(),
-        kind: if text(exam, "kind") == Some("class") {
-            "class"
-        } else {
-            "exam"
-        }
-        .into(),
+        id: exam.meta.id.clone(),
+        key: exam.key().into(),
+        kind: exam.row_kind().into(),
         origin: "published".into(),
         term: term.into(),
         course_id: course.map(|course| course.meta.id.clone()),
         auto_linked: course.is_some(),
-        code: course_code_key(text(exam, "courseCode").unwrap_or_default()),
-        title: pick(exam.get("label"), language)
+        code: course_code_key(&exam.course_code),
+        title: exam
+            .label
+            .pick(language)
             .or_else(|| course.map(|course| course.title.as_str()))
             .unwrap_or_default()
             .into(),
@@ -76,9 +72,9 @@ pub(super) fn source_view_with(
         room: room.raw,
         room_label: room.label,
         room_place: room.place,
-        notes: pick(exam.get("notes"), language).map(str::to_owned),
+        notes: notes.map(str::to_owned),
         color: course_color(course),
-        status: text(exam, "status").unwrap_or("scheduled").into(),
+        status: exam.status.clone(),
         source,
         edited: false,
         mark: None,
@@ -128,9 +124,9 @@ impl TermCourses {
     /// a different academic year's course from the base code.
     /// Code is a lookup key inside one term, and only the canonical full code
     /// counts: a historical LMS alias cannot silently bind an exam.
-    fn matched(&self, exam: &Value) -> Option<&Course> {
-        let code = course_code_key(text(exam, "courseCode").unwrap_or_default());
-        let offering = text(exam, "syllabusCourseId");
+    fn matched(&self, exam: &Exam) -> Option<&Course> {
+        let code = course_code_key(&exam.course_code);
+        let offering = exam.syllabus_course_id.as_deref();
         let mut candidates = self
             .courses
             .iter()
@@ -147,18 +143,25 @@ impl TermCourses {
     }
 }
 
-pub(super) fn exam_key(exam: &Value) -> &str {
-    text(exam, "sourceKey")
-        .or_else(|| text(exam, "id"))
-        .unwrap_or_default()
-}
+impl Exam {
+    /// What the timetable names the row by, which corrections go by too.
+    pub(super) fn key(&self) -> &str {
+        self.source_key.as_deref().unwrap_or(&self.meta.id)
+    }
 
-pub(crate) fn exam_term(exam: &Value) -> Option<String> {
-    Some(format!(
-        "{}-{}",
-        exam["academicYear"].as_i64()?,
-        text(exam, "quarter")?
-    ))
+    /// Its quarter, like `2026-1Q`.
+    pub(crate) fn term(&self) -> String {
+        format!("{}-{}", self.academic_year, self.quarter.as_str())
+    }
+
+    /// A class the timetable lists in the exam period is a `class`; every
+    /// other row is an `exam`.
+    pub(super) fn row_kind(&self) -> &'static str {
+        match self.kind.as_deref() {
+            Some("class") => "class",
+            _ => "exam",
+        }
+    }
 }
 
 /// The pair a timetable gives, when the teaching table has it.
@@ -168,17 +171,6 @@ pub(super) fn period_range(
 ) -> Option<[u8; 2]> {
     clock_for_periods(teaching, [first, last]).ok()?;
     Some([first, last])
-}
-
-fn period_pair(row: &Value) -> Option<(u8, u8)> {
-    let values = row.get("periods")?.as_array()?;
-    if values.len() != 2 {
-        return None;
-    }
-    Some((
-        u8::try_from(values[0].as_u64()?).ok()?,
-        u8::try_from(values[1].as_u64()?).ok()?,
-    ))
 }
 
 pub(super) fn clock(teaching: &[TeachingPeriod], range: [u8; 2]) -> Option<(String, String)> {

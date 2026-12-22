@@ -318,14 +318,14 @@ pub fn lecture_search(
             .exams
             .rows()
             .iter()
-            .find(|row| text(row, "id") == Some(exam.id.as_str()));
+            .find(|row| row.meta.id == exam.id);
         if matches(
             &[
                 Value::String(exam.code),
                 Value::String(exam.title),
                 serde_json::json!(school.rooms.spellings(&exam.room)),
                 Value::String(exam.room_label),
-                raw.map(|row| row["label"].clone()).unwrap_or(Value::Null),
+                raw.map_or(Value::Null, |row| serde_json::json!(row.label)),
             ],
             query,
         ) {

@@ -3,10 +3,9 @@
 use crate::announcements::feed::Announcement;
 use crate::rooms::Rooms;
 use crate::schedule::course_rooms::RoomChange;
-use crate::schedule::exams::exam_term;
-use crate::workspace::contracts::ClassFormat;
-use crate::workspace::records::visible;
+use crate::workspace::contracts::{ClassFormat, Exam};
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,32 +20,24 @@ pub struct CatalogEntry {
     pub untimed_rooms: Vec<String>,
 }
 
-/// The published exam timetable: its visible rows that name a term
-/// (`academicYear` and `quarter`), in id order, and where each term's are.
+/// The published exam timetable: its visible rows, in id order, and where each
+/// term's are.
 #[derive(Debug, Default)]
 pub struct ExamTimetable {
-    rows: Vec<Value>,
+    rows: Vec<Exam>,
     by_term: BTreeMap<String, Vec<usize>>,
 }
 
 impl ExamTimetable {
-    pub fn new(rows: Vec<Value>) -> Self {
-        let mut timetable = Self::default();
-        for row in rows.into_iter().filter(visible) {
-            let Some(term) = exam_term(&row) else {
-                continue;
-            };
-            timetable
-                .by_term
-                .entry(term)
-                .or_default()
-                .push(timetable.rows.len());
-            timetable.rows.push(row);
+    pub fn new(rows: Vec<Exam>) -> Self {
+        let mut by_term = BTreeMap::<_, Vec<_>>::new();
+        for (index, row) in rows.iter().enumerate() {
+            by_term.entry(row.term()).or_default().push(index);
         }
-        timetable
+        Self { rows, by_term }
     }
 
-    pub(crate) fn rows(&self) -> &[Value] {
+    pub(crate) fn rows(&self) -> &[Exam] {
         &self.rows
     }
 
@@ -56,7 +47,7 @@ impl ExamTimetable {
     }
 
     /// `term`'s rows, in id order.
-    pub(crate) fn of<'a>(&'a self, term: &str) -> impl Iterator<Item = &'a Value> {
+    pub(crate) fn of<'a>(&'a self, term: &str) -> impl Iterator<Item = &'a Exam> {
         self.by_term
             .get(term)
             .into_iter()
@@ -93,8 +84,9 @@ impl SchoolReads {
     #[cfg(test)]
     pub(crate) fn fixture(workspace: &Value) -> Self {
         use crate::{
-            schedule::course_rooms::untimed_rooms, text::locale::ContentLanguage,
-            workspace::records::array,
+            schedule::course_rooms::untimed_rooms,
+            text::locale::ContentLanguage,
+            workspace::records::{array, visible},
         };
         let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
         Self {
@@ -117,7 +109,13 @@ impl SchoolReads {
             room_changes: Vec::new(),
             announcements: Vec::new(),
             dismissed_announcements: Vec::new(),
-            exams: Arc::new(ExamTimetable::new(array(workspace, "exams").to_vec())),
+            exams: Arc::new(ExamTimetable::new(
+                array(workspace, "exams")
+                    .iter()
+                    .filter(|row| visible(row))
+                    .map(|row| serde_json::from_value(row.clone()).unwrap())
+                    .collect(),
+            )),
         }
     }
 }

@@ -1,9 +1,9 @@
 //! Which stored correction applies to an exam: the one under its own key, or
 //! one it adopted from the row it replaced when the exam timetable changed.
-use super::published::{exam_key, published_row};
+use super::published::published_row;
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::workspace::contracts::ScheduleOverride;
+use crate::workspace::contracts::{Exam, ScheduleOverride};
 use crate::workspace::records::{array, text, visible, visible_by_id};
 use crate::workspace::rows::{self, Row};
 use serde_json::Value;
@@ -81,7 +81,7 @@ impl Orphans {
         &self,
         workspace: &Value,
         school: &SchoolReads,
-        exam: &Value,
+        exam: &Exam,
         term: &str,
     ) -> Option<&ScheduleOverride> {
         if self.rows.is_empty() {
@@ -113,16 +113,11 @@ impl Orphans {
     }
 }
 
-fn row_identity(exam: &Value, term: &str) -> Identity {
+fn row_identity(exam: &Exam, term: &str) -> Identity {
     Identity {
         term: term.into(),
-        code: course_code_key(text(exam, "courseCode").unwrap_or_default()),
-        kind: if text(exam, "kind") == Some("class") {
-            "class"
-        } else {
-            "exam"
-        }
-        .into(),
+        code: course_code_key(&exam.course_code),
+        kind: exam.row_kind().into(),
     }
 }
 
@@ -132,7 +127,7 @@ fn uncorrected_rows(workspace: &Value, school: &SchoolReads, identity: &Identity
         .of(&identity.term)
         .filter(|exam| {
             row_identity(exam, &identity.term) == *identity
-                && stored_change(workspace, exam_key(exam)).is_none()
+                && stored_change(workspace, exam.key()).is_none()
         })
         .count()
 }

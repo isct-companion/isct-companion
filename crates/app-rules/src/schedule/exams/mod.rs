@@ -40,5 +40,4 @@ pub(crate) use list::{
     exam_terms_reaching, published_exam_views, published_sessions_by_date, quizzes_count,
     today_exams, years_reaching,
 };
-pub(crate) use published::exam_term;
 pub use view::{ExamConflict, ExamSchedule, ExamView};

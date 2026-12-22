@@ -150,6 +150,10 @@ pub(crate) fn stored(field: &str, row: Value) -> Value {
         "events" => json!({"kind":"event","title":"","room":""}),
         "intensiveSchedules" => json!({"from":"","to":"","periods":[1,2]}),
         "scheduleOverrides" => json!({"hidden":false}),
+        "exams" => json!({
+            "academicYear":2026,"level":"undergraduate","quarter":"1Q","label":{},
+            "rooms":[],"status":"scheduled","sourceIds":[],"sourcePages":[]
+        }),
         "planItems" => json!({"kind":"plan-item","state":"planned"}),
         field => panic!("no defaults for {field}"),
     };
@@ -200,7 +204,10 @@ pub(crate) fn workspace() -> Value {
 
 /// One row of 1Q's exam timetable for `workspace`'s course.
 fn timetable_row(id: &str, kind: &str, date: &str, periods: [u8; 2]) -> Value {
-    json!({"id":id,"kind":kind,"sourceKey":format!("reference:{id}"),"academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":date,"periods":periods,"room":{"ja":"W8E-E207"},"label":{"ja":"授業"},"status":"scheduled"})
+    stored(
+        "exams",
+        json!({"id":id,"kind":kind,"sourceKey":format!("reference:{id}"),"academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":date,"periods":periods,"room":{"ja":"W8E-E207"},"label":{"ja":"授業"},"status":"scheduled"}),
+    )
 }
 
 fn mark_session(data: &mut Value, key: &str, mark: &str) {
@@ -654,7 +661,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
 fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     let mut data = workspace();
     data["courses"][0]["meetings"][0]["days"] = json!([2]);
-    data["exams"] = json!([{"id":"exam","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([{"id":"exam","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]),
+    );
     let rows = resolve_day_agenda(&data, "2026-1Q", "2026-04-13");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].kind, OccurrenceKind::Exam);
@@ -1324,7 +1334,10 @@ fn past_exam_courses_are_this_quarters_enrolled_courses_by_primary_code() {
         {"id":"multi","termId":"2026-3Q","title":"Long Course","code":"MTH.B301"}
     ]));
     // The exam timetable names one of them; the page folds away the rest.
-    data["exams"] = json!([{"id":"final","academicYear":2026,"level":"undergraduate","quarter":"4Q","courseCode":"LAW.X376","date":"2027-01-25","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([{"id":"final","academicYear":2026,"level":"undergraduate","quarter":"4Q","courseCode":"LAW.X376","date":"2027-01-25","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1]}]),
+    );
     data["memberships"] = stored_rows(
         "memberships",
         json!([
@@ -1827,12 +1840,12 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
             {"id":"hidden","courseId":"c","hidden":true},
             {"id":"deleted","courseId":"c","deletedAt":"x"}
         ],
-        "exams":[
+        "exams":stored_rows("exams", json!([
             {"id":"late","academicYear":2026,"quarter":"3Q","courseCode":"CSC.T101","date":"2026-11-02","status":"scheduled"},
             {"id":"early","academicYear":2026,"quarter":"3Q","courseCode":"csc.t101 ","date":"2026-11-01","status":"scheduled"},
             {"id":"missing","courseCode":"CSC.T101","status":"scheduled","missingSince":"x"},
-            {"id":"cancelled","courseCode":"CSC.T101","status":"cancelled"}
-        ]
+            {"id":"cancelled","courseCode":"CSC.T101","date":"2026-05-29","status":"cancelled"}
+        ]))
     });
     let request: WorkspaceQuery = serde_json::from_value(
         json!({"kind":"courseDetail","courseId":"c","now":"2026-04-01T00:00:00+09:00"}),
@@ -2365,12 +2378,15 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
 #[test]
 fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits() {
     let mut data = workspace();
-    data["exams"] = json!([
-        {"id":"mine","sourceKey":"reference:mine","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","periods":[1,2],"status":"scheduled"},
-        {"id":"other-class","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241-02","date":"2026-04-14","status":"scheduled"},
-        {"id":"old-year","academicYear":2025,"quarter":"1Q","courseCode":"CSC.T241","date":"2025-04-14","status":"scheduled"},
-        {"id":"stale","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","status":"scheduled","missingSince":"x"}
-    ]);
+    data["exams"] = stored_rows(
+        "exams",
+        json!([
+            {"id":"mine","sourceKey":"reference:mine","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","periods":[1,2],"status":"scheduled"},
+            {"id":"other-class","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241-02","date":"2026-04-14","status":"scheduled"},
+            {"id":"old-year","academicYear":2025,"quarter":"1Q","courseCode":"CSC.T241","date":"2025-04-14","status":"scheduled"},
+            {"id":"stale","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-14","status":"scheduled","missingSince":"x"}
+        ]),
+    );
     let views = exam_views(&data, &SchoolReads::fixture(&data), "2026-1Q");
     assert_eq!(views.len(), 2);
     let mine = views.iter().find(|row| row.id == "mine").unwrap();
@@ -2699,7 +2715,7 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
                     .unwrap_or_else(|| panic!("published exam {id} is missing from the fixture"))
                     .clone();
                 exam["academicYear"] = feed["academicYear"].clone();
-                exam
+                stored("exams", exam)
             })
             .collect(),
     );
