@@ -777,11 +777,10 @@ fn apply_intent(
         }
         WorkspaceIntent::EditClassDays { course_id, draft } => {
             let course = visible_row(current, "courses", &course_id)
+                .and_then(app_rules::workspace::courses::read)
                 .ok_or_else(|| "course was not found".to_string())?;
             let receipt = ClassDaysReceipt {
-                extra: app_rules::schedule::occurrence::extra_class_dates(course)
-                    .map(str::to_owned)
-                    .collect(),
+                extra: course.extra_classes().to_vec(),
                 rows: draft
                     .marks
                     .iter()

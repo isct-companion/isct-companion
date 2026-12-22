@@ -4,7 +4,6 @@ import { useViewQuery, type QueryState, type ViewAnswer } from "./view-query";
 import type {
   AcademicProfile,
   CalendarException,
-  Course,
   ImportantDate,
   TermId,
 } from "../lib/model";
@@ -13,10 +12,7 @@ import type * as Protocol from "../generated/persistence";
 import type { WorkspaceQuery } from "../generated/persistence";
 // Fields with serde defaults may be omitted by shells; all other request fields
 // are checked against the generated Core protocol.
-type Defaulted =
-  | "options"
-  | "scope"
-  | "locale";
+type Defaulted = "options" | "scope" | "locale";
 type OptionalDefaults<T> = T extends { kind: string }
   ? Omit<T, Defaulted> & Partial<Pick<T, Extract<keyof T, Defaulted>>>
   : never;
@@ -42,7 +38,6 @@ export type DatedAgenda = {
 };
 type ScheduleOverviewFields = {
   term: TermId;
-  courses: Course[];
   allTerms: TermId[];
   range: QuarterRange | null;
 };
@@ -65,8 +60,7 @@ export type LectureList = Omit<Protocol.LectureList, "allTerms"> &
 export type TimetablePage = Omit<Protocol.TimetablePage, "agendas"> & {
   agendas: DatedAgenda[];
 };
-export type PlanningWeek = Omit<Protocol.PlanningWeek, "courses" | "days"> & {
-  courses: Course[];
+export type PlanningWeek = Omit<Protocol.PlanningWeek, "days"> & {
   days: { day: number; blocks: ScheduleOccurrence[] }[];
 };
 export type AcademicYearIndex = Protocol.AcademicYearIndex;

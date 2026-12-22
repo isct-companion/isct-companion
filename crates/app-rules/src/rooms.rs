@@ -401,16 +401,6 @@ impl Rooms {
         }
     }
 
-    /// How a room of `course` shows: the person typed those of their own
-    /// courses, the school printed every other.
-    pub fn of_course(&self, course: &Value, raw: &str) -> RoomText {
-        if course["source"]["provider"] == "manual" {
-            RoomText::typed(raw)
-        } else {
-            self.printed(raw)
-        }
-    }
-
     /// Whether any room of `held` is none of `usual`'s. Without a room on
     /// either side there is nothing to compare.
     pub fn elsewhere(&self, held: &str, usual: &[&str]) -> bool {

@@ -1,5 +1,6 @@
-//! The workspace document's records as types. The document is JSON end to
-//! end; these say what a record must hold.
+//! The workspace document's records as types. The document is JSON from the
+//! store to the shells; these say what a record must hold, and are how rules
+//! read a course (`workspace::courses`).
 use crate::error::RuleError;
 use crate::school::lms::ForumPost;
 use crate::text::locale::Localized;
@@ -12,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 macro_rules! contract {
-    ($name:ident { $($body:tt)* }) => {
+    ($(#[$extra:meta])* $name:ident { $($body:tt)* }) => {
+        $(#[$extra])*
         #[derive(Clone, Debug, Serialize, Deserialize)]
         #[cfg_attr(feature = "ts", derive(TS))]
         #[serde(rename_all = "camelCase")]
@@ -55,7 +57,7 @@ contract!(SyncMeta {
     #[cfg_attr(feature = "ts", ts(type = "number"))] pub rev: u64,
     pub(crate) updated_at: String,
     pub(crate) updated_by: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub deleted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub deleted_at: Option<String>,
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -74,21 +76,21 @@ pub(crate) enum SourceProvider {
 
 contract!(SourceRef {
     pub(crate) provider: SourceProvider,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub external_id: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub import_run_id: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub fetched_at: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub external_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub import_run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub fetched_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub hash: Option<String>,
 });
 
 contract!(CreditSplit { pub lecture: f64, pub exercise: f64, pub lab: f64, });
-contract!(Meeting {
+contract!(#[derive(PartialEq)] Meeting {
     pub days: Vec<u8>, pub periods: Vec<u8>, pub start_time: String, pub end_time: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
     pub room: String,
     /// The school's room where `room` is the person's (read model only).
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub valid_to: Option<String>,
 });
 contract!(CourseNames { pub title: Localized, pub instructor: Localized, });
 // Which LMS section (lesson) one class meeting covered, as the person marked it.
@@ -102,30 +104,30 @@ contract!(MeetingRoomOverride {
     pub base: String,
 });
 contract!(CourseOverrides {
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
 });
 
 contract!(Course {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     #[cfg_attr(feature = "ts", ts(type = "\"course\""))] pub kind: String,
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub names: Option<CourseNames>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "number"))] pub lms_course_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub offering_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub names: Option<CourseNames>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "number"))] pub lms_course_id: Option<u64>,
     pub code: String, pub title: String, pub instructor: String, pub credits: f64,
     pub(crate) credit_split: CreditSplit, pub(crate) instruction_language: InstructionLanguage,
     pub color: String, pub meetings: Vec<Meeting>, pub source: SourceRef,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub overrides: Option<CourseOverrides>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub url: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub overrides: Option<CourseOverrides>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
 });
 
 contract!(Membership {

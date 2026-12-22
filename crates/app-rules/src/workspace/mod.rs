@@ -10,6 +10,7 @@ pub mod fields;
 pub mod periods;
 
 pub mod contracts;
+pub mod courses;
 pub mod study_profile;
 
 pub mod academic_profile;

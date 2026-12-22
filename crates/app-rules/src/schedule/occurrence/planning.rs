@@ -2,8 +2,7 @@
 use super::conflicts::{mark_conflicts, overlap};
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::courses::{meeting_occurrence, scheduled_courses};
-use super::events::personal_occurrence;
-use super::times::meets_on;
+use super::events::{meets_on, personal_occurrence};
 use crate::error::RuleError;
 use crate::rooms::Rooms;
 use crate::schedule::agenda_layout::place_on_grid;
@@ -11,7 +10,7 @@ use crate::schedule::alternation;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::records::{array, text, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -30,8 +29,7 @@ pub struct PlanningDay {
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PlanningWeek {
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub courses: Vec<Value>,
+    pub courses: Vec<crate::workspace::contracts::Course>,
     pub days: Vec<PlanningDay>,
     /// The days from Monday a week of the quarter shows (`week_length`).
     pub week_length: u8,
@@ -79,12 +77,9 @@ pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
     let courses = scheduled_courses(workspace, term);
     let course_days = courses
         .iter()
-        .filter_map(|course| course.get("meetings").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|meeting| meeting.get("days").and_then(Value::as_array))
-        .flatten()
-        .filter_map(Value::as_u64)
-        .collect::<Vec<_>>();
+        .flat_map(|course| &course.meetings)
+        .flat_map(|meeting| &meeting.days)
+        .map(|day| u64::from(*day));
     let event_days = array(workspace, "events")
         .iter()
         .filter(|row| visible(row) && text(row, "termId") == Some(term))
@@ -92,7 +87,6 @@ pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
         .flatten()
         .filter_map(Value::as_u64);
     course_days
-        .into_iter()
         .chain(event_days)
         .filter(|day| (6..=7).contains(day))
         .max()
@@ -118,11 +112,11 @@ pub(crate) fn planning_week(
         let date = add_days("2000-01-02", i64::from(day))?;
         let mut blocks = Vec::new();
         for course in &courses {
-            for (index, meeting) in array(course, "meetings").iter().enumerate() {
-                if !meets_on(meeting, day) {
+            for (index, meeting) in course.meetings.iter().enumerate() {
+                if !meeting.days.contains(&day) {
                     continue;
                 }
-                let key = format!("{}-{index}-{day}", text_or_empty(course, "id"));
+                let key = format!("{}-{index}-{day}", course.meta.id);
                 let block =
                     meeting_occurrence(course, meeting, key, &date, rooms, &teaching_periods);
                 blocks.extend(block.map(|block| Occurrence {

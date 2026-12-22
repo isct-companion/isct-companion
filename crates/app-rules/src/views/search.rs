@@ -8,6 +8,7 @@ use crate::school::syllabus::{course_code_key, lms_course_code, normalized};
 use crate::text::html::plain_text;
 use crate::views::course_content::course_layout;
 use crate::views::course_detail::{assignment_source_html, course_rooms};
+use crate::workspace::courses;
 use crate::workspace::records::{array, text, visible, visible_by_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -274,8 +275,10 @@ pub fn lecture_search(
     let mut result = LectureSearch::default();
     for course in &courses {
         let mut fields = course_fields(workspace, school, course);
-        for (raw, _) in course_rooms(school, course) {
-            fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
+        if let Some(course) = courses::read(course) {
+            for (raw, _) in course_rooms(school, &course) {
+                fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
+            }
         }
         if matches(&fields, query) {
             if let Some(id) = text(course, "id") {

@@ -14,6 +14,8 @@ use crate::schedule::tasks::{
 use crate::school::syllabus::syllabus_offering;
 use crate::text::locale::ContentLanguage;
 use crate::views::lms_html::{preferred_language, project_html};
+use crate::workspace::contracts::Course;
+use crate::workspace::courses;
 use crate::workspace::dates::parse_timestamp;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, not_deleted as visible, text, visible_by_id};
@@ -97,13 +99,15 @@ pub struct CourseRoom {
 /// School and personal room text shared by the course page and lecture search.
 pub fn course_rooms<'a>(
     school: &'a SchoolReads,
-    course: &'a Value,
+    course: &'a Course,
 ) -> impl Iterator<Item = (&'a str, bool)> {
-    let timed = array(course, "meetings")
+    let timed = course
+        .meetings
         .iter()
-        .filter_map(|meeting| text(meeting, "room"))
-        .map(|raw| (raw, true));
-    let untimed = text(course, "offeringId")
+        .map(|meeting| (meeting.room.as_str(), true));
+    let untimed = course
+        .offering_id
+        .as_deref()
         .and_then(|id| school.offering(id))
         .into_iter()
         .flat_map(|offering| &offering.untimed_rooms)
@@ -112,11 +116,11 @@ pub fn course_rooms<'a>(
 }
 
 /// The distinct rooms of `course`, in order.
-fn rooms(school: &SchoolReads, course: &Value) -> Vec<CourseRoom> {
+fn rooms(school: &SchoolReads, course: &Course) -> Vec<CourseRoom> {
     let mut rooms = Vec::<CourseRoom>::new();
     for (raw, timed) in course_rooms(school, course) {
         let room = if timed {
-            school.rooms.of_course(course, raw)
+            course.room(&school.rooms, raw)
         } else {
             school.rooms.printed(raw)
         };
@@ -205,7 +209,8 @@ fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Opti
 
 pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
-    let Some(course) = visible_by_id(workspace, "courses", course_id) else {
+    let row = visible_by_id(workspace, "courses", course_id);
+    let Some((course, mut listed)) = row.and_then(|row| Some((row, courses::read(row)?))) else {
         return CourseDetail {
             content_language,
             ..CourseDetail::default()
@@ -255,48 +260,49 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
             .collect()
     };
     // The same classes as the timetable's.
-    let mut listed = course.clone();
-    listed["meetings"] = covering_meetings(
-        array(course, "meetings"),
+    listed.meetings = covering_meetings(
+        listed.meetings,
         &teaching_periods(workspace).unwrap_or_default(),
-    )
-    .into();
-    let meetings = array(&listed, "meetings");
+    );
     let mut room_conflicts = Vec::new();
-    for meeting in meetings {
-        if let Some(conflict) = class_room::conflict(course, meeting, &school.rooms) {
+    for meeting in &listed.meetings {
+        if let Some(conflict) = class_room::conflict(&listed, meeting, &school.rooms) {
             if !room_conflicts.contains(&conflict) {
                 room_conflicts.push(conflict);
             }
         }
     }
     CourseDetail {
-        title: text(course, "title").unwrap_or_default().into(),
-        code: text(course, "code")
-            .filter(|code| !code.is_empty())
-            .map(str::to_owned),
-        meetings: meetings
+        rooms: rooms(school, &listed),
+        meetings: listed
+            .meetings
             .iter()
-            .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
-            .map(|meeting: CourseMeeting| CourseMeeting {
-                room_label: school.rooms.of_course(course, &meeting.room).label,
-                ..meeting
+            .map(|meeting| CourseMeeting {
+                days: meeting.days.clone(),
+                periods: Some(meeting.periods.clone()),
+                start_time: meeting.start_time.clone(),
+                end_time: meeting.end_time.clone(),
+                room: meeting.room.clone(),
+                room_label: listed.room(&school.rooms, &meeting.room).label,
             })
             .collect(),
         room_conflicts,
-        rooms: rooms(school, &listed),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),
         exams,
         exam_classes,
-        format: text(course, "offeringId")
+        format: listed
+            .offering_id
+            .as_deref()
             .and_then(|id| school.offering(id))
             .map(|offering| offering.format.clone()),
         lms_url,
         content_language,
         lms_course_id: lms_course_id(workspace, course),
         syllabus_url,
+        title: listed.title,
+        code: Some(listed.code).filter(|code| !code.is_empty()),
     }
 }
 

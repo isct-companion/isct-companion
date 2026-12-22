@@ -257,15 +257,20 @@ fn clashes_follow_the_clock_the_timetable_draws() {
     assert_eq!(found(&turns, half("LAS.P106-01")), ["202602396"]);
 }
 
+/// A planned course as the store holds it, with the fields a write adds.
 fn planned(id: &str, term: &str) -> Value {
-    app_rules::merge::catalog::planned_catalog_course(
+    let mut course = app_rules::merge::catalog::planned_catalog_course(
         &science(id),
         id,
         term,
         ContentLanguage::En,
         &app_rules::workspace::periods::default_teaching_periods(),
     )
-    .unwrap()
+    .unwrap();
+    course["rev"] = 1.into();
+    course["updatedAt"] = "2026-04-01T00:00:00Z".into();
+    course["updatedBy"] = "test".into();
+    course
 }
 
 #[test]

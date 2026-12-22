@@ -1,11 +1,18 @@
 //! The person's weekly events on a date.
 use super::contracts::{Occurrence, OccurrenceKind};
-use super::times::{meets_on, own_clock};
+use super::times::own_clock;
 use crate::error::RuleError;
 use crate::workspace::colors::event_color;
 use crate::workspace::dates::weekday;
-use crate::workspace::records::{text_or_empty, visible};
+use crate::workspace::records::{array, text_or_empty, visible};
 use serde_json::Value;
+
+/// Whether a weekly event takes place on `weekday`, 1 = Monday … 7 = Sunday.
+pub(super) fn meets_on(event: &Value, weekday: u8) -> bool {
+    array(event, "days")
+        .iter()
+        .any(|day| day.as_u64() == Some(u64::from(weekday)))
+}
 
 /// The weekly personal events, of the term the caller picked, that fall on `date`.
 pub(crate) fn personal_occurrences(
@@ -27,7 +34,10 @@ pub(super) fn personal_occurrence(
     key: impl std::fmt::Display,
 ) -> Option<Occurrence> {
     let id = text_or_empty(event, "id");
-    let (start_time, end_time) = own_clock(event)?;
+    let (start_time, end_time) = own_clock(
+        text_or_empty(event, "startTime"),
+        text_or_empty(event, "endTime"),
+    )?;
     Some(Occurrence {
         key: format!("{id}-{key}"),
         id: id.into(),

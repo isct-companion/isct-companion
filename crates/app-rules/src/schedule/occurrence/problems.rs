@@ -1,8 +1,9 @@
 //! Stored records the timetable cannot place, which a day's blocks leave out
 //! in silence.
 use super::times::{meeting_clock, period_pair};
+use crate::workspace::contracts::Course;
 use crate::workspace::periods::{teaching_periods, validate_period_range};
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::{array, text, text_or_empty, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -28,19 +29,28 @@ pub struct ScheduleProblem {
 pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     let mut problems = Vec::new();
     if let Ok(teaching_periods) = teaching_periods(workspace) {
-        for course in array(workspace, "courses")
+        for row in array(workspace, "courses")
             .iter()
             .filter(|row| visible(row))
         {
-            for (index, meeting) in array(course, "meetings").iter().enumerate() {
-                if let Err(error) = meeting_clock(meeting, &teaching_periods) {
-                    problems.push(ScheduleProblem {
-                        kind: ScheduleProblemKind::CourseMeeting,
-                        id: format!("{}:{index}", text(course, "id").unwrap_or_default()),
-                        title: text(course, "title").unwrap_or_default().into(),
-                        message: error.to_string(),
-                    });
+            let mut report = |id: String, message: String| {
+                problems.push(ScheduleProblem {
+                    kind: ScheduleProblemKind::CourseMeeting,
+                    id,
+                    title: text_or_empty(row, "title").into(),
+                    message,
+                });
+            };
+            let id = text_or_empty(row, "id");
+            match Course::deserialize(row) {
+                Ok(course) => {
+                    for (index, meeting) in course.meetings.iter().enumerate() {
+                        if let Err(error) = meeting_clock(meeting, &teaching_periods) {
+                            report(format!("{id}:{index}"), error.to_string());
+                        }
+                    }
                 }
+                Err(error) => report(id.into(), error.to_string()),
             }
         }
     }

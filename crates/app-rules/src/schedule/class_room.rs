@@ -12,7 +12,9 @@ use crate::rooms::{RoomTable, Rooms};
 use crate::schedule::exams::existing_override;
 use crate::schedule::occurrence::{session_with, weekly_meeting};
 use crate::text::merge::{three_way, Changed};
-use crate::workspace::records::{array, text, text_or_empty, visible_by_id};
+use crate::workspace::contracts::{Course, Meeting};
+use crate::workspace::courses;
+use crate::workspace::records::{array, text, visible_by_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]
@@ -79,36 +81,29 @@ pub struct RoomConflict {
 
 /// What names a weekly slot of a school course, `2026-3Q:1:5-6`: the school
 /// gives a course one meeting per quarter, weekday and periods.
-fn slot_key(meeting: &Value) -> Option<String> {
-    let term = array(meeting, "termIds").first()?.as_str()?;
-    let day = array(meeting, "days").first()?.as_u64()?;
-    let periods = array(meeting, "periods");
-    let (from, to) = (periods.first()?.as_u64()?, periods.last()?.as_u64()?);
+fn slot_key(meeting: &Meeting) -> Option<String> {
+    let term = meeting.term_ids.as_ref()?.first()?;
+    let day = meeting.days.first()?;
+    let (from, to) = (meeting.periods.first()?, meeting.periods.last()?);
     Some(format!("{term}:{day}:{from}-{to}"))
 }
 
-fn is_own(course: &Value) -> bool {
-    course["source"]["provider"] == "manual"
-}
-
-fn overrides(course: &Value) -> &[Value] {
+/// The person's rooms on a course's row, as stored.
+fn stored_rooms(course: &Value) -> &[Value] {
     array(&course["overrides"], "rooms")
-}
-
-/// The school's room of a read-model meeting, whoever's room it shows.
-pub(crate) fn school_room(meeting: &Value) -> &str {
-    text(meeting, "schoolRoom").unwrap_or_else(|| text_or_empty(meeting, "room"))
 }
 
 /// Shows the person's room on each overridden meeting of a read-model course
 /// and keeps the school's beside it as `schoolRoom`.
 pub(crate) fn apply(course: &mut Value) {
-    let entries = overrides(course).to_vec();
+    let entries = stored_rooms(course).to_vec();
     if entries.is_empty() {
         return;
     }
     for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
-        let slot = slot_key(meeting);
+        let slot = Meeting::deserialize(&*meeting)
+            .ok()
+            .and_then(|meeting| slot_key(&meeting));
         let own = entries
             .iter()
             .find(|entry| slot.is_some() && text(entry, "slot") == slot.as_deref());
@@ -120,15 +115,16 @@ pub(crate) fn apply(course: &mut Value) {
 }
 
 /// The school's change since the person set this meeting's room.
-pub(crate) fn conflict(course: &Value, meeting: &Value, rooms: &Rooms) -> Option<RoomConflict> {
-    let theirs = text(meeting, "schoolRoom")?;
+pub(crate) fn conflict(course: &Course, meeting: &Meeting, rooms: &Rooms) -> Option<RoomConflict> {
+    let theirs = meeting.school_room.as_deref()?;
     let slot = slot_key(meeting)?;
-    let own = overrides(course)
+    let own = course
+        .room_overrides()
         .iter()
-        .find(|entry| text(entry, "slot") == Some(slot.as_str()))?;
-    let mine = text_or_empty(own, "room");
+        .find(|own| own.slot == slot)?;
+    let mine = own.room.as_str();
     let [base, own, school] =
-        [text_or_empty(own, "base"), mine, theirs].map(|raw| rooms.table().identity(raw));
+        [own.base.as_str(), mine, theirs].map(|raw| rooms.table().identity(raw));
     (three_way(&base, &own, &school) == Changed::Conflict).then(|| RoomConflict {
         room: rooms.label(mine),
         school_room: rooms.label(theirs),
@@ -144,14 +140,13 @@ pub(crate) fn class_room(
     let change = existing_override(workspace, key);
     let session = session_with(workspace, rooms, key, change)?.ok_or_else(no_class)?;
     let weekly = weekly_meeting(workspace, rooms, key)?
-        .filter(|(course, meeting)| is_own(course) || slot_key(meeting).is_some());
+        .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
     let once = weekly.is_none() || change.is_some_and(|change| text(change, "room").is_some());
-    let school = weekly.as_ref().filter(|(course, _)| !is_own(course));
+    let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {
-        let id = text_or_empty(course, "id");
-        let stored = visible_by_id(workspace, "courses", id).unwrap_or(course);
-        if weekly_meetings(stored).count() > 1 {
+        let stored = courses::course(workspace, &course.meta.id);
+        if weekly_meetings(stored.as_ref().unwrap_or(course)).count() > 1 {
             scopes.push(RoomScope::Course);
         }
         scopes.push(RoomScope::Slot);
@@ -160,13 +155,10 @@ pub(crate) fn class_room(
     // The slot as the course holds it: a class moved to another day, or held
     // on a replacement day, still names its own weekday.
     let slot = weekly.as_ref().and_then(|(_, meeting)| {
-        let small = |value: Option<&Value>| u8::try_from(value?.as_u64()?).ok();
-        let periods = array(meeting, "periods");
+        let (from, to) = (meeting.periods.first(), meeting.periods.last());
         Some(RoomSlot {
-            day: small(array(meeting, "days").first())?,
-            periods: small(periods.first())
-                .zip(small(periods.last()))
-                .map(|(a, b)| [a, b]),
+            day: *meeting.days.first()?,
+            periods: from.zip(to).map(|(from, to)| [*from, *to]),
             start_time: session.start_time.clone(),
             end_time: session.end_time.clone(),
         })
@@ -181,7 +173,7 @@ pub(crate) fn class_room(
             RoomScope::Slot
         },
         school_room: school
-            .map(|(_, meeting)| rooms.label(school_room(meeting)))
+            .map(|(_, meeting)| rooms.label(meeting.school_room()))
             .filter(|room| !room.is_empty()),
         conflict: school
             .filter(|_| !once)
@@ -199,9 +191,10 @@ pub enum WeeklyRoom {
 
 /// The weekly meetings of a course: all of the person's own, and those of a
 /// school course the school names a slot by.
-fn weekly_meetings(course: &Value) -> impl Iterator<Item = &Value> {
-    let own = is_own(course);
-    array(course, "meetings")
+fn weekly_meetings(course: &Course) -> impl Iterator<Item = &Meeting> {
+    let own = course.is_own();
+    course
+        .meetings
         .iter()
         .filter(move |meeting| own || slot_key(meeting).is_some())
 }
@@ -218,15 +211,17 @@ pub fn weekly_room(
     scope: RoomScope,
 ) -> Result<WeeklyRoom, RuleError> {
     let (course, meeting) = weekly_meeting(workspace, rooms, key)?.ok_or_else(no_class)?;
-    let course_id = text_or_empty(&course, "id").to_owned();
+    let course_id = course.meta.id.clone();
     // The session's course holds the meetings of one quarter only.
-    let stored = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
-    let chosen = |candidate: &Value| scope == RoomScope::Course || *candidate == meeting;
-    if is_own(&course) {
-        let mut meetings = stored["meetings"].clone();
-        for stored in meetings.as_array_mut().into_iter().flatten() {
-            if chosen(stored) {
-                stored["room"] = room.into();
+    let row = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
+    let stored = courses::read(row).ok_or_else(no_class)?;
+    let chosen = |candidate: &Meeting| scope == RoomScope::Course || *candidate == meeting;
+    if course.is_own() {
+        let mut meetings = row["meetings"].clone();
+        let written = meetings.as_array_mut().into_iter().flatten();
+        for (written, meeting) in written.zip(&stored.meetings) {
+            if chosen(meeting) {
+                written["room"] = room.into();
             }
         }
         return Ok(WeeklyRoom::Own {
@@ -234,10 +229,10 @@ pub fn weekly_room(
             meetings,
         });
     }
-    let mut entries = overrides(&course).to_vec();
+    let mut entries = stored_rooms(row).to_vec();
     let mut found = false;
-    for meeting in weekly_meetings(stored).filter(|meeting| chosen(meeting)) {
-        let (Some(slot), base) = (slot_key(meeting), school_room(meeting)) else {
+    for meeting in weekly_meetings(&stored).filter(|meeting| chosen(meeting)) {
+        let (Some(slot), base) = (slot_key(meeting), meeting.school_room()) else {
             continue;
         };
         found = true;

@@ -16,8 +16,9 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::occurrence::{overlap, Occurrence, OccurrenceKind};
 use crate::workspace::class_groups::{semester_terms, ClassGroup};
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::records::{array, text, text_or_empty, visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -43,8 +44,8 @@ fn half(code: &str) -> Option<(Half, u8)> {
     .map(|(_, half, number)| (half, number))
 }
 
-fn alternating(course: &Value) -> bool {
-    text(course, "code").and_then(half).is_some()
+fn alternating(code: &str) -> bool {
+    half(code).is_some()
 }
 
 /// Who meets on one date: one group, or both (orientation, exam).
@@ -141,8 +142,8 @@ fn chosen_group(workspace: &Value, semester: &str) -> Option<ClassGroup> {
 }
 
 /// The Isct-Data schedule published for a course's syllabus offering.
-fn published_schedule<'a>(workspace: &'a Value, course: &Value) -> Option<&'a Value> {
-    let offering = text(course, "offeringId")?;
+fn published_schedule<'a>(workspace: &'a Value, offering: Option<&str>) -> Option<&'a Value> {
+    let offering = offering?;
     array(workspace, "classSchedules").iter().find(|row| {
         visible(row)
             && row
@@ -181,19 +182,19 @@ fn includes(turn: Turn, group: Option<ClassGroup>) -> bool {
 /// teaching range still appears and an unlisted date does not.
 pub(crate) fn resolve(
     workspace: &Value,
-    course: &Value,
+    course: &Course,
     term: &str,
     date: &str,
     include_cancelled: bool,
 ) -> Resolution {
-    if !alternating(course) {
+    if !alternating(&course.code) {
         return Resolution::Weekly(None);
     }
     let Some(semester) = semester_of(term) else {
         return Resolution::Weekly(None);
     };
     let group = chosen_group(workspace, &semester);
-    let Some(schedule) = published_schedule(workspace, course) else {
+    let Some(schedule) = published_schedule(workspace, course.offering_id.as_deref()) else {
         return Resolution::Weekly(Some(Alternation {
             turn: None,
             scheduled: false,
@@ -230,14 +231,14 @@ pub(crate) fn resolve(
 }
 
 /// The weekly template's marker for an alternating course.
-pub(crate) fn template(workspace: &Value, course: &Value, term: &str) -> Option<Alternation> {
-    if !alternating(course) {
+pub(crate) fn template(workspace: &Value, course: &Course, term: &str) -> Option<Alternation> {
+    if !alternating(&course.code) {
         return None;
     }
     let semester = semester_of(term)?;
     Some(Alternation {
         turn: None,
-        scheduled: published_schedule(workspace, course).is_some(),
+        scheduled: published_schedule(workspace, course.offering_id.as_deref()).is_some(),
         group: chosen_group(workspace, &semester),
         session: None,
         number: None,
@@ -391,14 +392,10 @@ pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGr
     let mut choices: Vec<ClassGroupChoice> = Vec::new();
     for course in array(workspace, "courses")
         .iter()
-        .filter(|row| visible(row) && alternating(row))
+        .filter(|row| visible(row) && alternating(text_or_empty(row, "code")))
     {
-        let title = course
-            .pointer("/overrides/title")
-            .and_then(Value::as_str)
-            .or_else(|| text(course, "title"))
-            .unwrap_or_default();
-        let schedule = published_schedule(workspace, course);
+        let title = text_or_empty(course, "title");
+        let schedule = published_schedule(workspace, text(course, "offeringId"));
         let next = schedule.and_then(|schedule| {
             sessions(schedule)
                 .filter(|row| text(row, "date").is_some_and(|date| date >= today))

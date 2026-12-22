@@ -25,8 +25,7 @@ pub struct WorkspaceOverview {
     pub today_term: String,
     pub courses_term: String,
     pub range: Option<QuarterRange>,
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub courses: Vec<Value>,
+    pub courses: Vec<crate::workspace::contracts::Course>,
     /// The quarter's lecture roster, including courses with no meeting time.
     pub term_course_ids: Vec<String>,
     pub declared_credits: Option<f64>,
@@ -133,7 +132,7 @@ pub(crate) fn workspace_overview(
     .unwrap_or_else(|| {
         courses
             .iter()
-            .filter_map(|course| course.get("credits").and_then(Value::as_f64))
+            .map(|course| course.credits)
             // Not `sum`: of no course it is -0.
             .fold(0.0, |total, credits| total + credits)
     });

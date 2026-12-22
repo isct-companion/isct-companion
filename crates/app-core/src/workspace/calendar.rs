@@ -290,7 +290,9 @@ pub(super) fn edit_class_days(
                 ));
             }
         }
-        let dates = lesson_plan::drafted_extra_dates(course, draft);
+        let known = app_rules::workspace::courses::read(course)
+            .ok_or_else(|| "course was not found".to_string())?;
+        let dates = lesson_plan::drafted_extra_dates(&known, draft);
         if dates.len() > EXTRA_CLASSES {
             return Err(DataError::InvalidInput("too many added class dates".into()));
         }

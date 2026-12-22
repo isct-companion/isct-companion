@@ -77,10 +77,11 @@ impl CourseSessions<'_> {
         let course = self
             .courses
             .iter()
-            .find(|row| text(row, "id") == Some(course_id))?;
-        let weekly = array(course, "meetings")
+            .find(|course| course.meta.id == course_id)?;
+        let weekly = course
+            .meetings
             .iter()
-            .filter_map(|row| Some(self.rooms.of_course(course, text(row, "room")?.trim())));
+            .map(|meeting| course.room(self.rooms, meeting.room.trim()));
         let intensive = self
             .intensive_schedules(course_id)
             .filter_map(|row| Some(RoomText::typed(text(row, "room")?.trim())));

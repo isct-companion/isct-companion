@@ -3,13 +3,14 @@ use super::dto::{self, pick, pick_all};
 use super::registry::{Effect, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_rules::{
+    schedule::occurrence,
     schedule::tasks::{deadline_passed, due_at, missed_lately},
     views::timetable,
     workspace::changes::WorkspaceChange as W,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -256,9 +257,7 @@ impl Tool for Courses {
             .filter(|row| text(row, "termId") == Some(term.as_str()))
             .collect::<Vec<_>>();
         Ok(CoursesAnswer {
-            courses: pick_all(&app_rules::schedule::occurrence::scheduled_courses(
-                &workspace, &term,
-            ))?,
+            courses: pick(&json!(occurrence::scheduled_courses(&workspace, &term)))?,
             events: pick_all(&events)?,
         })
     }

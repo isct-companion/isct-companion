@@ -85,18 +85,17 @@ pub struct CourseCheck {
 }
 
 pub(crate) fn meeting_problem(meeting: &contracts::Meeting) -> Option<MeetingProblem> {
-    let (Some(first), Some(last)) = (meeting.periods.first(), meeting.periods.last()) else {
-        let clock = |time| NaiveTime::parse_from_str(time, "%H:%M").ok();
-        let ordered = clock(&meeting.start_time)
-            .zip(clock(&meeting.end_time))
-            .is_some_and(|(start, end)| start < end);
-        return (!ordered).then_some(MeetingProblem::Times);
-    };
-    let counts = meeting
-        .periods
-        .windows(2)
-        .all(|pair| pair[1] == pair[0].saturating_add(1));
-    (!counts || validate_period_range([*first, *last]).is_err()).then_some(MeetingProblem::Periods)
+    match meeting.period_range() {
+        Ok(None) => {
+            let clock = |time| NaiveTime::parse_from_str(time, "%H:%M").ok();
+            let ordered = clock(&meeting.start_time)
+                .zip(clock(&meeting.end_time))
+                .is_some_and(|(start, end)| start < end);
+            (!ordered).then_some(MeetingProblem::Times)
+        }
+        Ok(Some(range)) if validate_period_range(range).is_ok() => None,
+        _ => Some(MeetingProblem::Periods),
+    }
 }
 
 pub fn course_check(meetings: &[contracts::Meeting]) -> CourseCheck {

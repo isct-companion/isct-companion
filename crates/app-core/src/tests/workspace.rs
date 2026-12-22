@@ -1183,7 +1183,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         .any(|row| row["courseId"] == manual_id && is_live(row)));
     assert!(occurrence::scheduled_courses(&removed.workspace, "2026-3Q")
         .iter()
-        .any(|row| row["id"] == manual_id && row["instructor"] == "Me"));
+        .any(|course| course.meta.id == manual_id && course.instructor == "Me"));
     let deleted = mutate(
         &service,
         WorkspaceIntent::DeleteCourseBatch {
@@ -1193,7 +1193,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert!(
         !occurrence::scheduled_courses(&deleted.workspace, "2026-3Q")
             .iter()
-            .any(|row| row["id"] == manual_id)
+            .any(|course| course.meta.id == manual_id)
     );
 }
 
@@ -1839,9 +1839,9 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let check_tuesday = |workspace: &Value| {
         let courses = occurrence::scheduled_courses(workspace, "2026-3Q");
         assert_eq!(courses.len(), 1);
-        assert_eq!(courses[0]["offeringId"], "202630010");
-        assert_eq!(courses[0]["meetings"][0]["days"], json!([2]));
-        assert_eq!(courses[0]["title"], "Own title");
+        assert_eq!(courses[0].offering_id.as_deref(), Some("202630010"));
+        assert_eq!(courses[0].meetings[0].days, [2]);
+        assert_eq!(courses[0].title, "Own title");
     };
     check_tuesday(&refreshed.workspace);
     let offline = self::service("catalog-updated-clock-offline");
@@ -2239,7 +2239,7 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
         WorkspaceIntent::SaveCourse {
             draft: json!({"code":"OWN.O100","title":"Own","meetings":[
                 {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"},
-                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B"}
+                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B","later":1}
             ]}),
             term_id: "2026-3Q".into(),
             editing: None,
@@ -2256,6 +2256,8 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
     assert_eq!(form.slot.unwrap().periods, None);
     let changed = set_room(&service, &key, "C", RoomScope::Slot).unwrap();
     assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
+    // What a later version stored on the meeting stays.
+    assert_eq!(course(&changed, &id)["meetings"][1]["later"], 1);
 }
 
 /// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
@@ -2315,11 +2317,10 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
     let offering = test_support::science("202630177");
     let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
     let classes = |snapshot: &ReadBack| {
-        occurrence::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]["meetings"]
-            .as_array()
-            .unwrap()
+        occurrence::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]
+            .meetings
             .iter()
-            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .map(|meeting| (meeting.days.clone(), meeting.periods.clone()))
             .collect::<Vec<_>>()
     };
     let before = classes(&service.read_back().unwrap());

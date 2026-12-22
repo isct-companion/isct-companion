@@ -15,10 +15,10 @@ use crate::error::RuleError;
 use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::exams::{marked_session_override, published_exam_views};
-use crate::schedule::occurrence::{
-    extra_class_dates, AgendaOptions, CourseSessions, OccurrenceKind, SessionMark,
-};
+use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
+use crate::workspace::contracts::Course;
+use crate::workspace::courses;
 use crate::workspace::records::{array, text, visible};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -417,11 +417,13 @@ const UNREAD_BY_CLASS_DAYS: &[&str] = &[
 ];
 
 /// The course's added dates once `draft` adds and takes some away, sorted.
-pub fn drafted_extra_dates(course: &Value, draft: &ClassDayDraft) -> Vec<String> {
-    let mut dates: Vec<String> = extra_class_dates(course)
-        .filter(|date| !draft.remove.iter().any(|removed| removed == date))
-        .map(str::to_owned)
-        .chain(draft.add.iter().cloned())
+pub fn drafted_extra_dates(course: &Course, draft: &ClassDayDraft) -> Vec<String> {
+    let mut dates: Vec<String> = course
+        .extra_classes()
+        .iter()
+        .filter(|date| !draft.remove.contains(date))
+        .chain(&draft.add)
+        .cloned()
         .collect();
     dates.sort();
     dates.dedup();
@@ -444,6 +446,9 @@ pub fn with_class_draft(
         .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
         .map(|(field, value)| (field.clone(), value.clone()))
         .collect();
+    let dates = courses::course(workspace, course_id)
+        .map(|course| drafted_extra_dates(&course, draft))
+        .unwrap_or_default();
     if let Some(course) = preview
         .get_mut("courses")
         .and_then(Value::as_array_mut)
@@ -453,7 +458,6 @@ pub fn with_class_draft(
                 .find(|row| visible(row) && text(row, "id") == Some(course_id))
         })
     {
-        let dates = drafted_extra_dates(course, draft);
         if !course["overrides"].is_object() {
             course["overrides"] = serde_json::json!({});
         }
@@ -484,18 +488,11 @@ pub(crate) fn next_class_date(
     classes: &[ClassLesson],
     span: Option<&(String, String)>,
 ) -> Option<String> {
-    let course = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
-    let weekdays: Vec<u64> = course
-        .get("meetings")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|meeting| meeting["days"].as_array())
-        .flatten()
-        .filter_map(Value::as_u64)
-        .collect();
+    let course = courses::course(workspace, course_id)?;
+    let meets_on = |weekday: u32| {
+        let mut days = course.meetings.iter().flat_map(|meeting| &meeting.days);
+        days.any(|day| u32::from(*day) == weekday)
+    };
     let (_, to) = span?;
     let to = NaiveDate::parse_from_str(to, "%Y-%m-%d").ok()?;
     let last = NaiveDate::parse_from_str(&classes.last()?.date, "%Y-%m-%d").ok()?;
@@ -504,7 +501,7 @@ pub(crate) fn next_class_date(
         .take_while(|day| *day <= to)
         .find(|day| {
             // Meetings number Monday 1 … Sunday 7.
-            weekdays.contains(&u64::from(day.weekday().number_from_monday()))
+            meets_on(day.weekday().number_from_monday())
                 && !classes.iter().any(|class| class.date == day.to_string())
         })
         .map(|day| day.to_string())

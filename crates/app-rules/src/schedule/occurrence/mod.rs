@@ -21,7 +21,7 @@ pub(crate) use change::{names_session, session_date};
 pub(crate) use conflicts::{mark_conflicts, overlap};
 pub use contracts::{GridSlot, Occurrence, OccurrenceKind, ScheduleIntensiveDay, SessionMark};
 pub(crate) use courses::covering_meetings;
-pub use courses::{extra_class_dates, scheduled_courses};
+pub use courses::scheduled_courses;
 #[cfg(test)]
 pub(crate) use day::occurrences_on_date;
 pub(crate) use day::AgendaOptions;
