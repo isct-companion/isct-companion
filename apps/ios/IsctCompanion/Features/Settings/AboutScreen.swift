@@ -84,6 +84,11 @@ struct AboutScreen: View {
                             }
                         }
                     }
+                    if let review = ReviewPrompt.page {
+                        Link(destination: review) {
+                            Label { Text(t("about.rate")) } icon: { SettingsIcon(symbol: "star", tint: Theme.muted) }
+                        }
+                    }
                 }
                 Section {
                     page(.details, icon: "wrench.and.screwdriver", tint: Theme.muted)
