@@ -592,7 +592,7 @@
   "failure.theIDOrPasswordWas": "ID 或密码未被接受。账号也可能已被学校暂时锁定。",
   "failure.theMatrixAnswerWasNot": "Matrix 卡上的字母未被接受。请与卡片核对。",
   "failure.theUploadAreaIsNot": "上传没有完成。可以重试，或在 LMS 里自己选择文件。",
-  "failure.handInRefused": "LMS 没有接收文件。{reason}",
+  "failure.handInRefused": "LMS 没有接收：{reason}",
   "failure.handInTooManyFiles": "文件已加入下方草稿，但此作业最多只能交 {max} 个文件，保存时 LMS 可能会丢掉一部分。",
   "failure.handInFileTooLarge": "文件已加入下方草稿，但 {file} 超过了此作业的大小上限（每个文件 {max}），保存时 LMS 可能会丢掉它。",
   "finderQuery.courseSearchRequiresTheNative": "课程搜索只能在 IsctCompanion 应用中使用。",

@@ -228,8 +228,9 @@ impl Inner {
         });
     }
 
-    /// Uploads the files, answering the warning the page shows with them. A
-    /// failed limits read only loses that warning.
+    /// Uploads the files, answering what the page says of them: the LMS's
+    /// refusals, or the warning for files over a limit. A failed limits read
+    /// only loses that warning.
     async fn upload(
         &self,
         pending: &PendingSubmission,
@@ -237,10 +238,14 @@ impl Inner {
     ) -> Result<Option<String>, SubmissionError> {
         let permit = self.uploads.permit().map_err(SubmissionError::Upload)?;
         let remote = self.uploads.submission(&permit, pending.module).await;
-        self.uploads
+        let refused = self
+            .uploads
             .upload(&permit, draft, &pending.files)
             .await
             .map_err(SubmissionError::Upload)?;
+        if !refused.is_empty() {
+            return Ok(Some(pending.refused(&refused.join(" "))));
+        }
         Ok(remote.ok().and_then(|remote| pending.over_limit(&remote)))
     }
 

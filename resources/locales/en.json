@@ -592,7 +592,7 @@
   "failure.theIDOrPasswordWas": "The ID or password was not accepted. The school may also have locked the account for a while.",
   "failure.theMatrixAnswerWasNot": "The Matrix card letters were not accepted. Check them against your card.",
   "failure.theUploadAreaIsNot": "The upload did not finish. Try again, or choose the files in LMS yourself.",
-  "failure.handInRefused": "LMS did not take the files. {reason}",
+  "failure.handInRefused": "LMS did not take: {reason}",
   "failure.handInTooManyFiles": "Files added to the draft below, but this assignment takes at most {max}, so LMS may drop some when you save.",
   "failure.handInFileTooLarge": "Files added to the draft below, but {file} is over this assignment's limit of {max} per file, so LMS may drop it when you save.",
   "finderQuery.courseSearchRequiresTheNative": "Course search is available only in the IsctCompanion app.",

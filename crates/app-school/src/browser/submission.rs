@@ -93,8 +93,8 @@ pub struct DraftUpload {
 }
 
 impl DraftUpload {
-    /// Whether the files reached the page's draft area. Ends with an error
-    /// when the upload was stopped.
+    /// Whether the LMS answered for every file: the page itself says which it
+    /// refused. Ends with an error when the upload was stopped.
     pub async fn uploaded(&self) -> Result<(), SubmissionError> {
         let mut outcome = self.outcome.clone();
         let ended = outcome.wait_for(Option::is_some).await;
@@ -237,14 +237,16 @@ impl PendingSubmission {
         })
     }
 
-    /// The page lists its files again whatever `result`, which holds the
-    /// warning if any: a failure may come after some files went up.
+    pub(super) fn refused(&self, reason: &str) -> String {
+        self.messages.refused.replace("{reason}", reason)
+    }
+
+    /// The page lists its files again whatever `result`, which holds what to
+    /// say of them if anything: a failure may come after some files went up.
     pub(super) fn finish_script(&self, result: &Result<Option<String>, SubmissionError>) -> String {
         let status = match result {
-            Ok(warning) => warning.as_ref().unwrap_or(&self.messages.queued).clone(),
-            Err(SubmissionError::Upload(
-                TransportError::Rejected(reason) | TransportError::FileRefused(reason),
-            )) => self.messages.refused.replace("{reason}", reason),
+            Ok(said) => said.as_ref().unwrap_or(&self.messages.queued).clone(),
+            Err(SubmissionError::Upload(TransportError::Rejected(reason))) => self.refused(reason),
             Err(_) => self.messages.failed.clone(),
         };
         script(&serde_json::json!({

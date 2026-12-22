@@ -147,10 +147,6 @@ pub enum TransportError {
     /// The LMS answered that it did not do it, with its codes or its reason.
     #[error("The LMS refused: {0}")]
     Rejected(String),
-    /// The LMS refused this file in its own words, which name the person's
-    /// file: they are for the page, never the log.
-    #[error("The LMS refused a file")]
-    FileRefused(String),
     /// The request may have reached the LMS and no answer says what it did:
     /// a timeout, a dropped connection, an unreadable reply.
     #[error("The LMS did not answer: {0}")]
@@ -165,7 +161,7 @@ impl app_rules::error::Coded for TransportError {
         use app_rules::error::ErrorCode as C;
         match self {
             Self::NotSent(_) | Self::Uncertain(_) => C::Network,
-            Self::Rejected(_) | Self::FileRefused(_) => C::SubmissionRejected,
+            Self::Rejected(_) => C::SubmissionRejected,
             Self::SignInRequired => C::SignInRequired,
         }
     }

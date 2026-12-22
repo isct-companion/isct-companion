@@ -592,7 +592,7 @@
   "failure.theIDOrPasswordWas": "IDまたはパスワードが受け付けられませんでした。アカウントが学校側で一時的にロックされている可能性もあります。",
   "failure.theMatrixAnswerWasNot": "マトリクスカードの文字が受け付けられませんでした。カードと照合してください。",
   "failure.theUploadAreaIsNot": "アップロードが完了しませんでした。やり直すか、LMS でご自身でファイルを選んでください。",
-  "failure.handInRefused": "LMS がファイルを受け付けませんでした。{reason}",
+  "failure.handInRefused": "LMS が受け付けませんでした：{reason}",
   "failure.handInTooManyFiles": "下の下書きにファイルを追加しましたが、この課題に提出できるのは {max} 個までのため、保存時に LMS が一部を除く可能性があります。",
   "failure.handInFileTooLarge": "下の下書きにファイルを追加しましたが、{file} はこの課題の上限（1 ファイル {max}）を超えているため、保存時に LMS が除く可能性があります。",
   "finderQuery.courseSearchRequiresTheNative": "授業検索は IsctCompanion アプリでのみ使えます。",
