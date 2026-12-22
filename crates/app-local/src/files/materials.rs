@@ -27,7 +27,8 @@ pub fn course_folder(store: &DataStore, id: &str) -> Option<CourseKey> {
             app_rules::workspace::records::not_deleted(row)
                 && app_rules::workspace::records::text(row, "id") == Some(id)
         })
-        .and_then(app_rules::views::course_detail::files_of)
+        .and_then(app_rules::workspace::rows::read)
+        .map(|course| app_rules::views::course_detail::files_of(&course))
 }
 
 pub fn material_path(root: &Path, course: &CourseKey, url: &Url) -> Result<PathBuf, MaterialError> {

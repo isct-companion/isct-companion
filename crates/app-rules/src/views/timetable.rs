@@ -210,7 +210,7 @@ pub(crate) fn calendar_between_with_options(
                 .filter(|event| {
                     visible(event)
                         && sources.iter().any(|(sessions, _)| {
-                            text(event, "termId") == Some(sessions.term)
+                            text(event, "termId") == Some(sessions.term.as_str())
                                 && sessions
                                     .range
                                     .as_ref()

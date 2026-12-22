@@ -17,7 +17,7 @@ use app_rules::{
         timetable,
         widgets::{self, WidgetDestination, WidgetHashes, WidgetKind, WidgetPublication},
     },
-    workspace::{changes, records},
+    workspace::{changes, contracts, records, rows},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -114,7 +114,7 @@ pub(crate) fn route(
                 .filter(|row| row["hidden"].as_bool() != Some(true));
             row.map_or(WidgetRoute::UnavailableAssignment, |row| {
                 let course_id = records::text(row, "courseId")
-                    .filter(|id| records::visible_by_id(&workspace, "courses", id).is_some())
+                    .filter(|id| rows::by_id::<contracts::Course>(&workspace, id).is_some())
                     .map(str::to_owned);
                 WidgetRoute::Assignment { id, course_id }
             })

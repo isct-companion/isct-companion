@@ -103,7 +103,7 @@ pub fn enrolled(store: &DataStore) -> (String, app_rules::views::course_detail::
     let row = &workspace["courses"][0];
     (
         row["id"].as_str().unwrap().to_owned(),
-        app_rules::views::course_detail::files_of(row).unwrap(),
+        app_rules::views::course_detail::files_of(&app_rules::workspace::rows::read(row).unwrap()),
     )
 }
 

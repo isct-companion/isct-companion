@@ -4,8 +4,10 @@
 use crate::error::RuleError;
 use crate::rooms::RoomTable;
 use crate::text::locale::{pick, ContentLanguage};
+use crate::workspace::contracts::{Course, Membership};
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, enrolled, text_or_empty as text, visible};
+use crate::workspace::records::{array, text_or_empty as text};
+use crate::workspace::rows;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,17 +44,15 @@ impl RoomChange {
 /// The courses the person takes in the current or the next quarter: whose
 /// room changes are kept, and still told when the notice goes out. One they
 /// only plan or have withdrawn from is none of them.
-pub fn taken_courses(workspace: &Value) -> Result<Vec<&Value>, RuleError> {
+pub fn taken_courses(workspace: &Value) -> Result<Vec<Course>, RuleError> {
     let current = Term::parse(text(workspace, "currentTerm")).map_err(|e| e.to_string())?;
     let terms = [current, current.next()].map(|term| term.to_string());
-    let ids: BTreeSet<_> = array(workspace, "memberships")
-        .iter()
-        .filter(|row| enrolled(row) && terms.iter().any(|term| term == text(row, "termId")))
-        .map(|row| text(row, "courseId"))
+    let ids: BTreeSet<_> = rows::all::<Membership>(workspace)
+        .filter(|row| row.enrolled() && terms.contains(&row.term_id))
+        .map(|row| row.course_id)
         .collect();
-    Ok(array(workspace, "courses")
-        .iter()
-        .filter(|row| visible(row) && ids.contains(text(row, "id")))
+    Ok(rows::all::<Course>(workspace)
+        .filter(|course| ids.contains(&course.meta.id))
         .collect())
 }
 

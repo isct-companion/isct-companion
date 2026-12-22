@@ -2,13 +2,16 @@
 //! finding the row, its clock times, and the course it belongs to.
 use super::view::{ExamSchedule, ExamView};
 use crate::rooms::Rooms;
+use crate::schedule::course_scope::term_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
 use crate::text::locale::pick;
-use crate::workspace::colors::display_color;
+use crate::workspace::contracts::{Course, Membership, SourceProvider};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
-use crate::workspace::records::{array, enrolled, text};
+use crate::workspace::records::text;
+use crate::workspace::rows;
 use serde_json::Value;
+use std::collections::HashSet;
 
 pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&'a Value, String)> {
     school
@@ -20,23 +23,18 @@ pub(super) fn published_row<'a>(school: &'a SchoolReads, key: &str) -> Option<(&
 }
 
 pub(super) fn source_view_with(
-    workspace: &Value,
     rooms: &Rooms,
     exam: &Value,
     term: &str,
     teaching: &[TeachingPeriod],
-    courses: &[&Value],
-    codes: &[String],
+    courses: &TermCourses,
 ) -> ExamView {
     let language = rooms.language();
     let id = text(exam, "id").unwrap_or_default();
     // A feed-resolved offering names the course; otherwise match by code.
     let course = match text(exam, "courseId") {
-        Some(id) => courses
-            .iter()
-            .copied()
-            .find(|course| text(course, "id") == Some(id)),
-        None => matched_course(workspace, courses, codes, term, exam),
+        Some(id) => courses.find(id),
+        None => courses.matched(exam),
     };
     let periods = period_range(exam, teaching);
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
@@ -64,11 +62,11 @@ pub(super) fn source_view_with(
         .into(),
         origin: "published".into(),
         term: term.into(),
-        course_id: course.and_then(|row| text(row, "id")).map(str::to_owned),
+        course_id: course.map(|course| course.meta.id.clone()),
         auto_linked: course.is_some(),
         code: course_code_key(text(exam, "courseCode").unwrap_or_default()),
         title: pick(exam.get("label"), language)
-            .or_else(|| course.and_then(|row| text(row, "title")))
+            .or_else(|| course.map(|course| course.title.as_str()))
             .unwrap_or_default()
             .into(),
         date: source.date.clone(),
@@ -79,9 +77,7 @@ pub(super) fn source_view_with(
         room_label: room.label,
         room_place: room.place,
         notes: pick(exam.get("notes"), language).map(str::to_owned),
-        color: course
-            .map(display_color)
-            .unwrap_or_else(|| "#c98245".into()),
+        color: course_color(course),
         status: text(exam, "status").unwrap_or("scheduled").into(),
         source,
         edited: false,
@@ -90,54 +86,65 @@ pub(super) fn source_view_with(
     }
 }
 
-/// Each of `courses`' code as exam matching compares it, in their order.
-pub(super) fn course_code_keys(courses: &[&Value]) -> Vec<String> {
-    courses
-        .iter()
-        .map(|course| {
-            text(course, "code")
-                .map(course_code_key)
-                .unwrap_or_default()
-        })
-        .collect()
+/// An exam's colour: its course's, or that of an exam without one.
+pub(super) fn course_color(course: Option<&Course>) -> String {
+    course.map_or_else(|| "#c98245".into(), |course| course.color.clone())
 }
 
-/// A class suffix is part of the identity. Never guess a neighbouring class or
-/// a different academic year's course from the base code.
-/// `codes` are `courses`' code keys, in their order. Code is a lookup key
-/// inside one term, and only the canonical full code counts: a historical
-/// LMS alias cannot silently bind an exam.
-fn matched_course<'a>(
-    workspace: &Value,
-    courses: &[&'a Value],
-    codes: &[String],
-    term: &str,
-    exam: &Value,
-) -> Option<&'a Value> {
-    let code = course_code_key(text(exam, "courseCode").unwrap_or_default());
-    let offering = text(exam, "syllabusCourseId");
-    let candidates: Vec<_> = courses
-        .iter()
-        .copied()
-        .zip(codes)
-        .filter(|(course, course_code)| {
-            (if let Some(offering) = offering {
-                text(course, "offeringId") == Some(offering)
-            } else {
-                !code.is_empty() && **course_code == code
-            }) && array(workspace, "memberships").iter().any(|row| {
-                enrolled(row)
-                    && text(row, "termId") == Some(term)
-                    && text(row, "courseId") == text(course, "id")
-                    && row.pointer("/evidence/provider").and_then(Value::as_str) != Some("manual")
+/// The courses an exam of one term can belong to.
+pub(super) struct TermCourses {
+    pub(super) courses: Vec<Course>,
+    /// Each course's code as exam matching compares it, in their order.
+    codes: Vec<String>,
+    /// The courses a school record, not the person, says they take this term.
+    enrolled: HashSet<String>,
+}
+
+impl TermCourses {
+    pub(super) fn new(workspace: &Value, term: &str) -> Self {
+        let courses = term_courses(workspace, term);
+        Self {
+            codes: courses
+                .iter()
+                .map(|course| course_code_key(&course.code))
+                .collect(),
+            courses,
+            enrolled: rows::all::<Membership>(workspace)
+                .filter(|row| {
+                    row.enrolled()
+                        && row.term_id == term
+                        && row.evidence.provider != SourceProvider::Manual
+                })
+                .map(|row| row.course_id)
+                .collect(),
+        }
+    }
+
+    pub(super) fn find(&self, id: &str) -> Option<&Course> {
+        self.courses.iter().find(|course| course.meta.id == id)
+    }
+
+    /// A class suffix is part of the identity. Never guess a neighbouring class or
+    /// a different academic year's course from the base code.
+    /// Code is a lookup key inside one term, and only the canonical full code
+    /// counts: a historical LMS alias cannot silently bind an exam.
+    fn matched(&self, exam: &Value) -> Option<&Course> {
+        let code = course_code_key(text(exam, "courseCode").unwrap_or_default());
+        let offering = text(exam, "syllabusCourseId");
+        let mut candidates = self
+            .courses
+            .iter()
+            .zip(&self.codes)
+            .filter(|(course, course_code)| {
+                (if let Some(offering) = offering {
+                    course.offering_id.as_deref() == Some(offering)
+                } else {
+                    !code.is_empty() && **course_code == code
+                }) && self.enrolled.contains(&course.meta.id)
             })
-        })
-        .map(|(course, _)| course)
-        .collect();
-    candidates
-        .first()
-        .filter(|_| candidates.len() == 1)
-        .copied()
+            .map(|(course, _)| course);
+        candidates.next().filter(|_| candidates.next().is_none())
+    }
 }
 
 pub(super) fn exam_key(exam: &Value) -> &str {

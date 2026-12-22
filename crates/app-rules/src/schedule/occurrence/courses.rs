@@ -5,9 +5,8 @@ use super::times::meeting_clock;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::course_scope::placements;
 use crate::workspace::contracts::{Course, Meeting};
-use crate::workspace::courses::read;
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -43,14 +42,12 @@ pub(crate) fn covering_meetings(meetings: Vec<Meeting>, clock: &[TeachingPeriod]
 /// was added) with a row in each quarter.
 pub fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Course> {
     let clock = teaching_periods(workspace).unwrap_or_default();
-    let ids: HashSet<&str> = placements(workspace)
-        .filter(|row| text(row, "termId") == Some(term))
-        .filter_map(|row| text(row, "courseId"))
+    let ids: HashSet<String> = placements(workspace)
+        .filter(|row| row.term_id == term)
+        .filter_map(|row| row.course_id)
         .collect();
-    array(workspace, "courses")
-        .iter()
-        .filter(|row| visible(row) && text(row, "id").is_some_and(|id| ids.contains(id)))
-        .filter_map(read)
+    rows::all::<Course>(workspace)
+        .filter(|course| ids.contains(&course.meta.id))
         .map(|mut course| {
             course.meetings.retain(|meeting| {
                 let terms = meeting.term_ids.as_ref();

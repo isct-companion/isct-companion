@@ -90,12 +90,10 @@ pub(super) fn session_exam_view(
 /// schedules nothing.
 pub(super) fn session_term(workspace: &Value, change: &Value) -> Option<String> {
     let date = text(change, "targetKey").and_then(key_date)?;
-    placement_terms(workspace)
-        .find(|term| {
-            quarter_range(workspace, term)
-                .ok()
-                .flatten()
-                .is_some_and(|range| range.contains(date))
-        })
-        .map(str::to_owned)
+    placement_terms(workspace).into_iter().find(|term| {
+        quarter_range(workspace, term)
+            .ok()
+            .flatten()
+            .is_some_and(|range| range.contains(date))
+    })
 }

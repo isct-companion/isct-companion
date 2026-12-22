@@ -25,9 +25,9 @@ pub(crate) fn own_offerings(
     let (workspace, _) = DataStore::view_from(transaction, Some(&fields))?;
     let ids: BTreeSet<_> = taken_courses(&workspace)?
         .into_iter()
-        .map(|course| text(course, "offeringId"))
+        .filter_map(|course| course.offering_id)
         .collect();
-    let mut offerings = course_merge::offerings_by_id(transaction, ids)?;
+    let mut offerings = course_merge::offerings_by_id(transaction, ids.iter().map(String::as_str))?;
     // Older versions stored 教務's catalog, which spells rooms its own way.
     offerings.retain(|_, offering| offering["catalogFile"].is_string());
     Ok(offerings)

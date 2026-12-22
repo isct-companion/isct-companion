@@ -91,9 +91,9 @@ impl AssignmentWorkspaces {
             .find(|row| {
                 row.get("id").and_then(serde_json::Value::as_str) == Some(&detail.course_id)
             })
-            .and_then(|row| row.get("title").and_then(serde_json::Value::as_str))
-            .unwrap_or_default()
-            .to_string();
+            .and_then(app_rules::workspace::rows::read::<app_rules::workspace::contracts::Course>)
+            .map(|course| course.title)
+            .unwrap_or_default();
         Ok((detail, course))
     }
 

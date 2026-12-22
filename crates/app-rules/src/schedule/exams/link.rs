@@ -1,12 +1,12 @@
 //! The course a published exam belongs to: the choices and clashes the link
 //! form shows, and the stored row a choice becomes.
 use super::list::{exam_terms, exam_views};
+use super::published::TermCourses;
 use super::stored_row::{finish_override, override_base, published_source};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::Term;
-use crate::workspace::records::text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -57,13 +57,12 @@ pub fn exam_association(
         None => Vec::new(),
     };
     let courses = courses
+        .courses
         .into_iter()
-        .filter_map(|course| {
-            Some(ExamLinkCourse {
-                id: text(course, "id")?.into(),
-                title: text(course, "title").unwrap_or_default().into(),
-                code: text(course, "code").unwrap_or_default().into(),
-            })
+        .map(|course| ExamLinkCourse {
+            id: course.meta.id,
+            title: course.title,
+            code: course.code,
         })
         .collect();
     Ok(ExamAssociation { courses, conflicts })
@@ -99,11 +98,8 @@ pub(super) fn linked_source_override(
     finish_override(row)
 }
 
-fn require_link_course(courses: &[&Value], course_id: &str) -> Result<(), RuleError> {
-    if courses
-        .iter()
-        .any(|course| text(course, "id") == Some(course_id))
-    {
+fn require_link_course(courses: &TermCourses, course_id: &str) -> Result<(), RuleError> {
+    if courses.find(course_id).is_some() {
         Ok(())
     } else {
         Err(RuleError::InvalidInput(

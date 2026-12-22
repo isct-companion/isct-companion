@@ -13,8 +13,8 @@ use crate::schedule::exams::existing_override;
 use crate::schedule::occurrence::{session_with, weekly_meeting};
 use crate::text::merge::{three_way, Changed};
 use crate::workspace::contracts::{Course, Meeting};
-use crate::workspace::courses;
 use crate::workspace::records::{array, text, visible_by_id};
+use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]
@@ -145,7 +145,7 @@ pub(crate) fn class_room(
     let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {
-        let stored = courses::course(workspace, &course.meta.id);
+        let stored = rows::by_id::<Course>(workspace, &course.meta.id);
         if weekly_meetings(stored.as_ref().unwrap_or(course)).count() > 1 {
             scopes.push(RoomScope::Course);
         }
@@ -214,7 +214,7 @@ pub fn weekly_room(
     let course_id = course.meta.id.clone();
     // The session's course holds the meetings of one quarter only.
     let row = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
-    let stored = courses::read(row).ok_or_else(no_class)?;
+    let stored: Course = rows::read(row).ok_or_else(no_class)?;
     let chosen = |candidate: &Meeting| scope == RoomScope::Course || *candidate == meeting;
     if course.is_own() {
         let mut meetings = row["meetings"].clone();

@@ -18,7 +18,8 @@ use crate::schedule::occurrence::{overlap, Occurrence, OccurrenceKind};
 use crate::workspace::class_groups::{semester_terms, ClassGroup};
 use crate::workspace::contracts::Course;
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -390,12 +391,8 @@ pub struct ClassGroupChoice {
 pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGroupChoice> {
     let current = text(workspace, "currentTerm").and_then(semester_of);
     let mut choices: Vec<ClassGroupChoice> = Vec::new();
-    for course in array(workspace, "courses")
-        .iter()
-        .filter(|row| visible(row) && alternating(text_or_empty(row, "code")))
-    {
-        let title = text_or_empty(course, "title");
-        let schedule = published_schedule(workspace, text(course, "offeringId"));
+    for course in rows::all::<Course>(workspace).filter(|course| alternating(&course.code)) {
+        let schedule = published_schedule(workspace, course.offering_id.as_deref());
         let next = schedule.and_then(|schedule| {
             sessions(schedule)
                 .filter(|row| text(row, "date").is_some_and(|date| date >= today))
@@ -403,12 +400,12 @@ pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGr
                     Some(ClassGroupSession {
                         turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
                         date: text(row, "date")?.into(),
-                        course_title: title.into(),
+                        course_title: course.title.clone(),
                         session: text(row, "kind")?.into(),
                     })
                 })
         });
-        let mut semesters: Vec<String> = course_terms(workspace, course)
+        let mut semesters: Vec<String> = course_terms(workspace, &course)
             .iter()
             .filter_map(|term| semester_of(term))
             .collect();
@@ -432,8 +429,8 @@ pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGr
             };
             let choice = &mut choices[index];
             choice.courses.push(ClassGroupCourse {
-                id: text(course, "id").unwrap_or_default().into(),
-                title: title.into(),
+                id: course.meta.id.clone(),
+                title: course.title.clone(),
                 scheduled: schedule.is_some(),
             });
             if next.as_ref().is_some_and(|next| {

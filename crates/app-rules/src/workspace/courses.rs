@@ -1,27 +1,14 @@
-//! Courses of the workspace document as their type, for every rule that reads
-//! one. A stored row may hold fields a later version added, which the type
-//! leaves out: a write changes the row itself, never a course written back.
+//! What a course, one of its meetings and a membership say of themselves.
 use crate::error::RuleError;
 use crate::rooms::{RoomText, Rooms};
-use crate::workspace::contracts::{Course, Meeting, MeetingRoomOverride, SourceProvider};
-use crate::workspace::records::visible_by_id;
-use serde::Deserialize;
-use serde_json::Value;
-
-/// None for a row that is no course, which nothing can place or show;
-/// `schedule_problems` reports it.
-pub fn read(row: &Value) -> Option<Course> {
-    Course::deserialize(row).ok()
-}
-
-pub fn course(workspace: &Value, id: &str) -> Option<Course> {
-    visible_by_id(workspace, "courses", id).and_then(read)
-}
+use crate::workspace::contracts::{
+    Course, Meeting, MeetingRoomOverride, Membership, SourceProvider,
+};
 
 impl Course {
     /// The person's own course, which no school publishes.
     pub(crate) fn is_own(&self) -> bool {
-        matches!(self.source.provider, SourceProvider::Manual)
+        self.source.provider == SourceProvider::Manual
     }
 
     /// How a room of `course` shows: the person typed those of their own
@@ -48,6 +35,13 @@ impl Course {
         overrides
             .and_then(|overrides| overrides.rooms.as_deref())
             .unwrap_or_default()
+    }
+}
+
+impl Membership {
+    /// The person takes the course: they did not withdraw from it.
+    pub(crate) fn enrolled(&self) -> bool {
+        self.status != "withdrawn"
     }
 }
 

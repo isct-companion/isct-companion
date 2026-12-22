@@ -137,7 +137,12 @@ fn isct_data_first_year_eligibility_uses_the_planned_year_and_keeps_all_course_s
 
 /// A workspace whose timetable holds these published courses as drafts.
 fn drafts(term: &str, plans: &[(&str, &str)]) -> Value {
-    let plan = |(id, term): &(&str, &str)| json!({"id":format!("{term}:{id}"),"termId":term,"courseId":id,"offeringId":id});
+    let plan = |(id, term): &(&str, &str)| {
+        json!({
+            "id":format!("{term}:{id}"), "kind":"plan-item", "rev":1, "updatedAt":"2026-04-01T00:00:00Z",
+            "updatedBy":"test", "termId":term, "courseId":id, "offeringId":id, "state":"planned"
+        })
+    };
     json!({
         "currentTerm":term, "settings":{}, "memberships":[],
         "courses":plans.iter().map(|(id, term)| planned(id, term)).collect::<Vec<_>>(),

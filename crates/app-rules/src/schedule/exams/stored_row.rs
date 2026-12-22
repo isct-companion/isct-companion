@@ -3,10 +3,9 @@
 //! personal is left to store. Nothing here writes the row.
 use super::adoption::{exam_override, existing_override};
 use super::correction::{base_record, base_schedule, removed_view};
-use super::published::{course_code_keys, published_row, source_view_with};
+use super::published::{published_row, source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
-use crate::schedule::course_scope::term_courses;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::text;
@@ -17,21 +16,19 @@ pub(super) const EXAM_SCHEDULE_FIELDS: [&str; 5] =
 
 /// The exam as published, before the user's corrections: a row of the
 /// timetable, or the last published facts of a corrected exam that left it.
-pub(super) fn published_source<'a>(
-    workspace: &'a Value,
+pub(super) fn published_source(
+    workspace: &Value,
     school: &SchoolReads,
     key: &str,
-) -> Result<(ExamView, Vec<&'a Value>), RuleError> {
+) -> Result<(ExamView, TermCourses), RuleError> {
     if let Some((exam, term)) = published_row(school, key) {
-        let courses = term_courses(workspace, &term);
+        let courses = TermCourses::new(workspace, &term);
         let view = source_view_with(
-            workspace,
             &school.rooms,
             exam,
             &term,
             &teaching_periods(workspace).unwrap_or_default(),
             &courses,
-            &course_code_keys(&courses),
         );
         return Ok((view, courses));
     }
@@ -39,7 +36,7 @@ pub(super) fn published_source<'a>(
         .filter(|row| text(row, "targetKind") == Some("exam"))
         .and_then(|row| {
             let term = row.pointer("/base/term").and_then(Value::as_str)?;
-            let courses = term_courses(workspace, term);
+            let courses = TermCourses::new(workspace, term);
             Some((removed_view(row, &school.rooms, term, &courses)?, courses))
         })
         .ok_or(RuleError::ExamUnavailable)

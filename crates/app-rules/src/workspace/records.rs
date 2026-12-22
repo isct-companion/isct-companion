@@ -35,11 +35,6 @@ pub fn visible(value: &Value) -> bool {
     not_deleted(value) && value.get("missingSince").is_none_or(Value::is_null)
 }
 
-/// A membership of a course the person takes: one they did not withdraw from.
-pub(crate) fn enrolled(membership: &Value) -> bool {
-    visible(membership) && text(membership, "status") != Some("withdrawn")
-}
-
 pub fn visible_by_id<'a>(workspace: &'a Value, table: &str, id: &str) -> Option<&'a Value> {
     array(workspace, table)
         .iter()

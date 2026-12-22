@@ -429,7 +429,7 @@ pub(crate) fn task_view(
             let mut groups = record.filtered(|id| {
                 course_of
                     .get(id)
-                    .is_some_and(|course| courses.contains(course))
+                    .is_some_and(|course| courses.contains(*course))
             });
             if Some(term.as_str()) != text(workspace, "currentTerm") {
                 groups.past_recent_ids.append(&mut groups.past_earlier_ids);

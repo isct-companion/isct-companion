@@ -14,8 +14,10 @@ use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
 };
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::tokyo_date;
 use crate::workspace::records::{array, not_deleted as visible, text};
+use crate::workspace::rows;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -326,8 +328,8 @@ pub(crate) fn kind_of(module: Option<&str>) -> LessonItemKind {
 /// A course's sections with their items and assignments placed, labelled
 /// and numbered: what every reading of the content starts from, before the
 /// lesson the course is at gets marked.
-pub(crate) struct CourseLayout<'a> {
-    course: &'a Value,
+pub(crate) struct CourseLayout {
+    course: Course,
     pub(crate) lessons: Vec<LessonContent>,
     pub(crate) material_reader_html: BTreeMap<String, LmsTextVariants>,
     pub(crate) other_assignment_ids: Vec<String>,
@@ -338,13 +340,14 @@ pub(crate) struct CourseLayout<'a> {
     lesson_course: bool,
 }
 
-pub(crate) fn course_layout<'a>(
-    workspace: &'a Value,
+pub(crate) fn course_layout(
+    workspace: &Value,
     course_id: &str,
-) -> Result<Option<CourseLayout<'a>>, RuleError> {
+) -> Result<Option<CourseLayout>, RuleError> {
     let Some(course) = array(workspace, "courses")
         .iter()
         .find(|row| visible(row) && text(row, "id") == Some(course_id))
+        .and_then(rows::read::<Course>)
     else {
         return Ok(None);
     };
@@ -362,7 +365,7 @@ pub(crate) fn course_layout<'a>(
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
-    for section in lms_record(workspace, course)
+    for section in lms_record(workspace, &course)
         .and_then(|record| record.get("sections"))
         .and_then(Value::as_array)
         .into_iter()
@@ -591,7 +594,7 @@ pub fn class_days(
     let mut classes = align(
         &course_classes(&preview, school, course_id)?,
         &rail,
-        &stored_marks(course),
+        &stored_marks(&course),
         &plan,
         lesson_course,
         now,
@@ -687,7 +690,7 @@ pub fn course_content(
         .filter(|lesson| !lesson_course || lesson.number.is_some())
         .collect();
     let (rail_lessons, plan) = rail_and_plan(&lessons, lesson_course);
-    let marks = stored_marks(course);
+    let marks = stored_marks(&course);
     // The class times only place lessons; content reads without them, so a
     // timetable Core cannot resolve leaves the page without classes.
     let class_times = course_classes(workspace, school, course_id).unwrap_or_default();

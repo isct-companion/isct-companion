@@ -2,10 +2,10 @@
 use super::adoption::{existing_override, Orphans};
 use super::correction::{apply_override, removed_view};
 use super::marked_class::session_exam_views;
-use super::published::{course_code_keys, source_view_with};
+use super::published::{source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
-use crate::schedule::course_scope::{placement_terms, term_courses};
+use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::{key_date, names_session};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::{add_days, Term};
@@ -35,20 +35,11 @@ pub(crate) fn published_exam_views(
     term: &str,
 ) -> Vec<ExamView> {
     let teaching = teaching_periods(workspace).unwrap_or_default();
-    let courses = term_courses(workspace, term);
-    let codes = course_code_keys(&courses);
+    let courses = TermCourses::new(workspace, term);
     let orphans = Orphans::read(workspace, school);
     let mut result = Vec::new();
     for exam in school.exams.of(term) {
-        let mut view = source_view_with(
-            workspace,
-            &school.rooms,
-            exam,
-            term,
-            &teaching,
-            &courses,
-            &codes,
-        );
+        let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
         let change = existing_override(workspace, &view.key)
             .or_else(|| orphans.adopted_by(workspace, school, exam, term));
         if let Some(change) = change {
@@ -82,18 +73,13 @@ pub(crate) fn published_sessions_by_date(
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
 pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::BTreeSet<String> {
-    school
-        .exams
-        .terms()
-        .chain(placement_terms(workspace))
-        .chain(
-            array(workspace, "scheduleOverrides")
-                .iter()
-                .filter(|row| visible(row) && text(row, "targetKind") == Some("exam"))
-                .filter_map(|row| row.pointer("/base/term").and_then(Value::as_str)),
-        )
-        .map(str::to_owned)
-        .collect()
+    let corrected = array(workspace, "scheduleOverrides")
+        .iter()
+        .filter(|row| visible(row) && text(row, "targetKind") == Some("exam"))
+        .filter_map(|row| row.pointer("/base/term").and_then(Value::as_str));
+    let mut terms = placement_terms(workspace);
+    terms.extend(school.exams.terms().chain(corrected).map(str::to_owned));
+    terms
 }
 
 /// The academic years a read of `from..=to` draws from: those the dates fall

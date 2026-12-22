@@ -5,6 +5,7 @@ use crate::schedule::occurrence::session_date;
 use crate::schedule::reminders::{NotificationItem, NotificationPriority};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::tokyo_date;
 use crate::workspace::records::{array, text, visible};
 use chrono::{DateTime, Duration, FixedOffset};
@@ -35,7 +36,7 @@ pub(crate) fn notices(
         .filter_map(|change| {
             let course = taken
                 .iter()
-                .find(|row| row["offeringId"] == change.offering_id.as_str())?;
+                .find(|course| course.offering_id.as_ref() == Some(&change.offering_id))?;
             let shown = |raw| school.rooms.label(raw);
             let rooms = change
                 .told(school.rooms.table())
@@ -69,7 +70,7 @@ pub(crate) fn notices(
                     change.changed_at.timestamp_millis()
                 ),
                 at: change.changed_at.fixed_offset().max(now).to_rfc3339(),
-                title: format!("{label} · {}", text(course, "title").unwrap_or_default()),
+                title: format!("{label} · {}", course.title),
                 body: if own { body } else { rooms },
                 deep_link: "/today".into(),
                 priority: NotificationPriority::Class,
@@ -83,20 +84,21 @@ pub(crate) fn notices(
 fn own_room(
     workspace: &Value,
     school: &SchoolReads,
-    course: &Value,
+    course: &Course,
     change: &RoomChange,
     today: &str,
 ) -> bool {
     let table = school.rooms.table();
     let dated = array(workspace, "scheduleOverrides").iter().any(|row| {
         visible(row)
-            && row["courseId"] == course["id"]
+            && text(row, "courseId") == Some(&course.meta.id)
             && text(row, "room").is_some_and(|room| !room.is_empty())
             && session_date(row).is_some_and(|date| date >= today)
     });
-    let mut shown = array(course, "meetings")
+    let mut shown = course
+        .meetings
         .iter()
-        .filter_map(|meeting| text(meeting, "room"))
+        .map(|meeting| meeting.room.as_str())
         .filter(|room| !room.is_empty())
         .peekable();
     dated

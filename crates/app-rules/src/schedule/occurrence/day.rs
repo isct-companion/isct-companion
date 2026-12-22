@@ -46,7 +46,7 @@ impl CourseSessions<'_> {
                 .filter_map(|exam| published_block(exam, include_cancelled)),
         );
         for block in &mut blocks {
-            block.term_id = Some(self.term.into());
+            block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
         }
         for exam in &mut blocks[classes..] {
@@ -112,7 +112,7 @@ impl CourseSessions<'_> {
         if options.include_personal {
             let events: Vec<Value> = array(self.workspace, "events")
                 .iter()
-                .filter(|row| text(row, "termId") == Some(self.term))
+                .filter(|row| text(row, "termId") == Some(self.term.as_str()))
                 .cloned()
                 .collect();
             blocks.extend(personal_occurrences(date, &events)?);

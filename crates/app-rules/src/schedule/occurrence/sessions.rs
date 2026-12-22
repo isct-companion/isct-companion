@@ -12,18 +12,19 @@ use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::placement_terms;
-use crate::workspace::contracts::{Course, Meeting};
+use crate::workspace::contracts::{Course, Meeting, Membership};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::rows;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The course sources and single-session changes used by every dated read of a term.
 pub(crate) struct CourseSessions<'a> {
     pub(super) workspace: &'a Value,
     pub(super) rooms: &'a Rooms,
-    pub(crate) term: &'a str,
+    pub(crate) term: String,
     pub(super) courses: Vec<Course>,
     pub(crate) range: Option<QuarterRange>,
     pub(super) periods: Vec<TeachingPeriod>,
@@ -31,7 +32,7 @@ pub(crate) struct CourseSessions<'a> {
     changes: BTreeMap<&'a str, &'a Value>,
     /// The changes that put a session on another day, by that day.
     moved: HashMap<&'a str, Vec<(&'a str, &'a Value)>>,
-    pub(super) enrolled: HashSet<&'a str>,
+    pub(super) enrolled: HashSet<String>,
 }
 
 /// What the calendar makes of a date in the quarter, for every course alike.
@@ -49,7 +50,7 @@ impl<'a> CourseSessions<'a> {
     pub(crate) fn new(
         workspace: &'a Value,
         rooms: &'a Rooms,
-        term: &'a str,
+        term: &str,
     ) -> Result<Self, RuleError> {
         let changes: BTreeMap<_, _> = array(workspace, "scheduleOverrides")
             .iter()
@@ -65,16 +66,15 @@ impl<'a> CourseSessions<'a> {
         Ok(Self {
             workspace,
             rooms,
-            term,
+            term: term.into(),
             courses: scheduled_courses(workspace, term),
             range: quarter_range(workspace, term)?,
             periods: teaching_periods(workspace)?,
             changes,
             moved,
-            enrolled: array(workspace, "memberships")
-                .iter()
-                .filter(|row| visible(row) && text(row, "termId") == Some(term))
-                .filter_map(|row| text(row, "courseId"))
+            enrolled: rows::all::<Membership>(workspace)
+                .filter(|row| row.term_id == term)
+                .map(|row| row.course_id)
                 .collect(),
         })
     }
@@ -159,7 +159,7 @@ impl<'a> CourseSessions<'a> {
         only: Option<&'s str>,
     ) -> impl Iterator<Item = Occurrence> + 's {
         let course_id = &course.meta.id;
-        let turns = alternation::resolve(self.workspace, course, self.term, day.date, true);
+        let turns = alternation::resolve(self.workspace, course, &self.term, day.date, true);
         let meetings = course.meetings.iter().enumerate();
         meetings.filter_map(move |(index, meeting)| {
             let key = format!("{course_id}-weekly-{index}-{}", day.date);
@@ -354,8 +354,8 @@ fn session_source<'a>(
     rooms: &'a Rooms,
     key: &str,
 ) -> Result<Option<(CourseSessions<'a>, Occurrence)>, RuleError> {
-    for term in placement_terms(workspace).collect::<BTreeSet<_>>() {
-        let sessions = CourseSessions::new(workspace, rooms, term)?;
+    for term in placement_terms(workspace) {
+        let sessions = CourseSessions::new(workspace, rooms, &term)?;
         if let Some(session) = sessions.original(key)? {
             return Ok(Some((sessions, session)));
         }

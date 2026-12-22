@@ -1,16 +1,21 @@
 //! Stored records the timetable cannot place, which a day's blocks leave out
 //! in silence.
 use super::times::{meeting_clock, period_pair};
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{Course, Membership, PlanItem};
 use crate::workspace::periods::{teaching_periods, validate_period_range};
 use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::rows::{self, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ScheduleProblemKind {
+    /// A course no rule can read.
+    Course,
     CourseMeeting,
+    /// A membership or plan item no rule can read.
+    Placement,
     ScheduleOverride,
 }
 
@@ -42,18 +47,23 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
                 });
             };
             let id = text_or_empty(row, "id");
-            match Course::deserialize(row) {
-                Ok(course) => {
-                    for (index, meeting) in course.meetings.iter().enumerate() {
-                        if let Err(error) = meeting_clock(meeting, &teaching_periods) {
-                            report(format!("{id}:{index}"), error.to_string());
-                        }
-                    }
+            let course = rows::read::<Course>(row);
+            for (index, meeting) in course.iter().flat_map(|row| &row.meetings).enumerate() {
+                if let Err(error) = meeting_clock(meeting, &teaching_periods) {
+                    report(format!("{id}:{index}"), error.to_string());
                 }
-                Err(error) => report(id.into(), error.to_string()),
             }
         }
     }
+    problems.extend(unreadable::<Course>(workspace, ScheduleProblemKind::Course));
+    problems.extend(unreadable::<Membership>(
+        workspace,
+        ScheduleProblemKind::Placement,
+    ));
+    problems.extend(unreadable::<PlanItem>(
+        workspace,
+        ScheduleProblemKind::Placement,
+    ));
     for row in array(workspace, "scheduleOverrides")
         .iter()
         .filter(|row| visible(row))
@@ -70,4 +80,20 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
         }
     }
     problems
+}
+
+/// The visible rows no rule can read, which every screen leaves out.
+fn unreadable<T: Row>(workspace: &Value, kind: ScheduleProblemKind) -> Vec<ScheduleProblem> {
+    array(workspace, T::FIELD)
+        .iter()
+        .filter(|row| visible(row))
+        .filter_map(|row| {
+            Some(ScheduleProblem {
+                kind,
+                id: text_or_empty(row, "id").into(),
+                title: text_or_empty(row, "title").into(),
+                message: T::deserialize(row).err()?.to_string(),
+            })
+        })
+        .collect()
 }

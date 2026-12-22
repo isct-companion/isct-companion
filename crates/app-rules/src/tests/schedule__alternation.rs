@@ -3,7 +3,7 @@ use crate::schedule::lesson_plan::course_classes;
 use crate::schedule::occurrence::{occurrences_on_date, planning_week, AgendaOptions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::lecture_list::lecture_list;
-use crate::views::tests::{course, resolve_day_agenda};
+use crate::views::tests::{course, resolve_day_agenda, stored, stored_rows};
 use serde_json::{json, Value};
 
 fn workspace() -> Value {
@@ -11,10 +11,10 @@ fn workspace() -> Value {
         "currentTerm":"2026-3Q", "selectedTerm":"2026-3Q",
         "courses":[course(json!({"id":"ex","termId":"2026-3Q","offeringId":"202600215","title":"Exercises in Physics II English Class","code":"LAS.P106","color":"#526e91",
             "meetings":[{"days":[5],"periods":[7,8],"startTime":"15:25","endTime":"17:05","room":"M-B107"}]}))],
-        "memberships":[
+        "memberships":stored_rows("memberships", json!([
             {"id":"m3","termId":"2026-3Q","courseId":"ex","status":"lms-member"},
             {"id":"m4","termId":"2026-4Q","courseId":"ex","status":"lms-member"}
-        ],
+        ])),
         "planItems":[], "events":[], "intensiveSchedules":[], "exceptions":[],
         "scheduleOverrides":[], "exams":[],
         "classSchedules":[{"id":"class-schedule:2026:2026-LAS.P106-EN","academicYear":2026,"courseCode":"LAS.P106",
@@ -77,8 +77,14 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
             "meetings":[{"days":[5],"periods":[7,8],"startTime":"15:25","endTime":"17:05","room":""}]})),
     ]);
     data["memberships"].as_array_mut().unwrap().extend([
-        json!({"id":"m5","termId":"2026-3Q","courseId":"lab","status":"lms-member"}),
-        json!({"id":"m6","termId":"2026-3Q","courseId":"other","status":"lms-member"}),
+        stored(
+            "memberships",
+            json!({"id":"m5","termId":"2026-3Q","courseId":"lab","status":"lms-member"}),
+        ),
+        stored(
+            "memberships",
+            json!({"id":"m6","termId":"2026-3Q","courseId":"other","status":"lms-member"}),
+        ),
     ]);
     let check = |blocks: &[Occurrence]| {
         let shared = blocks

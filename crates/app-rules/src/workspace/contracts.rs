@@ -1,6 +1,6 @@
 //! The workspace document's records as types. The document is JSON from the
 //! store to the shells; these say what a record must hold, and are how rules
-//! read a course (`workspace::courses`).
+//! read one (`workspace::rows`).
 use crate::error::RuleError;
 use crate::school::lms::ForumPost;
 use crate::text::locale::Localized;
@@ -60,7 +60,7 @@ contract!(SyncMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub deleted_at: Option<String>,
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum SourceProvider {

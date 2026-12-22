@@ -8,11 +8,13 @@ use crate::schedule::occurrence::{
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_submitted, due_at};
-use crate::text::locale::{pick, ContentLanguage};
+use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
 use crate::workspace::notifications::{assignment_lead_minutes, notification_preferences};
 use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -249,11 +251,14 @@ fn notification_plan_with_tracked(
                         .iter()
                         .find(|c| text(c, "id") == Some(id))
                 })
-                .and_then(|course| {
-                    pick(course.pointer("/names/title"), language).or_else(|| text(course, "title"))
+                .and_then(rows::read::<Course>)
+                .map(|course| {
+                    let names = course.names.as_ref();
+                    names
+                        .and_then(|names| names.title.pick(language).map(str::to_owned))
+                        .unwrap_or(course.title)
                 })
-                .unwrap_or_default()
-                .to_owned();
+                .unwrap_or_default();
             for &lead in &assignment_leads {
                 let at = due - Duration::minutes(lead);
                 let key = format!(

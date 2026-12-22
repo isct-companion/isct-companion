@@ -1,10 +1,8 @@
 //! What a stored correction says: the fields it changes on a view, and the
 //! published facts it was made against (its `base`), written and read back.
-use super::published::{clock, period_range};
+use super::published::{clock, course_color, period_range, TermCourses};
 use super::view::{ExamConflict, ExamSchedule, ExamView};
 use crate::rooms::Rooms;
-use crate::schedule::course_scope::term_courses;
-use crate::workspace::colors::display_color;
 use crate::workspace::periods::{canonical_clock, teaching_periods, TeachingPeriod};
 use crate::workspace::records::text;
 use serde_json::{json, Value};
@@ -22,7 +20,7 @@ pub fn recorded_exam(
         .pointer("/base/term")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let courses = term_courses(workspace, term);
+    let courses = TermCourses::new(workspace, term);
     let mut view = removed_view(change, rooms, term, &courses)?;
     if corrected {
         let teaching = teaching_periods(workspace).unwrap_or_default();
@@ -37,7 +35,7 @@ pub(super) fn removed_view(
     change: &Value,
     rooms: &Rooms,
     term: &str,
-    courses: &[&Value],
+    courses: &TermCourses,
 ) -> Option<ExamView> {
     let key = text(change, "targetKey")?;
     let base = change.get("base")?;
@@ -47,12 +45,7 @@ pub(super) fn removed_view(
         end_time: text(base, "endTime").and_then(canonical_clock),
         room: text(base, "room").unwrap_or_default().into(),
     };
-    let course = text(base, "courseId").and_then(|id| {
-        courses
-            .iter()
-            .copied()
-            .find(|course| text(course, "id") == Some(id))
-    });
+    let course = text(base, "courseId").and_then(|id| courses.find(id));
     let room = rooms.printed(&schedule.room);
     Some(ExamView {
         id: key.into(),
@@ -60,7 +53,7 @@ pub(super) fn removed_view(
         kind: text(base, "kind").unwrap_or("exam").into(),
         origin: "published".into(),
         term: term.into(),
-        course_id: course.and_then(|row| text(row, "id")).map(str::to_owned),
+        course_id: course.map(|course| course.meta.id.clone()),
         auto_linked: course.is_some(),
         code: text(base, "code").unwrap_or_default().into(),
         title: text(base, "title").unwrap_or_default().into(),
@@ -72,9 +65,7 @@ pub(super) fn removed_view(
         room_label: room.label,
         room_place: room.place,
         notes: None,
-        color: course
-            .map(display_color)
-            .unwrap_or_else(|| "#c98245".into()),
+        color: course_color(course),
         status: "scheduled".into(),
         source: schedule.clone(),
         edited: false,
@@ -90,19 +81,14 @@ pub(super) fn apply_override(
     view: &mut ExamView,
     change: &Value,
     rooms: &Rooms,
-    courses: &[&Value],
+    courses: &TermCourses,
     teaching: &[TeachingPeriod],
 ) {
     if let Some(course_id) = text(change, "courseId") {
-        let course = courses
-            .iter()
-            .copied()
-            .find(|course| text(course, "id") == Some(course_id));
-        view.course_id = course.and_then(|row| text(row, "id")).map(str::to_owned);
+        let course = courses.find(course_id);
+        view.course_id = course.map(|course| course.meta.id.clone());
         view.auto_linked = false;
-        view.color = course
-            .map(display_color)
-            .unwrap_or_else(|| "#c98245".into());
+        view.color = course_color(course);
     }
     let filled = |name| text(change, name).filter(|value| !value.trim().is_empty());
     let clock_value = |name| filled(name).and_then(canonical_clock);

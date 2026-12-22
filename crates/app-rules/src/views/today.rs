@@ -22,10 +22,11 @@ use crate::text::locale::ContentLanguage;
 use crate::views::assignment_board::open_assignment_groups;
 use crate::views::course_content::{item_source, kind_of, LessonItemKind};
 use crate::views::timetable::{calendar_between_with_options, class_week_monday, DatedAgenda};
-use crate::workspace::colors::display_color;
+use crate::workspace::contracts::Course;
 use crate::workspace::dates::{at, jst, parse_civil_date, start_of_next_day, tokyo_date};
 use crate::workspace::periods::{teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text, visible, visible_by_id};
+use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -262,13 +263,13 @@ pub(crate) fn deadline_item(
     row: &Value,
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
-    let course = text(row, "courseId").and_then(|id| visible_by_id(workspace, "courses", id));
-    deadline_item_with_course(row, course, now)
+    let course = text(row, "courseId").and_then(|id| rows::by_id(workspace, id));
+    deadline_item_with_course(row, course.as_ref(), now)
 }
 
 pub(crate) fn deadline_item_with_course(
     row: &Value,
-    course: Option<&Value>,
+    course: Option<&Course>,
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
@@ -281,8 +282,8 @@ pub(crate) fn deadline_item_with_course(
     Some(DeadlineItem {
         assignment_id: id.into(),
         course_id: course_id.map(str::to_owned),
-        course_title: course.and_then(|c| text(c, "title")).map(str::to_owned),
-        color: course.map(display_color),
+        course_title: course.map(|course| course.title.clone()),
+        color: course.map(|course| course.color.clone()),
         title: text(row, "title").unwrap_or_default().into(),
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
         deadline,
@@ -301,13 +302,13 @@ pub(crate) fn deadline_item_with_course(
 
 fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
     let course_id = text(row, "courseId")?;
-    let course = visible_by_id(workspace, "courses", course_id);
+    let course = rows::by_id::<Course>(workspace, course_id);
     let updated_at = news_at(RecentKind::Material, row);
     Some(MaterialItem {
         material_id: text(row, "id")?.into(),
         course_id: course_id.into(),
-        course_title: course.and_then(|c| text(c, "title")).map(str::to_owned),
-        color: course.map(display_color),
+        course_title: course.as_ref().map(|course| course.title.clone()),
+        color: course.map(|course| course.color),
         title: text(row, "title").unwrap_or_default().into(),
         kind: kind_of(text(row, "module")),
         section_label: text(row, "sectionTitle").map(str::to_owned).or_else(|| {
