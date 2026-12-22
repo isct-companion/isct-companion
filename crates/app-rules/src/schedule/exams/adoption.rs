@@ -4,7 +4,7 @@ use super::published::published_row;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::workspace::contracts::{Exam, ScheduleOverride};
+use crate::workspace::contracts::{Exam, ScheduleChange, ScheduleOverride};
 use crate::workspace::records::{array, text, visible, visible_by_id};
 use crate::workspace::rows::{self, Row};
 use serde_json::Value;
@@ -36,7 +36,7 @@ pub(super) fn exam_row<'a>(
 pub(crate) fn existing_override(
     workspace: &Value,
     key: &str,
-) -> Result<Option<ScheduleOverride>, RuleError> {
+) -> Result<Option<ScheduleChange>, RuleError> {
     stored_change(workspace, key).map(rows::read).transpose()
 }
 
@@ -65,17 +65,17 @@ struct Identity {
 impl Orphans {
     pub(super) fn read(workspace: &Value, school: &SchoolReads) -> Self {
         let rows = rows::all::<ScheduleOverride>(workspace)
-            .filter(|change| {
+            .filter(|ScheduleOverride { change, .. }| {
                 change.names_exam() && published_row(school, &change.target_key).is_none()
             })
-            .filter_map(|change| {
-                let base = change.base.as_ref()?;
+            .filter_map(|row| {
+                let base = row.change.base.as_ref()?;
                 let identity = Identity {
                     term: base.term.clone(),
                     code: base.code.clone(),
                     kind: base.kind.clone(),
                 };
-                Some((change, identity))
+                Some((row, identity))
             })
             .collect();
         Self { rows }
@@ -104,7 +104,7 @@ impl Orphans {
         workspace: &Value,
         school: &SchoolReads,
         term: &str,
-    ) -> Vec<&ScheduleOverride> {
+    ) -> Vec<&ScheduleChange> {
         self.rows
             .iter()
             .filter(|(_, id)| id.term == term)
@@ -112,7 +112,7 @@ impl Orphans {
                 self.rows.iter().filter(|(_, other)| other == id).count() != 1
                     || uncorrected_rows(workspace, school, id) != 1
             })
-            .map(|(change, _)| change)
+            .map(|(row, _)| &row.change)
             .collect()
     }
 }

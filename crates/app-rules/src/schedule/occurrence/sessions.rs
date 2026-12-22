@@ -11,7 +11,7 @@ use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::{enrolments, placement_terms};
-use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleOverride};
+use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleChange};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::text;
@@ -28,7 +28,7 @@ pub(crate) struct CourseSessions<'a> {
     pub(crate) range: Option<QuarterRange>,
     pub(super) periods: Vec<TeachingPeriod>,
     /// By session key, in order: sessions moved to one day keep that order.
-    changes: BTreeMap<String, ScheduleOverride>,
+    changes: BTreeMap<String, ScheduleChange>,
     /// The keys of the sessions a change puts on another day, by that day.
     moved: HashMap<String, Vec<String>>,
     intensive: Vec<IntensiveSchedule>,
@@ -52,8 +52,8 @@ impl<'a> CourseSessions<'a> {
         rooms: &'a Rooms,
         term: &str,
     ) -> Result<Self, RuleError> {
-        let changes: BTreeMap<_, _> = rows::all::<ScheduleOverride>(workspace)
-            .filter(ScheduleOverride::names_session)
+        let changes: BTreeMap<_, _> = rows::all::<ScheduleChange>(workspace)
+            .filter(ScheduleChange::names_session)
             .map(|change| (change.target_key.clone(), change))
             .collect();
         let mut moved: HashMap<_, Vec<_>> = HashMap::new();
@@ -112,7 +112,7 @@ impl<'a> CourseSessions<'a> {
     pub(crate) fn edited(
         &self,
         session: Occurrence,
-        change: &ScheduleOverride,
+        change: &ScheduleChange,
     ) -> Option<Occurrence> {
         changed(session, change, &self.periods)
     }
@@ -323,7 +323,7 @@ pub fn session_with(
     workspace: &Value,
     rooms: &Rooms,
     key: &str,
-    change: Option<&ScheduleOverride>,
+    change: Option<&ScheduleChange>,
 ) -> Result<Option<Occurrence>, RuleError> {
     Ok(
         session_source(workspace, rooms, key)?.and_then(|(sessions, session)| match change {

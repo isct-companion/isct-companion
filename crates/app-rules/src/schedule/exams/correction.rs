@@ -3,7 +3,7 @@
 use super::published::{clock, course_color, period_range, TermCourses};
 use super::view::{ExamConflict, ExamSchedule, ExamView};
 use crate::rooms::Rooms;
-use crate::workspace::contracts::{ExamBase, ScheduleOverride};
+use crate::workspace::contracts::{ExamBase, ScheduleChange};
 use crate::workspace::periods::{canonical_clock, teaching_periods, TeachingPeriod};
 use serde_json::{json, Value};
 
@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 pub fn recorded_exam(
     workspace: &Value,
     rooms: &Rooms,
-    change: &ScheduleOverride,
+    change: &ScheduleChange,
     corrected: bool,
 ) -> Option<ExamView> {
     let term = &change.base.as_ref()?.term;
@@ -29,7 +29,7 @@ pub fn recorded_exam(
 /// A corrected exam that left the timetable, rebuilt from the published facts
 /// its correction recorded.
 pub(super) fn removed_view(
-    change: &ScheduleOverride,
+    change: &ScheduleChange,
     rooms: &Rooms,
     term: &str,
     courses: &TermCourses,
@@ -76,7 +76,7 @@ pub(super) fn removed_view(
 
 pub(super) fn apply_override(
     view: &mut ExamView,
-    change: &ScheduleOverride,
+    change: &ScheduleChange,
     rooms: &Rooms,
     courses: &TermCourses,
     teaching: &[TeachingPeriod],

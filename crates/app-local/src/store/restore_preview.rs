@@ -9,7 +9,7 @@ use app_rules::text::locale::pick;
 use app_rules::text::merge::lf;
 use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::colors::is_hex_color;
-use app_rules::workspace::contracts::ScheduleOverride;
+use app_rules::workspace::contracts::ScheduleChange;
 use app_rules::workspace::records::{content_value, string_field};
 use app_rules::workspace::rows;
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
@@ -486,9 +486,9 @@ type Held = Result<Day, &'static str>;
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     let day = key_date(key);
     // A change no rule can read leaves the day as it is without one.
-    let read = change.and_then(|row| rows::read::<ScheduleOverride>(row).ok());
+    let read = change.and_then(|row| rows::read::<ScheduleChange>(row).ok());
     let recorded = read.as_ref().filter(|change| change.base.is_some());
-    let held = |change: Option<&ScheduleOverride>| match recorded {
+    let held = |change: Option<&ScheduleChange>| match recorded {
         Some(record) => exam(names, record, change),
         None => class(names, key, change),
     };
@@ -528,7 +528,7 @@ fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
 }
 
 /// A class session as the timetable holds it with `change`.
-fn class(names: &Names<'_>, key: &str, change: Option<&ScheduleOverride>) -> Held {
+fn class(names: &Names<'_>, key: &str, change: Option<&ScheduleChange>) -> Held {
     if change.is_some_and(|change| change.hidden) {
         return Err("restorePreview.noClass");
     }
@@ -554,7 +554,7 @@ fn class(names: &Names<'_>, key: &str, change: Option<&ScheduleOverride>) -> Hel
 
 /// A published exam as its correction recorded it, with the correction
 /// `change` when there is one.
-fn exam(names: &Names<'_>, record: &ScheduleOverride, change: Option<&ScheduleOverride>) -> Held {
+fn exam(names: &Names<'_>, record: &ScheduleChange, change: Option<&ScheduleChange>) -> Held {
     if change.is_some_and(|change| change.hidden) {
         return Err("assignments.hidden");
     }

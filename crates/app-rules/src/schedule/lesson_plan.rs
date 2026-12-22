@@ -17,8 +17,8 @@ use crate::schedule::course_scope::course_terms;
 use crate::schedule::exams::{marked_session_override, published_exam_views};
 use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{Course, ScheduleOverride};
-use crate::workspace::records::{merge_object, text, visible};
+use crate::workspace::contracts::{Course, ScheduleChange};
+use crate::workspace::records::{text, visible};
 use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -173,7 +173,7 @@ pub fn course_classes(
     let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(Vec::new());
     };
-    let cancelled_by_person: HashSet<String> = rows::all::<ScheduleOverride>(workspace)
+    let cancelled_by_person: HashSet<String> = rows::all::<ScheduleChange>(workspace)
         .filter(|change| change.mark.as_deref() == Some("cancelled"))
         .map(|change| change.target_key)
         .collect();
@@ -468,19 +468,11 @@ pub fn with_class_draft(
             .as_array_mut()
             .map(std::mem::take)
             .unwrap_or_default();
-        let mut overrides: Vec<Value> = overrides
+        preview["scheduleOverrides"] = overrides
             .into_iter()
             .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
+            .chain(row)
             .collect();
-        // Only a stored row has these, and the rules read stored rows.
-        overrides.extend(row.map(|mut row| {
-            merge_object(
-                &mut row,
-                json!({"id":key,"rev":0,"updatedAt":"","updatedBy":""}),
-            );
-            row
-        }));
-        preview["scheduleOverrides"] = Value::Array(overrides);
     }
     Ok(preview)
 }

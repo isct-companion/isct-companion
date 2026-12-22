@@ -2,10 +2,10 @@
 //! and what the session becomes with it.
 use super::contracts::{Occurrence, OccurrenceKind};
 use crate::error::RuleError;
-use crate::workspace::contracts::{ScheduleOverride, SessionExam};
+use crate::workspace::contracts::{ScheduleChange, SessionExam};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
 
-impl ScheduleOverride {
+impl ScheduleChange {
     /// Whether this changes a class session. Rows written without `targetKind`
     /// name a session too; `exam` rows belong to the exam timetable.
     pub(crate) fn names_session(&self) -> bool {
@@ -35,7 +35,7 @@ impl ScheduleOverride {
 /// `schedule_problems` reports the record.
 pub(super) fn changed(
     mut block: Occurrence,
-    change: &ScheduleOverride,
+    change: &ScheduleChange,
     teaching_periods: &[TeachingPeriod],
 ) -> Option<Occurrence> {
     if change.hidden {
@@ -65,7 +65,7 @@ struct Correction<'a> {
 }
 
 impl<'a> Correction<'a> {
-    fn of_class(change: &'a ScheduleOverride) -> Self {
+    fn of_class(change: &'a ScheduleChange) -> Self {
         Self {
             date: change.date.as_deref(),
             periods: change.periods,

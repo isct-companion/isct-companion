@@ -8,7 +8,7 @@ use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_submitted, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::{Assignment, Course, ScheduleOverride};
+use crate::workspace::contracts::{Assignment, Course, ScheduleChange};
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
 use crate::workspace::notifications::{assignment_lead_minutes, notification_preferences};
 use crate::workspace::records::{array, text};
@@ -126,7 +126,7 @@ fn notification_plan_with_tracked(
         );
         if !class_keys.is_empty() {
             dates.extend(
-                rows::all::<ScheduleOverride>(workspace)
+                rows::all::<ScheduleChange>(workspace)
                     .filter(|change| class_keys.contains(change.target_key.as_str()))
                     .filter_map(|change| change.session_date().map(str::to_owned)),
             );

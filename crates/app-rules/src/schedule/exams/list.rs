@@ -8,7 +8,7 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::key_date;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::ScheduleOverride;
+use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::notifications::notification_preferences;
 use crate::workspace::periods::teaching_periods;
@@ -42,9 +42,10 @@ pub(crate) fn published_exam_views(
     for exam in school.exams.of(term) {
         let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
         let own = existing_override(workspace, &view.key).ok().flatten();
-        let change = own
-            .as_ref()
-            .or_else(|| orphans.adopted_by(workspace, school, exam, term));
+        let change = own.as_ref().or_else(|| {
+            let adopted = orphans.adopted_by(workspace, school, exam, term);
+            adopted.map(|row| &row.change)
+        });
         if let Some(change) = change {
             apply_override(&mut view, change, &school.rooms, &courses, &teaching);
         }
@@ -76,8 +77,8 @@ pub(crate) fn published_sessions_by_date(
 /// Source quarters, including marked classes and corrections whose published
 /// exam left the feed. Each consumer applies its own date and kind filters.
 pub fn exam_terms(workspace: &Value, school: &SchoolReads) -> std::collections::BTreeSet<String> {
-    let corrected = rows::all::<ScheduleOverride>(workspace)
-        .filter(ScheduleOverride::names_exam)
+    let corrected = rows::all::<ScheduleChange>(workspace)
+        .filter(ScheduleChange::names_exam)
         .filter_map(|change| Some(change.base?.term));
     let mut terms = placement_terms(workspace);
     terms.extend(school.exams.terms().map(str::to_owned).chain(corrected));
@@ -96,7 +97,7 @@ pub(crate) fn years_reaching(
         (crate::schedule::calendar::academic_year_of(from)?
             ..=crate::schedule::calendar::academic_year_of(to)?)
             .collect();
-    for change in rows::all::<ScheduleOverride>(workspace) {
+    for change in rows::all::<ScheduleChange>(workspace) {
         let session = change.names_session();
         let date = if session {
             change.session_date()

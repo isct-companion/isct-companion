@@ -5,7 +5,7 @@ use crate::schedule::calendar::quarter_range;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::{key_date, CourseSessions, OccurrenceKind};
 use crate::school::syllabus::course_code_key;
-use crate::workspace::contracts::ScheduleOverride;
+use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::rows;
 use serde_json::Value;
 
@@ -22,8 +22,8 @@ pub(super) fn session_exam_views(
     let Ok(sessions) = CourseSessions::new(workspace, rooms, term) else {
         return Vec::new();
     };
-    rows::all::<ScheduleOverride>(workspace)
-        .filter(ScheduleOverride::names_session)
+    rows::all::<ScheduleChange>(workspace)
+        .filter(ScheduleChange::names_session)
         .filter_map(|change| session_exam_view(&sessions, term, &change))
         .filter(|view| {
             !published.iter().any(|row| {
@@ -39,7 +39,7 @@ pub(super) fn session_exam_views(
 pub(super) fn session_exam_view(
     sessions: &CourseSessions<'_>,
     term: &str,
-    change: &ScheduleOverride,
+    change: &ScheduleChange,
 ) -> Option<ExamView> {
     let key = change.target_key.as_str();
     let mark = change
@@ -91,7 +91,7 @@ pub(super) fn session_exam_view(
 /// The quarter a marked session belongs to: the one whose dates hold it.
 /// A quarter ends before the next one starts, and one without known dates
 /// schedules nothing.
-pub(super) fn session_term(workspace: &Value, change: &ScheduleOverride) -> Option<String> {
+pub(super) fn session_term(workspace: &Value, change: &ScheduleChange) -> Option<String> {
     let date = key_date(&change.target_key)?;
     placement_terms(workspace).into_iter().find(|term| {
         quarter_range(workspace, term)

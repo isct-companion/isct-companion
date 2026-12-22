@@ -188,12 +188,10 @@ pub fn validate_local_record(table: &str, value: &Value) -> Result<(), RuleError
             }
             Ok(())
         }
-        "schedule_overrides" => {
-            serde_json::from_value::<contracts::ScheduleOverride>(value.clone())
-                .map_err(|error| invalid(&error))?
-                .validate()
-                .map_err(|error| invalid(&error))
-        }
+        "schedule_overrides" => serde_json::from_value::<contracts::ScheduleChange>(value.clone())
+            .map_err(|error| invalid(&error))?
+            .validate()
+            .map_err(|error| invalid(&error)),
         _ => Ok(()),
     }
 }

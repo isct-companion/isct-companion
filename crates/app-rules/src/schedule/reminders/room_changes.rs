@@ -4,7 +4,7 @@ use crate::schedule::course_rooms::{taken_courses, RoomChange, ROOM_CHANGE_DAYS}
 use crate::schedule::reminders::{NotificationItem, NotificationPriority};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
-use crate::workspace::contracts::{Course, ScheduleOverride};
+use crate::workspace::contracts::{Course, ScheduleChange};
 use crate::workspace::dates::tokyo_date;
 use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
@@ -88,7 +88,7 @@ fn own_room(
     today: &str,
 ) -> bool {
     let table = school.rooms.table();
-    let dated = rows::all::<ScheduleOverride>(workspace).any(|own| {
+    let dated = rows::all::<ScheduleChange>(workspace).any(|own| {
         own.course_id.as_ref() == Some(&course.meta.id)
             && own.room.as_ref().is_some_and(|room| !room.is_empty())
             && own.session_date().is_some_and(|date| date >= today)

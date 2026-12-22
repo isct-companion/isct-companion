@@ -378,6 +378,11 @@ contract!(Exam {
 });
 contract!(ScheduleOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
+    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub(crate) change: ScheduleChange,
+});
+// What the person changed about one class session or exam. Rules read this
+// alone, so a change still being drafted reads like a stored one.
+contract!(ScheduleChange {
     pub(crate) target_key: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"course\" | \"exam\""))] pub target_kind: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
@@ -417,7 +422,7 @@ contract!(ExamBase {
     pub title: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
 });
-impl ScheduleOverride {
+impl ScheduleChange {
     /// Corrections must remain usable by agendas and notification planning.
     pub fn validate(&self) -> Result<(), RuleError> {
         if self

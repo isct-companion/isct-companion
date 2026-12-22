@@ -7,7 +7,7 @@ use super::published::{published_row, source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{ExamBase, ScheduleOverride};
+use crate::workspace::contracts::{ExamBase, ScheduleChange};
 use crate::workspace::periods::teaching_periods;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -34,7 +34,7 @@ pub(super) fn published_source(
         );
         return Ok(Some((view, courses)));
     }
-    let change = existing_override(workspace, key)?.filter(ScheduleOverride::names_exam);
+    let change = existing_override(workspace, key)?.filter(ScheduleChange::names_exam);
     Ok(change.and_then(|change| {
         let term = &change.base.as_ref()?.term;
         let courses = TermCourses::new(workspace, term);
@@ -91,7 +91,7 @@ pub(super) fn finish_override(row: Map<String, Value>) -> Result<Option<Value>, 
     if !personal {
         return Ok(None);
     }
-    // The record write applies `ScheduleOverride::validate`.
+    // The record write applies `ScheduleChange::validate`.
     Ok(Some(Value::Object(row)))
 }
 

@@ -57,14 +57,16 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
             }
         }
     }
-    for change in readable::<ScheduleOverride>(workspace, Kind::ScheduleOverride, &mut problems) {
+    for ScheduleOverride { meta, change } in
+        readable::<ScheduleOverride>(workspace, Kind::ScheduleOverride, &mut problems)
+    {
         let Some((first, last)) = change.periods else {
             continue;
         };
         if let Err(error) = validate_period_range([first, last]) {
             problems.push(ScheduleProblem {
                 kind: Kind::ScheduleOverride,
-                id: change.meta.id,
+                id: meta.id,
                 title: change.title.unwrap_or_default(),
                 message: error.to_string(),
             });

@@ -168,7 +168,11 @@ export type ClassSchedule = { academicYear: number, courseCode: string, classLab
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type ScheduleOverride = { targetKey: string, targetKind?: "course" | "exam", courseId?: string, date?: string, periods?: [number, number], startTime?: string, endTime?: string, room?: string, title?: string, hidden: boolean, 
+export type ScheduleOverride = { 
+/**
+ * Core's opaque form baseline, present on editable views only.
+ */
+editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, targetKey: string, targetKind?: "course" | "exam", courseId?: string, date?: string, periods?: [number, number], startTime?: string, endTime?: string, room?: string, title?: string, hidden: boolean, 
 /**
  * The user's call on what this session is: an exam, a quiz (小テスト),
  * a cancelled class (休講) or a class that runs. It outranks every
@@ -184,11 +188,7 @@ base?: ExamBase,
  * takes place, kept apart from the class's own corrections above so
  * removing the mark leaves the class as it was.
  */
-exam?: SessionExam, 
-/**
- * Core's opaque form baseline, present on editable views only.
- */
-editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+exam?: SessionExam, };
 
 export type SessionExam = { date?: string, startTime?: string, endTime?: string, room?: string, };
 
