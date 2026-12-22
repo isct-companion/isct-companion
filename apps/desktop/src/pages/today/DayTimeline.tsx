@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { blockHalves } from "../../components/timetable/timetable";
@@ -22,6 +23,7 @@ export function DayTimeline({
   active,
   locale,
   sessions,
+  children,
 }: {
   today: string;
   /** Core's rows of today, which know what is over, on now and next. */
@@ -29,6 +31,8 @@ export function DayTimeline({
   active: boolean;
   locale: string;
   sessions: Sessions;
+  /** What follows the day in the same scroll. */
+  children?: ReactNode;
 }) {
   const { date, slide, choose } = useDayChoice(today);
   const week = useWeek(date, active);
@@ -74,62 +78,67 @@ export function DayTimeline({
         </UiButton>
       </div>
       <div className="dayTimelineBody">
-        <ScheduleRead read={week} rows={3}>
-          <DaySlide key={date} slide={slide}>
-            <p className="dayNotice">
-              {[
-                formatJst(date, locale, { weekday: "long" }),
-                day?.calendarNotice,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            {day?.occurrences.length ? (
-              day.occurrences.flatMap((occurrence) => {
-                const row = rowOf.get(occurrence.key);
-                return blockHalves(occurrence).map(({ block }, half) => (
-                  <SessionButton
-                    key={block.key}
-                    block={block}
-                    sessions={sessions}
-                    tip={occurrence.key === tipKey && half === 0}
-                    className={cx(
-                      "dayAgendaRow",
-                      block.kind,
-                      row?.highlighted && "focus",
-                      row?.status === "earlier" && "earlier",
-                    )}
-                  >
-                    <time>
-                      {clockLabel(block.startTime)}
-                      <small>{clockLabel(block.endTime)}</small>
-                    </time>
-                    <span className="agendaLine" aria-hidden="true" />
-                    <span className="agendaCourse">
-                      {row?.highlighted && (
-                        <span className="agendaState">
-                          {t(
-                            row.status === "now" ? "common.now" : "today.next",
-                          )}
-                        </span>
+        <div className="dayTimelineDay">
+          <ScheduleRead read={week} rows={3}>
+            <DaySlide key={date} slide={slide}>
+              <p className="dayNotice">
+                {[
+                  formatJst(date, locale, { weekday: "long" }),
+                  day?.calendarNotice,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {day?.occurrences.length ? (
+                day.occurrences.flatMap((occurrence) => {
+                  const row = rowOf.get(occurrence.key);
+                  return blockHalves(occurrence).map(({ block }, half) => (
+                    <SessionButton
+                      key={block.key}
+                      block={block}
+                      sessions={sessions}
+                      tip={occurrence.key === tipKey && half === 0}
+                      className={cx(
+                        "dayAgendaRow",
+                        block.kind,
+                        row?.highlighted && "focus",
+                        row?.status === "earlier" && "earlier",
                       )}
-                      <b>{block.title}</b>
-                      <SessionDetail block={block} />
-                    </span>
-                  </SessionButton>
-                ));
-              })
-            ) : (
-              <EmptyState compact icon={CalendarCheck}>
-                {t(
-                  date === today
-                    ? "today.nothingScheduledToday"
-                    : "today.nothingScheduledThisDay",
-                )}
-              </EmptyState>
-            )}
-          </DaySlide>
-        </ScheduleRead>
+                    >
+                      <time>
+                        {clockLabel(block.startTime)}
+                        <small>{clockLabel(block.endTime)}</small>
+                      </time>
+                      <span className="agendaLine" aria-hidden="true" />
+                      <span className="agendaCourse">
+                        {row?.highlighted && (
+                          <span className="agendaState">
+                            {t(
+                              row.status === "now"
+                                ? "common.now"
+                                : "today.next",
+                            )}
+                          </span>
+                        )}
+                        <b>{block.title}</b>
+                        <SessionDetail block={block} />
+                      </span>
+                    </SessionButton>
+                  ));
+                })
+              ) : (
+                <EmptyState compact icon={CalendarCheck}>
+                  {t(
+                    date === today
+                      ? "today.nothingScheduledToday"
+                      : "today.nothingScheduledThisDay",
+                  )}
+                </EmptyState>
+              )}
+            </DaySlide>
+          </ScheduleRead>
+        </div>
+        {children}
       </div>
     </section>
   );

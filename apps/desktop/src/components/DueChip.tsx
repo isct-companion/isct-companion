@@ -48,11 +48,7 @@ export function DueChip({
     };
   }, [due, isIntersecting, submitted, view]);
 
-  const tone = submitted
-    ? "done"
-    : view.state === "overdue"
-      ? "overdue"
-      : view.countdownTone;
+  const tone = submitted ? "done" : deadlineTone(view);
   return (
     <Tag
       ref={ref}
@@ -70,6 +66,10 @@ export function DueChip({
     </Tag>
   );
 }
+
+/** Core's word for how near a deadline is. */
+export const deadlineTone = (view: TaskDeadlineView) =>
+  view.state === "overdue" ? "overdue" : view.countdownTone;
 
 const dueRole = (tone: string): TagRole => {
   if (tone === "done") return "ok";

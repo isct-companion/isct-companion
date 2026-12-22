@@ -10,12 +10,12 @@ import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useClock } from "../../platform/use-clock";
 import { DayTimeline } from "./DayTimeline";
 import { useSessions } from "./sessions";
-import { TodayAssignments } from "./TodayAssignments";
+import { TodayExams } from "./TodayExams";
 import { Today } from "./TodayPage";
 import { useTodayAgenda } from "./use-today-agenda";
 import "./today.css";
 
-/** Today: the overview beside one day's timeline and the nearest deadlines. */
+/** Today: the overview beside one day's timeline and the exams ahead. */
 export function HomePage({
   data,
   active,
@@ -42,7 +42,8 @@ export function HomePage({
   openAssignments: () => void;
   academicIntentOrThrow: (intent: WorkspaceIntent) => Promise<unknown>;
 } & Pick<ComponentProps<typeof Today>, "announcements">) {
-  const today = tokyoDate(new Date(useClock(active)));
+  const now = useClock(active);
+  const today = tokyoDate(new Date(now));
   const dashboard = useTodayAgenda(today, active);
   const { sessions, editor } = useSessions({
     events: data.events,
@@ -92,15 +93,17 @@ export function HomePage({
         secondMax="50%"
       >
         <Today
+          data={data}
+          now={now}
           today={today}
           dashboard={dashboard}
-          locale={data.settings.locale}
           active={active}
           announcements={announcements}
           sessions={sessions}
           open={openLecture}
-          openExam={openExam}
           openTask={openTask}
+          hideAssignment={hideAssignment}
+          openAssignments={openAssignments}
           markRecentSeen={
             readOnly
               ? undefined
@@ -120,25 +123,20 @@ export function HomePage({
                   }).catch(notify.error)
           }
         />
-        <div className="homeSide">
-          <DayTimeline
+        <DayTimeline
+          today={today}
+          todayRows={dashboard.agenda?.rows}
+          active={active}
+          locale={data.settings.locale}
+          sessions={sessions}
+        >
+          <TodayExams
+            exams={dashboard.agenda?.exams ?? []}
             today={today}
-            todayRows={dashboard.agenda?.rows}
-            active={active}
             locale={data.settings.locale}
-            sessions={sessions}
+            openExam={openExam}
           />
-          {/* A failed read is said once, in the overview. */}
-          {!dashboard.failed && (
-            <TodayAssignments
-              data={data}
-              tasks={dashboard.agenda?.tasks}
-              openTask={openTask}
-              hideAssignment={hideAssignment}
-              openAssignments={openAssignments}
-            />
-          )}
-        </div>
+        </DayTimeline>
       </ResizableWorkspace>
       {editor}
     </div>

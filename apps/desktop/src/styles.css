@@ -488,7 +488,7 @@ summary,
 /* A class not held: grey, striped and struck through; stripes mean nothing
    else. */
 :root {
-  /* A class not held, wherever one is drawn (.sessionCard, .classDayChip.off). */
+  /* A class not held, wherever one is drawn (.stripSession, .classDayChip.off). */
   --not-held-fill:
     repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
     color-mix(in srgb, var(--muted) 10%, var(--surface));
@@ -2378,9 +2378,7 @@ fieldset.sheetCol {
   opacity: 0.4;
 }
 
-/* Today: assignment rows (title + course stacked, deadline aligned right).
-   Hide floats over the deadline on hover instead of reserving a column, so
-   the deadline chips line up at the row's right edge. */
+/* A row of title over course, its tag aligned right. */
 .dueRow {
   position: relative;
   grid-template-columns: 10px minmax(0, 1fr);
@@ -2402,38 +2400,6 @@ fieldset.sheetCol {
   min-width: 0;
   display: grid;
   gap: 3px;
-}
-.dueRow > .uiButton.dueHide {
-  position: absolute;
-  top: 50%;
-  right: var(--space-row-x);
-  transform: translateY(-50%);
-  background: var(--surface);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
-}
-.dueRow > .uiButton.dueHide:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) and (pointer: fine) {
-  .dueRow:hover > .uiButton.dueHide {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-/* Without hover the button stays visible in its own column. */
-@media (hover: none) {
-  .dueRow {
-    grid-template-columns: 10px minmax(0, 1fr) auto;
-  }
-  .dueRow > .uiButton.dueHide {
-    position: static;
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .moreToggle {
   justify-self: start;

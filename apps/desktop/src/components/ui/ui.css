@@ -17,7 +17,7 @@ button {
   --state-press: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 :where(
-  button:not(:disabled, .textButton:not(.uiButton), .examCourseLink),
+  button:not(:disabled, .textButton:not(.uiButton)),
   [role="button"]:not([aria-disabled="true"]),
   [role="tab"],
   [role="option"]:not([data-disabled]),
@@ -27,10 +27,10 @@ button {
 ):active {
   box-shadow: inset 0 0 0 100vmax var(--state-press);
 }
-:where(.textButton:not(.uiButton), .examCourseLink):not(:disabled):hover {
+:where(.textButton:not(.uiButton)):not(:disabled):hover {
   opacity: 0.75;
 }
-:where(.textButton:not(.uiButton), .examCourseLink):not(:disabled):active {
+:where(.textButton:not(.uiButton)):not(:disabled):active {
   opacity: 0.55;
 }
 .uiUnstyledButton {

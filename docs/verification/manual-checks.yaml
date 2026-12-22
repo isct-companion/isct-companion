@@ -8567,7 +8567,7 @@ checks:
       with tonight's deadline showing), in light and then dark appearance.
     steps:
       - action: |
-          Open Today on desktop and look at the current or next class row;
+          Open Today on desktop and look at the Courses card;
           open Today on the phones and look at the hero card.
         reason: |
           The tint comes from design/tokens `hero` in OKLCH and each shell
@@ -8581,7 +8581,7 @@ checks:
           own lightness; a mismatch or a murky dark card only shows on the real
           screens.
     observe: |
-      Desktop Today focus row; the hero card on iOS and Android.
+      Desktop Today's Courses card; the hero card on iOS and Android.
     expected: |
       The whole card is a pale wash of the course's own hue that fades a little
       toward the bottom, the same on the left and right, with a thin outline in
@@ -8697,13 +8697,12 @@ checks:
           choosing the checked one must return the session to a plain class.
           A stale check mark or a session that stays an exam is the bug.
       - action: |
-          In This week at a glance on Today, compare the exam and quiz cards with
-          the plain classes around them.
+          In Day by day on Today, compare the exam and quiz with the plain
+          classes around them, then open their day on the timeline.
         reason: |
-          The exam was drawn lighter than a class (17% against 22%) and could
-          not be told apart; it now takes the stronger fill and
-          a solid tag. The quiz is a little weaker, with an
-          outlined tag, and never striped, since stripes mean cancelled.
+          An exam once could not be told apart from a class. The tag now says
+          it: solid for an exam, outlined for a quiz. Only a cancelled class
+          is struck through.
       - action: |
           Open Lectures → Exams, then the marked course's panel and Today's
           upcoming exams.
@@ -8729,12 +8728,11 @@ checks:
           back as a quiz, and a deleted published exam must leave My exams
           and Today yet stay findable by search.
     observe: |
-      Today's cards and timeline, the Exams list and editor in Lectures, the notice
+      Today's days and timeline, the Exams list and editor in Lectures, the notice
       at the bottom, the course panel and Today's upcoming exams.
     expected: |
-      The exam card is clearly darker, with a solid Exam tag, the
-      quiz a step lighter, unstriped, with an outlined Quiz tag, both readable
-      in dark mode;
+      On both the exam carries a solid Exam tag and the quiz an outlined
+      Quiz tag, neither struck through, both readable in dark mode;
       both sessions are listed in Exams (the quiz labelled Quiz), the course
       panel and Today, and the quiz leaves Today while the switch is off;
       Delete leaves a plain class on the calendar, Undo restores the quiz,
@@ -8745,7 +8743,7 @@ checks:
       Core's schedule tests and the lecture-desk e2e suite.
     covers:
       - apps/desktop/src/pages/today/DayTimeline.tsx
-      - apps/desktop/src/pages/today/WeekOverview.tsx
+      - apps/desktop/src/pages/today/DayStrip.tsx
       - apps/desktop/src/pages/today/sessions.tsx
       - apps/desktop/src/components/exams/ExamEditor.tsx
       - apps/desktop/src/components/notifications/notify.ts

@@ -11,12 +11,8 @@ import type { RecentItem, RecentKind } from "../../generated/persistence";
 /** Rows shown before the rest fold. */
 const FOLDED = 3;
 
-type RecentTab = "mine" | "notices";
-/** What a course posts to everyone is a notice; a grade or a file is work. */
-const tabOf = (item: RecentItem): RecentTab =>
-  item.type === "material" && item.kind === "forum" ? "notices" : "mine";
-
-/** Today's new grades and materials, apart from the courses' notices. */
+/** Today's new grades and materials. Notifications have no source in Core yet,
+ * so their tab is drawn but cannot be chosen. */
 export function TodayRecent({
   items,
   open,
@@ -32,20 +28,8 @@ export function TodayRecent({
   markSeen?: (list: RecentKind, id: string) => void;
   markAllSeen?: () => void;
 }) {
-  const [chosen, setChosen] = useState<RecentTab>("mine");
   const [expanded, setExpanded] = useState(false);
   if (items.length === 0) return null;
-  const tabs = {
-    mine: items.filter((item) => tabOf(item) === "mine"),
-    notices: items.filter((item) => tabOf(item) === "notices"),
-  };
-  // An empty tab cannot be chosen, and reading the last row leaves it.
-  const tab = tabs[chosen].length
-    ? chosen
-    : tabs.mine.length
-      ? "mine"
-      : "notices";
-  const rows = tabs[tab];
   const row = (item: RecentItem) => {
     const grade = item.type === "grade";
     const id = grade ? item.assignmentId : item.materialId;
@@ -67,11 +51,9 @@ export function TodayRecent({
             <b>{title}</b>
             {item.courseTitle && <small>{item.courseTitle}</small>}
           </span>
-          {tab === "mine" && (
-            <Tag tone={grade ? "ok" : "neutral"}>
-              {t(grade ? "common.graded" : "today.material")}
-            </Tag>
-          )}
+          <Tag tone={grade ? "ok" : "neutral"}>
+            {t(grade ? "common.graded" : "today.material")}
+          </Tag>
         </UiButton>
       </div>
     );
@@ -87,21 +69,14 @@ export function TodayRecent({
         <SegmentedControl
           size="xs"
           aria-label={t("today.new")}
-          value={tab}
-          onChange={(next) => {
-            setChosen(next as RecentTab);
-            setExpanded(false);
-          }}
+          value="mine"
+          onChange={() => {}}
           data={[
-            {
-              value: "mine",
-              label: t("today.mine"),
-              disabled: !tabs.mine.length,
-            },
+            { value: "mine", label: t("today.mine") },
             {
               value: "notices",
               label: t("common.notifications"),
-              disabled: !tabs.notices.length,
+              disabled: true,
             },
           ]}
         />
@@ -112,12 +87,12 @@ export function TodayRecent({
         )}
       </header>
       <div className="dueList">
-        {(expanded ? rows : rows.slice(0, FOLDED)).map(row)}
+        {(expanded ? items : items.slice(0, FOLDED)).map(row)}
       </div>
-      {rows.length > FOLDED && (
+      {items.length > FOLDED && (
         <MoreToggle
           open={expanded}
-          count={rows.length - FOLDED}
+          count={items.length - FOLDED}
           onToggle={() => setExpanded((value) => !value)}
         />
       )}

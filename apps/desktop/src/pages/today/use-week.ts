@@ -4,10 +4,14 @@ import {
   type TimetablePage,
 } from "../../platform/core-query";
 
+/** The Monday of the week `date` falls in. */
+export const mondayOf = (date: string) =>
+  addCivilDays(date, 1 - civilWeekday(date));
+
 /** The days Core shows for the week of `date`, canceled classes included.
  * While another week loads, the last one is not passed off as it. */
 export function useWeek(date: string, active: boolean) {
-  const monday = addCivilDays(date, 1 - civilWeekday(date));
+  const monday = mondayOf(date);
   const { value, error, pending, retry } = useScheduleQuery<TimetablePage[]>(
     { kind: "timetableWeeks", monday, reach: 0 },
     active,

@@ -1,8 +1,5 @@
-import { useState } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { ExamCards } from "../../components/exams/ExamCards";
 import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
-import { MoreToggle } from "../../components/ui";
 import type {
   AgendaDayKind,
   AnnouncementView,
@@ -10,12 +7,14 @@ import type {
 } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { formatJst } from "../../lib/civil-date";
+import type { Workspace } from "../../lib/model";
 import { ScheduleRead } from "./days";
-import { NextUp } from "./NextUp";
+import { DayStrip } from "./DayStrip";
 import type { Sessions } from "./sessions";
+import { TodayAssignments } from "./TodayAssignments";
+import { TodayCourses } from "./TodayCourses";
 import { TodayRecent } from "./TodayRecent";
 import type { useTodayAgenda } from "./use-today-agenda";
-import { WeekOverview } from "./WeekOverview";
 
 const teachingLabel = {
   teachingDay: "today.teachingDay",
@@ -24,41 +23,41 @@ const teachingLabel = {
   noClasses: "today.noClasses",
 } as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
 
-/** Today shows the first three exams and folds the rest, on every platform
- * (iOS and Android TodayScreen). */
-const FOLDED_EXAMS = 3;
-
-/** Today at a glance: what is next, what is new, the week and its exams. */
+/** Today at a glance: the classes and the work side by side, the days around
+ * them, and what is new. */
 export function Today({
+  data,
+  now,
   today,
   dashboard,
-  locale,
   active,
   announcements,
   sessions,
   open,
-  openExam,
   openTask,
+  hideAssignment,
+  openAssignments,
   markRecentSeen,
   markAllRecentSeen,
 }: {
+  data: Workspace;
+  now: string;
   today: string;
   dashboard: ReturnType<typeof useTodayAgenda>;
-  locale: string;
   active: boolean;
   announcements?: readonly AnnouncementView[];
   sessions: Sessions;
   open: (courseId: string) => void;
-  openExam: (key: string, term: string) => void;
   openTask: (assignmentId: string) => void;
+  hideAssignment: (assignmentId: string) => void;
+  openAssignments: () => void;
   /** Absent when the workspace is read-only. */
   markRecentSeen?: (list: RecentKind, id: string) => void;
   markAllRecentSeen?: () => void;
 }) {
-  const [examsExpanded, setExamsExpanded] = useState(false);
   const { agenda } = dashboard;
+  const { locale } = data.settings;
   const importantDates = agenda?.importantDates ?? [];
-  const exams = agenda?.exams ?? [];
   return (
     <div className="page todayPage">
       <TitleRow nav className="todayHeader">
@@ -95,40 +94,40 @@ export function Today({
         )}
         <ScheduleRead read={dashboard} rows={2}>
           {agenda && (
-            <>
-              <NextUp agenda={agenda} locale={locale} sessions={sessions} />
-              <TodayRecent
-                items={[...agenda.recent, ...agenda.moreRecent]}
-                open={open}
-                openTask={openTask}
-                markSeen={markRecentSeen}
-                markAllSeen={markAllRecentSeen}
+            <div className="focusCards">
+              <TodayCourses
+                agenda={agenda}
+                now={now}
+                locale={locale}
+                sessions={sessions}
               />
-            </>
+              <TodayAssignments
+                data={data}
+                tasks={agenda.tasks}
+                openTask={openTask}
+                hideAssignment={hideAssignment}
+                openAssignments={openAssignments}
+              />
+            </div>
           )}
         </ScheduleRead>
-        <WeekOverview today={today} active={active} sessions={sessions} />
-        {exams.length > 0 && (
-          <section
-            className="todaySection"
-            aria-label={t("today.upcomingExams")}
-          >
-            <header>
-              <h2>{t("today.upcomingExams")}</h2>
-            </header>
-            <ExamCards
-              exams={examsExpanded ? exams : exams.slice(0, FOLDED_EXAMS)}
-              open={open}
-              openExam={openExam}
-            />
-            {exams.length > FOLDED_EXAMS && (
-              <MoreToggle
-                open={examsExpanded}
-                count={exams.length - FOLDED_EXAMS}
-                onToggle={() => setExamsExpanded((value) => !value)}
-              />
-            )}
-          </section>
+        <DayStrip
+          data={data}
+          tasks={agenda?.tasks}
+          today={today}
+          active={active}
+          locale={locale}
+          sessions={sessions}
+          openTask={openTask}
+        />
+        {agenda && (
+          <TodayRecent
+            items={[...agenda.recent, ...agenda.moreRecent]}
+            open={open}
+            openTask={openTask}
+            markSeen={markRecentSeen}
+            markAllSeen={markAllRecentSeen}
+          />
         )}
       </div>
     </div>

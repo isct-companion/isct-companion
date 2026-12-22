@@ -13,14 +13,20 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60_000],
 ];
 
-/** "12 minutes ago" in the UI language; null under a minute so callers can
- * say "just now" in their own words. */
-export function relativeTimeAgo(at: string, now: string, locale: string) {
-  const elapsed = Date.parse(now) - Date.parse(at);
+/** `null` under a minute, so callers can say it in their own words. */
+function relativeTime(elapsed: number, locale: string, sign: 1 | -1) {
   if (!Number.isFinite(elapsed) || elapsed < 60_000) return null;
   const [unit, size] =
     RELATIVE_UNITS.find(([, size]) => elapsed >= size) ?? RELATIVE_UNITS[2];
   return new Intl.RelativeTimeFormat(intlLocale(locale), {
     numeric: "auto",
-  }).format(-Math.floor(elapsed / size), unit);
+  }).format(sign * Math.floor(elapsed / size), unit);
 }
+
+/** "12 minutes ago" in the UI language. */
+export const relativeTimeAgo = (at: string, now: string, locale: string) =>
+  relativeTime(Date.parse(now) - Date.parse(at), locale, -1);
+
+/** "in 12 minutes" in the UI language. */
+export const relativeTimeUntil = (at: string, now: string, locale: string) =>
+  relativeTime(Date.parse(at) - Date.parse(now), locale, 1);

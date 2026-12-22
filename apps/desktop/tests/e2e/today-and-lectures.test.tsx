@@ -19,7 +19,7 @@ import {
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
+import { addCivilDays, civilWeekday, tokyoDate } from "@app/lib/civil-date";
 import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
 /**
@@ -157,63 +157,78 @@ async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
 }
 
 describe("Today's days", () => {
-  it("steps the timeline's day without moving the week's, and the reverse", async () => {
+  it("steps the timeline alone, and strings every day out beside it", async () => {
     const today = tokyoDate(new Date());
+    const tomorrow = addCivilDays(today, 1);
+    const workspace = lectureWorkspace();
+    workspace.assignments.push(
+      assignmentRow("due", "c1", "Due tomorrow", `${tomorrow}T03:00:00Z`),
+      assignmentRow("sent", "c1", "Handed in", `${tomorrow}T04:00:00Z`),
+    );
+    const tasks = lectureTasks();
+    const deadline = (at: string) => ({
+      at,
+      state: "remaining" as const,
+      units: [{ unit: "days" as const, count: 1 }],
+      countdownTone: "soon" as const,
+      nextChangeAt: null,
+    });
+    tasks.deadlines = {
+      due: deadline(`${tomorrow}T03:00:00Z`),
+      sent: deadline(`${tomorrow}T04:00:00Z`),
+    };
+    tasks.today.dueTomorrowIds = ["due"];
     app = await mountApp(
       {
-        workspace: lectureWorkspace(),
+        workspace,
         queries: {
           ...shellQueries,
-          todayAgenda: (query) => todayAgendaFor(query),
-          timetableWeeks: (query) =>
-            timetableWeekFor(query, (date) => [
+          taskView: tasks,
+          todayAgenda: (query) =>
+            todayAgendaFor(query, { tasks: structuredClone(tasks) }),
+          // Core leaves an empty weekend out of a week.
+          timetableWeeks: (query) => {
+            const [week] = timetableWeekFor(query, (date) => [
               lectureBlock(`on ${date}`, date, "08:50", "10:30", "R3"),
-            ]),
+            ]) as { agendas: unknown[] }[];
+            return [{ ...week, agendas: week.agendas.slice(0, 5) }];
+          },
         },
         handle: nativeNoise,
       },
       { route: paths.home() },
     );
     const { host } = app;
-    const key = (selector: string) =>
-      host.querySelector(`${selector} b`)?.textContent;
-    const shown = () => ({
-      timeline: key(".dayTimeline .dayAgendaRow"),
-      week: key(".sessionCards .sessionCard"),
-    });
-    const on = (date: string) => `Course on ${date}`;
+    const shown = () =>
+      host.querySelector(".dayTimeline .dayAgendaRow b")?.textContent;
+    const step = (label: string) =>
+      click(
+        host.querySelector<HTMLButtonElement>(
+          `.dayTimeline [aria-label="${label}"]`,
+        ),
+      );
+    const days = () => [...host.querySelectorAll<HTMLElement>(".stripDay")];
     await until(() =>
-      expect(shown()).toEqual({
-        timeline: on(today),
-        week: on(today),
-      }),
+      expect(host.querySelectorAll(".stripSession").length).toBeGreaterThan(0),
     );
-
-    const tomorrow = addCivilDays(today, 1);
-    await click(
-      host.querySelector<HTMLButtonElement>(
-        '.dayTimeline [aria-label="Next day"]',
+    // Whole weeks, weekends included, with today among them.
+    expect(days().length % 7).toBe(0);
+    const at = days().findIndex((day) => day.classList.contains("today"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    // What is still to hand in stands on its day; what is handed in does not.
+    await until(() =>
+      expect(days()[at + 1].querySelector(".stripDue")?.textContent).toContain(
+        "Due tomorrow",
       ),
     );
-    await until(() =>
-      expect(shown()).toEqual({
-        timeline: on(tomorrow),
-        week: on(today),
-      }),
-    );
+    expect(host.querySelectorAll(".stripDue")).toHaveLength(1);
 
-    const other = [
-      ...host.querySelectorAll<HTMLButtonElement>(
-        '[data-today-section="week"] .uiSegment',
-      ),
-    ].find((tab) => tab.dataset.state === "off")!;
-    await click(other);
-    await until(() =>
-      expect(shown()).toEqual({
-        timeline: on(tomorrow),
-        week: on(other.dataset.value!),
-      }),
-    );
+    const drawn = days().map((day) => day.textContent);
+    const monday = addCivilDays(today, 8 - civilWeekday(today));
+    for (let date = today; date !== monday; date = addCivilDays(date, 1))
+      await step("Next day");
+    await until(() => expect(shown()).toBe(`Course on ${monday}`));
+    expect(days().map((day) => day.textContent)).toEqual(drawn);
   }, 20_000);
 });
 
@@ -260,17 +275,17 @@ describe("Today's assignments", () => {
       });
     });
     await required(
-      () => section.querySelector(".dueAssignment"),
+      () => section.querySelector(".focusRow"),
       "the refreshed assignment",
     );
-    // Two rows, overdue first; the rest is a number that leads to the list.
+    // Everything still open, overdue first; the full list also has the rest.
     const titles = (root: ParentNode, rows: string) =>
       [...root.querySelectorAll(`${rows} b`)].map((node) => node.textContent);
-    expect(titles(section, ".dueAssignment")).toEqual([
+    expect(titles(section, ".focusRow")).toEqual([
       "Overdue report",
       workspace.assignments.find((item) => item.id === "a1")!.title,
+      "Later report",
     ]);
-    expect(section.querySelector(".dueMore")?.textContent).toContain("1");
     const all = await required(
       () =>
         [...section.querySelectorAll<HTMLButtonElement>("header button")].find(

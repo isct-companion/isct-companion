@@ -1,15 +1,13 @@
 import { DueChip } from "../../components/DueChip";
-import { openGroups } from "../../components/assignments/AssignmentGroupList";
 import { EmptyState, Skeleton, UiButton } from "../../components/ui";
 import { t } from "../../i18n";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
-import type { Assignment, Workspace } from "../../lib/model";
+import type { Workspace } from "../../lib/model";
 import type { TaskView } from "../../platform/core-query";
+import { FocusCard } from "./FocusCard";
+import { openWork } from "./open-work";
 
-/** The rows the fixed area holds; the full list has the rest. */
-const NEAREST = 2;
-
-/** The nearest deadlines, whatever day the timeline shows. */
+/** Everything still to hand in, overdue first and then the nearest deadline. */
 export function TodayAssignments({
   data,
   tasks,
@@ -25,69 +23,59 @@ export function TodayAssignments({
   /** Lectures' full assignment list. */
   openAssignments: () => void;
 }) {
-  const byId = new Map(data.assignments.map((item) => [item.id, item]));
-  const due = openGroups(tasks?.today).flatMap(({ ids }) =>
-    ids.flatMap((id) => byId.get(id) ?? []),
-  );
-  const more = due.length - NEAREST;
-  const row = (assignment: Assignment) => {
-    const course = data.courses.find((item) => item.id === assignment.courseId);
-    const deadline = tasks?.deadlines?.[assignment.id];
-    const state = tasks?.states?.[assignment.id];
-    const { submitted, tone } = assignmentRowStatus(state, deadline);
-    return (
-      <div className={`dueRow${tone}`} key={assignment.id}>
-        <i style={{ background: course?.color ?? "var(--muted)" }} />
-        <UiButton
-          className="dueAssignment"
-          onClick={() => openTask(assignment.id)}
-        >
-          <span>
-            <b>{assignment.title}</b>
-            <small>
-              {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
-            </small>
-          </span>
-          {deadline && (
-            <DueChip
-              due={deadline}
-              submitted={submitted}
-              locale={data.settings.locale}
-            />
-          )}
-        </UiButton>
-        <UiButton
-          className="textButton dueHide"
-          onClick={() => hideAssignment(assignment.id)}
-        >
-          {t("common.hide")}
-        </UiButton>
-      </div>
-    );
-  };
   return (
-    <section
-      className="todaySection dueSection"
-      data-today-section="assignments"
-    >
-      <header>
-        <h2>{t("today.upcomingDeadlines")}</h2>
+    <FocusCard
+      section="assignments"
+      title={t("common.assignments")}
+      aside={
         <UiButton className="textButton" onClick={openAssignments}>
           {t("common.allAssignments")} ›
         </UiButton>
-      </header>
-      {!tasks ? (
-        <Skeleton count={NEAREST} />
-      ) : due.length ? (
-        <div className="dueList">{due.slice(0, NEAREST).map(row)}</div>
-      ) : (
+      }
+      items={openWork(data, tasks).map(
+        ({ assignment, course, deadline, state }) => {
+          return {
+            key: assignment.id,
+            row: (
+              <>
+                <UiButton
+                  className="focusRow"
+                  onClick={() => openTask(assignment.id)}
+                >
+                  <b>{assignment.title}</b>
+                  <span className="focusMeta">
+                    {deadline && (
+                      <DueChip
+                        due={deadline}
+                        submitted={
+                          assignmentRowStatus(state, deadline).submitted
+                        }
+                        locale={data.settings.locale}
+                      />
+                    )}
+                    <small>
+                      {course?.title ?? "LMS"} ·{" "}
+                      {submissionLabel(assignment, t, state)}
+                    </small>
+                  </span>
+                </UiButton>
+                <UiButton
+                  className="textButton focusHide"
+                  onClick={() => hideAssignment(assignment.id)}
+                >
+                  {t("common.hide")}
+                </UiButton>
+              </>
+            ),
+          };
+        },
+      )}
+    >
+      {tasks ? (
         <EmptyState compact>{t("today.nothingDueThisWeek")}</EmptyState>
+      ) : (
+        <Skeleton count={2} />
       )}
-      {more > 0 && (
-        <UiButton className="textButton dueMore" onClick={openAssignments}>
-          {t("common.countMore", { count: more })}
-        </UiButton>
-      )}
-    </section>
+    </FocusCard>
   );
 }

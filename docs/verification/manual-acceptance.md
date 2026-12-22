@@ -342,7 +342,7 @@ an unverified area becomes an assumed-good one.
 | `NOW-TINT-APPEARANCE` | native | Two devices, interrupted work | —<br>not run | design/tokens/color.light.json<br>design/tokens/color.dark.json<br>apps/desktop/src/styles.css<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt |
 | `DESKTOP-WINDOW-MATERIAL` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/useAppearance.ts |
 | `DESKTOP-NATIVE-CHROME` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/components/ui/ui.css |
-| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/pages/today/WeekOverview.tsx<br>apps/desktop/src/pages/today/sessions.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
+| `DESKTOP-EXAM-MARKS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/today/DayTimeline.tsx<br>apps/desktop/src/pages/today/DayStrip.tsx<br>apps/desktop/src/pages/today/sessions.tsx<br>apps/desktop/src/components/exams/ExamEditor.tsx<br>apps/desktop/src/components/notifications/notify.ts<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
 | `SCHOOL-COURSE-AFTER-ENROLMENT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-jobs/src/school/planner.rs<br>crates/app-jobs/src/school/keys.rs<br>crates/app-jobs/src/engine/**<br>crates/app-jobs/src/sync/**<br>crates/app-jobs/src/school/lms.rs<br>apps/desktop/src/lib/sync-text.ts |
 | `IOS-SIGNIN-REASON-AND-RETRY` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/SchoolAccountScreen.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>crates/app-school/src/session/identity/** |
 | `IOS-LMS-ATTACHMENT-SESSION` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/ios/IsctCompanion/Core/WebRouter.swift<br>apps/ios/IsctCompanion/Features/Web/WebScreens.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
@@ -9666,7 +9666,7 @@ with tonight's deadline showing), in light and then dark appearance.
 
 **Steps**
 
-1. Open Today on desktop and look at the current or next class row;
+1. Open Today on desktop and look at the Courses card;
    open Today on the phones and look at the hero card.
    - *Why:* The tint comes from design/tokens `hero` in OKLCH and each shell
      converts it itself; only the rendered colour shows whether a muted
@@ -9679,7 +9679,7 @@ with tonight's deadline showing), in light and then dark appearance.
 
 **Where to look**
 
-Desktop Today focus row; the hero card on iOS and Android.
+Desktop Today's Courses card; the hero card on iOS and Android.
 
 **Expected**
 
@@ -9822,12 +9822,11 @@ then dark appearance.
    - *Why:* The menu has three exclusive checkable items and no "normal class";
      choosing the checked one must return the session to a plain class.
      A stale check mark or a session that stays an exam is the bug.
-2. In This week at a glance on Today, compare the exam and quiz cards with
-   the plain classes around them.
-   - *Why:* The exam was drawn lighter than a class (17% against 22%) and could
-     not be told apart; it now takes the stronger fill and
-     a solid tag. The quiz is a little weaker, with an
-     outlined tag, and never striped, since stripes mean cancelled.
+2. In Day by day on Today, compare the exam and quiz with the plain
+   classes around them, then open their day on the timeline.
+   - *Why:* An exam once could not be told apart from a class. The tag now says
+     it: solid for an exam, outlined for a quiz. Only a cancelled class
+     is struck through.
 3. Open Lectures → Exams, then the marked course's panel and Today's
    upcoming exams.
    - *Why:* A marked session used to change only its own block. It must be
@@ -9849,14 +9848,13 @@ then dark appearance.
 
 **Where to look**
 
-Today's cards and timeline, the Exams list and editor in Lectures, the notice
+Today's days and timeline, the Exams list and editor in Lectures, the notice
 at the bottom, the course panel and Today's upcoming exams.
 
 **Expected**
 
-The exam card is clearly darker, with a solid Exam tag, the
-quiz a step lighter, unstriped, with an outlined Quiz tag, both readable
-in dark mode;
+On both the exam carries a solid Exam tag and the quiz an outlined
+Quiz tag, neither struck through, both readable in dark mode;
 both sessions are listed in Exams (the quiz labelled Quiz), the course
 panel and Today, and the quiz leaves Today while the switch is off;
 Delete leaves a plain class on the calendar, Undo restores the quiz,
@@ -9871,7 +9869,7 @@ Core's schedule tests and the lecture-desk e2e suite.
 **Covers**
 
 - `apps/desktop/src/pages/today/DayTimeline.tsx`
-- `apps/desktop/src/pages/today/WeekOverview.tsx`
+- `apps/desktop/src/pages/today/DayStrip.tsx`
 - `apps/desktop/src/pages/today/sessions.tsx`
 - `apps/desktop/src/components/exams/ExamEditor.tsx`
 - `apps/desktop/src/components/notifications/notify.ts`

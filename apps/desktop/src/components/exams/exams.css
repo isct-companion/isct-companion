@@ -65,8 +65,7 @@
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
 }
-.examCard b,
-.examCourseLink {
+.examCard b {
   font-size: calc(var(--type-row-size) * var(--text));
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -79,16 +78,6 @@
 .examCard time {
   font-size: calc(var(--type-note-size) * var(--text));
   font-variant-numeric: tabular-nums;
-}
-.examCourseLink {
-  padding: 0;
-  border: 0;
-  text-align: left;
-  background: none;
-  color: var(--ink);
-}
-.examCourseLink:hover {
-  color: var(--accent);
 }
 .examEditor,
 .examEditor form {

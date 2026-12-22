@@ -35,15 +35,7 @@ export const examWhen = (
       : t("exam.timeNotAnnounced")
   }`;
 
-export function ExamCards({
-  exams,
-  open,
-  openExam,
-}: {
-  exams: ExamView[];
-  open?: (courseId: string) => void;
-  openExam?: (key: string, term: string) => void;
-}) {
+export function ExamCards({ exams }: { exams: ExamView[] }) {
   // The key, not a copy: an editor left open shows the exam as it is now.
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const editing = exams.find((exam) => exam.key === editingKey);
@@ -77,21 +69,7 @@ export function ExamCards({
               {t("common.edit")}
             </UiButton>
           </div>
-          {openExam || (exam.courseId && open) ? (
-            <button
-              type="button"
-              className="examCourseLink"
-              onClick={() =>
-                openExam
-                  ? openExam(exam.key, exam.term)
-                  : exam.courseId && open?.(exam.courseId)
-              }
-            >
-              {exam.title || exam.code}
-            </button>
-          ) : (
-            <b>{exam.title || exam.code}</b>
-          )}
+          <b>{exam.title || exam.code}</b>
           <small>
             {exam.code}
             {!exam.courseId ? ` · ${t("common.notLinked")}` : ""}
