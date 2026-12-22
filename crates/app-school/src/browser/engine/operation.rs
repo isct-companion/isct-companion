@@ -963,6 +963,8 @@ impl AccountViews for Inner {
             }
             #[cfg(feature = "volatile-web-sessions")]
             state.warm.clear();
+            state.submission = None;
+            state.end_submission(|_| true);
             state.views.close_all()
         });
         self.end_hands();

@@ -97,6 +97,13 @@ impl SchoolBrowserEngine {
                 .and_then(|initial| self.ensure_browser(site, initial)),
             None => self.ensure_browser(site, url.clone()),
         };
+        if site == SchoolSite::ScienceLms {
+            self.0.state.with(|state| {
+                if let Some(pending) = state.submission.as_mut() {
+                    pending.opened |= pending.matches(url.as_str());
+                }
+            });
+        }
         let opened = (|| {
             let browser = created?;
             // A page the entry opens anyway needs no reopening after time away.
@@ -261,6 +268,9 @@ impl SchoolBrowserEngine {
             if let Some(hook) = hook {
                 hook();
             }
+        }
+        if previous == Some(SchoolSite::ScienceLms) {
+            self.0.submission_page_left();
         }
         if let Some(site) = site {
             self.0.publish_page(site);

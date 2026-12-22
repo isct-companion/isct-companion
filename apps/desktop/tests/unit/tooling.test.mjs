@@ -546,8 +546,8 @@ esac
       const queued = verify({}, queue);
       expect(queued.status, queued.stderr).toBe(0);
       expect(verify({ CANDIDATE_TREE: "changed" }, queue).status).toBe(1);
-      // A refresh only prepares App Store metadata. A retry after the tag
-      // moved must reach the same decision from the original main parent.
+      // A retry after the tag moved must reach the same decision from the
+      // original main parent.
       const kind = (version, overrides = {}) =>
         verify(overrides, ["kind", version, candidate]);
       expect(kind("1.2.10").stdout.trim()).toBe("initial");

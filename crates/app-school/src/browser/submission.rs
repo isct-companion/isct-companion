@@ -6,8 +6,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, time::Duration};
-use tokio::{sync::watch, time::Instant};
+use std::path::PathBuf;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::moodle::submission::{
@@ -16,12 +16,9 @@ use crate::moodle::submission::{
 use app_rules::school::lms::is_lms_origin;
 
 /// Reads the draft area of an assignment's page, then shows how the upload
-/// went and lists the files; run with one request, or with the id of one to
-/// stop.
+/// went and lists the files.
 const ASSIGNMENT_UPLOAD: &str = include_str!("../../assets/assignment-upload.js");
 const REQUEST_PARAM: &str = "isctDraftRequest";
-/// How long a queued upload waits for its page to load.
-const PAGE_WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, thiserror::Error, Serialize)]
 #[serde(tag = "kind", content = "message", rename_all = "camelCase")]
@@ -87,8 +84,8 @@ pub fn selected_files(paths: Vec<(PathBuf, String)>) -> Result<Vec<UploadFile>, 
 
 type Outcome = Option<Result<(), SubmissionError>>;
 
-/// The pending upload a phone's hand-in page waits on and can cancel when
-/// it closes.
+/// An upload waiting for its page to open at `url`. A phone's hand-in page
+/// waits on it and cancels it when it closes.
 pub struct DraftUpload {
     pub id: String,
     pub url: String,
@@ -96,8 +93,8 @@ pub struct DraftUpload {
 }
 
 impl DraftUpload {
-    /// Whether the files reached the page's draft area. Ends with an error
-    /// when the page did not open in time or the upload was cancelled.
+    /// Whether the LMS answered for every file: the page itself says which it
+    /// refused. Ends with an error when the upload was stopped.
     pub async fn uploaded(&self) -> Result<(), SubmissionError> {
         let mut outcome = self.outcome.clone();
         let ended = outcome.wait_for(Option::is_some).await;
@@ -147,9 +144,10 @@ pub(crate) struct PendingSubmission {
     pub module: LmsModule,
     pub files: Vec<UploadFile>,
     pub messages: SubmissionMessages,
-    scoped: bool,
-    expires: Instant,
-    outcome: Option<watch::Sender<Outcome>>,
+    /// Its page was opened, and then left before it took the upload.
+    pub opened: bool,
+    pub left: bool,
+    outcome: watch::Sender<Outcome>,
 }
 
 impl PendingSubmission {
@@ -158,85 +156,48 @@ impl PendingSubmission {
         module: LmsModule,
         files: Vec<UploadFile>,
         messages: SubmissionMessages,
-    ) -> Result<Self, SubmissionError> {
-        let url = submission_url(raw)?.to_string();
+    ) -> Result<(Self, DraftUpload), SubmissionError> {
+        let request = uuid::Uuid::new_v4().to_string();
+        let url = upload_url(raw, &request)?.to_string();
         if files.is_empty() {
             return Err(SubmissionError::InvalidInput(
                 "Choose at least one file.".into(),
             ));
         }
-        Ok(Self {
-            request: uuid::Uuid::new_v4().to_string(),
+        let (sender, outcome) = watch::channel(None);
+        let upload = DraftUpload {
+            id: request.clone(),
+            url: url.clone(),
+            outcome,
+        };
+        let pending = Self {
+            request,
             url,
             module,
             files,
             messages,
-            scoped: false,
-            expires: Instant::now() + PAGE_WAIT,
-            outcome: None,
-        })
-    }
-
-    /// A distinct URL lets both native hosts correlate a load even when their
-    /// WebView callbacks carry no navigation action ID.
-    pub(crate) fn scope_to_request(&mut self) -> Result<DraftUpload, SubmissionError> {
-        let mut url = submission_url(&self.url)?;
-        url.query_pairs_mut()
-            .append_pair(REQUEST_PARAM, &self.request);
-        self.url = url.to_string();
-        self.scoped = true;
-        let (sender, outcome) = watch::channel(None);
-        self.outcome = Some(sender);
-        Ok(DraftUpload {
-            id: self.request.clone(),
-            url: self.url.clone(),
-            outcome,
-        })
+            opened: false,
+            left: false,
+            outcome: sender,
+        };
+        Ok((pending, upload))
     }
 
     pub(crate) fn report(&self, result: Result<(), SubmissionError>) {
-        if let Some(outcome) = &self.outcome {
-            outcome.send_replace(Some(result));
-        }
-    }
-
-    pub(crate) fn expires(&self) -> Instant {
-        self.expires
-    }
-
-    pub(crate) fn expired(&self) -> bool {
-        Instant::now() >= self.expires
+        self.outcome.send_replace(Some(result));
     }
 
     pub(super) fn matches(&self, raw: &str) -> bool {
         let Ok(url) = Url::parse(raw) else {
             return false;
         };
-        if url.query_pairs().filter(|(key, _)| key == "id").count() != 1
-            || url.query_pairs().filter(|(key, _)| key == "action").count() != 1
-            || !url
-                .query_pairs()
-                .any(|(key, value)| key == "action" && value == "editsubmission")
-        {
-            return false;
-        }
-        let Ok(mut canonical) = submission_url(raw) else {
-            return false;
+        let only = |name: &str, expected: &str| {
+            let mut values = url.query_pairs().filter(|(key, _)| key == name);
+            values.next().is_some_and(|(_, value)| value == expected) && values.next().is_none()
         };
-        if self.scoped {
-            let mut requests = url.query_pairs().filter(|(key, _)| key == REQUEST_PARAM);
-            if !requests
-                .next()
-                .is_some_and(|(_, value)| value == self.request)
-                || requests.next().is_some()
-            {
-                return false;
-            }
-            canonical
-                .query_pairs_mut()
-                .append_pair(REQUEST_PARAM, &self.request);
-        }
-        canonical.as_str() == self.url
+        only("action", "editsubmission")
+            && only(REQUEST_PARAM, &self.request)
+            && upload_url(raw, &self.request).is_ok_and(|url| url.as_str() == self.url)
     }
 
     /// Shows the waiting line and answers the page's draft item id, as
@@ -245,21 +206,38 @@ impl PendingSubmission {
         script(&serde_json::json!({
             "mode": "probe",
             "request": self.request,
-            "url": self.url,
-            "scoped": self.scoped,
             "status": self.messages.waiting,
         }))
     }
 
-    /// The warning when the files are over a limit of the assignment `remote`,
+    /// Says on the page that the upload stopped.
+    pub(super) fn stop_script(&self) -> String {
+        script(&serde_json::json!({
+            "mode": "stop",
+            "request": self.request,
+            "status": self.messages.failed,
+        }))
+    }
+
+    /// The warning when the files the LMS took, those without an entry in
+    /// `refused`, are over a limit of the assignment `remote`,
     /// whose submitted files the page's draft area still holds unless the
     /// person deleted some there.
-    pub(super) fn over_limit(&self, remote: &RemoteSubmission) -> Option<String> {
+    pub(super) fn over_limit(
+        &self,
+        refused: &[Option<String>],
+        remote: &RemoteSubmission,
+    ) -> Option<String> {
         let files: Vec<_> = self
             .files
             .iter()
-            .map(|file| (file.name.as_str(), file.bytes))
+            .zip(refused)
+            .filter(|(_, refusal)| refusal.is_none())
+            .map(|(file, _)| (file.name.as_str(), file.bytes))
             .collect();
+        if files.is_empty() {
+            return None;
+        }
         let count = remote.state.files.len() + files.len();
         excess(count, &files, &remote.rules).map(|excess| match excess {
             Excess::Files => self
@@ -274,24 +252,36 @@ impl PendingSubmission {
         })
     }
 
-    /// The page lists its files again whatever `result`, which holds the
-    /// warning if any: a failure may come after some files went up.
+    pub(super) fn refused(&self, reason: &str) -> String {
+        self.messages.refused.replace("{reason}", reason)
+    }
+
+    /// The page lists its files again whatever `result`, which holds what to
+    /// say of them if anything: a failure may come after some files went up.
     pub(super) fn finish_script(&self, result: &Result<Option<String>, SubmissionError>) -> String {
         let status = match result {
-            Ok(warning) => warning.as_ref().unwrap_or(&self.messages.queued).clone(),
-            Err(SubmissionError::Upload(TransportError::Rejected(reason))) => {
-                self.messages.refused.replace("{reason}", reason)
+            // The page may never have run the probe.
+            Err(SubmissionError::AssignmentUnavailable | SubmissionError::Browser(_)) => {
+                return self.stop_script()
             }
+            Ok(said) => said.as_ref().unwrap_or(&self.messages.queued).clone(),
+            Err(SubmissionError::Upload(TransportError::Rejected(reason))) => self.refused(reason),
             Err(_) => self.messages.failed.clone(),
         };
         script(&serde_json::json!({
             "mode": "finish",
             "request": self.request,
-            "url": self.url,
-            "scoped": self.scoped,
             "status": status,
         }))
     }
+}
+
+/// The draft page of `raw` for one upload. A page left open from an earlier
+/// upload never has this address, so it cannot take the files.
+fn upload_url(raw: &str, request: &str) -> Result<Url, SubmissionError> {
+    let mut url = submission_url(raw)?;
+    url.query_pairs_mut().append_pair(REQUEST_PARAM, request);
+    Ok(url)
 }
 
 fn script(request: &serde_json::Value) -> String {
@@ -308,10 +298,6 @@ pub(super) fn probed_draft(raw: Option<&str>) -> Option<u64> {
         .flatten()
         .map(|probe| probe.draft)
         .filter(|draft| *draft > 0)
-}
-
-pub(crate) fn cancel_script(id: &str) -> String {
-    script(&serde_json::json!({ "cancelRequest": id }))
 }
 
 /// The LMS activity (cmid) `url` hands work in to: an assignment's edit page

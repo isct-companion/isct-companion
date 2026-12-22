@@ -15,7 +15,7 @@ impl std::fmt::Debug for UploadReceipt {
 
 #[uniffi::export]
 impl UploadReceipt {
-    /// Whether the files reached the page's draft area, or why not.
+    /// Whether the LMS answered for every file, or why not.
     pub async fn uploaded(&self) -> Result<(), SdkError> {
         Ok(self.0.uploaded().await?)
     }

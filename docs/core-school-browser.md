@@ -203,8 +203,10 @@ area, and runs the script again (plain `Evaluate`) to show the outcome and
 fetch the file list in place; the person saves the form. Core refuses no file
 for the assignment's rules: the page shows the LMS's own refusal, or a warning
 when the files are over the assignment's count or size limit, which the LMS
-applies on save without a word. Another document in
-the view, the view closing, or a cancel ends the upload.
+applies on save without a word. Each upload opens the page at an address of
+its own, so a page left open earlier never takes it. Another document in the
+view, the person leaving the LMS page, the view closing, or a cancel ends the
+upload, and the page says it did not finish.
 
 OTP enrollment on every platform shares Core's state machine and
 `crates/app-school/assets/otp-enrollment.js`. Settings consent starts

@@ -258,13 +258,18 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
     /// Whether `page` is the one the person sees in its view, with no popup
     /// or cover over it and nothing else on its way.
     pub fn settled(&self, page: PageId<S>) -> bool {
-        self.takes_input(page.browser)
-            && self.get(page.browser.site).is_some_and(|view| {
-                view.main.id == page.browser
-                    && view.main.page.sequence == page.sequence
-                    && view.navigation.is_none()
-                    && !view.loading
-            })
+        self.takes_input(page.browser) && self.stays(page)
+    }
+
+    /// Whether `page` is its view's document with nothing else on its way,
+    /// on screen or not.
+    pub fn stays(&self, page: PageId<S>) -> bool {
+        self.get(page.browser.site).is_some_and(|view| {
+            view.main.id == page.browser
+                && view.main.page.sequence == page.sequence
+                && view.navigation.is_none()
+                && !view.loading
+        })
     }
 
     /// `site`'s view is to be covered or given back; answers the view when
@@ -296,12 +301,13 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
     }
 
     /// The result of script `action` came; `false` when it counts no more.
+    /// Either way the page owes nothing after it, on screen or not.
     pub fn script_ended(&mut self, page: PageId<S>, action: ActionId) -> bool {
-        self.settled(page)
-            && self.open.get_mut(&page.browser.site).is_some_and(|view| {
-                let script = view.script.take_if(|script| *script == (page, action));
-                script.is_some()
-            })
+        let owed = self.open.get_mut(&page.browser.site).is_some_and(|view| {
+            let script = view.script.take_if(|script| *script == (page, action));
+            script.is_some()
+        });
+        owed && self.settled(page)
     }
 
     /// No script sent to `site`'s view may run any more.
