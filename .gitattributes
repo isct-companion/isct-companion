@@ -17,6 +17,5 @@ resources/markdown-viewer/* text eol=lf linguist-generated=true
 resources/site-styles/* text eol=lf
 # Compared byte for byte with what Core renders (app-core's ts_export test).
 apps/desktop/src/generated/persistence.ts text eol=lf linguist-generated=true
-.project/events.jsonl linguist-generated=true
-.project/layout.json linguist-generated=true
-.project/compiled.json linguist-generated=true
+.project/layout.json linguist-generated=true merge=slotledger
+.project/compiled.json linguist-generated=true merge=slotledger

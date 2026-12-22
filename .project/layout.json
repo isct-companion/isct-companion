@@ -1,1417 +1,247 @@
-{
- "version": 1,
- "compiledAt": "01M8B61Y5XS147YG45TPJPQFR1",
- "compiledTime": "2026-11-27T05:21:07.536Z",
- "tables": [
-  {
-   "id": "t1",
-   "title": "Matrix OCR",
-   "kind": "behavior",
-   "desc": "Matrix 卡片扫描的目标、识别与模型规则，以及训练和模型提升门槛",
-   "members": [
-    "goal/matrix-scan-reliability",
-    "approach/matrix-canonical-grid",
-    "approach/matrix-blur-rejection",
-    "approach/matrix-locator-tuning",
-    "approach/matrix-inference-backends",
-    "approach/desktop-camera-system-default",
-    "approach/matrix-ocr-dataset-pipeline",
-    "constraint/matrix-model-promotion-gate",
-    "approach/matrix-model-manual-download"
-   ],
-   "names": []
-  },
-  {
-   "id": "t4",
-   "members": [
-    "goal/cloud-any-provider-combination",
-    "approach/cloud-drive-in-core",
-    "approach/cloud-upload-queue",
-    "approach/cloud-recovery-retention",
-    "constraint/cloud-sync-scope",
-    "d/5ets5z",
-    "approach/cloud-record-merge"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "记录副本",
-     "def": "同一条用户记录在两台设备或云端的两份内容"
-    },
-    {
-     "kind": "object",
-     "name": "字段值",
-     "def": "记录里一个字段（或一组、一个列表条目）的值"
-    },
-    {
-     "kind": "object",
-     "name": "不认识的字段",
-     "def": "当前版本的记录格式里没有的字段及其时间戳"
-    },
-    {
-     "kind": "cond",
-     "name": "字段在记录里",
-     "def": "这份副本是否写出了该字段（值为空也算写出）"
-    },
-    {
-     "kind": "cond",
-     "name": "旧版记录",
-     "def": "记录没有本版本的字段时间戳"
-    }
-   ],
-   "title": "云同步",
-   "kind": "behavior",
-   "desc": "iCloud 与 Google Drive 云同步的开关、拉取、上传与凭据规则"
-  },
-  {
-   "id": "t6",
-   "title": "桌面界面、设置与关于",
-   "kind": "design",
-   "desc": "桌面端的质感与外壳，以及设置、工具、关于和反馈入口",
-   "members": [
-    "goal/desktop-polish-direction",
-    "approach/desktop-close-window",
-    "d/bt8c1x",
-    "d/0n9dsj",
-    "approach/desktop-about-page",
-    "approach/feedback-google-form",
-    "approach/settings-layering"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "关于页",
-     "def": "桌面「关于」页"
-    }
-   ]
-  },
-  {
-   "id": "t7",
-   "members": [
-    "approach/page-overlay-layer",
-    "approach/desktop-ui-primitives",
-    "approach/frontend-query-cache",
-    "approach/desktop-no-plugin-scripts-in-school-views",
-    "d/depnhq"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "feature",
-     "def": "桌面前端 features 目录下的一个功能模块"
-    },
-    {
-     "kind": "object",
-     "name": "页面",
-     "def": "桌面前端 pages 目录下的路由页面"
-    },
-    {
-     "kind": "object",
-     "name": "前端模块",
-     "def": "桌面前端的任意源码模块"
-    },
-    {
-     "kind": "cond",
-     "name": "拆分理由",
-     "def": "一个模块想单独成为 crate 时给出的理由"
-    },
-    {
-     "kind": "object",
-     "name": "分层之外的 crate",
-     "def": "不属于 Core 分层 crate 的其他新 crate"
-    }
-   ],
-   "title": "桌面端前端结构",
-   "kind": "structure",
-   "desc": "桌面端前端的组件库、依赖选型与页面结构"
-  },
-  {
-   "id": "t8",
-   "title": "开发、测试与发布流程",
-   "kind": "process",
-   "desc": "分支与 PR、CI、依赖升级、测试数据、人工验证和发布验收",
-   "members": [
-    "approach/main-squash-integration",
-    "approach/deps-latest-stable-weekly",
-    "approach/ios-device-verification",
-    "d/ccttrn",
-    "d/b587tn",
-    "d/wy3v7q",
-    "d/m5s6cv"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "平台检查",
-     "def": "PR 与 Merge Queue 上按改动范围选出的 CI 检查"
-    },
-    {
-     "kind": "object",
-     "name": "Linux 快速检查",
-     "def": "只在 Linux runner 上跑的前端、Rust 和 Core 契约检查"
-    },
-    {
-     "kind": "object",
-     "name": "重平台任务",
-     "def": "要用 macOS、Windows、iOS 或 Android 环境的检查任务"
-    },
-    {
-     "kind": "object",
-     "name": "全平台重验证",
-     "def": "全平台测试、SDK 集成和模拟器验证"
-    },
-    {
-     "kind": "object",
-     "name": "远端分支",
-     "def": "推送到 origin 的工作分支"
-    },
-    {
-     "kind": "object",
-     "name": "用户确认",
-     "def": "由用户对名称、范围或去向作出决定"
-    },
-    {
-     "kind": "cond",
-     "name": "事件",
-     "def": "触发 CI 的 GitHub 事件"
-    },
-    {
-     "kind": "cond",
-     "name": "PR 状态",
-     "def": "PR 是 Draft 还是 Ready"
-    },
-    {
-     "kind": "cond",
-     "name": "PR 目标",
-     "def": "PR 要合入的分支"
-    },
-    {
-     "kind": "cond",
-     "name": "分支用途",
-     "def": "分支是探索、AI 子任务，还是用于 PR"
-    },
-    {
-     "kind": "cond",
-     "name": "PR 中途的改动",
-     "def": "PR 进行中冒出的无关问题或扩大 CI 范围的改动"
-    },
-    {
-     "kind": "object",
-     "name": "版本候选",
-     "def": "准备发布的 release/X.Y.Z 分支提交"
-    },
-    {
-     "kind": "object",
-     "name": "版本发布",
-     "def": "发布安装包及相关文件"
-    },
-    {
-     "kind": "object",
-     "name": "版本标签",
-     "def": "与应用版本对应的 Git 标签"
-    },
-    {
-     "kind": "cond",
-     "name": "发布阶段",
-     "def": "候选验收、合入主分支或正式发布"
-    },
-    {
-     "kind": "cond",
-     "name": "源码树",
-     "def": "合并结果与通过验收的 Git 树是否相同"
-    },
-    {
-     "kind": "cond",
-     "name": "标签来源",
-     "def": "打标签的身份"
-    },
-    {
-     "kind": "cond",
-     "name": "候选产物",
-     "def": "验收产物是否齐全、有效、来源相符"
-    },
-    {
-     "kind": "cond",
-     "name": "已有版本",
-     "def": "目标版本是否已经发布"
-    },
-    {
-     "kind": "cond",
-     "name": "商店状态",
-     "def": "目标版本在 App Store Connect 里的审核或上架状态"
-    },
-    {
-     "kind": "object",
-     "name": "App Store 审核",
-     "def": "把已上传 TestFlight 的构建提交 Apple 审核"
-    }
-   ]
-  },
-  {
-   "id": "t9",
-   "title": "Isct-Data 内容与更新",
-   "kind": "process",
-   "desc": "Isct-Data 的来源范围、数据语义、科目登记表，以及采集、审核、校验与写入流程",
-   "members": [
-    "goal/exam-data-agentic-workflow",
-    "constraint/public-data-semantics",
-    "goal/isct-data-reproducible-pipelines",
-    "d/yej0dc",
-    "d/j2y41t",
-    "d/354rvy",
-    "d/ty6xqz",
-    "d/0e27mh",
-    "d/hrmv0s"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "科目登记表",
-     "def": "Isct-Data 的科目清单"
-    }
-   ]
-  },
-  {
-   "id": "t11",
-   "members": [
-    "approach/now-card-tint",
-    "approach/course-colour-tokens",
-    "approach/type-roles",
-    "approach/containers-elevation",
-    "approach/neutral-themes",
-    "approach/chip-variants",
-    "constraint/visual-rules-in-slotledger",
-    "d/g2wgaq",
-    "approach/radius-roles-per-platform"
-   ],
-   "names": [],
-   "title": "视觉 tokens 与组件",
-   "kind": "design",
-   "desc": "三端共用的颜色、圆角、字号、间距、容器、主题与标签等 design tokens 和组件写法"
-  },
-  {
-   "id": "t14",
-   "title": "移动端界面与小组件",
-   "kind": "design",
-   "desc": "iPhone、iPad 与 Android 各页面的布局分流、手势、首次启动和原生小组件",
-   "members": [
-    "approach/ipad-landscape-workstation",
-    "approach/mobile-moment-first",
-    "approach/first-launch",
-    "approach/mobile-gestures",
-    "approach/today-phase-boundary-in-core",
-    "approach/android-orientation-by-size",
-    "goal/native-widgets",
-    "d/rn7fgy"
-   ],
-   "names": []
-  },
-  {
-   "id": "t16",
-   "title": "发布与商店",
-   "kind": "process",
-   "desc": "正式发布渠道、App Store 审核与申报、Release 附件和各端更新",
-   "members": [
-    "goal/release-1-2-0",
-    "approach/app-store-school-review",
-    "d/7e98hy",
-    "goal/release-assets-clean",
-    "approach/mobile-updates-and-sideload"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "Release 附件",
-     "def": "正式 Release 的下载附件"
-    },
-    {
-     "kind": "object",
-     "name": "更新弹窗",
-     "def": "发现新版时的弹窗"
-    }
-   ]
-  },
-  {
-   "id": "t21",
-   "title": "架构边界与 Core 运行时",
-   "kind": "structure",
-   "desc": "Core 与壳层的分工、SDK 绑定、快照、提交路径、操作归属和后台排期",
-   "members": [
-    "approach/snapshot-without-offerings",
-    "approach/core-operation-ownership",
-    "goal/core-decides-shells-render",
-    "approach/native-sdk-uniffi",
-    "approach/desktop-only-features-compiled-out",
-    "approach/single-commit-path-events",
-    "approach/core-deadline-plan",
-    "approach/agent-tool-registry",
-    "d/9ghrzq",
-    "d/p8pkm3",
-    "d/cb2zxj",
-    "d/ygjage"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "本地数据库与外部网关",
-     "def": "同处数据与外部网关层的本地 SQLite 存储和学校、云端网关"
-    },
-    {
-     "kind": "object",
-     "name": "纯规则层",
-     "def": "Core 最底层，只含规则、类型和读模型"
-    },
-    {
-     "kind": "object",
-     "name": "本地数据层",
-     "def": "保存本地状态的 SQLite 存储层"
-    },
-    {
-     "kind": "object",
-     "name": "调度机制",
-     "def": "不含业务的通用调度引擎"
-    },
-    {
-     "kind": "object",
-     "name": "core-domain",
-     "def": "纯规则层的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "core-runtime",
-     "def": "运行机制的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "core-remote",
-     "def": "外部状态网关的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "入口 crate",
-     "def": "app-ffi、桌面壳层、命令行等入口"
-    },
-    {
-     "kind": "object",
-     "name": "app-ocr-adapter",
-     "def": "把 app-ocr 接到 Matrix 扫描的适配 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-domain",
-     "def": "纯规则层的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-runtime",
-     "def": "运行机制的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-remote",
-     "def": "外部状态网关的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-local",
-     "def": "本地状态的 crate：数据库和用户文件"
-    },
-    {
-     "kind": "object",
-     "name": "app-school",
-     "def": "学校网关的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-cloud",
-     "def": "云端网关的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "L3 三个 crate",
-     "def": "app-school、app-cloud、app-local"
-    },
-    {
-     "kind": "object",
-     "name": "Matrix 扫描 crate",
-     "def": "从相机帧到读数的独立工具 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-rules",
-     "def": "规则层的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-infra",
-     "def": "基础部件的 crate"
-    },
-    {
-     "kind": "object",
-     "name": "app-local 与 app-school",
-     "def": "本地状态和学校网关两个 crate"
-    },
-    {
-     "kind": "object",
-     "name": "主线之外的功能",
-     "def": "云同步、公共数据、过去问、校园地图等不属于课程、作业、考试、日程主线的功能"
-    },
-    {
-     "kind": "cond",
-     "name": "拆出条件",
-     "def": "一个整块存放的功能是否有了第二个使用者或单独的构建目标"
-    },
-    {
-     "kind": "object",
-     "name": "VPN 的协议和辅助程序",
-     "def": "tool-vpn 与 tool-vpn-helper 两个 crate"
-    },
-    {
-     "kind": "object",
-     "name": "顶层模块",
-     "def": "一个 crate 的 src 下直接声明的模块"
-    },
-    {
-     "kind": "object",
-     "name": "lib.rs",
-     "def": "一个 crate 的入口文件"
-    },
-    {
-     "kind": "object",
-     "name": "顶层目录",
-     "def": "一个 crate 的 src 下的顶层目录"
-    },
-    {
-     "kind": "object",
-     "name": "源文件",
-     "def": "crate 内的一个 Rust 源文件"
-    },
-    {
-     "kind": "object",
-     "name": "兄弟模块",
-     "def": "同一父模块下的其他模块"
-    },
-    {
-     "kind": "object",
-     "name": "迁移期的转发",
-     "def": "搬走的代码在旧路径上留下的 pub use"
-    },
-    {
-     "kind": "object",
-     "name": "网页视图管理",
-     "def": "app-infra 里不含学校业务的网页视图部分：浏览器接口和视图、弹窗的状态管理"
-    },
-    {
-     "kind": "object",
-     "name": "隔离的 Cookie 存储",
-     "def": "只属于一个网页视图、和其他视图分开的 Cookie 存储"
-    },
-    {
-     "kind": "cond",
-     "name": "功能需要",
-     "def": "是否有功能需要可命名或长期保存的隔离存储"
-    },
-    {
-     "kind": "object",
-     "name": "app-local 之外的 crate",
-     "def": "除 app-local 以外的所有自有 crate，测试除外"
-    },
-    {
-     "kind": "object",
-     "name": "app-jobs",
-     "def": "后台任务的 crate：没人点也会发生的事"
-    },
-    {
-     "kind": "object",
-     "name": "app-core",
-     "def": "意图与装配的 crate：门面、用户命令、查询"
-    }
-   ]
-  },
-  {
-   "id": "t24",
-   "members": [
-    "approach/jst-date-rules",
-    "approach/reset-scopes",
-    "approach/data-root-single-owner",
-    "approach/store-generation-publication",
-    "approach/snapshot-reference-publication",
-    "approach/view-cache-table-versions",
-    "approach/single-file-wal-store"
-   ],
-   "names": [],
-   "title": "本地数据存储与格式",
-   "kind": "behavior",
-   "desc": "store.db 表的归属、日期时间格式、重置范围与升级兼容"
-  },
-  {
-   "id": "t25",
-   "members": [
-    "constraint/credential-custody",
-    "approach/otp-qr-import",
-    "d/q4f1f6",
-    "approach/school-second-factor-user-managed",
-    "d/gfac7y",
-    "approach/school-credentials-bundle"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "学校账号存储项",
-     "def": "系统安全存储里存放两个学校账号凭据的那一项"
-    },
-    {
-     "kind": "object",
-     "name": "未验证的凭据",
-     "def": "还没有被学校接受的学校账号凭据"
-    },
-    {
-     "kind": "object",
-     "name": "系统安全存储解锁",
-     "def": "读取系统安全存储中机密内容的操作"
-    },
-    {
-     "kind": "cond",
-     "name": "凭据验证结果",
-     "def": "学校对这份凭据的验证结果"
-    },
-    {
-     "kind": "cond",
-     "name": "时机",
-     "def": "操作发生的时刻，例如 App 启动"
-    }
-   ],
-   "title": "凭据与敏感数据",
-   "kind": "behavior",
-   "desc": "学校凭据等敏感数据的保管、加密备份与不同步范围"
-  },
-  {
-   "id": "t27",
-   "title": "课程、日程与考试",
-   "kind": "behavior",
-   "desc": "课程身份、上课日期、学分、固定日程、考试列表与校正",
-   "members": [
-    "approach/catalog-eligibility-evidence",
-    "approach/calendar-actual-dates",
-    "approach/credit-split-by-quarter",
-    "goal/weekly-commitments-only",
-    "approach/physics-class-groups",
-    "assum/wellness-two-sections-one-grade",
-    "approach/exam-unified-read-model",
-    "approach/exam-correction-conflicts",
-    "approach/course-internal-id",
-    "d/86vp5q"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "每周固定日程",
-     "def": "每周固定的日程"
-    }
-   ]
-  },
-  {
-   "id": "t28",
-   "title": "LMS 与学校页面读取",
-   "kind": "behavior",
-   "desc": "LMS token 与 cookie 读取、学校页面的解析边界和入库规则",
-   "members": [
-    "constraint/lms-generic-structure",
-    "d/sgfx8a",
-    "approach/lms-timetable-read-depth",
-    "approach/lms-token-rest-transport",
-    "assum/lms-token-lifetime",
-    "approach/school-provider-boundary"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "app-school 的学校部分",
-     "def": "app-school 里登录本校、解析本校页面的代码"
-    },
-    {
-     "kind": "object",
-     "name": "学校解析器",
-     "def": "app-school 里读取学校页面内容的代码"
-    },
-    {
-     "kind": "object",
-     "name": "网页脚本的输出",
-     "def": "注入学校网页的脚本交回的内容"
-    },
-    {
-     "kind": "object",
-     "name": "页面匹配",
-     "def": "在学校页面里找元素的方式"
-    },
-    {
-     "kind": "object",
-     "name": "正则",
-     "def": "解析学校页面时用的正则表达式"
-    },
-    {
-     "kind": "object",
-     "name": "学校页面字段",
-     "def": "从学校页面读出并展示给用户的字段"
-    },
-    {
-     "kind": "object",
-     "name": "课程关联",
-     "def": "把 LMS、教务等来源的课程对应到同一门课"
-    },
-    {
-     "kind": "object",
-     "name": "日志和测试数据",
-     "def": "App 日志和仓库里的测试数据"
-    },
-    {
-     "kind": "object",
-     "name": "第二所学校的抽象",
-     "def": "为支持其他学校而设的接口、配置或注入点"
-    },
-    {
-     "kind": "object",
-     "name": "两个账号",
-     "def": "Science Tokyo 账号和 Tokyo Tech 账号"
-    },
-    {
-     "kind": "cond",
-     "name": "场景",
-     "def": "产品是否要换到另一所学校"
-    },
-    {
-     "kind": "cond",
-     "name": "脚本输出",
-     "def": "网页脚本的输出是否已被解析器接受"
-    }
-   ]
-  },
-  {
-   "id": "t29",
-   "title": "学校网页浏览与样式",
-   "kind": "behavior",
-   "desc": "学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式",
-   "members": [
-    "approach/school-browser-core-engine",
-    "approach/school-web-resident",
-    "approach/school-web-host-contract",
-    "constraint/school-network-two-stacks",
-    "approach/school-web-input-layer",
-    "d/mesqfz",
-    "d/2brbna",
-    "d/3andy2",
-    "constraint/school-write-boundary",
-    "approach/school-web-windows-host-later",
-    "approach/school-web-front-page",
-    "d/1cg7qm"
-   ],
-   "names": []
-  },
-  {
-   "id": "t30",
-   "title": "语言、文案与错误码",
-   "kind": "behavior",
-   "desc": "界面与学校内容的语言、词条键名、术语，以及错误码的文案分工",
-   "members": [
-    "approach/language-model",
-    "approach/i18n-semantic-keys",
-    "d/bre34x",
-    "approach/error-codes-shell-copy"
-   ],
-   "names": []
-  },
-  {
-   "id": "t31",
-   "title": "课程文件与工作区",
-   "kind": "behavior",
-   "desc": "课程资料的下载、缓存与打开方式，作业工作区和目录布局",
-   "members": [
-    "approach/course-files-root-split",
-    "approach/lms-file-scheme",
-    "d/hvrgtz",
-    "approach/course-material-cache"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "课程资料",
-     "def": "从 LMS 下载到课程文件目录的文件"
-    },
-    {
-     "kind": "object",
-     "name": "笔记",
-     "def": "用户在课程文件目录里写的笔记"
-    },
-    {
-     "kind": "object",
-     "name": "不完整的课程资料",
-     "def": "下载失败或没有下载完的课程资料"
-    },
-    {
-     "kind": "object",
-     "name": "上一份有效的课程资料",
-     "def": "刷新前已完整下载的那一份"
-    },
-    {
-     "kind": "object",
-     "name": "课程文件目录",
-     "def": "存放课程资料和笔记的根文件夹"
-    },
-    {
-     "kind": "object",
-     "name": "旧目录中的文件",
-     "def": "换位置之前已存放的课程文件"
-    },
-    {
-     "kind": "cond",
-     "name": "未打开天数",
-     "def": "课程资料距离上次打开的天数，相对清理期限"
-    },
-    {
-     "kind": "cond",
-     "name": "刷新结果",
-     "def": "重新下载一份课程资料的结果"
-    },
-    {
-     "kind": "cond",
-     "name": "平台",
-     "def": "桌面或手机"
-    }
-   ]
-  },
-  {
-   "id": "t34",
-   "members": [
-    "goal/product-promise",
-    "approach/course-editing-desktop-only",
-    "goal/school-owner-only",
-    "goal/product-targets",
-    "d/jbjmwg"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "桌面专用编辑",
-     "def": "加课与选课规划、笔记、自定义 CSS/JS、高级目录搜索、校历编辑和开发者设置"
-    },
-    {
-     "kind": "object",
-     "name": "移动端时间表",
-     "def": "iPhone、iPad 与 Android 上的课表页"
-    },
-    {
-     "kind": "object",
-     "name": "课程内容",
-     "def": "LMS 课程的资料与文字"
-    },
-    {
-     "kind": "object",
-     "name": "课程块教室",
-     "def": "从课表上的课程块修改的教室"
-    },
-    {
-     "kind": "object",
-     "name": "学校课程的教室",
-     "def": "学校登记的课程显示的教室"
-    },
-    {
-     "kind": "cond",
-     "name": "端",
-     "def": "操作所在的平台，取值为桌面或移动"
-    },
-    {
-     "kind": "cond",
-     "name": "位置",
-     "def": "操作所在的页面"
-    },
-    {
-     "kind": "object",
-     "name": "每周日程",
-     "def": "用户自己建的每周重复日程"
-    },
-    {
-     "kind": "cond",
-     "name": "手势",
-     "def": "手机上对课表块的操作，取值为点按或长按"
-    },
-    {
-     "kind": "object",
-     "name": "课表块",
-     "def": "课表上的课程块和日程块"
-    },
-    {
-     "kind": "object",
-     "name": "日程编辑表单",
-     "def": "每周日程的编辑与删除表单"
-    },
-    {
-     "kind": "object",
-     "name": "医歯学系课程与系统",
-     "def": "医歯学系的课程、シラバス、Dream Campus 与 Web Class"
-    },
-    {
-     "kind": "object",
-     "name": "医歯科目 ID",
-     "def": "给医歯学系科目分配的 ID"
-    },
-    {
-     "kind": "object",
-     "name": "医歯网站",
-     "def": "医歯学系的网站"
-    }
-   ],
-   "title": "产品范围",
-   "kind": "scope",
-   "desc": "产品承诺、不做的功能与各端功能范围"
-  },
-  {
-   "id": "t35",
-   "title": "作业、提交与提醒",
-   "kind": "behavior",
-   "desc": "作业状态与待办、文件分享、LMS 提交、加课规则和本地提醒",
-   "members": [
-    "goal/ios-share-to-submit",
-    "approach/reminders-local",
-    "approach/assignment-timeline-core",
-    "d/tv98tk",
-    "approach/lms-submission-contract",
-    "approach/submission-capabilities",
-    "approach/course-finder-rules",
-    "d/1vn8nc"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "已修得的课",
-     "def": "成绩已取得的课程"
-    },
-    {
-     "kind": "object",
-     "name": "加课",
-     "def": "在选课列表里把课程加入计划"
-    },
-    {
-     "kind": "object",
-     "name": "别的课",
-     "def": "加课时课表上已有的其他课程"
-    },
-    {
-     "kind": "object",
-     "name": "冲突的课",
-     "def": "与另一门课同时段的课程"
-    },
-    {
-     "kind": "object",
-     "name": "粘贴的课程代码",
-     "def": "用户粘贴的文字里识别出的课程代码"
-    },
-    {
-     "kind": "cond",
-     "name": "撞上",
-     "def": "与所加课程同时段的内容，取值为课程或个人日程"
-    },
-    {
-     "kind": "cond",
-     "name": "课的状态",
-     "def": "课程是草稿、已登记还是已修得"
-    }
-   ]
-  },
-  {
-   "id": "t38",
-   "title": "构建、签名与外部服务",
-   "kind": "process",
-   "desc": "各端签名与更新包、iCloud 和 Google 的注册配置，以及编译缓存、构建目标和构建用的机器",
-   "members": [
-    "env/macos-signing-secrets",
-    "approach/windows-artifact-signing",
-    "env/updater-signing",
-    "env/android-release-signing",
-    "env/android-dev-windows",
-    "env/icloud-cloudkit-setup",
-    "env/google-oauth-registration",
-    "env/ios-signing-secrets",
-    "d/3aqkfs",
-    "d/kkngsy"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "工作树产物",
-     "def": "从特定工作树的项目源码生成的程序、测试和 SDK"
-    },
-    {
-     "kind": "object",
-     "name": "Cargo 过期产物",
-     "def": "本地同一仓库的共享编译缓存中过期的文件"
-    }
-   ]
-  },
-  {
-   "id": "t41",
-   "title": "时间表、动效与界面反馈",
-   "kind": "design",
-   "desc": "时间表块的画法、动效时长与转场、加载和错误状态、按钮与平台原生组件",
-   "members": [
-    "approach/loading-skeleton",
-    "approach/button-hierarchy",
-    "approach/press-feedback-native",
-    "approach/timetable-block-true-time",
-    "approach/timetable-exam-emphasis",
-    "approach/motion-tokens",
-    "approach/motion-course-zoom",
-    "d/e6w43h"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "周末列",
-     "def": "时间表一周里周六、周日的列"
-    },
-    {
-     "kind": "object",
-     "name": "周内滚动",
-     "def": "一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"
-    },
-    {
-     "kind": "object",
-     "name": "翻周",
-     "def": "时间表换到上一周或下一周"
-    },
-    {
-     "kind": "cond",
-     "name": "学期周末安排",
-     "def": "该学期是否有课或每周日程落在周六或周日"
-    },
-    {
-     "kind": "cond",
-     "name": "端",
-     "def": "显示时间表的平台，取值为手机、iPad 或桌面"
-    },
-    {
-     "kind": "cond",
-     "name": "时机",
-     "def": "时间表显示的时刻，取值为翻周后或打开时"
-    },
-    {
-     "kind": "cond",
-     "name": "今天",
-     "def": "今天是工作日还是周末"
-    },
-    {
-     "kind": "cond",
-     "name": "周末列",
-     "def": "该周是否含周末列"
-    },
-    {
-     "kind": "cond",
-     "name": "宽度",
-     "def": "屏幕宽度是否放得下 7 列"
-    },
-    {
-     "kind": "cond",
-     "name": "天数模式",
-     "def": "桌面课程页的 5 天或 7 天开关状态"
-    },
-    {
-     "kind": "cond",
-     "name": "本周单次安排",
-     "def": "该周是否有单次的课、考试或日程落在周末某天"
-    },
-    {
-     "kind": "object",
-     "name": "时间表内容",
-     "def": "手机课表和桌面日历显示的课程、考试和个人日程"
-    }
-   ]
-  },
-  {
-   "id": "t45",
-   "title": "学校登录、会话与账号状态",
-   "kind": "behavior",
-   "desc": "Core 持有的登录与会话、凭据提交限制、暂停、账号状态、退出与重置",
-   "members": [
-    "approach/school-password-submission-limit",
-    "approach/getaccess-cert-page-redirect",
-    "assum/school-identity-only-sso",
-    "approach/school-session-core-owned",
-    "approach/school-mobile-background-sign-in",
-    "d/wkdrtx",
-    "approach/school-identity-derived-state",
-    "approach/school-account-state-fencing"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "网页 cookie 写入",
-     "def": "向网页写身份 cookie"
-    }
-   ]
-  },
-  {
-   "id": "t47",
-   "members": [
-    "goal/campus-printer-desktop",
-    "approach/printer-student-id-from-verified-portal",
-    "approach/printer-windows-direct-lpd",
-    "approach/printer-availability-probe",
-    "approach/printer-macos-cups-queue",
-    "approach/printer-delivery-recovery",
-    "d/402cn8",
-    "d/a6r1vm",
-    "approach/campus-vpn-layout",
-    "d/axcgvd"
-   ],
-   "names": [],
-   "title": "校园工具",
-   "kind": "behavior",
-   "desc": "桌面校园 VPN 与学校打印机的结构、启用条件与运行规则"
-  },
-  {
-   "id": "t50",
-   "title": "校园地图数据",
-   "kind": "structure",
-   "desc": "校园地图数据的来源、格式、标识、交付、更新与楼层照片上传",
-   "members": [
-    "dep/campus-map-data",
-    "approach/campus-map-imdf-subset",
-    "approach/campus-map-generated-geometry-untracked",
-    "d/mx4e0k",
-    "approach/campus-map-canonical-ids"
-   ],
-   "names": []
-  },
-  {
-   "id": "t51",
-   "title": "校园地图功能与界面",
-   "kind": "behavior",
-   "desc": "校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式",
-   "members": [
-    "goal/campus-map-desktop",
-    "approach/campus-map-geojson-in-core",
-    "approach/campus-map-entrances",
-    "approach/campus-map-icons",
-    "approach/campus-map-selection",
-    "approach/campus-map-search",
-    "approach/campus-map-card",
-    "goal/campus-map-ios",
-    "approach/campus-map-room-matching"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "地图图标",
-     "def": "校园地图自设计的 SVG 图标"
-    }
-   ]
-  },
-  {
-   "id": "t56",
-   "members": [
-    "goal/sciencetokyoexam-integration",
-    "approach/sciencetokyoexam-auth",
-    "approach/sciencetokyoexam-navigation",
-    "d/ybhc3a",
-    "d/5qmwsx"
-   ],
-   "names": [],
-   "title": "ScienceTokyoExam 接入",
-   "kind": "behavior",
-   "desc": "ScienceTokyoExam 的接入范围、登录与会话、对方接口与协作前提"
-  },
-  {
-   "id": "t59",
-   "title": "学校数据来源与频率",
-   "kind": "behavior",
-   "desc": "每类学校与订阅数据的日常来源、权威来源、读取频率和打开阈值",
-   "members": [
-    "approach/subscription-polling",
-    "d/0mzmh8",
-    "d/wdhsvf",
-    "d/aa17ta",
-    "d/h8nbng",
-    "d/jdedyx",
-    "d/p26m6s",
-    "d/wdhvm1",
-    "d/33a15k",
-    "d/8j3ytx",
-    "d/a81nx4"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "选课与申告",
-     "def": "在教務网页上完成的选课和申告"
-    },
-    {
-     "kind": "object",
-     "name": "用户修改",
-     "def": "用户对学校课程数据的个人修改"
-    },
-    {
-     "kind": "object",
-     "name": "学校课程的教室",
-     "def": "学校登记的课程在某个时段的教室"
-    },
-    {
-     "kind": "object",
-     "name": "学校课程的固定字段",
-     "def": "学校课程的每周上课时间、代码、学分和语言"
-    },
-    {
-     "kind": "object",
-     "name": "申告数据",
-     "def": "教務的 registrations 和 declared 两份数据"
-    },
-    {
-     "kind": "cond",
-     "name": "教室冲突",
-     "def": "用户改过教室之后学校的教室也变了"
-    },
-    {
-     "kind": "cond",
-     "name": "教務网页",
-     "def": "App 内教務网页的打开状态"
-    },
-    {
-     "kind": "cond",
-     "name": "课程每周时段数",
-     "def": "学校课程在一个学季里的每周上课时段个数"
-    }
-   ]
-  },
-  {
-   "id": "t60",
-   "title": "运维网站与对外服务",
-   "kind": "behavior",
-   "desc": "运维网站的范围与页面，以及表单、公告、版本和数据的对外分发",
-   "members": [
-    "d/p1p8e3",
-    "d/swmqjy",
-    "d/ahqg95",
-    "d/8ngye5",
-    "d/kbhgzn",
-    "d/tf1qmx",
-    "d/21m7nk",
-    "d/y11by3",
-    "d/qkw9k6",
-    "d/avxn2z",
-    "d/fkrw38"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "数据错误报告",
-     "def": "公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"
-    },
-    {
-     "kind": "object",
-     "name": "errata 短链接",
-     "def": "forms.isctcomp.app/errata，数据错误专用的表单短链接"
-    },
-    {
-     "kind": "object",
-     "name": "旧数据报告入口",
-     "def": "旧版 App 打开的 forms.isctcomp.app/feedback?type=data"
-    },
-    {
-     "kind": "object",
-     "name": "Isct-Data Issues 链接",
-     "def": "面向公众、指向 Isct-Data GitHub Issues 的报告链接"
-    }
-   ]
-  },
-  {
-   "id": "t62",
-   "members": [
-    "approach/school-web-identity-write-gate",
-    "approach/school-web-auth-verdict",
-    "approach/school-web-recovery-outage",
-    "approach/school-passkey-windows",
-    "d/p4jdj5",
-    "d/hhdakh",
-    "d/0x5zh1",
-    "d/8y63kb",
-    "d/s7t8fz"
-   ],
-   "names": [],
-   "title": "学校网页登录",
-   "kind": "behavior",
-   "desc": "学校网页上的身份写入、登录状态判定、自动恢复、手动登录与登录提示"
-  },
-  {
-   "id": "t64",
-   "title": "学校读取调度",
-   "kind": "behavior",
-   "desc": "学校读取的排序、前置与等待、到期账本、响应分类、维护与暂停",
-   "members": [
-    "approach/kyomu-maintenance-handling",
-    "approach/sync-account-hold",
-    "d/kt8ts2",
-    "d/cy7j2w",
-    "d/azfvr2"
-   ],
-   "names": []
-  },
-  {
-   "id": "t65",
-   "title": "命令行与本地 MCP",
-   "kind": "behavior",
-   "desc": "App 之外的两个入口：命令行程序 isctcomp 的范围、分级、数据与账号，以及桌面本地 MCP 服务的开关、认证与暴露范围",
-   "members": [
-    "d/j3cqr0",
-    "d/rbczyk",
-    "d/9shayn",
-    "d/vdzzx6",
-    "approach/mcp-reads-project-core-read-models",
-    "approach/mcp-dev-school-fetch",
-    "approach/mcp-local-server",
-    "d/xhchnr",
-    "d/xd78dg",
-    "d/4c6jhe"
-   ],
-   "names": [
-    {
-     "kind": "object",
-     "name": "命令行程序",
-     "def": "由 Core 包单独构建的可执行文件 isctcomp"
-    },
-    {
-     "kind": "object",
-     "name": "CLI 代码及专用依赖",
-     "def": "命令行入口、参数解析及其专用依赖"
-    },
-    {
-     "kind": "cond",
-     "name": "构建目标",
-     "def": "显式构建的命令行版本或常规桌面和移动端版本"
-    },
-    {
-     "kind": "object",
-     "name": "高影响操作",
-     "def": "LMS 提交和撤回、过去问上传、云端恢复、重置、删除凭据"
-    },
-    {
-     "kind": "object",
-     "name": "跳过确认的参数",
-     "def": "让高影响操作不经确认直接执行的命令行参数"
-    },
-    {
-     "kind": "object",
-     "name": "机密内容",
-     "def": "密码、Cookie、令牌和 OTP 密钥"
-    },
-    {
-     "kind": "object",
-     "name": "数据目录",
-     "def": "命令行程序打开的 App 数据文件夹"
-    },
-    {
-     "kind": "cond",
-     "name": "数据目录状态",
-     "def": "数据目录不存在，或正被 App 占用"
-    },
-    {
-     "kind": "object",
-     "name": "运行中的 App",
-     "def": "正在前台或后台运行的桌面 App"
-    },
-    {
-     "kind": "object",
-     "name": "本地 MCP 服务",
-     "def": "桌面 App 在本机回环地址上提供的 MCP 服务"
-    },
-    {
-     "kind": "object",
-     "name": "AI 助手的配置",
-     "def": "Claude Code、Codex、Cursor 各自保存 MCP 服务的配置"
-    },
-    {
-     "kind": "object",
-     "name": "Claude Desktop 扩展",
-     "def": "装进 Claude Desktop、连接本地 MCP 服务的 .mcpb 扩展"
-    },
-    {
-     "kind": "object",
-     "name": "App 内的个人记录",
-     "def": "课表、课程、考试、校历、课程内容、课程笔记和作业标记"
-    },
-    {
-     "kind": "object",
-     "name": "学校数据刷新",
-     "def": "查看学校数据的更新状态和触发重新读取"
-    },
-    {
-     "kind": "object",
-     "name": "App 自身的设置与账号",
-     "def": "App 设置、学籍资料、账号、云同步、备份和重置"
-    },
-    {
-     "kind": "object",
-     "name": "删除课程笔记",
-     "def": "把用户写的课程笔记删掉"
-    },
-    {
-     "kind": "object",
-     "name": "新增操作的开放方式",
-     "def": "App 新增的业务操作是做成 MCP 工具，还是写明不开放的原因"
-    },
-    {
-     "kind": "cond",
-     "name": "配置文件状态",
-     "def": "AI 助手的配置文件能否按它应有的格式读懂"
-    },
-    {
-     "kind": "cond",
-     "name": "助手",
-     "def": "要安装到的 AI 助手"
-    },
-    {
-     "kind": "object",
-     "name": "Mac 包内的命令行程序",
-     "def": "随 macOS App 一起分发的 isctcomp"
-    },
-    {
-     "kind": "object",
-     "name": "命令行程序的签名授权",
-     "def": "Mac 包内 isctcomp 使用的 provisioning profile、权限、App ID 和 secret"
-    },
-    {
-     "kind": "cond",
-     "name": "Mac 包的签名",
-     "def": "macOS App 包的签名身份，取值为正式版身份、未签名或开发版"
-    }
-   ]
-  }
- ],
- "recompile": {
-  "at": "2026-12-17T08:16:08.659Z",
-  "before": {
-   "decisions": 343,
-   "tables": 45
-  },
-  "after": {
-   "decisions": 215,
-   "tables": 31
-  },
-  "overall": "决策内容基本都还有效，所以这次主要是合并和改写，而不是删除。讲同一件事的决策合成一条，每条改成能单独读懂的短条目，去掉了理由、历史和代码里看得到的实现细节。真正停用的只有两条，都是代码或配置本身已经写明的内容。",
-  "groups": [
-   {
-    "title": "代码和配置已写明",
-    "why": "仓库自动打标签的规则就在 GitHub 的标签配置文件里；学校登录用的几个时限集中在代码的一张表里，并有编译期检查，决策里那份还列着一个代码中已经没有的常数",
-    "keys": [
-     "approach/repo-triage-labels",
-     "approach/school-timing-table"
-    ]
-   }
-  ],
-  "unsure": [
-   {
-    "keys": [
-     "approach/repo-triage-labels"
-    ],
-    "note": "原决策还写明打标签只用免费规则、不接 AI；如果这仍是要守的规定，就该恢复"
-   }
-  ]
- }
-}
+{"version":1,
+"compiledAt":"01M8B61Y5XS147YG45TPJPQFR1",
+"compiledTime":"2026-11-27T05:21:07.536Z",
+"recompile":{"at":"2026-12-17T08:16:08.659Z","before":{"decisions":343,"tables":45},"after":{"decisions":215,"tables":31},"overall":"决策内容基本都还有效，所以这次主要是合并和改写，而不是删除。讲同一件事的决策合成一条，每条改成能单独读懂的短条目，去掉了理由、历史和代码里看得到的实现细节。真正停用的只有两条，都是代码或配置本身已经写明的内容。","groups":[{"title":"代码和配置已写明","why":"仓库自动打标签的规则就在 GitHub 的标签配置文件里；学校登录用的几个时限集中在代码的一张表里，并有编译期检查，决策里那份还列着一个代码中已经没有的常数","keys":["approach/repo-triage-labels","approach/school-timing-table"]}],"unsure":[{"keys":["approach/repo-triage-labels"],"note":"原决策还写明打标签只用免费规则、不接 AI；如果这仍是要守的规定，就该恢复"}]},
+"tables":[
+{"id":"t1","title":"Matrix OCR","kind":"behavior","desc":"Matrix 卡片扫描的目标、识别与模型规则，以及训练和模型提升门槛","members":["approach/desktop-camera-system-default","approach/matrix-blur-rejection","approach/matrix-canonical-grid","approach/matrix-inference-backends","approach/matrix-locator-tuning","approach/matrix-model-manual-download","approach/matrix-ocr-dataset-pipeline","constraint/matrix-model-promotion-gate","goal/matrix-scan-reliability"],"names":[]},
+{"id":"t4","members":["approach/cloud-drive-in-core","approach/cloud-record-merge","approach/cloud-recovery-retention","approach/cloud-upload-queue","constraint/cloud-sync-scope","d/26vee5","d/5ets5z","d/n5v4q6","goal/cloud-any-provider-combination"],"title":"云同步","kind":"behavior","desc":"iCloud 与 Google Drive 云同步的开关、拉取、上传与凭据规则","names":[
+ {"kind":"cond","name":"字段在记录里","def":"这份副本是否写出了该字段（值为空也算写出）"},
+ {"kind":"cond","name":"旧版记录","def":"记录没有本版本的字段时间戳"},
+ {"kind":"object","name":"不认识的字段","def":"当前版本的记录格式里没有的字段及其时间戳"},
+ {"kind":"object","name":"云同步数据形状的方案","def":"会改变云同步记录格式的设计方案"},
+ {"kind":"object","name":"列表条目","def":"同步记录里列表字段的一个条目，如一个时段的教室"},
+ {"kind":"object","name":"字段值","def":"记录里一个字段（或一组、一个列表条目）的值"},
+ {"kind":"object","name":"旧数据读取分支","def":"新版本为读取旧格式数据而保留的代码"},
+ {"kind":"object","name":"条目内的未知属性","def":"后来版本加在列表条目上、本版本不认识的属性"},
+ {"kind":"object","name":"记录副本","def":"同一条用户记录在两台设备或云端的两份内容"}]},
+{"id":"t6","title":"桌面界面、设置与关于","kind":"design","desc":"桌面端的质感与外壳，以及设置、工具、关于和反馈入口","members":["approach/desktop-about-page","approach/desktop-close-window","approach/desktop-tools-page","approach/feedback-google-form","approach/settings-layering","d/0n9dsj","d/bt8c1x","goal/desktop-polish-direction"],"names":[
+ {"kind":"cond","name":"桌面系统","def":"桌面 App 运行的操作系统"},
+ {"kind":"cond","name":"运行端","def":"界面所在的平台，取值为桌面或移动"},
+ {"kind":"object","name":"关于页","def":"桌面「关于」页"},
+ {"kind":"object","name":"工具页","def":"桌面主导航中放校园工具卡片的页面"},
+ {"kind":"object","name":"校园工具入口","def":"校园 Wi-Fi、校园 VPN 和校内打印机的入口"}]},
+{"id":"t7","members":["approach/desktop-no-plugin-scripts-in-school-views","approach/desktop-ui-primitives","approach/frontend-query-cache","approach/page-overlay-layer","d/depnhq"],"title":"桌面端前端结构","kind":"structure","desc":"桌面端前端的组件库、依赖选型与页面结构","names":[
+ {"kind":"cond","name":"拆分理由","def":"一个模块想单独成为 crate 时给出的理由"},
+ {"kind":"object","name":"feature","def":"桌面前端 features 目录下的一个功能模块"},
+ {"kind":"object","name":"分层之外的 crate","def":"不属于 Core 分层 crate 的其他新 crate"},
+ {"kind":"object","name":"前端模块","def":"桌面前端的任意源码模块"},
+ {"kind":"object","name":"页面","def":"桌面前端 pages 目录下的路由页面"}]},
+{"id":"t8","title":"开发、测试与发布流程","kind":"process","desc":"分支与 PR、CI、依赖升级、测试数据、人工验证和发布验收","members":["approach/deps-latest-stable-weekly","approach/ios-device-verification","approach/main-squash-integration","d/b587tn","d/ccttrn","d/m5s6cv","d/wy3v7q"],"names":[
+ {"kind":"cond","name":"PR 中途的改动","def":"PR 进行中冒出的无关问题或扩大 CI 范围的改动"},
+ {"kind":"cond","name":"PR 状态","def":"PR 是 Draft 还是 Ready"},
+ {"kind":"cond","name":"PR 目标","def":"PR 要合入的分支"},
+ {"kind":"cond","name":"事件","def":"触发 CI 的 GitHub 事件"},
+ {"kind":"cond","name":"候选产物","def":"验收产物是否齐全、有效、来源相符"},
+ {"kind":"cond","name":"分支用途","def":"分支是探索、AI 子任务，还是用于 PR"},
+ {"kind":"cond","name":"发布阶段","def":"候选验收、合入主分支或正式发布"},
+ {"kind":"cond","name":"商店状态","def":"目标版本在 App Store Connect 里的审核或上架状态"},
+ {"kind":"cond","name":"已有版本","def":"目标版本是否已经发布"},
+ {"kind":"cond","name":"标签来源","def":"打标签的身份"},
+ {"kind":"cond","name":"源码树","def":"合并结果与通过验收的 Git 树是否相同"},
+ {"kind":"object","name":"App Store 审核","def":"把已上传 TestFlight 的构建提交 Apple 审核"},
+ {"kind":"object","name":"Linux 快速检查","def":"只在 Linux runner 上跑的前端、Rust 和 Core 契约检查"},
+ {"kind":"object","name":"全平台重验证","def":"全平台测试、SDK 集成和模拟器验证"},
+ {"kind":"object","name":"平台检查","def":"PR 与 Merge Queue 上按改动范围选出的 CI 检查"},
+ {"kind":"object","name":"版本候选","def":"准备发布的 release/X.Y.Z 分支提交"},
+ {"kind":"object","name":"版本发布","def":"发布安装包及相关文件"},
+ {"kind":"object","name":"版本标签","def":"与应用版本对应的 Git 标签"},
+ {"kind":"object","name":"用户确认","def":"由用户对名称、范围或去向作出决定"},
+ {"kind":"object","name":"远端分支","def":"推送到 origin 的工作分支"},
+ {"kind":"object","name":"重平台任务","def":"要用 macOS、Windows、iOS 或 Android 环境的检查任务"}]},
+{"id":"t9","title":"Isct-Data 内容与更新","kind":"process","desc":"Isct-Data 的来源范围、数据语义、科目登记表，以及采集、审核、校验与写入流程","members":["constraint/public-data-semantics","d/0e27mh","d/354rvy","d/66k69w","d/hrmv0s","d/j2y41t","d/ty6xqz","d/yej0dc","goal/exam-data-agentic-workflow","goal/isct-data-reproducible-pipelines"],"names":[
+ {"kind":"cond","name":"学校数据","def":"采集到的学校数据是否符合契约"},
+ {"kind":"object","name":"坏数据拒绝测试","def":"把真实数据人为改坏、检查校验脚本会拒绝的测试"},
+ {"kind":"object","name":"数据发布","def":"isct-data-ops 把学校数据发布到 Isct-Data"},
+ {"kind":"object","name":"猜测、补值与 fallback","def":"学校数据出错时用推测或替代内容继续发布的做法"},
+ {"kind":"object","name":"科目登记表","def":"Isct-Data 的科目清单"}]},
+{"id":"t11","members":["approach/chip-variants","approach/containers-elevation","approach/course-colour-tokens","approach/neutral-themes","approach/now-card-tint","approach/radius-roles-per-platform","approach/type-roles","constraint/visual-rules-in-slotledger","d/g2wgaq"],"title":"视觉 tokens 与组件","kind":"design","desc":"三端共用的颜色、圆角、字号、间距、容器、主题与标签等 design tokens 和组件写法","names":[]},
+{"id":"t14","title":"移动端界面与小组件","kind":"design","desc":"iPhone、iPad 与 Android 各页面的布局分流、手势、首次启动和原生小组件","members":["approach/android-orientation-by-size","approach/first-launch","approach/ipad-landscape-workstation","approach/mobile-gestures","approach/mobile-moment-first","approach/today-phase-boundary-in-core","d/rn7fgy","goal/native-widgets"],"names":[]},
+{"id":"t16","title":"发布与商店","kind":"process","desc":"正式发布渠道、App Store 审核与申报、Release 附件和各端更新","members":["approach/app-store-school-review","approach/mobile-updates-and-sideload","d/7e98hy","goal/release-1-2-0","goal/release-assets-clean"],"names":[
+ {"kind":"object","name":"Release 附件","def":"正式 Release 的下载附件"},
+ {"kind":"object","name":"更新弹窗","def":"发现新版时的弹窗"}]},
+{"id":"t21","title":"架构边界与 Core 运行时","kind":"structure","desc":"Core 与壳层的分工、SDK 绑定、快照、提交路径、操作归属和后台排期","members":["approach/agent-tool-registry","approach/core-deadline-plan","approach/core-operation-ownership","approach/desktop-only-features-compiled-out","approach/native-sdk-uniffi","approach/single-commit-path-events","approach/snapshot-without-offerings","d/9ghrzq","d/cb2zxj","d/p8pkm3","d/ygjage","goal/core-decides-shells-render"],"names":[
+ {"kind":"cond","name":"拆出条件","def":"一个整块存放的功能是否有了第二个使用者或单独的构建目标"},
+ {"kind":"cond","name":"编译端","def":"代码编译到的平台，取值为桌面或手机"},
+ {"kind":"object","name":"VPN 的协议和辅助程序","def":"tool-vpn 与 tool-vpn-helper 两个 crate"},
+ {"kind":"object","name":"app-core","def":"意图与装配的 crate：门面、用户命令、查询"},
+ {"kind":"object","name":"app-infra","def":"基础部件的 crate"},
+ {"kind":"object","name":"app-jobs","def":"后台任务的 crate：没人点也会发生的事"},
+ {"kind":"object","name":"app-local","def":"本地状态的 crate：数据库和用户文件"},
+ {"kind":"object","name":"app-local 与 app-school","def":"本地状态和学校网关两个 crate"},
+ {"kind":"object","name":"app-local 之外的 crate","def":"除 app-local 以外的所有自有 crate，测试除外"},
+ {"kind":"object","name":"app-rules","def":"规则层的 crate"},
+ {"kind":"object","name":"app-school","def":"学校网关的 crate"},
+ {"kind":"object","name":"lib.rs","def":"一个 crate 的入口文件"},
+ {"kind":"object","name":"zip 工作区","def":"以 zip 打包提交的作业工作区"},
+ {"kind":"object","name":"三端共用的作业逻辑","def":"作业工作区、ASSIGNMENT.md、错误码、持久化设置，以及人工交作业的设置读取、上限检查和草稿上传"},
+ {"kind":"object","name":"主线之外的功能","def":"云同步、公共数据、过去问、校园地图等不属于课程、作业、考试、日程主线的功能"},
+ {"kind":"object","name":"兄弟模块","def":"同一父模块下的其他模块"},
+ {"kind":"object","name":"入口 crate","def":"app-ffi、桌面壳层、命令行等入口"},
+ {"kind":"object","name":"本地数据层","def":"保存本地状态的 SQLite 存储层"},
+ {"kind":"object","name":"本地数据库与外部网关","def":"同处数据与外部网关层的本地 SQLite 存储和学校、云端网关"},
+ {"kind":"object","name":"桌面写入能力","def":"MCP 工具和 LMS 写入的提交服务，含账本、保存和撤回提交"},
+ {"kind":"object","name":"源文件","def":"crate 内的一个 Rust 源文件"},
+ {"kind":"object","name":"纯规则层","def":"Core 最底层，只含规则、类型和读模型"},
+ {"kind":"object","name":"网页视图管理","def":"app-infra 里不含学校业务的网页视图部分：浏览器接口和视图、弹窗的状态管理"},
+ {"kind":"object","name":"调度机制","def":"不含业务的通用调度引擎"},
+ {"kind":"object","name":"迁移期的转发","def":"搬走的代码在旧路径上留下的 pub use"},
+ {"kind":"object","name":"隔离的 Cookie 存储","def":"只属于一个网页视图、和其他视图分开的 Cookie 存储"},
+ {"kind":"object","name":"顶层模块","def":"一个 crate 的 src 下直接声明的模块"},
+ {"kind":"object","name":"顶层目录","def":"一个 crate 的 src 下的顶层目录"}]},
+{"id":"t24","members":["approach/data-root-single-owner","approach/jst-date-rules","approach/reset-scopes","approach/single-file-wal-store","approach/snapshot-reference-publication","approach/store-generation-publication","approach/view-cache-table-versions"],"title":"本地数据存储与格式","kind":"behavior","desc":"store.db 表的归属、日期时间格式、重置范围与升级兼容","names":[]},
+{"id":"t25","members":["approach/otp-qr-import","approach/school-credentials-bundle","approach/school-second-factor-user-managed","constraint/credential-custody","d/gfac7y","d/q4f1f6"],"title":"凭据与敏感数据","kind":"behavior","desc":"学校凭据等敏感数据的保管、加密备份与不同步范围","names":[
+ {"kind":"cond","name":"凭据验证结果","def":"学校对这份凭据的验证结果"},
+ {"kind":"cond","name":"时机","def":"操作发生的时刻，例如 App 启动"},
+ {"kind":"object","name":"学校账号存储项","def":"系统安全存储里存放两个学校账号凭据的那一项"},
+ {"kind":"object","name":"未验证的凭据","def":"还没有被学校接受的学校账号凭据"},
+ {"kind":"object","name":"系统安全存储解锁","def":"读取系统安全存储中机密内容的操作"}]},
+{"id":"t27","title":"课程、日程与考试","kind":"behavior","desc":"课程身份、上课日期、学分、固定日程、考试列表与校正","members":["approach/calendar-actual-dates","approach/catalog-eligibility-evidence","approach/course-internal-id","approach/credit-split-by-quarter","approach/exam-correction-conflicts","approach/exam-unified-read-model","approach/physics-class-groups","assum/wellness-two-sections-one-grade","d/622the","d/86vp5q","d/mg0zdr","goal/weekly-commitments-only"],"names":[
+ {"kind":"object","name":"改动字段","def":"用户在编辑表单里改过的字段"},
+ {"kind":"object","name":"每周固定日程","def":"每周固定的日程"},
+ {"kind":"object","name":"窗口外的学年","def":"请求的时间窗口没有落入、也没有覆盖移入窗口的学年数据"},
+ {"kind":"object","name":"继承的显示值","def":"表单里来自学校数据的标题、教师和颜色"},
+ {"kind":"object","name":"跨查询的考试缓存","def":"在多次日程查询之间保留考试视图结果的缓存"}]},
+{"id":"t28","title":"LMS 与学校页面读取","kind":"behavior","desc":"LMS token 与 cookie 读取、学校页面的解析边界和入库规则","members":["approach/lms-timetable-read-depth","approach/lms-token-rest-transport","approach/school-provider-boundary","assum/lms-token-lifetime","constraint/lms-generic-structure","d/sgfx8a"],"names":[
+ {"kind":"cond","name":"场景","def":"产品是否要换到另一所学校"},
+ {"kind":"cond","name":"脚本输出","def":"网页脚本的输出是否已被解析器接受"},
+ {"kind":"object","name":"app-school 的学校部分","def":"app-school 里登录本校、解析本校页面的代码"},
+ {"kind":"object","name":"两个账号","def":"Science Tokyo 账号和 Tokyo Tech 账号"},
+ {"kind":"object","name":"学校解析器","def":"app-school 里读取学校页面内容的代码"},
+ {"kind":"object","name":"学校页面字段","def":"从学校页面读出并展示给用户的字段"},
+ {"kind":"object","name":"日志和测试数据","def":"App 日志和仓库里的测试数据"},
+ {"kind":"object","name":"正则","def":"解析学校页面时用的正则表达式"},
+ {"kind":"object","name":"第二所学校的抽象","def":"为支持其他学校而设的接口、配置或注入点"},
+ {"kind":"object","name":"网页脚本的输出","def":"注入学校网页的脚本交回的内容"},
+ {"kind":"object","name":"课程关联","def":"把 LMS、教务等来源的课程对应到同一门课"},
+ {"kind":"object","name":"页面匹配","def":"在学校页面里找元素的方式"}]},
+{"id":"t29","title":"学校网页浏览与样式","kind":"behavior","desc":"学校网页的宿主、弹窗、常驻视图、只读写入边界，以及网页样式","members":["approach/school-browser-core-engine","approach/school-web-front-page","approach/school-web-host-contract","approach/school-web-input-layer","approach/school-web-resident","approach/school-web-windows-host-later","constraint/school-network-two-stacks","constraint/school-write-boundary","d/1cg7qm","d/2brbna","d/3andy2","d/mesqfz"],"names":[]},
+{"id":"t30","title":"语言、文案与错误码","kind":"behavior","desc":"界面与学校内容的语言、词条键名、术语，以及错误码的文案分工","members":["approach/error-codes-shell-copy","approach/i18n-semantic-keys","approach/language-model","d/bre34x"],"names":[]},
+{"id":"t31","title":"课程文件与工作区","kind":"behavior","desc":"课程资料的下载、缓存与打开方式，作业工作区和目录布局","members":["approach/course-files-root-split","approach/course-material-cache","approach/lms-file-scheme","d/hvrgtz"],"names":[
+ {"kind":"cond","name":"刷新结果","def":"重新下载一份课程资料的结果"},
+ {"kind":"cond","name":"平台","def":"桌面或手机"},
+ {"kind":"cond","name":"未打开天数","def":"课程资料距离上次打开的天数，相对清理期限"},
+ {"kind":"object","name":"上一份有效的课程资料","def":"刷新前已完整下载的那一份"},
+ {"kind":"object","name":"不完整的课程资料","def":"下载失败或没有下载完的课程资料"},
+ {"kind":"object","name":"旧目录中的文件","def":"换位置之前已存放的课程文件"},
+ {"kind":"object","name":"笔记","def":"用户在课程文件目录里写的笔记"},
+ {"kind":"object","name":"课程文件目录","def":"存放课程资料和笔记的根文件夹"},
+ {"kind":"object","name":"课程资料","def":"从 LMS 下载到课程文件目录的文件"}]},
+{"id":"t34","members":["approach/course-editing-desktop-only","d/jbjmwg","goal/product-promise","goal/product-targets","goal/school-owner-only"],"title":"产品范围","kind":"scope","desc":"产品承诺、不做的功能与各端功能范围","names":[
+ {"kind":"cond","name":"位置","def":"操作所在的页面"},
+ {"kind":"cond","name":"手势","def":"手机上对课表块的操作，取值为点按或长按"},
+ {"kind":"cond","name":"端","def":"操作所在的平台，取值为桌面或移动"},
+ {"kind":"object","name":"医歯学系课程与系统","def":"医歯学系的课程、シラバス、Dream Campus 与 Web Class"},
+ {"kind":"object","name":"医歯科目 ID","def":"给医歯学系科目分配的 ID"},
+ {"kind":"object","name":"医歯网站","def":"医歯学系的网站"},
+ {"kind":"object","name":"学校课程的教室","def":"学校登记的课程显示的教室"},
+ {"kind":"object","name":"日程编辑表单","def":"每周日程的编辑与删除表单"},
+ {"kind":"object","name":"桌面专用编辑","def":"加课与选课规划、笔记、自定义 CSS/JS、高级目录搜索、校历编辑和开发者设置"},
+ {"kind":"object","name":"每周日程","def":"用户自己建的每周重复日程"},
+ {"kind":"object","name":"移动端时间表","def":"iPhone、iPad 与 Android 上的课表页"},
+ {"kind":"object","name":"课程内容","def":"LMS 课程的资料与文字"},
+ {"kind":"object","name":"课程块教室","def":"从课表上的课程块修改的教室"},
+ {"kind":"object","name":"课表块","def":"课表上的课程块和日程块"}]},
+{"id":"t35","title":"作业、提交与提醒","kind":"behavior","desc":"作业状态与待办、文件分享、LMS 提交、加课规则和本地提醒","members":["approach/assignment-timeline-core","approach/course-finder-rules","approach/ios-share-extension-inbox","approach/lms-submission-contract","approach/reminders-local","approach/submission-capabilities","approach/today-recent-seen-local","d/1vn8nc","d/tv98tk","goal/ios-share-to-submit"],"names":[
+ {"kind":"cond","name":"交作业文件","def":"所选文件是否超过作业的数量或单文件大小上限"},
+ {"kind":"cond","name":"交作业的设备","def":"处理分享收件箱的设备，取值为 iPhone 或 iPad"},
+ {"kind":"cond","name":"今日页所在端","def":"今日页所在的平台，取值为手机或桌面"},
+ {"kind":"cond","name":"撞上","def":"与所加课程同时段的内容，取值为课程或个人日程"},
+ {"kind":"cond","name":"收件箱状态","def":"分享收件箱里是否有文件"},
+ {"kind":"cond","name":"新内容的操作","def":"用户对新内容条目的操作"},
+ {"kind":"cond","name":"新内容的日期","def":"LMS 是否为该条内容标了日期"},
+ {"kind":"cond","name":"新内容的时间","def":"条目时间与 recentSeen 里记录的时间是否相等"},
+ {"kind":"cond","name":"课的状态","def":"课程是草稿、已登记还是已修得"},
+ {"kind":"object","name":"iOS 分享收件箱","def":"分享扩展写入 App Group、等待选择作业的文件"},
+ {"kind":"object","name":"recentSeen","def":"记录点开过的新内容时间的本机设置"},
+ {"kind":"object","name":"人工交作业","def":"用户自己选文件交到 LMS 作业草稿区的操作"},
+ {"kind":"object","name":"今日页新内容","def":"今日页「新内容」里的成绩、资料和帖子条目"},
+ {"kind":"object","name":"冲突的课","def":"与另一门课同时段的课程"},
+ {"kind":"object","name":"别的课","def":"加课时课表上已有的其他课程"},
+ {"kind":"object","name":"加课","def":"在选课列表里把课程加入计划"},
+ {"kind":"object","name":"已修得的课","def":"成绩已取得的课程"},
+ {"kind":"object","name":"旧版 recentSeen 记录","def":"旧版本写下的 recentSeen 数据"},
+ {"kind":"object","name":"粘贴的课程代码","def":"用户粘贴的文字里识别出的课程代码"}]},
+{"id":"t38","title":"构建、签名与外部服务","kind":"process","desc":"各端签名与更新包、iCloud 和 Google 的注册配置，以及编译缓存、构建目标和构建用的机器","members":["approach/windows-artifact-signing","d/3aqkfs","d/kkngsy","env/android-dev-windows","env/android-release-signing","env/google-oauth-registration","env/icloud-cloudkit-setup","env/ios-signing-secrets","env/macos-signing-secrets","env/updater-signing"],"names":[
+ {"kind":"object","name":"Cargo 过期产物","def":"本地同一仓库的共享编译缓存中过期的文件"},
+ {"kind":"object","name":"工作树产物","def":"从特定工作树的项目源码生成的程序、测试和 SDK"}]},
+{"id":"t41","title":"时间表、动效与界面反馈","kind":"design","desc":"时间表块的画法、动效时长与转场、加载和错误状态、按钮与平台原生组件","members":["approach/button-hierarchy","approach/loading-skeleton","approach/motion-course-zoom","approach/motion-tokens","approach/press-feedback-native","approach/timetable-block-true-time","approach/timetable-exam-emphasis","d/e6w43h"],"names":[
+ {"kind":"cond","name":"今天","def":"今天是工作日还是周末"},
+ {"kind":"cond","name":"周末列","def":"该周是否含周末列"},
+ {"kind":"cond","name":"天数模式","def":"桌面课程页的 5 天或 7 天开关状态"},
+ {"kind":"cond","name":"学期周末安排","def":"该学期是否有课或每周日程落在周六或周日"},
+ {"kind":"cond","name":"宽度","def":"屏幕宽度是否放得下 7 列"},
+ {"kind":"cond","name":"时机","def":"时间表显示的时刻，取值为翻周后或打开时"},
+ {"kind":"cond","name":"本周单次安排","def":"该周是否有单次的课、考试或日程落在周末某天"},
+ {"kind":"cond","name":"端","def":"显示时间表的平台，取值为手机、iPad 或桌面"},
+ {"kind":"object","name":"周内滚动","def":"一周的日子多于一屏能放的列时，在周内横向滚动看其余几天"},
+ {"kind":"object","name":"周末列","def":"时间表一周里周六、周日的列"},
+ {"kind":"object","name":"时间表内容","def":"手机课表和桌面日历显示的课程、考试和个人日程"},
+ {"kind":"object","name":"翻周","def":"时间表换到上一周或下一周"}]},
+{"id":"t45","title":"学校登录、会话与账号状态","kind":"behavior","desc":"Core 持有的登录与会话、凭据提交限制、暂停、账号状态、退出与重置","members":["approach/getaccess-cert-page-redirect","approach/school-account-state-fencing","approach/school-identity-derived-state","approach/school-mobile-background-sign-in","approach/school-password-submission-limit","approach/school-session-core-owned","assum/school-identity-only-sso","d/wkdrtx"],"names":[
+ {"kind":"object","name":"网页 cookie 写入","def":"向网页写身份 cookie"}]},
+{"id":"t47","members":["approach/campus-vpn-layout","approach/printer-availability-probe","approach/printer-delivery-recovery","approach/printer-macos-cups-queue","approach/printer-student-id-from-verified-portal","approach/printer-windows-direct-lpd","d/402cn8","d/a6r1vm","d/axcgvd","d/ffkx4q","goal/campus-printer-desktop"],"title":"校园工具","kind":"behavior","desc":"桌面校园 VPN 与学校打印机的结构、启用条件与运行规则","names":[
+ {"kind":"object","name":"iOS 校园打印交接","def":"分享扩展把要打印的文件交给主 App 的过程"}]},
+{"id":"t50","title":"校园地图数据","kind":"structure","desc":"校园地图数据的来源、格式、标识、交付、更新与楼层照片上传","members":["approach/campus-map-canonical-ids","approach/campus-map-generated-geometry-untracked","approach/campus-map-imdf-subset","d/mx4e0k","d/nr7dzt","dep/campus-map-data"],"names":[
+ {"kind":"cond","name":"首次打开地图","def":"首次打开校园地图时的网络状态"},
+ {"kind":"object","name":"地图数据下载","def":"校园地图数据取到设备上的方式"}]},
+{"id":"t51","title":"校园地图功能与界面","kind":"behavior","desc":"校园地图的提供范围、Core 规则与 scene、教室匹配、点击交互和页面样式","members":["approach/campus-map-card","approach/campus-map-entrances","approach/campus-map-geojson-in-core","approach/campus-map-icons","approach/campus-map-room-matching","approach/campus-map-search","approach/campus-map-selection","goal/campus-map-desktop","goal/campus-map-ios"],"names":[
+ {"kind":"object","name":"地图图标","def":"校园地图自设计的 SVG 图标"}]},
+{"id":"t56","members":["approach/sciencetokyoexam-auth","approach/sciencetokyoexam-navigation","d/5qmwsx","d/ybhc3a","goal/sciencetokyoexam-integration"],"title":"ScienceTokyoExam 接入","kind":"behavior","desc":"ScienceTokyoExam 的接入范围、登录与会话、对方接口与协作前提","names":[]},
+{"id":"t59","title":"学校数据来源与频率","kind":"behavior","desc":"每类学校与订阅数据的日常来源、权威来源、读取频率和打开阈值","members":["approach/subscription-polling","d/0mzmh8","d/33a15k","d/8j3ytx","d/a81nx4","d/aa17ta","d/h8nbng","d/jdedyx","d/p26m6s","d/wdhsvf","d/wdhvm1"],"names":[
+ {"kind":"cond","name":"教務网页","def":"App 内教務网页的打开状态"},
+ {"kind":"cond","name":"教室冲突","def":"用户改过教室之后学校的教室也变了"},
+ {"kind":"cond","name":"课程每周时段数","def":"学校课程在一个学季里的每周上课时段个数"},
+ {"kind":"object","name":"学校课程的固定字段","def":"学校课程的每周上课时间、代码、学分和语言"},
+ {"kind":"object","name":"学校课程的教室","def":"学校登记的课程在某个时段的教室"},
+ {"kind":"object","name":"用户修改","def":"用户对学校课程数据的个人修改"},
+ {"kind":"object","name":"申告数据","def":"教務的 registrations 和 declared 两份数据"},
+ {"kind":"object","name":"选课与申告","def":"在教務网页上完成的选课和申告"}]},
+{"id":"t60","title":"运维网站与对外服务","kind":"behavior","desc":"运维网站的范围与页面，以及表单、公告、版本和数据的对外分发","members":["d/21m7nk","d/524c70","d/8e0qbv","d/8ngye5","d/ahqg95","d/avxn2z","d/fkrw38","d/kbhgzn","d/p1p8e3","d/qkw9k6","d/swmqjy","d/tf1qmx","d/y11by3"],"names":[
+ {"kind":"object","name":"Isct-Data Issues 链接","def":"面向公众、指向 Isct-Data GitHub Issues 的报告链接"},
+ {"kind":"object","name":"errata 短链接","def":"forms.isctcomp.app/errata，数据错误专用的表单短链接"},
+ {"kind":"object","name":"个人博客","def":"贡献者个人的博客"},
+ {"kind":"object","name":"官网附加功能","def":"官网的 RSS、更新说明分类和站内搜索"},
+ {"kind":"object","name":"数据错误报告","def":"公众报告公开数据（考试、课程、校历、学系标准科目等）写错或缺漏"},
+ {"kind":"object","name":"旧数据报告入口","def":"旧版 App 打开的 forms.isctcomp.app/feedback?type=data"},
+ {"kind":"object","name":"访客写入","def":"评论、投稿等由网站访客提交内容的功能"},
+ {"kind":"object","name":"软件内数据报错入口","def":"App 里报告公开数据错误的入口"}]},
+{"id":"t62","members":["approach/school-passkey-windows","approach/school-web-auth-verdict","approach/school-web-identity-write-gate","approach/school-web-recovery-outage","d/0x5zh1","d/8y63kb","d/hhdakh","d/p4jdj5","d/s7t8fz"],"title":"学校网页登录","kind":"behavior","desc":"学校网页上的身份写入、登录状态判定、自动恢复、手动登录与登录提示","names":[]},
+{"id":"t64","title":"学校读取调度","kind":"behavior","desc":"学校读取的排序、前置与等待、到期账本、响应分类、维护与暂停","members":["approach/kyomu-maintenance-handling","approach/sync-account-hold","d/azfvr2","d/cy7j2w","d/kt8ts2"],"names":[]},
+{"id":"t65","title":"命令行与本地 MCP","kind":"behavior","desc":"App 之外的两个入口：命令行程序 isctcomp 的范围、分级、数据与账号，以及桌面本地 MCP 服务的开关、认证与暴露范围","members":["approach/mcp-dev-school-fetch","approach/mcp-local-server","approach/mcp-reads-project-core-read-models","d/4c6jhe","d/9shayn","d/j3cqr0","d/rbczyk","d/vdzzx6","d/xd78dg","d/xhchnr"],"names":[
+ {"kind":"cond","name":"Mac 包的签名","def":"macOS App 包的签名身份，取值为正式版身份、未签名或开发版"},
+ {"kind":"cond","name":"助手","def":"要安装到的 AI 助手"},
+ {"kind":"cond","name":"数据目录状态","def":"数据目录不存在，或正被 App 占用"},
+ {"kind":"cond","name":"构建目标","def":"显式构建的命令行版本或常规桌面和移动端版本"},
+ {"kind":"cond","name":"配置文件状态","def":"AI 助手的配置文件能否按它应有的格式读懂"},
+ {"kind":"object","name":"AI 助手的配置","def":"Claude Code、Codex、Cursor 各自保存 MCP 服务的配置"},
+ {"kind":"object","name":"App 内的个人记录","def":"课表、课程、考试、校历、课程内容、课程笔记和作业标记"},
+ {"kind":"object","name":"App 自身的设置与账号","def":"App 设置、学籍资料、账号、云同步、备份和重置"},
+ {"kind":"object","name":"CLI 代码及专用依赖","def":"命令行入口、参数解析及其专用依赖"},
+ {"kind":"object","name":"Claude Desktop 扩展","def":"装进 Claude Desktop、连接本地 MCP 服务的 .mcpb 扩展"},
+ {"kind":"object","name":"Mac 包内的命令行程序","def":"随 macOS App 一起分发的 isctcomp"},
+ {"kind":"object","name":"删除课程笔记","def":"把用户写的课程笔记删掉"},
+ {"kind":"object","name":"命令行程序","def":"由 Core 包单独构建的可执行文件 isctcomp"},
+ {"kind":"object","name":"命令行程序的签名授权","def":"Mac 包内 isctcomp 使用的 provisioning profile、权限、App ID 和 secret"},
+ {"kind":"object","name":"学校数据刷新","def":"查看学校数据的更新状态和触发重新读取"},
+ {"kind":"object","name":"数据目录","def":"命令行程序打开的 App 数据文件夹"},
+ {"kind":"object","name":"新增操作的开放方式","def":"App 新增的业务操作是做成 MCP 工具，还是写明不开放的原因"},
+ {"kind":"object","name":"本地 MCP 服务","def":"桌面 App 在本机回环地址上提供的 MCP 服务"},
+ {"kind":"object","name":"机密内容","def":"密码、Cookie、令牌和 OTP 密钥"},
+ {"kind":"object","name":"跳过确认的参数","def":"让高影响操作不经确认直接执行的命令行参数"},
+ {"kind":"object","name":"运行中的 App","def":"正在前台或后台运行的桌面 App"},
+ {"kind":"object","name":"高影响操作","def":"LMS 提交和撤回、过去问上传、云端恢复、重置、删除凭据"}]},
+{"id":"t66","members":["d/3bavn4","d/3nbz4d","d/8pjfkx","d/9n3q5v","d/b1d7kr","d/e1avhw","d/g156aj","d/m9aq5f","d/mktbrm","d/rzk0x9"],"title":"课程评价","kind":"behavior","desc":"课程评价的身份、条数、表单、审核、公开、显示、读取和存储规则","names":[
+ {"kind":"cond","name":"内容","def":"提交的评价里含有什么，取值为仅标签和成绩或含原文"},
+ {"kind":"cond","name":"审核结果","def":"人工审核原文的结论，取值为通过或不通过"},
+ {"kind":"cond","name":"成绩人数","def":"一个科目填了成绩的人数"},
+ {"kind":"cond","name":"标签类型","def":"标签是客观还是主观"},
+ {"kind":"cond","name":"流量","def":"读取评价的流量是否异常"},
+ {"kind":"cond","name":"老师","def":"评价的老师与当前这一班是否至少有一位相同"},
+ {"kind":"object","name":"原始分数","def":"用户在评价里输入的 0–100 分数"},
+ {"kind":"object","name":"原文","def":"用户在课程评价里写的文字内容"},
+ {"kind":"object","name":"截图防护","def":"阻止用户对评价页面截图的措施"},
+ {"kind":"object","name":"笔名","def":"后台为每个学校账号保存的唯一代号"},
+ {"kind":"object","name":"论坛","def":"以后可能与课程评价共用笔名的讨论区"},
+ {"kind":"object","name":"评价标签","def":"固定标签表里可点选或由 AI 补的标签"},
+ {"kind":"object","name":"课程评价","def":"用户对一个科目提交的评价，含标签、总体、成绩和原文"}]}
+]}
