@@ -43,6 +43,19 @@ impl State {
         }
         Some((active.page.browser, active.stop_script))
     }
+
+    /// The person left the LMS page, or its view closed: the upload it took
+    /// ends, and so does one whose page was still to load. One prepared for a
+    /// page not opened yet is not theirs to have left.
+    pub(super) fn leave_submission(&mut self) -> Option<(BrowserId, String)> {
+        if let Some(pending) = self.submission.as_mut().filter(|pending| pending.opened) {
+            pending.left = true;
+            pending.report(Err(SubmissionError::Browser(
+                "The person left the upload's page.".into(),
+            )));
+        }
+        self.end_submission(|_| true)
+    }
 }
 
 impl SchoolBrowserEngine {
@@ -90,16 +103,28 @@ impl Inner {
     /// The person left the LMS page: nothing goes up behind their back, and
     /// the page says so when they return.
     pub(super) fn submission_page_left(&self) {
-        self.stop_submission(|state| state.end_submission(|_| true));
+        self.stop_submission(State::leave_submission);
     }
 
     /// The queued upload goes to the LMS page it is for once that page shows
     /// and can run a script; until then it stays queued. Called on each LMS
-    /// page load and each time the LMS page is published.
+    /// page load and each time the LMS page is published. A page left before
+    /// it loaded only says that nothing went up.
     pub(super) fn offer_submission(&self) {
+        self.stop_submission(|state| {
+            let view = state.views.get(SchoolSite::ScienceLms)?;
+            let main = view.main();
+            let loaded = !view.navigating() && main.page().failure().is_none();
+            let id = main.id();
+            let url = main.page().url().filter(|_| loaded)?.to_string();
+            let left = state
+                .submission
+                .take_if(|pending| pending.left && pending.matches(&url))?;
+            Some((id, left.stop_script()))
+        });
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
         let offered = self.state.with(|state| {
-            let pending = state.submission.as_ref()?;
+            let pending = state.submission.as_ref().filter(|pending| !pending.left)?;
             let main = state
                 .views
                 .get(SchoolSite::ScienceLms)
@@ -243,26 +268,37 @@ impl Inner {
             .upload(&permit, draft, &pending.files)
             .await
             .map_err(SubmissionError::Upload)?;
-        if !refused.is_empty() {
-            return Ok(Some(pending.refused(&refused.join(" "))));
-        }
-        Ok(remote.ok().and_then(|remote| pending.over_limit(&remote)))
+        let warning = remote
+            .ok()
+            .and_then(|remote| pending.over_limit(&refused, &remote));
+        let words: Vec<_> = refused.into_iter().flatten().collect();
+        let refusal = (!words.is_empty()).then(|| pending.refused(&words.join(" ")));
+        let said: Vec<_> = refusal.into_iter().chain(warning).collect();
+        Ok((!said.is_empty()).then(|| said.join(" ")))
     }
 
-    /// An upload that was ended meanwhile reports nothing.
+    /// An upload that was ended meanwhile reports nothing. One whose page is
+    /// giving way to another did not finish: its draft area goes with it.
     fn finish_submission(
         &self,
         pending: &PendingSubmission,
         result: Result<Option<String>, SubmissionError>,
     ) {
         let page = self.state.with(|state| {
-            state
+            let active = state
                 .active_submission
-                .take_if(|active| active.request == pending.request)
-                .map(|active| active.page)
+                .take_if(|active| active.request == pending.request)?;
+            Some((active.page, state.views.stays(active.page)))
         });
-        let Some(page) = page else {
+        let Some((page, stays)) = page else {
             return;
+        };
+        let result = if stays {
+            result
+        } else {
+            Err(SubmissionError::Browser(
+                "Another page was on its way.".into(),
+            ))
         };
         let _ = self.dispatch_eval(page.browser, pending.finish_script(&result));
         pending.report(result.map(|_| ()));

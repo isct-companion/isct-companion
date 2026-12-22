@@ -47,13 +47,14 @@ impl HandInUploads {
 
     /// Uploads `files` into the page's draft area `draft`, one after another.
     /// The LMS alone judges them. As in its own file area, one it refuses
-    /// does not stop the others; answers the refusals in the LMS's words.
+    /// does not stop the others; answers each file's refusal, if any, in the
+    /// LMS's words.
     pub async fn upload(
         &self,
         permit: &WritePermit,
         draft: u64,
         files: &[UploadFile],
-    ) -> Result<Vec<String>, TransportError> {
+    ) -> Result<Vec<Option<String>>, TransportError> {
         let attempt = write_attempt(&self.sessions, &permit.0).await;
         let mut refused = Vec::new();
         for file in files {
@@ -61,8 +62,10 @@ impl HandInUploads {
             let text = |key: &str| record.get(key).and_then(Value::as_str);
             if let Some(kind) = text("errortype") {
                 let reason = text("error").unwrap_or(kind);
-                refused.push(format!("{}: {reason}", file.name));
-            } else if id_of(record.get("itemid")) != Some(draft) {
+                refused.push(Some(format!("{}: {reason}", file.name)));
+            } else if id_of(record.get("itemid")) == Some(draft) {
+                refused.push(None);
+            } else {
                 return Err(TransportError::Uncertain("draft area".into()));
             }
         }

@@ -144,6 +144,9 @@ pub(crate) struct PendingSubmission {
     pub module: LmsModule,
     pub files: Vec<UploadFile>,
     pub messages: SubmissionMessages,
+    /// Its page was opened, and then left before it took the upload.
+    pub opened: bool,
+    pub left: bool,
     outcome: watch::Sender<Outcome>,
 }
 
@@ -173,6 +176,8 @@ impl PendingSubmission {
             module,
             files,
             messages,
+            opened: false,
+            left: false,
             outcome: sender,
         };
         Ok((pending, upload))
@@ -214,15 +219,25 @@ impl PendingSubmission {
         }))
     }
 
-    /// The warning when the files are over a limit of the assignment `remote`,
+    /// The warning when the files the LMS took, those without an entry in
+    /// `refused`, are over a limit of the assignment `remote`,
     /// whose submitted files the page's draft area still holds unless the
     /// person deleted some there.
-    pub(super) fn over_limit(&self, remote: &RemoteSubmission) -> Option<String> {
+    pub(super) fn over_limit(
+        &self,
+        refused: &[Option<String>],
+        remote: &RemoteSubmission,
+    ) -> Option<String> {
         let files: Vec<_> = self
             .files
             .iter()
-            .map(|file| (file.name.as_str(), file.bytes))
+            .zip(refused)
+            .filter(|(_, refusal)| refusal.is_none())
+            .map(|(file, _)| (file.name.as_str(), file.bytes))
             .collect();
+        if files.is_empty() {
+            return None;
+        }
         let count = remote.state.files.len() + files.len();
         excess(count, &files, &remote.rules).map(|excess| match excess {
             Excess::Files => self
@@ -245,6 +260,10 @@ impl PendingSubmission {
     /// say of them if anything: a failure may come after some files went up.
     pub(super) fn finish_script(&self, result: &Result<Option<String>, SubmissionError>) -> String {
         let status = match result {
+            // The page may never have run the probe.
+            Err(SubmissionError::AssignmentUnavailable | SubmissionError::Browser(_)) => {
+                return self.stop_script()
+            }
             Ok(said) => said.as_ref().unwrap_or(&self.messages.queued).clone(),
             Err(SubmissionError::Upload(TransportError::Rejected(reason))) => self.refused(reason),
             Err(_) => self.messages.failed.clone(),

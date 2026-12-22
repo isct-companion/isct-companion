@@ -426,12 +426,26 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
     engine.open(SchoolSite::ScienceLms, "web", back).unwrap();
     assert_eq!(count_uploads(), probed);
 
+    // Nor does a page left before it loaded.
+    let early = prepare().unwrap();
+    engine
+        .open(SchoolSite::ScienceLms, "web", go(&early.url))
+        .unwrap();
+    engine.leave("web").unwrap();
+    assert!(early.uploaded().await.is_err());
+    listener.page_loaded(loaded(id, 8, &early.url));
+    tokio::task::yield_now().await;
+    engine
+        .open(SchoolSite::ScienceLms, "web", SchoolWebEntry::Resume)
+        .unwrap();
+    assert_eq!(count_uploads(), probed);
+
     let failed = prepare().unwrap();
     engine
         .navigate(SchoolSite::ScienceLms, &failed.url)
         .unwrap();
     browser.unavailable.store(true, Ordering::Release);
-    listener.page_loaded(loaded(id, 8, &failed.url));
+    listener.page_loaded(loaded(id, 9, &failed.url));
     assert!(failed.uploaded().await.is_err());
     assert!(!browser.unavailable.load(Ordering::Acquire));
     engine.shutdown().await;

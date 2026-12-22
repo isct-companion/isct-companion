@@ -258,13 +258,18 @@ impl<S: Copy + Eq + Hash, V: Default, W: Default> Views<S, V, W> {
     /// Whether `page` is the one the person sees in its view, with no popup
     /// or cover over it and nothing else on its way.
     pub fn settled(&self, page: PageId<S>) -> bool {
-        self.takes_input(page.browser)
-            && self.get(page.browser.site).is_some_and(|view| {
-                view.main.id == page.browser
-                    && view.main.page.sequence == page.sequence
-                    && view.navigation.is_none()
-                    && !view.loading
-            })
+        self.takes_input(page.browser) && self.stays(page)
+    }
+
+    /// Whether `page` is its view's document with nothing else on its way,
+    /// on screen or not.
+    pub fn stays(&self, page: PageId<S>) -> bool {
+        self.get(page.browser.site).is_some_and(|view| {
+            view.main.id == page.browser
+                && view.main.page.sequence == page.sequence
+                && view.navigation.is_none()
+                && !view.loading
+        })
     }
 
     /// `site`'s view is to be covered or given back; answers the view when

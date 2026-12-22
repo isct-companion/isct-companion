@@ -259,15 +259,18 @@ impl Inner {
             self.hand_failed(event.page, failure);
             return;
         }
-        self.state.with(|state| {
+        let failed = self.state.with(|state| {
             let failed = state.views.failed(event.page, event.cause, failure);
             if failed && browser.site == SchoolSite::SciencePortal && state.views.is_view(browser) {
                 if let Some(otp) = state.otp.as_mut() {
                     otp.stop();
                 }
             }
+            failed
         });
-        self.submission_page_replaced(event.page);
+        if failed {
+            self.submission_page_replaced(event.page);
+        }
         self.page_moves.moved();
         self.publish_page(browser.site);
         self.landed(browser, event.cause, Landing::Failed);
@@ -345,7 +348,9 @@ impl Inner {
     pub(super) fn closed(&self, browser: BrowserId) {
         let view = self.state.with(|state| {
             let view = state.views.close(browser)?;
-            state.end_submission(|active| active.page.browser == browser);
+            if browser.site == SchoolSite::ScienceLms {
+                state.leave_submission();
+            }
             if browser.site == SchoolSite::SciencePortal {
                 if let Some(otp) = state.otp.as_mut() {
                     otp.stop();
