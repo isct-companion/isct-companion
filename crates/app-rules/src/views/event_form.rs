@@ -5,9 +5,11 @@
 use crate::error::RuleError;
 use crate::schedule::calendar::current_term_for;
 use crate::workspace::colors::event_color;
+use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{text, visible_by_id, EditedRow};
+use crate::workspace::records::{text, EditedRow};
+use crate::workspace::rows;
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -98,26 +100,19 @@ pub(crate) fn new_event_draft(
 
 /// The weekly event `id` as its form opens on it.
 pub(crate) fn event_draft(workspace: &Value, id: &str) -> Result<EventDraft, RuleError> {
-    let event = visible_by_id(workspace, "events", id)
+    let event: PersonalEvent = rows::by_id(workspace, id)
         .ok_or_else(|| RuleError::InvalidInput(format!("Event {id} is no longer there.")))?;
-    let field = |name| text(event, name).unwrap_or_default().to_owned();
     Ok(EventDraft {
         editing: EditedRow {
             id: id.into(),
-            version: field("editVersion"),
+            version: event.meta.edit_version.unwrap_or_default(),
         },
-        term_id: field("termId"),
-        title: field("title"),
-        room: field("room"),
-        days: event
-            .get("days")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|day| u8::try_from(day.as_u64()?).ok())
-            .collect(),
-        start_time: field("startTime"),
-        end_time: field("endTime"),
-        color: event_color(event),
+        color: event_color(event.color.as_deref(), &event.title),
+        term_id: event.term_id,
+        title: event.title,
+        room: event.room,
+        days: event.days,
+        start_time: event.start_time,
+        end_time: event.end_time,
     })
 }

@@ -497,7 +497,7 @@ impl From<alternation::PairedCourse> for PairedCourse {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ScheduleProblem {
-    /// course, courseMeeting, placement or scheduleOverride.
+    /// course, courseMeeting, event, placement or scheduleOverride.
     pub kind: String,
     pub id: String,
     pub title: String,

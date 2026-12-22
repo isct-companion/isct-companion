@@ -7,8 +7,11 @@ use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::exams::ExamView;
+use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::periods::canonical_clock;
-use crate::workspace::records::{array, text};
+use crate::workspace::records::text;
+use crate::workspace::rows;
+#[cfg(test)]
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug)]
@@ -110,12 +113,10 @@ impl CourseSessions<'_> {
     ) -> Result<Vec<Occurrence>, RuleError> {
         let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
         if options.include_personal {
-            let events: Vec<Value> = array(self.workspace, "events")
-                .iter()
-                .filter(|row| text(row, "termId") == Some(self.term.as_str()))
-                .cloned()
+            let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
+                .filter(|event| event.term_id == self.term)
                 .collect();
-            blocks.extend(personal_occurrences(date, &events)?);
+            blocks.extend(personal_occurrences(date, events.iter())?);
         }
         finalize_agenda(blocks, &self.periods)
     }

@@ -1,7 +1,7 @@
 //! Stored records the timetable cannot place, which a day's blocks leave out
 //! in silence.
 use super::times::{meeting_clock, period_pair};
-use crate::workspace::contracts::{Course, Membership, PlanItem};
+use crate::workspace::contracts::{Course, Membership, PersonalEvent, PlanItem};
 use crate::workspace::periods::{teaching_periods, validate_period_range};
 use crate::workspace::records::{array, text, text_or_empty, visible};
 use crate::workspace::rows::{self, Row};
@@ -14,6 +14,8 @@ pub enum ScheduleProblemKind {
     /// A course no rule can read.
     Course,
     CourseMeeting,
+    /// A weekly event no rule can read.
+    Event,
     /// A membership or plan item no rule can read.
     Placement,
     ScheduleOverride,
@@ -56,6 +58,10 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
         }
     }
     problems.extend(unreadable::<Course>(workspace, ScheduleProblemKind::Course));
+    problems.extend(unreadable::<PersonalEvent>(
+        workspace,
+        ScheduleProblemKind::Event,
+    ));
     problems.extend(unreadable::<Membership>(
         workspace,
         ScheduleProblemKind::Placement,

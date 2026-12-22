@@ -2,15 +2,16 @@
 use super::conflicts::{mark_conflicts, overlap};
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::courses::{meeting_occurrence, scheduled_courses};
-use super::events::{meets_on, personal_occurrence};
+use super::events::personal_occurrence;
 use crate::error::RuleError;
 use crate::rooms::Rooms;
 use crate::schedule::agenda_layout::place_on_grid;
 use crate::schedule::alternation;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
+use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::periods::teaching_periods;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -79,18 +80,20 @@ pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
         .iter()
         .flat_map(|course| &course.meetings)
         .flat_map(|meeting| &meeting.days)
-        .map(|day| u64::from(*day));
-    let event_days = array(workspace, "events")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId") == Some(term))
-        .filter_map(|row| row.get("days").and_then(Value::as_array))
-        .flatten()
-        .filter_map(Value::as_u64);
+        .copied();
+    let event_days = term_events(workspace, term).flat_map(|event| event.days);
     course_days
         .chain(event_days)
         .filter(|day| (6..=7).contains(day))
         .max()
-        .map_or(5, |day| day as u8)
+        .unwrap_or(5)
+}
+
+fn term_events<'a>(
+    workspace: &'a Value,
+    term: &'a str,
+) -> impl Iterator<Item = PersonalEvent> + 'a {
+    rows::all::<PersonalEvent>(workspace).filter(move |event| event.term_id == term)
 }
 
 pub(crate) fn planning_week(
@@ -101,10 +104,7 @@ pub(crate) fn planning_week(
     Term::parse(term)?;
     let teaching_periods = teaching_periods(workspace)?;
     let courses = scheduled_courses(workspace, term);
-    let events: Vec<_> = array(workspace, "events")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId") == Some(term))
-        .collect();
+    let events: Vec<_> = term_events(workspace, term).collect();
     let mut days = Vec::new();
     let mut conflict_count = 0;
     let mut conflicts = Vec::new();
@@ -126,7 +126,7 @@ pub(crate) fn planning_week(
             }
         }
         alternation::pair_blocks(&mut blocks)?;
-        let on_day = events.iter().filter(|event| meets_on(event, day));
+        let on_day = events.iter().filter(|event| event.days.contains(&day));
         blocks.extend(on_day.filter_map(|event| personal_occurrence(event, &date, day)));
         conflict_count += list_conflicts(&blocks, day, &mut conflicts)?;
         mark_conflicts(&mut blocks)?;
@@ -193,15 +193,12 @@ fn course_conflict(own: &Occurrence, other: &Occurrence, day: u8) -> Option<Cour
 
 /// The latest quarter before `term` with weekly events, and how many.
 fn carry_over(workspace: &Value, term: &str) -> Option<EventCarryOver> {
-    let mut earlier = BTreeMap::<&str, usize>::new();
-    for event in array(workspace, "events").iter().filter(|row| visible(row)) {
-        if let Some(from) = text(event, "termId").filter(|from| *from < term) {
-            *earlier.entry(from).or_default() += 1;
+    let mut earlier = BTreeMap::<String, usize>::new();
+    for event in rows::all::<PersonalEvent>(workspace) {
+        if event.term_id.as_str() < term {
+            *earlier.entry(event.term_id).or_default() += 1;
         }
     }
-    let (from, count) = earlier.pop_last()?;
-    Some(EventCarryOver {
-        term_id: from.into(),
-        count,
-    })
+    let (term_id, count) = earlier.pop_last()?;
+    Some(EventCarryOver { term_id, count })
 }

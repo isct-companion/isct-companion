@@ -596,7 +596,7 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     // Without a choice Core picks a palette colour by title and stores it.
     let color = event["color"].as_str().unwrap();
     assert!(colors::COURSE_PALETTE.contains(&color));
-    assert_eq!(color, colors::event_color(&json!({"title":"Lab meeting"})));
+    assert_eq!(color, colors::event_color(None, "Lab meeting"));
 
     for draft in [
         json!({"title":"Missing required event fields"}),

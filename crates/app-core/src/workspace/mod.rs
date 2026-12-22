@@ -508,7 +508,8 @@ pub(crate) fn save_event(
         *title = title.trim().to_string();
     }
     if row.get("color").is_none_or(Value::is_null) {
-        let color = app_rules::workspace::colors::event_color(&Value::Object(row.clone()));
+        let title = row.get("title").and_then(Value::as_str);
+        let color = app_rules::workspace::colors::event_color(None, title.unwrap_or_default());
         row.insert("color".into(), Value::String(color));
     }
     match row.get_mut("room") {

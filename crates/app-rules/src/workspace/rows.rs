@@ -2,7 +2,7 @@
 //! every rule that reads one. A stored row may hold fields a later version
 //! added, which the type leaves out: a write changes the row itself, never a
 //! type written back.
-use crate::workspace::contracts::{Course, Membership, PlanItem};
+use crate::workspace::contracts::{Course, Membership, PersonalEvent, PlanItem};
 use crate::workspace::records::{array, visible, visible_by_id};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -20,6 +20,9 @@ impl Row for Membership {
 }
 impl Row for PlanItem {
     const FIELD: &'static str = "planItems";
+}
+impl Row for PersonalEvent {
+    const FIELD: &'static str = "events";
 }
 
 /// None for a row its type cannot hold, which nothing can place or show;

@@ -9,9 +9,11 @@ use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reach
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
+use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::dates::{add_days, parse_civil_date, Term};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -151,11 +153,8 @@ pub(crate) fn calendar_between_with_options(
     // A quarter's class can be moved across a quarter or year boundary.
     let years = years_reaching(workspace, from, to)?;
     let mut terms = exam_terms(workspace, school);
-    for event in array(workspace, "events").iter().filter(|row| visible(row)) {
-        if let Some(term) = text(event, "termId") {
-            terms.insert(term.into());
-        }
-    }
+    let events: Vec<_> = rows::all::<PersonalEvent>(workspace).collect();
+    terms.extend(events.iter().map(|event| event.term_id.clone()));
     for year in &years {
         for quarter in 1..=4 {
             terms.insert(format!("{year}-{quarter}Q"));
@@ -205,21 +204,14 @@ pub(crate) fn calendar_between_with_options(
             )?);
         }
         if include_personal {
-            let events: Vec<_> = array(workspace, "events")
-                .iter()
-                .filter(|event| {
-                    visible(event)
-                        && sources.iter().any(|(sessions, _)| {
-                            text(event, "termId") == Some(sessions.term.as_str())
-                                && sessions
-                                    .range
-                                    .as_ref()
-                                    .is_some_and(|range| range.contains(&date))
-                        })
+            let events = events.iter().filter(|event| {
+                sources.iter().any(|(sessions, _)| {
+                    let range = sessions.range.as_ref();
+                    event.term_id == sessions.term
+                        && range.is_some_and(|range| range.contains(&date))
                 })
-                .cloned()
-                .collect();
-            blocks.extend(personal_occurrences(&date, &events)?);
+            });
+            blocks.extend(personal_occurrences(&date, events)?);
         }
         let important_dates: Vec<_> = array(workspace, "importantDates")
             .iter()

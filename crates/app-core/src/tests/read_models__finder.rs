@@ -241,7 +241,8 @@ fn clashes_follow_the_clock_the_timetable_draws() {
     assert!(found(&workspace, science("202602427")).is_empty());
 
     // The person's weekly event is named too, and leaves the slot free.
-    workspace["events"] = json!([{"id":"work","termId":"2026-3Q","title":"Work","days":[2],
+    workspace["events"] = json!([{"id":"work","kind":"event","rev":1,"updatedAt":"2026-04-01T00:00:00Z",
+        "updatedBy":"test","termId":"2026-3Q","title":"Work","room":"","days":[2],
         "startTime":"12:00","endTime":"13:00"}]);
     assert_eq!(found(&workspace, science("202602427")), ["Work"]);
     assert_eq!(
