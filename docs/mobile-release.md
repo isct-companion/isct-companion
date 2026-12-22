@@ -172,7 +172,9 @@ it excludes API keys and review contacts.
 Complete the developer agreement, privacy answers and availability in App Store
 Connect before the first submission. The account holder's listing declarations
 and review notes live in `apps/ios/appstore/metadata.json`. The workflow applies
-those notes and the sign-in requirement while preserving review contacts. The
+those notes and the sign-in requirement while preserving review contacts, and
+sets each language's search keywords from the same file (100 characters at
+most); the other listing texts are edited in App Store Connect. The
 notes distinguish the usable signed-out app from optional university features
 that still need a university account; they do not promise a demo account.
 An unanswered age-rating questionnaire is initialized from the account holder's
