@@ -45,22 +45,28 @@ release_kind() {
   fi
 }
 
-verify_candidate() {
-  local branch=$1 candidate=$2 release_sha=$3 pr=$4
-  release_version "$branch" >/dev/null
-  [[ $pr =~ ^[1-9][0-9]*$ ]] || fail "Expected a release PR number."
-  verify_tree "$candidate" "$release_sha"
+# Sets run_id to the run that passed for PR $4, ready and into main, at $3.
+find_run() {
+  local head_repo=$1 branch=$2 candidate=$3 pr=$4
   # GitHub clears workflow_runs[].pull_requests after branch deletion.
   # The run-name prefix in platform-checks.yml binds the ready PR and base.
   run_id=$(gh api "repos/$GH_REPO/actions/workflows/platform-checks.yml/runs" --method GET \
     -f branch="$branch" -f head_sha="$candidate" -f event=pull_request -f status=success -F per_page=100 |
-    jq -r --arg requested "${SOURCE_RUN_ID:-}" --arg repo "$GH_REPO" --arg branch "$branch" \
+    jq -r --arg requested "${SOURCE_RUN_ID:-}" --arg repo "$head_repo" --arg branch "$branch" \
       --arg sha "$candidate" --arg title "PR #$pr Ready → main · " '
       [ .workflow_runs[] | select(.head_repository.full_name == $repo and .head_branch == $branch and
         .head_sha == $sha and .event == "pull_request" and .conclusion == "success" and
         (.display_title | startswith($title)) and
         ($requested == "" or (.id | tostring) == $requested)) ][0].id // empty')
   [[ "$run_id" =~ ^[0-9]+$ ]] || fail "No matching successful PR #$pr build for $branch at $candidate."
+}
+
+verify_candidate() {
+  local branch=$1 candidate=$2 release_sha=$3 pr=$4
+  release_version "$branch" >/dev/null
+  [[ $pr =~ ^[1-9][0-9]*$ ]] || fail "Expected a release PR number."
+  verify_tree "$candidate" "$release_sha"
+  find_run "$GH_REPO" "$branch" "$candidate" "$pr"
   echo "Release candidate verified: https://github.com/$GH_REPO/actions/runs/$run_id" >&2
 }
 
@@ -93,6 +99,27 @@ verify_queue() {
   inventory "${branch#release/}" "$run_id"
 }
 
+# Succeeds when the queued PR already passed its checks as the very source the
+# queue would test again. Its head must hold the commit it is queued on: then
+# whatever main was when its run merged the two, the result was the head's tree.
+verify_checked() {
+  local ref=$1 sha=$2 pr pull head_repo branch candidate base behind head_tree queued_tree
+  [[ $ref =~ ^gh-readonly-queue/main/pr-([0-9]+)- ]] || fail "Expected a merge group for main, got $ref."
+  pr=${BASH_REMATCH[1]}
+  pull=$(gh api "repos/$GH_REPO/pulls/$pr")
+  head_repo=$(jq -er '.head.repo.full_name' <<< "$pull")
+  branch=$(jq -er '.head.ref' <<< "$pull")
+  candidate=$(jq -er '.head.sha' <<< "$pull")
+  base=$(git rev-parse --verify "$sha^1")
+  behind=$(gh api "repos/$GH_REPO/compare/$base...$candidate" --jq '.behind_by')
+  [[ $behind == 0 ]] || fail "PR #$pr does not hold the commit it is queued on."
+  head_tree=$(commit_tree "$candidate")
+  queued_tree=$(commit_tree "$sha")
+  [[ -n $head_tree && $head_tree == "$queued_tree" ]] || fail "The queued source differs from PR #$pr."
+  find_run "$head_repo" "$branch" "$candidate" "$pr"
+  echo "PR #$pr was checked as queued: https://github.com/$GH_REPO/actions/runs/$run_id" >&2
+}
+
 tag_commit() {
   local tag=$1 object
   [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected an existing vX.Y.Z release tag."
@@ -109,6 +136,7 @@ case "$1" in
   tree) verify_tree "$2" "$3" ;;
   kind) release_kind "$2" "$3" ;;
   queue) verify_queue "$2" "$3" ;;
+  checked) verify_checked "$2" "$3" ;;
   candidate)
     verify_candidate "$2" "$3" "$4" "$5"
     inventory "${2#release/}" "$run_id"
@@ -146,5 +174,5 @@ case "$1" in
       release_kind "${tag#v}" "$sha"
     fi
     ;;
-  *) fail "Expected version, tree, kind, queue, candidate, tag-commit, tag, packages or inventory." ;;
+  *) fail "Expected version, tree, kind, queue, checked, candidate, tag-commit, tag, packages or inventory." ;;
 esac
