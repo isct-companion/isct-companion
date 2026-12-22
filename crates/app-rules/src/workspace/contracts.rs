@@ -437,10 +437,23 @@ impl ScheduleChange {
         self.periods
             .map(|(first, last)| validate_period_range([first, last]))
             .transpose()?;
-        if let Some(date) = &self.date {
+        Self::validate_schedule(&self.date, &self.start_time, &self.end_time)?;
+        self.exam.as_ref().map_or(Ok(()), |exam| {
+            Self::validate_schedule(&exam.date, &exam.start_time, &exam.end_time)
+        })
+    }
+
+    /// The day and times of a class session or an exam, and those an exam
+    /// marked on a class keeps apart (`SessionExam`).
+    fn validate_schedule(
+        date: &Option<String>,
+        start: &Option<String>,
+        end: &Option<String>,
+    ) -> Result<(), RuleError> {
+        if let Some(date) = date {
             parse_civil_date(date)?;
         }
-        for clock in [&self.start_time, &self.end_time].into_iter().flatten() {
+        for clock in [start, end].into_iter().flatten() {
             if chrono::NaiveTime::parse_from_str(clock, "%H:%M")
                 .ok()
                 .is_none_or(|value| value.format("%H:%M").to_string() != *clock)
@@ -450,10 +463,9 @@ impl ScheduleChange {
                 ));
             }
         }
-        if self
-            .start_time
+        if start
             .as_ref()
-            .zip(self.end_time.as_ref())
+            .zip(end.as_ref())
             .is_some_and(|(start, end)| start >= end)
         {
             return Err(RuleError::InvalidInput(

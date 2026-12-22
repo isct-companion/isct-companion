@@ -1297,6 +1297,9 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         key: first.clone(),
         mark: mark.into(),
     });
+    // It cannot end before it starts, as no published exam can.
+    let reversed = edit(&first, None, Some(("18:00", "17:00")), None);
+    assert!(core.workspace.commit(reversed).is_err());
     mutate(edit(
         &first,
         Some("2026-10-05"),

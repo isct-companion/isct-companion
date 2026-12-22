@@ -4,7 +4,7 @@ use super::times::meeting_clock;
 use crate::workspace::contracts::{
     Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
-use crate::workspace::periods::{clock_for_periods, teaching_periods, validate_period_range};
+use crate::workspace::periods::{clock_for_periods, teaching_periods};
 use crate::workspace::records::{array, text_or_empty, visible};
 use crate::workspace::rows::{self, Row};
 use serde::{Deserialize, Serialize};
@@ -78,10 +78,7 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     for ScheduleOverride { meta, change } in
         readable::<ScheduleOverride>(workspace, Kind::ScheduleOverride, &mut problems)
     {
-        let Some((first, last)) = change.periods else {
-            continue;
-        };
-        if let Err(error) = validate_period_range([first, last]) {
+        if let Err(error) = change.validate() {
             problems.push(ScheduleProblem {
                 kind: Kind::ScheduleOverride,
                 id: meta.id,
