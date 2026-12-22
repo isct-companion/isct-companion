@@ -1,13 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { deadlineTone } from "../../components/DueChip";
-import { openGroups } from "../../components/assignments/AssignmentGroupList";
 import {
   blockHalves,
   dayShort,
   type Block,
 } from "../../components/timetable/timetable";
-import { ErrorBanner, UiButton, cx } from "../../components/ui";
+import { ContextMenu, ErrorBanner, UiButton, cx } from "../../components/ui";
 import { t } from "../../i18n";
 import {
   addCivilDays,
@@ -18,6 +17,7 @@ import {
 } from "../../lib/civil-date";
 import type { Assignment, Workspace } from "../../lib/model";
 import type { TaskView } from "../../platform/core-query";
+import { openWork, workActions, type HideAssignment } from "./open-work";
 import {
   SessionButton,
   SessionDetail,
@@ -44,13 +44,8 @@ type Deadline = {
 /** Work still to hand in, by the day it is due. */
 function deadlinesByDay(data: Workspace, tasks: TaskView | undefined) {
   const days = new Map<string, Deadline[]>();
-  const assignments = new Map(data.assignments.map((item) => [item.id, item]));
-  const courses = new Map(data.courses.map((item) => [item.id, item]));
-  for (const id of openGroups(tasks?.today).flatMap(({ ids }) => ids)) {
-    const assignment = assignments.get(id);
-    const deadline = tasks?.deadlines?.[id];
-    if (!assignment || !deadline) continue;
-    const course = courses.get(assignment.courseId);
+  for (const { assignment, course, deadline } of openWork(data, tasks)) {
+    if (!deadline) continue;
     const at = new Date(deadline.at);
     const date = tokyoDate(at);
     const due = {
@@ -74,6 +69,7 @@ type Shared = {
   sessions: Sessions;
   deadlines: ReadonlyMap<string, readonly Deadline[]>;
   openTask: (assignmentId: string) => void;
+  hideAssignment: HideAssignment;
 };
 
 /** Every day side by side, scrolled sideways without an end: its sessions,
@@ -203,7 +199,8 @@ function StripDay({
   due,
   sessions,
   openTask,
-}: Pick<Shared, "sessions" | "openTask"> & {
+  hideAssignment,
+}: Pick<Shared, "sessions" | "openTask" | "hideAssignment"> & {
   blocks: readonly Block[];
   due: readonly Deadline[];
 }) {
@@ -214,16 +211,20 @@ function StripDay({
       .map((block) => [block.id, block.key]),
   );
   const deadline = (item: Deadline, own: boolean) => (
-    <UiButton
+    <ContextMenu
       key={item.assignment.id}
-      className={cx("stripDue", item.tone, own && "own")}
-      style={{ "--course": item.color } as CSSProperties}
-      title={[item.assignment.title, item.course].filter(Boolean).join(" · ")}
-      onClick={() => openTask(item.assignment.id)}
+      actions={workActions(item.assignment.id, hideAssignment)}
     >
-      <b>{item.assignment.title}</b>
-      <small>{t("today.dueAt", { time: clockLabel(item.time) })}</small>
-    </UiButton>
+      <UiButton
+        className={cx("stripDue", item.tone, own && "own")}
+        style={{ "--course": item.color } as CSSProperties}
+        title={[item.assignment.title, item.course].filter(Boolean).join(" · ")}
+        onClick={() => openTask(item.assignment.id)}
+      >
+        <b>{item.assignment.title}</b>
+        <small>{t("today.dueAt", { time: clockLabel(item.time) })}</small>
+      </UiButton>
+    </ContextMenu>
   );
   return (
     <>

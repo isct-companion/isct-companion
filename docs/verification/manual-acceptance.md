@@ -3640,7 +3640,7 @@ including a recent missed deadline and a submitted assignment.
 
 **Steps**
 
-1. Read the deadlines in Day by day on Today, then click the Assignments card.
+1. Read the deadlines in Day by day on Today, then open All assignments.
    - *Why:* Check that past-due styling is distinguishable from the countdown of
      upcoming work, and that a submitted row in the archive reads as submitted.
 2. Expand older work, then choose one quarter in Lecture Desk.
@@ -3649,7 +3649,7 @@ including a recent missed deadline and a submitted assignment.
 
 **Where to look**
 
-Today's counts and deadlines and the full and quarter-specific archives in Lecture Desk.
+Today's Assignments card and deadlines and the full and quarter-specific archives in Lecture Desk.
 
 **Expected**
 

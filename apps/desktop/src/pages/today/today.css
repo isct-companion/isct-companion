@@ -71,15 +71,20 @@ button.leadCard:not([aria-disabled="true"]):active {
 }
 .leadState {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
   font-size: calc(var(--type-note-size) * var(--text));
   font-weight: 600;
 }
-.leadState > :last-child {
+.leadState > h2 {
+  font: inherit;
+}
+.leadState > span:last-child {
   color: var(--muted);
 }
-.leadCard > b {
+.leadCard > b,
+.workFirst > b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -95,39 +100,66 @@ button.leadCard:not([aria-disabled="true"]):active {
   align-items: baseline;
   column-gap: var(--space-5);
 }
-.leadMeta :is(time, .sessionDetail) {
+.nextClass .leadMeta :is(time, .sessionDetail) {
   color: inherit;
   font-size: calc(var(--type-row-size) * var(--text));
 }
-.leadMeta > time {
+.nextClass .leadMeta > time {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-/* One count per group; an empty one steps back. */
-.workCounts {
+/* The ring: overdue red, due by tomorrow amber, the rest its own grey. */
+.workLead {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
 }
-.workCount {
+.workRing {
+  flex: none;
+  position: relative;
   display: grid;
-  gap: var(--space-2);
+  place-items: center;
+  width: calc(56px * var(--text));
+  aspect-ratio: 1;
 }
-.workCount > b {
-  font-size: calc(var(--type-display-size) * var(--text));
-  font-weight: var(--type-display-weight);
-  line-height: 1;
+.workRing > svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
 }
-.workCount > small {
+.workRing circle {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 5;
+}
+.workRing circle.late {
+  stroke: var(--danger);
+}
+.workRing circle.soon {
+  stroke: var(--warn);
+}
+.workRing > b {
+  font-size: calc(var(--type-title-size) * var(--text));
+}
+.workFirst {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.leadMeta > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
-}
-.workCount.past:not(.none) > b {
-  color: var(--danger);
-}
-.workCount.none > b {
-  color: var(--muted);
 }
 
 /* The line under a session's title (SessionDetail). */

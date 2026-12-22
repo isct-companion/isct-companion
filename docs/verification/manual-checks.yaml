@@ -3121,7 +3121,7 @@ checks:
       including a recent missed deadline and a submitted assignment.
     steps:
       - action: |
-          Read the deadlines in Day by day on Today, then click the Assignments card.
+          Read the deadlines in Day by day on Today, then open All assignments.
         reason: |
           Check that past-due styling is distinguishable from the countdown of
           upcoming work, and that a submitted row in the archive reads as submitted.
@@ -3130,7 +3130,7 @@ checks:
         reason: |
           Verify that the archive's selected scope and the course and state on
           each row remain legible when switching between the two lists.
-    observe: Today's counts and deadlines and the full and quarter-specific archives in Lecture Desk.
+    observe: Today's Assignments card and deadlines and the full and quarter-specific archives in Lecture Desk.
     expected: |
       The selected scope is visible. Course, submission status and deadline
       can be distinguished on the native desktop at the user's display scale.

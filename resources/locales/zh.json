@@ -1059,6 +1059,7 @@
   "settings.backup.uploadAndPullByHand": "尚未自动同步，点「上传」或「下载」才会同步",
   "settings.backup.view": "查看",
   "settings.backup.waitingForTheFirstSync": "等待首次同步",
+  "today.assignmentHidden": "已隐藏作业",
   "tools.campusWifi.alreadyConnected": "已处于联网状态",
   "tools.campusWifi.campusWiFi": "校园 Wi-Fi",
   "tools.campusWifi.connect": "连接",

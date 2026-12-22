@@ -1059,6 +1059,7 @@
   "settings.backup.uploadAndPullByHand": "まだ自動では同期していません。「アップロード」「ダウンロード」を押したときだけ同期します",
   "settings.backup.view": "表示",
   "settings.backup.waitingForTheFirstSync": "最初の同期を待っています",
+  "today.assignmentHidden": "課題を非表示にしました",
   "tools.campusWifi.alreadyConnected": "すでに接続済みです",
   "tools.campusWifi.campusWiFi": "キャンパス Wi-Fi",
   "tools.campusWifi.connect": "接続",

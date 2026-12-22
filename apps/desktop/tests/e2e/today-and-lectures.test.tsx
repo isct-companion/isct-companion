@@ -255,11 +255,10 @@ describe("Today's assignments", () => {
     tasks.today = emptyTaskView().today;
     const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
-    const counts = () =>
-      [...section.querySelectorAll(".workCount")].map(
-        (node) => node.textContent,
-      );
-    expect(counts()).toEqual(["0Overdue", "0Today", "0Tomorrow", "0This week"]);
+    await required(
+      () => section.querySelector(".uiEmpty"),
+      "the initial agenda",
+    );
 
     // Core's groups, the overdue one last in its type's order.
     tasks.today.laterIds = ["a4"];
@@ -275,20 +274,36 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    // Core's counts, its empty later groups left out; the card leads to the
-    // full list, overdue first.
+    // Everything open in one ring, the overdue one named first.
+    const first = await required(
+      () => section.querySelector<HTMLElement>(".workFirst"),
+      "the assignment to do first",
+    );
+    expect(first.querySelector("b")?.textContent).toBe("Overdue report");
+    expect(section.querySelector(".workRing")?.getAttribute("aria-label")).toBe(
+      "Overdue 1 · This week 1 · Later 1",
+    );
+    await act(async () => {
+      first.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+    });
+    await click(
+      await required(
+        () => document.querySelector<HTMLElement>('[role="menuitem"]'),
+        "the assignment's hide item",
+      ),
+    );
     await until(() =>
-      expect(counts()).toEqual([
-        "1Overdue",
-        "0Today",
-        "0Tomorrow",
-        "1This week",
-        "1Later",
-      ]),
+      expect(mounted.core.intents).toContainEqual({
+        kind: "setAssignmentMark",
+        assignmentId: "a3",
+        hidden: true,
+      }),
     );
     const titles = (root: ParentNode, rows: string) =>
       [...root.querySelectorAll(`${rows} b`)].map((node) => node.textContent);
-    await click(section as HTMLButtonElement);
+    await click(section.querySelector("header button"));
     await until(() => expect(window.location.hash).toContain(paths.lectures()));
     expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
     await until(() =>

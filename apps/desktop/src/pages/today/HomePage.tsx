@@ -51,6 +51,17 @@ export function HomePage({
     openLecture,
     openExam,
   });
+  const setHidden = (assignmentId: string, hidden: boolean) =>
+    academicIntentOrThrow({ kind: "setAssignmentMark", assignmentId, hidden });
+  const hideAssignment = (assignmentId: string) =>
+    void setHidden(assignmentId, true).then(
+      () =>
+        notify.undoable(
+          t("today.assignmentHidden"),
+          () => void setHidden(assignmentId, false).catch(notify.error),
+        ),
+      notify.error,
+    );
   const openTask = (assignmentId: string) => {
     const assignment = data.assignments.find(
       (item) => item.id === assignmentId,
@@ -91,6 +102,7 @@ export function HomePage({
           sessions={sessions}
           open={openLecture}
           openTask={openTask}
+          hideAssignment={readOnly ? undefined : hideAssignment}
           openAssignments={openAssignments}
           markRecentSeen={
             readOnly

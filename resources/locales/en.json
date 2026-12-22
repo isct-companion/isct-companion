@@ -1059,6 +1059,7 @@
   "settings.backup.uploadAndPullByHand": "Not syncing on its own yet: only Upload and Download sync",
   "settings.backup.view": "View",
   "settings.backup.waitingForTheFirstSync": "Waiting for the first sync",
+  "today.assignmentHidden": "Assignment hidden",
   "tools.campusWifi.alreadyConnected": "Already connected",
   "tools.campusWifi.campusWiFi": "Campus Wi-Fi",
   "tools.campusWifi.connect": "Connect",

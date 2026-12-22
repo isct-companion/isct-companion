@@ -11,9 +11,10 @@ import type { Workspace } from "../../lib/model";
 import { ScheduleRead } from "./days";
 import { DayStrip } from "./DayStrip";
 import { NextClass } from "./NextClass";
-import { OpenWork } from "./OpenWork";
+import type { HideAssignment } from "./open-work";
 import type { Sessions } from "./sessions";
 import { TodayRecent } from "./TodayRecent";
+import { WorkCard } from "./WorkCard";
 import type { useTodayAgenda } from "./use-today-agenda";
 
 const teachingLabel = {
@@ -35,6 +36,7 @@ export function Today({
   sessions,
   open,
   openTask,
+  hideAssignment,
   openAssignments,
   markRecentSeen,
   markAllRecentSeen,
@@ -48,6 +50,7 @@ export function Today({
   sessions: Sessions;
   open: (courseId: string) => void;
   openTask: (assignmentId: string) => void;
+  hideAssignment: HideAssignment;
   openAssignments: () => void;
   /** Absent when the workspace is read-only. */
   markRecentSeen?: (list: RecentKind, id: string) => void;
@@ -99,8 +102,11 @@ export function Today({
                 locale={locale}
                 sessions={sessions}
               />
-              <OpenWork
+              <WorkCard
+                data={data}
                 tasks={agenda.tasks}
+                openTask={openTask}
+                hideAssignment={hideAssignment}
                 openAssignments={openAssignments}
               />
             </div>
@@ -114,6 +120,7 @@ export function Today({
           locale={locale}
           sessions={sessions}
           openTask={openTask}
+          hideAssignment={hideAssignment}
         />
         {agenda && (
           <TodayRecent
