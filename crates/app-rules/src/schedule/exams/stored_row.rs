@@ -51,7 +51,7 @@ pub(super) fn override_base(
     workspace: &Value,
     school: &SchoolReads,
     source: &ExamView,
-) -> Map<String, Value> {
+) -> Result<Map<String, Value>, RuleError> {
     let existing = exam_row(workspace, school, &source.key);
     let mut row = Map::new();
     row.insert("targetKey".into(), source.key.clone().into());
@@ -69,12 +69,17 @@ pub(super) fn override_base(
             row.insert(field.into(), value.clone());
         }
     }
-    let schedule = existing
-        .and_then(|row| ExamBase::deserialize(row.get("base")?).ok())
-        .map_or_else(|| source.source.clone(), |base| base_schedule(&base));
+    let schedule = match existing.and_then(|row| row.get("base")) {
+        Some(base) if !base.is_null() => {
+            let base = ExamBase::deserialize(base)
+                .map_err(|error| RuleError::corrupt(format!("exam correction base: {error}")))?;
+            base_schedule(&base)
+        }
+        _ => source.source.clone(),
+    };
     row.insert("base".into(), base_record(source, &schedule));
     row.insert("hidden".into(), false.into());
-    row
+    Ok(row)
 }
 
 pub(super) fn finish_override(row: Map<String, Value>) -> Result<Option<Value>, RuleError> {

@@ -90,7 +90,7 @@ pub(super) fn linked_source_override(
     source: &ExamView,
     course_id: Option<&str>,
 ) -> Result<Option<Value>, RuleError> {
-    let mut row = override_base(workspace, school, source);
+    let mut row = override_base(workspace, school, source)?;
     row.remove("courseId");
     if course_id != source.course_id.as_deref() {
         row.insert("courseId".into(), course_id.unwrap_or_default().into());

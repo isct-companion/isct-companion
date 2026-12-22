@@ -675,6 +675,13 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(rows[0].course_id.as_deref(), Some("course"));
     assert_eq!(rows[0].start_time, "10:45");
     assert_eq!(rows[0].room, "W9-101");
+    // A recorded base no rule can read is not taken for none: writing today's
+    // timetable over it would hide what the person corrected.
+    let mut unreadable = data.clone();
+    unreadable["scheduleOverrides"] = json!([{"id":"o","targetKey":"exam","targetKind":"exam",
+        "date":"2026-04-14","hidden":false,"base":{"date":"2026-04-10"}}]);
+    let school = SchoolReads::fixture(&unreadable);
+    assert!(marked_session_override(&unreadable, &school, "exam", "quiz").is_err());
 
     data["exams"][0]["periods"] = json!([1, 2]);
     data["events"] = stored_rows(

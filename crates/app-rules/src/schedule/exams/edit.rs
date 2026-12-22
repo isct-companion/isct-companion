@@ -41,7 +41,7 @@ pub fn corrected_exam_override(
         return corrected_session_override(workspace, school, key, correction);
     };
     let source = &view.source;
-    let mut row = override_base(workspace, school, &view);
+    let mut row = override_base(workspace, school, &view)?;
     for field in EXAM_SCHEDULE_FIELDS {
         row.remove(field);
     }
@@ -156,7 +156,7 @@ pub fn marked_session_override(
         ));
     }
     if let Ok((source, _)) = published_source(workspace, school, key) {
-        let mut row = override_base(workspace, school, &source);
+        let mut row = override_base(workspace, school, &source)?;
         row.remove("mark");
         if mark == "cancelled" || mark != source.kind || source.status == "cancelled" {
             row.insert("mark".into(), mark.into());
