@@ -4,6 +4,7 @@
 //! (`merge::local_edit`), except in the items of a list nothing names, such as
 //! a course's meetings, so a write changes the stored row and never writes a
 //! type back.
+use crate::error::RuleError;
 use crate::workspace::contracts::{
     Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
 };
@@ -38,20 +39,27 @@ impl Row for Assignment {
     const FIELD: &'static str = "assignments";
 }
 
-/// None for a row its type cannot hold, which nothing can place or show;
-/// `schedule_problems` reports it.
-pub fn read<T: Row>(row: &Value) -> Option<T> {
-    T::deserialize(row).ok()
+/// The row as its type. One its type cannot hold is an error, never an absent
+/// row: a write that took it for one would replace what is stored.
+pub fn read<T: Row>(row: &Value) -> Result<T, RuleError> {
+    T::deserialize(row).map_err(|error| RuleError::corrupt(format!("{}: {error}", T::FIELD)))
 }
 
-/// The visible rows, in the document's order.
+/// The visible row `id`, for a write or a form that edits it.
+pub fn by_id<T: Row>(workspace: &Value, id: &str) -> Result<Option<T>, RuleError> {
+    visible_by_id(workspace, T::FIELD, id).map(read).transpose()
+}
+
+/// The visible rows a screen shows, in the document's order. A row its type
+/// cannot hold is left out, and `schedule_problems` reports it.
 pub fn all<T: Row>(workspace: &Value) -> impl Iterator<Item = T> + '_ {
     array(workspace, T::FIELD)
         .iter()
         .filter(|row| visible(row))
-        .filter_map(read)
+        .filter_map(|row| read(row).ok())
 }
 
-pub fn by_id<T: Row>(workspace: &Value, id: &str) -> Option<T> {
-    visible_by_id(workspace, T::FIELD, id).and_then(read)
+/// The row `id` of [`all`].
+pub fn shown<T: Row>(workspace: &Value, id: &str) -> Option<T> {
+    by_id(workspace, id).ok().flatten()
 }

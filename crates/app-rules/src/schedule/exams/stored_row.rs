@@ -17,11 +17,12 @@ pub(super) const EXAM_SCHEDULE_FIELDS: [&str; 5] =
 
 /// The exam as published, before the user's corrections: a row of the
 /// timetable, or the last published facts of a corrected exam that left it.
+/// None when `key` names no exam, such as a class session.
 pub(super) fn published_source(
     workspace: &Value,
     school: &SchoolReads,
     key: &str,
-) -> Result<(ExamView, TermCourses), RuleError> {
+) -> Result<Option<(ExamView, TermCourses)>, RuleError> {
     if let Some((exam, term)) = published_row(school, key) {
         let courses = TermCourses::new(workspace, &term);
         let view = source_view_with(
@@ -31,17 +32,15 @@ pub(super) fn published_source(
             &teaching_periods(workspace).unwrap_or_default(),
             &courses,
         );
-        return Ok((view, courses));
+        return Ok(Some((view, courses)));
     }
-    existing_override(workspace, key)
-        .filter(ScheduleOverride::names_exam)
-        .and_then(|change| {
-            let term = &change.base.as_ref()?.term;
-            let courses = TermCourses::new(workspace, term);
-            let view = removed_view(&change, &school.rooms, term, &courses)?;
-            Some((view, courses))
-        })
-        .ok_or(RuleError::ExamUnavailable)
+    let change = existing_override(workspace, key)?.filter(ScheduleOverride::names_exam);
+    Ok(change.and_then(|change| {
+        let term = &change.base.as_ref()?.term;
+        let courses = TermCourses::new(workspace, term);
+        let view = removed_view(&change, &school.rooms, term, &courses)?;
+        Some((view, courses))
+    }))
 }
 
 /// Identity and the existing personal fields. The recorded

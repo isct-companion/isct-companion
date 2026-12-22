@@ -100,7 +100,7 @@ impl Tool for Today {
         let mut open = visible_rows(&workspace, "assignments")
             .into_iter()
             .filter_map(|row| {
-                let assignment = rows::read::<Assignment>(&row)?;
+                let assignment = rows::read::<Assignment>(&row).ok()?;
                 let open = assignment.hidden != Some(true) && !assignment_submitted(&assignment);
                 open.then(|| (due_at(&assignment), row))
             })

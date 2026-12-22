@@ -188,7 +188,7 @@ pub fn recent_version(workspace: &Value, kind: RecentKind, id: &str) -> Option<S
         rows.find(|row| text(row, "id") == Some(id))
     };
     match kind {
-        RecentKind::Grade => grade_news_at(&rows::read(row(Assignment::FIELD)?)?),
+        RecentKind::Grade => grade_news_at(&rows::read(row(Assignment::FIELD)?).ok()?),
         RecentKind::Material => material_news_at(row("materials")?),
     }
     .map(|at| at.to_rfc3339())
@@ -266,7 +266,7 @@ pub(crate) fn deadline_item(
     row: &Assignment,
     now: DateTime<FixedOffset>,
 ) -> DeadlineItem {
-    let course = rows::by_id(workspace, &row.course_id);
+    let course = rows::shown(workspace, &row.course_id);
     deadline_item_with_course(row, course.as_ref(), now)
 }
 
@@ -301,7 +301,7 @@ pub(crate) fn deadline_item_with_course(
 
 fn material_item(workspace: &Value, row: &Value, date: &str) -> Option<MaterialItem> {
     let course_id = text(row, "courseId")?;
-    let course = rows::by_id::<Course>(workspace, course_id);
+    let course = rows::shown::<Course>(workspace, course_id);
     let updated_at = material_news_at(row);
     Some(MaterialItem {
         material_id: text(row, "id")?.into(),

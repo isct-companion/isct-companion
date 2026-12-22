@@ -110,11 +110,11 @@ pub(crate) fn route(
         }
         Assignment { id } => {
             let (workspace, _, _) = view()?;
-            let row = rows::by_id::<contracts::Assignment>(&workspace, &id)
+            let row = rows::shown::<contracts::Assignment>(&workspace, &id)
                 .filter(|row| row.hidden != Some(true));
             row.map_or(WidgetRoute::UnavailableAssignment, |row| {
                 let course_id = Some(row.course_id)
-                    .filter(|id| rows::by_id::<contracts::Course>(&workspace, id).is_some());
+                    .filter(|id| rows::shown::<contracts::Course>(&workspace, id).is_some());
                 WidgetRoute::Assignment { id, course_id }
             })
         }

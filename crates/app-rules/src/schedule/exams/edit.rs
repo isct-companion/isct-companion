@@ -37,7 +37,7 @@ pub fn corrected_exam_override(
     key: &str,
     correction: ExamCorrection,
 ) -> Result<Option<Value>, RuleError> {
-    let Ok((view, _)) = published_source(workspace, school, key) else {
+    let Some((view, _)) = published_source(workspace, school, key)? else {
         return corrected_session_override(workspace, school, key, correction);
     };
     let source = &view.source;
@@ -58,7 +58,7 @@ fn corrected_session_override(
     key: &str,
     correction: ExamCorrection,
 ) -> Result<Option<Value>, RuleError> {
-    let view = existing_override(workspace, key)
+    let view = existing_override(workspace, key)?
         .and_then(|change| {
             let term = session_term(workspace, &change)?;
             let sessions = CourseSessions::new(workspace, &school.rooms, &term).ok()?;
@@ -87,6 +87,7 @@ pub fn correction_changes_exam(
 ) -> bool {
     let Some(shown) = published_source(workspace, school, key)
         .ok()
+        .flatten()
         .and_then(|(source, _)| {
             exam_views(workspace, school, &source.term)
                 .into_iter()
@@ -155,7 +156,7 @@ pub fn marked_session_override(
             "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
         ));
     }
-    if let Ok((source, _)) = published_source(workspace, school, key) {
+    if let Some((source, _)) = published_source(workspace, school, key)? {
         let mut row = override_base(workspace, school, &source)?;
         row.remove("mark");
         if mark == "cancelled" || mark != source.kind || source.status == "cancelled" {
@@ -232,7 +233,7 @@ pub fn removed_exam_override(
     school: &SchoolReads,
     key: &str,
 ) -> Result<Option<Value>, RuleError> {
-    if let Ok((source, _)) = published_source(workspace, school, key) {
+    if let Some((source, _)) = published_source(workspace, school, key)? {
         return linked_source_override(workspace, school, &source, None);
     }
     if stored_change(workspace, key)

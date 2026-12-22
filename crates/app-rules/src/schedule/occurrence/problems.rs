@@ -40,82 +40,64 @@ pub struct ScheduleProblem {
 /// stay available; the agent lists these so the person can repair or delete
 /// them.
 pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
+    use ScheduleProblemKind as Kind;
     let mut problems = Vec::new();
+    let courses = readable::<Course>(workspace, Kind::Course, &mut problems);
     if let Ok(teaching_periods) = teaching_periods(workspace) {
-        for row in array(workspace, "courses")
-            .iter()
-            .filter(|row| visible(row))
-        {
-            let mut report = |id: String, message: String| {
-                problems.push(ScheduleProblem {
-                    kind: ScheduleProblemKind::CourseMeeting,
-                    id,
-                    title: text_or_empty(row, "title").into(),
-                    message,
-                });
-            };
-            let id = text_or_empty(row, "id");
-            let course = rows::read::<Course>(row);
-            for (index, meeting) in course.iter().flat_map(|row| &row.meetings).enumerate() {
+        for course in courses {
+            for (index, meeting) in course.meetings.iter().enumerate() {
                 if let Err(error) = meeting_clock(meeting, &teaching_periods) {
-                    report(format!("{id}:{index}"), error.to_string());
+                    problems.push(ScheduleProblem {
+                        kind: Kind::CourseMeeting,
+                        id: format!("{}:{index}", course.meta.id),
+                        title: course.title.clone(),
+                        message: error.to_string(),
+                    });
                 }
             }
         }
     }
-    problems.extend(unreadable::<Assignment>(
-        workspace,
-        ScheduleProblemKind::Assignment,
-    ));
-    problems.extend(unreadable::<Course>(workspace, ScheduleProblemKind::Course));
-    problems.extend(unreadable::<PersonalEvent>(
-        workspace,
-        ScheduleProblemKind::Event,
-    ));
-    problems.extend(unreadable::<Membership>(
-        workspace,
-        ScheduleProblemKind::Placement,
-    ));
-    problems.extend(unreadable::<PlanItem>(
-        workspace,
-        ScheduleProblemKind::Placement,
-    ));
-    problems.extend(unreadable::<IntensiveSchedule>(
-        workspace,
-        ScheduleProblemKind::IntensiveSchedule,
-    ));
-    problems.extend(unreadable::<ScheduleOverride>(
-        workspace,
-        ScheduleProblemKind::ScheduleOverride,
-    ));
-    for change in rows::all::<ScheduleOverride>(workspace) {
+    for change in readable::<ScheduleOverride>(workspace, Kind::ScheduleOverride, &mut problems) {
         let Some((first, last)) = change.periods else {
             continue;
         };
         if let Err(error) = validate_period_range([first, last]) {
             problems.push(ScheduleProblem {
-                kind: ScheduleProblemKind::ScheduleOverride,
+                kind: Kind::ScheduleOverride,
                 id: change.meta.id,
                 title: change.title.unwrap_or_default(),
                 message: error.to_string(),
             });
         }
     }
+    readable::<Assignment>(workspace, Kind::Assignment, &mut problems);
+    readable::<PersonalEvent>(workspace, Kind::Event, &mut problems);
+    readable::<Membership>(workspace, Kind::Placement, &mut problems);
+    readable::<PlanItem>(workspace, Kind::Placement, &mut problems);
+    readable::<IntensiveSchedule>(workspace, Kind::IntensiveSchedule, &mut problems);
     problems
 }
 
-/// The visible rows no rule can read, which every screen leaves out.
-fn unreadable<T: Row>(workspace: &Value, kind: ScheduleProblemKind) -> Vec<ScheduleProblem> {
-    array(workspace, T::FIELD)
-        .iter()
-        .filter(|row| visible(row))
+/// The visible rows of a type, as `rows::all` gives them. Those no rule can
+/// read, which every screen leaves out, join the `problems`.
+fn readable<T: Row>(
+    workspace: &Value,
+    kind: ScheduleProblemKind,
+    problems: &mut Vec<ScheduleProblem>,
+) -> Vec<T> {
+    let rows = array(workspace, T::FIELD).iter();
+    rows.filter(|row| visible(row))
         .filter_map(|row| {
-            Some(ScheduleProblem {
-                kind,
-                id: text_or_empty(row, "id").into(),
-                title: text_or_empty(row, "title").into(),
-                message: T::deserialize(row).err()?.to_string(),
-            })
+            rows::read(row)
+                .map_err(|error| {
+                    problems.push(ScheduleProblem {
+                        kind,
+                        id: text_or_empty(row, "id").into(),
+                        title: text_or_empty(row, "title").into(),
+                        message: error.to_string(),
+                    });
+                })
+                .ok()
         })
         .collect()
 }

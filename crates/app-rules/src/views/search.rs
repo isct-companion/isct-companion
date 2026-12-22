@@ -182,7 +182,7 @@ pub(crate) fn course_search(
         return Ok(None);
     };
     let assignment_hit = |id: &str| {
-        rows::by_id::<Assignment>(workspace, id).is_some_and(|assignment| {
+        rows::shown::<Assignment>(workspace, id).is_some_and(|assignment| {
             let source = html_field(assignment_source_html(workspace, &assignment), None);
             matches(
                 &[

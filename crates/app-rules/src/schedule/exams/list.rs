@@ -41,7 +41,7 @@ pub(crate) fn published_exam_views(
     let mut result = Vec::new();
     for exam in school.exams.of(term) {
         let mut view = source_view_with(&school.rooms, exam, term, &teaching, &courses);
-        let own = existing_override(workspace, &view.key);
+        let own = existing_override(workspace, &view.key).ok().flatten();
         let change = own
             .as_ref()
             .or_else(|| orphans.adopted_by(workspace, school, exam, term));

@@ -712,8 +712,9 @@ fn course_subject(
     let (workspace, school, _) = store
         .view(&["courses", "lmsCourses"].into())
         .map_err(|_| ExamError::Storage)?;
-    let course: Course =
-        app_rules::workspace::rows::by_id(&workspace, course_id).ok_or(ExamError::NotFound)?;
+    let course: Course = app_rules::workspace::rows::by_id(&workspace, course_id)
+        .map_err(|_| ExamError::Storage)?
+        .ok_or(ExamError::NotFound)?;
     let codes = app_rules::views::search::subject_codes(&workspace, &school, &course);
     let class_id = course.offering_id.and_then(|id| id.parse().ok());
     Ok((codes, class_id))

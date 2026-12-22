@@ -1,6 +1,7 @@
 //! Which stored correction applies to an exam: the one under its own key, or
 //! one it adopted from the row it replaced when the exam timetable changed.
 use super::published::published_row;
+use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
 use crate::workspace::contracts::{Exam, ScheduleOverride};
@@ -32,8 +33,11 @@ pub(super) fn exam_row<'a>(
     })
 }
 
-pub(crate) fn existing_override(workspace: &Value, key: &str) -> Option<ScheduleOverride> {
-    stored_change(workspace, key).and_then(rows::read)
+pub(crate) fn existing_override(
+    workspace: &Value,
+    key: &str,
+) -> Result<Option<ScheduleOverride>, RuleError> {
+    stored_change(workspace, key).map(rows::read).transpose()
 }
 
 /// The stored row of the change to `key`, for a write that keeps what it holds.

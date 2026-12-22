@@ -486,7 +486,7 @@ type Held = Result<Day, &'static str>;
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     let day = key_date(key);
     // A change no rule can read leaves the day as it is without one.
-    let read = change.and_then(rows::read::<ScheduleOverride>);
+    let read = change.and_then(|row| rows::read::<ScheduleOverride>(row).ok());
     let recorded = read.as_ref().filter(|change| change.base.is_some());
     let held = |change: Option<&ScheduleOverride>| match recorded {
         Some(record) => exam(names, record, change),

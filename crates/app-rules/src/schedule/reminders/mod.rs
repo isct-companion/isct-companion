@@ -235,7 +235,7 @@ fn notification_plan_with_tracked(
             let course_title = array(workspace, "courses")
                 .iter()
                 .find(|course| text(course, "id") == Some(&assignment.course_id))
-                .and_then(rows::read::<Course>)
+                .and_then(|row| rows::read::<Course>(row).ok())
                 .map(|course| course.title)
                 .unwrap_or_default();
             for &lead in &assignment_leads {

@@ -100,7 +100,7 @@ pub(crate) fn new_event_draft(
 
 /// The weekly event `id` as its form opens on it.
 pub(crate) fn event_draft(workspace: &Value, id: &str) -> Result<EventDraft, RuleError> {
-    let event: PersonalEvent = rows::by_id(workspace, id)
+    let event: PersonalEvent = rows::by_id(workspace, id)?
         .ok_or_else(|| RuleError::InvalidInput(format!("Event {id} is no longer there.")))?;
     Ok(EventDraft {
         editing: EditedRow {

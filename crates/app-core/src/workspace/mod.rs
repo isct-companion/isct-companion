@@ -778,7 +778,7 @@ fn apply_intent(
         }
         WorkspaceIntent::EditClassDays { course_id, draft } => {
             let course: app_rules::workspace::contracts::Course =
-                app_rules::workspace::rows::by_id(current, &course_id)
+                app_rules::workspace::rows::by_id(current, &course_id)?
                     .ok_or_else(|| "course was not found".to_string())?;
             let receipt = ClassDaysReceipt {
                 extra: course.extra_classes().to_vec(),

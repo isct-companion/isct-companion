@@ -204,7 +204,7 @@ fn syllabus_url(workspace: &Value, course: &Course, materials: &[&Value]) -> Opt
 
 pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
-    let Some(mut course) = rows::by_id::<Course>(workspace, course_id) else {
+    let Some(mut course) = rows::shown::<Course>(workspace, course_id) else {
         return CourseDetail {
             content_language,
             ..CourseDetail::default()
@@ -300,7 +300,7 @@ pub(crate) fn course_assignments<'a>(
     array(workspace, Assignment::FIELD)
         .iter()
         .filter(move |row| visible(row) && text(row, "courseId") == Some(course_id))
-        .filter_map(rows::read::<Assignment>)
+        .filter_map(|row| rows::read::<Assignment>(row).ok())
         .filter(|row| row.hidden != Some(true))
 }
 
@@ -357,13 +357,13 @@ pub fn assignment_detail(
     assignment_id: &str,
     now: DateTime<FixedOffset>,
 ) -> Option<AssignmentDetail> {
-    let assignment = rows::by_id::<Assignment>(workspace, assignment_id)?;
+    let assignment = rows::shown::<Assignment>(workspace, assignment_id)?;
     let raw = assignment_source_html(workspace, &assignment);
     let state = assignment_state(&assignment, now);
     let html = project_html(raw, true, preferred_language(workspace));
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
-        course_title: rows::by_id::<Course>(workspace, &assignment.course_id)
+        course_title: rows::shown::<Course>(workspace, &assignment.course_id)
             .map(|course| course.title)
             .unwrap_or_default(),
         deadline: due_at(&assignment).map(|due| deadline_view(due, now)),

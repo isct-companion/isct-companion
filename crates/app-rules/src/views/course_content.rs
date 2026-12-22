@@ -344,11 +344,7 @@ pub(crate) fn course_layout(
     workspace: &Value,
     course_id: &str,
 ) -> Result<Option<CourseLayout>, RuleError> {
-    let Some(course) = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-        .and_then(rows::read::<Course>)
-    else {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(None);
     };
     let rows: Vec<&Value> = array(workspace, "materials")

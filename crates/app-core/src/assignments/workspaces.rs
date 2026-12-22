@@ -95,7 +95,7 @@ impl AssignmentWorkspaces {
             .find(|row| {
                 row.get("id").and_then(serde_json::Value::as_str) == Some(&detail.course_id)
             })
-            .and_then(rows::read::<Course>)
+            .and_then(|row| rows::read::<Course>(row).ok())
             .map(|course| course.title)
             .unwrap_or_default();
         Ok((detail, course))
@@ -114,6 +114,7 @@ impl AssignmentWorkspaces {
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
         let row = rows::by_id::<Assignment>(&workspace, assignment)
+            .map_err(|error| WorkspaceError::Storage(error.to_string()))?
             .ok_or_else(|| WorkspaceError::Input("The assignment was not found.".into()))?;
         let cmid = row.lms_cmid.ok_or_else(|| {
             WorkspaceError::Input("This assignment is not an LMS assignment.".into())
@@ -133,11 +134,13 @@ impl AssignmentWorkspaces {
             .store()
             .load_fields(&["assignments"])
             .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
-        Ok(records::array(&workspace, Assignment::FIELD)
+        let row = records::array(&workspace, Assignment::FIELD)
             .iter()
             .find(|row| records::not_deleted(row) && records::text(row, "id") == Some(assignment))
-            .and_then(rows::read::<Assignment>)
-            .and_then(|row| course_folder(self.files.store(), &row.course_id)))
+            .map(rows::read::<Assignment>)
+            .transpose()
+            .map_err(|error| WorkspaceError::Storage(error.to_string()))?;
+        Ok(row.and_then(|row| course_folder(self.files.store(), &row.course_id)))
     }
 
     fn known_folder(&self, assignment: &str) -> Result<CourseKey, WorkspaceError> {

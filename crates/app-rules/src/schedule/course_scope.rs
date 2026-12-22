@@ -50,7 +50,7 @@ pub(crate) fn placement_actions(
     let lms_placements = current_lms_placements(workspace);
     // A quarter the person took a course off is a deleted membership.
     for row in array(workspace, Membership::FIELD) {
-        let Some(membership) = rows::read::<Membership>(row) else {
+        let Ok(membership) = rows::read::<Membership>(row) else {
             continue;
         };
         if lms_placements.contains(&membership.meta.id) {

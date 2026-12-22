@@ -36,7 +36,8 @@ pub fn exam_association(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<ExamAssociation, RuleError> {
-    let (source, courses) = published_source(workspace, school, key)?;
+    let (source, courses) =
+        published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     let conflicts = match course_id {
         Some(course_id) => {
             require_link_course(&courses, course_id)?;
@@ -77,7 +78,8 @@ pub fn linked_exam_override(
     key: &str,
     course_id: Option<&str>,
 ) -> Result<Option<Value>, RuleError> {
-    let (source, courses) = published_source(workspace, school, key)?;
+    let (source, courses) =
+        published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     if let Some(course_id) = course_id {
         require_link_course(&courses, course_id)?;
     }

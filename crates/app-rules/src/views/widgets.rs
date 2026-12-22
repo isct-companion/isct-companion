@@ -420,7 +420,7 @@ pub fn project(
     // out after the window starts. Time alone cannot add a new one.
     let assignment_keys: BTreeSet<_> = open_assignment_groups(workspace, start)?
         .into_open()
-        .filter_map(|item| rows::by_id::<Assignment>(workspace, &item.assignment_id))
+        .filter_map(|item| rows::shown::<Assignment>(workspace, &item.assignment_id))
         .filter_map(|row| row.lms_course_id)
         .collect();
     let current = current_lms_term(start.to_utc());

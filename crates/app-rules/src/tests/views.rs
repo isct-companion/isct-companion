@@ -54,7 +54,7 @@ use crate::workspace::notifications::DEFAULT_ASSIGNMENT_LEADS;
 use crate::workspace::periods::{default_teaching_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::{array, merge_object};
 use crate::workspace::rows;
-use crate::workspace::rows::{by_id, read};
+use crate::workspace::rows::{read, shown};
 use chrono::{DateTime, FixedOffset, TimeZone, Utc};
 use serde_json::{json, Value};
 
@@ -438,6 +438,11 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
     ] {
         assert!(problems.contains(&expected), "{expected:?}");
     }
+    // A write is refused instead of taking a row it cannot read for none.
+    let key = "course-weekly-0-2026-04-13";
+    data["scheduleOverrides"] = json!([{"id":"unreadable","targetKey":key,"room":"Mine"}]);
+    let school = SchoolReads::fixture(&data);
+    assert!(marked_session_override(&data, &school, key, "quiz").is_err());
 }
 
 #[test]
@@ -1225,7 +1230,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             HandInAvailability::Unavailable,
         ),
     ] {
-        let row = rows::by_id(&data, id).unwrap();
+        let row = rows::shown(&data, id).unwrap();
         let item = deadline_item(&data, &row, now);
         let detail = assignment_detail(&data, id, now).unwrap();
         assert_eq!(view.states[id], state);
@@ -1920,7 +1925,7 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     );
     // Files go where earlier desktop releases put them: every other UTF-16
     // unit is replaced, so an emoji takes two underscores.
-    let files = files_of(&by_id(&data, "c").unwrap());
+    let files = files_of(&shown(&data, "c").unwrap());
     assert_eq!(
         (files.term.as_str(), files.course.as_str()),
         ("2026-3Q", "_csc.t101_")

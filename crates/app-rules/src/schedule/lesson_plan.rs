@@ -170,7 +170,7 @@ pub fn course_classes(
     school: &SchoolReads,
     course_id: &str,
 ) -> Result<Vec<ClassTime>, RuleError> {
-    let Some(course) = rows::by_id::<Course>(workspace, course_id) else {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(Vec::new());
     };
     let cancelled_by_person: HashSet<String> = rows::all::<ScheduleOverride>(workspace)
@@ -444,7 +444,7 @@ pub fn with_class_draft(
         .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
         .map(|(field, value)| (field.clone(), value.clone()))
         .collect();
-    let dates = rows::by_id::<Course>(workspace, course_id)
+    let dates = rows::shown::<Course>(workspace, course_id)
         .map(|course| drafted_extra_dates(&course, draft))
         .unwrap_or_default();
     if let Some(course) = preview
@@ -493,7 +493,7 @@ pub(crate) fn next_class_date(
     classes: &[ClassLesson],
     span: Option<&(String, String)>,
 ) -> Option<String> {
-    let course = rows::by_id::<Course>(workspace, course_id)?;
+    let course = rows::shown::<Course>(workspace, course_id)?;
     let meets_on = |weekday: u32| {
         let mut days = course.meetings.iter().flat_map(|meeting| &meeting.days);
         days.any(|day| u32::from(*day) == weekday)
@@ -518,7 +518,7 @@ pub fn class_day_span(
     workspace: &Value,
     course_id: &str,
 ) -> Result<Option<(String, String)>, RuleError> {
-    let Some(course) = rows::by_id::<Course>(workspace, course_id) else {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(None);
     };
     let mut span: Option<(String, String)> = None;

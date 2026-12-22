@@ -137,7 +137,7 @@ pub(crate) fn class_room(
     rooms: &Rooms,
     key: &str,
 ) -> Result<ClassRoom, RuleError> {
-    let change = existing_override(workspace, key);
+    let change = existing_override(workspace, key)?;
     let session = session_with(workspace, rooms, key, change.as_ref())?.ok_or_else(no_class)?;
     let weekly = weekly_meeting(workspace, rooms, key)?
         .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
@@ -145,7 +145,7 @@ pub(crate) fn class_room(
     let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {
-        let stored = rows::by_id::<Course>(workspace, &course.meta.id);
+        let stored = rows::shown::<Course>(workspace, &course.meta.id);
         if weekly_meetings(stored.as_ref().unwrap_or(course)).count() > 1 {
             scopes.push(RoomScope::Course);
         }
@@ -214,7 +214,7 @@ pub fn weekly_room(
     let course_id = course.meta.id.clone();
     // The session's course holds the meetings of one quarter only.
     let row = visible_by_id(workspace, "courses", &course_id).ok_or_else(no_class)?;
-    let stored: Course = rows::read(row).ok_or_else(no_class)?;
+    let stored: Course = rows::read(row)?;
     let chosen = |candidate: &Meeting| scope == RoomScope::Course || *candidate == meeting;
     if course.is_own() {
         let mut meetings = row["meetings"].clone();
