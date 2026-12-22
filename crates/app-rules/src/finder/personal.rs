@@ -4,6 +4,7 @@ use crate::finder::clash::{FinderClash, Timetable};
 use crate::finder::contracts::FinderRowView;
 use crate::finder::matching::IndexedCourse;
 use crate::finder::Recommendation;
+use crate::merge::catalog::catalog_plan_terms;
 use crate::schedule::credits::total_credits;
 use crate::school::subjects::{printed_codes, SubjectIndex};
 use crate::workspace::records::{array, text_or_empty as text};
@@ -107,17 +108,19 @@ pub(crate) fn recommendation<'a>(
 }
 
 /// What a search reads from the workspace for one term and catalog,
-/// whatever is typed: recommendations, the timetable, and each row's
-/// eligibility and clashes.
+/// whatever is typed: the courses taught in that term, recommendations, the
+/// timetable, and each row's eligibility and clashes.
 pub struct FinderPersonal {
-    pub(crate) current_quarter: u8,
+    /// The catalog's courses taught in the term, the only ones it can plan.
+    /// Kept here so that typing never reads the other quarters' rows.
+    pub(crate) taught: Vec<Arc<IndexedCourse>>,
     pub(crate) recommended: BTreeMap<String, Recommendation>,
     /// Catalog rows a search for free slots leaves out: on the timetable
     /// already, or at the same time as a course there.
     pub(crate) taken: Arc<HashSet<String>>,
     eligibility: BTreeMap<String, CourseEligibility>,
     pub(crate) ineligible: usize,
-    /// Per catalog row: whether a default search lists it.
+    /// Per taught course: whether a default search lists it.
     pub(crate) eligible: Vec<bool>,
     /// Only the rows that clash.
     clashes: BTreeMap<String, Vec<FinderClash>>,
@@ -130,7 +133,13 @@ impl FinderPersonal {
             planned.eligibility_of_code(Some(code)).status != CourseEligibilityStatus::Ineligible
         });
         let timetable = Timetable::new(workspace, term)?;
-        let courses = || catalog.courses.iter().map(|c| &c.course);
+        let taught: Vec<_> = catalog
+            .courses
+            .iter()
+            .filter(|c| catalog_plan_terms(&c.course).iter().any(|t| t == term))
+            .cloned()
+            .collect();
+        let courses = || taught.iter().map(|c| &c.course);
         let eligibility = courses()
             .map(|course| (text(course, "id").to_string(), planned.eligibility(course)))
             .collect::<BTreeMap<_, _>>();
@@ -157,12 +166,6 @@ impl FinderPersonal {
             .map(|(id, _)| id);
         let taken = with_a_course.chain(&placed_offerings).cloned().collect();
         Ok(Self {
-            current_quarter: text(workspace, "currentTerm")
-                .chars()
-                .rev()
-                .nth(1)
-                .and_then(|c| c.to_digit(10))
-                .unwrap_or(1) as u8,
             recommended,
             taken: Arc::new(taken),
             eligibility,
@@ -170,6 +173,7 @@ impl FinderPersonal {
             eligible,
             clashes,
             placed_offerings,
+            taught,
         })
     }
     pub(crate) fn ineligible(&self, id: &str) -> bool {

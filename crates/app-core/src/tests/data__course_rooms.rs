@@ -12,7 +12,7 @@ fn isct_data_finder_and_timetable_keep_both_rooms_in_one_meeting() {
     )
     .unwrap();
     let request = serde_json::from_value(
-        json!({"year":2026,"term":"2026-1Q","includeIneligible":true,"keys":[]}),
+        json!({"year":2026,"term":"2026-3Q","includeIneligible":true,"keys":[]}),
     )
     .unwrap();
     let found =

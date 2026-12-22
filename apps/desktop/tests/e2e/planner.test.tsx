@@ -120,7 +120,6 @@ function finderPage(
   const limit = Number(request.limit ?? 100);
   return {
     context: {
-      currentQuarter: 3,
       recommended: options.recommended ?? {},
       departments: [],
     },
@@ -148,6 +147,7 @@ function finderPage(
     pasteHandled: false,
     pasted: [],
     missingCodes: [],
+    otherQuarterCodes: [],
     ineligibleCodes: [],
     catalogVersion: 1,
     contentRevision: `${core.seq}`,
@@ -595,9 +595,7 @@ describe("the course planner", () => {
       }),
       apply: (intent, core) => {
         if (intent.kind === "addCatalogCourses") {
-          const rows = (intent.offerings as FinderCourse[]).map((row) =>
-            courseFor(row),
-          );
+          const rows = [eligibleCourse];
           core.publish(
             workspaceFixture({
               courses: rows,
@@ -637,10 +635,7 @@ describe("the course planner", () => {
       expect(timetableTitles(host)).toEqual(["Graph Algorithms"]),
     );
     const intent = recordedIntent(core, "addCatalogCourses");
-    expect(intent.termId).toBe("2026-3Q");
-    expect((intent.offerings as FinderCourse[]).map((row) => row.id)).toEqual([
-      eligible.id,
-    ]);
+    expect(intent.offeringIds).toEqual([eligible.id]);
     await settled(() =>
       expect(host.querySelector(".finderRow")?.textContent).toContain("Added"),
     );

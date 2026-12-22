@@ -428,17 +428,14 @@ fn concurrent_plan_add_converges_on_one_course_and_plan_item() {
         let barrier = barrier.clone();
         threads.push(std::thread::spawn(move || {
             barrier.wait();
-            service.call(
-                "plan_add",
-                json!({"offeringId":"202634954","term":"2026-3Q"}),
-            )
+            service.call("plan_add", json!({"offeringId":"202634954"}))
         }));
     }
     let results = threads
         .into_iter()
         .map(|thread| thread.join().unwrap().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(results[0]["planItemId"], results[1]["planItemId"]);
+    assert_eq!(results[0], results[1]);
     assert_eq!(fixture.store.user_rows("manual_courses").unwrap().len(), 1);
     assert_eq!(fixture.store.user_rows("plan_items").unwrap().len(), 1);
 }
@@ -474,10 +471,7 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
         .unwrap();
     let service = fixture.service();
     let added = service
-        .call(
-            "plan_add",
-            json!({"offeringId":"202612346","term":"2026-4Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202612346"}))
         .unwrap();
     assert_eq!(added["terms"], json!(["2026-3Q", "2026-4Q"]));
     let quarter_plan = |term: &str| {
@@ -491,7 +485,6 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
     };
     let other_quarter = quarter_plan("2026-4Q");
     let removed_id = quarter_plan("2026-3Q")["id"].clone();
-    assert_eq!(added["planItemId"], other_quarter["id"]);
     // Older versions could delete the offline description even while another
     // matching plan survived. The draft still has a course in both quarters.
     let description = fixture.store.user_rows("manual_courses").unwrap().remove(0);
@@ -524,13 +517,10 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
         .unwrap();
     assert_eq!(removed["courses"], json!([]));
     let again = service
-        .call(
-            "plan_add",
-            json!({"offeringId":"202612346","term":"2026-3Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202612346"}))
         .unwrap();
     assert_eq!(again["courseId"], ids[0]);
-    assert_eq!(again["planItemId"], removed_id);
+    assert_eq!(quarter_plan("2026-3Q")["id"], removed_id);
     assert_eq!(quarter_plan("2026-4Q"), other_quarter);
     let courses = service
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
@@ -618,10 +608,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     fixture.seed_offering();
     let service = fixture.service();
     let added = service
-        .call(
-            "plan_add",
-            json!({"offeringId":"202634954","term":"2026-3Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap();
     let assignment = json!({
         "id":"lms-assign:1", "kind":"assignment", "courseId":added["courseId"],
@@ -709,10 +696,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
     fixture.seed_calendar();
     let planned = fixture
         .service()
-        .call(
-            "plan_add",
-            json!({"offeringId":"202634954","term":"2026-3Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap();
     let course_id = planned["courseId"].as_str().unwrap();
     let key = |date: &str| format!("{course_id}-weekly-0-{date}");
@@ -1131,10 +1115,7 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
     fixture.seed_offering();
     let service = fixture.service();
     let course = service
-        .call(
-            "plan_add",
-            json!({"offeringId":"202634954","term":"2026-3Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap()["courseId"]
         .clone();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -1196,10 +1177,7 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
     fixture.seed_offering();
     let service = fixture.service();
     let course = service
-        .call(
-            "plan_add",
-            json!({"offeringId":"202634954","term":"2026-3Q"}),
-        )
+        .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap()["courseId"]
         .as_str()
         .unwrap()
