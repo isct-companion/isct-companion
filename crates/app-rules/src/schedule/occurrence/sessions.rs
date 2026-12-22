@@ -2,20 +2,21 @@
 //! weekly timetable, by the class dates the person added and by an intensive
 //! course's days, each as the person changed it. A session keeps the key it
 //! is made under here wherever it moves, and stored changes name it by that.
-use super::change::{changed, names_session, session_date};
+use super::change::changed;
 use super::contracts::Occurrence;
 use super::courses::{course_occurrence, meeting_occurrence, scheduled_courses};
-use super::times::period_pair;
 use crate::error::RuleError;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::placement_terms;
-use crate::workspace::contracts::{Course, Meeting, Membership};
+use crate::workspace::contracts::{
+    Course, IntensiveSchedule, Meeting, Membership, ScheduleOverride,
+};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::records::text;
 use crate::workspace::rows;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -29,9 +30,10 @@ pub(crate) struct CourseSessions<'a> {
     pub(crate) range: Option<QuarterRange>,
     pub(super) periods: Vec<TeachingPeriod>,
     /// By session key, in order: sessions moved to one day keep that order.
-    changes: BTreeMap<&'a str, &'a Value>,
-    /// The changes that put a session on another day, by that day.
-    moved: HashMap<&'a str, Vec<(&'a str, &'a Value)>>,
+    changes: BTreeMap<String, ScheduleOverride>,
+    /// The keys of the sessions a change puts on another day, by that day.
+    moved: HashMap<String, Vec<String>>,
+    intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
 }
 
@@ -52,15 +54,15 @@ impl<'a> CourseSessions<'a> {
         rooms: &'a Rooms,
         term: &str,
     ) -> Result<Self, RuleError> {
-        let changes: BTreeMap<_, _> = array(workspace, "scheduleOverrides")
-            .iter()
-            .filter(|row| visible(row) && names_session(row))
-            .filter_map(|row| Some((text(row, "targetKey")?, row)))
+        let changes: BTreeMap<_, _> = rows::all::<ScheduleOverride>(workspace)
+            .filter(ScheduleOverride::names_session)
+            .map(|change| (change.target_key.clone(), change))
             .collect();
         let mut moved: HashMap<_, Vec<_>> = HashMap::new();
-        for (&key, &row) in &changes {
-            if let Some(date) = session_date(row).filter(|date| Some(*date) != key_date(key)) {
-                moved.entry(date).or_default().push((key, row));
+        for (key, change) in &changes {
+            let date = change.session_date();
+            if let Some(date) = date.filter(|date| Some(*date) != key_date(key)) {
+                moved.entry(date.into()).or_default().push(key.clone());
             }
         }
         Ok(Self {
@@ -72,6 +74,7 @@ impl<'a> CourseSessions<'a> {
             periods: teaching_periods(workspace)?,
             changes,
             moved,
+            intensive: rows::all(workspace).collect(),
             enrolled: rows::all::<Membership>(workspace)
                 .filter(|row| row.term_id == term)
                 .map(|row| row.course_id)
@@ -85,14 +88,14 @@ impl<'a> CourseSessions<'a> {
         let mut blocks: Vec<_> = self
             .sources(date, None)?
             .into_iter()
-            .filter_map(|session| match self.changes.get(session.key.as_str()) {
+            .filter_map(|session| match self.changes.get(&session.key) {
                 Some(change) => self.edited(session, change),
                 None => Some(session),
             })
             .collect();
-        for &(key, change) in self.moved.get(date).into_iter().flatten() {
+        for key in self.moved.get(date).into_iter().flatten() {
             if let Some(session) = self.original(key)? {
-                blocks.extend(self.edited(session, change));
+                blocks.extend(self.edited(session, &self.changes[key]));
             }
         }
         blocks.retain(|block| block.date == date);
@@ -108,7 +111,11 @@ impl<'a> CourseSessions<'a> {
     }
 
     /// `session` with the person's `change` to it; none when that hides it.
-    pub(crate) fn edited(&self, session: Occurrence, change: &Value) -> Option<Occurrence> {
+    pub(crate) fn edited(
+        &self,
+        session: Occurrence,
+        change: &ScheduleOverride,
+    ) -> Option<Occurrence> {
         changed(session, change, &self.periods)
     }
 
@@ -212,7 +219,7 @@ impl<'a> CourseSessions<'a> {
 
     fn marked_as_running(&self, key: &str) -> bool {
         let change = self.changes.get(key);
-        change.and_then(|row| text(row, "mark")) == Some("class")
+        change.and_then(|change| change.mark.as_deref()) == Some("class")
     }
 
     /// A class date the person added (slotledger `3eb157`): the course meets
@@ -248,7 +255,7 @@ impl<'a> CourseSessions<'a> {
 
     fn moved_away(&self, session: &Occurrence) -> bool {
         self.changes
-            .get(session.key.as_str())
+            .get(&session.key)
             .and_then(|change| self.edited(session.clone(), change))
             .is_some_and(|changed| changed.date != session.date)
     }
@@ -262,22 +269,18 @@ impl<'a> CourseSessions<'a> {
     ) -> impl Iterator<Item = Result<Occurrence, RuleError>> + 's {
         let schedules = self.intensive_schedules(&course.meta.id);
         schedules.filter_map(move |row| {
-            let within = text(row, "from").is_some_and(|from| day.date >= from)
-                && text(row, "to").is_some_and(|to| day.date <= to);
-            if !within {
+            if day.date < row.from.as_str() || day.date > row.to.as_str() {
                 return None;
             }
-            let key = format!("{}-{}", text_or_empty(row, "id"), day.date);
+            let key = format!("{}-{}", row.meta.id, day.date);
             if !asked_for(only, &key) {
                 return None;
             }
-            let set = array(row, "days")
-                .iter()
-                .find(|set| text(set, "date") == Some(day.date))?;
-            let periods = period_pair(set).ok()??;
-            let room = RoomText::typed(text_or_empty(row, "room"));
+            let mut days = row.days.iter().flatten();
+            let (first, last) = days.find(|set| set.date == day.date)?.periods?;
+            let room = RoomText::typed(row.room.as_deref().unwrap_or_default());
             Some(
-                clock_for_periods(&self.periods, periods).map(|(start, end)| {
+                clock_for_periods(&self.periods, [first, last]).map(|(start, end)| {
                     let clock = (start.into(), end.into());
                     course_occurrence(course, key, day.date, room, clock)
                 }),
@@ -288,10 +291,10 @@ impl<'a> CourseSessions<'a> {
     pub(super) fn intensive_schedules<'s>(
         &'s self,
         course_id: &'s str,
-    ) -> impl Iterator<Item = &'s Value> + 's {
-        array(self.workspace, "intensiveSchedules")
+    ) -> impl Iterator<Item = &'s IntensiveSchedule> + 's {
+        self.intensive
             .iter()
-            .filter(move |row| visible(row) && text(row, "courseId") == Some(course_id))
+            .filter(move |row| row.course_id == course_id)
     }
 
     /// The course and the meeting a weekly session's key names.
@@ -322,7 +325,7 @@ pub fn session_with(
     workspace: &Value,
     rooms: &Rooms,
     key: &str,
-    change: Option<&Value>,
+    change: Option<&ScheduleOverride>,
 ) -> Result<Option<Occurrence>, RuleError> {
     Ok(
         session_source(workspace, rooms, key)?.and_then(|(sessions, session)| match change {

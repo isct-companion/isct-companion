@@ -1,13 +1,12 @@
 //! The notice that the school changed the room of one of the person's courses.
 
 use crate::schedule::course_rooms::{taken_courses, RoomChange, ROOM_CHANGE_DAYS};
-use crate::schedule::occurrence::session_date;
 use crate::schedule::reminders::{NotificationItem, NotificationPriority};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{Course, ScheduleOverride};
 use crate::workspace::dates::tokyo_date;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::rows;
 use chrono::{DateTime, Duration, FixedOffset};
 use serde_json::Value;
 
@@ -89,11 +88,10 @@ fn own_room(
     today: &str,
 ) -> bool {
     let table = school.rooms.table();
-    let dated = array(workspace, "scheduleOverrides").iter().any(|row| {
-        visible(row)
-            && text(row, "courseId") == Some(&course.meta.id)
-            && text(row, "room").is_some_and(|room| !room.is_empty())
-            && session_date(row).is_some_and(|date| date >= today)
+    let dated = rows::all::<ScheduleOverride>(workspace).any(|own| {
+        own.course_id.as_ref() == Some(&course.meta.id)
+            && own.room.as_ref().is_some_and(|room| !room.is_empty())
+            && own.session_date().is_some_and(|date| date >= today)
     });
     let mut shown = course
         .meetings

@@ -148,6 +148,8 @@ pub(crate) fn stored(field: &str, row: Value) -> Value {
             json!({"kind":"membership","status":"registered","evidence":{"provider":"school"}})
         }
         "events" => json!({"kind":"event","title":"","room":""}),
+        "intensiveSchedules" => json!({"from":"","to":"","periods":[1,2]}),
+        "scheduleOverrides" => json!({"hidden":false}),
         "planItems" => json!({"kind":"plan-item","state":"planned"}),
         field => panic!("no defaults for {field}"),
     };
@@ -207,7 +209,7 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
     rows.retain(|row| row["targetKey"] != key);
     if let Some(mut row) = change {
         row["id"] = json!(key);
-        rows.push(row);
+        rows.push(stored("scheduleOverrides", row));
     }
 }
 
@@ -362,10 +364,13 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
             {"id":"good","termId":"2026-1Q","title":"Study","room":"","days":[1],"startTime":"18:00","endTime":"19:00"}
         ]),
     );
-    data["scheduleOverrides"] = json!([
-        {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,3],"room":"Elsewhere","mark":"exam","hidden":false},
-        {"id":"wrapped","targetKey":"elsewhere","targetKind":"course","periods":[257,258],"hidden":false}
-    ]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"descending","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,3],"room":"Elsewhere","mark":"exam","hidden":false},
+            {"id":"wrapped","targetKey":"elsewhere","targetKind":"course","periods":[257,258],"hidden":false}
+        ]),
+    );
     data["courses"].as_array_mut().unwrap().push(course(json!({
         "id":"bad-course", "termId":"2026-1Q", "title":"Broken course",
         "code":"BAD.1", "color":"#000000",
@@ -536,10 +541,13 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
 
     data["events"] = json!([]);
     data["courses"][0]["meetings"] = meetings(json!([]));
-    data["intensiveSchedules"] = json!([{
-        "id":"intensive","courseId":"course","from":"2026-04-12","to":"2026-04-14",
-        "periods":[1,2],"days":[{"date":"2026-04-12","periods":[3,4]},{"date":"2026-04-14","periods":null}]
-    }]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"intensive","courseId":"course","from":"2026-04-12","to":"2026-04-14",
+            "periods":[1,2],"days":[{"date":"2026-04-12","periods":[3,4]},{"date":"2026-04-14","periods":null}]
+        }]),
+    );
     data["academicCalendar"]
         .as_array_mut()
         .unwrap()
@@ -602,8 +610,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     data["intensiveSchedules"][0]["days"][1]["periods"] = json!([9, 10]);
     for (moved, stays) in [("weekly-1", "extra"), ("extra", "weekly-1")] {
         let key = format!("course-{moved}-2026-04-14");
-        data["scheduleOverrides"] =
-            json!([{"id":"move","targetKey":key,"date":"2026-04-16","hidden":false}]);
+        data["scheduleOverrides"] = stored_rows(
+            "scheduleOverrides",
+            json!([{"id":"move","targetKey":key,"date":"2026-04-16","hidden":false}]),
+        );
         assert_eq!(shown(&data, "2026-04-16"), [block(&key, "13:30")]);
         let left: Vec<_> = days_between(&data, "2026-04-14", "2026-04-14")[0]
             .occurrences
@@ -620,7 +630,10 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     }
     // Once the weekly class is moved off its day, a day added there is the
     // day's class.
-    data["scheduleOverrides"] = json!([{"id":"move","targetKey":"course-weekly-0-2026-04-13","date":"2026-04-16","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"move","targetKey":"course-weekly-0-2026-04-13","date":"2026-04-16","hidden":false}]),
+    );
     assert_eq!(
         shown(&data, "2026-04-13"),
         [block("course-extra-2026-04-13", "08:50")]
@@ -691,7 +704,10 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 
     data["exams"] = json!([]);
     data["courses"][0]["meetings"][0]["days"] = json!([1]);
-    data["scheduleOverrides"] = json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]),
+    );
     assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
     let moved = resolve_day_agenda(&data, "2026-1Q", "2026-04-14");
     assert_eq!(moved[0].room, "Moved");
@@ -728,7 +744,7 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     }
     moves.reverse();
     data["courses"][0]["meetings"] = meetings(json!(rows));
-    data["scheduleOverrides"] = json!(moves);
+    data["scheduleOverrides"] = stored_rows("scheduleOverrides", json!(moves));
     data["events"] = stored_rows(
         "events",
         json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[2],"room":"Online","startTime":"08:50","endTime":"10:30"}]),
@@ -1984,7 +2000,10 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
             {"id":"bad-clock","termId":"2026-3Q","title":"Imported event","days":[1],"startTime":"09:00","endTime":"24:00"}
         ]),
     );
-    data["scheduleOverrides"] = json!([{"id":"move","targetKind":"course","targetKey":"course-weekly-1-2026-12-02","date":"2026-12-04","periods":[3,4]}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"move","targetKind":"course","targetKey":"course-weekly-1-2026-12-02","date":"2026-12-04","periods":[3,4]}]),
+    );
     mark_session(&mut data, "fourth-weekly-0-2026-12-04", "cancelled");
     let agendas = days_between(&data, "2026-11-30", "2026-12-06");
     assert_eq!(agendas.len(), 7);
@@ -2373,7 +2392,10 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
         ["mine"]
     );
 
-    data["scheduleOverrides"] = json!([{"id":"edit","targetKey":"reference:mine","targetKind":"exam","courseId":"course","date":"2026-10-19","startTime":"00:30","endTime":"01:30","room":"My room","hidden":false}]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([{"id":"edit","targetKey":"reference:mine","targetKind":"exam","courseId":"course","date":"2026-10-19","startTime":"00:30","endTime":"01:30","room":"My room","hidden":false}]),
+    );
     data["currentTerm"] = json!("2026-3Q");
     data["settings"]["notifications"] =
         json!({"classes":false,"exams":true,"examLeadMinutes":1440,"assignments":false});
@@ -2453,10 +2475,13 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
     ]);
     // A session the person re-roomed outranks the timetable. A stored row
     // without `targetKind` names a class session too.
-    data["scheduleOverrides"] = json!([
-        {"id":"mine","targetKey":"course-weekly-0-2026-04-20","room":"My room","hidden":false},
-        {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","hidden":false}
-    ]);
+    data["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"mine","targetKey":"course-weekly-0-2026-04-20","room":"My room","hidden":false},
+            {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","hidden":false}
+        ]),
+    );
     let agenda = |date| {
         resolve_day_agenda(&data, "2026-1Q", date)
             .into_iter()
@@ -2628,10 +2653,13 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             .collect::<Vec<_>>()
     };
     data["courses"][0]["overrides"] = json!({"extraClasses":["2026-04-15"]});
-    data["intensiveSchedules"] = json!([{
-        "id":"camp","courseId":"course","from":"2026-04-15","to":"2026-04-15",
-        "days":[{"date":"2026-04-15","periods":[3,4]}]
-    }]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"camp","courseId":"course","from":"2026-04-15","to":"2026-04-15",
+            "days":[{"date":"2026-04-15","periods":[3,4]}]
+        }]),
+    );
     assert_eq!(
         keys(&data, "2026-04-15"),
         [
@@ -2742,7 +2770,7 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     .unwrap()
     .unwrap();
     link["id"] = json!(fluid_key);
-    planned["scheduleOverrides"] = json!([link]);
+    planned["scheduleOverrides"] = stored_rows("scheduleOverrides", json!([link]));
     let fluid = fluid_on(&planned);
     assert_eq!(fluid.planned, Some(true));
     assert!(fluid.usual_room.is_none());
@@ -2779,7 +2807,10 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     }
     data["courses"][0]["meetings"][0]["room"] = json!("");
     assert!(fluid_on(&data).usual_room.is_none());
-    data["intensiveSchedules"] = json!([{"id":"camp","courseId":"fluid","room":"M-278","days":[]}]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{"id":"camp","courseId":"fluid","room":"M-278","days":[]}]),
+    );
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("M-278"));
 }
 
@@ -2915,7 +2946,7 @@ fn a_user_mark_decides_what_a_session_is() {
     rows.retain(|existing| existing["targetKey"] != "course-weekly-0-2026-04-20");
     rows.extend(row.map(|mut row| {
         row["id"] = json!("course-weekly-0-2026-04-20");
-        row
+        stored("scheduleOverrides", row)
     }));
     assert_eq!(
         agenda(&data, "2026-04-21"),
@@ -2963,7 +2994,7 @@ fn a_user_mark_decides_what_a_session_is() {
         rows.retain(|existing| existing["targetKey"] != key);
         rows.extend(row.map(|mut row| {
             row["id"] = json!(key);
-            row
+            stored("scheduleOverrides", row)
         }));
     };
     replace(&mut data, Some(corrected));
@@ -3040,7 +3071,7 @@ fn a_user_mark_decides_what_a_session_is() {
         [(OccurrenceKind::Course, Some(true))]
     );
     // Moved to another day, the session takes place there.
-    data["scheduleOverrides"].as_array_mut().unwrap().push(json!({"id":"moved-out","targetKey":"course-weekly-0-2026-06-08","targetKind":"course","date":"2026-06-09","hidden":false}));
+    data["scheduleOverrides"].as_array_mut().unwrap().push(stored("scheduleOverrides", json!({"id":"moved-out","targetKey":"course-weekly-0-2026-06-08","targetKind":"course","date":"2026-06-09","hidden":false})));
     assert!(calendar(&data, "2026-06-08").is_empty());
     assert_eq!(
         calendar(&data, "2026-06-09"),
@@ -3087,7 +3118,7 @@ fn a_user_mark_decides_what_a_session_is() {
         rows.retain(|row| row["targetKey"] != key);
         fields["id"] = json!(key);
         fields["targetKey"] = json!(key);
-        rows.push(fields);
+        rows.push(stored("scheduleOverrides", fields));
     };
     let holiday = "course-weekly-0-2026-05-04";
     mark_session(&mut data, holiday, "exam");
@@ -3134,10 +3165,13 @@ fn a_user_mark_decides_what_a_session_is() {
     assert!(calendar(&data, "2026-05-26").is_empty());
     // An added day and an intensive day take the same changes.
     data["courses"][0]["overrides"] = json!({"extraClasses":["2026-05-20"]});
-    data["intensiveSchedules"] = json!([{
-        "id":"camp","courseId":"course","from":"2026-05-21","to":"2026-05-22",
-        "days":[{"date":"2026-05-21","periods":[3,4]},{"date":"2026-05-22","periods":[3,4]}]
-    }]);
+    data["intensiveSchedules"] = stored_rows(
+        "intensiveSchedules",
+        json!([{
+            "id":"camp","courseId":"course","from":"2026-05-21","to":"2026-05-22",
+            "days":[{"date":"2026-05-21","periods":[3,4]},{"date":"2026-05-22","periods":[3,4]}]
+        }]),
+    );
     mark_session(&mut data, "course-extra-2026-05-20", "cancelled");
     assert_eq!(
         calendar(&data, "2026-05-20"),
@@ -3172,7 +3206,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
         });
         if let Some(mut change) = change {
             change["id"] = json!(format!("override:{key}"));
-            rows.push(change);
+            rows.push(stored("scheduleOverrides", change));
         }
     };
     let correct = |data: &mut Value, key: &str, date: &str| {

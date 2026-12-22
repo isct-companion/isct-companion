@@ -1,9 +1,11 @@
 //! Stored records the timetable cannot place, which a day's blocks leave out
 //! in silence.
-use super::times::{meeting_clock, period_pair};
-use crate::workspace::contracts::{Course, Membership, PersonalEvent, PlanItem};
+use super::times::meeting_clock;
+use crate::workspace::contracts::{
+    Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleOverride,
+};
 use crate::workspace::periods::{teaching_periods, validate_period_range};
-use crate::workspace::records::{array, text, text_or_empty, visible};
+use crate::workspace::records::{array, text_or_empty, visible};
 use crate::workspace::rows::{self, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +18,8 @@ pub enum ScheduleProblemKind {
     CourseMeeting,
     /// A weekly event no rule can read.
     Event,
+    /// An intensive course's days no rule can read.
+    IntensiveSchedule,
     /// A membership or plan item no rule can read.
     Placement,
     ScheduleOverride,
@@ -70,17 +74,23 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
         workspace,
         ScheduleProblemKind::Placement,
     ));
-    for row in array(workspace, "scheduleOverrides")
-        .iter()
-        .filter(|row| visible(row))
-    {
-        let periods =
-            period_pair(row).and_then(|periods| periods.map_or(Ok(()), validate_period_range));
-        if let Err(error) = periods {
+    problems.extend(unreadable::<IntensiveSchedule>(
+        workspace,
+        ScheduleProblemKind::IntensiveSchedule,
+    ));
+    problems.extend(unreadable::<ScheduleOverride>(
+        workspace,
+        ScheduleProblemKind::ScheduleOverride,
+    ));
+    for change in rows::all::<ScheduleOverride>(workspace) {
+        let Some((first, last)) = change.periods else {
+            continue;
+        };
+        if let Err(error) = validate_period_range([first, last]) {
             problems.push(ScheduleProblem {
                 kind: ScheduleProblemKind::ScheduleOverride,
-                id: text(row, "id").unwrap_or_default().into(),
-                title: text(row, "title").unwrap_or_default().into(),
+                id: change.meta.id,
+                title: change.title.unwrap_or_default(),
                 message: error.to_string(),
             });
         }

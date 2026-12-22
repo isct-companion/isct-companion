@@ -17,12 +17,13 @@ use crate::schedule::course_scope::course_terms;
 use crate::schedule::exams::{marked_session_override, published_exam_views};
 use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::Course;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::contracts::{Course, ScheduleOverride};
+use crate::workspace::records::{merge_object, text, visible};
 use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::HashSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -172,6 +173,10 @@ pub fn course_classes(
     let Some(course) = rows::by_id::<Course>(workspace, course_id) else {
         return Ok(Vec::new());
     };
+    let cancelled_by_person: HashSet<String> = rows::all::<ScheduleOverride>(workspace)
+        .filter(|change| change.mark.as_deref() == Some("cancelled"))
+        .map(|change| change.target_key)
+        .collect();
     let mut classes: Vec<ClassTime> = Vec::new();
     for term in course_terms(workspace, &course) {
         let sessions = CourseSessions::new(workspace, &school.rooms, &term)?;
@@ -201,11 +206,7 @@ pub fn course_classes(
                 let cancelled = block.cancelled == Some(true);
                 // `Occurrence.mark` is the session's state; whether the
                 // person cancelled it is their stored mark.
-                let by_person = array(workspace, "scheduleOverrides").iter().any(|row| {
-                    visible(row)
-                        && text(row, "targetKey") == Some(block.key.as_str())
-                        && text(row, "mark") == Some("cancelled")
-                });
+                let by_person = cancelled_by_person.contains(&block.key);
                 if cancelled && !by_person && range.outside_teaching(&date) {
                     continue;
                 }
@@ -456,9 +457,9 @@ pub fn with_class_draft(
         })
     {
         if !course["overrides"].is_object() {
-            course["overrides"] = serde_json::json!({});
+            course["overrides"] = json!({});
         }
-        course["overrides"]["extraClasses"] = serde_json::json!(dates);
+        course["overrides"]["extraClasses"] = json!(dates);
     }
     let mut preview = Value::Object(preview);
     for DayMark { key, mark } in &draft.marks {
@@ -471,7 +472,14 @@ pub fn with_class_draft(
             .into_iter()
             .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
             .collect();
-        overrides.extend(row);
+        // Only a stored row has these, and the rules read stored rows.
+        overrides.extend(row.map(|mut row| {
+            merge_object(
+                &mut row,
+                json!({"id":key,"rev":0,"updatedAt":"","updatedBy":""}),
+            );
+            row
+        }));
         preview["scheduleOverrides"] = Value::Array(overrides);
     }
     Ok(preview)

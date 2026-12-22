@@ -1,6 +1,6 @@
 //! What the person changes about an exam or a class session — its date, time
 //! and room, its mark, its removal — as the stored row each change becomes.
-use super::adoption::existing_override;
+use super::adoption::{existing_override, stored_change};
 use super::correction::base_record;
 use super::link::linked_source_override;
 use super::list::exam_views;
@@ -60,9 +60,9 @@ fn corrected_session_override(
 ) -> Result<Option<Value>, RuleError> {
     let view = existing_override(workspace, key)
         .and_then(|change| {
-            let term = session_term(workspace, change)?;
+            let term = session_term(workspace, &change)?;
             let sessions = CourseSessions::new(workspace, &school.rooms, &term).ok()?;
-            session_exam_view(&sessions, &term, key, change)
+            session_exam_view(&sessions, &term, &change)
         })
         .ok_or(RuleError::ExamUnavailable)?;
     let source = &view.source;
@@ -174,7 +174,7 @@ pub fn marked_session_override(
     if matches!(mark, "exam" | "quiz") {
         // Always present on an exam mark, even empty, so a marked session is
         // never read as one from before exams kept their own fields.
-        let exam = existing_override(workspace, key)
+        let exam = stored_change(workspace, key)
             .and_then(|row| row.get("exam"))
             .filter(|exam| exam.is_object())
             .cloned()
@@ -205,7 +205,7 @@ pub fn session_room_override(
 ) -> Result<Option<Value>, RuleError> {
     let usual = session_with(workspace, &school.rooms, key, None)?.ok_or_else(no_class)?;
     let mut row = session_override_base(workspace, key);
-    let mark = existing_override(workspace, key).and_then(|row| text(row, "mark"));
+    let mark = stored_change(workspace, key).and_then(|row| text(row, "mark"));
     row.remove("room");
     if crate::schedule::class_room::differs(school.rooms.table(), room, &usual.room) {
         row.insert("room".into(), room.into());
@@ -235,7 +235,7 @@ pub fn removed_exam_override(
     if let Ok((source, _)) = published_source(workspace, school, key) {
         return linked_source_override(workspace, school, &source, None);
     }
-    if existing_override(workspace, key)
+    if stored_change(workspace, key)
         .and_then(|row| text(row, "mark"))
         .is_none()
     {

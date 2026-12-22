@@ -3,14 +3,12 @@
 use crate::error::RuleError;
 use crate::schedule::course_scope::term_courses;
 use crate::schedule::exams::{exam_terms_reaching, published_sessions_by_date};
-use crate::schedule::occurrence::{
-    key_date, session_date, AgendaOptions, CourseSessions, OccurrenceKind,
-};
+use crate::schedule::occurrence::{key_date, AgendaOptions, CourseSessions, OccurrenceKind};
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{assignment_submitted, due_at};
 use crate::text::locale::ContentLanguage;
 use crate::workspace::changes::WorkspaceChange;
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{Course, ScheduleOverride};
 use crate::workspace::dates::{parse_civil_date, tokyo_date};
 use crate::workspace::notifications::{assignment_lead_minutes, notification_preferences};
 use crate::workspace::records::{array, text, visible};
@@ -128,17 +126,9 @@ fn notification_plan_with_tracked(
         );
         if !class_keys.is_empty() {
             dates.extend(
-                array(workspace, "scheduleOverrides")
-                    .iter()
-                    .filter(|row| visible(row))
-                    .filter_map(|row| {
-                        let key = text(row, "targetKey")?;
-                        if class_keys.contains(key) {
-                            session_date(row).map(str::to_owned)
-                        } else {
-                            None
-                        }
-                    }),
+                rows::all::<ScheduleOverride>(workspace)
+                    .filter(|change| class_keys.contains(change.target_key.as_str()))
+                    .filter_map(|change| change.session_date().map(str::to_owned)),
             );
         }
         let term = reminder_term(workspace);

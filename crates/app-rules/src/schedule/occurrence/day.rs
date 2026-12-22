@@ -9,7 +9,6 @@ use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::exams::ExamView;
 use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::periods::canonical_clock;
-use crate::workspace::records::text;
 use crate::workspace::rows;
 #[cfg(test)]
 use serde_json::Value;
@@ -87,7 +86,7 @@ impl CourseSessions<'_> {
             .map(|meeting| course.room(self.rooms, meeting.room.trim()));
         let intensive = self
             .intensive_schedules(course_id)
-            .filter_map(|row| Some(RoomText::typed(text(row, "room")?.trim())));
+            .filter_map(|row| Some(RoomText::typed(row.room.as_deref()?.trim())));
         let usual: Vec<_> = weekly
             .chain(intensive)
             .filter(|room| !room.raw.is_empty())

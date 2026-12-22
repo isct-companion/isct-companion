@@ -3,8 +3,8 @@
 use super::published::{clock, course_color, period_range, TermCourses};
 use super::view::{ExamConflict, ExamSchedule, ExamView};
 use crate::rooms::Rooms;
+use crate::workspace::contracts::{ExamBase, ScheduleOverride};
 use crate::workspace::periods::{canonical_clock, teaching_periods, TeachingPeriod};
-use crate::workspace::records::text;
 use serde_json::{json, Value};
 
 /// A corrected exam as the published facts its correction recorded read, with
@@ -13,13 +13,10 @@ use serde_json::{json, Value};
 pub fn recorded_exam(
     workspace: &Value,
     rooms: &Rooms,
-    change: &Value,
+    change: &ScheduleOverride,
     corrected: bool,
 ) -> Option<ExamView> {
-    let term = change
-        .pointer("/base/term")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let term = &change.base.as_ref()?.term;
     let courses = TermCourses::new(workspace, term);
     let mut view = removed_view(change, rooms, term, &courses)?;
     if corrected {
@@ -32,31 +29,31 @@ pub fn recorded_exam(
 /// A corrected exam that left the timetable, rebuilt from the published facts
 /// its correction recorded.
 pub(super) fn removed_view(
-    change: &Value,
+    change: &ScheduleOverride,
     rooms: &Rooms,
     term: &str,
     courses: &TermCourses,
 ) -> Option<ExamView> {
-    let key = text(change, "targetKey")?;
-    let base = change.get("base")?;
+    let key = &change.target_key;
+    let base = change.base.as_ref()?;
     let schedule = ExamSchedule {
-        date: text(base, "date")?.into(),
-        start_time: text(base, "startTime").and_then(canonical_clock),
-        end_time: text(base, "endTime").and_then(canonical_clock),
-        room: text(base, "room").unwrap_or_default().into(),
+        date: base.date.clone(),
+        start_time: base.start_time.as_deref().and_then(canonical_clock),
+        end_time: base.end_time.as_deref().and_then(canonical_clock),
+        room: base.room.clone(),
     };
-    let course = text(base, "courseId").and_then(|id| courses.find(id));
+    let course = base.course_id.as_deref().and_then(|id| courses.find(id));
     let room = rooms.printed(&schedule.room);
     Some(ExamView {
         id: key.into(),
         key: key.into(),
-        kind: text(base, "kind").unwrap_or("exam").into(),
+        kind: base.kind.clone(),
         origin: "published".into(),
         term: term.into(),
         course_id: course.map(|course| course.meta.id.clone()),
         auto_linked: course.is_some(),
-        code: text(base, "code").unwrap_or_default().into(),
-        title: text(base, "title").unwrap_or_default().into(),
+        code: base.code.clone(),
+        title: base.title.clone(),
         date: schedule.date.clone(),
         start_time: schedule.start_time.clone(),
         end_time: schedule.end_time.clone(),
@@ -79,29 +76,36 @@ pub(super) fn removed_view(
 
 pub(super) fn apply_override(
     view: &mut ExamView,
-    change: &Value,
+    change: &ScheduleOverride,
     rooms: &Rooms,
     courses: &TermCourses,
     teaching: &[TeachingPeriod],
 ) {
-    if let Some(course_id) = text(change, "courseId") {
+    if let Some(course_id) = &change.course_id {
         let course = courses.find(course_id);
         view.course_id = course.map(|course| course.meta.id.clone());
         view.auto_linked = false;
         view.color = course_color(course);
     }
-    let filled = |name| text(change, name).filter(|value| !value.trim().is_empty());
-    let clock_value = |name| filled(name).and_then(canonical_clock);
-    if let Some(date) = filled("date") {
-        view.date = date.into();
+    let filled = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
+    let clock_value = |value| filled(value).as_deref().and_then(canonical_clock);
+    let (new_date, new_room, new_title) = (
+        filled(&change.date),
+        filled(&change.room),
+        filled(&change.title),
+    );
+    if let Some(date) = &new_date {
+        view.date.clone_from(date);
     }
-    let timed = if let (Some(start), Some(end)) = (clock_value("startTime"), clock_value("endTime"))
-    {
+    let timed = if let (Some(start), Some(end)) = (
+        clock_value(&change.start_time),
+        clock_value(&change.end_time),
+    ) {
         view.start_time = Some(start);
         view.end_time = Some(end);
         view.periods = None;
         true
-    } else if let Some(range) = period_range(change, teaching) {
+    } else if let Some(range) = change.periods.and_then(|pair| period_range(pair, teaching)) {
         let clock = clock(teaching, range);
         view.periods = Some(range);
         view.start_time = clock.as_ref().map(|pair| pair.0.clone());
@@ -110,15 +114,15 @@ pub(super) fn apply_override(
     } else {
         false
     };
-    if let Some(room) = filled("room").filter(|room| *room != view.room) {
-        view.room = room.into();
-        view.room_label = room.into();
+    if let Some(room) = new_room.as_ref().filter(|room| **room != view.room) {
+        view.room.clone_from(room);
+        view.room_label.clone_from(room);
         view.room_place = None;
     }
-    if let Some(title) = filled("title") {
-        view.title = title.into();
+    if let Some(title) = &new_title {
+        view.title.clone_from(title);
     }
-    view.mark = text(change, "mark").map(str::to_owned);
+    view.mark.clone_from(&change.mark);
     match view.mark.as_deref() {
         Some("cancelled") => view.status = "cancelled".into(),
         Some(kind @ ("exam" | "quiz" | "class")) => {
@@ -127,7 +131,7 @@ pub(super) fn apply_override(
         }
         _ => {}
     }
-    view.edited = filled("title").is_some()
+    view.edited = new_title.is_some()
         || view.date != view.source.date
         || view.start_time != view.source.start_time
         || view.end_time != view.source.end_time
@@ -136,20 +140,20 @@ pub(super) fn apply_override(
     // the one the user corrected and does not already agree with the user.
     // Another spelling of a room is the same room (`crate::rooms`).
     if view.conflict.is_none() {
-        if let Some(base) = change.get("base").and_then(base_schedule) {
+        if let Some(base) = change.base.as_ref().map(base_schedule) {
             use crate::text::merge::three_way;
             use crate::text::merge::Changed::Conflict;
             let source = &view.source;
             let clock = |start: &Option<String>, end: &Option<String>| (start.clone(), end.clone());
-            let date = filled("date").is_some()
-                && three_way(&base.date, &view.date, &source.date) == Conflict;
+            let date =
+                new_date.is_some() && three_way(&base.date, &view.date, &source.date) == Conflict;
             let time = timed
                 && three_way(
                     &clock(&base.start_time, &base.end_time),
                     &clock(&view.start_time, &view.end_time),
                     &clock(&source.start_time, &source.end_time),
                 ) == Conflict;
-            let room = filled("room").is_some() && {
+            let room = new_room.is_some() && {
                 let [base, mine, theirs] =
                     [&base.room, &view.room, &source.room].map(|raw| rooms.table().identity(raw));
                 three_way(&base, &mine, &theirs) == Conflict
@@ -181,11 +185,11 @@ pub(super) fn base_record(view: &ExamView, schedule: &ExamSchedule) -> Value {
     })
 }
 
-pub(super) fn base_schedule(base: &Value) -> Option<ExamSchedule> {
-    Some(ExamSchedule {
-        date: text(base, "date")?.into(),
-        start_time: text(base, "startTime").map(str::to_owned),
-        end_time: text(base, "endTime").map(str::to_owned),
-        room: text(base, "room").unwrap_or_default().into(),
-    })
+pub(super) fn base_schedule(base: &ExamBase) -> ExamSchedule {
+    ExamSchedule {
+        date: base.date.clone(),
+        start_time: base.start_time.clone(),
+        end_time: base.end_time.clone(),
+        room: base.room.clone(),
+    }
 }

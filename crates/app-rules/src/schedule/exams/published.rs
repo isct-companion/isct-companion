@@ -36,7 +36,7 @@ pub(super) fn source_view_with(
         Some(id) => courses.find(id),
         None => courses.matched(exam),
     };
-    let periods = period_range(exam, teaching);
+    let periods = period_pair(exam).and_then(|pair| period_range(pair, teaching));
     let (start_time, end_time) = match periods.and_then(|range| clock(teaching, range)) {
         Some((start, end)) => (Some(start), Some(end)),
         None => (
@@ -161,17 +161,24 @@ pub(crate) fn exam_term(exam: &Value) -> Option<String> {
     ))
 }
 
-pub(super) fn period_range(row: &Value, teaching: &[TeachingPeriod]) -> Option<[u8; 2]> {
+/// The pair a timetable gives, when the teaching table has it.
+pub(super) fn period_range(
+    (first, last): (u8, u8),
+    teaching: &[TeachingPeriod],
+) -> Option<[u8; 2]> {
+    clock_for_periods(teaching, [first, last]).ok()?;
+    Some([first, last])
+}
+
+fn period_pair(row: &Value) -> Option<(u8, u8)> {
     let values = row.get("periods")?.as_array()?;
     if values.len() != 2 {
         return None;
     }
-    let range = [
+    Some((
         u8::try_from(values[0].as_u64()?).ok()?,
         u8::try_from(values[1].as_u64()?).ok()?,
-    ];
-    clock_for_periods(teaching, range).ok()?;
-    Some(range)
+    ))
 }
 
 pub(super) fn clock(teaching: &[TeachingPeriod], range: [u8; 2]) -> Option<(String, String)> {

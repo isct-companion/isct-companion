@@ -138,10 +138,10 @@ pub(crate) fn class_room(
     key: &str,
 ) -> Result<ClassRoom, RuleError> {
     let change = existing_override(workspace, key);
-    let session = session_with(workspace, rooms, key, change)?.ok_or_else(no_class)?;
+    let session = session_with(workspace, rooms, key, change.as_ref())?.ok_or_else(no_class)?;
     let weekly = weekly_meeting(workspace, rooms, key)?
         .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
-    let once = weekly.is_none() || change.is_some_and(|change| text(change, "room").is_some());
+    let once = weekly.is_none() || change.is_some_and(|change| change.room.is_some());
     let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {

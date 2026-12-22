@@ -3,33 +3,42 @@
 use super::published::{exam_key, published_row};
 use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
-use crate::workspace::records::{array, text, visible};
+use crate::workspace::contracts::ScheduleOverride;
+use crate::workspace::records::{array, text, visible, visible_by_id};
+use crate::workspace::rows::{self, Row};
 use serde_json::Value;
 
 /// The id of a correction this exam adopted from a row that left the
 /// timetable, which a save replaces with one under the exam's own key.
 pub fn adopted_exam_override(workspace: &Value, school: &SchoolReads, key: &str) -> Option<String> {
-    exam_override(workspace, school, key)
+    exam_row(workspace, school, key)
         .filter(|row| text(row, "targetKey") != Some(key))
         .and_then(|row| text(row, "id"))
         .map(str::to_owned)
 }
 
-/// The correction that applies to this published exam: its own, or the one
-/// it adopted from the row it replaced.
-pub(super) fn exam_override<'a>(
+/// The stored row of the correction that applies to this published exam: its
+/// own, or the one it adopted from the row it replaced.
+pub(super) fn exam_row<'a>(
     workspace: &'a Value,
     school: &SchoolReads,
     key: &str,
 ) -> Option<&'a Value> {
-    existing_override(workspace, key).or_else(|| {
+    stored_change(workspace, key).or_else(|| {
         let (exam, term) = published_row(school, key)?;
-        Orphans::read(workspace, school).adopted_by(workspace, school, exam, &term)
+        let orphans = Orphans::read(workspace, school);
+        let adopted = orphans.adopted_by(workspace, school, exam, &term)?;
+        visible_by_id(workspace, ScheduleOverride::FIELD, &adopted.meta.id)
     })
 }
 
-pub(crate) fn existing_override<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
-    array(workspace, "scheduleOverrides")
+pub(crate) fn existing_override(workspace: &Value, key: &str) -> Option<ScheduleOverride> {
+    stored_change(workspace, key).and_then(rows::read)
+}
+
+/// The stored row of the change to `key`, for a write that keeps what it holds.
+pub(super) fn stored_change<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
+    array(workspace, ScheduleOverride::FIELD)
         .iter()
         .find(|row| visible(row) && text(row, "targetKey") == Some(key))
 }
@@ -38,8 +47,8 @@ pub(crate) fn existing_override<'a>(workspace: &'a Value, key: &str) -> Option<&
 /// a row after its date, so an exam that moves comes back under a new key;
 /// its correction follows it when exactly one uncorrected row of the same
 /// quarter, course code and kind remains, and otherwise reads as removed.
-pub(super) struct Orphans<'a> {
-    rows: Vec<(&'a Value, Identity)>,
+pub(super) struct Orphans {
+    rows: Vec<(ScheduleOverride, Identity)>,
 }
 
 #[derive(PartialEq)]
@@ -49,24 +58,20 @@ struct Identity {
     kind: String,
 }
 
-impl<'a> Orphans<'a> {
-    pub(super) fn read(workspace: &'a Value, school: &SchoolReads) -> Self {
-        let rows = array(workspace, "scheduleOverrides")
-            .iter()
-            .filter(|row| visible(row) && text(row, "targetKind") == Some("exam"))
-            .filter(|row| {
-                published_row(school, text(row, "targetKey").unwrap_or_default()).is_none()
+impl Orphans {
+    pub(super) fn read(workspace: &Value, school: &SchoolReads) -> Self {
+        let rows = rows::all::<ScheduleOverride>(workspace)
+            .filter(|change| {
+                change.names_exam() && published_row(school, &change.target_key).is_none()
             })
-            .filter_map(|row| {
-                let base = row.get("base")?;
-                Some((
-                    row,
-                    Identity {
-                        term: text(base, "term")?.into(),
-                        code: text(base, "code")?.into(),
-                        kind: text(base, "kind").unwrap_or("exam").into(),
-                    },
-                ))
+            .filter_map(|change| {
+                let base = change.base.as_ref()?;
+                let identity = Identity {
+                    term: base.term.clone(),
+                    code: base.code.clone(),
+                    kind: base.kind.clone(),
+                };
+                Some((change, identity))
             })
             .collect();
         Self { rows }
@@ -78,7 +83,7 @@ impl<'a> Orphans<'a> {
         school: &SchoolReads,
         exam: &Value,
         term: &str,
-    ) -> Option<&'a Value> {
+    ) -> Option<&ScheduleOverride> {
         if self.rows.is_empty() {
             return None;
         }
@@ -87,7 +92,7 @@ impl<'a> Orphans<'a> {
         let [(orphan, _)] = candidates.as_slice() else {
             return None;
         };
-        (uncorrected_rows(workspace, school, &identity) == 1).then_some(*orphan)
+        (uncorrected_rows(workspace, school, &identity) == 1).then_some(orphan)
     }
 
     pub(super) fn removed(
@@ -95,7 +100,7 @@ impl<'a> Orphans<'a> {
         workspace: &Value,
         school: &SchoolReads,
         term: &str,
-    ) -> Vec<&'a Value> {
+    ) -> Vec<&ScheduleOverride> {
         self.rows
             .iter()
             .filter(|(_, id)| id.term == term)
@@ -103,7 +108,7 @@ impl<'a> Orphans<'a> {
                 self.rows.iter().filter(|(_, other)| other == id).count() != 1
                     || uncorrected_rows(workspace, school, id) != 1
             })
-            .map(|(row, _)| *row)
+            .map(|(change, _)| change)
             .collect()
     }
 }
@@ -127,7 +132,7 @@ fn uncorrected_rows(workspace: &Value, school: &SchoolReads, identity: &Identity
         .of(&identity.term)
         .filter(|exam| {
             row_identity(exam, &identity.term) == *identity
-                && existing_override(workspace, exam_key(exam)).is_none()
+                && stored_change(workspace, exam_key(exam)).is_none()
         })
         .count()
 }
