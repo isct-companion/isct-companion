@@ -1,16 +1,22 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { deadlineTone } from "../../components/DueChip";
 import {
   blockHalves,
   dayShort,
   type Block,
 } from "../../components/timetable/timetable";
-import { ContextMenu, ErrorBanner, UiButton, cx } from "../../components/ui";
+import {
+  ContextMenu,
+  ErrorBanner,
+  Input,
+  UiButton,
+  cx,
+} from "../../components/ui";
 import { t } from "../../i18n";
 import {
   addCivilDays,
-  civilWeekday,
   formatJst,
   jstClock,
   tokyoDate,
@@ -64,6 +70,9 @@ function deadlinesByDay(data: Workspace, tasks: TaskView | undefined) {
 
 type Shared = {
   today: string;
+  /** The day the page shows beside the strip. */
+  date: string;
+  choose: (date: string) => void;
   active: boolean;
   locale: string;
   sessions: Sessions;
@@ -80,7 +89,7 @@ export function DayStrip({
   tasks,
   ...shared
 }: Omit<Shared, "deadlines"> & { data: Workspace; tasks?: TaskView }) {
-  const { today } = shared;
+  const { today, date, choose } = shared;
   const host = useRef<HTMLDivElement>(null);
   const glideTo = useSidewaysScroll(host);
   const monday = mondayOf(today);
@@ -94,21 +103,54 @@ export function DayStrip({
     // React Activity may reveal the strip during a lifecycle commit.
     useFlushSync: false,
   });
-  const middle = () =>
+  const middleOf = (day: string) =>
     REACH * WEEK +
-    (civilWeekday(today) - 0.5) * DAY -
+    ((Date.parse(day) - Date.parse(monday)) / 86_400_000 + 0.5) * DAY -
     (host.current?.clientWidth ?? 0) / 2;
   // Also runs when the kept page is shown again.
   useLayoutEffect(() => {
-    if (host.current) host.current.scrollLeft = middle();
+    if (host.current) host.current.scrollLeft = middleOf(date);
   }, [today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useRef(date);
+  useEffect(() => {
+    if (shown.current === date) return;
+    shown.current = date;
+    glideTo(middleOf(date));
+  }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
   const deadlines = deadlinesByDay(data, tasks);
   const drawn = weeks.getVirtualItems();
   return (
     <section className="todaySection" data-today-section="days">
       <header>
         <h2>{t("today.dayByDay")}</h2>
-        <UiButton className="textButton" onClick={() => glideTo(middle())}>
+        <div className="toolPill">
+          <UiButton
+            aria-label={t("today.previousDay")}
+            onClick={() => choose(addCivilDays(date, -1))}
+          >
+            <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
+          </UiButton>
+          <Input
+            type="date"
+            aria-label={t("common.date")}
+            value={date}
+            onChange={(event) =>
+              event.target.value && choose(event.target.value)
+            }
+          />
+          <UiButton
+            aria-label={t("today.nextDay")}
+            onClick={() => choose(addCivilDays(date, 1))}
+          >
+            <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+          </UiButton>
+        </div>
+        <UiButton
+          className="textButton"
+          onClick={() =>
+            date === today ? glideTo(middleOf(today)) : choose(today)
+          }
+        >
           {t("timetable.backToToday")}
         </UiButton>
       </header>
@@ -145,7 +187,7 @@ function StripWeek({
   deadlines,
   ...shared
 }: Shared & { monday: string }) {
-  const { today, locale } = shared;
+  const { today, date: chosen, choose, locale } = shared;
   const week = useWeek(monday, shared.active);
   return (
     <div className="stripWeek">
@@ -160,18 +202,21 @@ function StripWeek({
               "stripDay",
               date === today && "today",
               date < today && "past",
+              date === chosen && "chosen",
             )}
             aria-label={formatJst(date, locale, {
               date: true,
               weekday: "long",
             })}
           >
-            <h3>
+            <UiButton
+              className="stripPick"
+              aria-pressed={date === chosen}
+              onClick={() => choose(date)}
+            >
               {t(date === today ? "common.today" : label)}{" "}
-              <span>
-                {Number(date.slice(5, 7))}/{Number(date.slice(8))}
-              </span>
-            </h3>
+              {Number(date.slice(5, 7))}/{Number(date.slice(8))}
+            </UiButton>
             {day?.calendarNotice && (
               <p className="dayNotice">{day.calendarNotice}</p>
             )}

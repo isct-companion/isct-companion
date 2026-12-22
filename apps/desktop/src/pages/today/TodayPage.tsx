@@ -1,12 +1,6 @@
-import { TitleRow } from "../../components/TitleRow";
 import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
-import type {
-  AgendaDayKind,
-  AnnouncementView,
-  RecentKind,
-} from "../../generated/persistence";
+import type { AnnouncementView, RecentKind } from "../../generated/persistence";
 import { t } from "../../i18n";
-import { formatJst } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
 import { ScheduleRead } from "./days";
 import { DayStrip } from "./DayStrip";
@@ -17,19 +11,14 @@ import { TodayRecent } from "./TodayRecent";
 import { WorkCard } from "./WorkCard";
 import type { useTodayAgenda } from "./use-today-agenda";
 
-const teachingLabel = {
-  teachingDay: "today.teachingDay",
-  weekend: "today.weekend",
-  examPeriod: "today.examPeriod",
-  noClasses: "today.noClasses",
-} as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
-
 /** Today at a glance: the next class beside the work to hand in, the days
  * around them, and what is new. */
 export function Today({
   data,
   now,
   today,
+  date,
+  choose,
   dashboard,
   active,
   announcements,
@@ -44,6 +33,9 @@ export function Today({
   data: Workspace;
   now: string;
   today: string;
+  /** The day chosen in the strip. */
+  date: string;
+  choose: (date: string) => void;
   dashboard: ReturnType<typeof useTodayAgenda>;
   active: boolean;
   announcements?: readonly AnnouncementView[];
@@ -61,19 +53,6 @@ export function Today({
   const importantDates = agenda?.importantDates ?? [];
   return (
     <div className="page todayPage">
-      <TitleRow nav className="todayHeader">
-        <h1>
-          {formatJst(today, locale, { date: true })}
-          <span className="todayEyebrow">
-            {formatJst(today, locale, { weekday: "long" })}
-          </span>
-        </h1>
-        <span className="titleRowSpacer" />
-        <span className="teachingState">
-          {agenda &&
-            (agenda.calendarNotice || t(teachingLabel[agenda.dayKind]))}
-        </span>
-      </TitleRow>
       <div className="todayFlow">
         <AnnouncementBanners items={announcements} />
         {importantDates.length > 0 && (
@@ -116,6 +95,8 @@ export function Today({
           data={data}
           tasks={agenda?.tasks}
           today={today}
+          date={date}
+          choose={choose}
           active={active}
           locale={locale}
           sessions={sessions}

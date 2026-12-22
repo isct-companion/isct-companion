@@ -1,21 +1,33 @@
 import type { ComponentProps } from "react";
+import { TitleRow } from "../../components/TitleRow";
+import type { AgendaDayKind } from "../../generated/persistence";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { notify } from "../../components/notifications/notify";
 import { UiButton } from "../../components/ui";
 import type { CourseEntry } from "../../features/lms";
 import { t } from "../../i18n";
-import { tokyoDate } from "../../lib/civil-date";
+import { formatJst, tokyoDate } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useClock } from "../../platform/use-clock";
+import { useDayChoice } from "./days";
 import { DayTimeline } from "./DayTimeline";
+import { DayWork } from "./DayWork";
 import { useSessions } from "./sessions";
 import { TodayExams } from "./TodayExams";
 import { Today } from "./TodayPage";
 import { useTodayAgenda } from "./use-today-agenda";
 import "./today.css";
 
-/** Today: the overview beside one day's timeline and the exams ahead. */
+const teachingLabel = {
+  teachingDay: "today.teachingDay",
+  weekend: "today.weekend",
+  examPeriod: "today.examPeriod",
+  noClasses: "today.noClasses",
+} as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
+
+/** Today: the overview beside the chosen day, its sessions over the work to
+ * hand in. */
 export function HomePage({
   data,
   active,
@@ -44,7 +56,10 @@ export function HomePage({
 } & Pick<ComponentProps<typeof Today>, "announcements">) {
   const now = useClock(active);
   const today = tokyoDate(new Date(now));
+  const { date, slide, choose } = useDayChoice(today);
   const dashboard = useTodayAgenda(today, active);
+  const { agenda } = dashboard;
+  const { locale } = data.settings;
   const { sessions, editor } = useSessions({
     events: data.events,
     readOnly,
@@ -62,6 +77,7 @@ export function HomePage({
         ),
       notify.error,
     );
+  const hide = readOnly ? undefined : hideAssignment;
   const openTask = (assignmentId: string) => {
     const assignment = data.assignments.find(
       (item) => item.id === assignmentId,
@@ -69,7 +85,7 @@ export function HomePage({
     if (assignment) openLecture(assignment.courseId, { assignmentId });
   };
   return (
-    <div className={`homePage${needsSetup ? " needsSetup" : ""}`}>
+    <div className="homePage">
       {needsSetup && (
         // One line: the welcome sheet already offered this, so after
         // "Later" the page only keeps the way back to it.
@@ -84,6 +100,19 @@ export function HomePage({
           </UiButton>
         </aside>
       )}
+      <TitleRow nav className="todayHeader">
+        <h1>
+          {formatJst(today, locale, { date: true })}
+          <span className="todayEyebrow">
+            {formatJst(today, locale, { weekday: "long" })}
+          </span>
+        </h1>
+        <span className="titleRowSpacer" />
+        <span className="teachingState">
+          {agenda &&
+            (agenda.calendarNotice || t(teachingLabel[agenda.dayKind]))}
+        </span>
+      </TitleRow>
       <ResizableWorkspace
         id="today"
         enabled
@@ -91,18 +120,21 @@ export function HomePage({
         secondSize={360}
         secondMin={280}
         secondMax="50%"
+        secondCollapsible
       >
         <Today
           data={data}
           now={now}
           today={today}
+          date={date}
+          choose={choose}
           dashboard={dashboard}
           active={active}
           announcements={announcements}
           sessions={sessions}
           open={openLecture}
           openTask={openTask}
-          hideAssignment={readOnly ? undefined : hideAssignment}
+          hideAssignment={hide}
           openAssignments={openAssignments}
           markRecentSeen={
             readOnly
@@ -123,20 +155,33 @@ export function HomePage({
                   }).catch(notify.error)
           }
         />
-        <DayTimeline
-          today={today}
-          todayRows={dashboard.agenda?.rows}
-          active={active}
-          locale={data.settings.locale}
-          sessions={sessions}
-        >
-          <TodayExams
-            exams={dashboard.agenda?.exams ?? []}
+        <div className="daySide">
+          <DayTimeline
             today={today}
-            locale={data.settings.locale}
-            openExam={openExam}
+            date={date}
+            slide={slide}
+            todayRows={agenda?.rows}
+            active={active}
+            locale={locale}
+            sessions={sessions}
           />
-        </DayTimeline>
+          {agenda && (
+            <DayWork
+              data={data}
+              tasks={agenda.tasks}
+              date={date}
+              openTask={openTask}
+              hideAssignment={hide}
+            >
+              <TodayExams
+                exams={agenda.exams}
+                today={today}
+                locale={locale}
+                openExam={openExam}
+              />
+            </DayWork>
+          )}
+        </div>
       </ResizableWorkspace>
       {editor}
     </div>

@@ -5105,7 +5105,7 @@ published for them.
 2. Click each half.
    - *Why:* Each half must open its own course; both opening the exercise means
      the halves lost their course ids.
-3. On Today, step the class timeline back to that weekday of a 1Q week.
+3. On Today, step Day by day back to that weekday of a 1Q week.
    - *Why:* Dated days go through the day agenda, a separate path from the
      template; they must list the two halves without a conflict.
 

@@ -1,5 +1,5 @@
-/* The page's two columns. Left: the overview (TodayPage). Right: one day's
-   timeline and the exams ahead (DayTimeline). */
+/* The page's two columns under one title row. Left: the overview (TodayPage).
+   Right: the chosen day (.daySide). */
 .todayPage {
   flex: 1;
 }
@@ -205,22 +205,38 @@ button.leadCard:not([aria-disabled="true"]):active {
   display: flex;
 }
 .stripDay {
+  position: relative;
   flex: none;
   box-sizing: border-box;
   width: var(--day-width);
   padding: var(--space-5) var(--space-4);
   border-right: 1px solid var(--line);
 }
-.stripDay.today {
+.stripDay.chosen {
   background: var(--surface-3);
 }
-.stripDay > h3 {
+/* The day's name picks it, and so does the column around the sessions. */
+.stripPick {
+  display: block;
   padding: 0 var(--space-3) var(--space-3);
+  border: 0;
+  background: none;
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.stripDay.today > h3 {
+.stripPick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* What the day holds stays above that cover. */
+.stripDay > :not(.stripPick) {
+  position: relative;
+  z-index: 1;
+}
+.stripDay:is(.today, .chosen) > .stripPick {
   color: var(--ink);
 }
 .stripDay > .dayNotice {
@@ -317,26 +333,41 @@ button.leadCard:not([aria-disabled="true"]):active {
   gap: var(--space-5);
 }
 
-/* One day down a line: time, the course's square on the line, the session. */
-.dayTimeline {
+/* The chosen day: its sessions over the work to hand in, half and half, each
+   scrolling on its own. */
+.daySide {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
 }
-.dayTimelineBody {
-  flex: 1;
+.dayTimeline,
+.dayWork {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-5) var(--space-5) var(--space-6);
+  padding: 0 var(--space-5) var(--space-4);
 }
-/* Keeps the exams below in place between a full day and an empty one. */
-.dayTimelineDay {
-  min-height: calc(260px * var(--text));
+.dayWork {
+  border-top: 1px solid var(--line);
 }
-.dayTimeline .dayNotice {
-  padding: 0 var(--space-row-x) var(--space-3);
+.daySide .todaySection:first-child {
+  padding-top: var(--space-4);
 }
+/* Where the page is narrow the overview has it to itself. The panel library
+   sets `display` inline. */
+@container today (max-width: 880px) {
+  #today-second,
+  .homePage .workspaceSeparator {
+    display: none !important;
+  }
+}
+/* Due on the day shown. */
+.dueRow.onDay {
+  border-radius: var(--radius-control);
+  background: var(--surface-3);
+}
+
+/* One day down a line: time, the course's square on the line, the session. */
 .dayAgendaRow {
   --course: var(--muted);
   width: 100%;

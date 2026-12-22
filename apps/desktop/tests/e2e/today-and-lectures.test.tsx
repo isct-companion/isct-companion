@@ -204,7 +204,7 @@ describe("Today's days", () => {
     const step = (label: string) =>
       click(
         host.querySelector<HTMLButtonElement>(
-          `.dayTimeline [aria-label="${label}"]`,
+          `[data-today-section="days"] [aria-label="${label}"]`,
         ),
       );
     const days = () => [...host.querySelectorAll<HTMLElement>(".stripDay")];
@@ -229,6 +229,13 @@ describe("Today's days", () => {
       await step("Next day");
     await until(() => expect(shown()).toBe(`Course on ${monday}`));
     expect(days().map((day) => day.textContent)).toEqual(drawn);
+    // Picking a day in the strip moves the right side with it: its sessions,
+    // and what is due then marked in the list.
+    const due = () => host.querySelector(".dayWork .dueRow")?.classList;
+    expect(due()?.contains("onDay")).toBe(tomorrow === monday);
+    await click(days()[at + 1].querySelector(".stripPick"));
+    await until(() => expect(shown()).toBe(`Course on ${tomorrow}`));
+    expect(due()?.contains("onDay")).toBe(true);
   }, 20_000);
 });
 
