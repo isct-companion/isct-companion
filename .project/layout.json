@@ -76,9 +76,11 @@
  {"kind":"cond","name":"场景","def":"正在对记录行做的事，取值为读取、展示、写入、合并、挑字段转出"},
  {"kind":"cond","name":"记录行可读","def":"记录行能否解码成它在 contracts.rs 里的类型，取值为是或否"},
  {"kind":"object","name":"工作区记录行","def":"工作区里课程、选课和计划、每周事件、集中讲义、单次改动、考试、作业各自的一行记录"},
+ {"kind":"object","name":"无键名的列表","def":"记录行里没有字段能辨认各项的列表，如课程的上课时间"},
+ {"kind":"object","name":"未知字段","def":"记录行里当前版本的类型没有的字段，含嵌套对象和有键名的列表项里的"},
  {"kind":"object","name":"解码出的类型","def":"由记录行解码得到的类型值"},
- {"kind":"object","name":"迁移与兼容代码","def":"为旧数据格式写的迁移和兼容处理"},
- {"kind":"object","name":"顶层未知字段","def":"记录行里当前版本的类型没有的顶层字段"}]},
+ {"kind":"object","name":"读不出的内容","def":"不能解码成类型的记录行或其中的嵌套对象"},
+ {"kind":"object","name":"迁移与兼容代码","def":"为旧数据格式写的迁移和兼容处理"}]},
 {"id":"t25","members":["approach/otp-qr-import","approach/school-credentials-bundle","approach/school-second-factor-user-managed","constraint/credential-custody","d/gfac7y","d/q4f1f6"],"title":"凭据与敏感数据","kind":"behavior","desc":"学校凭据等敏感数据的保管、加密备份与不同步范围","names":[
  {"kind":"cond","name":"凭据验证结果","def":"学校对这份凭据的验证结果"},
  {"kind":"cond","name":"时机","def":"操作发生的时刻，例如 App 启动"},
