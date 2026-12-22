@@ -709,7 +709,7 @@ fn apply_intent(
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
-            let before = session_record(current, &key)?;
+            let before = session_record(current, school, &key)?;
             let row = exams::marked_session_override(current, school, &key, &mark)?;
             save_exam_override(write, current, school, &key, row)?;
             undo.session = Some(SessionMarkReceipt { key, row: before });
@@ -785,7 +785,12 @@ fn apply_intent(
                 rows: draft
                     .marks
                     .iter()
-                    .map(|mark| Ok((mark.key.clone(), session_record(current, &mark.key)?)))
+                    .map(|mark| {
+                        Ok((
+                            mark.key.clone(),
+                            session_record(current, school, &mark.key)?,
+                        ))
+                    })
                     .collect::<Result<_, DataError>>()?,
                 course_id: course_id.clone(),
             };
@@ -872,17 +877,16 @@ fn save_recent_seen(
     write.save_setting("recentSeen", &seen)
 }
 
-/// One override per session key: write the new content, or remove the row
-/// once nothing personal remains.
-/// A session's visible record without its storage identity, as a draft
-/// `save_exam_override` writes back.
-fn session_record(current: &Value, key: &str) -> Result<Option<Value>, DataError> {
-    Ok(rows(current, "scheduleOverrides")?
-        .find(|row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("targetKey").and_then(Value::as_str) == Some(key)
-        })
-        .and_then(Value::as_object)
+/// The record that applies to a session, without its storage identity, as a
+/// draft `save_exam_override` writes back. One an exam adopted keeps the key it
+/// was stored under, so writing it back leaves it adopted as before.
+fn session_record(
+    current: &Value,
+    school: &school_reads::SchoolReads,
+    key: &str,
+) -> Result<Option<Value>, DataError> {
+    Ok(exams::effective_change(current, school, key)?
+        .and_then(|stored| stored.row.as_object())
         .map(|row| {
             let mut draft = row.clone();
             for field in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
@@ -892,6 +896,10 @@ fn session_record(current: &Value, key: &str) -> Result<Option<Value>, DataError
         }))
 }
 
+/// One override per session key: write the new content, or remove the row
+/// once nothing personal remains. A correction the exam adopted from its
+/// renamed row moves to the exam's own key in the same record, which keeps
+/// what a later version stored in it.
 fn save_exam_override(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -899,23 +907,7 @@ fn save_exam_override(
     key: &str,
     row: Option<Value>,
 ) -> Result<(), DataError> {
-    let existing = rows(current, "scheduleOverrides")?.find(|row| {
-        row.get("deletedAt").is_none_or(Value::is_null)
-            && row.get("targetKey").and_then(Value::as_str) == Some(key)
-    });
-    // A correction the exam adopted from its renamed row moves to the
-    // exam's own key.
-    if existing.is_none() {
-        if let Some(id) = exams::adopted_exam_override(current, school, key) {
-            delete_visible(
-                write,
-                current,
-                "scheduleOverrides",
-                "schedule_overrides",
-                &id,
-            )?;
-        }
-    }
+    let existing = exams::effective_change(current, school, key)?.map(|stored| stored.row);
     match (row, existing) {
         (Some(row), Some(existing)) => save_simple_record(
             write,

@@ -2230,6 +2230,79 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     assert!(save(json!({"title":"Sys","credits":4})).is_err());
 }
 
+/// The school can move an exam under a new key: the correction applies there
+/// from its old one. Marking the exam moves it, whole, and undo moves it back.
+#[test]
+fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
+    use app_local::{ingest::subscriptions::apply_exam_feed, test_support::exams};
+    let service = service("exam-renamed");
+    let publish = |raw: &str| {
+        let published = exams(raw);
+        service
+            .store
+            .write(None, |tx| apply_exam_feed(tx, &published))
+            .unwrap();
+    };
+    let feed = include_str!("../../tests/fixtures/schedule/earlier-exams.json");
+    let id = "2026-3Q-undergraduate-LAH.T207-final";
+    let key = format!("reference:exams:2026:undergraduate:3q:{id}");
+    let renamed = format!("{key}-moved");
+    publish(feed);
+    mutate(
+        &service,
+        WorkspaceIntent::EditExam {
+            exam_key: key.clone(),
+            date: None,
+            start_time: None,
+            end_time: None,
+            room: Some("Personal room".into()),
+            if_changed: false,
+        },
+    );
+    // What a later version stored on the correction, the exam's facts included.
+    service
+        .store
+        .write(None, |tx| {
+            tx.execute(
+                "UPDATE schedule_overrides SET value=json_set(value, '$.later', 1, '$.base.later', 2)",
+                [],
+            )
+            .map_err(DataError::from)
+        })
+        .unwrap();
+    publish(&feed.replace(id, &format!("{id}-moved")));
+
+    let shown = |snapshot: &ReadBack| {
+        let views = app_rules::schedule::exams::exam_views(
+            &snapshot.workspace,
+            &snapshot.school,
+            "2026-3Q",
+        );
+        let exam = views.into_iter().find(|exam| exam.key == renamed).unwrap();
+        let rows = snapshot.workspace["scheduleOverrides"].as_array().unwrap();
+        let live: Vec<_> = rows
+            .iter()
+            .filter(|row| row["deletedAt"].is_null())
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0]["later"], 1);
+        assert_eq!(live[0]["base"]["later"], 2);
+        let target = live[0]["targetKey"].as_str().unwrap().to_owned();
+        (exam.kind, exam.room, target)
+    };
+    let own = |kind: &str, target: &str| (kind.into(), "Personal room".into(), target.to_owned());
+    assert_eq!(shown(&service.read_back().unwrap()), own("exam", &key));
+    let mark = WorkspaceIntent::MarkSession {
+        key: renamed.clone(),
+        mark: "quiz".into(),
+    };
+    assert_eq!(shown(&mutate(&service, mark)), own("quiz", &renamed));
+    let undo = WorkspaceIntent::UndoMarkSession {
+        key: renamed.clone(),
+    };
+    assert_eq!(shown(&mutate(&service, undo)), own("exam", &key));
+}
+
 /// A course of the person's own has no school room: its meeting takes the room.
 #[test]
 fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {

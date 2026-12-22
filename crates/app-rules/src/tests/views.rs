@@ -7,9 +7,8 @@ use crate::schedule::calendar::academic_year_calendar;
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::credits::declared_term_credits;
 use crate::schedule::exams::{
-    adopted_exam_override, corrected_exam_override, exam_association, exam_views,
-    linked_exam_override, marked_session_override, removed_exam_override, upcoming_exams,
-    ExamCorrection, ExamView,
+    corrected_exam_override, effective_change, exam_association, exam_views, linked_exam_override,
+    marked_session_override, removed_exam_override, upcoming_exams, ExamCorrection, ExamView,
 };
 use crate::schedule::lesson_plan::{course_classes, ClassDayDraft, ClassDayEdit, ClassStatus};
 use crate::schedule::occurrence::problems::{schedule_problems, ScheduleProblemKind};
@@ -712,11 +711,19 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(rows[0].room, "W9-101");
     // A recorded base no rule can read is not taken for none: writing today's
     // timetable over it would hide what the person corrected.
+    // Neither is a change that misses anything else.
     let mut unreadable = data.clone();
-    unreadable["scheduleOverrides"] = json!([{"id":"o","targetKey":"exam","targetKind":"exam",
-        "date":"2026-04-14","hidden":false,"base":{"date":"2026-04-10"}}]);
-    let school = SchoolReads::fixture(&unreadable);
-    assert!(marked_session_override(&unreadable, &school, "exam", "quiz").is_err());
+    for change in [
+        json!({"date":"2026-04-14","hidden":false,"base":{"date":"2026-04-10"}}),
+        json!({"date":"2026-04-14"}),
+    ] {
+        let mut row = json!({"id":"o","targetKey":"exam","targetKind":"exam"});
+        merge_object(&mut row, change);
+        unreadable["scheduleOverrides"] = json!([row]);
+        let school = SchoolReads::fixture(&unreadable);
+        assert!(marked_session_override(&unreadable, &school, "exam", "quiz").is_err());
+        assert!(linked_exam_override(&unreadable, &school, "exam", None).is_err());
+    }
 
     data["exams"][0]["periods"] = json!([1, 2]);
     data["events"] = stored_rows(
@@ -3285,13 +3292,15 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     let mut data = workspace();
     let row = |id: &str, date: &str| timetable_row(id, "exam", date, [3, 4]);
     data["exams"] = json!([row("final", "2026-04-23")]);
+    let applied = |data: &Value, key: &str| {
+        let school = SchoolReads::fixture(data);
+        let stored = effective_change(data, &school, key).unwrap();
+        stored.map(|stored| stored.row["id"].clone())
+    };
     let save = |data: &mut Value, key: &str, change: Option<Value>| {
-        let adopted = adopted_exam_override(data, &SchoolReads::fixture(data), key);
+        let replaced = applied(data, key);
         let rows = data["scheduleOverrides"].as_array_mut().unwrap();
-        rows.retain(|existing| {
-            existing["targetKey"] != key
-                && Some(existing["id"].as_str().unwrap_or_default()) != adopted.as_deref()
-        });
+        rows.retain(|existing| replaced.as_ref() != Some(&existing["id"]));
         if let Some(mut change) = change {
             change["id"] = json!(format!("override:{key}"));
             rows.push(stored("scheduleOverrides", change));
@@ -3385,13 +3394,8 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     assert!(renamed.conflict.is_some_and(|conflict| !conflict.removed));
     assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final-renamed"]);
     assert_eq!(
-        adopted_exam_override(
-            &data,
-            &SchoolReads::fixture(&data),
-            "reference:final-renamed"
-        )
-        .as_deref(),
-        Some("override:reference:final")
+        applied(&data, "reference:final-renamed"),
+        Some(json!("override:reference:final"))
     );
     // Saving moves the correction to the new key ("use the published date").
     correct(&mut data, "reference:final-renamed", "2026-05-01");

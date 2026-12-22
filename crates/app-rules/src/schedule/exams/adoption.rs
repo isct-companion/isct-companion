@@ -10,39 +10,44 @@ use crate::workspace::rows::{self, Row};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// The id of a correction this exam adopted from a row that left the
-/// timetable, which a save replaces with one under the exam's own key.
-pub fn adopted_exam_override(workspace: &Value, school: &SchoolReads, key: &str) -> Option<String> {
-    exam_row(workspace, school, key)
-        .filter(|row| text(row, "targetKey") != Some(key))
-        .and_then(|row| text(row, "id"))
-        .map(str::to_owned)
+/// A change as stored: the row a write goes to, and what it says.
+pub struct StoredChange<'a> {
+    pub row: &'a Value,
+    pub(crate) change: ScheduleChange,
 }
 
-/// The stored row of the correction that applies to this published exam: its
-/// own, or the one it adopted from the row it replaced.
-pub(super) fn exam_row<'a>(
+/// The stored change that applies to a class session or an exam: the one under
+/// its key, or the one a published exam adopted from the row it replaced. Every
+/// write and every undo starts from it, so they reach the row the screens show;
+/// one no rule can read is an error, never replaced.
+pub fn effective_change<'a>(
     workspace: &'a Value,
     school: &SchoolReads,
     key: &str,
-) -> Option<&'a Value> {
-    stored_change(workspace, key).or_else(|| {
+) -> Result<Option<StoredChange<'a>>, RuleError> {
+    let row = own_row(workspace, key).or_else(|| {
         let (exam, term) = published_row(school, key)?;
         let orphans = Orphans::read(workspace, school);
         let adopted = orphans.adopted_by(workspace, school, exam, &term)?;
         visible_by_id(workspace, ScheduleOverride::FIELD, &adopted.meta.id)
+    });
+    row.map(|row| {
+        let change = rows::read(row)?;
+        Ok(StoredChange { row, change })
     })
+    .transpose()
 }
 
+/// The change stored under `key` itself.
 pub(crate) fn existing_override(
     workspace: &Value,
     key: &str,
 ) -> Result<Option<ScheduleChange>, RuleError> {
-    stored_change(workspace, key).map(rows::read).transpose()
+    own_row(workspace, key).map(rows::read).transpose()
 }
 
 /// The stored row of every change by the key it names, for a list that looks
-/// up each of its exams (`stored_change`).
+/// up each of its exams (`own_row`).
 pub(super) fn stored_changes(workspace: &Value) -> HashMap<&str, &Value> {
     let mut changes = HashMap::new();
     let rows = array(workspace, ScheduleOverride::FIELD).iter();
@@ -54,8 +59,7 @@ pub(super) fn stored_changes(workspace: &Value) -> HashMap<&str, &Value> {
     changes
 }
 
-/// The stored row of the change to `key`, for a write that keeps what it holds.
-pub(super) fn stored_change<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
+fn own_row<'a>(workspace: &'a Value, key: &str) -> Option<&'a Value> {
     array(workspace, ScheduleOverride::FIELD)
         .iter()
         .find(|row| visible(row) && text(row, "targetKey") == Some(key))
@@ -149,7 +153,7 @@ fn uncorrected_rows(workspace: &Value, school: &SchoolReads, identity: &Identity
         .of(&identity.term)
         .filter(|exam| {
             row_identity(exam, &identity.term) == *identity
-                && stored_change(workspace, exam.key()).is_none()
+                && own_row(workspace, exam.key()).is_none()
         })
         .count()
 }

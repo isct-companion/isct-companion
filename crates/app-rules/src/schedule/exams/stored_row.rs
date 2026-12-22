@@ -1,15 +1,14 @@
 //! Where every change to an exam starts and ends: the exam as published, the
 //! row that keeps what the person already stored, and whether anything
 //! personal is left to store. Nothing here writes the row.
-use super::adoption::{exam_row, existing_override, stored_change};
+use super::adoption::{effective_change, existing_override, StoredChange};
 use super::correction::{base_record, base_schedule, removed_view};
 use super::published::{published_row, source_view_with, TermCourses};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{ExamBase, ScheduleChange};
+use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::periods::teaching_periods;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 pub(super) const EXAM_SCHEDULE_FIELDS: [&str; 5] =
@@ -51,7 +50,8 @@ pub(super) fn override_base(
     school: &SchoolReads,
     source: &ExamView,
 ) -> Result<Map<String, Value>, RuleError> {
-    let existing = exam_row(workspace, school, &source.key);
+    let stored = effective_change(workspace, school, &source.key)?;
+    let existing = stored.as_ref().map(|stored| stored.row);
     let mut row = Map::new();
     row.insert("targetKey".into(), source.key.clone().into());
     row.insert("targetKind".into(), "exam".into());
@@ -68,14 +68,10 @@ pub(super) fn override_base(
             row.insert(field.into(), value.clone());
         }
     }
-    let schedule = match existing.and_then(|row| row.get("base")) {
-        Some(base) if !base.is_null() => {
-            let base = ExamBase::deserialize(base)
-                .map_err(|error| RuleError::corrupt(format!("exam correction base: {error}")))?;
-            base_schedule(&base)
-        }
-        _ => source.source.clone(),
-    };
+    let base = stored
+        .as_ref()
+        .and_then(|stored| stored.change.base.as_ref());
+    let schedule = base.map_or_else(|| source.source.clone(), base_schedule);
     row.insert("base".into(), base_record(source, &schedule));
     row.insert("hidden".into(), false.into());
     Ok(row)
@@ -97,9 +93,12 @@ pub(super) fn finish_override(row: Map<String, Value>) -> Result<Option<Value>, 
 
 /// A class session's override without its mark: identity and the
 /// corrections the user made to it.
-pub(super) fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
+pub(super) fn session_override_base(
+    stored: Option<&StoredChange>,
+    key: &str,
+) -> Map<String, Value> {
     let mut row = Map::new();
-    if let Some(existing) = stored_change(workspace, key).and_then(Value::as_object) {
+    if let Some(existing) = stored.and_then(|stored| stored.row.as_object()) {
         // Before exams kept their own fields, the exam form wrote its date,
         // time and room onto the session itself. On a marked session with no
         // `exam` yet those fields are the exam's: they are left behind here,
