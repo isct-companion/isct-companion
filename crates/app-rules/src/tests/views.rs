@@ -807,12 +807,16 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(shown, [("2027-04-13", "Moved")]);
 
     // Classes moved to one day come in the order of their keys, so what they
-    // clash with names them in the same order on every read.
+    // clash with names them in the same order on every read. Each takes its
+    // own quarter hour: one course has one session in a slot.
     let mut rows = Vec::new();
     let mut moves = Vec::new();
+    let quarters = [
+        "08:50", "09:05", "09:20", "09:35", "09:50", "10:05", "10:20",
+    ];
     for index in 0..6 {
         rows.push(json!({"days":[1],"periods":[1,2],"room":format!("M-10{index}")}));
-        moves.push(json!({"id":format!("move-{index}"),"targetKey":format!("course-weekly-{index}-2026-04-13"),"targetKind":"course","date":"2026-04-14","title":format!("Class {index}"),"hidden":false}));
+        moves.push(json!({"id":format!("move-{index}"),"targetKey":format!("course-weekly-{index}-2026-04-13"),"targetKind":"course","date":"2026-04-14","startTime":quarters[index],"endTime":quarters[index + 1],"title":format!("Class {index}"),"hidden":false}));
     }
     moves.reverse();
     data["courses"][0]["meetings"] = meetings(json!(rows));
@@ -3451,6 +3455,109 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     assert!(exam_views(&data, &SchoolReads::fixture(&data), "2026-1Q")
         .iter()
         .any(|view| view.key == "reference:final-renamed" && view.course_id.is_none()));
+}
+
+/// One course has one session in a time slot, in one state, however many
+/// sources put one there: an exam-week day the person added holds its weekly
+/// session (cancelled by the exam weeks) and itself, and a session moved onto
+/// it adds a third. The calendar and the course page show the same one, and
+/// the person's mark on it is what it shows.
+#[test]
+fn a_course_has_one_session_per_slot_in_one_state() {
+    let mut data = workspace();
+    data["courses"][0]["meetings"] = meetings(json!([
+        {"days":[1],"startTime":"15:25","endTime":"17:05","room":"W9-326"},
+        {"days":[4],"startTime":"15:25","endTime":"17:05","room":"W9-326"}
+    ]));
+    // After the teaching weeks (to 05-27): a class on Thursday 05-28, none on
+    // Monday 06-01, and the final exam moved from Monday 06-08 to Thursday
+    // 06-04, where the person cancelled the class they had added.
+    data["courses"][0]["overrides"] =
+        json!({"extraClasses":["2026-05-28","2026-06-01","2026-06-04","2026-06-08"]});
+    mark_session(&mut data, "course-extra-2026-06-01", "cancelled");
+    mark_session(&mut data, "course-extra-2026-06-04", "cancelled");
+    let shown = |data: &Value, date: &str| {
+        let days = days_between(data, date, date);
+        let blocks = days[0].occurrences.iter();
+        blocks
+            .map(|block| (block.key.clone(), block.mark))
+            .collect::<Vec<_>>()
+    };
+    let classes = |data: &Value, date: &str| {
+        let school = SchoolReads::fixture(data);
+        let classes = course_classes(data, &school, "course").unwrap();
+        classes
+            .into_iter()
+            .filter(|class| class.date == date)
+            .map(|class| (class.keys, class.status))
+            .collect::<Vec<_>>()
+    };
+    let one = |key: &str, mark: SessionMark| vec![(key.to_owned(), Some(mark))];
+    let class = |key: &str, status: ClassStatus| vec![(vec![key.to_owned()], status)];
+    // The exam is stored on the session's own exam fields or as its move.
+    let moves = [
+        json!({"mark":"exam","exam":{"date":"2026-06-04"}}),
+        json!({"mark":"exam","date":"2026-06-04","exam":{}}),
+    ];
+    for moved in moves {
+        let rows = data["scheduleOverrides"].as_array_mut().unwrap();
+        rows.retain(|row| row["targetKey"] != "course-extra-2026-06-08");
+        let mut row = moved;
+        row["id"] = json!("moved");
+        row["targetKey"] = json!("course-extra-2026-06-08");
+        rows.push(stored("scheduleOverrides", row));
+
+        let added = "course-extra-2026-05-28";
+        assert_eq!(shown(&data, "2026-05-28"), one(added, SessionMark::Class));
+        assert_eq!(
+            classes(&data, "2026-05-28"),
+            class(added, ClassStatus::Added)
+        );
+        let off = "course-extra-2026-06-01";
+        assert_eq!(shown(&data, "2026-06-01"), one(off, SessionMark::Cancelled));
+        assert_eq!(
+            classes(&data, "2026-06-01"),
+            class(off, ClassStatus::Cancelled)
+        );
+        let exam = "course-extra-2026-06-08";
+        assert_eq!(shown(&data, "2026-06-04"), one(exam, SessionMark::Exam));
+        assert_eq!(classes(&data, "2026-06-04"), class(exam, ClassStatus::Exam));
+    }
+    // The person's mark on the slot's session is the slot's state.
+    mark_session(&mut data, "course-extra-2026-05-28", "cancelled");
+    assert_eq!(
+        shown(&data, "2026-05-28"),
+        one("course-extra-2026-05-28", SessionMark::Cancelled)
+    );
+    // Left alone, an exam-week session stays cancelled and can be marked as
+    // running: the weekly one on the day the added one moved away from.
+    let weekly = "course-weekly-0-2026-06-08";
+    assert_eq!(
+        shown(&data, "2026-06-08"),
+        one(weekly, SessionMark::Cancelled)
+    );
+    mark_session(&mut data, weekly, "class");
+    assert_eq!(shown(&data, "2026-06-08"), one(weekly, SessionMark::Class));
+    // An exam of the timetable the person cancelled holds its slot cancelled
+    // in every view: the weekly class it replaced does not come back beside
+    // it, nor alone where cancelled sessions are left out.
+    data["exams"] = json!([timetable_row("final", "exam", "2026-05-25", [7, 8])]);
+    mark_session(&mut data, "reference:final", "cancelled");
+    assert_eq!(
+        shown(&data, "2026-05-25"),
+        one("reference:final", SessionMark::Cancelled)
+    );
+    let school = SchoolReads::fixture(&data);
+    let held = timetable::calendar_between_with_options(
+        &data,
+        &school,
+        "2026-05-25",
+        "2026-05-25",
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(held[0].occurrences.is_empty());
 }
 
 #[test]

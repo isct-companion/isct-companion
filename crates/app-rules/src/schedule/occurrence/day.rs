@@ -1,5 +1,6 @@
 //! A day's agenda: the classes that take place, the published exams among
 //! them and the person's weekly events.
+use super::conflicts::overlap;
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::events::personal_occurrences;
 use super::sessions::{weekly_session, CourseSessions};
@@ -42,11 +43,19 @@ impl CourseSessions<'_> {
         let mut blocks = self.classes_on(date)?;
         blocks.retain(|block| !gives_way(block, &exams));
         let classes = blocks.len();
-        blocks.extend(
-            exams
-                .into_iter()
-                .filter_map(|exam| published_block(exam, include_cancelled)),
-        );
+        // Whom each block's state comes from: a class session's is the
+        // person's once they changed it; an exam's once they corrected or
+        // marked it.
+        let mut by_person: Vec<bool> = blocks
+            .iter()
+            .map(|block| block.overridden == Some(true))
+            .collect();
+        for exam in exams {
+            if let Some(block) = published_block(exam) {
+                blocks.push(block);
+                by_person.push(exam.edited || exam.mark.is_some());
+            }
+        }
         for block in &mut blocks {
             block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
@@ -54,6 +63,7 @@ impl CourseSessions<'_> {
         for exam in &mut blocks[classes..] {
             exam.usual_room = self.usual_room_if_elsewhere(exam);
         }
+        let mut blocks = one_per_slot(blocks, &by_person, classes)?;
         if !include_cancelled {
             blocks.retain(|block| block.cancelled != Some(true));
         }
@@ -133,6 +143,57 @@ fn gives_way(block: &Occurrence, exams: &[&ExamView]) -> bool {
             .any(|id| block.course_id.as_deref() == Some(id))
 }
 
+/// One session per course and time slot, in one state: of a course's blocks
+/// that share time on the day, only one stays. Its sources can each put a
+/// session there (a weekly meeting, an added date, an intensive day, a
+/// session moved in, a row of the exam timetable), and the kept one is, in
+/// order: one the person changed, so their latest mark on the slot is what
+/// it shows; one that takes place over a cancelled one; a row of the exam
+/// timetable (`blocks[classes..]`) over a class session; the first source.
+/// The others stay stored under their own keys and come back once the kept
+/// one leaves the slot.
+fn one_per_slot(
+    blocks: Vec<Occurrence>,
+    by_person: &[bool],
+    classes: usize,
+) -> Result<Vec<Occurrence>, RuleError> {
+    let rank = |index: usize| {
+        let block = &blocks[index];
+        (
+            by_person[index],
+            block.cancelled != Some(true),
+            index >= classes,
+        )
+    };
+    let mut order: Vec<usize> = (0..blocks.len()).collect();
+    // Stable, so equal ranks keep the sources' order.
+    order.sort_by_key(|&index| std::cmp::Reverse(rank(index)));
+    let mut kept: Vec<usize> = Vec::with_capacity(blocks.len());
+    for index in order {
+        let mut taken = false;
+        for &other in &kept {
+            taken = taken || same_slot(&blocks[other], &blocks[index])?;
+        }
+        if !taken {
+            kept.push(index);
+        }
+    }
+    let keep: Vec<bool> = (0..blocks.len())
+        .map(|index| kept.contains(&index))
+        .collect();
+    Ok(blocks
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(block, keep)| keep.then_some(block))
+        .collect())
+}
+
+/// Two blocks are one course's session at the same time.
+fn same_slot(a: &Occurrence, b: &Occurrence) -> Result<bool, RuleError> {
+    let course = a.course_id.as_deref();
+    Ok(course.is_some() && course == b.course_id.as_deref() && overlap(a, b)?)
+}
+
 /// A class session the person moved, re-roomed or marked as running. A
 /// session they marked as an exam or a quiz says what the timetable says and
 /// gives way to it.
@@ -144,10 +205,10 @@ fn runs_anyway(block: &Occurrence) -> bool {
 
 /// The block of a row of the exam timetable. None for one whose times are not
 /// known, or which does not take place: of those, only the one the person
-/// cancelled can be shown.
-fn published_block(exam: &ExamView, include_cancelled: bool) -> Option<Occurrence> {
+/// cancelled is a block, which holds its slot cancelled.
+fn published_block(exam: &ExamView) -> Option<Occurrence> {
     let cancelled = exam.status != "scheduled";
-    if cancelled && !(include_cancelled && exam.mark.as_deref() == Some("cancelled")) {
+    if cancelled && exam.mark.as_deref() != Some("cancelled") {
         return None;
     }
     let id = exam.course_id.as_ref()?;
