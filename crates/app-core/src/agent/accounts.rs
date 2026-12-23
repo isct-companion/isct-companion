@@ -7,7 +7,7 @@ use super::registry::{Effect, Tool};
 use super::{AgentError, Context};
 use crate::account_setup::{MatrixStage, OtpEntry, SetupStep};
 use app_rules::error::{CoreFailure, ErrorCode};
-use app_school::session::{auth::SchoolAuthProfile, SchoolConnectOutcome, SchoolSignInProblemKind};
+use app_school::{browser::SchoolBrowserEngine, session::auth::SchoolAuthProfile};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,8 @@ pub(super) struct Accounts {
     /// (the person signs in on the school's page), checking, setting-up,
     /// saving, complete, account-mismatch, incomplete, save-failed (the
     /// person retries saving in the app), or unknown (the school's setting
-    /// may have changed: the person checks it on the portal first).
+    /// may have changed: the person checks it on the portal first). Absent
+    /// once the person closed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     otp_reset: Option<String>,
 }
@@ -56,8 +57,9 @@ struct Account {
 
 #[derive(Serialize, JsonSchema)]
 struct Connect {
-    /// connected, refused, needs-web, unreachable, not-saved or stopped.
-    /// Only connected saved anything.
+    /// connected, refused, needs-web, unreachable, not-saved, stopped, or
+    /// failed (the app could not use what was entered or read what is saved;
+    /// it says why on screen). Only connected saved anything.
     outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
@@ -92,27 +94,12 @@ fn cell(index: u8) -> String {
     )
 }
 
-fn reason(outcome: &SchoolConnectOutcome) -> Option<SchoolSignInProblemKind> {
-    match outcome {
-        SchoolConnectOutcome::Refused { reason, .. }
-        | SchoolConnectOutcome::NeedsWeb { reason, .. } => Some(*reason),
-        _ => None,
-    }
-}
-
-fn outcome_name(outcome: &SchoolConnectOutcome) -> &'static str {
-    match outcome {
-        SchoolConnectOutcome::Connected { .. } => "connected",
-        SchoolConnectOutcome::Refused { .. } => "refused",
-        SchoolConnectOutcome::NeedsWeb { .. } => "needs-web",
-        SchoolConnectOutcome::Unreachable { .. } => "unreachable",
-        SchoolConnectOutcome::NotSaved { .. } => "not-saved",
-        SchoolConnectOutcome::Stopped { .. } => "stopped",
-    }
-}
-
 fn accounts(cx: &Context<'_>) -> Result<Accounts, AgentError> {
-    let saved = cx.auth.status().map_err(|error| CoreFailure::of(&error))?;
+    let saved = cx
+        .accounts
+        .auth
+        .status()
+        .map_err(|error| CoreFailure::of(&error))?;
     let sessions = cx.sessions.snapshot();
     let account = |profile| {
         let summary = match profile {
@@ -120,7 +107,7 @@ fn accounts(cx: &Context<'_>) -> Result<Accounts, AgentError> {
             SchoolAuthProfile::TokyoTech => &saved.tokyo_tech,
         };
         let session = sessions.profile(profile);
-        let facts = cx.setup.facts(profile);
+        let facts = cx.accounts.setup.facts(profile);
         Account {
             saved: summary.saved,
             has_otp: summary.has_otp,
@@ -135,8 +122,8 @@ fn accounts(cx: &Context<'_>) -> Result<Accounts, AgentError> {
                 .blocked_until(profile)
                 .map(|until| until.to_rfc3339()),
             last_connect: facts.last_connect.map(|last| Connect {
-                outcome: outcome_name(&last.outcome).into(),
-                reason: reason(&last.outcome).map(|kind| wire_name(&kind)),
+                outcome: last.outcome.into(),
+                reason: last.reason.map(|kind| wire_name(&kind)),
                 at: last.at.to_rfc3339(),
             }),
             form: Form {
@@ -154,7 +141,12 @@ fn accounts(cx: &Context<'_>) -> Result<Accounts, AgentError> {
     Ok(Accounts {
         science: account(SchoolAuthProfile::Science),
         tokyo_tech: account(SchoolAuthProfile::TokyoTech),
-        otp_reset: cx.setup.otp_reset().map(|stage| wire_name(&stage)),
+        otp_reset: cx
+            .accounts
+            .browser
+            .as_ref()
+            .and_then(SchoolBrowserEngine::otp_stage)
+            .map(|stage| wire_name(&stage)),
     })
 }
 
@@ -179,10 +171,13 @@ pub(super) struct OpenArgs {
 }
 
 fn open(cx: &Context<'_>, step: SetupStep) -> Result<Accounts, AgentError> {
-    cx.setup
+    // Read first: once the step opens, the call must not fail any more.
+    let answer = accounts(cx)?;
+    cx.accounts
+        .setup
         .open(step)
         .map_err(|error| CoreFailure::of(&error))?;
-    accounts(cx)
+    Ok(answer)
 }
 
 impl Tool for AccountsOpen {

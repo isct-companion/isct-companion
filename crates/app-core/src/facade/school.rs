@@ -14,8 +14,6 @@ use app_rules::{
     school::{site::SchoolSite, styles::SITES},
     views::preferences::Preference,
 };
-#[cfg(feature = "agent")]
-use app_school::browser::SchoolWebEvent;
 use app_school::{
     browser::{Browser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents},
     session::{
@@ -41,15 +39,7 @@ impl Core {
             ));
         }
         let events = self.events.clone();
-        #[cfg(feature = "agent")]
-        let setup = self.account_setup.clone();
         let events: SchoolWebEvents = Arc::new(move |event| {
-            #[cfg(feature = "agent")]
-            if let SchoolWebEvent::Page(page) = &event {
-                if page.site == SchoolSite::SciencePortal {
-                    setup.enrollment(page.otp.as_ref().map(|otp| otp.stage));
-                }
-            }
             if let Some(events) = &events {
                 let _ = events.emit(event.into());
             }
@@ -145,10 +135,10 @@ impl Core {
     ) -> Result<SchoolConnectOutcome, CredentialMutationError> {
         // Blank fields fill from what the vault holds now, under the
         // account's permit (`SchoolSessions::connect`).
-        let outcome = self.sessions.connect(profile, credentials).await?;
+        let outcome = self.sessions.connect(profile, credentials).await;
         #[cfg(feature = "agent")]
         self.account_setup.connected(profile, &outcome);
-        Ok(outcome)
+        Ok(outcome?)
     }
 
     /// The step of the account form an agent asked for, once.

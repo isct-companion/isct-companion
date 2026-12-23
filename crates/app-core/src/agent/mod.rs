@@ -40,7 +40,10 @@ use app_rules::{
         records::{self, text},
     },
 };
-use app_school::session::{self, auth::SchoolAuthService};
+use app_school::{
+    browser::SchoolBrowserEngine,
+    session::{self, auth::SchoolAuthService},
+};
 use serde_json::Value;
 use setup::AccountSetup;
 use std::sync::Arc;
@@ -132,8 +135,16 @@ pub struct AgentService {
     /// The moment a call answers for; tests fix it.
     now: fn() -> chrono::DateTime<chrono::Utc>,
     sessions: session::SchoolSessions,
-    auth: Arc<SchoolAuthService>,
-    setup: Arc<AccountSetup>,
+    accounts: AccountParts,
+}
+
+/// What the account tools read and open.
+#[derive(Clone)]
+pub(crate) struct AccountParts {
+    pub(crate) auth: Arc<SchoolAuthService>,
+    pub(crate) setup: Arc<AccountSetup>,
+    /// `None` before the shell attached its web view.
+    pub(crate) browser: Option<SchoolBrowserEngine>,
 }
 
 impl AgentService {
@@ -144,8 +155,7 @@ impl AgentService {
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
         sessions: session::SchoolSessions,
-        auth: Arc<SchoolAuthService>,
-        setup: Arc<AccountSetup>,
+        accounts: AccountParts,
     ) -> Self {
         Self {
             store,
@@ -155,8 +165,7 @@ impl AgentService {
             submissions,
             now: app_infra::clock::now,
             sessions,
-            auth,
-            setup,
+            accounts,
         }
     }
 
@@ -189,8 +198,7 @@ impl AgentService {
                 view: &view,
                 now: jst((self.now)())?,
                 sessions: &self.sessions,
-                auth: &self.auth,
-                setup: &self.setup,
+                accounts: &self.accounts,
             },
             args,
         )
@@ -207,8 +215,11 @@ impl Core {
             self.assignment_workspaces.clone(),
             self.submissions.clone(),
             self.sessions().clone(),
-            self.auth.clone(),
-            self.account_setup.clone(),
+            AccountParts {
+                auth: self.auth.clone(),
+                setup: self.account_setup.clone(),
+                browser: self.school_browser().ok(),
+            },
         )
     }
 }
@@ -230,8 +241,7 @@ pub(crate) struct Context<'a> {
     /// One moment for the whole call, in Japan time.
     now: chrono::DateTime<chrono::FixedOffset>,
     sessions: &'a session::SchoolSessions,
-    auth: &'a SchoolAuthService,
-    setup: &'a AccountSetup,
+    accounts: &'a AccountParts,
 }
 
 /// A tool runs on a blocking thread of the shell's runtime; what it awaits

@@ -125,6 +125,14 @@ impl State {
 }
 
 impl SchoolBrowserEngine {
+    /// Where the last enrollment stands or how it ended, its page on screen
+    /// or not; `None` once the person closed it.
+    pub fn otp_stage(&self) -> Option<SchoolOtpStage> {
+        self.0
+            .state
+            .with(|state| state.otp.as_ref().map(|otp| otp.view.stage))
+    }
+
     pub(super) fn start_otp(
         &self,
         browser: BrowserId,

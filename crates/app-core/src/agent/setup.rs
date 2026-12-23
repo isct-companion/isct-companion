@@ -5,18 +5,38 @@ use crate::{
     events::{CoreEvent, EventError, EventSink},
 };
 use app_infra::clock;
-use app_school::{
-    browser::SchoolOtpStage,
-    session::{auth::SchoolAuthProfile, SchoolConnectOutcome},
+use app_school::session::{
+    auth::{SchoolAuthError, SchoolAuthProfile},
+    SchoolConnectOutcome, SchoolSignInProblemKind,
 };
 use chrono::{DateTime, Utc};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How the account's last Connect in this run of the app ended.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct LastConnect {
-    pub(crate) outcome: SchoolConnectOutcome,
+    pub(crate) outcome: &'static str,
+    pub(crate) reason: Option<SchoolSignInProblemKind>,
     pub(crate) at: DateTime<Utc>,
+}
+
+impl LastConnect {
+    fn of(ended: &Result<SchoolConnectOutcome, SchoolAuthError>) -> Self {
+        let (outcome, reason) = match ended {
+            Ok(SchoolConnectOutcome::Connected { .. }) => ("connected", None),
+            Ok(SchoolConnectOutcome::Refused { reason, .. }) => ("refused", Some(*reason)),
+            Ok(SchoolConnectOutcome::NeedsWeb { reason, .. }) => ("needs-web", Some(*reason)),
+            Ok(SchoolConnectOutcome::Unreachable { .. }) => ("unreachable", None),
+            Ok(SchoolConnectOutcome::NotSaved { .. }) => ("not-saved", None),
+            Ok(SchoolConnectOutcome::Stopped { .. }) => ("stopped", None),
+            Err(_) => ("failed", None),
+        };
+        Self {
+            outcome,
+            reason,
+            at: clock::now(),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -31,8 +51,6 @@ struct State {
     asked: Option<SetupStep>,
     science: AccountFacts,
     tokyo_tech: AccountFacts,
-    /// Where the last replacement of the school's OTP setup stands or ended.
-    otp_reset: Option<SchoolOtpStage>,
 }
 
 impl State {
@@ -64,10 +82,15 @@ impl AccountSetup {
     /// Has the app come forward and show `step`.
     pub(crate) fn open(&self, step: SetupStep) -> Result<(), EventError> {
         self.state().asked = Some(step);
-        self.events
-            .as_ref()
-            .ok_or_else(|| EventError::Delivery("the app has no window".into()))?
-            .emit(CoreEvent::AccountSetup)
+        let told = match &self.events {
+            Some(events) => events.emit(CoreEvent::AccountSetup),
+            None => Err(EventError::Delivery("the app has no window".into())),
+        };
+        if told.is_err() {
+            // The agent hears that nothing opened, so nothing may open later.
+            self.state().asked = None;
+        }
+        told
     }
 
     /// The step to open, once: the event may arrive before the page listens.
@@ -79,32 +102,15 @@ impl AccountSetup {
         self.state().account(profile).progress = progress;
     }
 
-    pub(crate) fn connected(&self, profile: SchoolAuthProfile, outcome: &SchoolConnectOutcome) {
-        self.state().account(profile).last_connect = Some(LastConnect {
-            outcome: outcome.clone(),
-            at: clock::now(),
-        });
-    }
-
-    /// The enrollment the portal's page shows. The page drops one the person
-    /// ended: what had not finished by then did not finish.
-    pub(crate) fn enrollment(&self, stage: Option<SchoolOtpStage>) {
-        let mut state = self.state();
-        state.otp_reset = match (stage, state.otp_reset) {
-            (Some(stage), _) => Some(stage),
-            (
-                None,
-                Some(SchoolOtpStage::SignIn | SchoolOtpStage::Checking | SchoolOtpStage::SettingUp),
-            ) => Some(SchoolOtpStage::Incomplete),
-            (None, ended) => ended,
-        };
+    pub(crate) fn connected(
+        &self,
+        profile: SchoolAuthProfile,
+        ended: &Result<SchoolConnectOutcome, SchoolAuthError>,
+    ) {
+        self.state().account(profile).last_connect = Some(LastConnect::of(ended));
     }
 
     pub(crate) fn facts(&self, profile: SchoolAuthProfile) -> AccountFacts {
         self.state().account(profile).clone()
-    }
-
-    pub(crate) fn otp_reset(&self) -> Option<SchoolOtpStage> {
-        self.state().otp_reset
     }
 }

@@ -117,16 +117,17 @@ export function OtpSetupInput({
   const [source, setSource] = useState<OtpSource>("export");
   // A newly saved setup closes the chooser again.
   useEffect(() => setChanging(false), [saved]);
+  // A step waits while a Connect or an image read runs.
+  const openable = disabled || reading ? undefined : step;
   const openStep = useEffectEvent(() => {
-    if (!step) return;
+    if (!openable) return;
     onStep();
-    if (disabled || reading) return;
     setChanging(true);
     setBranch("import");
     setSource("export");
-    if (step === "otp-scan") setCamera(true);
+    if (openable === "otp-scan") setCamera(true);
   });
-  useEffect(() => openStep(), [step]);
+  useEffect(() => openStep(), [openable]);
   const generation = useRef(0);
   useEffect(
     () => () => {
@@ -517,6 +518,7 @@ export function OtpSetupInput({
             {accounts.map((account, index) => (
               <Button
                 key={index}
+                data-trace-sensitive
                 variant="default"
                 onClick={() => choose(account)}
               >

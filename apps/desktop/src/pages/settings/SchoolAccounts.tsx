@@ -174,11 +174,11 @@ function MatrixEditor({
   }, [cameraOpen, recognizing]);
   const openScan = useEffectEvent(() => {
     scan?.();
-    if (disabled || recognizing) return;
     setCameraOpen(true);
     onScanState(true);
   });
-  const scanAsked = Boolean(scan);
+  // It waits while a Connect or an image read runs.
+  const scanAsked = Boolean(scan) && !disabled && !recognizing;
   useEffect(() => {
     if (scanAsked) openScan();
   }, [scanAsked]);
@@ -562,16 +562,17 @@ function Account({
     showLoginPage("science-portal", { otpUsername: draft.username });
   };
   // The form is on screen already; the other steps open inside its fields.
+  const openable = busy || scanning ? undefined : step;
   const openStep = useEffectEvent(() => {
-    if (step === "otp-reset") openOtpSetup();
+    if (openable === "otp-reset") openOtpSetup();
     if (
-      step === "otp-reset" ||
-      step === "science-account" ||
-      step === "tokyo-tech-account"
+      openable === "otp-reset" ||
+      openable === "science-account" ||
+      openable === "tokyo-tech-account"
     )
       onStep();
   });
-  useEffect(() => openStep(), [step]);
+  useEffect(() => openStep(), [openable]);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
   const retryWait = session

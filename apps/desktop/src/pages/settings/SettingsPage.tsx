@@ -31,6 +31,7 @@ import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { FilesSettings } from "./FilesSettings";
 import { NotificationSettings } from "./NotificationSettings";
+import { forgetAccountSetup } from "../../platform/account-setup";
 import { SchoolAccounts, type AccountSetup } from "./SchoolAccounts";
 import { SiteStylesSettings } from "./SiteStylesSettings";
 import { StudyProfileSettings } from "./StudyProfileSettings";
@@ -149,6 +150,11 @@ function SettingsBody({
     if (section === "extensions" && !capabilitiesReady) return;
     if (current !== section) setSection(current);
   }, [current, section, setSection, capabilitiesReady]);
+  // Another section unmounts the account form. A hidden Settings page keeps
+  // it, drafts included, so the form's own cleanup cannot tell the two apart.
+  useEffect(() => {
+    if (current !== "accounts") forgetAccountSetup();
+  }, [current]);
 
   const open = (target: Section, id?: string) => {
     const locked =

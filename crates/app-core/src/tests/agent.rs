@@ -50,6 +50,14 @@ impl Fixture {
         }
     }
 
+    fn accounts(&self) -> AccountParts {
+        AccountParts {
+            auth: self.auth.clone(),
+            setup: Arc::new(super::setup::AccountSetup::new(None)),
+            browser: None,
+        }
+    }
+
     fn service(&self) -> AgentService {
         AgentService::new(
             self.store.clone(),
@@ -58,8 +66,7 @@ impl Fixture {
             self.workspaces(),
             Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
             self.sessions.clone(),
-            self.auth.clone(),
-            Arc::new(super::setup::AccountSetup::new(None)),
+            self.accounts(),
         )
     }
 
@@ -265,13 +272,16 @@ fn every_tool_declares_object_schemas_and_its_effect() {
             assert!(tool.idempotent && !tool.destructive, "{}", tool.name);
         }
         // Whatever a client's approval mode, a call that can change the
-        // school (an LMS write, a dev build's school_send) asks the person.
+        // school (an LMS write, a dev build's school_send) asks the person,
+        // and so does one that opens a school account's sign-in.
         let asks = tool.meta.get("anthropic/requiresUserInteraction") == Some(&json!(true));
-        let changes_school = !matches!(tool.effect, Effect::Read | Effect::LocalWrite);
-        assert_eq!(asks, changes_school, "{}", tool.name);
+        let sensitive = !matches!(tool.effect, Effect::Read | Effect::LocalWrite);
+        assert_eq!(asks, sensitive, "{}", tool.name);
         if asks {
+            // Opening the form changes nothing yet; the rest may.
+            let changes = tool.name != "accounts_open";
             assert!(
-                tool.destructive && tool.open_world && !tool.read_only,
+                tool.destructive == changes && tool.open_world == changes && !tool.read_only,
                 "{}",
                 tool.name
             );
@@ -592,8 +602,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 view,
                 now: jst(monday_morning()).unwrap(),
                 sessions: &fixture.sessions,
-                auth: &fixture.auth,
-                setup: &super::setup::AccountSetup::new(None),
+                accounts: &fixture.accounts(),
             };
             tool.run(&cx, args.clone()).unwrap()
         };

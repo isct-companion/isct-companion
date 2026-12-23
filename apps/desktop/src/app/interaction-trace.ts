@@ -23,13 +23,11 @@ const BACKEND_EVENTS = [
   "exam-account",
 ];
 const SECRET_KEY = /pass|secret|token|cookie|credential|otp|auth/i;
-/** Commands whose arguments are what the person typed, pasted or scanned,
- * under keys that do not say so. */
-const SECRET_COMMANDS = new Set([
-  "import_school_otp",
-  "parse_school_matrix",
-  "change_credential_backup_password",
-]);
+/** Commands that carry what the person typed, pasted or scanned, or whose
+ * account it is, under keys that do not say so: neither their arguments nor
+ * their answers are recorded. */
+const SECRET_COMMAND =
+  /matrix|otp|credential|connect_school|open_school_site|school_web_page/;
 const INTERACTIVE =
   "button,a,[role],input,select,textarea,label,summary,[data-testid]";
 
@@ -142,10 +140,11 @@ export async function tracedInvoke<T>(
   if (!installed) return run();
   const id = ++invokeSeq;
   const started = performance.now();
+  const secret = SECRET_COMMAND.test(cmd);
   traceEvent("invoke", {
     id,
     cmd,
-    args: SECRET_COMMANDS.has(cmd) ? "[redacted]" : summarize(args),
+    args: secret ? "[redacted]" : summarize(args),
   });
   try {
     const result = await run();
@@ -153,7 +152,7 @@ export async function tracedInvoke<T>(
       id,
       cmd,
       ms: Math.round(performance.now() - started),
-      result: summarize(result, 2),
+      result: secret ? "[redacted]" : summarize(result, 2),
     });
     return result;
   } catch (error) {
