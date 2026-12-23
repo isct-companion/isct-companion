@@ -3,6 +3,7 @@
 //! course's days, each as the person changed it. A session keeps the key it
 //! is made under here wherever it moves, and stored changes name it by that.
 use super::change::changed;
+use super::conflicts::overlap;
 use super::contracts::Occurrence;
 use super::courses::{course_occurrence, meeting_occurrence, scheduled_courses};
 use crate::error::RuleError;
@@ -11,7 +12,9 @@ use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::{enrolments, placement_terms};
-use crate::workspace::contracts::{Course, IntensiveSchedule, Meeting, ScheduleChange};
+use crate::workspace::contracts::{
+    Course, IntensiveSchedule, Meeting, ScheduleChange, ScheduleOverride,
+};
 use crate::workspace::dates::{parse_civil_date, weekday};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
 use crate::workspace::records::text;
@@ -31,6 +34,8 @@ pub(crate) struct CourseSessions<'a> {
     changes: BTreeMap<String, ScheduleChange>,
     /// The keys of the sessions a change puts on another day, by that day.
     moved: HashMap<String, Vec<String>>,
+    /// When each stored change was last saved, by its target key.
+    changed_at: HashMap<String, String>,
     intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
 }
@@ -72,6 +77,9 @@ impl<'a> CourseSessions<'a> {
             periods: teaching_periods(workspace)?,
             changes,
             moved,
+            changed_at: rows::all::<ScheduleOverride>(workspace)
+                .map(|row| (row.change.target_key, row.meta.updated_at))
+                .collect(),
             intensive: rows::all(workspace).collect(),
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
@@ -98,6 +106,49 @@ impl<'a> CourseSessions<'a> {
         }
         blocks.retain(|block| block.date == date);
         Ok(blocks)
+    }
+
+    /// When the person last changed the session or exam `key`.
+    pub(super) fn changed(&self, key: &str) -> Changed {
+        match self.changed_at.get(key) {
+            Some(at) => Changed {
+                drafted: false,
+                at: at.clone(),
+            },
+            None => Changed {
+                drafted: true,
+                at: String::new(),
+            },
+        }
+    }
+
+    /// Slotledger `kgtded`: the course's other class sessions in the slot
+    /// the session `key` holds, as its stored change puts it, that carry a
+    /// change of the person's. Saving a change to `key` clears theirs, so the
+    /// slot keeps one of the person's states and the rest is worked out from
+    /// the school's sources again.
+    fn slot_rivals(&self, key: &str) -> Result<Vec<String>, RuleError> {
+        let Some(session) = self.original(key)? else {
+            return Ok(Vec::new());
+        };
+        let held = match self.changes.get(key) {
+            Some(change) => self.edited(session, change),
+            None => Some(session),
+        };
+        let Some(held) = held else {
+            return Ok(Vec::new());
+        };
+        let mut rivals = Vec::new();
+        for block in self.classes_on(&held.date)? {
+            if block.key != key
+                && self.changes.contains_key(&block.key)
+                && block.course_id == held.course_id
+                && overlap(&block, &held)?
+            {
+                rivals.push(block.key);
+            }
+        }
+        Ok(rivals)
     }
 
     /// The session a stored key names, at its original date.
@@ -327,6 +378,29 @@ pub fn session_with(
             None => Some(session),
         }),
     )
+}
+
+/// The class sessions whose stored changes saving a change to `key` clears
+/// (`CourseSessions::slot_rivals`), read from `workspace` with that change in
+/// place. Empty for an exam of the timetable: its row also links the course.
+pub(crate) fn slot_rivals(
+    workspace: &Value,
+    rooms: &Rooms,
+    key: &str,
+) -> Result<Vec<String>, RuleError> {
+    match session_source(workspace, rooms, key)? {
+        Some((sessions, _)) => sessions.slot_rivals(key),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// When the person last changed a session, to tell two of their changes in
+/// one slot apart; older orders first. A change still being drafted has no
+/// stored time and is the latest.
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Changed {
+    drafted: bool,
+    at: String,
 }
 
 /// The course and the meeting behind the weekly class session `key` names, the

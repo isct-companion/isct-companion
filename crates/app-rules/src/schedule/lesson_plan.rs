@@ -15,7 +15,9 @@ use crate::error::RuleError;
 use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::exams::{marked_session_override, published_exam_views};
-use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
+use crate::schedule::occurrence::{
+    slot_rivals, AgendaOptions, CourseSessions, OccurrenceKind, SessionMark,
+};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::contracts::{Course, ScheduleChange};
 use crate::workspace::records::{text, visible};
@@ -403,8 +405,7 @@ impl SessionMark {
     }
 }
 
-/// Workspace fields a class day never reads, left out of a preview's copy so
-/// previewing stays cheap.
+/// Workspace fields a class day never reads.
 const UNREAD_BY_CLASS_DAYS: &[&str] = &[
     "materials",
     "lmsCourses",
@@ -437,13 +438,27 @@ pub fn with_class_draft(
     course_id: &str,
     draft: &ClassDayDraft,
 ) -> Result<Value, RuleError> {
-    let mut preview: serde_json::Map<String, Value> = workspace
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
-        .map(|(field, value)| (field.clone(), value.clone()))
-        .collect();
+    class_draft_preview(workspace, school, course_id, draft).map(|(preview, _)| preview)
+}
+
+/// The class sessions whose changes saving `draft` clears: those its marks
+/// share a slot with (slotledger `kgtded`).
+pub fn class_draft_clears(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    draft: &ClassDayDraft,
+) -> Result<Vec<String>, RuleError> {
+    class_draft_preview(workspace, school, course_id, draft).map(|(_, cleared)| cleared)
+}
+
+fn class_draft_preview(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    draft: &ClassDayDraft,
+) -> Result<(Value, Vec<String>), RuleError> {
+    let mut preview = class_day_copy(workspace);
     let dates = rows::shown::<Course>(workspace, course_id)
         .map(|course| drafted_extra_dates(&course, draft))
         .unwrap_or_default();
@@ -461,20 +476,132 @@ pub fn with_class_draft(
         }
         course["overrides"]["extraClasses"] = json!(dates);
     }
-    let mut preview = Value::Object(preview);
+    let drafted: Vec<&str> = draft.marks.iter().map(|mark| mark.key.as_str()).collect();
+    let mut cleared = Vec::new();
     for DayMark { key, mark } in &draft.marks {
         let row = marked_session_override(&preview, school, key, mark.as_str())?;
-        let overrides = preview["scheduleOverrides"]
-            .as_array_mut()
-            .map(std::mem::take)
-            .unwrap_or_default();
-        preview["scheduleOverrides"] = overrides
-            .into_iter()
-            .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
-            .chain(row)
-            .collect();
+        for rival in put_session_change(&mut preview, school, key, row)? {
+            if !drafted.contains(&rival.as_str()) && !cleared.contains(&rival) {
+                cleared.push(rival);
+            }
+        }
     }
-    Ok(preview)
+    Ok((preview, cleared))
+}
+
+/// The class sessions whose changes saving `row` as the change to the
+/// session `key` clears (slotledger `kgtded`): the person's other changes in
+/// the slot it holds then, whose sessions go back to what the school's
+/// sources make of them.
+pub fn slot_changes_cleared(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    row: Option<&Value>,
+) -> Result<Vec<String>, RuleError> {
+    put_session_change(&mut class_day_copy(workspace), school, key, row.cloned())
+}
+
+/// Puts `row` in `preview` as the change to the session `key`, takes out the
+/// changes it clears and names them.
+fn put_session_change(
+    preview: &mut Value,
+    school: &SchoolReads,
+    key: &str,
+    row: Option<Value>,
+) -> Result<Vec<String>, RuleError> {
+    replace_change(preview, key, row);
+    let rivals = slot_rivals(preview, &school.rooms, key)?;
+    for rival in &rivals {
+        replace_change(preview, rival, None);
+    }
+    Ok(rivals)
+}
+
+fn replace_change(preview: &mut Value, key: &str, row: Option<Value>) {
+    let overrides = preview["scheduleOverrides"]
+        .as_array_mut()
+        .map(std::mem::take)
+        .unwrap_or_default();
+    preview["scheduleOverrides"] = overrides
+        .into_iter()
+        .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key)))
+        .chain(row)
+        .collect();
+}
+
+/// The workspace without what class days never read, so previewing stays
+/// cheap.
+fn class_day_copy(workspace: &Value) -> Value {
+    Value::Object(
+        workspace
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
+            .map(|(field, value)| (field.clone(), value.clone()))
+            .collect(),
+    )
+}
+
+/// `draft` with each date it adds on which the course has a session of its
+/// own that the school's calendar cancels (an exam week, a closed day)
+/// marking that session as held instead (slotledger `kgtded`): the slot
+/// keeps one session, and taking the mark away brings back the calendar's.
+pub fn held_instead_of_added(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    mut draft: ClassDayDraft,
+) -> Result<ClassDayDraft, RuleError> {
+    let Some(course) = rows::shown::<Course>(workspace, course_id) else {
+        return Ok(draft);
+    };
+    let mut added = Vec::new();
+    for date in std::mem::take(&mut draft.add) {
+        let keys = calendar_cancelled(workspace, school, &course, &date)?;
+        if keys.is_empty() {
+            added.push(date);
+            continue;
+        }
+        draft.marks.retain(|mark| !keys.contains(&mark.key));
+        draft.marks.extend(keys.into_iter().map(|key| DayMark {
+            key,
+            mark: SessionMark::Class,
+        }));
+    }
+    draft.add = added;
+    Ok(draft)
+}
+
+/// The course's own class sessions on `date` that stand cancelled by the
+/// school's sources alone.
+fn calendar_cancelled(
+    workspace: &Value,
+    school: &SchoolReads,
+    course: &Course,
+    date: &str,
+) -> Result<Vec<String>, RuleError> {
+    let options = AgendaOptions {
+        include_personal: false,
+        include_cancelled_courses: true,
+    };
+    let mut keys = Vec::new();
+    for term in course_terms(workspace, course) {
+        let sessions = CourseSessions::new(workspace, &school.rooms, &term)?;
+        let published = published_exam_views(workspace, school, &term);
+        for block in sessions.agenda_on(date, &published, options)? {
+            if block.kind == OccurrenceKind::Course
+                && block.course_id.as_deref() == Some(course.meta.id.as_str())
+                && block.cancelled == Some(true)
+                && block.overridden != Some(true)
+                && !keys.contains(&block.key)
+            {
+                keys.push(block.key);
+            }
+        }
+    }
+    Ok(keys)
 }
 
 /// Quick add: the first day after the course's last class day on which the

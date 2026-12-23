@@ -3,7 +3,7 @@
 use super::conflicts::overlap;
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::events::personal_occurrences;
-use super::sessions::{weekly_session, CourseSessions};
+use super::sessions::{weekly_session, Changed, CourseSessions};
 use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
@@ -46,14 +46,15 @@ impl CourseSessions<'_> {
         // Whom each block's state comes from: a class session's is the
         // person's once they changed it; an exam's once they corrected or
         // marked it.
-        let mut by_person: Vec<bool> = blocks
+        let mut by_person: Vec<Option<Changed>> = blocks
             .iter()
-            .map(|block| block.overridden == Some(true))
+            .map(|block| (block.overridden == Some(true)).then(|| self.changed(&block.key)))
             .collect();
         for exam in exams {
             if let Some(block) = published_block(exam) {
+                by_person
+                    .push((exam.edited || exam.mark.is_some()).then(|| self.changed(&block.key)));
                 blocks.push(block);
-                by_person.push(exam.edited || exam.mark.is_some());
             }
         }
         for block in &mut blocks {
@@ -147,21 +148,24 @@ fn gives_way(block: &Occurrence, exams: &[&ExamView]) -> bool {
 /// that share time on the day, only one stays. Its sources can each put a
 /// session there (a weekly meeting, an added date, an intensive day, a
 /// session moved in, a row of the exam timetable), and the kept one is, in
-/// order: one the person changed, so their latest mark on the slot is what
-/// it shows; one that takes place over a cancelled one; a row of the exam
-/// timetable (`blocks[classes..]`) over a class session; the first source.
-/// The others stay stored under their own keys and come back once the kept
-/// one leaves the slot.
+/// order: one the person changed, so their mark on the slot is what it
+/// shows; one that takes place over a cancelled one, so a slot left
+/// uncertain shows a class rather than hiding one; of the person's, the one
+/// they changed last; a row of the exam timetable (`blocks[classes..]`) over
+/// a class session; the first source. Saving a change clears the person's
+/// other changes in its slot (`slot_rivals`), so two remain only when the
+/// school's sources or another device bring them together.
 fn one_per_slot(
     blocks: Vec<Occurrence>,
-    by_person: &[bool],
+    by_person: &[Option<Changed>],
     classes: usize,
 ) -> Result<Vec<Occurrence>, RuleError> {
     let rank = |index: usize| {
         let block = &blocks[index];
         (
-            by_person[index],
+            by_person[index].is_some(),
             block.cancelled != Some(true),
+            by_person[index].clone().unwrap_or_default(),
             index >= classes,
         )
     };
