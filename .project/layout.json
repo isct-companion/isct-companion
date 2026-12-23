@@ -13,7 +13,7 @@
  {"kind":"object","name":"旧数据读取分支","def":"新版本为读取旧格式数据而保留的代码"},
  {"kind":"object","name":"条目内的未知属性","def":"后来版本加在列表条目上、本版本不认识的属性"},
  {"kind":"object","name":"记录副本","def":"同一条用户记录在两台设备或云端的两份内容"}]},
-{"id":"t6","title":"桌面界面、设置与关于","kind":"design","desc":"桌面端的质感与外壳，以及设置、工具、关于和反馈入口","members":["approach/desktop-about-page","approach/desktop-close-window","approach/desktop-tools-page","approach/feedback-google-form","approach/settings-layering","d/0n9dsj","d/bt8c1x","goal/desktop-polish-direction"],"names":[
+{"id":"t6","title":"桌面界面、设置与关于","kind":"design","desc":"桌面端的质感与外壳，以及设置、工具、关于和反馈入口","members":["approach/desktop-about-page","approach/desktop-close-window","approach/desktop-tools-page","approach/feedback-google-form","approach/settings-layering","d/0n9dsj","d/15zzt8","d/bt8c1x","goal/desktop-polish-direction"],"names":[
  {"kind":"cond","name":"桌面系统","def":"桌面 App 运行的操作系统"},
  {"kind":"cond","name":"运行端","def":"界面所在的平台，取值为桌面或移动"},
  {"kind":"object","name":"关于页","def":"桌面「关于」页"},
