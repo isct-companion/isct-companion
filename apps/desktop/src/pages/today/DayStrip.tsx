@@ -1,29 +1,20 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { deadlineTone } from "../../components/DueChip";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   blockHalves,
   dayShort,
   type Block,
 } from "../../components/timetable/timetable";
-import {
-  ContextMenu,
-  ErrorBanner,
-  Input,
-  UiButton,
-  cx,
-} from "../../components/ui";
+import { ErrorBanner, Input, UiButton, cx } from "../../components/ui";
 import { t } from "../../i18n";
-import {
-  addCivilDays,
-  formatJst,
-  jstClock,
-  tokyoDate,
-} from "../../lib/civil-date";
-import type { Assignment, Workspace } from "../../lib/model";
-import type { TaskView } from "../../platform/core-query";
-import { openWork, workActions, type HideAssignment } from "./open-work";
+import { addCivilDays, formatJst } from "../../lib/civil-date";
 import {
   SessionButton,
   SessionDetail,
@@ -39,35 +30,6 @@ const WEEK = 7 * DAY;
 /** Weeks the strip reaches on either side of this one: a year. */
 const REACH = 52;
 
-type Deadline = {
-  assignment: Assignment;
-  color?: string;
-  course?: string;
-  time: string;
-  tone: string;
-};
-
-/** Work still to hand in, by the day it is due. */
-function deadlinesByDay(data: Workspace, tasks: TaskView | undefined) {
-  const days = new Map<string, Deadline[]>();
-  for (const { assignment, course, deadline } of openWork(data, tasks)) {
-    if (!deadline) continue;
-    const at = new Date(deadline.at);
-    const date = tokyoDate(at);
-    const due = {
-      assignment,
-      color: course?.color,
-      course: course?.title,
-      time: jstClock(at),
-      tone: deadlineTone(deadline),
-    };
-    days.set(date, [...(days.get(date) ?? []), due]);
-  }
-  for (const due of days.values())
-    due.sort((left, right) => left.time.localeCompare(right.time));
-  return days;
-}
-
 type Shared = {
   today: string;
   /** The day the page shows beside the strip. */
@@ -76,21 +38,15 @@ type Shared = {
   active: boolean;
   locale: string;
   sessions: Sessions;
-  deadlines: ReadonlyMap<string, readonly Deadline[]>;
-  openTask: (assignmentId: string) => void;
-  hideAssignment: HideAssignment;
 };
 
-/** Every day side by side, scrolled sideways without an end: its sessions,
- * and what is due that day under the course it belongs to. Opens with today
- * in the middle. */
-export function DayStrip({
-  data,
-  tasks,
-  ...shared
-}: Omit<Shared, "deadlines"> & { data: Workspace; tasks?: TaskView }) {
-  const { today, date, choose } = shared;
+/** Every day's classes side by side, scrolled sideways without an end. Opens
+ * with today in the middle. What is due stays in the deadline chart and the
+ * list beside the page. */
+export function DayStrip(shared: Shared) {
+  const { today, date, choose, locale } = shared;
   const host = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const glideTo = useSidewaysScroll(host);
   const monday = mondayOf(today);
   const weeks = useVirtualizer({
@@ -117,7 +73,23 @@ export function DayStrip({
     shown.current = date;
     glideTo(middleOf(date));
   }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
-  const deadlines = deadlinesByDay(data, tasks);
+  // The way back appears once today has left the strip's view.
+  const [todayOut, setTodayOut] = useState(false);
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const check = () => {
+      const centre = middleOf(today) + element.clientWidth / 2;
+      setTodayOut(
+        centre < element.scrollLeft ||
+          centre > element.scrollLeft + element.clientWidth,
+      );
+    };
+    check();
+    element.addEventListener("scroll", check, { passive: true });
+    return () => element.removeEventListener("scroll", check);
+  }, [today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const away = todayOut || date !== today;
   const drawn = weeks.getVirtualItems();
   return (
     <section className="todaySection" data-today-section="days">
@@ -130,14 +102,33 @@ export function DayStrip({
           >
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </UiButton>
-          <Input
-            type="date"
-            aria-label={t("common.date")}
-            value={date}
-            onChange={(event) =>
-              event.target.value && choose(event.target.value)
-            }
-          />
+          {/* The day in the app's own format; the system's date picker opens
+              from it, since a date field shows the system's format. */}
+          <span className="stripDate">
+            <UiButton
+              className="toolPillLabel"
+              aria-label={t("common.date")}
+              onClick={() => {
+                try {
+                  picker.current?.showPicker();
+                } catch {
+                  picker.current?.focus();
+                }
+              }}
+            >
+              {formatJst(date, locale, { date: true, weekday: "short" })}
+            </UiButton>
+            <Input
+              ref={picker}
+              type="date"
+              tabIndex={-1}
+              aria-hidden
+              value={date}
+              onChange={(event) =>
+                event.target.value && choose(event.target.value)
+              }
+            />
+          </span>
           <UiButton
             aria-label={t("today.nextDay")}
             onClick={() => choose(addCivilDays(date, 1))}
@@ -146,7 +137,8 @@ export function DayStrip({
           </UiButton>
         </div>
         <UiButton
-          className="textButton"
+          className="textButton stripBack"
+          inert={!away}
           onClick={() =>
             date === today ? glideTo(middleOf(today)) : choose(today)
           }
@@ -172,7 +164,6 @@ export function DayStrip({
             <StripWeek
               key={index}
               monday={addCivilDays(monday, 7 * (index - REACH))}
-              deadlines={deadlines}
               {...shared}
             />
           ))}
@@ -182,11 +173,7 @@ export function DayStrip({
   );
 }
 
-function StripWeek({
-  monday,
-  deadlines,
-  ...shared
-}: Shared & { monday: string }) {
+function StripWeek({ monday, ...shared }: Shared & { monday: string }) {
   const { today, date: chosen, choose, locale } = shared;
   const week = useWeek(monday, shared.active);
   return (
@@ -229,8 +216,8 @@ function StripWeek({
               blocks={(day?.occurrences ?? [])
                 .flatMap(blockHalves)
                 .map(({ block }) => block)}
-              due={deadlines.get(date) ?? []}
-              {...shared}
+              sessions={shared.sessions}
+              tip={date === today}
             />
           </section>
         );
@@ -241,61 +228,30 @@ function StripWeek({
 
 function StripDay({
   blocks,
-  due,
   sessions,
-  openTask,
-  hideAssignment,
-}: Pick<Shared, "sessions" | "openTask" | "hideAssignment"> & {
+  tip,
+}: {
   blocks: readonly Block[];
-  due: readonly Deadline[];
+  sessions: Sessions;
+  /** Today's first class with a right-click menu carries its hint. */
+  tip: boolean;
 }) {
-  // A course that meets twice in a day has its deadlines after the last class.
-  const lastOf = new Map(
-    blocks
-      .filter((block) => block.kind === "course")
-      .map((block) => [block.id, block.key]),
-  );
-  const deadline = (item: Deadline, own: boolean) => (
-    <ContextMenu
-      key={item.assignment.id}
-      actions={workActions(item.assignment.id, hideAssignment)}
+  const tipKey = tip
+    ? blocks.find((block) => sessions.actions(block).length > 0)?.key
+    : undefined;
+  return blocks.map((block) => (
+    <SessionButton
+      key={block.key}
+      block={block}
+      sessions={sessions}
+      tip={block.key === tipKey}
+      className={cx("stripSession", block.kind)}
     >
-      <UiButton
-        className={cx("stripDue", item.tone, own && "own")}
-        style={{ "--course": item.color } as CSSProperties}
-        title={[item.assignment.title, item.course].filter(Boolean).join(" · ")}
-        onClick={() => openTask(item.assignment.id)}
-      >
-        <b>{item.assignment.title}</b>
-        <small>{t("today.dueAt", { time: clockLabel(item.time) })}</small>
-      </UiButton>
-    </ContextMenu>
-  );
-  return (
-    <>
-      {blocks.map((block) => (
-        <div key={block.key}>
-          <SessionButton
-            block={block}
-            sessions={sessions}
-            className={cx("stripSession", block.kind)}
-          >
-            <b>{block.title}</b>
-            <span className="stripMeta">
-              <time>{clockLabel(block.startTime)}</time>
-              <SessionDetail block={block} />
-            </span>
-          </SessionButton>
-          {due
-            .filter(
-              (item) => lastOf.get(item.assignment.courseId) === block.key,
-            )
-            .map((item) => deadline(item, false))}
-        </div>
-      ))}
-      {due
-        .filter((item) => !lastOf.has(item.assignment.courseId))
-        .map((item) => deadline(item, true))}
-    </>
-  );
+      <b>{block.title}</b>
+      <span className="stripMeta">
+        <time>{clockLabel(block.startTime)}</time>
+        <SessionDetail block={block} />
+      </span>
+    </SessionButton>
+  ));
 }

@@ -1441,10 +1441,6 @@ fieldset.sheetCol {
   font-size: calc(var(--type-row-size) * var(--text));
   letter-spacing: -0.01em;
 }
-/* Tabs beside an action belong to the title. */
-.todaySection > header > .uiSegments:not(:last-child) {
-  margin-inline: var(--space-5) auto;
-}
 .todaySection > header > span {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
@@ -2946,19 +2942,7 @@ textarea.codeArea {
 .todayPage > .todayFlow > :nth-child(3) {
   animation-delay: 150ms;
 }
-/* Stepping days slides the day in from the arrow's side (approach/
-   motion-week-swipe). */
-.daySlide {
-  animation: daySlide var(--motion-duration-slow)
-    var(--motion-easing-emphasized) backwards;
-}
-@keyframes daySlide {
-  from {
-    opacity: 0;
-    transform: translate3d(calc(var(--slide, 0) * 24px), 0, 0);
-  }
-}
-/* ---------- Home: the overview beside the day ---------- */
+/* ---------- Home: the overview beside what is to do ---------- */
 .homePage {
   flex: 1;
   display: flex;
@@ -3166,11 +3150,6 @@ textarea.codeArea {
       opacity: 0;
     }
   }
-  @keyframes daySlide {
-    from {
-      opacity: 0;
-    }
-  }
   @keyframes pageIn {
     from {
       opacity: 0;
@@ -3316,13 +3295,6 @@ textarea.codeArea {
   min-height: 26px;
   border: 0;
   background: transparent;
-}
-.toolPill input[type="date"] {
-  height: 26px;
-  min-height: 26px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
 }
 .titleRow .lmsReaderTitle {
   flex: 1;

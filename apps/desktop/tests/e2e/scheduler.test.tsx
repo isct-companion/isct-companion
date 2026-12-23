@@ -211,7 +211,7 @@ describe("The weekly event editor", () => {
 
     const row = await until(() => {
       const node = app!.host.querySelector<HTMLButtonElement>(
-        ".dayAgendaRow.event",
+        ".stripDay.today .stripSession.event",
       );
       if (!node) throw new Error("Today does not show the event.");
       return node;

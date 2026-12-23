@@ -11,7 +11,6 @@ import type { Workspace } from "../../lib/model";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useClock } from "../../platform/use-clock";
 import { useDayChoice } from "./days";
-import { DayTimeline } from "./DayTimeline";
 import { DayWork } from "./DayWork";
 import { useSessions } from "./sessions";
 import { TodayExams } from "./TodayExams";
@@ -26,8 +25,8 @@ const teachingLabel = {
   noClasses: "today.noClasses",
 } as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
 
-/** Today: the overview beside the chosen day, its sessions over the work to
- * hand in. */
+/** Today: the overview beside what is to do, the exams ahead over the work
+ * to hand in. */
 export function HomePage({
   data,
   active,
@@ -56,7 +55,7 @@ export function HomePage({
 } & Pick<ComponentProps<typeof Today>, "announcements">) {
   const now = useClock(active);
   const today = tokyoDate(new Date(now));
-  const { date, slide, choose } = useDayChoice(today);
+  const { date, choose } = useDayChoice(today);
   const dashboard = useTodayAgenda(today, active);
   const { agenda } = dashboard;
   const { locale } = data.settings;
@@ -134,7 +133,6 @@ export function HomePage({
           sessions={sessions}
           open={openLecture}
           openTask={openTask}
-          hideAssignment={hide}
           openAssignments={openAssignments}
           markRecentSeen={
             readOnly
@@ -156,30 +154,22 @@ export function HomePage({
           }
         />
         <div className="daySide">
-          <DayTimeline
-            today={today}
-            date={date}
-            slide={slide}
-            todayRows={agenda?.rows}
-            active={active}
-            locale={locale}
-            sessions={sessions}
-          />
           {agenda && (
-            <DayWork
-              data={data}
-              tasks={agenda.tasks}
-              date={date}
-              openTask={openTask}
-              hideAssignment={hide}
-            >
+            <>
               <TodayExams
                 exams={agenda.exams}
                 today={today}
                 locale={locale}
                 openExam={openExam}
               />
-            </DayWork>
+              <DayWork
+                data={data}
+                tasks={agenda.tasks}
+                date={date}
+                openTask={openTask}
+                hideAssignment={hide}
+              />
+            </>
           )}
         </div>
       </ResizableWorkspace>

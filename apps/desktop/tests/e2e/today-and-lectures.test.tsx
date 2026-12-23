@@ -157,7 +157,7 @@ async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
 }
 
 describe("Today's days", () => {
-  it("steps the timeline alone, and strings every day out beside it", async () => {
+  it("strings every day's classes out, and picks a day from the strip, its arrows or the deadline chart", async () => {
     const today = tokyoDate(new Date());
     const tomorrow = addCivilDays(today, 1);
     const workspace = lectureWorkspace();
@@ -199,8 +199,8 @@ describe("Today's days", () => {
       { route: paths.home() },
     );
     const { host } = app;
-    const shown = () =>
-      host.querySelector(".dayTimeline .dayAgendaRow b")?.textContent;
+    const chosen = () =>
+      host.querySelector(".stripDay.chosen .stripSession b")?.textContent;
     const step = (label: string) =>
       click(
         host.querySelector<HTMLButtonElement>(
@@ -211,31 +211,44 @@ describe("Today's days", () => {
     await until(() =>
       expect(host.querySelectorAll(".stripSession").length).toBeGreaterThan(0),
     );
-    // Whole weeks, weekends included, with today among them.
+    // Whole weeks, weekends included, with today among them and chosen.
     expect(days().length % 7).toBe(0);
     const at = days().findIndex((day) => day.classList.contains("today"));
     expect(at).toBeGreaterThanOrEqual(0);
-    // What is still to hand in stands on its day; what is handed in does not.
+    expect(chosen()).toBe(`Course on ${today}`);
+    // What is still to hand in stands in the chart on its day, a square in
+    // its course's colour; what is handed in does not. The strip keeps to
+    // classes.
+    const bars = () => [
+      ...host.querySelectorAll<HTMLElement>(".deadlineChart .deadlineBar"),
+    ];
     await until(() =>
-      expect(days()[at + 1].querySelector(".stripDue")?.textContent).toContain(
-        "Due tomorrow",
-      ),
+      expect(bars()[1]?.getAttribute("title")).toContain("Due tomorrow"),
     );
-    expect(host.querySelectorAll(".stripDue")).toHaveLength(1);
+    expect(
+      bars().map((bar) => bar.querySelectorAll(".deadlineStack > i").length),
+    ).toEqual(bars().map((_, index) => (index === 1 ? 1 : 0)));
+    expect(
+      host.querySelector(".stripDay .dueRow, .stripDay b + small"),
+    ).toBeNull();
 
     const drawn = days().map((day) => day.textContent);
     const monday = addCivilDays(today, 8 - civilWeekday(today));
     for (let date = today; date !== monday; date = addCivilDays(date, 1))
       await step("Next day");
-    await until(() => expect(shown()).toBe(`Course on ${monday}`));
+    await until(() => expect(chosen()).toBe(`Course on ${monday}`));
     expect(days().map((day) => day.textContent)).toEqual(drawn);
-    // Picking a day in the strip moves the right side with it: its sessions,
-    // and what is due then marked in the list.
+    // Picking a day marks what is due then in the list beside the page,
+    // from the strip and from the chart alike.
     const due = () => host.querySelector(".dayWork .dueRow")?.classList;
     expect(due()?.contains("onDay")).toBe(tomorrow === monday);
-    await click(days()[at + 1].querySelector(".stripPick"));
-    await until(() => expect(shown()).toBe(`Course on ${tomorrow}`));
+    await click(days()[at].querySelector(".stripPick"));
+    await until(() => expect(chosen()).toBe(`Course on ${today}`));
+    expect(due()?.contains("onDay")).toBe(false);
+    await click(bars()[1]);
+    await until(() => expect(chosen()).toBe(`Course on ${tomorrow}`));
     expect(due()?.contains("onDay")).toBe(true);
+    expect(bars()[1].getAttribute("aria-pressed")).toBe("true");
   }, 20_000);
 });
 
@@ -274,6 +287,15 @@ describe("Today's assignments", () => {
     // The full list also holds what is handed in.
     tasks.record.pastRecentIds = ["a5", "a3"];
     tasks.states = { a5: "submitted" };
+    tasks.deadlines = {
+      a3: {
+        at: "2026-10-01T00:00:00Z",
+        state: "overdue",
+        units: [{ unit: "days", count: 1 }],
+        countdownTone: "overdue",
+        nextChangeAt: null,
+      },
+    };
     await act(async () => {
       mounted.core.emit("workspace-changed", {
         seq: mounted.core.commit().seq,
@@ -281,14 +303,19 @@ describe("Today's assignments", () => {
         changes: ["assignments"],
       });
     });
-    // Everything open in one ring, the overdue one named first.
-    const first = await required(
-      () => section.querySelector<HTMLElement>(".workFirst"),
-      "the assignment to do first",
+    // The chart puts what is overdue before the days; the list beside the
+    // page hides it from its right-click menu.
+    const overdue = await required(
+      () => section.querySelector<HTMLElement>(".deadlineBar.overdue"),
+      "the overdue column",
     );
-    expect(first.querySelector("b")?.textContent).toBe("Overdue report");
-    expect(section.querySelector(".workRing")?.getAttribute("aria-label")).toBe(
-      "Overdue 1 · This week 1 · Later 1",
+    expect(overdue.getAttribute("title")).toContain("Overdue report");
+    const first = await required(
+      () =>
+        [
+          ...mounted.host.querySelectorAll<HTMLElement>(".dayWork .dueRow"),
+        ].find((row) => row.textContent?.includes("Overdue report")),
+      "the overdue row",
     );
     await act(async () => {
       first.dispatchEvent(
@@ -421,7 +448,7 @@ async function assignmentModeButton(
 }
 
 describe("the lecture desk", () => {
-  it("asks once about data accuracy and marks a session on the timeline from its right-click menu", async () => {
+  it("asks once about data accuracy and marks a session in the day strip from its right-click menu", async () => {
     const workspace = lectureWorkspace();
     delete workspace.settings.dataNoticeAcknowledgedAt;
     const today = tokyoDate(new Date());
@@ -465,9 +492,9 @@ describe("the lecture desk", () => {
     const block = await required(
       () =>
         app!.host.querySelector<HTMLElement>(
-          ".dayTimeline .dayAgendaRow.course",
+          ".stripDay.today .stripSession.course",
         ),
-      "a class on the timeline",
+      "today's class in the strip",
     );
     await act(async () => {
       block.dispatchEvent(

@@ -1,10 +1,10 @@
 /* The page's two columns under one title row. Left: the overview (TodayPage).
-   Right: the chosen day (.daySide). */
+   Right: what is to do (.daySide). */
 .todayPage {
   flex: 1;
 }
 
-/* What leads the page: the next class and the work to hand in. */
+/* What leads the page: the next class and the days work is due on. */
 .leadCards {
   display: grid;
   grid-template-columns: repeat(
@@ -83,8 +83,7 @@ button.leadCard:not([aria-disabled="true"]):active {
 .leadState > span:last-child {
   color: var(--muted);
 }
-.leadCard > b,
-.workFirst > b {
+.leadCard > b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,51 +107,67 @@ button.leadCard:not([aria-disabled="true"]):active {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-/* The ring: overdue red, due by tomorrow amber, the rest its own grey. */
-.workLead {
+/* Deadlines by day: a bar a day, a square per assignment in its course's
+   colour, stacked from the baseline. A crowded day squeezes its squares
+   rather than growing the card. */
+.deadlineChart {
   display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
+  gap: var(--space-1);
 }
-.workRing {
-  flex: none;
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: calc(56px * var(--text));
-  aspect-ratio: 1;
-}
-.workRing > svg {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
-}
-.workRing circle {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-width: 5;
-}
-.workRing circle.late {
-  stroke: var(--danger);
-}
-.workRing circle.soon {
-  stroke: var(--warn);
-}
-.workRing > b {
-  font-size: calc(var(--type-title-size) * var(--text));
-}
-.workFirst {
-  flex: 1;
+.deadlineBar {
+  flex: 1 1 0;
   min-width: 0;
   display: grid;
-  gap: var(--space-3);
-  padding: 0;
+  grid-template-rows: calc(56px * var(--text)) auto;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1) var(--space-1);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
-  color: inherit;
-  text-align: left;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.deadlineBar:is(.overdue, .later) {
+  flex: none;
+  padding-inline: var(--space-3);
+}
+.deadlineBar.weekend {
+  background: var(--line);
+}
+.deadlineBar.chosen {
+  background: var(--accent-soft);
+}
+.deadlineStack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-1);
+  min-height: 0;
+  border-bottom: 2px solid var(--line-strong);
+}
+.deadlineStack > i {
+  flex: 0 1 calc(12px * var(--text));
+  min-height: 3px;
+  border-radius: var(--radius-course-marker);
+  background: var(--course, var(--muted));
+}
+.deadlineBar > small {
+  overflow: hidden;
+  font-size: calc(var(--type-block-size) * var(--text));
+  text-align: center;
+  white-space: nowrap;
+}
+.deadlineBar.today > small {
+  color: var(--accent);
+  font-weight: 600;
+}
+.deadlineBar.overdue > small {
+  color: var(--danger);
+  font-weight: 600;
+}
+.deadlineSummary {
+  min-height: 1lh;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
 }
 .leadMeta > small {
   min-width: 0;
@@ -180,6 +195,25 @@ button.leadCard:not([aria-disabled="true"]):active {
   font-size: calc(var(--type-note-size) * var(--text));
 }
 
+/* The chosen day in the app's format; the system's date field under it only
+   opens the picker. */
+.stripDate {
+  position: relative;
+}
+.stripDate > .uiInputWrapper {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.stripDate .uiInput {
+  width: 100%;
+  height: 100%;
+}
+/* Back to today keeps its place while today is in view. */
+.stripBack[inert] {
+  visibility: hidden;
+}
 /* Every day side by side; the strip hides its scrollbar, since the wheel
    moves it. */
 .dayStrip {
@@ -213,7 +247,7 @@ button.leadCard:not([aria-disabled="true"]):active {
   border-right: 1px solid var(--line);
 }
 .stripDay.chosen {
-  background: var(--surface-3);
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 /* The day's name picks it, and so does the column around the sessions. */
 .stripPick {
@@ -236,14 +270,16 @@ button.leadCard:not([aria-disabled="true"]):active {
   position: relative;
   z-index: 1;
 }
-.stripDay:is(.today, .chosen) > .stripPick {
+.stripDay.today > .stripPick {
   color: var(--ink);
+}
+.stripDay.chosen > .stripPick {
+  color: var(--accent);
 }
 .stripDay > .dayNotice {
   padding: 0 var(--space-3) var(--space-3);
 }
-.stripSession,
-.stripDue {
+.stripSession {
   --course: var(--muted);
   width: 100%;
   display: grid;
@@ -259,8 +295,7 @@ button.leadCard:not([aria-disabled="true"]):active {
   position: relative;
   padding-left: var(--space-9);
 }
-.stripSession::before,
-.stripDue.own::before {
+.stripSession::before {
   content: "";
   position: absolute;
   top: calc(var(--space-3) + 3px);
@@ -270,10 +305,21 @@ button.leadCard:not([aria-disabled="true"]):active {
   border-radius: var(--radius-course-marker);
   background: var(--course);
 }
+/* Time and room on one line; the full room is in the session's sheet. */
 .stripMeta {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   column-gap: var(--space-3);
+  white-space: nowrap;
+}
+.stripMeta .sessionDetail {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.stripMeta .sessionDetail > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .stripSession time,
 .stripSession .sessionDetail {
@@ -281,35 +327,17 @@ button.leadCard:not([aria-disabled="true"]):active {
   font-size: calc(var(--type-block-size) * var(--text));
   font-variant-numeric: tabular-nums;
 }
-.stripSession > b,
-.stripDue > b {
+/* Two balanced lines, so a Japanese title does not leave one character on
+   the second. */
+.stripSession > b {
   display: -webkit-box;
   overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   font-size: calc(var(--type-note-size) * var(--text));
   line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-/* Due that day: under its course, or on its own with the course's square. */
-.stripDue {
-  position: relative;
-  padding-left: var(--space-9);
-}
-.stripDue > b {
-  -webkit-line-clamp: 1;
-  font-weight: 500;
-}
-.stripDue > small {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  font-weight: 600;
-}
-.stripDue:is(.urgent, .overdue) > small {
-  color: var(--danger);
-}
-.stripDue.soon > small {
-  color: var(--warn);
+  overflow-wrap: break-word;
+  text-wrap: balance;
 }
 .stripDay.past .stripSession {
   color: var(--muted);
@@ -333,24 +361,15 @@ button.leadCard:not([aria-disabled="true"]):active {
   gap: var(--space-5);
 }
 
-/* The chosen day: its sessions over the work to hand in, half and half, each
-   scrolling on its own. */
+/* What is to do: the exams ahead over the work to hand in, in one scroll. */
 .daySide {
   flex: 1;
   min-width: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-}
-.dayTimeline,
-.dayWork {
   min-height: 0;
   overflow: auto;
   padding: 0 var(--space-5) var(--space-4);
 }
-.dayWork {
-  border-top: 1px solid var(--line);
-}
-.daySide .todaySection:first-child {
+.daySide > .todaySection:first-child {
   padding-top: var(--space-4);
 }
 /* Where the page is narrow the overview has it to itself. The panel library
@@ -365,92 +384,4 @@ button.leadCard:not([aria-disabled="true"]):active {
 .dueRow.onDay {
   border-radius: var(--radius-control);
   background: var(--surface-3);
-}
-
-/* One day down a line: time, the course's square on the line, the session. */
-.dayAgendaRow {
-  --course: var(--muted);
-  width: 100%;
-  min-height: 60px;
-  display: grid;
-  grid-template-columns: calc(40px * var(--text)) 10px minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-row-gap);
-  padding: var(--space-row-y) var(--space-row-x);
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-}
-.dayAgendaRow time {
-  font-size: calc(var(--type-row-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-}
-.dayAgendaRow time small {
-  display: block;
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-}
-/* The line runs through the row's padding to the next row's. */
-.agendaLine {
-  position: relative;
-  align-self: stretch;
-  display: grid;
-  align-items: center;
-}
-.agendaLine::before {
-  content: "";
-  position: absolute;
-  inset-block: calc(-1 * var(--space-row-y));
-  left: 50%;
-  border-left: 1px solid var(--line);
-}
-.dayAgendaRow:first-of-type .agendaLine::before {
-  top: 50%;
-}
-.dayAgendaRow:last-of-type .agendaLine::before {
-  bottom: 50%;
-}
-.agendaLine::after {
-  content: "";
-  position: relative;
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-course-marker);
-  background: var(--course);
-}
-.agendaCourse {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-.agendaCourse b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--type-row-size) * var(--text));
-}
-.dayAgendaRow.cancelled b {
-  text-decoration: line-through;
-}
-/* Now or next: named, and marked on the line. The page's one large fill is
-   the card's. */
-.agendaState {
-  color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.dayAgendaRow:not(.focus) b {
-  font-weight: 500;
-}
-.dayAgendaRow.focus .agendaLine::after {
-  box-shadow: 0 0 0 4px
-    color-mix(in srgb, var(--course) var(--course-tint-exam), var(--surface));
-}
-/* What is over steps back. */
-.dayAgendaRow.earlier :is(b, time) {
-  color: var(--muted);
-}
-.dayAgendaRow.earlier .agendaLine::after {
-  opacity: 0.4;
 }

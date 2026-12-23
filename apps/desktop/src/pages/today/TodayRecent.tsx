@@ -1,20 +1,18 @@
 import { useState } from "react";
 import { t } from "../../i18n";
-import {
-  MoreToggle,
-  SegmentedControl,
-  Tag,
-  UiButton,
-} from "../../components/ui";
+import { MoreToggle, Tag, UiButton } from "../../components/ui";
 import type { RecentItem, RecentKind } from "../../generated/persistence";
+import { relativeTimeAgo } from "../../i18n/locale";
 
 /** Rows shown before the rest fold. */
 const FOLDED = 5;
 
-/** Today's new grades and materials. Notifications have no source in Core yet,
- * so their tab is drawn but cannot be chosen. */
+/** Today's new grades and materials. Notifications join them once Core has a
+ * source for them; until then there is nothing to switch to. */
 export function TodayRecent({
   items,
+  now,
+  locale,
   open,
   openTask,
   markSeen,
@@ -22,6 +20,8 @@ export function TodayRecent({
 }: {
   /** Core's unopened items, newest first. */
   items: readonly RecentItem[];
+  now: string;
+  locale: string;
   open: (courseId: string) => void;
   openTask: (assignmentId: string) => void;
   /** Absent when the workspace is read-only: rows only open. */
@@ -36,6 +36,15 @@ export function TodayRecent({
     const title = grade
       ? [item.title, item.grade].filter(Boolean).join(" · ")
       : item.title;
+    // A teacher may give two files one name: the lesson and the time tell
+    // them apart where they can.
+    const where = [
+      item.courseTitle,
+      !grade && item.sectionLabel,
+      !grade && item.updatedAt && relativeTimeAgo(item.updatedAt, now, locale),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <div className="dueRow" key={`${item.type}:${id}`}>
         <i style={{ background: item.color ?? "var(--muted)" }} />
@@ -49,7 +58,7 @@ export function TodayRecent({
         >
           <span>
             <b>{title}</b>
-            {item.courseTitle && <small>{item.courseTitle}</small>}
+            {where && <small>{where}</small>}
           </span>
           <Tag tone={grade ? "ok" : "neutral"}>
             {t(grade ? "common.graded" : "today.material")}
@@ -66,20 +75,6 @@ export function TodayRecent({
     >
       <header>
         <h2>{t("today.new")}</h2>
-        <SegmentedControl
-          size="xs"
-          aria-label={t("today.new")}
-          value="mine"
-          onChange={() => {}}
-          data={[
-            { value: "mine", label: t("today.mine") },
-            {
-              value: "notices",
-              label: t("common.notifications"),
-              disabled: true,
-            },
-          ]}
-        />
         {markAllSeen && (
           <UiButton className="textButton" onClick={markAllSeen}>
             {t("today.markAllAsRead")}

@@ -3,16 +3,15 @@ import type { AnnouncementView, RecentKind } from "../../generated/persistence";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { ScheduleRead } from "./days";
+import { DeadlineCard } from "./DeadlineCard";
 import { DayStrip } from "./DayStrip";
 import { NextClass } from "./NextClass";
-import type { HideAssignment } from "./open-work";
 import type { Sessions } from "./sessions";
 import { TodayRecent } from "./TodayRecent";
-import { WorkCard } from "./WorkCard";
 import type { useTodayAgenda } from "./use-today-agenda";
 
-/** Today at a glance: the next class beside the work to hand in, the days
- * around them, and what is new. */
+/** Today at a glance: the next class beside the days work is due on, the
+ * classes of the days around them, and what is new. */
 export function Today({
   data,
   now,
@@ -25,7 +24,6 @@ export function Today({
   sessions,
   open,
   openTask,
-  hideAssignment,
   openAssignments,
   markRecentSeen,
   markAllRecentSeen,
@@ -42,7 +40,6 @@ export function Today({
   sessions: Sessions;
   open: (courseId: string) => void;
   openTask: (assignmentId: string) => void;
-  hideAssignment: HideAssignment;
   openAssignments: () => void;
   /** Absent when the workspace is read-only. */
   markRecentSeen?: (list: RecentKind, id: string) => void;
@@ -81,31 +78,30 @@ export function Today({
                 locale={locale}
                 sessions={sessions}
               />
-              <WorkCard
+              <DeadlineCard
                 data={data}
                 tasks={agenda.tasks}
-                openTask={openTask}
-                hideAssignment={hideAssignment}
+                today={today}
+                date={date}
+                choose={choose}
                 openAssignments={openAssignments}
               />
             </div>
           )}
         </ScheduleRead>
         <DayStrip
-          data={data}
-          tasks={agenda?.tasks}
           today={today}
           date={date}
           choose={choose}
           active={active}
           locale={locale}
           sessions={sessions}
-          openTask={openTask}
-          hideAssignment={hideAssignment}
         />
         {agenda && (
           <TodayRecent
             items={[...agenda.recent, ...agenda.moreRecent]}
+            now={now}
+            locale={locale}
             open={open}
             openTask={openTask}
             markSeen={markRecentSeen}

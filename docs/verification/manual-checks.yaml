@@ -2170,7 +2170,7 @@ checks:
     preconditions: A desktop build with classes, a Lectures course with an exam, and tips
       reset in Settings → About.
     steps:
-      - action: Open the timetable export menu, then right-click a class on Today's timeline near
+      - action: Open the timetable export menu, then right-click a class on Today's day strip near
           window edges. Step days and right-click both during and after the slide.
         reason: Menus must flip at edges and stay anchored to the pointer during day transitions.
       - action: Open a Today exam editor and a Lectures course exam editor; inspect the backdrop,
@@ -2207,7 +2207,7 @@ checks:
       - apps/desktop/src/components/guide.tsx
       - apps/desktop/src/pages/today/sessions.tsx
       - apps/desktop/src/components/ui/overlays.tsx
-      - apps/desktop/src/pages/today/DayTimeline.tsx
+      - apps/desktop/src/pages/today/DayStrip.tsx
       - apps/desktop/src/styles.css
       - apps/desktop/src/pages/lectures/lectures.css
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
@@ -4474,10 +4474,10 @@ checks:
           template; they must list the two halves without a conflict.
     observe: |
       The Timetable grid cell, the course detail each half opens, and the same
-      day on Today's timeline.
+      day in Today's day strip.
     expected: |
-      The Timetable shows one split cell and the timeline two rows, with no
-      conflict, and each half opens its own course.
+      The Timetable shows one split cell and the day strip two classes, with
+      no conflict, and each half opens its own course.
     why_manual: |
       The pairing itself is tested in Core; what is left is whether the cell
       reads right, which a person sees at a glance in the real app.
@@ -5774,7 +5774,6 @@ checks:
       - apps/desktop/src/pages/lectures/lectures.css
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/pages/lectures/LectureExams.tsx
-      - apps/desktop/src/pages/today/DayTimeline.tsx
       - apps/desktop/src/pages/today/DayStrip.tsx
     verified: null
 
@@ -7491,7 +7490,7 @@ checks:
       able to sleep overnight.
     steps:
       - action: Open Timetable; wait a minute and inspect the line across a class. On Today,
-          watch the timeline as a class begins or ends.
+          watch the next-class card as a class begins or ends.
         reason: Timetable must mark today and update the line above all blocks; Today must move
           its tint to the class now on or next.
       - action: Inspect the date field and the break label in English, Japanese and Chinese at the
@@ -7500,7 +7499,7 @@ checks:
       - action: Leave Today hidden while the Mac sleeps overnight; wake it and immediately return
           to Today and Timetable.
         reason: The new day must be selected on the first frame after a throttled clock resumes.
-    observe: Today's timeline and Timetable, especially the tinted row, line and break band.
+    observe: Today's next-class card and Timetable, especially the tinted row, line and break band.
     expected: The line tracks the clock over every block in today’s column, the line and
       Today's date move to the new day after sleep, and the date and translated break label remain aligned and legible.
     why_manual: Position and typography are visual; real sleep and WebView timer throttling
@@ -7512,7 +7511,7 @@ checks:
       - resources/locales/ja.json
       - resources/locales/zh.json
       - apps/desktop/src/components/timetable/workspace.ts
-      - apps/desktop/src/pages/today/DayTimeline.tsx
+      - apps/desktop/src/pages/today/NextClass.tsx
       - apps/desktop/src/components/ui/ui.css
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/app/useCoreLifecycle.ts
@@ -8697,7 +8696,7 @@ checks:
           A stale check mark or a session that stays an exam is the bug.
       - action: |
           In Day by day on Today, compare the exam and quiz with the plain
-          classes around them, then open their day on the timeline.
+          classes around them.
         reason: |
           An exam once could not be told apart from a class. The tag now says
           it: solid for an exam, outlined for a quiz. Only a cancelled class
@@ -8727,7 +8726,7 @@ checks:
           back as a quiz, and a deleted published exam must leave My exams
           and Today yet stay findable by search.
     observe: |
-      Today's days and timeline, the Exams list and editor in Lectures, the notice
+      Today's days, the Exams list and editor in Lectures, the notice
       at the bottom, the course panel and Today's upcoming exams.
     expected: |
       On both the exam carries a solid Exam tag and the quiz an outlined
@@ -8741,7 +8740,6 @@ checks:
       Which sessions become exams, the toggle and the lists are covered by
       Core's schedule tests and the lecture-desk e2e suite.
     covers:
-      - apps/desktop/src/pages/today/DayTimeline.tsx
       - apps/desktop/src/pages/today/DayStrip.tsx
       - apps/desktop/src/pages/today/sessions.tsx
       - apps/desktop/src/components/exams/ExamEditor.tsx
@@ -9736,7 +9734,7 @@ checks:
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/pages/courses/TimetableExportButton.tsx
       - apps/desktop/src/pages/courses/editors.tsx
-      - apps/desktop/src/pages/today/DayTimeline.tsx
+      - apps/desktop/src/pages/today/DayStrip.tsx
       - apps/desktop/src/pages/today/TodayPage.tsx
     verified: null
 
