@@ -8731,8 +8731,7 @@ project profile and its matching certificate are already installed.
      read release credentials or start CloudKit.
 2. Quit the app, rebuild and open it again. Repeat with
    `yarn tauri bundle --debug --bundles app` using the same signing
-   settings and the rebuild's `ISCT_DEV_VERSION`. Retry the school
-   login in each build.
+   settings. Retry the school login in each build.
    - *Why:* Recompiling the app or packaging an existing binary must preserve
      access to the development app's Keychain items.
 3. Set `ISCT_MACOS_PROVISIONING_PROFILE` to the project-team development

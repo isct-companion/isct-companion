@@ -7745,8 +7745,7 @@ checks:
       - action: |
           Quit the app, rebuild and open it again. Repeat with
           `yarn tauri bundle --debug --bundles app` using the same signing
-          settings and the rebuild's `ISCT_DEV_VERSION`. Retry the school
-          login in each build.
+          settings. Retry the school login in each build.
         reason: |
           Recompiling the app or packaging an existing binary must preserve
           access to the development app's Keychain items.

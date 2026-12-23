@@ -1,26 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-
-const root = fileURLToPath(new URL("../../", import.meta.url));
-
+/**
+ * The version a development or debug build carries: the package version
+ * marked `dev`, with nothing that changes from one build to the next.
+ * `crates/app-core/build.rs` and Tauri's build script rerun whenever it
+ * changes, so a per-build stamp would recompile Core on every launch even
+ * when only the frontend or the shell changed.
+ */
 export function developmentVersion(version) {
-  let revision = "unknown";
-  try {
-    revision = `g${execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim()}`;
-    const changes = execFileSync("git", ["status", "--porcelain"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    if (changes.trim()) revision += ".dirty";
-  } catch {
-    // Source archives have no Git metadata; the build time still identifies them.
-  }
   const base = version.split("+")[0];
-  const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
-  return `${base}${base.includes("-") ? "." : "-"}dev.${stamp}+${revision}`;
+  return `${base}${base.includes("-") ? "." : "-"}dev`;
 }

@@ -180,6 +180,11 @@ folder into the development one by hand if you need its courses, deleting
 `course-files-root.json` from the copy. Turn on Google Drive only with a test
 Google account: the development app uses the same Drive app folder.
 
+Development and debug builds carry the package version marked `dev` (for
+example `1.4.3-dev`), the same from one build to the next. Core's build script
+reruns when the version changes, so a fixed version lets a rebuild that only
+touches the frontend or the Tauri shell reuse the compiled Core crates.
+
 On macOS both `yarn desktop:dev` and the standalone development bundle from
 `yarn desktop:build --debug --bundles app` sign with the same Apple Development
 identity (a Personal Team works), which keeps their Keychain access stable
@@ -196,9 +201,7 @@ Settings → Accounts, or use `yarn desktop:build --debug --no-bundle` to compil
 without creating an app bundle.
 
 Use the same target, debug flag and signing environment when packaging an
-existing binary with `yarn tauri bundle`. For a debug build, also reuse the
-`ISCT_DEV_VERSION` printed by the first build so the bundle version matches
-the version compiled into the app. For a debug build with the release
+existing binary with `yarn tauri bundle`. For a debug build with the release
 identity, see [macOS signing](desktop-release.md#apple-developer-signing-and-notarization).
 
 A debug binary started any other way (such as `cargo run`) would use the
