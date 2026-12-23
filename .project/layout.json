@@ -184,9 +184,10 @@
  {"kind":"object","name":"排课写入","def":"把目录里的课程加进本地计划的写入"},
  {"kind":"object","name":"旧版 recentSeen 记录","def":"旧版本写下的 recentSeen 数据"},
  {"kind":"object","name":"粘贴的课程代码","def":"用户粘贴进加课搜索框的课程代码"}]},
-{"id":"t38","title":"构建、签名与外部服务","kind":"process","desc":"各端签名与更新包、iCloud 和 Google 的注册配置，以及编译缓存、构建目标和构建用的机器","members":["approach/windows-artifact-signing","d/3aqkfs","d/kkngsy","env/android-dev-windows","env/android-release-signing","env/google-oauth-registration","env/icloud-cloudkit-setup","env/ios-signing-secrets","env/macos-signing-secrets","env/updater-signing"],"names":[
+{"id":"t38","title":"构建、签名与外部服务","kind":"process","desc":"各端签名与更新包、iCloud 和 Google 的注册配置，以及编译缓存、构建目标和构建用的机器","members":["approach/windows-artifact-signing","d/1bfsr7","d/3aqkfs","d/kkngsy","env/android-dev-windows","env/android-release-signing","env/google-oauth-registration","env/icloud-cloudkit-setup","env/ios-signing-secrets","env/macos-signing-secrets","env/updater-signing"],"names":[
  {"kind":"object","name":"Cargo 过期产物","def":"本地同一仓库的共享编译缓存中过期的文件"},
- {"kind":"object","name":"工作树产物","def":"从特定工作树的项目源码生成的程序、测试和 SDK"}]},
+ {"kind":"object","name":"工作树产物","def":"从特定工作树的项目源码生成的程序、测试和 SDK"},
+ {"kind":"object","name":"开发构建版本号","def":"桌面开发版与 debug 构建写进 App、命令行和 Core 构建脚本的版本号"}]},
 {"id":"t41","title":"时间表、动效与界面反馈","kind":"design","desc":"时间表块的画法、动效时长与转场、加载和错误状态、按钮与平台原生组件","members":["approach/button-hierarchy","approach/loading-skeleton","approach/motion-course-zoom","approach/motion-tokens","approach/press-feedback-native","approach/timetable-block-true-time","approach/timetable-exam-emphasis","d/e6w43h"],"names":[
  {"kind":"cond","name":"今天","def":"今天是工作日还是周末"},
  {"kind":"cond","name":"周末列","def":"该周是否含周末列"},
