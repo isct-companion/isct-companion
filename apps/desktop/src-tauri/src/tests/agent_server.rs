@@ -1,5 +1,7 @@
 use super::*;
 use app_core::{
+    account_setup::SetupStep,
+    events::{CoreEvent, EventError, EventSink},
     ports::{SecretError, SecretVault},
     school::SchoolAuthService,
     store::DataStore,
@@ -17,6 +19,13 @@ impl SecretVault for Vault {
         Ok(())
     }
 }
+/// Stands where the app's window listens: these tests run without one.
+struct NoWindow;
+impl EventSink for NoWindow {
+    fn emit(&self, _: CoreEvent) -> Result<(), EventError> {
+        Ok(())
+    }
+}
 struct Fixture {
     root: PathBuf,
     core: Arc<Core>,
@@ -26,12 +35,13 @@ impl Fixture {
         let root = std::env::temp_dir().join(format!("isct-mcp-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
-        let core = Arc::new(Core::new(
+        let core = Arc::new(Core::with_events(
             store,
             Arc::new(SchoolAuthService::with_status_cache(
                 Vault,
                 root.join("auth.json"),
             )),
+            Arc::new(NoWindow),
         ));
         Self { root, core }
     }
@@ -193,6 +203,27 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         save_tool["_meta"]["anthropic/requiresUserInteraction"],
         true
     );
+    // Helping with an account asks the person every time too, and only
+    // replacing the school's OTP setup is destructive.
+    for (name, destructive) in [("accounts_open", false), ("accounts_reset_otp", true)] {
+        let tool = listed_tool(name);
+        assert_eq!(tool["_meta"]["anthropic/requiresUserInteraction"], true);
+        assert_eq!(tool["annotations"]["destructiveHint"], destructive);
+    }
+    // The step reaches the page once, though the tool answered already.
+    let opened = call("accounts_open", json!({"step":"matrix-scan"})).await;
+    assert_eq!(
+        opened["result"]["structuredContent"]["tokyoTech"]["saved"],
+        false
+    );
+    assert_eq!(
+        fixture.core.take_account_setup(),
+        Some(SetupStep::MatrixScan)
+    );
+    assert_eq!(fixture.core.take_account_setup(), None);
+    // Replacing the setup has a tool, and a confirmation, of its own.
+    let reset = call("accounts_open", json!({"step":"otp-reset"})).await;
+    assert!(reset.get("error").is_some() || reset["result"]["isError"] == true);
     let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
     app_core::process::diagnostics::info("mcp-test", "Log probe token=example-secret");

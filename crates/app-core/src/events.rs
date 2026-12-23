@@ -109,6 +109,10 @@ pub enum CoreEvent {
     /// What the update checks found; read `Core::app_update` for the
     /// current value.
     AppUpdate(updates::AppUpdate),
+    /// An agent asked for a step of the account form: bring the app forward
+    /// and open what `Core::take_account_setup` names.
+    #[cfg(feature = "agent")]
+    AccountSetup,
 }
 
 impl CoreEvent {
@@ -127,6 +131,8 @@ impl CoreEvent {
             Self::WakeDirective(_) => "wake-directive",
             Self::ExamAccount(_) => "exam-account",
             Self::AppUpdate(_) => "app-update",
+            #[cfg(feature = "agent")]
+            Self::AccountSetup => "account-setup",
         }
     }
 
@@ -163,6 +169,8 @@ impl CoreEvent {
             Self::WakeDirective(directive) => json!(directive),
             Self::ExamAccount(account) => json!(account),
             Self::AppUpdate(update) => json!(update),
+            #[cfg(feature = "agent")]
+            Self::AccountSetup => Value::Null,
         }
     }
 }

@@ -5,7 +5,8 @@
 #[cfg(debug_assertions)]
 use super::school;
 use super::{
-    assignments, campus_printer, content, dto::pick, files, logs, reads, submissions, sync, writes,
+    accounts, assignments, campus_printer, content, dto::pick, files, logs, reads, submissions,
+    sync, writes,
 };
 use super::{runtime, AgentError, Context};
 use crate::operations::{
@@ -31,6 +32,9 @@ pub enum Effect {
     /// person's LMS switch, and asks every client to confirm with the person
     /// each time, whatever its approval mode.
     LmsWrite,
+    /// Opens a step of a school account's sign-in in the app, for the person
+    /// to do there. Asks every client to confirm with the person each time.
+    AccountSetup,
     /// Dev builds only: any request other than GET or HEAD to a school site
     /// (`approach/mcp-dev-school-fetch`). Asks every client to confirm with
     /// the person each time.
@@ -41,7 +45,7 @@ pub enum Effect {
 /// Whether every call asks the person, whatever the client's approval mode.
 const fn asks(effect: Effect) -> bool {
     match effect {
-        Effect::LmsWrite => true,
+        Effect::LmsWrite | Effect::AccountSetup => true,
         #[cfg(debug_assertions)]
         Effect::SchoolSend => true,
         Effect::Read | Effect::LocalWrite => false,
@@ -213,6 +217,9 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
         entry::<sync::SyncStatus>(),
+        entry::<accounts::AccountsStatus>(),
+        entry::<accounts::AccountsOpen>(),
+        entry::<accounts::AccountsResetOtp>(),
         entry::<logs::ApplicationLogs>(),
         entry::<campus_printer::CampusPrinter>(),
         entry::<writes::PlanAdd>(),
@@ -390,7 +397,7 @@ fn entry<T: Tool + 'static>() -> ToolSpec {
         description: T::DESCRIPTION.into(),
         effect: T::EFFECT,
         read_only: T::EFFECT == Effect::Read,
-        destructive: T::DESTRUCTIVE || asks,
+        destructive: T::DESTRUCTIVE || (asks && T::EFFECT != Effect::AccountSetup),
         idempotent: T::EFFECT == Effect::Read || T::IDEMPOTENT,
         open_world: lms_write || T::OPEN_WORLD,
         meta: if asks {

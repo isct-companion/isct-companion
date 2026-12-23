@@ -70,6 +70,9 @@ pub struct Core {
     /// The desktop's MCP listener as a duty of the engine.
     #[cfg(feature = "agent")]
     agent_access: Arc<AgentAccess>,
+    /// The account form's step an agent asked for, and how it goes.
+    #[cfg(feature = "agent")]
+    pub(crate) account_setup: Arc<crate::agent::setup::AccountSetup>,
     /// The school accounts' sign-in and sessions, owned by Core.
     sessions: SchoolSessions,
     /// The ScienceTokyoExam client once a shell opened it with its ports;

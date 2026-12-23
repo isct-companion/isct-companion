@@ -8,7 +8,7 @@ import {
   signInText,
 } from "../../lib/sync-text";
 import { Camera, ImageUp, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Badge,
   Button,
@@ -44,14 +44,19 @@ import {
   parseMatrixText,
   recognizeMatrixImage,
 } from "../../lib/matrix-ocr";
+import { reportAccountSetup } from "../../platform/account-setup";
 import type {
   MatrixConfidence,
+  MatrixEntry,
+  OtpEntry,
   SchoolAuthProfile,
   SchoolConnectOutcome,
   SchoolCredentialStatus,
   SchoolCredentials,
   SchoolSessionState,
   SchoolSite,
+  SetupProgress,
+  SetupStep,
 } from "../../generated/persistence";
 
 import {
@@ -138,9 +143,14 @@ function MatrixEditor({
   notify,
   disabled,
   onScanState,
+  onEntry,
+  scan,
   onKeepSaved,
 }: {
   disabled: boolean;
+  onEntry: (entry: MatrixEntry) => void;
+  /** Opens the camera once, then calls it. */
+  scan?: () => void;
   /** While a saved Matrix is being replaced: drops the new grid and keeps
    * the saved one. */
   onKeepSaved?: () => void;
@@ -162,7 +172,18 @@ function MatrixEditor({
     scanState.current(cameraOpen || recognizing);
     return () => scanState.current(false);
   }, [cameraOpen, recognizing]);
+  const openScan = useEffectEvent(() => {
+    scan?.();
+    if (disabled || recognizing) return;
+    setCameraOpen(true);
+    onScanState(true);
+  });
+  const scanAsked = Boolean(scan);
+  useEffect(() => {
+    if (scanAsked) openScan();
+  }, [scanAsked]);
   const resetScanInput = useRef<(() => void) | null>(null);
+  const [camera, setCamera] = useState({ cells: 0, processing: false });
   const [scanProgress, setScanProgress] = useState(0);
   const [confidence, setConfidence] = useState<
     Array<MatrixConfidence | undefined>
@@ -170,6 +191,24 @@ function MatrixEditor({
   useEffect(() => {
     if (masked || value.every((cell) => !cell)) setConfidence([]);
   }, [masked, value]);
+  const entry: MatrixEntry = cameraOpen
+    ? {
+        stage: camera.processing ? "processing" : "scanning",
+        cells: camera.cells,
+        unsure: [],
+      }
+    : recognizing
+      ? { stage: "processing", cells: scanProgress, unsure: [] }
+      : {
+          stage: "idle",
+          cells: saved || masked ? 0 : value.filter(Boolean).length,
+          unsure: confidence.flatMap((level, index) =>
+            level && level !== "high" ? [index] : [],
+          ),
+        };
+  const entryKey = JSON.stringify(entry);
+  const tellEntry = useEffectEvent(() => onEntry(entry));
+  useEffect(() => tellEntry(), [entryKey]);
   const markManual = (indexes: number[]) =>
     setConfidence((current) => {
       const next = [...current];
@@ -308,6 +347,7 @@ function MatrixEditor({
         </div>
         {cameraOpen && (
           <MatrixCamera
+            onProgress={setCamera}
             onClose={() => {
               setCameraOpen(false);
               onScanState(false);
@@ -453,7 +493,12 @@ function Account({
   refresh,
   notify,
   showLoginPage,
+  step,
+  onStep,
 }: {
+  /** The step an agent asked for, of this account; `onStep` once it opened. */
+  step?: SetupStep;
+  onStep: () => void;
   profile: SchoolAuthProfile;
   title: string;
   summary: SchoolCredentialStatus["science"];
@@ -495,6 +540,38 @@ function Account({
     draft.matrix.some(Boolean) ||
     draft.username.trim() !== (summary.username ?? "");
   const [scanning, setScanning] = useState(false);
+  const [otp, setOtp] = useState<OtpEntry>("empty");
+  const [matrixEntry, setMatrixEntry] = useState<MatrixEntry>({
+    stage: "idle",
+    cells: 0,
+    unsure: [],
+  });
+  const progress: SetupProgress = {
+    username: Boolean(draft.username.trim()),
+    password: Boolean(draft.password),
+    otp,
+    matrix: matrixEntry,
+  };
+  const progressKey = JSON.stringify(progress);
+  const tellProgress = useEffectEvent(() =>
+    reportAccountSetup(profile, progress),
+  );
+  useEffect(() => tellProgress(), [progressKey]);
+  const openOtpSetup = () => {
+    edit({ ...draft, otpSecret: "" });
+    showLoginPage("science-portal", { otpUsername: draft.username });
+  };
+  // The form is on screen already; the other steps open inside its fields.
+  const openStep = useEffectEvent(() => {
+    if (step === "otp-reset") openOtpSetup();
+    if (
+      step === "otp-reset" ||
+      step === "science-account" ||
+      step === "tokyo-tech-account"
+    )
+      onStep();
+  });
+  useEffect(() => openStep(), [step]);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
   const retryWait = session
@@ -735,12 +812,12 @@ function Account({
               canShowCode={!session?.signOutPending}
               disabled={busy}
               onScanState={setScanning}
-              openSetup={() => {
-                edit({ ...draft, otpSecret: "" });
-                showLoginPage("science-portal", {
-                  otpUsername: draft.username,
-                });
-              }}
+              openSetup={openOtpSetup}
+              step={
+                step === "otp-scan" || step === "otp-import" ? step : undefined
+              }
+              onStep={onStep}
+              onEntry={setOtp}
               onChange={(otpSecret) => edit({ ...draft, otpSecret })}
             />
           )}
@@ -749,6 +826,8 @@ function Account({
           <MatrixEditor
             disabled={busy}
             onScanState={setScanning}
+            onEntry={setMatrixEntry}
+            scan={step === "matrix-scan" ? onStep : undefined}
             value={matrixReplacing || !savedCells ? draft.matrix : savedCells}
             masked={summary.hasMatrix && !matrixReplacing && !savedCells}
             saved={summary.hasMatrix && !matrixReplacing ? matrix : undefined}
@@ -807,11 +886,31 @@ function Account({
   );
 }
 
+export type AccountSetup = {
+  /** The step an agent asked for, until the form opened it. */
+  step: SetupStep | undefined;
+  taken: () => void;
+};
+
+const STEP_ACCOUNT: Record<SetupStep, SchoolAuthProfile> = {
+  "science-account": "science",
+  "otp-scan": "science",
+  "otp-import": "science",
+  "otp-reset": "science",
+  "tokyo-tech-account": "tokyo-tech",
+  "matrix-scan": "tokyo-tech",
+};
+
 export function SchoolAccounts({
   notify,
   showLoginPage,
   openSync,
+  setup,
+  show,
 }: {
+  setup: AccountSetup;
+  /** Scrolls to an account's card. */
+  show: (id: SchoolAuthProfile) => void;
   notify: (message: string) => void;
   showLoginPage: (
     site: SchoolSite,
@@ -859,6 +958,14 @@ export function SchoolAccounts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
+  // A step waits for the saved usernames, which the OTP setup starts with.
+  const step = status ? setup.step : undefined;
+  const showStep = useEffectEvent(() => {
+    if (step) show(STEP_ACCOUNT[step]);
+  });
+  useEffect(() => showStep(), [step]);
+  const stepOf = (profile: SchoolAuthProfile) =>
+    step && STEP_ACCOUNT[step] === profile ? step : undefined;
   if (!desktopBridge)
     return (
       <p className="settingsNote">
@@ -871,6 +978,8 @@ export function SchoolAccounts({
       {status && !saved && <SyncPrompt onClick={openSync} />}
       <Account
         profile="science"
+        step={stepOf("science")}
+        onStep={setup.taken}
         title={t("web.site.sciencePortal")}
         summary={(status ?? emptyStatus).science}
         draft={science}
@@ -881,6 +990,8 @@ export function SchoolAccounts({
       />
       <Account
         profile="tokyo-tech"
+        step={stepOf("tokyo-tech")}
+        onStep={setup.taken}
         title={t("webRouter.tokyoTechPortal")}
         summary={(status ?? emptyStatus).tokyoTech}
         draft={tokyoTech}

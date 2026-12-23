@@ -105,7 +105,29 @@ error, never an empty day.
 Tools name the fields they return, so sync bookkeeping and screen-only details
 (colours, grid positions) never reach a client, and school HTML (assignment
 instructions, LMS pages) arrives as plain text. The server never exposes
-credentials, cookies, sessions or account and cloud settings.
+credentials, usernames, cookies, sessions or cloud settings.
+
+### School accounts
+
+An agent can guide the person through signing in; the person enters
+everything in the app's own form in Settings and presses Connect.
+
+- `accounts_status` says whether each account is saved and signed in, how the
+  last Connect ended, and how far the form is: which fields are filled,
+  whether the OTP setup was read, how many Matrix cells were read and which
+  ones (such as `B3`) to compare with the card. It carries no username,
+  password, code, letter or image.
+- `accounts_open(step)` brings the app forward at `science-account`,
+  `otp-scan`, `otp-import`, `tokyo-tech-account` or `matrix-scan`; the scans
+  turn the camera on. It returns at once.
+- `accounts_reset_otp` has the app replace the school's OTP setup, after
+  which the codes in the person's other authenticators stop working. The
+  person signs in on the school's page.
+
+The two that open the app ask the person before every call
+(`anthropic/requiresUserInteraction`), and the reset is marked destructive.
+The confirmation is the client's: the app shows none of its own, so a client
+that ignores the marks can skip it.
 
 Assignment tools work on the same workspace folders as the app, under the
 course storage root chosen in Settings: `assignment(assignmentId)` reads one
@@ -133,8 +155,8 @@ overwrite carry `destructiveHint`; those safe to repeat carry
 `idempotentHint`. `plan_remove` removes the named draft from one quarter.
 School timetable and enrollment records are read independently of the plan.
 
-The app's settings, study profile, accounts, cloud sync, backup and reset are
-not tools, and neither is deleting a note. A test holds every operation to a
+The app's settings, study profile, cloud sync, backup and reset are not
+tools, nor are retrying a sign-in, deleting an account or showing a secret, and neither is deleting a note. A test holds every operation to a
 tool or to an explicit reason for omitting it.
 
 Writes pass through the same validation and versioned store as the

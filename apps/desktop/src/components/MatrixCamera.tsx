@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button, ErrorBanner, Group, Modal, Progress, Stack, Text } from "./ui";
 import type { MatrixScanOutline, MatrixVote } from "../generated/persistence";
 import { openMatrixCamera } from "../platform/matrix-camera";
@@ -9,7 +9,9 @@ import { CameraPreview } from "./CameraPreview";
 export function MatrixCamera({
   onClose,
   onComplete,
+  onProgress,
 }: {
+  onProgress: (progress: { cells: number; processing: boolean }) => void;
   onClose: () => void;
   onComplete: (cells: MatrixVote[]) => void;
 }) {
@@ -17,6 +19,7 @@ export function MatrixCamera({
   const [display, setDisplay] = useState<HTMLCanvasElement | null>(null);
   const complete = useRef(onComplete);
   complete.current = onComplete;
+  const tellProgress = useEffectEvent(onProgress);
   const [outline, setOutline] = useState<MatrixScanOutline>();
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -52,6 +55,10 @@ export function MatrixCamera({
       (failure) => setError(failure.message),
     );
   }, [attempt, video, display]);
+  useEffect(
+    () => tellProgress({ cells: readyCells, processing }),
+    [readyCells, processing],
+  );
   // Activity hiding detaches video refs and restarts the capture effect.
   // Keep the preview mounted while native recognition finishes.
   return (

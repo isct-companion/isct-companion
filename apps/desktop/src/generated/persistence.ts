@@ -1934,6 +1934,25 @@ setup: string, };
 
 export type SavedSecret = "science-password" | "tokyo-tech-password" | "matrix" | "otp-setup" | "otp-link" | "otp-qr" | "backup-password";
 
+export type SetupStep = "science-account" | "otp-scan" | "otp-import" | "tokyo-tech-account" | "matrix-scan" | "otp-reset";
+
+export type OtpEntry = "empty" | "scanning" | "reading" | "choose-account" | "unreadable" | "ready";
+
+export type MatrixStage = "idle" | "scanning" | "processing";
+
+export type MatrixEntry = { stage: MatrixStage, 
+/**
+ * Cells read so far while scanning, and cells filled in otherwise.
+ */
+cells: number, 
+/**
+ * The cells whose letter the scan is unsure of, counted from A1 along
+ * the rows.
+ */
+unsure: Array<number>, };
+
+export type SetupProgress = { username: boolean, password: boolean, otp: OtpEntry, matrix: MatrixEntry, };
+
 export const COURSE_FILE_POLICY: CourseFilePolicy = {
   "autoDownloadLimitMb": {
     "default": 20,

@@ -121,6 +121,11 @@ impl SchoolSessions {
         self.0.account(profile).identity.held_firm()
     }
 
+    /// Until when nobody signs `profile` in, the person included.
+    pub fn blocked_until(&self, profile: SchoolAuthProfile) -> Option<DateTime<Utc>> {
+        self.held_firm(profile).map(|hold| hold.until)
+    }
+
     /// When the earliest hold on an account's sign-ins ends; the
     /// `PlanEngine` calls [`Self::lift_holds`] then.
     pub fn next_hold_end(&self) -> Option<DateTime<Utc>> {

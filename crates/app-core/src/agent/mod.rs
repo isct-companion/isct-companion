@@ -4,6 +4,7 @@
 //! schemas of its own. Only the desktop serves MCP, so only it compiles
 //! this module (the `agent` feature).
 
+mod accounts;
 mod assignments;
 mod campus_printer;
 mod content;
@@ -14,6 +15,7 @@ mod reads;
 mod registry;
 #[cfg(debug_assertions)]
 mod school;
+pub(crate) mod setup;
 mod submissions;
 mod sync;
 mod writes;
@@ -38,8 +40,9 @@ use app_rules::{
         records::{self, text},
     },
 };
-use app_school::session;
+use app_school::session::{self, auth::SchoolAuthService};
 use serde_json::Value;
+use setup::AccountSetup;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -129,6 +132,8 @@ pub struct AgentService {
     /// The moment a call answers for; tests fix it.
     now: fn() -> chrono::DateTime<chrono::Utc>,
     sessions: session::SchoolSessions,
+    auth: Arc<SchoolAuthService>,
+    setup: Arc<AccountSetup>,
 }
 
 impl AgentService {
@@ -139,6 +144,8 @@ impl AgentService {
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
         sessions: session::SchoolSessions,
+        auth: Arc<SchoolAuthService>,
+        setup: Arc<AccountSetup>,
     ) -> Self {
         Self {
             store,
@@ -148,6 +155,8 @@ impl AgentService {
             submissions,
             now: app_infra::clock::now,
             sessions,
+            auth,
+            setup,
         }
     }
 
@@ -180,6 +189,8 @@ impl AgentService {
                 view: &view,
                 now: jst((self.now)())?,
                 sessions: &self.sessions,
+                auth: &self.auth,
+                setup: &self.setup,
             },
             args,
         )
@@ -196,6 +207,8 @@ impl Core {
             self.assignment_workspaces.clone(),
             self.submissions.clone(),
             self.sessions().clone(),
+            self.auth.clone(),
+            self.account_setup.clone(),
         )
     }
 }
@@ -217,6 +230,8 @@ pub(crate) struct Context<'a> {
     /// One moment for the whole call, in Japan time.
     now: chrono::DateTime<chrono::FixedOffset>,
     sessions: &'a session::SchoolSessions,
+    auth: &'a SchoolAuthService,
+    setup: &'a AccountSetup,
 }
 
 /// A tool runs on a blocking thread of the shell's runtime; what it awaits

@@ -50,6 +50,8 @@ pub mod saved_secrets;
 
 pub mod reset;
 
+pub mod account_setup;
+
 #[cfg(feature = "agent")]
 mod agent_access;
 

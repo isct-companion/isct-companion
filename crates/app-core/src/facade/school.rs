@@ -1,6 +1,8 @@
 //! The school accounts and the school pages: signing in and out, the attached
 //! web view and the looks its pages take from this device's settings.
 use super::Core;
+#[cfg(feature = "agent")]
+use crate::account_setup::{SetupProgress, SetupStep};
 use crate::{
     events::EventSink,
     workspace::{WorkspaceCommit, WorkspaceIntent},
@@ -12,6 +14,8 @@ use app_rules::{
     school::{site::SchoolSite, styles::SITES},
     views::preferences::Preference,
 };
+#[cfg(feature = "agent")]
+use app_school::browser::SchoolWebEvent;
 use app_school::{
     browser::{Browser, SchoolBrowserEngine, SchoolBrowserError, SchoolWebEvents},
     session::{
@@ -37,7 +41,15 @@ impl Core {
             ));
         }
         let events = self.events.clone();
+        #[cfg(feature = "agent")]
+        let setup = self.account_setup.clone();
         let events: SchoolWebEvents = Arc::new(move |event| {
+            #[cfg(feature = "agent")]
+            if let SchoolWebEvent::Page(page) = &event {
+                if page.site == SchoolSite::SciencePortal {
+                    setup.enrollment(page.otp.as_ref().map(|otp| otp.stage));
+                }
+            }
             if let Some(events) = &events {
                 let _ = events.emit(event.into());
             }
@@ -133,7 +145,22 @@ impl Core {
     ) -> Result<SchoolConnectOutcome, CredentialMutationError> {
         // Blank fields fill from what the vault holds now, under the
         // account's permit (`SchoolSessions::connect`).
-        Ok(self.sessions.connect(profile, credentials).await?)
+        let outcome = self.sessions.connect(profile, credentials).await?;
+        #[cfg(feature = "agent")]
+        self.account_setup.connected(profile, &outcome);
+        Ok(outcome)
+    }
+
+    /// The step of the account form an agent asked for, once.
+    #[cfg(feature = "agent")]
+    pub fn take_account_setup(&self) -> Option<SetupStep> {
+        self.account_setup.take()
+    }
+
+    /// How far the person got in the form of `profile`.
+    #[cfg(feature = "agent")]
+    pub fn report_account_setup(&self, profile: SchoolAuthProfile, progress: SetupProgress) {
+        self.account_setup.report(profile, progress);
     }
 
     /// The person's Retry: one sign-in with the credentials saved now, read

@@ -56,6 +56,11 @@ pub fn typescript() -> Result<String, TsExportError> {
             error::CoreFailure::decl(&cfg),
             auth::OtpImportAccount::decl(&cfg),
             crate::saved_secrets::SavedSecret::decl(&cfg),
+            crate::account_setup::SetupStep::decl(&cfg),
+            crate::account_setup::OtpEntry::decl(&cfg),
+            crate::account_setup::MatrixStage::decl(&cfg),
+            crate::account_setup::MatrixEntry::decl(&cfg),
+            crate::account_setup::SetupProgress::decl(&cfg),
         ],
     ];
     for declaration in declarations.into_iter().flatten() {

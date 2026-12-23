@@ -400,6 +400,8 @@ pub fn run() {
             commands::school::school_web_page,
             commands::school::set_school_page_styles,
             commands::school::school_otp_intent,
+            commands::school_auth::take_account_setup,
+            commands::school_auth::report_account_setup,
             commands::school::set_school_web_bounds,
             commands::school::hide_school_web,
             commands::school::leave_school_web,

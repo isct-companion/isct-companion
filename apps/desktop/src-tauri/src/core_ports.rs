@@ -23,6 +23,7 @@ impl EventSink for DesktopEvents {
                 crate::desktop_updates::found(&self.0, update);
                 return Ok(());
             }
+            CoreEvent::AccountSetup => crate::window_close::show_main(&self.0),
             _ => {}
         }
         let name = event.name();

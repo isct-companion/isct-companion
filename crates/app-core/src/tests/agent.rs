@@ -26,6 +26,7 @@ struct Fixture {
     sync: sync::PlanEngine,
     /// Core's real sessions, with no network and no saved account.
     sessions: session::SchoolSessions,
+    auth: Arc<app_school::session::auth::SchoolAuthService>,
 }
 
 impl Fixture {
@@ -38,13 +39,14 @@ impl Fixture {
             crate::test_support::NoVault,
         ));
         let sync = sync::PlanEngine::new(store.clone(), auth.clone(), session::Network::Offline);
-        let sessions = session::SchoolSessions::new(None, auth);
+        let sessions = session::SchoolSessions::new(None, auth.clone());
         Self {
             root,
             store,
             files,
             sync,
             sessions,
+            auth,
         }
     }
 
@@ -56,6 +58,8 @@ impl Fixture {
             self.workspaces(),
             Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
             self.sessions.clone(),
+            self.auth.clone(),
+            Arc::new(super::setup::AccountSetup::new(None)),
         )
     }
 
@@ -588,6 +592,8 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
                 view,
                 now: jst(monday_morning()).unwrap(),
                 sessions: &fixture.sessions,
+                auth: &fixture.auth,
+                setup: &super::setup::AccountSetup::new(None),
             };
             tool.run(&cx, args.clone()).unwrap()
         };
@@ -944,7 +950,7 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
     ("deletes what the person wrote", &["notes.move"]),
     (
         "signing in and out is the person's own, and takes their secrets",
-        &["accounts"],
+        &["accounts.connect", "accounts.delete"],
     ),
 ];
 

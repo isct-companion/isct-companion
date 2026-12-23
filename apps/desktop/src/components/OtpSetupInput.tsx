@@ -1,5 +1,5 @@
 import { Check, KeyRound, Pencil, QrCode } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -19,6 +19,7 @@ import {
   readOtpImage,
   type OtpImportAccount,
 } from "../platform/otp-import";
+import type { OtpEntry } from "../generated/persistence";
 import { errorCode } from "../platform/native-error";
 import { errorText } from "../lib/error-text";
 import { confirmAction } from "./confirm";
@@ -84,7 +85,14 @@ export function OtpSetupInput({
   onChange,
   onScanState,
   openSetup,
+  step,
+  onStep,
+  onEntry,
 }: {
+  /** Opens the chooser at the import, with the camera for `otp-scan`, once. */
+  step?: "otp-scan" | "otp-import";
+  onStep: () => void;
+  onEntry: (entry: OtpEntry) => void;
   value: string;
   saved: boolean;
   otpOnly: boolean;
@@ -109,6 +117,16 @@ export function OtpSetupInput({
   const [source, setSource] = useState<OtpSource>("export");
   // A newly saved setup closes the chooser again.
   useEffect(() => setChanging(false), [saved]);
+  const openStep = useEffectEvent(() => {
+    if (!step) return;
+    onStep();
+    if (disabled || reading) return;
+    setChanging(true);
+    setBranch("import");
+    setSource("export");
+    if (step === "otp-scan") setCamera(true);
+  });
+  useEffect(() => openStep(), [step]);
   const generation = useRef(0);
   useEffect(
     () => () => {
@@ -179,6 +197,19 @@ export function OtpSetupInput({
   // opens it again, to fix a wrong image or link.
   const choosing = changing || (value.trim() ? !read : !saved);
   const busy = disabled || reading || camera;
+  const entry: OtpEntry = camera
+    ? "scanning"
+    : reading
+      ? "reading"
+      : accounts.length
+        ? "choose-account"
+        : error
+          ? "unreadable"
+          : read
+            ? "ready"
+            : "empty";
+  const tellEntry = useEffectEvent(() => onEntry(entry));
+  useEffect(() => tellEntry(), [entry]);
   const readText = t(
     "settings.credentialImport.readAccountReadyOnceConnected",
     {

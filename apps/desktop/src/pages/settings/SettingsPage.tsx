@@ -31,7 +31,7 @@ import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { FilesSettings } from "./FilesSettings";
 import { NotificationSettings } from "./NotificationSettings";
-import { SchoolAccounts } from "./SchoolAccounts";
+import { SchoolAccounts, type AccountSetup } from "./SchoolAccounts";
 import { SiteStylesSettings } from "./SiteStylesSettings";
 import { StudyProfileSettings } from "./StudyProfileSettings";
 import {
@@ -99,6 +99,7 @@ function SettingsBody({
   runScheduledTask,
   refreshReferences,
   capabilitiesReady = true,
+  accountSetup,
 }: {
   platform: Platform;
   data: ShellRecords;
@@ -123,6 +124,7 @@ function SettingsBody({
   /** Whether reference data can be checked now (the desktop app). */
   refreshReferences?: boolean;
   capabilitiesReady?: boolean;
+  accountSetup: AccountSetup;
 }) {
   const [developer, setDeveloper] = useDeveloperMode();
   const [query, setQuery] = useState("");
@@ -216,6 +218,8 @@ function SettingsBody({
           notify={notify}
           showLoginPage={showLoginPage}
           openSync={() => setSection("backup")}
+          setup={accountSetup}
+          show={(id) => setFocus({ id, at: Date.now() })}
         />
       </>
     ) : current === "study" ? (
