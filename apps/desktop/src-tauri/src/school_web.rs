@@ -2,8 +2,6 @@
 //! Core's, over its own HTTP sessions; the views only receive the identity
 //! cookies Core writes (`school_cookies`).
 use crate::school_browser_native::ViewCallbacks;
-#[cfg(target_os = "macos")]
-use crate::school_browser_native::SCHOOL_DATA_STORE;
 pub(crate) use crate::school_browser_native::{
     SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds,
 };
@@ -55,9 +53,10 @@ pub(crate) fn apply_bounds(webview: &NativeWebview, bounds: WebBounds) -> Result
 
 /// The browser profile every school webview uses: one cookie store, so the
 /// identity Core writes reaches every school view. A view `apart` has a store
-/// of its own in memory instead, named after it on Windows: InPrivate views
-/// of one data directory share one store until the last of them closes, and
-/// each account's sign-in needs its own.
+/// of its own in memory instead, named after it: InPrivate views of one data
+/// directory share one store until the last of them closes, and each
+/// account's sign-in needs its own.
+#[cfg(target_os = "windows")]
 pub(crate) fn school_profile<R: tauri::Runtime>(
     app: &AppHandle<R>,
     builder: WebviewBuilder<R>,
@@ -66,18 +65,11 @@ pub(crate) fn school_profile<R: tauri::Runtime>(
     // Every view in this window leaves OS file drops to the browser's native
     // upload handling.
     let builder = builder.disable_drag_drop_handler();
-    let builder = builder.incognito(apart.is_some());
-    #[cfg(target_os = "macos")]
-    let builder = if apart.is_some() {
-        builder
-    } else {
-        builder.data_store_identifier(SCHOOL_DATA_STORE)
-    };
     // Views sharing a data directory share one WebView2 environment and must
     // pass identical arguments; the switch keeps the features wry disables by
     // default.
-    #[cfg(target_os = "windows")]
-    let builder = builder
+    Ok(builder
+        .incognito(apart.is_some())
         .data_directory(
             app.path()
                 .app_data_dir()
@@ -87,10 +79,23 @@ pub(crate) fn school_profile<R: tauri::Runtime>(
                     |name| std::path::Path::new("sign-in-webview-data").join(name),
                 )),
         )
-        .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
-    #[cfg(not(target_os = "windows"))]
-    let _ = app;
-    Ok(builder)
+        .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"))
+}
+
+/// The browser profile every school webview uses: one cookie store, so the
+/// identity Core writes reaches every school view, or for a view `apart` a
+/// store of its own in memory. Popups take their view's from WebKit.
+#[cfg(target_os = "macos")]
+fn school_profile<R: tauri::Runtime>(
+    mtm: objc2::MainThreadMarker,
+    builder: WebviewBuilder<R>,
+    apart: bool,
+) -> WebviewBuilder<R> {
+    // Every view in this window leaves OS file drops to the browser's native
+    // upload handling.
+    builder
+        .disable_drag_drop_handler()
+        .with_webview_configuration(crate::school_webkit::configuration(mtm, apart))
 }
 
 /// Steps a view through the engine's own history.
@@ -141,8 +146,7 @@ pub(crate) fn create_webview(
         Some(label) => format!("{label}-sign-in-{}", id.generation),
         None => label.to_owned(),
     };
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(start));
-    let builder = school_profile(app, builder, apart)?
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(start))
         .on_download(move |_, event| (callbacks.download)(event));
     #[cfg(target_os = "macos")]
     let builder = look.iter().fold(builder, |builder, script| {
@@ -155,7 +159,8 @@ pub(crate) fn create_webview(
         }
     });
     #[cfg(windows)]
-    let builder = crate::school_webview2::decided_by_host(builder, &label);
+    let builder =
+        crate::school_webview2::decided_by_host(school_profile(app, builder, apart)?, &label);
     let bounds = WebBounds {
         x: 0.,
         y: 0.,
@@ -163,6 +168,26 @@ pub(crate) fn create_webview(
         height: 1.,
     };
     let (position, size) = placement(&main, &bounds)?;
+    // WebKit's configuration is made and used on the main thread.
+    #[cfg(target_os = "macos")]
+    {
+        let apart = apart.is_some();
+        let (done, built) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let view = objc2::MainThreadMarker::new()
+                .ok_or_else(|| "A school view is built on the main thread.".to_string())
+                .and_then(|mtm| {
+                    main.add_child(school_profile(mtm, builder, apart), position, size)
+                        .map_err(|error| error.to_string())
+                });
+            let _ = done.send(view);
+        })
+        .map_err(|error| error.to_string())?;
+        built
+            .recv()
+            .map_err(|_| "The school view could not be built.".to_string())?
+    }
+    #[cfg(windows)]
     main.add_child(builder, position, size)
         .map_err(|error| error.to_string())
 }

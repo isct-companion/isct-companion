@@ -232,21 +232,14 @@ fn answer<T>(done: &Done<T>, result: Result<T, String>) {
 #[cfg(target_os = "macos")]
 mod native {
     use super::{answer, Done, WebCookie, WebCookieRead};
-    use crate::school_browser_native::SCHOOL_DATA_STORE;
+    use crate::school_webkit::school_store;
     use app_core::school::is_school_domain;
     use block2::RcBlock;
     use objc2::{rc::Retained, MainThreadMarker};
-    use objc2_foundation::{NSArray, NSDictionary, NSHTTPCookie, NSString, NSURL, NSUUID};
+    use objc2_foundation::{NSArray, NSDictionary, NSHTTPCookie, NSString, NSURL};
     use objc2_web_kit::{WKWebsiteDataRecord, WKWebsiteDataStore};
     use std::{cell::RefCell, ptr::NonNull, rc::Rc};
     use tokio::sync::oneshot::Sender;
-
-    /// The school views' persistent store (`data_store_identifier`).
-    fn store(mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
-        let identifier = NSUUID::from_bytes(SCHOOL_DATA_STORE);
-        // SAFETY: on the main thread (`mtm`), with a non-zero identifier.
-        unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&identifier, mtm) }
-    }
 
     /// Parses each value with WebKit's own reader for its URL and hands it
     /// to the store's cookie store; answers once WebKit has called back for
@@ -277,7 +270,7 @@ mod native {
             return;
         }
         // SAFETY: on the main thread, with the school store's own cookies.
-        let cookie_store = unsafe { store(mtm).httpCookieStore() };
+        let cookie_store = unsafe { school_store(mtm).httpCookieStore() };
         let left = Rc::new(RefCell::new(parsed.len()));
         let done: Done = Rc::new(RefCell::new(Some(done)));
         for cookie in parsed {
@@ -338,7 +331,7 @@ mod native {
             let _ = done.send(Err("the school store is reached on the main thread".into()));
             return;
         };
-        let store = store(mtm);
+        let store = school_store(mtm);
         // SAFETY: on the main thread.
         let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
         let done: Done = Rc::new(RefCell::new(Some(done)));
