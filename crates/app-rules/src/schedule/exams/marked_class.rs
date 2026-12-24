@@ -31,9 +31,9 @@ pub(super) fn session_exam_views(
             sessions
                 .blocks_on(&view.date, published, false)
                 .is_ok_and(|blocks| {
-                    blocks.iter().any(|block| {
-                        block.key == view.key && block.kind == OccurrenceKind::Exam
-                    })
+                    blocks
+                        .iter()
+                        .any(|block| block.key == view.key && block.kind == OccurrenceKind::Exam)
                 })
         })
         .collect()

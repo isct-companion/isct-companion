@@ -64,17 +64,23 @@ Decision: `j3nsh5`. Code: `src/schedule/occurrence/layered.rs`.
 Until the storage changes shape, the stored session changes
 (`scheduleOverrides`) and added class dates (`extraClasses`) are read into the
 person's layer, and the weekly timetable, intensive days and exam timetable
-into the published layers. Where the old records allowed two readings, the
-reader picks the one that never hides a class:
+into the published layers. What a day shows is what the layers give when they
+are stacked; no rule is added to reproduce how the agenda drew these records
+before.
 
 | Stored records | Read as |
 | --- | --- |
-| A date added on a day the calendar cancelled the class | That session marked as running, drawn under the added date's key |
-| A session moved to another day | It takes place there, whatever cancelled it on its own day |
-| An exam timetable row for the course that day | It replaces the course's weekly sessions at other times; one the person moved, re-roomed or marked as running stays beside it |
-| A date added where the person moved the session away | A class of its own on that date |
+| A date added on a day the calendar cancelled the class | That session marked as running |
+| A session moved to another day | It takes place there: a cancellation by the calendar or the exam timetable belongs to its own day |
+| A session given another time or room on the same day | Still cancelled, if its day cancels it |
+| An exam timetable row for the course that day | The course's weekly sessions at other times are cancelled, and stay in the calendar; only the person's mark makes one run |
+| A date added where the person moved the session away | Another session, shown on its own |
 | A date added over a session, then moved away itself | The one session the two make moves with it |
-| Several records on one slot | Applied in turn: cancelled ones first, then the ones that run, each kind oldest first; the slot is drawn under the last one's key |
+| Several records on one slot | Applied in the order they were saved, so each field holds the latest saved value, as synced records do |
+
+Why a room change does not make a replaced session run: the person changed
+its room, not its state. The state is a field of its own, and the published
+value of a field the person did not change stands.
 
 Example: on Monday 8 February an exam-period cancellation and a date the
 person added share 15:25. The person marks the added date as the exam and

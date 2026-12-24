@@ -105,25 +105,23 @@ impl CourseSessions<'_> {
                 }),
             });
             // `approach/calendar-actual-dates`: the exam timetable states what
-            // the course does that day, so its weekly sessions at other times
-            // give way; only one the person moved, re-roomed or marked as
-            // running stays beside it.
+            // the course does that day, so it cancels the course's weekly
+            // sessions at other times. Like any published state, the person's
+            // own mark on the session outranks it; their other changes (a
+            // room, a time on the same day) keep it cancelled.
             let replaced = weekly_session(&block.key)
                 && exams.iter().any(|(exam_slot, _, exam)| {
                     exam.replaced_course() == Some(course.as_str()) && !same_time(*exam_slot, slot)
                 });
             if replaced {
-                let runs = self.changes.get(&block.key).is_some_and(|change| {
-                    !change.hidden
-                        && !matches!(change.mark.as_deref(), Some("cancelled" | "exam" | "quiz"))
+                day.feeds.push(Feed {
+                    source: Source::Subscription,
+                    slot,
+                    facts: Some(Published {
+                        mark: Input::Value(SessionMark::Cancelled),
+                        ..Published::default()
+                    }),
                 });
-                if !runs {
-                    day.feeds.push(Feed {
-                        source: Source::Subscription,
-                        slot,
-                        facts: None,
-                    });
-                }
             }
             day.drawn.insert(slot, block);
         }
@@ -254,21 +252,16 @@ impl CourseSessions<'_> {
                 }
             };
         }
-        // Several records on one slot, from before a slot held one: a
-        // session that takes place outranks a cancelled one, then the later
-        // change, as the agenda showed them.
+        // Several records on one slot, from before a slot held one, are
+        // applied in the order they were saved, so each field holds the
+        // person's latest word on it, as a synced record does.
         let mut changes: Vec<(&String, &ScheduleChange)> = self
             .changes
             .iter()
             .filter(|(key, _)| key_date(key).is_some_and(|d| dates.contains(d)))
             .filter(|(key, _)| slots.contains_key(*key))
             .collect();
-        changes.sort_by_key(|(key, change)| {
-            (
-                change.mark.as_deref() != Some("cancelled"),
-                self.changed_at.get(*key).cloned().unwrap_or_default(),
-            )
-        });
+        changes.sort_by_key(|(key, _)| self.changed_at.get(*key).cloned().unwrap_or_default());
         let mut by_key = BTreeMap::<Slot, String>::new();
         for (key, change) in changes {
             let at = slots[key];

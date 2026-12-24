@@ -2568,7 +2568,7 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
 }
 
 #[test]
-fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_edits() {
+fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as_running() {
     let mut data = workspace();
     data["academicCalendar"][0]["examRanges"] = json!([{"start":"2026-05-28","end":"2026-06-09"}]);
     let exam_week_monday = "2026-06-01";
@@ -2588,7 +2588,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
         "scheduleOverrides",
         json!([
             {"id":"mine","targetKey":"course-weekly-0-2026-04-20","room":"My room","hidden":false},
-            {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","hidden":false}
+            {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","mark":"class","hidden":false}
         ]),
     );
     let agenda = |date| {
@@ -2621,16 +2621,15 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
         agenda("2026-04-15"),
         [session("reference:extra", "13:30", "W8E-E207")]
     );
+    // The person's room on the replaced session does not say it runs: the
+    // timetable's state of the day stands until they mark it as running.
     assert_eq!(
         agenda("2026-04-20"),
-        [
-            session("course-weekly-0-2026-04-20", "08:50", "My room"),
-            session("reference:kept", "15:25", "W8E-E207"),
-        ]
+        [session("reference:kept", "15:25", "W8E-E207")]
     );
 
     // An exam replaces the weekly class of its day too, unless the person
-    // edited that session.
+    // marked that session as running.
     let kinds = |date| {
         agenda(date)
             .into_iter()
@@ -2777,10 +2776,14 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
             "reference:extra"
         ]
     );
-    // A weekly class the person cancelled does not run anyway; once they
-    // cancel the published exam, nothing replaces the class.
+    // The replaced class stays in the calendar as cancelled, so the person
+    // can mark it as running; cancelled by them, it stays cancelled, and so
+    // it does once they cancel the published exam.
     mark_session(&mut data, "course-weekly-0-2026-04-27", "cancelled");
-    assert_eq!(keys(&data, "2026-04-27"), ["reference:monday-exam"]);
+    assert_eq!(
+        keys(&data, "2026-04-27"),
+        ["course-weekly-0-2026-04-27", "reference:monday-exam"]
+    );
     mark_session(&mut data, "reference:monday-exam", "cancelled");
     assert_eq!(
         keys(&data, "2026-04-27"),
