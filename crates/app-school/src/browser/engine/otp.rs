@@ -293,6 +293,7 @@ impl Inner {
                 return false;
             }
             config["action"] = json!(command);
+            config["origin"] = json!(ORIGIN);
             config["path"] = json!(path);
             config["document"] = json!(format!("{}:{}", otp.candidate, page.sequence));
             if let Some(phase) = mutation {

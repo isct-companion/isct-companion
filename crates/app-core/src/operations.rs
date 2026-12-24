@@ -272,7 +272,7 @@ pub fn operations() -> Vec<Operation> {
     list.push(single::<RefreshWanted, Refreshed>(
         "sync",
         "refresh",
-        "Reads the school's data again now and waits until it is read, at most five minutes; what else is due is read along. `sync` says how each source stands then",
+        "Reads the school's data again now, with whatever else is due, and waits at most five minutes until nothing is left to do. That is no success by itself: `sync` says how each source stands, an account not connected or a read that failed among them",
         Level::Network,
         |core, _, RefreshWanted { source }| {
             async move {
@@ -586,7 +586,8 @@ impl RefreshSource {
 
 #[derive(Serialize)]
 struct Refreshed {
-    /// Whether nothing was left to read before the wait ended.
+    /// Whether nothing was left to do before the wait ended. A source that
+    /// cannot be read now leaves nothing to do either.
     finished: bool,
     sync: SyncSnapshot,
 }

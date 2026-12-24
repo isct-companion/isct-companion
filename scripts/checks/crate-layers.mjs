@@ -59,7 +59,9 @@ const sqlStatement =
 // The one file that spells the school's hosts and addresses, and what such a
 // literal looks like anywhere else.
 const schoolAddresses = "crates/app-rules/src/school/addresses.rs";
-const schoolAddress = /^(?:https:\/\/)?\.?(?:[\w-]+\.)*(?:isct\.ac\.jp|titech\.ac\.jp|ex-tic\.com)(?:[\/?]|$)/;
+// Prose names a host between spaces; an address in code starts the literal or
+// follows a slash or a quote.
+const schoolAddress = /(?:^|[\/'"`])\.?(?:[\w-]+\.)*(?:isct\.ac\.jp|titech\.ac\.jp|ex-tic\.com)(?=[\/?:'"`$]|$)/;
 
 // `app-infra` holds HTTP beside the clock and durable files the store needs.
 // The compiler cannot keep the store off its HTTP client, so this does.
@@ -247,7 +249,15 @@ for (const pkg of metadata.packages) {
 // A literal that is one of the school's hosts or addresses belongs to
 // `schoolAddresses` (slotledger `approach/school-provider-boundary`). Prose
 // that mentions one, and the VPN helper, which carries no app crate, are
-// left alone.
+// left alone. The scripts Core runs in a page take theirs from Core.
+const pageScripts = join(root, "crates/app-school/assets");
+for (const name of readdirSync(pageScripts).filter((name) => name.endsWith(".js"))) {
+  readFileSync(join(pageScripts, name), "utf8")
+    .split("\n")
+    .forEach((line, index) => {
+      if (schoolAddress.test(line)) problems.push(`crates/app-school/assets/${name}:${index + 1} spells a school address`);
+    });
+}
 for (const pkg of metadata.packages) {
   if (!allowed[pkg.name] || pkg.name === "tool-vpn-helper") continue;
   for (const file of sources(join(dirname(pkg.manifest_path), "src"))) {

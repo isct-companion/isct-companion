@@ -2,7 +2,7 @@
   // Native evaluation returns this directly to Core. Never put it in a
   // URL, title, console, or app bridge available to the page.
   const send = (kind, extra = {}) => JSON.stringify({ kind, ...extra });
-  if (location.origin !== "https://isct.ex-tic.com") return;
+  if (location.origin !== config.origin) return;
   const path = location.pathname.replace(/\/$/, "");
   if (path !== config.path || window.top !== window) return send("error");
   if (config.action === "inspect") {
@@ -14,7 +14,7 @@
     .replace(/^[^A-Za-z0-9]+/, "").split("/")[0].trim();
   if (!owner || owner.length > 128) return send("error");
   const validForm = (form, expected) => form && form.method.toLowerCase() === "post"
-    && new URL(form.action, location.href).href === `https://isct.ex-tic.com${expected}`
+    && new URL(form.action, location.href).href === `${config.origin}${expected}`
     && form.querySelector('input[name="_csrf"]')?.value;
   if (config.action === "remove") {
     if (path !== "/idm/user/mfa_setting") return send("error");

@@ -1,6 +1,5 @@
 //! How the school names an offering: its id, its syllabus link and the code
 //! the LMS prints. What an offering holds is Isct-Data's catalog.
-#[cfg(not(feature = "demo"))]
 use super::addresses::SYLLABUS_ORIGIN;
 use unicode_normalization::UnicodeNormalization;
 
