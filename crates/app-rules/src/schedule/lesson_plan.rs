@@ -408,20 +408,6 @@ const UNREAD_BY_CLASS_DAYS: &[&str] = &[
     "recentSeen",
 ];
 
-/// The course's added dates once `draft` adds and takes some away, sorted.
-pub fn drafted_extra_dates(course: &Course, draft: &ClassDayDraft) -> Vec<String> {
-    let mut dates: Vec<String> = course
-        .extra_classes()
-        .iter()
-        .filter(|date| !draft.remove.contains(date))
-        .chain(&draft.add)
-        .cloned()
-        .collect();
-    dates.sort();
-    dates.dedup();
-    dates
-}
-
 /// A copy of the workspace, without what class days never read, as it would
 /// be with `draft` saved: the course's session records as the draft leaves
 /// them (`occurrence::class_days_write`, the same write saving makes).

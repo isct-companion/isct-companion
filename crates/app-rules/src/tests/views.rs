@@ -4465,25 +4465,22 @@ fn a_form_opened_before_the_meetings_are_reordered_changes_its_own_lesson() {
         .as_array_mut()
         .unwrap()
         .insert(0, another);
-    if let Ok(done) = occurrence::session_write(
+    let done = occurrence::session_write(
         &w,
         &SchoolReads::fixture(&w),
         &old.key,
         occurrence::SessionChange::Mark(SessionMark::Quiz),
-    ) {
-        store_session(&mut w, &done);
-    }
+    )
+    .unwrap();
+    store_session(&mut w, &done);
     let view = resolve_day_agenda(&w, "2026-1Q", day);
-    assert!(
-        !view
-            .iter()
-            .any(|o| o.quiz == Some(true) && o.start_time != old.start_time),
-        "stale key {} -> {:?}",
-        old.key,
-        view.iter()
-            .map(|o| (&o.start_time, o.mark))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(view.len(), 2);
+    let quizzes: Vec<_> = view
+        .iter()
+        .filter(|o| o.quiz == Some(true))
+        .map(|o| o.start_time.as_str())
+        .collect();
+    assert_eq!(quizzes, [old.start_time.as_str()]);
 }
 /// A room the school changes after the person set their own keeps theirs
 /// and is flagged for them to decide.
@@ -4673,4 +4670,114 @@ fn a_mark_another_record_holds_is_cleared_there() {
     let shown = resolve_day_agenda(&merged, "2026-1Q", day).remove(0);
     assert_eq!(shown.mark, Some(SessionMark::Class));
     assert_eq!(shown.room, "mine");
+}
+
+/// An old change on a weekly session names the meeting the day's timetable
+/// has at that position, not one at the same time whose dates have ended.
+#[test]
+fn an_old_change_names_the_meeting_that_meets_that_day() {
+    let mut w = workspace();
+    let date = "2026-04-13";
+    let mut earlier = w["courses"][0]["meetings"][0].clone();
+    earlier["validTo"] = json!("2026-04-12");
+    earlier["room"] = json!("expired");
+    w["courses"][0]["meetings"][0]["validFrom"] = json!("2026-04-13");
+    w["courses"][0]["meetings"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, earlier);
+    let before = resolve_day_agenda(&w, "2026-1Q", date);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].room, "M-101");
+    w["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"inactive","targetKey":"course-weekly-0-2026-04-13","room":"wrong"},
+            {"id":"active","targetKey":"course-weekly-1-2026-04-13","room":"right"}
+        ]),
+    );
+    let converted = occurrence::convert_legacy_sessions(&w, &SchoolReads::fixture(&w)).unwrap();
+    convert(&mut w);
+    let shown = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    assert_eq!(
+        (converted.retired, shown.room),
+        (vec!["active".to_owned()], "right".to_owned())
+    );
+}
+
+/// A value set again after another device cleared the field is written:
+/// device A set a room offline; B set another, marked the class, then
+/// cleared its room before learning of A. A's value is still in its own
+/// record, hidden by B's later clear, and choosing it again stores it.
+#[test]
+fn a_value_chosen_again_after_another_records_clear_is_written() {
+    use crate::merge::local_edit;
+    use occurrence::SessionChange;
+    let mut w = workspace();
+    let date = "2026-04-13";
+    let old = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    let edit = |w: &Value, change| {
+        occurrence::session_write(w, &SchoolReads::fixture(w), &old.key, change).unwrap()
+    };
+    let store = |w: &mut Value, change, device: &str, at: &str| {
+        let (writes, deletes) = edit(w, change).writes().unwrap();
+        assert!(deletes.is_empty());
+        assert_eq!(
+            writes.len(),
+            1,
+            "the user's new selection at {at} should produce one write"
+        );
+        for (id, mut row) in writes {
+            row["id"] = json!(id.unwrap_or_else(|| device.to_owned()));
+            let rows = w["sessionRecords"].as_array_mut().unwrap();
+            let prev = rows.iter().find(|r| r["id"] == row["id"]).cloned();
+            let rev = prev.as_ref().map_or(1, |r| r["rev"].as_u64().unwrap() + 1);
+            local_edit::edit("session_records", prev.as_ref(), &mut row, rev, at, device).unwrap();
+            rows.retain(|r| r["id"] != row["id"]);
+            rows.push(row);
+        }
+    };
+    w["sessionRecords"] = json!([]);
+    let mut peer = w.clone();
+    store(
+        &mut peer,
+        SessionChange::Room("A".into()),
+        "peer",
+        "2026-04-02T09:00:00Z",
+    );
+    store(
+        &mut w,
+        SessionChange::Room("B".into()),
+        "local",
+        "2026-04-02T10:00:00Z",
+    );
+    store(
+        &mut w,
+        SessionChange::Mark(SessionMark::Cancelled),
+        "local",
+        "2026-04-02T11:00:00Z",
+    );
+    store(
+        &mut w,
+        SessionChange::Room(String::new()),
+        "local",
+        "2026-04-02T12:00:00Z",
+    );
+    w["sessionRecords"]
+        .as_array_mut()
+        .unwrap()
+        .push(peer["sessionRecords"][0].clone());
+    let current_room = |w: &Value| {
+        crate::schedule::class_room::class_room(w, &SchoolReads::fixture(w).rooms, &old.key)
+            .unwrap()
+            .room
+    };
+    assert_eq!(current_room(&w), "M-101");
+    store(
+        &mut w,
+        SessionChange::Room("A".into()),
+        "local",
+        "2026-04-02T13:00:00Z",
+    );
+    assert_eq!(current_room(&w), "A");
 }

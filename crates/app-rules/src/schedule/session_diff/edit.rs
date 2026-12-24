@@ -30,6 +30,18 @@ impl Record {
     }
 }
 
+/// Reads and writes must agree about the record that last set or cleared a field.
+fn winner<'a>(
+    records: impl IntoIterator<Item = (&'a String, &'a Record)>,
+    unit: &str,
+) -> Option<(&'a String, &'a Record)> {
+    records
+        .into_iter()
+        .filter_map(|(id, record)| Some(((record.stamp(unit)?, id), record)))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|((_, id), record)| (id, record))
+}
+
 /// The person's layer of one course: their records, and what they say about
 /// each lesson, field by field from the latest record that wrote it. Two
 /// layers are equal when they say the same: a preview's draft ids and times
@@ -112,10 +124,7 @@ impl UserEdits {
             .filter_map(|(target, records)| {
                 let mut d = Delta::default();
                 for unit in Delta::units() {
-                    let latest = records
-                        .iter()
-                        .filter_map(|(id, record)| Some(((record.stamp(unit)?, *id), *record)))
-                        .max_by(|a, b| a.0.cmp(&b.0));
+                    let latest = winner(records.iter().copied(), unit);
                     if let Some((_, record)) = latest {
                         d.copy_unit(unit, &record.delta);
                     }
@@ -154,9 +163,9 @@ impl UserEdits {
     }
 
     /// The person's word on `target` becomes `delta`, unit by unit where it
-    /// differs from what the lesson shows. A value goes to the record whose
-    /// value of that unit shows, or else to the lesson's latest record, or a
-    /// new one; a clear goes to every record that holds the unit, so no older
+    /// differs from what the lesson shows. Set a value on the record that
+    /// last set or cleared the unit, falling back to the latest record for
+    /// the lesson or a new one. Clear every record holding it so no older
     /// value comes back, whichever record's copy arrives later. A unit the
     /// person left alone is not written again. With nothing left to say, the
     /// lesson's records go.
@@ -204,18 +213,15 @@ impl UserEdits {
             if wanted == was {
                 continue;
             }
-            let holders: Vec<&String> = mine
-                .iter()
-                .filter(|id| self.records[*id].delta.has_unit(unit))
-                .collect();
             let writers: Vec<String> = if delta.has_unit(unit) {
-                let showing = holders
-                    .iter()
-                    .max_by_key(|id| (self.records[**id].stamp(unit), **id))
-                    .map(|id| (*id).clone());
+                let showing = winner(mine.iter().map(|id| (id, &self.records[id])), unit)
+                    .map(|(id, _)| id.clone());
                 vec![showing.unwrap_or_else(|| home.clone())]
             } else {
-                holders.into_iter().cloned().collect()
+                mine.iter()
+                    .filter(|id| self.records[*id].delta.has_unit(unit))
+                    .cloned()
+                    .collect()
             };
             for id in writers {
                 let record = next.records.entry(id.clone()).or_insert_with(|| Record {

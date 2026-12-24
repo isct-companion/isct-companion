@@ -178,7 +178,41 @@ impl<'a> CourseSessions<'a> {
         }))
     }
 
-    /// The course's weekly meetings the day's timetable has.
+    /// The course's weekly meetings the day's timetable has, in order: what
+    /// both a day's blocks and a key's lookup read, so the two never pick
+    /// different meetings.
+    fn weekly_on<'s>(
+        &'s self,
+        course: &'s Course,
+        day: &'s Day<'s>,
+    ) -> impl Iterator<Item = WeeklyTurn<'s>> + 's {
+        let course_id = &course.meta.id;
+        let turns = alternation::resolve(self.workspace, course, &self.term, day.date, true);
+        let meetings = course.meetings.iter().enumerate();
+        meetings.filter_map(move |(index, meeting)| {
+            if meeting
+                .valid_from
+                .as_deref()
+                .is_some_and(|from| day.date < from)
+                || meeting.valid_to.as_deref().is_some_and(|to| day.date > to)
+            {
+                return None;
+            }
+            let key = weekly_key(course_id, meeting, day.date, &self.periods)?;
+            let legacy = format!("{course_id}-weekly-{index}-{}", day.date);
+            let (alternation, cancelled) = self.weekly_turn(meeting, &legacy, day, &turns)?;
+            Some(WeeklyTurn {
+                index,
+                meeting,
+                key,
+                alternation,
+                cancelled,
+            })
+        })
+    }
+
+    /// The course's weekly sessions the day's timetable has; with `only`,
+    /// the one under that key or the old format's key for it.
     fn weekly_sessions<'s>(
         &'s self,
         course: &'s Course,
@@ -186,25 +220,22 @@ impl<'a> CourseSessions<'a> {
         only: Option<&'s str>,
     ) -> impl Iterator<Item = Occurrence> + 's {
         let course_id = &course.meta.id;
-        let turns = alternation::resolve(self.workspace, course, &self.term, day.date, true);
-        let meetings = course.meetings.iter().enumerate();
-        meetings.filter_map(move |(index, meeting)| {
-            let key = weekly_key(course_id, meeting, day.date, &self.periods)?;
-            let legacy = format!("{course_id}-weekly-{index}-{}", day.date);
-            if !(asked_for(only, &key) || asked_for(only, &legacy))
-                || meeting
-                    .valid_from
-                    .as_deref()
-                    .is_some_and(|from| day.date < from)
-                || meeting.valid_to.as_deref().is_some_and(|to| day.date > to)
-            {
+        self.weekly_on(course, day).filter_map(move |turn| {
+            let legacy = format!("{course_id}-weekly-{}-{}", turn.index, day.date);
+            if !(asked_for(only, &turn.key) || asked_for(only, &legacy)) {
                 return None;
             }
-            let (alternation, cancelled) = self.weekly_turn(meeting, &legacy, day, &turns)?;
-            let mut block =
-                meeting_occurrence(course, meeting, key, day.date, self.rooms, &self.periods)?;
-            block.alternation = alternation;
-            block.cancelled = cancelled.then_some(true);
+            let meeting = turn.meeting;
+            let mut block = meeting_occurrence(
+                course,
+                meeting,
+                turn.key,
+                day.date,
+                self.rooms,
+                &self.periods,
+            )?;
+            block.alternation = turn.alternation;
+            block.cancelled = turn.cancelled.then_some(true);
             block.source_changed = class_room::conflict(course, meeting, self.rooms)
                 .is_some()
                 .then_some(true);
@@ -330,18 +361,15 @@ impl<'a> CourseSessions<'a> {
             if let Ok(index) = rest.parse::<usize>() {
                 return Some((course, index, course.meetings.get(index)?));
             }
-            // Meetings at one time on two weekdays share the time: the one
-            // the day's timetable has is the one.
+            // The meeting the day's timetable has under that key: meetings
+            // at one time on two weekdays, or one that ends as another
+            // starts, share the time.
             let day = self.day(date).ok().flatten()?;
-            let id = &course.meta.id;
-            let mut meetings = course.meetings.iter().enumerate();
-            meetings
-                .find(|(_, meeting)| {
-                    (meeting.days.contains(&day.weekday)
-                        || meeting.days.contains(&day.teaching_weekday))
-                        && weekly_key(id, meeting, date, &self.periods).as_deref() == Some(key)
-                })
-                .map(|(index, meeting)| (course, index, meeting))
+            let index = self
+                .weekly_on(course, &day)
+                .find(|turn| turn.key == key)?
+                .index;
+            Some((course, index, course.meetings.get(index)?))
         })
     }
 
@@ -355,6 +383,16 @@ impl<'a> CourseSessions<'a> {
             key_date(key)?
         ))
     }
+}
+
+/// A weekly meeting on one day: its position among the course's meetings,
+/// its key, its alternation mark and whether it stands cancelled.
+struct WeeklyTurn<'s> {
+    index: usize,
+    meeting: &'s Meeting,
+    key: String,
+    alternation: Option<Alternation>,
+    cancelled: bool,
 }
 
 /// The key of `course`'s weekly `meeting` on `date`: its course, its clock
