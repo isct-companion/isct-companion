@@ -163,12 +163,12 @@ macro_rules! layered_fields {
             /// first source in its order that asserts one.
             pub(super) fn published(
                 $id: $id_ty,
-                sources: &$crate::merge::layered::Sources<$Published>,
+                sources: &$crate::layered::Sources<$Published>,
             ) -> Self {
-                use $crate::merge::layered::Source::*;
+                use $crate::layered::Source::*;
                 Self {
                     $id,
-                    $($name: $crate::merge::layered::first(sources, &[$($source),+], |s| &s.$name)
+                    $($name: $crate::layered::first(sources, &[$($source),+], |s| &s.$name)
                         .unwrap_or($default),)+
                 }
             }
@@ -176,13 +176,13 @@ macro_rules! layered_fields {
 
         $(#[$pm])*
         pub struct $Published {
-            $(pub $name: $crate::merge::layered::Input<$ty>,)+
+            $(pub $name: $crate::layered::Input<$ty>,)+
         }
 
         $(#[$dm])*
         pub struct $Draft {
             $($draft_fixed)*
-            $(pub $name: $crate::merge::layered::Edit<$ty>,)+
+            $(pub $name: $crate::layered::Edit<$ty>,)+
         }
 
         $(#[$fm])*
@@ -196,12 +196,12 @@ macro_rules! layered_fields {
             $($diff_fixed)*
             $(
                 #[serde(skip_serializing_if = "Option::is_none")]
-                pub $name: Option<$crate::merge::layered::Difference<$ty>>,
+                pub $name: Option<$crate::layered::Difference<$ty>>,
             )+
         }
 
         /// The names the published fields sync under.
-        const FIELD_UNITS: &[&str] = &[$(stringify!($name)),+];
+        pub(crate) const FIELD_UNITS: &[&str] = &[$(stringify!($name)),+];
 
         impl $Diff {
             /// Whether the person changed any published field.
@@ -218,20 +218,20 @@ macro_rules! layered_fields {
 
             /// Restates each change against `to`, dropping one it matches.
             fn rebase_fields(&mut self, to: &$Value) {
-                $($crate::merge::layered::rebase(&mut self.$name, &to.$name);)+
+                $($crate::layered::rebase(&mut self.$name, &to.$name);)+
             }
 
             /// Each field of `value` as the person's against nothing
             /// published.
             fn own_fields(&mut self, value: $Value) {
-                $(self.$name = $crate::merge::layered::against($default, value.$name);)+
+                $(self.$name = $crate::layered::against($default, value.$name);)+
             }
 
             /// The fields whose published value moved away from both what
             /// the person changed and their value.
             fn field_conflicts(&self, new: &$Value) -> Vec<$Field> {
                 let mut fields = Vec::new();
-                $(if $crate::merge::layered::conflict(&self.$name, &new.$name) {
+                $(if $crate::layered::conflict(&self.$name, &new.$name) {
                     fields.push($Field::$Variant);
                 })+
                 fields
@@ -251,7 +251,7 @@ macro_rules! layered_fields {
                 seen: &$Value,
                 previous: &Self,
             ) -> Result<(), $crate::error::RuleError> {
-                $($crate::merge::layered::apply_edit(
+                $($crate::layered::apply_edit(
                     &mut self.$name,
                     draft.$name.clone(),
                     &seen.$name,
@@ -271,7 +271,7 @@ macro_rules! layered_fields {
                 keep: bool,
             ) -> Option<Result<(), $crate::error::RuleError>> {
                 match field {
-                    $($Field::$Variant => Some($crate::merge::layered::choose(
+                    $($Field::$Variant => Some($crate::layered::choose(
                         &mut self.$name,
                         &prior.$name,
                         &seen.$name,

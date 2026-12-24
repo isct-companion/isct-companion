@@ -2,6 +2,7 @@
 //! offerings through the same adapter the timetable uses.
 use super::*;
 use crate::error::Coded;
+use crate::merge::session_diff::{migration, Replica, Write};
 use crate::workspace::periods::default_teaching_periods;
 use serde_json::{json, Value};
 

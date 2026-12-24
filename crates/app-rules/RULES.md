@@ -11,7 +11,7 @@ slotledger is right: correct this file in the same change that notices it.
 
 ## Class sessions
 
-Code: `src/merge/session_diff/`.
+Code: `src/schedule/session_diff/` (the person's layer is stored and synced by `src/merge/session_diff/`).
 
 ### One course, one time slot, one state
 

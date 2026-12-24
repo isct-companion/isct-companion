@@ -1,7 +1,7 @@
 //! Rebuild the ordered view from a complete snapshot. Suggestions are
 //! deliberately separate from bindings. A high score cannot prove intent.
 use super::*;
-use crate::merge::layered::conflict;
+use crate::layered::conflict;
 
 #[derive(Debug)]
 pub struct Session<'a> {

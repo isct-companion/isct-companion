@@ -2,12 +2,12 @@
 //! previews the returned value with Base::resolve and commits that very value.
 use super::*;
 
-use crate::merge::layered::{against, apply_edit, rebase, stale};
+use crate::layered::{against, apply_edit, rebase, stale};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserEdits {
-    pub(super) course: String,
-    pub(super) changes: BTreeMap<Slot, Delta>,
+    pub(crate) course: String,
+    pub(crate) changes: BTreeMap<Slot, Delta>,
 }
 
 #[derive(Clone, Debug)]
@@ -263,9 +263,7 @@ impl Conflict {
         let a = observed.current.as_ref().ok_or_else(stale)?;
         let b = self.current.as_ref().ok_or_else(stale)?;
         match field {
-            Field::When => {
-                crate::merge::layered::choose(&mut d.when, &old.when, &a.when, &b.when, keep)?
-            }
+            Field::When => crate::layered::choose(&mut d.when, &old.when, &a.when, &b.when, keep)?,
             field => d.choose_field(field, old, a, b, keep).ok_or_else(stale)??,
         }
         Ok(d)
@@ -379,7 +377,7 @@ impl Base {
 }
 
 impl Form {
-    pub(super) fn historical(
+    pub(crate) fn historical(
         course: &str,
         seen: Lesson,
         before: Option<Slot>,
@@ -396,7 +394,7 @@ impl Form {
             added: false,
         }
     }
-    pub(super) fn with_edits(&self, user: &UserEdits) -> Self {
+    pub(crate) fn with_edits(&self, user: &UserEdits) -> Self {
         Self {
             previous: user
                 .changes

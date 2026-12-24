@@ -1,5 +1,5 @@
 //! A day's class sessions and published exams through the layered resolver
-//! (`merge::session_diff`, slotledger `kgtded`): the school's sources and the
+//! (`schedule::session_diff`, slotledger `kgtded`): the school's sources and the
 //! exam timetable are the published layer, the person's stored changes and
 //! added class dates are their layer, and the resolver keeps one session per
 //! course and time slot. Stored records keep their present keys; this module
@@ -7,11 +7,11 @@
 use super::contracts::{Occurrence, OccurrenceKind, SessionMark};
 use super::sessions::{key_date, weekly_session, CourseSessions};
 use crate::error::RuleError;
-use crate::merge::session_diff::{
+use crate::schedule::exams::ExamView;
+use crate::schedule::session_diff::{
     Availability, Base, Draft, Edit, EditRef, Exam, Feed, Input, Lesson, Published, Slot, Source,
     Time, UserEdits,
 };
-use crate::schedule::exams::ExamView;
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::canonical_clock;

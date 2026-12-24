@@ -3,7 +3,7 @@
 use super::*;
 use crate::workspace::periods::validate_teaching_periods;
 
-use crate::merge::layered::Sources as Rows;
+use crate::layered::Sources as Rows;
 use Source::{Derived, School, Subscription};
 
 // Presence follows the timetable order, high to low; each field's own order
@@ -26,8 +26,8 @@ pub enum Availability {
 
 #[derive(Clone, Debug)]
 pub struct Base {
-    pub(super) course: String,
-    pub(super) availability: Availability,
+    pub(crate) course: String,
+    pub(crate) availability: Availability,
     /// Keyed by each lesson's identity: the slot of its lowest-priority
     /// source, which stays put when a higher source adds or moves a row.
     pub(super) lessons: BTreeMap<Slot, Lesson>,
@@ -193,7 +193,7 @@ impl Base {
         Ok(())
     }
 
-    pub(super) fn neighbours(&self, slot: Slot) -> Checked<Neighbours> {
+    pub(crate) fn neighbours(&self, slot: Slot) -> Checked<Neighbours> {
         use std::ops::Bound::{Excluded, Unbounded};
         let slot = self.canonical(slot);
         let key = (slot.span(&self.clock)?, slot);
