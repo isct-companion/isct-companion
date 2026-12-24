@@ -11,6 +11,7 @@ use crate::schedule::exams::{exam_association, ExamAssociation};
 use crate::schedule::lesson_plan::{ClassDayDraft, ClassDayEdit};
 use crate::schedule::occurrence::{
     intensive_days, planning_week, scheduled_courses, PlanningWeek, ScheduleIntensiveDay,
+    SessionReview,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -167,6 +168,9 @@ pub enum WorkspaceQuery {
     /// The form for the room of the class session `key` (`Occurrence::key`)
     /// names, offered where `Occurrence::room_editable` is set.
     ClassRoom { key: String },
+    /// The person's changes to class sessions that wait for them
+    /// (`SessionReview`), settled with `WorkspaceIntent::DecideSession`.
+    SessionReviews,
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
         #[cfg_attr(feature = "operations", schemars(with = "Value"))]
@@ -280,6 +284,7 @@ impl WorkspaceQuery {
             Self::TimetableWeeks { .. }
             | Self::PlanningWeek { .. }
             | Self::ClassRoom { .. }
+            | Self::SessionReviews
             | Self::QuarterIcs { .. } => AGENDA,
             Self::ExamAssociation { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
@@ -393,6 +398,7 @@ pub enum WorkspaceQueryResult {
     NewEventDraft(NewEventDraft),
     EventDraft(EventDraft),
     ClassRoom(ClassRoom),
+    SessionReviews(Vec<SessionReview>),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
@@ -573,6 +579,9 @@ pub fn query(
         )?)),
         WorkspaceQuery::ClassRoom { key } => Ok(WorkspaceQueryResult::ClassRoom(
             class_room::class_room(workspace, &school.rooms, &key)?,
+        )),
+        WorkspaceQuery::SessionReviews => Ok(WorkspaceQueryResult::SessionReviews(
+            crate::schedule::occurrence::session_reviews(workspace, school)?,
         )),
         WorkspaceQuery::CourseCheck { meetings } => {
             Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))

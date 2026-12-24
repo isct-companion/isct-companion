@@ -453,7 +453,36 @@ impl Delta {
     }
 }
 
+impl Form {
+    /// The form as if it was opened when the lesson's published room was
+    /// `room`: a room the school changed since is the person's to decide.
+    pub(crate) fn seeing_room(mut self, room: Option<String>) -> Self {
+        self.seen.room = room;
+        self
+    }
+}
+
 impl Conflict {
+    /// What the person's change makes of the lesson, as one of their own
+    /// (`Decision::Personal`): their values over the lesson there now, or
+    /// over an empty one where it was.
+    pub fn as_own(&self) -> Lesson {
+        let basis = self
+            .current
+            .clone()
+            .unwrap_or_else(|| Lesson::empty(self.reference.original));
+        self.prior.apply(basis)
+    }
+
+    /// A short text that changes whenever anything the conflict shows does:
+    /// a decision made on what the person saw is refused once it is stale.
+    pub fn fingerprint(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{self:?}").hash(&mut hasher);
+        format!("{:016x}", hasher.finish())
+    }
+
     fn field_decision(&self, observed: &Self, field: Field, keep: bool) -> Checked<Delta> {
         let mut d = self.prior.clone();
         let old = &observed.prior;

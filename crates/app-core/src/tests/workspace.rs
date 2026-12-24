@@ -2156,6 +2156,7 @@ fn set_room(
         key: key.into(),
         room: room.into(),
         scope,
+        seen: None,
     })
 }
 
@@ -2450,4 +2451,78 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
     let after = set_room(&service, &key, "M-178", RoomScope::Slot).unwrap();
     assert_eq!(classes(&after), before);
     assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");
+}
+
+/// A change whose lesson the school moved away waits for the person and is
+/// settled by their decision, stored like any change to a session; the
+/// same decision cannot be made twice.
+#[test]
+fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
+    use app_rules::schedule::occurrence::{SessionDecision, SessionReview};
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+    let service = service("session-reviews");
+    let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
+    profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"
+    }}]);
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+    let meeting = |start: &str, end: &str| {
+        json!({"title":"Seminar","meetings":[{
+            "days":[1],"periods":[],"startTime":start,"endTime":end,"room":"Studio"
+        }]})
+    };
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: meeting("08:50", "10:30"),
+            term_id: "2026-1Q".into(),
+            editing: None,
+        },
+    );
+    let id = id_where(&saved, "title", "Seminar");
+    let first = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[0].keys
+        [0]
+    .clone();
+    let marked = mutate(
+        &service,
+        WorkspaceIntent::MarkSession {
+            key: first,
+            mark: "quiz".into(),
+        },
+    );
+    let reviews = |snapshot: &ReadBack| -> Vec<SessionReview> {
+        let query = WorkspaceQuery::SessionReviews;
+        match crate::read_models::schedule::query(&snapshot.workspace, &snapshot.school, query) {
+            Ok(WorkspaceQueryResult::SessionReviews(list)) => list,
+            other => panic!("session reviews expected, got {other:?}"),
+        }
+    };
+    assert!(reviews(&marked).is_empty());
+    let editing = app_rules::workspace::records::EditedRow::current(course(&marked, &id)).unwrap();
+    let moved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: meeting("10:45", "12:25"),
+            term_id: "2026-1Q".into(),
+            editing: Some(editing),
+        },
+    );
+    let waiting = reviews(&moved);
+    assert_eq!(waiting.len(), 1);
+    let there = waiting[0].suggested.clone().unwrap();
+    let decide = WorkspaceIntent::DecideSession {
+        review: waiting[0].id.clone(),
+        version: waiting[0].version.clone(),
+        decision: SessionDecision::Attach {
+            date: there.date,
+            start_time: there.start_time,
+            end_time: there.end_time,
+        },
+    };
+    let decided = mutate(&service, decide.clone());
+    assert!(reviews(&decided).is_empty());
+    assert!(service.apply(decide).is_err());
 }

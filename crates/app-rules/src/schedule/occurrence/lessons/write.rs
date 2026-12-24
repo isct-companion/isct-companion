@@ -19,7 +19,13 @@ pub enum SessionChange {
     /// Takes the mark and the exam's own date, time and room away: the
     /// lesson follows the published one again.
     Unmark,
-    Room(String),
+    /// The room of this class alone; empty follows the published one.
+    /// `seen` is the published room the form showed (`ClassRoom::seen`): a
+    /// room the school changed since is the person's to decide.
+    Room {
+        room: String,
+        seen: Option<String>,
+    },
     Exam(crate::schedule::exams::ExamCorrection),
 }
 
@@ -228,7 +234,13 @@ fn change_lesson(
     at: Target,
     change: SessionChange,
 ) -> Result<UserEdits, RuleError> {
-    let form = base.open(user, &reference(base, at))?;
+    let mut form = base.open(user, &reference(base, at))?;
+    if let SessionChange::Room {
+        seen: Some(seen), ..
+    } = &change
+    {
+        form = form.seeing_room(Some(seen.clone()));
+    }
     let shown_mark = user
         .changes
         .get(&at)
@@ -242,7 +254,7 @@ fn change_lesson(
             exam: Edit::Follow,
             ..Draft::default()
         },
-        SessionChange::Room(room) => {
+        SessionChange::Room { room, .. } => {
             // An exam or a quiz has a room of its own (`Exam`).
             if matches!(shown_mark, SessionMark::Exam | SessionMark::Quiz) {
                 return Err(no_class());

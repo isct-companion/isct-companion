@@ -11,10 +11,12 @@
 //! under names the lesson as the person's layer names it (`CourseLessons`).
 mod legacy;
 mod recorded;
+mod review;
 mod write;
 
 pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
+pub use review::{review_write, session_reviews};
 pub(crate) use write::resolved_session;
 pub use write::{
     class_days_write, own_room, person_layer, session_undo, session_write, RecordWrites,
@@ -25,8 +27,8 @@ use super::contracts::{Occurrence, OccurrenceKind, SessionMark};
 use super::sessions::{key_date, weekly_session, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::session_diff::{
-    Availability, Base, Delta, Exam, Feed, Input, Issue, Lesson, Published, Slot, Source, Target,
-    Time, UserEdits,
+    Availability, Base, Conflict, Delta, Exam, Feed, Input, Issue, Lesson, Published, Slot, Source,
+    Target, Time, UserEdits,
 };
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::{canonical_clock, TeachingPeriod};
@@ -69,6 +71,8 @@ pub(crate) struct CourseLessons {
     pub templates: BTreeMap<String, Occurrence>,
     /// The lesson each key names, as the person's layer names it.
     pub refs: BTreeMap<String, Target>,
+    /// What waits for the person, as the resolver found it.
+    pub conflicts: Vec<Conflict>,
 }
 
 impl CourseSessions<'_> {
@@ -345,10 +349,19 @@ impl CourseSessions<'_> {
             blocks: Vec::new(),
             templates: BTreeMap::new(),
             refs: BTreeMap::new(),
+            conflicts: agenda.conflicts.clone(),
         };
         for session in &agenda.sessions {
             let named = session.reference.target();
-            let at = canonical(named);
+            // The published lesson it shows, where the person bound it to
+            // another one; one they added, by its own slot.
+            let at = match session.source {
+                Some(lesson) if !named.added => Target {
+                    slot: lesson.when,
+                    added: false,
+                },
+                _ => canonical(named),
+            };
             let template = match drawn.get(&at) {
                 Some((_, block)) => block.clone(),
                 None if at.added => match self.added_block(course, at) {

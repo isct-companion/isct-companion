@@ -20,7 +20,8 @@ use app_rules::{
         class_room::RoomScope,
         exams,
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        occurrence, school_reads,
+        occurrence::{self, SessionDecision},
+        school_reads,
     },
     views::{
         preferences::Preference,
@@ -216,6 +217,20 @@ pub enum WorkspaceIntent {
         key: String,
         room: String,
         scope: RoomScope,
+        /// The form's `ClassRoom::seen`: the published room it showed. A room
+        /// the school changed since is then the person's to decide.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        seen: Option<String>,
+    },
+    /// Settles a change of the person's that waits for them: `review` and
+    /// `version` are a `SessionReview`'s `id` and `version`
+    /// (`WorkspaceQuery::SessionReviews`). Refused once the review changed.
+    DecideSession {
+        review: String,
+        version: String,
+        #[cfg_attr(feature = "ts", ts(type = "SessionDecision"))]
+        decision: SessionDecision,
     },
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
@@ -379,6 +394,7 @@ impl WorkspaceIntent {
             Self::EditExam { .. }
             | Self::MarkSession { .. }
             | Self::SetClassRoom { .. }
+            | Self::DecideSession { .. }
             | Self::UndoMarkSession { .. }
             | Self::EditClassDays { .. }
             | Self::UndoClassDays { .. }
@@ -732,7 +748,12 @@ fn apply_intent(
             undo.session = Some(SessionMarkReceipt { key, done });
             Ok(())
         }
-        WorkspaceIntent::SetClassRoom { key, room, scope } => {
+        WorkspaceIntent::SetClassRoom {
+            key,
+            room,
+            scope,
+            seen,
+        } => {
             let mut once = room.trim();
             if scope != RoomScope::Once {
                 save_weekly_room(write, current, school, &key, once, scope)?;
@@ -743,8 +764,19 @@ fn apply_intent(
                 current,
                 school,
                 &key,
-                occurrence::SessionChange::Room(once.to_owned()),
+                occurrence::SessionChange::Room {
+                    room: once.to_owned(),
+                    seen,
+                },
             )?;
+            save_session(write, current, &done)
+        }
+        WorkspaceIntent::DecideSession {
+            review,
+            version,
+            decision,
+        } => {
+            let done = occurrence::review_write(current, school, &review, &version, decision)?;
             save_session(write, current, &done)
         }
         WorkspaceIntent::UndoMarkSession { key } => {

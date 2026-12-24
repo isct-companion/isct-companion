@@ -44,6 +44,29 @@ Why the key holds the time and not the meeting's position: the position
 changes when the school or the person reorders meetings, and a change aimed
 by it lands on another lesson without any error.
 
+### Changes that wait for the person
+
+Decisions: `xk9bq6`, `ayt6ap`. Code: `src/schedule/occurrence/lessons/review.rs`.
+
+A change is never moved onto another lesson for the person. When its
+published lesson is gone or ambiguous, its move lands on a session that takes
+place, or the school changed a field the person had set, the record stays as
+it is and the change is listed (`WorkspaceQuery::SessionReviews`) with the
+lesson there now, its neighbours, the lessons it may belong to and the
+nearest of them. The person follows or keeps a field, attaches the change to
+a candidate, keeps it as a lesson of their own, or discards it
+(`WorkspaceIntent::DecideSession`); a decision on a review that changed
+since it was read is refused.
+
+Example: the person marks Monday's 08:50 class as a quiz, and the school then
+moves the class to 10:45. Nothing overlaps, so the 10:45 class shows as a
+class and the quiz waits in the list with 10:45 suggested. Attaching it there
+puts the quiz on the 10:45 class, and the list is empty again.
+
+The room form returns the room it showed (`ClassRoom::seen`) and the save
+sends it back, so a room the school changes while the form is open is the
+person's to decide instead of silently theirs.
+
 ### One course, one time slot, one state
 
 Decision: `kgtded`.

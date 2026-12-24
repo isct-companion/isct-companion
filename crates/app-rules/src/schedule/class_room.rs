@@ -66,6 +66,10 @@ pub struct ClassRoom {
     pub school_room: Option<String>,
     /// Set while the weekly room waits for the person's decision.
     pub conflict: Option<RoomConflict>,
+    /// The class's room as published when the form opened. Saving this
+    /// class alone sends it back (`SetClassRoom::seen`), so a room the school
+    /// changes meanwhile is the person's to decide, not silently theirs.
+    pub seen: String,
 }
 
 /// The school changed a room after the person set their own. Their room stays
@@ -166,6 +170,7 @@ pub(crate) fn class_room(
     });
     Ok(ClassRoom {
         slot,
+        seen: session.room.clone(),
         room: own.unwrap_or(session.room),
         scopes,
         scope: if once {

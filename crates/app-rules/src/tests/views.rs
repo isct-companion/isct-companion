@@ -4493,7 +4493,10 @@ fn a_room_the_school_changes_under_the_persons_is_flagged() {
         &w,
         &SchoolReads::fixture(&w),
         &old.key,
-        occurrence::SessionChange::Room("mine".to_string()),
+        occurrence::SessionChange::Room {
+            room: "mine".to_string(),
+            seen: None,
+        },
     )
     .unwrap();
     store_session(&mut w, &done);
@@ -4559,7 +4562,10 @@ fn a_lesson_whose_time_shifted_under_a_change_can_still_be_edited() {
         &w,
         &SchoolReads::fixture(&w),
         &old.key,
-        occurrence::SessionChange::Room("mine".to_string()),
+        occurrence::SessionChange::Room {
+            room: "mine".to_string(),
+            seen: None,
+        },
     )
     .unwrap();
     store_session(&mut w, &done);
@@ -4647,7 +4653,10 @@ fn a_mark_another_record_holds_is_cleared_there() {
         occurrence::session_write(&w, &SchoolReads::fixture(&w), &old.key, change).unwrap()
     };
     let a = draft(occurrence::SessionChange::Mark(SessionMark::Quiz));
-    let b = draft(occurrence::SessionChange::Room("mine".into()));
+    let b = draft(occurrence::SessionChange::Room {
+        room: "mine".into(),
+        seen: None,
+    });
     let mut merged = w.clone();
     store_session(&mut merged, &a);
     store_session(&mut merged, &b);
@@ -4741,13 +4750,19 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     let mut peer = w.clone();
     store(
         &mut peer,
-        SessionChange::Room("A".into()),
+        SessionChange::Room {
+            room: "A".into(),
+            seen: None,
+        },
         "peer",
         "2026-04-02T09:00:00Z",
     );
     store(
         &mut w,
-        SessionChange::Room("B".into()),
+        SessionChange::Room {
+            room: "B".into(),
+            seen: None,
+        },
         "local",
         "2026-04-02T10:00:00Z",
     );
@@ -4759,7 +4774,10 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     );
     store(
         &mut w,
-        SessionChange::Room(String::new()),
+        SessionChange::Room {
+            room: String::new(),
+            seen: None,
+        },
         "local",
         "2026-04-02T12:00:00Z",
     );
@@ -4775,9 +4793,145 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     assert_eq!(current_room(&w), "M-101");
     store(
         &mut w,
-        SessionChange::Room("A".into()),
+        SessionChange::Room {
+            room: "A".into(),
+            seen: None,
+        },
         "local",
         "2026-04-02T13:00:00Z",
     );
     assert_eq!(current_room(&w), "A");
+}
+
+/// What waits for the person, and the decision that settles it, as
+/// `WorkspaceIntent::DecideSession` stores it.
+fn reviews(w: &Value) -> Vec<occurrence::SessionReview> {
+    occurrence::session_reviews(w, &SchoolReads::fixture(w)).unwrap()
+}
+fn decide(
+    w: &mut Value,
+    review: &occurrence::SessionReview,
+    decision: occurrence::SessionDecision,
+) {
+    let done = occurrence::review_write(
+        w,
+        &SchoolReads::fixture(w),
+        &review.id,
+        &review.version,
+        decision,
+    )
+    .unwrap();
+    store_session(w, &done);
+}
+
+/// A room the school changes while the person's form is open is theirs to
+/// decide: the form sends back the room it showed, so the record holds that
+/// one as the published room, the block is flagged, and the review shows the
+/// room then, theirs and the school's now. Following the school settles it.
+#[test]
+fn a_room_the_school_changes_while_the_form_is_open_is_the_persons_to_decide() {
+    let mut w = workspace();
+    let date = "2026-04-13";
+    let old = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    let opened =
+        crate::schedule::class_room::class_room(&w, &SchoolReads::fixture(&w).rooms, &old.key)
+            .unwrap();
+    assert_eq!(
+        (opened.room.as_str(), opened.seen.as_str()),
+        ("M-101", "M-101")
+    );
+    w["courses"][0]["meetings"][0]["room"] = json!("official after open");
+    let done = occurrence::session_write(
+        &w,
+        &SchoolReads::fixture(&w),
+        &old.key,
+        occurrence::SessionChange::Room {
+            room: "mine".to_owned(),
+            seen: Some(opened.seen.clone()),
+        },
+    )
+    .unwrap();
+    store_session(&mut w, &done);
+    assert_eq!(w["sessionRecords"][0]["room"]["base"], "M-101");
+    let now = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    assert_eq!(
+        (now.room.as_str(), now.source_changed),
+        ("mine", Some(true))
+    );
+    let waiting = reviews(&w);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].issue, occurrence::SessionIssue::Fields);
+    assert_eq!(
+        waiting[0].fields,
+        [occurrence::FieldReview {
+            field: "room".into(),
+            base: Some("M-101".into()),
+            mine: Some("mine".into()),
+            current: Some("official after open".into()),
+        }]
+    );
+    let follow = occurrence::SessionDecision::Follow {
+        field: "room".into(),
+    };
+    decide(&mut w, &waiting[0], follow.clone());
+    let settled = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    assert_eq!(
+        (settled.room.as_str(), settled.source_changed),
+        ("official after open", None)
+    );
+    assert!(reviews(&w).is_empty());
+    // A decision on what is no longer shown is refused.
+    let stale = occurrence::review_write(
+        &w,
+        &SchoolReads::fixture(&w),
+        &waiting[0].id,
+        &waiting[0].version,
+        follow,
+    );
+    assert!(stale.is_err());
+}
+
+/// A lesson the school moves to a time that shares none with where the
+/// person marked it takes nothing over on its own: the mark waits in the
+/// reviews, with the moved lesson suggested, and no unrelated block is
+/// flagged. Attaching it there moves the mark with it, once.
+#[test]
+fn a_mark_whose_lesson_moved_away_waits_until_the_person_attaches_it() {
+    let mut w = workspace();
+    let date = "2026-04-13";
+    let prior = resolve_day_agenda(&w, "2026-1Q", date).remove(0);
+    mark_session(&mut w, &prior.key, "quiz");
+    w["courses"][0]["meetings"][0]["startTime"] = json!("10:45");
+    w["courses"][0]["meetings"][0]["endTime"] = json!("12:25");
+    let shown = resolve_day_agenda(&w, "2026-1Q", date);
+    assert_eq!(shown.len(), 1);
+    assert_ne!(shown[0].quiz, Some(true), "must not transfer automatically");
+    assert_eq!(shown[0].source_changed, None);
+    assert_eq!(w["sessionRecords"].as_array().unwrap().len(), 1);
+    let waiting = reviews(&w);
+    assert_eq!(waiting.len(), 1);
+    let review = &waiting[0];
+    assert_eq!(review.issue, occurrence::SessionIssue::Missing);
+    assert_eq!(
+        (review.changed.start_time.as_str(), review.changed.mark),
+        ("08:50", SessionMark::Quiz)
+    );
+    let suggested = review.suggested.clone().unwrap();
+    assert_eq!(suggested.start_time, "10:45");
+    decide(
+        &mut w,
+        review,
+        occurrence::SessionDecision::Attach {
+            date: suggested.date,
+            start_time: suggested.start_time,
+            end_time: suggested.end_time,
+        },
+    );
+    let attached = resolve_day_agenda(&w, "2026-1Q", date);
+    assert_eq!(attached.len(), 1);
+    assert_eq!(
+        (attached[0].start_time.as_str(), attached[0].quiz),
+        ("10:45", Some(true))
+    );
+    assert!(reviews(&w).is_empty());
 }

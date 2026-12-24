@@ -174,3 +174,108 @@ pub struct ScheduleIntensiveDay {
     pub date: String,
     pub periods: [u8; 2],
 }
+
+/// A change of the person's to a class session that waits for them
+/// (slotledger `xk9bq6`, `ftq4h5`): the published lesson it was made on is
+/// gone or ambiguous, its move lands on a session that takes place, or the
+/// school changed a field the person had set. The record stays as it is
+/// until they decide (`WorkspaceIntent::DecideSession`); nothing is moved
+/// onto another lesson for them.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionReview {
+    /// Names the change for a decision.
+    pub id: String,
+    /// Changes whenever anything shown here does; a decision sends it back
+    /// and is refused once it is stale.
+    pub version: String,
+    pub course_id: String,
+    pub title: String,
+    pub issue: SessionIssue,
+    /// Each field that waits, for `fields`: its value then, the person's,
+    /// and the school's now.
+    pub fields: Vec<FieldReview>,
+    /// The lesson as the person changed it, where they changed it.
+    pub changed: ReviewLesson,
+    /// The published lesson there now, if any.
+    pub current: Option<ReviewLesson>,
+    /// The lessons on either side when the person made the change.
+    pub before: Option<ReviewLesson>,
+    pub after: Option<ReviewLesson>,
+    /// The lessons the change may belong to now, for `attach`.
+    pub candidates: Vec<ReviewLesson>,
+    /// The one of `candidates` nearest to where the change was, when one is.
+    pub suggested: Option<ReviewLesson>,
+}
+
+/// Why a change waits for the person.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum SessionIssue {
+    /// The school changed a field the person had set.
+    Fields,
+    /// The published lesson the change was made on is gone.
+    Missing,
+    /// More than one change, or more than one lesson, claims it.
+    Ambiguous,
+    /// It is moved onto a session of the course that takes place.
+    Occupied,
+}
+
+/// One field that waits: as written when the person changed it, as they
+/// set it, and as the school has it now; absent where there is none.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FieldReview {
+    /// `when`, `room`, `mark`, `title` or `exam`.
+    pub field: String,
+    pub base: Option<String>,
+    pub mine: Option<String>,
+    pub current: Option<String>,
+}
+
+/// A lesson as a review shows it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewLesson {
+    pub date: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub room: Option<String>,
+    pub mark: SessionMark,
+}
+
+/// What the person decides about a change that waits
+/// (`WorkspaceIntent::DecideSession`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SessionDecision {
+    /// The school's value of `field` stands; the person's goes.
+    Follow { field: String },
+    /// The person's value of `field` stands over the school's of now.
+    Keep { field: String },
+    /// The change belongs to this one of the review's `candidates`.
+    Attach {
+        date: String,
+        start_time: String,
+        end_time: String,
+    },
+    /// The changed lesson becomes one of the person's own.
+    Personal,
+    /// The change goes.
+    Discard,
+}

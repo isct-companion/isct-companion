@@ -15,8 +15,9 @@ mod sessions;
 mod day;
 mod lessons;
 pub use lessons::{
-    class_days_write, convert_legacy_sessions, own_room, person_layer, session_undo, session_write,
-    RecordWrites, SessionChange, SessionConversion, SessionWrite,
+    class_days_write, convert_legacy_sessions, own_room, person_layer, review_write,
+    session_reviews, session_undo, session_write, RecordWrites, SessionChange, SessionConversion,
+    SessionWrite,
 };
 pub(crate) use lessons::{recorded_lessons, resolved_session};
 mod planning;
@@ -24,7 +25,10 @@ mod planning;
 pub mod problems;
 
 pub(crate) use conflicts::{mark_conflicts, overlap};
-pub use contracts::{GridSlot, Occurrence, OccurrenceKind, ScheduleIntensiveDay, SessionMark};
+pub use contracts::{
+    FieldReview, GridSlot, Occurrence, OccurrenceKind, ReviewLesson, ScheduleIntensiveDay,
+    SessionDecision, SessionIssue, SessionMark, SessionReview,
+};
 pub(crate) use courses::covering_meetings;
 pub use courses::scheduled_courses;
 #[cfg(test)]
