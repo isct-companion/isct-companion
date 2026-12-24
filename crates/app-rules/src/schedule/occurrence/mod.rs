@@ -27,7 +27,7 @@ pub mod problems;
 pub(crate) use conflicts::{mark_conflicts, overlap};
 pub use contracts::{
     FieldReview, GridSlot, Occurrence, OccurrenceKind, ReviewLesson, ScheduleIntensiveDay,
-    SessionDecision, SessionIssue, SessionMark, SessionReview,
+    SessionDecision, SessionField, SessionIssue, SessionMark, SessionReview,
 };
 pub(crate) use courses::covering_meetings;
 pub use courses::scheduled_courses;

@@ -152,6 +152,29 @@ impl CourseSessions<'_> {
         joined(&links, BTreeSet::from([day]))
     }
 
+    /// Every date of the term and those the course's changes join to it:
+    /// what a write and a review read, so the lessons either side of a
+    /// change, and those it may belong to once its own is gone, are found on
+    /// any day of the term. A day's agenda reads `reach` alone.
+    pub(super) fn term_reach(
+        &self,
+        course: &str,
+        layer: Option<&UserEdits>,
+    ) -> BTreeSet<NaiveDate> {
+        let mut dates = BTreeSet::new();
+        if let Some(range) = &self.range {
+            if let (Ok(from), Ok(to)) = (parse_civil_date(&range.from), parse_civil_date(&range.to))
+            {
+                dates.extend(from.iter_days().take_while(|day| *day <= to));
+            }
+        }
+        let mut links = self.legacy_links();
+        if let Some(user) = layer.or_else(|| self.layers.get(course)) {
+            links.extend(user.changes.iter().map(|(target, d)| ends(target, d)));
+        }
+        joined(&links, dates)
+    }
+
     /// The dates each of the old format's changes joins: its session's own,
     /// and those it moves the session or its exam to. Its course is not
     /// read from its key; joining a date too many costs only a read.
@@ -320,6 +343,9 @@ impl CourseSessions<'_> {
             }
         }
         let agenda = base.resolve(&user)?;
+        // The lesson a change names, as blocks and flags both find it: one
+        // the person added by its own slot, a published one by the lesson
+        // its slot names (a lesson they chose is the record's own target).
         let canonical = |target: Target| {
             if target.added {
                 target
@@ -353,15 +379,7 @@ impl CourseSessions<'_> {
         };
         for session in &agenda.sessions {
             let named = session.reference.target();
-            // The published lesson it shows, where the person bound it to
-            // another one; one they added, by its own slot.
-            let at = match session.source {
-                Some(lesson) if !named.added => Target {
-                    slot: lesson.when,
-                    added: false,
-                },
-                _ => canonical(named),
-            };
+            let at = canonical(named);
             let template = match drawn.get(&at) {
                 Some((_, block)) => block.clone(),
                 None if at.added => match self.added_block(course, at) {
@@ -436,7 +454,6 @@ impl CourseSessions<'_> {
 fn ends(target: &Target, d: &Delta) -> Vec<NaiveDate> {
     let mut dates = vec![target.slot.date];
     dates.extend(d.when.as_ref().map(|when| when.mine.date));
-    dates.extend(d.binding.map(|slot| slot.date));
     dates.extend(
         d.exam
             .as_ref()

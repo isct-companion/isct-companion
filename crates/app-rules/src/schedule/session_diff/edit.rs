@@ -159,7 +159,7 @@ impl UserEdits {
     }
     /// The slots the person changed, each where they made the change.
     pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
-        self.changes.iter().map(|(key, d)| d.bound(key.slot))
+        self.changes.keys().map(|key| key.slot)
     }
 
     /// The person's word on `target` becomes `delta`, unit by unit where it
@@ -249,13 +249,8 @@ impl UserEdits {
     pub fn change(&self, form: &Form, draft: Draft) -> Checked<Self> {
         let target = form.reference.target();
         let mut d = self.changes.get(&target).cloned().unwrap_or_default();
-        if self.course != form.reference.course
-            || d.binding != form.previous.binding
-            || d.presence != form.previous.presence
-        {
-            return Err(RuleError::conflict(
-                "The lesson binding or visibility changed",
-            ));
+        if self.course != form.reference.course || d.presence != form.previous.presence {
+            return Err(RuleError::conflict("The lesson's visibility changed"));
         }
         if form.added {
             d.presence = Some(Difference {
@@ -359,7 +354,7 @@ impl Base {
             if !previous.added() {
                 return Err(RuleError::conflict("Lesson disappeared"));
             }
-            let to = previous.bound(at);
+            let to = at;
             return Ok(Form {
                 reference: reference.clone(),
                 previous,
@@ -368,12 +363,11 @@ impl Base {
                 added: false,
             });
         }
-        let to = self.canonical(previous.bound(at));
-        if (self.canonical(at) != to && self.get(at).is_some())
-            || user
-                .changes
-                .iter()
-                .any(|(k, v)| *k != key && !k.added && self.canonical(v.bound(k.slot)) == to)
+        let to = self.canonical(at);
+        if user
+            .changes
+            .keys()
+            .any(|k| *k != key && !k.added && self.canonical(k.slot) == to)
         {
             return Err(RuleError::conflict(
                 "An unambiguous live lesson is required",
@@ -456,8 +450,12 @@ impl Delta {
 impl Form {
     /// The form as if it was opened when the lesson's published room was
     /// `room`: a room the school changed since is the person's to decide.
-    pub(crate) fn seeing_room(mut self, room: Option<String>) -> Self {
-        self.seen.room = room;
+    pub(crate) fn seeing_room(mut self, room: &str) -> Self {
+        // A lesson the person added has no published room, whatever its
+        // block showed.
+        if !self.reference.added {
+            self.seen.room = Some(room.to_owned());
+        }
         self
     }
 }
@@ -472,15 +470,6 @@ impl Conflict {
             .clone()
             .unwrap_or_else(|| Lesson::empty(self.reference.original));
         self.prior.apply(basis)
-    }
-
-    /// A short text that changes whenever anything the conflict shows does:
-    /// a decision made on what the person saw is refused once it is stale.
-    pub fn fingerprint(&self) -> String {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        format!("{self:?}").hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
     }
 
     fn field_decision(&self, observed: &Self, field: Field, keep: bool) -> Checked<Delta> {
@@ -553,13 +542,9 @@ impl Base {
         let at = key.slot;
         let old = &observed.prior;
         let mut d = fresh.prior.clone();
-        if d.binding != old.binding || d.presence != old.presence {
+        if d.presence != old.presence {
             return Err(stale());
         }
-        let validate_target = matches!(
-            decision,
-            Decision::Attach(_) | Decision::Personal(_) | Decision::Retime { .. }
-        );
         match decision {
             Decision::Follow(field) | Decision::Keep(field) => {
                 d = fresh.field_decision(observed, field, matches!(decision, Decision::Keep(_)))?;
@@ -569,18 +554,16 @@ impl Base {
                     return Err(stale());
                 }
                 let chosen = fresh.choice(observed, slot)?;
-                if user.changes.iter().any(|(k, v)| {
-                    *k != key && !k.added && self.canonical(v.bound(k.slot)) == self.canonical(slot)
-                }) {
-                    return Err(stale());
-                }
+                let to = Target {
+                    slot: chosen.when,
+                    added: false,
+                };
                 d = d.attached(chosen);
                 if let Decision::Retime { desired, .. } = decision {
                     desired.validate()?;
-                    d.when = against(slot, desired);
+                    d.when = against(chosen.when, desired);
                 }
-                d.binding = (slot != at).then_some(slot);
-                d.nearby = Some(self.neighbours(slot)?);
+                return self.relocate(user, key, to, d);
             }
             Decision::Personal(lesson) => {
                 if d != *old
@@ -592,13 +575,11 @@ impl Base {
                 lesson.validate()?;
                 // The missing lesson becomes one the person added: the
                 // published lesson's record goes, theirs takes its fields.
-                let mut own = Delta::personal(at, lesson);
-                own.nearby = Some(self.neighbours(at)?);
                 let mine = Target {
                     slot: at,
                     added: true,
                 };
-                return Ok(user.put(key, Delta::default()).put(mine, own));
+                return self.relocate(user, key, mine, Delta::personal(at, lesson));
             }
             Decision::Discard => {
                 if d != *old || fresh.current != observed.current || fresh.issue != observed.issue {
@@ -608,17 +589,45 @@ impl Base {
             }
             Decision::Later => return Ok(user.clone()),
         }
-        let next = user.put(key, d);
-        if validate_target
-            && self
-                .resolve(&next)?
-                .conflicts
-                .iter()
-                .any(|c| c.reference == observed.reference)
+        Ok(user.put(key, d))
+    }
+
+    /// The person's change to `from` moved to the lesson `to`, by their own
+    /// choice: from then on the record names `to`, so a lesson the school
+    /// later publishes where it was is another lesson. Refused, keeping
+    /// every change as it is, where another change already names a lesson
+    /// there, or, for one of their own, where adding one there is refused
+    /// (`Base::extra`).
+    fn relocate(
+        &self,
+        user: &UserEdits,
+        from: Target,
+        to: Target,
+        mut d: Delta,
+    ) -> Checked<UserEdits> {
+        let left = user.put(from, Delta::default());
+        if to.added {
+            d.nearby = Some(self.extra(&left, to.slot)?.nearby);
+        } else {
+            let taken = left
+                .changes
+                .keys()
+                .any(|k| !k.added && self.canonical(k.slot) == self.canonical(to.slot));
+            if taken {
+                return Err(RuleError::conflict(
+                    "Another change already names that lesson",
+                ));
+            }
+            d.nearby = Some(self.neighbours(to.slot)?);
+        }
+        let next = left.put(to, d);
+        if self
+            .resolve(&next)?
+            .conflicts
+            .iter()
+            .any(|c| c.reference.target() == to)
         {
-            return Err(RuleError::conflict(
-                "The chosen time or binding is occupied",
-            ));
+            return Err(RuleError::conflict("The chosen time is occupied"));
         }
         Ok(next)
     }

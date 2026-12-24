@@ -374,15 +374,16 @@ fn a_suggestion_cannot_rebind_but_a_single_confirmation_survives_other_changes()
     let fixed = series(&[1, 7, 12, 15]);
     let chosen = fixed.decide(&u, c, Decision::Attach(at(7))).unwrap();
     assert!(fixed.decide(&u, c, Decision::Attach(at(10))).is_err());
-    // The choice is a write like any other: read back from the stored rows,
-    // it holds across a later reordering.
+    // The choice is a write like any other: from then on the record names
+    // the lesson chosen, read back from the stored rows, and it holds across
+    // a later reordering.
     let other = synced(&[stored(&chosen, "A")]);
     let final_base = series(&[1, 4, 7, 15]);
     let a = final_base.resolve(&other).unwrap();
     assert!(a.conflicts.is_empty());
-    assert_eq!(a.sessions[2].reference, reference(at(8)));
+    assert_eq!(a.sessions[2].reference, reference(at(7)));
     assert_eq!(a.sessions[2].shown.room.as_deref(), Some("mine"));
-    assert_eq!(change(&final_base, &other, at(8), room("new")).len(), 1);
+    assert_eq!(change(&final_base, &other, at(7), room("new")).len(), 1);
     let own = fixed
         .decide(
             &u,

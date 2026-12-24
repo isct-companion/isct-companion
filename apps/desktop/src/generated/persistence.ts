@@ -1760,11 +1760,9 @@ export type ScheduleIntensiveDay = { date: string, periods: [number, number], };
 
 export type SessionIssue = "fields" | "missing" | "ambiguous" | "occupied";
 
-export type FieldReview = { 
-/**
- * `when`, `room`, `mark`, `title` or `exam`.
- */
-field: string, base: string | null, mine: string | null, current: string | null, };
+export type SessionField = "when" | "room" | "mark" | "title" | "exam";
+
+export type FieldReview = { field: SessionField, base: string | null, mine: string | null, current: string | null, };
 
 export type ReviewLesson = { date: string, startTime: string, endTime: string, room: string | null, mark: SessionMark, };
 
@@ -1804,7 +1802,7 @@ candidates: Array<ReviewLesson>,
  */
 suggested: ReviewLesson | null, };
 
-export type SessionDecision = { "kind": "follow", field: string, } | { "kind": "keep", field: string, } | { "kind": "attach", date: string, startTime: string, endTime: string, } | { "kind": "personal" } | { "kind": "discard" };
+export type SessionDecision = { "kind": "follow", field: SessionField, } | { "kind": "keep", field: SessionField, } | { "kind": "attach", date: string, startTime: string, endTime: string, } | { "kind": "personal" } | { "kind": "discard" };
 
 export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPeriods" } | { "kind": "workspaceOverview", term: string, } | { "kind": "subscriptionViews" } | { "kind": "planningWeek", term: string, } | { "kind": "academicYears", date: string, selectedYear: number, } | { "kind": "taskView", now: string, } | { "kind": "today", now: string, } | { "kind": "todayAgenda", date: string | null, now: string, } | { "kind": "timetableWeeks", monday: string, reach: number, } | { "kind": "assignmentBoard", now: string, term: string | null, } | { "kind": "courseDetail", courseId: string, now: string, } | { "kind": "courseContent", courseId: string, now: string, } | { "kind": "classDays", courseId: string, now: string, draft: ClassDayDraft, 
 /**

@@ -139,10 +139,9 @@ crate::layered::layered_fields! {
     #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
     difference Delta {
-        // These are separate merge units. Learning a new neighbour on a second
-        // device must never overwrite a binding explicitly chosen on the first.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pub(crate) binding: Option<Slot>,
+        // The lessons on either side when the person made the change: where
+        // a review looks for the lesson once it is gone. A lesson the person
+        // chose for a change is the record's own target, not a field here.
         #[serde(skip_serializing_if = "Option::is_none")]
         pub(crate) nearby: Option<Neighbours>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -193,7 +192,7 @@ impl Delta {
     /// The merge units of a difference: the lesson's own, then its
     /// published fields.
     pub(crate) fn units() -> impl Iterator<Item = &'static str> {
-        ["presence", "when", "binding", "nearby"]
+        ["presence", "when", "nearby"]
             .into_iter()
             .chain(FIELD_UNITS.iter().copied())
     }
@@ -203,7 +202,6 @@ impl Delta {
         match unit {
             "presence" => self.presence.is_some(),
             "when" => self.when.is_some(),
-            "binding" => self.binding.is_some(),
             "nearby" => self.nearby.is_some(),
             field => self.has_field(field),
         }
@@ -214,7 +212,6 @@ impl Delta {
         match unit {
             "presence" => self.presence.clone_from(&from.presence),
             "when" => self.when.clone_from(&from.when),
-            "binding" => self.binding = from.binding,
             "nearby" => self.nearby = from.nearby,
             field => self.copy_field(field, from),
         }
@@ -222,9 +219,6 @@ impl Delta {
 
     pub(crate) fn active(&self) -> bool {
         self.presence.is_some() || self.when.is_some() || self.fields_changed()
-    }
-    fn bound(&self, origin: Slot) -> Slot {
-        self.binding.unwrap_or(origin)
     }
     fn added(&self) -> bool {
         self.presence.as_ref().is_some_and(|d| !d.base && d.mine)

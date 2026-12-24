@@ -7,7 +7,7 @@ use super::CourseSessions;
 use crate::error::RuleError;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::contracts::{
-    FieldReview, ReviewLesson, SessionDecision, SessionIssue, SessionReview,
+    FieldReview, ReviewLesson, SessionDecision, SessionField, SessionIssue, SessionReview,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{
@@ -31,12 +31,7 @@ pub fn session_reviews(
             let Some((base, conflicts)) = sessions.waiting(course)? else {
                 continue;
             };
-            let title = sessions
-                .courses
-                .iter()
-                .find(|row| row.meta.id == *course)
-                .map(|row| row.title.clone())
-                .unwrap_or_default();
+            let title = sessions.title(course);
             for conflict in &conflicts {
                 if let Some(review) = review(course, &title, &base, conflict)? {
                     reviews.push(review);
@@ -70,12 +65,14 @@ pub fn review_write(
             .iter()
             .find(|conflict| conflict.reference.target() == target)
             .ok_or_else(stale)?;
-        if observed.fingerprint() != version {
+        let title = sessions.title(&course);
+        let seen = review(&course, &title, &base, observed)?.ok_or_else(stale)?;
+        if seen.version != version {
             return Err(stale());
         }
         let decision = match decision {
-            SessionDecision::Follow { field } => Decision::Follow(field_named(&field)?),
-            SessionDecision::Keep { field } => Decision::Keep(field_named(&field)?),
+            SessionDecision::Follow { field } => Decision::Follow(field.into()),
+            SessionDecision::Keep { field } => Decision::Keep(field.into()),
             SessionDecision::Attach {
                 date,
                 start_time,
@@ -111,6 +108,14 @@ pub fn review_write(
 }
 
 impl CourseSessions<'_> {
+    fn title(&self, course: &str) -> String {
+        self.courses
+            .iter()
+            .find(|row| row.meta.id == course)
+            .map(|row| row.title.clone())
+            .unwrap_or_default()
+    }
+
     /// Whether this term draws `course` on `date`: the one place its
     /// changes there are read.
     fn holds(&self, course: &str, date: NaiveDate) -> bool {
@@ -137,10 +142,7 @@ impl CourseSessions<'_> {
         if days.is_empty() {
             return Ok(None);
         }
-        let mut dates = BTreeSet::new();
-        for day in &days {
-            dates.extend(self.reach(course, None, *day));
-        }
+        let dates = self.term_reach(course, None);
         let lessons = self.course_lessons(course, &dates, None)?;
         let conflicts = lessons
             .conflicts
@@ -167,7 +169,7 @@ fn review(
         Issue::Occupied => (SessionIssue::Occupied, BTreeSet::new()),
         Issue::Unsettled(_) => return Ok(None),
     };
-    let Some(changed) = shown(&conflict.as_own(), clock) else {
+    let Some(changed) = shown(&conflict.shown, clock) else {
         return Ok(None);
     };
     let neighbour = |slot: Option<Slot>| {
@@ -188,10 +190,10 @@ fn review(
                 .find(|lesson| lesson.when == slot)
         })
         .and_then(|lesson| shown(lesson, clock));
-    Ok(Some(SessionReview {
+    let mut review = SessionReview {
         id: serde_json::json!({"course": course, "target": conflict.reference.target()})
             .to_string(),
-        version: conflict.fingerprint(),
+        version: String::new(),
         course_id: course.to_owned(),
         title: title.to_owned(),
         issue,
@@ -208,7 +210,18 @@ fn review(
         after: neighbour(conflict.after),
         candidates,
         suggested,
-    }))
+    };
+    review.version = version_of(&review)?;
+    Ok(Some(review))
+}
+
+/// The version of a review: a digest of everything it shows, so a decision
+/// made on what the person saw is refused once any of it changed.
+fn version_of(review: &SessionReview) -> Result<String, RuleError> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(review)?.hash(&mut hasher);
+    Ok(format!("{:016x}", hasher.finish()))
 }
 
 fn parse_id(id: &str) -> Result<(String, Target), RuleError> {
@@ -219,24 +232,27 @@ fn parse_id(id: &str) -> Result<(String, Target), RuleError> {
     Ok((course, target))
 }
 
-fn field_named(name: &str) -> Result<Field, RuleError> {
-    Ok(match name {
-        "when" => Field::When,
-        "room" => Field::Room,
-        "mark" => Field::Mark,
-        "title" => Field::Title,
-        "exam" => Field::Exam,
-        _ => return Err(RuleError::InvalidInput(format!("No field {name}."))),
-    })
+impl From<SessionField> for Field {
+    fn from(field: SessionField) -> Self {
+        match field {
+            SessionField::When => Field::When,
+            SessionField::Room => Field::Room,
+            SessionField::Mark => Field::Mark,
+            SessionField::Title => Field::Title,
+            SessionField::Exam => Field::Exam,
+        }
+    }
 }
 
-fn field_name(field: Field) -> &'static str {
-    match field {
-        Field::When => "when",
-        Field::Room => "room",
-        Field::Mark => "mark",
-        Field::Title => "title",
-        Field::Exam => "exam",
+impl From<Field> for SessionField {
+    fn from(field: Field) -> Self {
+        match field {
+            Field::When => SessionField::When,
+            Field::Room => SessionField::Room,
+            Field::Mark => SessionField::Mark,
+            Field::Title => SessionField::Title,
+            Field::Exam => SessionField::Exam,
+        }
     }
 }
 
@@ -300,7 +316,7 @@ fn field_review(field: Field, conflict: &Conflict, clock: &[TeachingPeriod]) -> 
         }
     };
     FieldReview {
-        field: field_name(field).to_owned(),
+        field: field.into(),
         base,
         mine,
         current,

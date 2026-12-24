@@ -14,7 +14,7 @@ use crate::schedule::lesson_plan::{
 };
 use crate::schedule::occurrence::{
     FieldReview, GridSlot, Occurrence, OccurrenceKind, PlanningWeek, ReviewLesson,
-    ScheduleIntensiveDay, SessionDecision, SessionIssue, SessionMark, SessionReview,
+    ScheduleIntensiveDay, SessionDecision, SessionField, SessionIssue, SessionMark, SessionReview,
 };
 use crate::schedule::tasks::{AssignmentState, HandInAvailability, TaskDeadlineView, TaskView};
 use crate::schedule::{
@@ -162,6 +162,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         today_agenda::AgendaDayKind::decl(cfg),
         ScheduleIntensiveDay::decl(cfg),
         SessionIssue::decl(cfg),
+        SessionField::decl(cfg),
         FieldReview::decl(cfg),
         ReviewLesson::decl(cfg),
         SessionReview::decl(cfg),

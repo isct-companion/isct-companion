@@ -233,11 +233,23 @@ pub enum SessionIssue {
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldReview {
-    /// `when`, `room`, `mark`, `title` or `exam`.
-    pub field: String,
+    pub field: SessionField,
     pub base: Option<String>,
     pub mine: Option<String>,
     pub current: Option<String>,
+}
+
+/// A field of a class session the person can set and the school publishes.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum SessionField {
+    When,
+    Room,
+    Mark,
+    Title,
+    Exam,
 }
 
 /// A lesson as a review shows it.
@@ -265,9 +277,9 @@ pub struct ReviewLesson {
 )]
 pub enum SessionDecision {
     /// The school's value of `field` stands; the person's goes.
-    Follow { field: String },
+    Follow { field: SessionField },
     /// The person's value of `field` stands over the school's of now.
-    Keep { field: String },
+    Keep { field: SessionField },
     /// The change belongs to this one of the review's `candidates`.
     Attach {
         date: String,

@@ -63,6 +63,20 @@ moves the class to 10:45. Nothing overlaps, so the 10:45 class shows as a
 class and the quiz waits in the list with 10:45 suggested. Attaching it there
 puts the quiz on the 10:45 class, and the list is empty again.
 
+- A lesson the person chooses for a change becomes the record's own target:
+  from then on the record names that lesson, so a lesson the school later
+  publishes where the change was first made is another lesson, shown as
+  published, and nothing is asked again. Keeping a change as the person's
+  own lesson goes through the same check as adding one there, so it never
+  replaces a lesson they already added.
+- Where a change shows the lesson (`Base::shown`), a marked exam's own date,
+  time and room included, is what collisions test, what a review shows and
+  where it looks for candidates.
+- A write and the review list read the course's whole term: the lessons
+  either side of a change are kept when it is made, and a class moved to
+  another day is found between them. A day's agenda reads only the dates
+  its changes join.
+
 The room form returns the room it showed (`ClassRoom::seen`) and the save
 sends it back, so a room the school changes while the form is open is the
 person's to decide instead of silently theirs.

@@ -169,7 +169,6 @@ fn added_day(
     user: &UserEdits,
 ) -> Result<(Base, Option<Occurrence>), RuleError> {
     use crate::schedule::course_scope::placement_terms;
-    let day = parse_civil_date(date)?;
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
         if !sessions
@@ -182,7 +181,7 @@ fn added_day(
         let Some(course) = sessions.courses.iter().find(|row| row.meta.id == course_id) else {
             continue;
         };
-        let dates = sessions.reach(course_id, Some(user), day);
+        let dates = sessions.term_reach(course_id, Some(user));
         let feeds = sessions.course_day(course_id, &dates)?.feeds;
         let base = Base::fold(course_id, &sessions.periods, Availability::Complete, feeds)?;
         let weekday = crate::workspace::dates::weekday(date)?;
@@ -220,8 +219,13 @@ fn locate_in(
     use crate::schedule::course_scope::placement_terms;
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        if let Some((course, lessons, at)) = sessions.locate(key, layer)? {
-            return Ok(Some((course, lessons.base, at)));
+        if let Some((course, _, at)) = sessions.locate(key, layer)? {
+            // The write reads the course's whole term, so the lessons either
+            // side of the one it changes are known (`Delta::nearby`).
+            let dates = sessions.term_reach(&course, layer.filter(|u| u.course() == course));
+            let feeds = sessions.course_day(&course, &dates)?.feeds;
+            let base = Base::fold(&course, &sessions.periods, Availability::Complete, feeds)?;
+            return Ok(Some((course, base, at)));
         }
     }
     Ok(None)
@@ -239,7 +243,7 @@ fn change_lesson(
         seen: Some(seen), ..
     } = &change
     {
-        form = form.seeing_room(Some(seen.clone()));
+        form = form.seeing_room(seen);
     }
     let shown_mark = user
         .changes

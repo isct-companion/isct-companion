@@ -19,6 +19,8 @@ pub(crate) fn covering_meetings(meetings: Vec<Meeting>, clock: &[TeachingPeriod]
         a.days == b.days
             && a.school_room() == b.school_room()
             && a.term_ids == b.term_ids
+            && a.valid_from == b.valid_from
+            && a.valid_to == b.valid_to
             && meeting_clock(a, clock)
                 .ok()
                 .zip(meeting_clock(b, clock).ok())

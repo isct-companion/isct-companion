@@ -42,6 +42,9 @@ pub struct Conflict {
     pub candidates: Vec<Lesson>,
     pub suggested: Option<Slot>,
     pub prior: Delta,
+    /// The lesson as the person's change shows it (`Base::shown`): where it
+    /// would take place, a marked exam's own date, time and room included.
+    pub shown: Lesson,
 }
 
 /// Moves that must wait for the person, and the lessons that do not take
@@ -65,18 +68,34 @@ impl Base {
         }
     }
 
-    /// Where the person's change to `key` puts it: a published lesson by the
-    /// lesson its slot names, one they added by its own slot.
-    fn target_of(&self, key: Target, d: &Delta) -> Slot {
+    /// The lesson the person's change to `key` names: a published one by
+    /// the lesson its slot names, one they added by its own slot.
+    fn target_of(&self, key: Target) -> Slot {
         if key.added {
-            d.bound(key.slot)
+            key.slot
         } else {
-            self.canonical(d.bound(key.slot))
+            self.canonical(key.slot)
+        }
+    }
+
+    /// The lesson as the person's change to `key` shows it: their values
+    /// over the published lesson it names (an empty one where it is gone or
+    /// is theirs), with a marked exam's own date, time and room. Collisions,
+    /// reviews and the agenda all read this one.
+    pub(crate) fn shown(&self, key: Target, d: &Delta) -> Lesson {
+        d.apply(self.basis(key)).display()
+    }
+
+    fn basis(&self, key: Target) -> Lesson {
+        let target = self.target_of(key);
+        match self.get(target) {
+            Some(lesson) if !key.added => lesson.clone(),
+            _ => Lesson::empty(target),
         }
     }
 
     fn review(&self, key: Target, d: &Delta, issue: Issue) -> Checked<Conflict> {
-        let target = self.target_of(key, d);
+        let target = self.target_of(key);
         let span = target.span(&self.clock)?;
         let mut context = self.neighbours(target)?;
         let mut candidates = vec![];
@@ -98,11 +117,9 @@ impl Base {
             let right = old.after.and_then(|s| self.identity(s));
             let low = left.map(|s| s.span(&self.clock)).transpose()?;
             let high = right.map(|s| s.span(&self.clock)).transpose()?;
-            let dest = d
-                .when
-                .as_ref()
-                .map(|w| w.mine.span(&self.clock))
-                .transpose()?;
+            // Where the change would take the lesson, a marked exam's own
+            // date and time included.
+            let dest = Some(self.shown(key, d).when.span(&self.clock)?);
             for ((other, _), &s) in &self.timeline {
                 let inside = low.is_none_or(|l| l < *other) && high.is_none_or(|r| *other < r);
                 let bounded = low.is_some() && high.is_some();
@@ -135,6 +152,7 @@ impl Base {
             candidates,
             suggested,
             prior: d.clone(),
+            shown: self.shown(key, d),
         })
     }
 
@@ -161,7 +179,7 @@ impl Base {
         let edit = user
             .changes
             .iter()
-            .find(|(k, d)| !k.added && self.canonical(d.bound(k.slot)) == slot)
+            .find(|(k, _)| !k.added && self.canonical(k.slot) == slot)
             .map(|(_, d)| d);
         let shown = match edit {
             Some(d) if d.hidden() => return None,
@@ -181,15 +199,12 @@ impl Base {
         let mut blocked = BTreeSet::new();
         let mut displaced = BTreeMap::<Target, Vec<Slot>>::new();
         for (&key, d) in &user.changes {
-            let target = self.target_of(key, d);
+            let target = self.target_of(key);
             if d.hidden() || (!key.added && self.get(target).is_none()) {
                 continue;
             }
-            let basis = match self.get(target) {
-                Some(lesson) if !key.added => lesson.clone(),
-                _ => Lesson::empty(target),
-            };
-            let shown = d.apply(basis.clone()).display();
+            let basis = self.basis(key);
+            let shown = self.shown(key, d);
             if !key.added && shown.when == basis.display().when {
                 continue;
             }
@@ -236,7 +251,7 @@ impl Base {
         user: &UserEdits,
         agenda: &mut Agenda<'_>,
     ) -> Checked<Option<Lesson>> {
-        let target = self.target_of(key, d);
+        let target = self.target_of(key);
         if key.added {
             // The school now publishes the lesson the person added, and the
             // person left it where it is: the two agree, and the published
@@ -296,18 +311,15 @@ impl Base {
             })
             .collect();
         let mut claims = BTreeMap::<Slot, usize>::new();
-        for (&key, d) in user.changes.iter().filter(|(k, _)| !k.added) {
-            *claims.entry(self.target_of(key, d)).or_default() += 1;
+        for &key in user.changes.keys().filter(|k| !k.added) {
+            *claims.entry(self.target_of(key)).or_default() += 1;
         }
         let Collisions { blocked, displaced } = self.collisions(user)?;
         let mut yielded = BTreeSet::new();
         for (&key, d) in &user.changes {
-            let target = self.target_of(key, d);
+            let target = self.target_of(key);
             let source = if key.added { None } else { self.get(target) };
-            if !key.added
-                && (claims.get(&target) != Some(&1)
-                    || (self.canonical(key.slot) != target && self.get(key.slot).is_some()))
-            {
+            if !key.added && claims.get(&target) != Some(&1) {
                 agenda
                     .conflicts
                     .push(self.review(key, d, Issue::Ambiguous)?);
@@ -358,7 +370,7 @@ impl Base {
             let d = user
                 .changes
                 .iter()
-                .find(|(k, v)| !k.added && self.target_of(**k, v) == identity)
+                .find(|(k, _)| !k.added && self.target_of(**k) == identity)
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default();
             let open: BTreeSet<Field> = fields
