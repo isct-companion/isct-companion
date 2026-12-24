@@ -17,11 +17,9 @@ fn state(store: &DataStore, kind: &str, year: i32) -> Option<KeyState> {
         .unwrap()
 }
 
-fn rows(store: &DataStore, kind: &str, year: i32) -> usize {
+fn has_rows(store: &DataStore, kind: &str, year: i32) -> bool {
     store
-        .write(None, |transaction| {
-            stored_rows(transaction, kind, year_scope(kind, year))
-        })
+        .read(|connection| has_stored_rows(connection, kind, year_scope(kind, year)))
         .unwrap()
 }
 
@@ -53,8 +51,16 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
     assert!(state(&store, kind, 2026).is_none());
     let refresh = || read(&store, &probes, kind, 2026, INDEX);
     assert!(matches!(refresh().await,KeyEnd::Done{changed} if changed>0));
-    let count = rows(&store, kind, 2026);
-    assert!(count > 0);
+    assert!(has_rows(&store, kind, 2026));
+    let rows = || -> i64 {
+        store
+            .test_connection()
+            .query_row("SELECT COUNT(*) FROM academic_calendar", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    };
+    let count = rows();
     assert!(matches!(refresh().await, KeyEnd::Done { changed: 0 }));
     store
         .write(None, |tx| {
@@ -62,6 +68,7 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
             Ok::<_, DataError>(())
         })
         .unwrap();
+    assert!(!has_rows(&store, kind, 2026));
     assert!(matches!(refresh().await,KeyEnd::Done{changed} if changed>0));
     // The real calendar is not an index. A failed refresh must preserve its rows.
     let calendar = INDEX.replace("index.json", "academic-calendar/2026.json");
@@ -69,7 +76,7 @@ async fn isct_data_refresh_renews_recovers_and_preserves_rows_on_failure() {
         read(&store, &probes, kind, 2026, &calendar).await,
         KeyEnd::Failed { .. }
     ));
-    assert_eq!(rows(&store, kind, 2026), count);
+    assert_eq!(rows(), count);
     assert!(state(&store, kind, 2026).unwrap().next_eligible.is_some());
     assert!(matches!(refresh().await, KeyEnd::Done { .. }));
     assert_eq!(state(&store, kind, 2026).unwrap().failures, 0);
@@ -121,7 +128,7 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
             read(&store, &IndexProbes::default(), "departments", 2025, index).await,
             KeyEnd::Done { .. }
         ));
-        assert!(rows(&store, "departments", 2025) > 0);
+        assert!(has_rows(&store, "departments", 2025));
         state(&store, "departments", 2025)
             .unwrap()
             .fetched_at

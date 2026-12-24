@@ -23,7 +23,7 @@ impl Core {
             self.sessions.network(*network);
         }
         if matches!(hint, Hint::Foreground | Hint::Resume) {
-            self.widgets.changed();
+            self.widgets.returned();
             #[cfg(feature = "mobile-reminders")]
             self.refresh_reminder_port();
         }

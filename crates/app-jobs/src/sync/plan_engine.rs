@@ -209,11 +209,14 @@ impl PlanEngine {
         self.0.wake.notify_one();
     }
 
-    /// The app came to the front or left it. Out of front, the reads only
-    /// the foreground makes stop.
+    /// The app came to the front or left it; saying so again changes
+    /// nothing. Out of front, the reads only the foreground makes stop.
     pub(crate) fn set_foreground(&self, foreground: bool) {
         {
             let mut state = self.0.state.guard();
+            if state.job.facts.presence.foreground == foreground {
+                return;
+            }
             state.job.facts.presence.foreground = foreground;
             if !foreground {
                 for lease in state.leases.values().filter(|lease| lease.front_only) {
@@ -227,12 +230,14 @@ impl PlanEngine {
 
     /// The OS suspended the app or let it run again.
     pub(crate) fn set_suspended(&self, suspended: bool) {
-        {
-            let mut state = self.0.state.guard();
-            state.job.facts.presence.suspended = suspended;
-            state.evaluate = true;
+        let changed = self.update(|state| {
+            let changed = state.facts.presence.suspended != suspended;
+            state.facts.presence.suspended = suspended;
+            changed
+        });
+        if changed {
+            self.wake();
         }
-        self.0.wake.notify_one();
     }
 
     pub fn prepare_background_start(&self) {

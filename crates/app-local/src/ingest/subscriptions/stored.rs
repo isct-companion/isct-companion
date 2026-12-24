@@ -1,35 +1,30 @@
-//! How much of a published file is in the store: the live rows `apply` wrote
-//! for it.
+//! Whether a published file is in the store: the live rows `apply` wrote for
+//! it.
 #[cfg(feature = "campus-map")]
 use crate::store::campus_map_units;
 use crate::store::{room_table_rooms, DataError};
 use app_rules::freshness::reference::{FileScope, COURSES_KIND};
 use rusqlite::Connection;
 
-/// Live rows one reference file published; the campus map counts its units.
-pub fn stored_rows(
+/// Whether any live row one reference file published is stored.
+pub fn has_stored_rows(
     connection: &Connection,
     kind: &str,
     scope: FileScope,
-) -> Result<usize, DataError> {
-    let count = |sql: &str, year: Option<i32>| -> Result<usize, DataError> {
-        let count: i64 = connection
-            .query_row(sql, rusqlite::params_from_iter(year), |row| row.get(0))
-            .map_err(DataError::from)?;
-        Ok(usize::try_from(count).unwrap_or(0))
-    };
+) -> Result<bool, DataError> {
     let year = match scope {
         FileScope::AcademicYear(year) | FileScope::AdmissionYear(year) => year,
         #[cfg(feature = "campus-map")]
-        FileScope::Campus => return campus_map_units(connection),
-        FileScope::Rooms => return room_table_rooms(connection),
-        FileScope::Subjects => return count("SELECT COUNT(*) FROM subjects", None),
+        FileScope::Campus => return Ok(campus_map_units(connection)? > 0),
+        FileScope::Rooms => return Ok(room_table_rooms(connection)? > 0),
+        FileScope::Subjects => return exists(connection, "SELECT 1 FROM subjects", []),
     };
     if kind == COURSES_KIND {
-        return count(
-            "SELECT COUNT(*) FROM offerings
+        return exists(
+            connection,
+            "SELECT 1 FROM offerings
              WHERE year=?1 AND missing_since IS NULL AND deleted_at IS NULL",
-            Some(year),
+            [year],
         );
     }
     let sources: &[(&str, &str)] = match kind {
@@ -44,19 +39,26 @@ pub fn stored_rows(
             ))
         }
     };
-    let mut rows = 0;
     for (table, prefix) in sources {
-        let count: i64 = connection
-            .query_row(
-                &format!(
-                    "SELECT COUNT(*) FROM {table}
-                     WHERE id LIKE ?1 AND missing_since IS NULL AND deleted_at IS NULL"
-                ),
-                [format!("{prefix}:{year}:%")],
-                |row| row.get(0),
-            )
-            .map_err(DataError::from)?;
-        rows += usize::try_from(count).unwrap_or(0);
+        let rows = format!(
+            "SELECT 1 FROM {table}
+             WHERE id LIKE ?1 AND missing_since IS NULL AND deleted_at IS NULL"
+        );
+        if exists(connection, &rows, [format!("{prefix}:{year}:%")])? {
+            return Ok(true);
+        }
     }
-    Ok(rows)
+    Ok(false)
+}
+
+fn exists(
+    connection: &Connection,
+    rows: &str,
+    params: impl rusqlite::Params,
+) -> Result<bool, DataError> {
+    connection
+        .query_row(&format!("SELECT EXISTS({rows} LIMIT 1)"), params, |row| {
+            row.get(0)
+        })
+        .map_err(DataError::from)
 }

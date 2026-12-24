@@ -8,7 +8,7 @@ use crate::engine::Lease;
 use crate::school::{Gated, KeyEnd};
 use app_local::{
     ingest::subscriptions::{
-        self, stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
+        self, has_stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
         ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
     },
     store::{
@@ -390,9 +390,10 @@ async fn read_scope(
     index_url: &str,
     probes: &IndexProbes,
 ) -> Result<usize, ReferenceError> {
-    let stored = lease.writer().store().write(None, |transaction| {
-        StoredFile::read(transaction, &lease.key, kind, scope)
-    })?;
+    let stored = lease
+        .writer()
+        .store()
+        .read(|connection| StoredFile::read(connection, &lease.key, kind, scope))?;
     let result = read_file(lease, kind, scope, index_url, probes, &stored).await;
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
@@ -504,7 +505,7 @@ async fn read_file(
         }
         let encoded = next.encode();
         return write(None, &mut |transaction: &Transaction<'_>| {
-            if next.rows > 0 && stored_rows(transaction, kind, scope)? == 0 {
+            if next.rows > 0 && !has_stored_rows(transaction, kind, scope)? {
                 return Err(ReferenceError::Storage(
                     "Stored reference rows disappeared during the refresh.".into(),
                 ));
@@ -553,8 +554,8 @@ async fn read_file(
 /// What is stored for one reference key when a read starts.
 struct StoredFile {
     state: Option<KeyState>,
-    /// Live rows the file published.
-    rows: usize,
+    /// Whether live rows the file published are stored.
+    has_rows: bool,
     /// For a course catalog, the stored copy of each of its files.
     files: KnownCourseFiles,
 }
@@ -568,7 +569,7 @@ impl StoredFile {
     ) -> Result<Self, DataError> {
         Ok(Self {
             state: sync_state::get(connection, key)?,
-            rows: stored_rows(connection, kind, scope)?,
+            has_rows: has_stored_rows(connection, kind, scope)?,
             files: match (kind, scope.year()) {
                 (COURSES_KIND, Some(year)) => {
                     app_local::store::known_course_files(connection, year)?
@@ -587,7 +588,7 @@ impl StoredFile {
             .as_deref()
             .and_then(Validator::parse)
             .filter(|validator| {
-                validator.index_url == index_url && (validator.rows == 0 || self.rows > 0)
+                validator.index_url == index_url && (validator.rows == 0 || self.has_rows)
             })
     }
 }

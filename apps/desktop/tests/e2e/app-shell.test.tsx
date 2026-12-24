@@ -1144,6 +1144,41 @@ describe("schedule query caches", () => {
     );
   }, 20_000);
 
+  it("reads every view again on a new Tokyo day, not on a plain return to front", async () => {
+    app = await mountApp(shellOptions({ workspace: workspaceFixture() }));
+    // The overview depends on the day but its key names none.
+    const overviews = () =>
+      app!.core.calls.filter(
+        ({ command, args }) =>
+          command === "schedule_query" &&
+          (args.queries as { kind: string; term?: string }[]).some(
+            ({ kind, term }) => kind === "workspaceOverview" && term === "",
+          ),
+      ).length;
+    const comeBack = () =>
+      act(async () => window.dispatchEvent(new Event("focus")));
+    await until(() => expect(overviews()).toBeGreaterThan(0));
+    await advance(50);
+    const before = overviews();
+
+    await comeBack();
+    await advance(50);
+    expect(overviews()).toBe(before);
+
+    window.__ISCT_COMPANION_CLOCK_OFFSET_MS__ = 24 * 60 * 60_000;
+    try {
+      await comeBack();
+      await until(() => expect(overviews()).toBeGreaterThan(before));
+      await advance(50);
+      const nextDay = overviews();
+      await comeBack();
+      await advance(50);
+      expect(overviews()).toBe(nextDay);
+    } finally {
+      delete window.__ISCT_COMPANION_CLOCK_OFFSET_MS__;
+    }
+  });
+
   it("keeps the last complete answer while a new quarter loads and ignores an abandoned quarter's late answer", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

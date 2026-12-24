@@ -139,6 +139,9 @@ struct State {
     dirty: bool,
     paused: bool,
     renew: Option<DateTime<Utc>>,
+    /// `DataStore::read_version` of what the last publication projected;
+    /// `None` before the first one and after a failed one.
+    published: Option<u64>,
     display: Option<Display>,
     reload: [bool; 2],
 }
@@ -205,6 +208,17 @@ impl Publisher {
         self.plan.duties_changed();
     }
 
+    /// The app came to the front or resumed. A publication that failed is
+    /// tried again, and one that missed a commit no observer heard (a
+    /// reference file's renewed freshness) is made anew.
+    pub(crate) fn returned(&self) {
+        let version = self.store.read_version(widgets::READS);
+        let current = self.state().published == Some(version);
+        if !current {
+            self.changed();
+        }
+    }
+
     /// Call after closing PlanEngine admission, before any data is cleared.
     pub(crate) fn pause_and_clear(&self) -> Result<(), WidgetError> {
         let mut state = self.state();
@@ -243,6 +257,7 @@ impl Publisher {
             )
         };
         let seq = self.store.commit_seq();
+        let version = self.store.read_version(widgets::READS);
         let snapshot = if rebuild {
             let started = std::time::Instant::now();
             Some((publication(&self.store, now)?, started.elapsed()))
@@ -280,6 +295,7 @@ impl Publisher {
                 }
             }
             state.renew = Some(snapshot.renew_at());
+            state.published = Some(version);
             if let Some(display) = &mut state.display {
                 display.boundaries = WidgetKind::ALL.map(|kind| snapshot.display_boundaries(kind));
             }
@@ -364,9 +380,10 @@ impl Duty for Publisher {
                 .map_err(WidgetError::from)
                 .and_then(|result| result)
             {
-                // Another normal lifecycle or workspace event can retry.
+                // The next lifecycle (`returned`) or workspace event retries.
                 let mut state = self.state();
                 state.renew = None;
+                state.published = None;
                 state.advance_display(clock::now());
                 diagnostics::report("widgets", &error);
             }
