@@ -14,16 +14,14 @@
 use crate::error::RuleError;
 use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
-use crate::schedule::exams::published_exam_views;
 use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::{Course, ScheduleChange};
+use crate::workspace::contracts::Course;
 use crate::workspace::records::text;
 use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -173,13 +171,9 @@ pub fn course_classes(
     let Some(course) = rows::shown::<Course>(workspace, course_id) else {
         return Ok(Vec::new());
     };
-    let cancelled_by_person: HashSet<String> = rows::all::<ScheduleChange>(workspace)
-        .filter(|change| change.mark.as_deref() == Some("cancelled"))
-        .map(|change| change.target_key)
-        .collect();
     let mut classes: Vec<ClassTime> = Vec::new();
     for term in course_terms(workspace, &course) {
-        let sessions = CourseSessions::new(workspace, &school.rooms, &term)?;
+        let sessions = CourseSessions::for_term(workspace, school, &term)?;
         let Some(range) = sessions.range.clone() else {
             continue;
         };
@@ -189,14 +183,14 @@ pub fn course_classes(
         ) else {
             continue;
         };
-        let published = published_exam_views(workspace, school, &term);
         for day in from.iter_days().take_while(|day| *day <= to) {
             let date = day.to_string();
             let options = AgendaOptions {
                 include_personal: false,
                 include_cancelled_courses: true,
             };
-            for block in sessions.agenda_on(&date, &published, options)? {
+            let cancelled_by_person = sessions.cancelled_by_person(&date)?;
+            for block in sessions.agenda_on(&date, options)? {
                 let Some(slot) = block
                     .course_slots()
                     .find(|slot| slot.course_id == course_id)

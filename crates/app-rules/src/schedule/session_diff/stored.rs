@@ -4,27 +4,34 @@
 use super::*;
 use serde_json::{Map, Value};
 
-/// The course, id and record a stored row holds. None for a row this build
-/// cannot read; a field a later version added is left out of the difference
+/// The course, id and record a stored row holds, or why this build cannot
+/// read it. A field a later version added is left out of the difference
 /// rather than refusing the row.
-pub fn record_from_row(row: &Value) -> Option<(String, String, Record)> {
-    let course = row.get("courseId")?.as_str()?.to_owned();
-    let id = row.get("id")?.as_str()?.to_owned();
-    let target: Target = serde_json::from_value(row.get("target")?.clone()).ok()?;
-    target.slot.validate().ok()?;
-    let mut fields = Map::new();
-    for unit in Delta::units() {
-        if let Some(value) = row.get(unit) {
-            fields.insert(unit.into(), value.clone());
-        }
-    }
-    let delta: Delta = serde_json::from_value(Value::Object(fields)).ok()?;
-    if let Some(when) = &delta.when {
-        when.base.validate().ok()?;
-        when.mine.validate().ok()?;
-    }
-    let written: BTreeMap<String, Stamp> = row
-        .pointer("/history/fields")
+pub fn record_from_row(row: &Value) -> Checked<(String, String, Record)> {
+    let unreadable = |why: &str| RuleError::InvalidInput(format!("session record: {why}"));
+    let course = row
+        .get("courseId")
+        .and_then(Value::as_str)
+        .filter(|course| !course.trim().is_empty())
+        .ok_or_else(|| unreadable("it names no course"))?
+        .to_owned();
+    let id = row
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unreadable("it has no id"))?
+        .to_owned();
+    let (target, delta) = record_parts(row)?;
+    // The write history belongs to the revision that wrote it; an older
+    // build that left it behind wrote the row as a whole (`edit_history`).
+    let rev = row.get("rev").and_then(Value::as_u64);
+    let history = row.get("history").filter(|history| {
+        history
+            .get("rev")
+            .and_then(Value::as_u64)
+            .is_none_or(|own| Some(own) == rev)
+    });
+    let written: BTreeMap<String, Stamp> = history
+        .and_then(|history| history.get("fields"))
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
@@ -43,7 +50,7 @@ pub fn record_from_row(row: &Value) -> Option<(String, String, Record)> {
             .unwrap_or_default();
         Stamp(ms, rev, device.into())
     });
-    Some((
+    Ok((
         course,
         id,
         Record {
@@ -55,11 +62,62 @@ pub fn record_from_row(row: &Value) -> Option<(String, String, Record)> {
     ))
 }
 
+/// The lesson a stored row changes and its difference: the target's slot
+/// readable, every value in its type, the times in order, and an added lesson
+/// only on a target the person added.
+fn record_parts(row: &Value) -> Checked<(Target, Delta)> {
+    let unreadable = |why: String| RuleError::InvalidInput(format!("session record: {why}"));
+    let target: Target = row
+        .get("target")
+        .cloned()
+        .ok_or_else(|| unreadable("it names no lesson".into()))
+        .and_then(|target| {
+            serde_json::from_value(target).map_err(|error| unreadable(error.to_string()))
+        })?;
+    target.slot.validate()?;
+    let mut fields = Map::new();
+    for unit in Delta::units() {
+        if let Some(value) = row.get(unit) {
+            fields.insert(unit.into(), value.clone());
+        }
+    }
+    let delta: Delta = serde_json::from_value(Value::Object(fields))
+        .map_err(|error| unreadable(error.to_string()))?;
+    if let Some(when) = &delta.when {
+        when.base.validate()?;
+        when.mine.validate()?;
+    }
+    let exams = delta.exam.iter().flat_map(|d| [&d.base, &d.mine]);
+    for exam in exams.flatten() {
+        if let Some(time) = exam.time {
+            let date = exam.date.unwrap_or(target.slot.date);
+            Slot { date, time }.validate()?;
+        }
+    }
+    let wrong_presence = match (&delta.presence, target.added) {
+        (Some(d), false) => !d.base && d.mine,
+        (Some(d), true) => d.base && !d.mine,
+        (None, _) => false,
+    };
+    if wrong_presence {
+        return Err(unreadable("its presence does not fit its lesson".into()));
+    }
+    Ok((target, delta))
+}
+
+/// Refuses a record a write would store that the person's layer could not
+/// read (slotledger `ftq4h5`).
+pub fn check_record(row: &Value) -> Checked<()> {
+    record_parts(row).map(|_| ())
+}
+
 /// The person's layer of every course the stored rows name.
 pub fn layers<'a>(rows: impl IntoIterator<Item = &'a Value>) -> BTreeMap<String, UserEdits> {
     let mut by_course = BTreeMap::<String, BTreeMap<String, Record>>::new();
     for row in rows {
-        if let Some((course, id, record)) = record_from_row(row) {
+        // A row this build cannot read is left out; `schedule_problems`
+        // names it.
+        if let Ok((course, id, record)) = record_from_row(row) {
             by_course.entry(course).or_default().insert(id, record);
         }
     }

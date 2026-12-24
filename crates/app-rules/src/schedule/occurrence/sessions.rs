@@ -1,16 +1,22 @@
 //! The class sessions of a term: those its courses have on a date by the
 //! weekly timetable, by the class dates the person added and by an intensive
 //! course's days, each as the person changed it. A session keeps the key it
-//! is made under here wherever it moves, and stored changes name it by that.
+//! is made under here wherever it moves. A weekly session's key names its
+//! course, its time and its date, so a form opened on it still names that
+//! lesson after the course's meetings are reordered; the old format's
+//! changes name it by the meeting's position (`legacy_key`).
 use super::change::changed;
 use super::contracts::Occurrence;
 use super::courses::{course_occurrence, meeting_occurrence, scheduled_courses};
+use super::times::meeting_clock;
 use crate::error::RuleError;
 use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::{enrolments, placement_terms};
+use crate::schedule::exams::ExamView;
+use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{self, UserEdits};
 use crate::workspace::contracts::{
     Course, IntensiveSchedule, Meeting, ScheduleChange, ScheduleOverride,
@@ -20,7 +26,9 @@ use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPer
 use crate::workspace::records::text;
 use crate::workspace::rows;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 /// The course sources and single-session changes used by every dated read of a term.
 pub(crate) struct CourseSessions<'a> {
@@ -32,19 +40,22 @@ pub(crate) struct CourseSessions<'a> {
     pub(super) periods: Vec<TeachingPeriod>,
     /// By session key, in order: sessions moved to one day keep that order.
     pub(super) changes: BTreeMap<String, ScheduleChange>,
-    /// The keys of the sessions a change puts on another day, by that day.
-    pub(super) moved: HashMap<String, Vec<String>>,
     /// When each stored change was last saved, by its target key.
     pub(super) changed_at: HashMap<String, String>,
     /// The person's layer of each course: their session records
     /// (slotledger `ftq4h5`). The changes above are the old format's, read
     /// only to convert them.
     pub(super) layers: BTreeMap<String, UserEdits>,
-    /// The days the person's records move lessons from, by the day they
-    /// move them to.
-    pub(super) moved_into: HashMap<String, BTreeSet<String>>,
     intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
+    /// The term's rows of the exam timetable, with the person's corrections
+    /// (`published_exam_views`): a lesson moved to another day meets that
+    /// day's exams too.
+    pub(super) published: Vec<ExamView>,
+    /// What each course publishes on a date, read once per date.
+    pub(super) days: RefCell<BTreeMap<String, Rc<super::lessons::Courses>>>,
+    /// Each date's resolved sessions, resolved once per date.
+    pub(super) resolved: RefCell<BTreeMap<String, Rc<super::lessons::Resolved>>>,
 }
 
 /// What the calendar makes of a date in the quarter, for every course alike.
@@ -68,33 +79,7 @@ impl<'a> CourseSessions<'a> {
             .filter(ScheduleChange::names_session)
             .map(|change| (change.target_key.clone(), change))
             .collect();
-        let mut moved: HashMap<_, Vec<_>> = HashMap::new();
-        for (key, change) in &changes {
-            let date = change.session_date();
-            if let Some(date) = date.filter(|date| Some(*date) != key_date(key)) {
-                moved.entry(date.into()).or_default().push(key.clone());
-            }
-        }
         let layers = session_diff::layers(records(workspace));
-        let mut moved_into: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for user in layers.values() {
-            for (target, d) in &user.changes {
-                let from = target.slot.date;
-                let to = [
-                    d.when.as_ref().map(|when| when.mine.date),
-                    d.exam
-                        .as_ref()
-                        .and_then(|exam| exam.mine.as_ref())
-                        .and_then(|exam| exam.date),
-                ];
-                for date in to.into_iter().flatten().filter(|date| *date != from) {
-                    moved_into
-                        .entry(date.to_string())
-                        .or_default()
-                        .insert(from.to_string());
-                }
-            }
-        }
         Ok(Self {
             workspace,
             rooms,
@@ -103,18 +88,36 @@ impl<'a> CourseSessions<'a> {
             range: quarter_range(workspace, term)?,
             periods: teaching_periods(workspace)?,
             changes,
-            moved,
             changed_at: rows::all::<ScheduleOverride>(workspace)
                 .map(|row| (row.change.target_key, row.meta.updated_at))
                 .collect(),
             layers,
-            moved_into,
             intensive: rows::all(workspace).collect(),
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
                 .map(|row| row.course_id)
                 .collect(),
+            published: Vec::new(),
+            days: RefCell::default(),
+            resolved: RefCell::default(),
         })
+    }
+
+    /// The term's sessions with its rows of the exam timetable, as every
+    /// agenda reads them.
+    pub(crate) fn for_term(
+        workspace: &'a Value,
+        school: &'a SchoolReads,
+        term: &str,
+    ) -> Result<Self, RuleError> {
+        let mut sessions = Self::new(workspace, &school.rooms, term)?;
+        sessions.published = crate::schedule::exams::published_exam_views(workspace, school, term);
+        Ok(sessions)
+    }
+
+    /// Whether `key` names a row of the exam timetable this term draws.
+    pub(crate) fn is_published_exam(&self, key: &str) -> bool {
+        self.published.iter().any(|exam| exam.key == key)
     }
 
     /// The session a stored key names, at its original date.
@@ -186,8 +189,9 @@ impl<'a> CourseSessions<'a> {
         let turns = alternation::resolve(self.workspace, course, &self.term, day.date, true);
         let meetings = course.meetings.iter().enumerate();
         meetings.filter_map(move |(index, meeting)| {
-            let key = format!("{course_id}-weekly-{index}-{}", day.date);
-            if !asked_for(only, &key)
+            let key = weekly_key(course_id, meeting, day.date, &self.periods)?;
+            let legacy = format!("{course_id}-weekly-{index}-{}", day.date);
+            if !(asked_for(only, &key) || asked_for(only, &legacy))
                 || meeting
                     .valid_from
                     .as_deref()
@@ -196,7 +200,7 @@ impl<'a> CourseSessions<'a> {
             {
                 return None;
             }
-            let (alternation, cancelled) = self.weekly_turn(meeting, &key, day, &turns)?;
+            let (alternation, cancelled) = self.weekly_turn(meeting, &legacy, day, &turns)?;
             let mut block =
                 meeting_occurrence(course, meeting, key, day.date, self.rooms, &self.periods)?;
             block.alternation = alternation;
@@ -234,6 +238,7 @@ impl<'a> CourseSessions<'a> {
         }
     }
 
+    /// Whether the old format marks the session its `key` names as running.
     fn marked_as_running(&self, key: &str) -> bool {
         let change = self.changes.get(key);
         change.and_then(|change| change.mark.as_deref()) == Some("class")
@@ -271,8 +276,9 @@ impl<'a> CourseSessions<'a> {
     }
 
     fn moved_away(&self, session: &Occurrence) -> bool {
+        let key = self.legacy_key(&session.key);
         self.changes
-            .get(&session.key)
+            .get(key.as_deref().unwrap_or(&session.key))
             .and_then(|change| self.edited(session.clone(), change))
             .is_some_and(|changed| changed.date != session.date)
     }
@@ -312,17 +318,59 @@ impl<'a> CourseSessions<'a> {
             .filter(move |row| row.course_id == course_id)
     }
 
-    /// The course and the meeting a weekly session's key names.
-    fn weekly_meeting(&self, key: &str) -> Option<(&Course, &Meeting)> {
-        let key = key.strip_suffix(key_date(key)?)?.strip_suffix('-')?;
+    /// The course, the position and the meeting a weekly session's key
+    /// names: by its time, or by the position the old format's keys give.
+    fn weekly_meeting(&self, key: &str) -> Option<(&Course, usize, &Meeting)> {
+        let date = key_date(key)?;
+        let named = key.strip_suffix(date)?.strip_suffix('-')?;
         self.courses.iter().find_map(|course| {
-            let index = key
+            let rest = named
                 .strip_prefix(course.meta.id.as_str())?
                 .strip_prefix("-weekly-")?;
-            let meeting = course.meetings.get(index.parse::<usize>().ok()?)?;
-            Some((course, meeting))
+            if let Ok(index) = rest.parse::<usize>() {
+                return Some((course, index, course.meetings.get(index)?));
+            }
+            // Meetings at one time on two weekdays share the time: the one
+            // the day's timetable has is the one.
+            let day = self.day(date).ok().flatten()?;
+            let id = &course.meta.id;
+            let mut meetings = course.meetings.iter().enumerate();
+            meetings
+                .find(|(_, meeting)| {
+                    (meeting.days.contains(&day.weekday)
+                        || meeting.days.contains(&day.teaching_weekday))
+                        && weekly_key(id, meeting, date, &self.periods).as_deref() == Some(key)
+                })
+                .map(|(index, meeting)| (course, index, meeting))
         })
     }
+
+    /// The key the old format's changes give the weekly session `key` names;
+    /// none for another session.
+    pub(super) fn legacy_key(&self, key: &str) -> Option<String> {
+        let (course, index, _) = self.weekly_meeting(key)?;
+        Some(format!(
+            "{}-weekly-{index}-{}",
+            course.meta.id,
+            key_date(key)?
+        ))
+    }
+}
+
+/// The key of `course`'s weekly `meeting` on `date`: its course, its clock
+/// times and its date. None when the meeting's times cannot be read.
+fn weekly_key(
+    course: &str,
+    meeting: &Meeting,
+    date: &str,
+    periods: &[TeachingPeriod],
+) -> Option<String> {
+    let (start, end) = meeting_clock(meeting, periods).ok()?;
+    Some(format!(
+        "{course}-weekly-{}-{}-{date}",
+        start.replace(':', ""),
+        end.replace(':', "")
+    ))
 }
 
 fn asked_for(only: Option<&str>, key: &str) -> bool {
@@ -359,7 +407,7 @@ pub(crate) fn weekly_meeting(
 ) -> Result<Option<(Course, Meeting)>, RuleError> {
     Ok(
         session_source(workspace, rooms, key)?.and_then(|(sessions, _)| {
-            let (course, meeting) = sessions.weekly_meeting(key)?;
+            let (course, _, meeting) = sessions.weekly_meeting(key)?;
             Some((course.clone(), meeting.clone()))
         }),
     )

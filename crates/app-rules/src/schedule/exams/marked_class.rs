@@ -1,9 +1,9 @@
 //! A class session the person marked as an exam or a quiz, as a view.
 use super::view::{ExamSchedule, ExamView};
-use crate::rooms::Rooms;
 use crate::schedule::calendar::quarter_range;
 use crate::schedule::course_scope::placement_terms;
 use crate::schedule::occurrence::{key_date, CourseSessions, Occurrence, OccurrenceKind};
+use crate::schedule::school_reads::SchoolReads;
 use crate::school::syllabus::course_code_key;
 use crate::workspace::contracts::ScheduleChange;
 use serde_json::Value;
@@ -15,22 +15,19 @@ use serde_json::Value;
 /// again.
 pub(super) fn session_exam_views(
     workspace: &Value,
-    rooms: &Rooms,
+    school: &SchoolReads,
     term: &str,
-    published: &[ExamView],
 ) -> Vec<ExamView> {
-    let Ok(sessions) = CourseSessions::new(workspace, rooms, term) else {
+    let Ok(sessions) = CourseSessions::for_term(workspace, school, term) else {
         return Vec::new();
     };
     let mut views = Vec::new();
     for date in sessions.marked_exam_days() {
-        let Ok(blocks) = sessions.blocks_on(&date, published, false) else {
+        let Ok(blocks) = sessions.blocks_on(&date, false) else {
             continue;
         };
         for block in blocks {
-            if block.kind != OccurrenceKind::Exam
-                || published.iter().any(|exam| exam.key == block.key)
-            {
+            if block.kind != OccurrenceKind::Exam || sessions.is_published_exam(&block.key) {
                 continue;
             }
             let original = sessions.original(&block.key).ok().flatten();

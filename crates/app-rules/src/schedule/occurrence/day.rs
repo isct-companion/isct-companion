@@ -35,15 +35,13 @@ impl CourseSessions<'_> {
     pub(crate) fn blocks_on(
         &self,
         date: &str,
-        published: &[ExamView],
         include_cancelled: bool,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let exam_keys: Vec<&str> = published.iter().map(|exam| exam.key.as_str()).collect();
-        let mut blocks = self.resolved_on(date, published)?;
+        let mut blocks = self.resolved_on(date)?.blocks.clone();
         for block in &mut blocks {
             block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
-            if exam_keys.contains(&block.key.as_str()) {
+            if self.is_published_exam(&block.key) {
                 block.usual_room = self.usual_room_if_elsewhere(block);
             }
         }
@@ -51,6 +49,14 @@ impl CourseSessions<'_> {
             blocks.retain(|block| block.cancelled != Some(true));
         }
         Ok(blocks)
+    }
+
+    /// The keys of the sessions on `date` the person cancelled.
+    pub(crate) fn cancelled_by_person(
+        &self,
+        date: &str,
+    ) -> Result<std::collections::BTreeSet<String>, RuleError> {
+        Ok(self.resolved_on(date)?.cancelled_by_person.clone())
     }
 
     fn only_planned(&self, block: &Occurrence) -> bool {
@@ -100,10 +106,9 @@ impl CourseSessions<'_> {
     pub(crate) fn agenda_on(
         &self,
         date: &str,
-        published: &[ExamView],
         options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
+        let mut blocks = self.blocks_on(date, options.include_cancelled_courses)?;
         if options.include_personal {
             let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
                 .filter(|event| event.term_id == self.term)
@@ -174,5 +179,5 @@ pub(crate) fn occurrences_on_date(
 ) -> Result<Vec<Occurrence>, RuleError> {
     let rooms = crate::rooms::Rooms::default();
     let sessions = CourseSessions::new(workspace, &rooms, term)?;
-    sessions.agenda_on(date, &[], options)
+    sessions.agenda_on(date, options)
 }

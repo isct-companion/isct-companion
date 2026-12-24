@@ -700,7 +700,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap();
     let course_id = planned["courseId"].as_str().unwrap();
-    let key = |date: &str| format!("{course_id}-weekly-0-{date}");
+    let key = |date: &str| format!("{course_id}-weekly-0850-1030-{date}");
     fixture.intent(MarkSession {
         key: key("2026-10-19"),
         mark: "quiz".into(),

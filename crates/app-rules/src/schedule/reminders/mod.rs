@@ -146,7 +146,7 @@ fn notification_plan_with_tracked(
             }
         }
         for source_term in terms {
-            let sessions = CourseSessions::new(workspace, &school.rooms, &source_term)?;
+            let sessions = CourseSessions::for_term(workspace, school, &source_term)?;
             let published = published_sessions_by_date(workspace, school, &source_term, |exam| {
                 dates.contains(&exam.date) || class_keys.contains(exam.key())
             });
@@ -160,7 +160,6 @@ fn notification_plan_with_tracked(
             for date in source_dates {
                 for block in sessions.agenda_on(
                     date,
-                    published.get(date).map(Vec::as_slice).unwrap_or_default(),
                     AgendaOptions {
                         include_personal: false,
                         include_cancelled_courses: false,

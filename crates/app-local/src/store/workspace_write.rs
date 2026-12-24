@@ -101,6 +101,11 @@ pub(super) fn put_user_record_in_transaction(
     )?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
+    // A session record the person's layer could not read is refused here
+    // rather than dropped by every read (slotledger `ftq4h5`).
+    if table == "session_records" {
+        app_rules::schedule::session_diff::check_record(&value)?;
+    }
     match previous {
         Some(old) if !changed => Ok(old),
         _ => {

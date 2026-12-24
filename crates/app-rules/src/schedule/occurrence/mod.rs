@@ -13,12 +13,12 @@ mod change;
 mod sessions;
 
 mod day;
-mod layered;
-pub(crate) use layered::recorded_lessons;
-pub use layered::{
+mod lessons;
+pub use lessons::{
     class_days_write, convert_legacy_sessions, own_room, person_layer, session_undo, session_write,
     RecordWrites, SessionChange, SessionConversion, SessionWrite,
 };
+pub(crate) use lessons::{recorded_lessons, resolved_session};
 mod planning;
 #[cfg(any(test, feature = "agent"))]
 pub mod problems;

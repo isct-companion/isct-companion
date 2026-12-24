@@ -1483,7 +1483,8 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
         .unwrap();
     // The editor previews a draft without writing it: an added day, the
     // first class cancelled, and the added day cancelled too.
-    let extra = format!("{course_id}-extra-{free}");
+    // A lesson the person adds is drawn at the course's usual time that day.
+    let extra = format!("{course_id}-extra-0850-1030-{free}");
     let mark = |key: &str, mark| lesson_plan::DayMark {
         key: key.into(),
         mark,
@@ -2200,7 +2201,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     let offering = test_support::science("202602375");
     let (mac, ids) = planning("rooms-mac", std::slice::from_ref(&offering));
     let id = ids[0].as_str();
-    let monday = |date: &str| format!("{id}-weekly-0-{date}");
+    let monday = |date: &str| format!("{id}-weekly-1330-1510-{date}");
     let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
 
     let weekly = set_room(&mac, &first, " M-178 ", RoomScope::Slot).unwrap();
@@ -2237,7 +2238,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
         assert_eq!(class_room(&slot, key).room, "W9-321");
     }
     // Every class of the course takes it, and empty gives them back.
-    let thursday = format!("{id}-weekly-1-2026-10-22");
+    let thursday = format!("{id}-weekly-1045-1225-2026-10-22");
     let every = set_room(&mac, &first, "W9-322", RoomScope::Course).unwrap();
     assert_eq!(rooms_of(&every, id), ["W9-322", "W9-322"]);
     let back = set_room(&mac, &thursday, "", RoomScope::Course).unwrap();
@@ -2246,7 +2247,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
 
     // Two devices that each set another class keep both.
     let (pc, there) = planning("rooms-pc", &[offering]);
-    let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
+    let thursday = format!("{}-weekly-1045-1225-2026-10-22", there[0]);
     set_room(&pc, &thursday, "W9-324", RoomScope::Slot).unwrap();
     mac.store
         .merge_cloud_data(
@@ -2370,7 +2371,7 @@ fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
         .as_str()
         .unwrap()
         .to_owned();
-    let key = format!("{id}-weekly-1-2026-10-14");
+    let key = format!("{id}-weekly-1800-1900-2026-10-14");
     let form = class_room(&saved, &key);
     assert_eq!(form.scopes[0], RoomScope::Course);
     assert_eq!(form.school_room, None);
@@ -2402,7 +2403,7 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
     ] {
         let (service, ids) = planning("rooms-changed", std::slice::from_ref(&before));
         let id = ids[0].as_str();
-        let key = format!("{id}-weekly-0-2026-12-11");
+        let key = format!("{id}-weekly-1045-1225-2026-12-11");
         let flagged = |snapshot: &ReadBack| {
             let detail = course_detail::course_detail(&snapshot.workspace, &snapshot.school, id);
             let form = class_room(snapshot, &key).conflict;
@@ -2445,7 +2446,7 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
             .collect::<Vec<_>>()
     };
     let before = classes(&service.read_back().unwrap());
-    let key = format!("{}-weekly-0-2026-04-20", ids[0]);
+    let key = format!("{}-weekly-1330-1705-2026-04-20", ids[0]);
     let after = set_room(&service, &key, "M-178", RoomScope::Slot).unwrap();
     assert_eq!(classes(&after), before);
     assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");

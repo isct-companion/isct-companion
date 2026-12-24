@@ -31,7 +31,7 @@ fn exam_views_with(
     wanted: impl Fn(&Exam) -> bool,
 ) -> Vec<ExamView> {
     let mut result = wanted_exam_views(workspace, school, term, wanted);
-    let sessions = session_exam_views(workspace, &school.rooms, term, &result);
+    let sessions = session_exam_views(workspace, school, term);
     result.extend(sessions);
     sort_views(&mut result);
     result

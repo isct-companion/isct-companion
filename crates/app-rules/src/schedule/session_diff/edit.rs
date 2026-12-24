@@ -125,6 +125,17 @@ impl UserEdits {
             .collect();
     }
 
+    /// The layer of the records whose lesson `keep` names.
+    pub(crate) fn within(&self, keep: impl Fn(&Target) -> bool) -> Self {
+        let records = self
+            .records
+            .iter()
+            .filter(|(_, record)| keep(&record.target))
+            .map(|(id, record)| (id.clone(), record.clone()))
+            .collect();
+        Self::from_records(&self.course, records)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
     }
@@ -142,10 +153,13 @@ impl UserEdits {
         self.changes.iter().map(|(key, d)| d.bound(key.slot))
     }
 
-    /// The person's word on `target` becomes `delta`. The lesson's latest
-    /// record takes it, or a new one when it has none; a unit is written
-    /// where it differs from what the lesson showed or from that record.
-    /// With nothing left to say, the lesson's records go.
+    /// The person's word on `target` becomes `delta`, unit by unit where it
+    /// differs from what the lesson shows. A value goes to the record whose
+    /// value of that unit shows, or else to the lesson's latest record, or a
+    /// new one; a clear goes to every record that holds the unit, so no older
+    /// value comes back, whichever record's copy arrives later. A unit the
+    /// person left alone is not written again. With nothing left to say, the
+    /// lesson's records go.
     pub(crate) fn put(&self, target: Target, delta: Delta) -> Self {
         let mut next = self.clone();
         let mine: Vec<String> = self
@@ -173,7 +187,7 @@ impl UserEdits {
             0,
             String::new(),
         );
-        let id = mine
+        let home = mine
             .iter()
             .max_by_key(|id| (&self.records[*id].at, *id))
             .cloned()
@@ -181,26 +195,45 @@ impl UserEdits {
                 let drafts = self.records.keys().filter(|id| id.starts_with(DRAFT_ID));
                 format!("{DRAFT_ID}{}", drafts.count())
             });
-        let mut record = self.records.get(&id).cloned().unwrap_or(Record {
-            target,
-            delta: Delta::default(),
-            at: now.clone(),
-            written: BTreeMap::new(),
-        });
+        let mut touched = BTreeSet::new();
         for unit in Delta::units() {
             let mut wanted = Delta::default();
             wanted.copy_unit(unit, &delta);
             let mut was = Delta::default();
             was.copy_unit(unit, &shown);
-            let mut held = Delta::default();
-            held.copy_unit(unit, &record.delta);
-            if wanted != was || wanted != held {
+            if wanted == was {
+                continue;
+            }
+            let holders: Vec<&String> = mine
+                .iter()
+                .filter(|id| self.records[*id].delta.has_unit(unit))
+                .collect();
+            let writers: Vec<String> = if delta.has_unit(unit) {
+                let showing = holders
+                    .iter()
+                    .max_by_key(|id| (self.records[**id].stamp(unit), **id))
+                    .map(|id| (*id).clone());
+                vec![showing.unwrap_or_else(|| home.clone())]
+            } else {
+                holders.into_iter().cloned().collect()
+            };
+            for id in writers {
+                let record = next.records.entry(id.clone()).or_insert_with(|| Record {
+                    target,
+                    delta: Delta::default(),
+                    at: now.clone(),
+                    written: BTreeMap::new(),
+                });
                 record.delta.copy_unit(unit, &delta);
                 record.written.insert(unit.into(), now.clone());
+                touched.insert(id);
             }
         }
-        record.at = now;
-        next.records.insert(id, record);
+        for id in touched {
+            if let Some(record) = next.records.get_mut(&id) {
+                record.at = now.clone();
+            }
+        }
         next.settle();
         next
     }
@@ -553,36 +586,5 @@ impl Base {
             ));
         }
         Ok(next)
-    }
-}
-
-impl Form {
-    pub(crate) fn historical(
-        course: &str,
-        seen: Lesson,
-        before: Option<Slot>,
-        after: Option<Slot>,
-    ) -> Self {
-        Self {
-            reference: EditRef {
-                course: course.into(),
-                original: seen.when,
-                added: false,
-            },
-            previous: Delta::default(),
-            seen,
-            nearby: Neighbours { before, after },
-            added: false,
-        }
-    }
-    pub(crate) fn with_edits(&self, user: &UserEdits) -> Self {
-        Self {
-            previous: user
-                .changes
-                .get(&self.reference.target())
-                .cloned()
-                .unwrap_or_default(),
-            ..self.clone()
-        }
     }
 }

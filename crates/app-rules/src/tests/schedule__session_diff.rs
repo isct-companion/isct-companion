@@ -2,7 +2,6 @@
 //! offerings through the same adapter the timetable uses.
 use super::*;
 use crate::error::Coded;
-use crate::merge::session_diff::{migration, Replica, Write};
 use crate::workspace::periods::default_teaching_periods;
 use serde_json::{json, Value};
 
@@ -59,17 +58,35 @@ fn room(s: &str) -> Draft {
         ..Draft::default()
     }
 }
-fn write(device: &str) -> Write<'_> {
-    // The store's own ids for the records a save creates, apart per device.
-    let ids: Vec<String> = (0..4).map(|n| format!("{device}-{n}")).collect();
-    Write {
-        at: "2026-04-03T12:00:00+09:00".parse().unwrap(),
-        device,
-        new_ids: Box::leak(ids.into_boxed_slice()),
-    }
+/// The rows a device stores for the person's layer `u`: each new record
+/// under an id of that device's, as the store gives every record its own.
+fn stored(u: &UserEdits, device: &str) -> Vec<Value> {
+    u.records()
+        .iter()
+        .map(|(id, record)| {
+            let id = id
+                .strip_prefix("draft:")
+                .map_or_else(|| id.clone(), |n| format!("{device}-{n}"));
+            record_row(COURSE, &id, record).unwrap()
+        })
+        .collect()
 }
-fn save(b: &Replica, u: &UserEdits, device: &str) -> Replica {
-    b.commit(&b.edits().unwrap(), u, write(device)).unwrap()
+/// The layer the rows of every device make once synced: records of distinct
+/// ids sit side by side, and each unit is the one written last.
+fn synced(devices: &[Vec<Value>]) -> UserEdits {
+    layers(devices.iter().flatten())
+        .remove(COURSE)
+        .unwrap_or_else(empty)
+}
+/// What storing `after` over `before` writes and deletes.
+fn writes(before: &UserEdits, after: &UserEdits) -> crate::schedule::occurrence::RecordWrites {
+    crate::schedule::occurrence::SessionWrite {
+        course: COURSE.into(),
+        before: before.clone(),
+        after: after.clone(),
+    }
+    .writes()
+    .unwrap()
 }
 
 #[test]
@@ -357,10 +374,9 @@ fn a_suggestion_cannot_rebind_but_a_single_confirmation_survives_other_changes()
     let fixed = series(&[1, 7, 12, 15]);
     let chosen = fixed.decide(&u, c, Decision::Attach(at(7))).unwrap();
     assert!(fixed.decide(&u, c, Decision::Attach(at(10))).is_err());
-    let initial = save(&Replica::empty(COURSE).unwrap(), &u, "B");
-    let decided = save(&initial, &chosen, "A");
-    let cold = Replica::decode(&decided.encode().unwrap()).unwrap();
-    let other = initial.merge(&cold).unwrap().edits().unwrap();
+    // The choice is a write like any other: read back from the stored rows,
+    // it holds across a later reordering.
+    let other = synced(&[stored(&chosen, "A")]);
     let final_base = series(&[1, 4, 7, 15]);
     let a = final_base.resolve(&other).unwrap();
     assert!(a.conflicts.is_empty());
@@ -388,11 +404,7 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let first = b.open(&empty(), &reference(at(1))).unwrap();
     let removed = empty().hide(&first).unwrap();
     let restored = removed.restore(&reference(at(1))).unwrap();
-    let r = Replica::empty(COURSE).unwrap();
-    assert_eq!(
-        save(&r, &restored, "A").encode().unwrap(),
-        r.encode().unwrap()
-    );
+    assert_eq!(writes(&empty(), &restored), (vec![], vec![]));
     let u = change(
         &b,
         &empty(),
@@ -413,16 +425,23 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     };
     let gone = added.hide(&b.open(&added, &own).unwrap()).unwrap();
     assert_eq!(gone, u);
-    let published = save(&r, &added, "A");
-    let cleared = save(&published, &gone, "B");
-    assert_eq!(published.merge(&cleared).unwrap().edits().unwrap(), u);
-    assert!(published.commit(&empty(), &gone, write("stale")).is_err());
+    // Taking one's own lesson away deletes its record and writes nothing
+    // else, so no copy of it is left to come back.
+    let (put, delete) = writes(&added, &gone);
+    assert!(put.is_empty());
+    assert_eq!(delete.len(), 1);
+    assert_eq!(
+        added.records()[&delete[0]].target,
+        Target {
+            slot: at(2),
+            added: true
+        }
+    );
 }
 
 #[test]
 fn three_devices_keep_independent_changes_and_one_atomic_time_in_every_order() {
     let b = series(&[1]);
-    let root = Replica::empty(COURSE).unwrap();
     let drafts = [
         room("mine"),
         Draft {
@@ -438,26 +457,23 @@ fn three_devices_keep_independent_changes_and_one_atomic_time_in_every_order() {
             ..Draft::default()
         },
     ];
-    let [a, b, c] = drafts
+    let [a, b, c]: [Vec<Value>; 3] = drafts
         .into_iter()
         .zip(["a", "b", "c"])
-        .map(|(d, device)| save(&root, &change(&b, &empty(), at(1), d), device))
+        .map(|(d, device)| stored(&change(&b, &empty(), at(1), d), device))
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    for (x, y, z) in [
-        (&a, &b, &c),
-        (&b, &a, &c),
-        (&c, &b, &a),
-        (&a, &c, &b),
-        (&c, &a, &b),
-        (&b, &c, &a),
+    for order in [
+        [&a, &b, &c],
+        [&b, &a, &c],
+        [&c, &b, &a],
+        [&a, &c, &b],
+        [&c, &a, &b],
+        [&b, &c, &a],
     ] {
-        for joined in [
-            x.merge(y).unwrap().merge(z).unwrap(),
-            x.merge(&y.merge(z).unwrap()).unwrap(),
-        ] {
-            let user = joined.merge(x).unwrap().edits().unwrap();
+        {
+            let user = synced(&order.map(|rows| rows.clone()));
             let d = &user.changes[&lesson(at(1))];
             assert_eq!(d.room.as_ref().unwrap().mine.as_deref(), Some("mine"));
             assert_eq!(d.mark.as_ref().unwrap().mine, SessionMark::Quiz);
@@ -472,143 +488,42 @@ fn three_devices_keep_independent_changes_and_one_atomic_time_in_every_order() {
     }
 }
 
-fn legacy() -> Value {
-    json!({"id":"my-change","rev":3,"updatedBy":"original","updatedAt":"2026-04-02T09:00:00+09:00",
-        "targetKey":"my-course-weekly-0-2026-04-08","courseId":COURSE,"hidden":false,"room":"mine","mark":"quiz",
-        "exam":{"startTime":"13:00","endTime":"14:00","room":"exam room"}})
-}
-fn proof(record: &Value) -> migration::Origin {
-    migration::Origin::verified(record, &series(&[1, 8, 15]), at(8)).unwrap()
-}
-
+/// A record the person's layer could not read is refused at the write and
+/// left out of every read (`schedule_problems` names it), never half-read:
+/// its lesson, every value in its type, an exam time in order, and an added
+/// lesson only on a lesson the person added.
 #[test]
-fn conversion_is_repeatable_keeps_exam_details_and_replays_clears_without_restamping() {
-    let original = legacy();
-    let convert = |row: &Value| {
-        migration::convert(COURSE, std::slice::from_ref(row), &[proof(row)])
-            .unwrap()
-            .replica
-    };
-    let old = convert(&original);
-    let encoded = old.encode().unwrap();
-    assert_eq!(encoded, convert(&original).encode().unwrap());
-    assert!(!String::from_utf8_lossy(&encoded).contains("-weekly-"));
-    assert!(Replica::decode(&serde_json::to_vec(&original).unwrap()).is_err());
-    let u = Replica::decode(&encoded).unwrap().edits().unwrap();
-    let early = Slot {
-        time: Time::Periods([1, 2]),
-        ..at(8)
-    };
-    let n = base([published(early, "unrelated"), published(at(8), "initial")]);
-    let shown = n.resolve(&u).unwrap();
-    assert_eq!(shown.sessions[0].shown.room.as_deref(), Some("unrelated"));
-    assert_eq!(shown.sessions[1].shown.room.as_deref(), Some("exam room"));
-    let unmarked = change(
-        &n,
-        &u,
-        at(8),
-        Draft {
-            mark: Edit::Follow,
-            ..Draft::default()
-        },
-    );
-    assert_eq!(
-        n.resolve(&unmarked).unwrap().sessions[1]
-            .shown
-            .room
-            .as_deref(),
-        Some("mine")
-    );
-    let mut removed = original.clone();
-    removed["rev"] = json!(4);
-    removed["deletedAt"] = json!("2026-04-02T10:00:00+09:00");
-    let clear = convert(&removed);
-    let cleared = clear.merge(&old).unwrap();
-    assert!(cleared.edits().unwrap().is_empty());
-    let newer = save(&old, &change(&n, &u, at(8), room("after removal")), "later");
-    let merged = clear.merge(&newer).unwrap().edits().unwrap();
-    assert_eq!(
-        merged.changes[&lesson(at(8))]
-            .room
-            .as_ref()
-            .unwrap()
-            .mine
-            .as_deref(),
-        Some("after removal")
-    );
-    assert!(merged.changes[&lesson(at(8))].mark.is_none());
-}
-
-#[test]
-fn unknown_reordered_or_duplicate_origins_are_never_guessed_or_lost() {
-    use migration::{convert, Reason};
-    let original = legacy();
-    let mut revised = original.clone();
-    revised["updatedBy"] = json!("other");
-    let mut exam = original.clone();
-    exam["targetKind"] = json!("exam");
-    let mut future = original.clone();
-    future["unrecognized"] = json!(true);
-    let rows = [
-        original.clone(),
-        revised.clone(),
-        exam.clone(),
-        future.clone(),
-        Value::Null,
-    ];
-    let c = convert(COURSE, &rows, &[proof(&original), proof(&original)]).unwrap();
-    assert_eq!(c.exams, vec![exam]);
-    assert_eq!(
-        c.pending.iter().map(|p| p.reason).collect::<Vec<_>>(),
-        vec![
-            Reason::AmbiguousOrigin,
-            Reason::MissingOrigin,
-            Reason::Unsupported,
-            Reason::Invalid
-        ]
-    );
-    let encoded = c.replica.encode().unwrap();
-    let mut swapped = c.pending.clone();
-    swapped[1].record["room"] = json!("wrong content");
-    assert!(c.verify_staged(&encoded, &swapped, &c.exams).is_err());
-    assert!(c.verify_staged(&encoded, &c.pending, &[]).is_err());
-    assert!(c
-        .verify_staged(&encoded[..encoded.len() - 1], &c.pending, &c.exams)
-        .is_err());
-    assert!(c.verify_staged(&encoded, &c.pending, &c.exams).is_ok());
-    assert_eq!(c.pending[1].record, revised);
-    assert_eq!(c.pending[2].record, future);
-    assert!(c.replica.edits().unwrap().is_empty());
-    // Two copies of one record are the caller's to reconcile first: the
-    // second cannot be converted under the id the first took.
-    let c = convert(COURSE, &rows[..2], &[proof(&original), proof(&revised)]).unwrap();
-    assert_eq!(
-        c.pending.iter().map(|p| p.reason).collect::<Vec<_>>(),
-        vec![Reason::Invalid]
-    );
-    assert_eq!(c.converted, 1);
-}
-
-#[test]
-fn invalid_or_mixed_replicas_cannot_silently_replace_an_edit() {
+fn a_record_the_layer_cannot_read_is_refused() {
     let b = series(&[1]);
     let user = change(&b, &empty(), at(1), room("mine"));
-    let r = save(&Replica::empty(COURSE).unwrap(), &user, "A");
-    let doc: Value = serde_json::from_slice(&r.encode().unwrap()).unwrap();
+    let row = stored(&user, "A").remove(0);
+    assert!(check_record(&row).is_ok());
+    assert!(record_from_row(&row).is_ok());
     for (path, value) in [
-        ("/format", json!(2)),
-        ("/rows/0/1/history/rev", json!(30)),
-        ("/rows/0/1/room", json!({"mine":"tampered"})),
-        ("/rows/0/1/target/slot/time/periods", json!([12, 1])),
+        ("/target/slot/time/periods", json!([12, 1])),
+        ("/target", json!("my-course-weekly-0-2026-04-01")),
+        ("/room", json!({"base":"initial","mine":5})),
+        ("/presence", json!({"base":false,"mine":true})),
+        (
+            "/exam",
+            json!({"base":null,"mine":{"date":null,"time":{"clock":{"start":"14:00:00","end":"13:00:00"}},"room":null}}),
+        ),
     ] {
-        let mut bad = doc.clone();
-        *bad.pointer_mut(path).unwrap() = value;
-        assert!(
-            Replica::decode(&serde_json::to_vec(&bad).unwrap()).is_err(),
-            "{path}"
-        );
+        let mut bad = row.clone();
+        match bad.pointer_mut(path) {
+            Some(slot) => *slot = value,
+            None => bad[&path[1..]] = value,
+        }
+        assert!(check_record(&bad).is_err(), "{path}");
+        assert!(layers([&bad]).is_empty(), "{path}");
     }
-    assert!(r.merge(&Replica::empty("other").unwrap()).is_err());
+    // A write history an older build left behind is not this revision's:
+    // the row reads as written whole.
+    let mut stale = row.clone();
+    stale["rev"] = json!(5);
+    stale["history"]["rev"] = json!(4);
+    let (_, _, record) = record_from_row(&stale).unwrap();
+    assert!(record.written.is_empty());
 }
 
 /// Real template order and period coverage, projected onto a reference week.
@@ -652,7 +567,7 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
         let prior = fold(rows.clone());
         rows.reverse();
         let n = fold(rows);
-        for (index, &(slot, _)) in slots.iter().enumerate() {
+        for &(slot, _) in slots {
             let mut u = UserEdits::empty(owner);
             let key = EditRef {
                 course: owner.clone(),
@@ -661,16 +576,6 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
             };
             let f = prior.open(&u, &key).unwrap();
             u = u.change(&f, room("my edit")).unwrap();
-            // Same user intent, encoded in the previous schema. Prove the
-            // historical mapping before reordering, never from today's list.
-            let old = json!({"id":"user-edit","rev":1,"updatedAt":"2026-04-01T00:00:00+09:00",
-                "updatedBy":"original","hidden":false,"courseId":owner,
-                "targetKey":format!("{owner}-weekly-{index}-{}",slot.date),"room":"my edit"});
-            let original = migration::Origin::verified(&old, &prior, slot).unwrap();
-            let migrated = migration::convert(owner, &[old], &[original]).unwrap();
-            assert_eq!(migrated.replica.edits().unwrap(), u, "{owner}");
-            assert!(migrated.pending.is_empty());
-
             u = u
                 .change(&n.extra(&u, at(12)).unwrap(), Draft::default())
                 .unwrap();

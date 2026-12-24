@@ -16,7 +16,33 @@ they change (a published one by its slot, or one the person added); what the
 person says about a lesson is each field from the record that wrote it last
 (decision `ftq4h5`). Two records never compete for a slot as a key.
 
-Code: `src/schedule/session_diff/` (the person's layer is stored and synced by `src/merge/session_diff/`).
+Code: `src/schedule/session_diff/` (the resolver and the stored record), `src/schedule/occurrence/lessons/` (the agenda's reading, writes and the old format's conversion).
+
+### Finding a lesson again: keys, reads and writes
+
+Decision: `ftq4h5`. Code: `src/schedule/occurrence/lessons/mod.rs`.
+
+- A weekly session's key names its course, its time and its date
+  (`<course>-weekly-0850-1030-2026-04-13`); a lesson the person added is
+  `<course>-extra-<start>-<end>-<date>`. A form opened on a session still
+  names that lesson after the course's meetings are reordered or a meeting
+  is added before it. A key no longer drawn is refused, never re-aimed.
+- A course is read over the date asked for and every date the person's
+  changes join to it. A lesson moved from the 13th to the 20th is decided on
+  one input whichever day is read, so a move onto a session that takes place
+  waits on both days instead of vanishing from both.
+- Every write finds its lesson through the agenda's own reading: the key a
+  block is drawn under leads to the lesson as the person's records name it,
+  also when the published time shifted under them (08:50 to 09:00) or two
+  devices recorded the same added lesson.
+- A value goes to the record whose value of that field shows; a clear goes
+  to every record of the lesson that holds the field. Unmarking a quiz one
+  device recorded clears it there, even if another device's later record of
+  the lesson holds only its room.
+
+Why the key holds the time and not the meeting's position: the position
+changes when the school or the person reorders meetings, and a change aimed
+by it lands on another lesson without any error.
 
 ### One course, one time slot, one state
 
@@ -65,13 +91,14 @@ Why not prompt on every overlap: a cancelled session carries nothing the
 person could lose, and a prompt there would block the most common move,
 putting an exam into a week the school has cleared for exams.
 
-### Reading today's stored records into the layers
+### Reading the old format into the layers
 
-Decision: `j3nsh5`. Code: `src/schedule/occurrence/layered.rs`.
+Decisions: `j3nsh5`, `7crxyp`. Code: `src/schedule/occurrence/lessons/legacy.rs`.
 
-Until the storage changes shape, the stored session changes
-(`scheduleOverrides`) and added class dates (`extraClasses`) are read into the
-person's layer, and the weekly timetable, intensive days and exam timetable
+The store converts the old format to records once; until it has (a copy
+merged a moment ago), a read lays the old records under the records. The old
+session changes (`scheduleOverrides`) and added class dates (`extraClasses`)
+are read into the person's layer, and the weekly timetable, intensive days and exam timetable
 into the published layers. What a day shows is what the layers give when they
 are stacked; no rule is added to reproduce how the agenda drew these records
 before.
@@ -94,3 +121,10 @@ Example: on Monday 8 February an exam-period cancellation and a date the
 person added share 15:25. The person marks the added date as the exam and
 moves it to Thursday 4 February. Both records belong to one session, so
 nothing is left on the 8th, and the 4th shows the exam alone.
+
+An old change names a weekly session by its meeting's position and does not
+say when the session was published. It is placed where the old format shows
+it: the meeting at that position now. If a meeting was put before it since,
+the old format already showed the change on the new first meeting, and the
+conversion keeps it there rather than guess another; it moves nothing the
+person sees. A change no session takes stays as it is and is tried again.
