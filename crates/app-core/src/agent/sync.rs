@@ -1,25 +1,15 @@
 //! Tools for how fresh the school data is: the states Settings → Data updates
 //! shows, and its refresh button.
 use super::dto::wire_name;
-use super::reads::NoArgs;
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{AgentError, Context};
 use app_jobs::{
     school::{Hint, Scope},
     status::{DataState, DataStatus},
-    sync::PlanEngine,
 };
 use app_rules::school::site::SchoolSite;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-fn engine(cx: &Context<'_>) -> Result<PlanEngine, AgentError> {
-    cx.sync
-        .engine()
-        .ok_or_else(|| AgentError::Unavailable("the app is closing".into()))
-}
-
-pub(super) struct SyncStatus;
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct SyncAnswer {
@@ -47,13 +37,21 @@ struct Source {
     failure: Option<String>,
 }
 
-impl Source {
-    fn new(source: String, status: DataStatus) -> Self {
-        let failure = match &status.state {
-            DataState::Failed { failure } => Some(failure.kind.clone()),
-            _ => None,
-        };
-        Self {
+/// What of `sync.status` the answer is made from.
+#[derive(Deserialize)]
+pub(super) struct Snapshot {
+    sources: Vec<SourceRow>,
+}
+
+#[derive(Deserialize)]
+struct SourceRow {
+    source: String,
+    status: DataStatus,
+}
+
+impl From<Snapshot> for SyncAnswer {
+    fn from(snapshot: Snapshot) -> Self {
+        let source = |SourceRow { source, status }| Source {
             source,
             state: serde_json::to_value(&status.state)
                 .ok()
@@ -61,27 +59,14 @@ impl Source {
                 .unwrap_or_default(),
             checked_at: status.checked_at.map(|at| at.to_rfc3339()),
             changed_at: status.changed_at.map(|at| at.to_rfc3339()),
-            failure,
+            failure: match status.state {
+                DataState::Failed { failure } => Some(failure.kind),
+                _ => None,
+            },
+        };
+        Self {
+            sources: snapshot.sources.into_iter().map(source).collect(),
         }
-    }
-}
-
-impl Tool for SyncStatus {
-    const NAME: &'static str = "sync_status";
-    const DESCRIPTION: &'static str = "How fresh the school data on this device is, source by source: when each was last read, whether it is being read now, and what keeps it from being read.";
-    const EFFECT: Effect = Effect::Read;
-    type Args = NoArgs;
-    type Output = SyncAnswer;
-
-    fn run(cx: &Context<'_>, _: NoArgs) -> Result<SyncAnswer, AgentError> {
-        Ok(SyncAnswer {
-            sources: engine(cx)?
-                .snapshot()
-                .sources
-                .into_iter()
-                .map(|source| Source::new(source.source, source.status))
-                .collect(),
-        })
     }
 }
 
@@ -116,7 +101,7 @@ pub(super) struct Requested {
 impl Tool for SyncRefresh {
     const NAME: &'static str = "sync_refresh";
     const DESCRIPTION: &'static str = "Read the school data again now, as the app's refresh button does. It returns at once: sync_status says when a source is no longer `checking`. The app refreshes on its own, so use it only when the person asks or the data is too old.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const IDEMPOTENT: bool = true;
     const OPEN_WORLD: bool = true;
     type Args = RefreshArgs;
@@ -129,7 +114,7 @@ impl Tool for SyncRefresh {
             Wanted::Lms => site(SchoolSite::ScienceLms),
             Wanted::Kyomu => site(SchoolSite::Kyomu),
         };
-        engine(cx)?.hint(Hint::Refresh { scope });
+        cx.core.sync.hint(Hint::Refresh { scope });
         Ok(Requested {
             source: wire_name(&source),
         })

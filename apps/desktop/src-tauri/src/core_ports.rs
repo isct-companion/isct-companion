@@ -1,4 +1,5 @@
 //! Desktop adapters. Domain services and their task lifetime belong to Core.
+use crate::presentation;
 use app_core::{
     events::CoreEvent,
     ports::{EventError, EventSink, ScheduledExporter},
@@ -23,7 +24,10 @@ impl EventSink for DesktopEvents {
                 crate::desktop_updates::found(&self.0, update);
                 return Ok(());
             }
-            CoreEvent::AccountSetup => crate::window_close::show_main(&self.0),
+            CoreEvent::Present(presentation) => {
+                presentation::show(&self.0, Box::new(|_| Ok(presentation)));
+                return Ok(());
+            }
             _ => {}
         }
         let name = event.name();

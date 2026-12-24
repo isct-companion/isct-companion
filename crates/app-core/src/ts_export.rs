@@ -57,6 +57,8 @@ pub fn typescript() -> Result<String, TsExportError> {
             auth::OtpImportAccount::decl(&cfg),
             crate::saved_secrets::SavedSecret::decl(&cfg),
             crate::account_setup::SetupStep::decl(&cfg),
+            crate::widgets::WidgetRoute::decl(&cfg),
+            crate::presentation::Presentation::decl(&cfg),
             crate::account_setup::OtpEntry::decl(&cfg),
             crate::account_setup::MatrixStage::decl(&cfg),
             crate::account_setup::MatrixEntry::decl(&cfg),

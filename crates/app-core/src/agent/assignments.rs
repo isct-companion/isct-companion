@@ -1,7 +1,7 @@
 //! Tools for one assignment and its workspace folder. An agent reads the
 //! assignment, has Core create the workspace (attachments downloaded,
 //! `ASSIGNMENT.md` written) and then writes its own files into `submit/`.
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{non_empty, runtime, AgentError, Context};
 use crate::assignments::workspaces::MissingAttachment;
 use app_local::files::workspaces::{SubmitFile, WorkspaceError};
@@ -72,14 +72,14 @@ pub(super) struct AssignmentAnswer {
 impl Tool for Assignment {
     const NAME: &'static str = "assignment";
     const DESCRIPTION: &'static str = "One assignment: its LMS description as plain text, due date, LMS state, attachments and, once created, its workspace folder.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = AssignmentArgs;
     type Output = AssignmentAnswer;
 
     fn run(cx: &Context<'_>, args: AssignmentArgs) -> Result<AssignmentAnswer, AgentError> {
         let id = non_empty(&args.assignment_id, "assignmentId")?;
-        let (detail, course_title) = cx.workspaces.detail(id)?;
-        let workspace = cx.workspaces.find(id)?;
+        let (detail, course_title) = cx.core.assignment_workspaces.detail(id)?;
+        let workspace = cx.core.assignment_workspaces.find(id)?;
         Ok(AssignmentAnswer {
             id: detail.assignment_id,
             course_id: detail.course_id,
@@ -123,14 +123,14 @@ pub(super) struct WorkspaceCreated {
 impl Tool for WorkspaceCreate {
     const NAME: &'static str = "workspace_create";
     const DESCRIPTION: &'static str = "Create the assignment's workspace folder once: Core downloads its attachments, writes ASSIGNMENT.md and an empty submit/ folder, and returns the absolute path. An existing workspace is returned as it is. Write the files to hand in into submit/ yourself.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const IDEMPOTENT: bool = true;
     type Args = AssignmentArgs;
     type Output = WorkspaceCreated;
 
     fn run(cx: &Context<'_>, args: AssignmentArgs) -> Result<WorkspaceCreated, AgentError> {
         let id = non_empty(&args.assignment_id, "assignmentId")?;
-        let created = runtime()?.block_on(cx.workspaces.create(id))?;
+        let created = runtime()?.block_on(cx.core.assignment_workspaces.create(id))?;
         Ok(WorkspaceCreated {
             path: created.workspace.path,
             submit_files: created.workspace.submit_files,
@@ -169,13 +169,13 @@ impl Tool for WorkspaceStatus {
     const NAME: &'static str = "workspace_status";
     const DESCRIPTION: &'static str =
         "What the assignment's submit/ folder holds now: each file's name, size and SHA-256.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = AssignmentArgs;
     type Output = StatusAnswer;
 
     fn run(cx: &Context<'_>, args: AssignmentArgs) -> Result<StatusAnswer, AgentError> {
         let id = non_empty(&args.assignment_id, "assignmentId")?;
-        Ok(match cx.workspaces.status(id)? {
+        Ok(match cx.core.assignment_workspaces.status(id)? {
             Some((workspace, files)) => StatusAnswer {
                 exists: true,
                 path: Some(workspace.path),

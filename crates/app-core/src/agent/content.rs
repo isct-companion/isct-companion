@@ -1,7 +1,7 @@
 //! Tools that answer what the app's course page, search and calendar page
 //! show, from Core's own queries.
 use super::dto::{self, pick, pick_all, wire_name};
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_rules::{
     schedule::{calendar::academic_year_calendar, exams, lesson_plan},
@@ -117,7 +117,7 @@ impl From<lesson_plan::ClassLesson> for Class {
 impl Tool for CourseContent {
     const NAME: &'static str = "course_content";
     const DESCRIPTION: &'static str = "One course lesson by lesson, as the app's course page lays it out: each LMS section's text, files, links, announcements and assignments; every class day with the lesson it is and whether it takes place; and the lesson the course has reached.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -234,7 +234,7 @@ struct FoundAssignment {
 impl Tool for LectureSearch {
     const NAME: &'static str = "lecture_search";
     const DESCRIPTION: &'static str = "Find the person's own courses, assignments and exams by words, in one quarter or all of them. For courses they do not take, use search_catalog.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -336,7 +336,7 @@ struct Exception {
 impl Tool for AcademicYear {
     const NAME: &'static str = "academic_year";
     const DESCRIPTION: &'static str = "An academic year's calendar with the person's changes applied: when each quarter starts and ends, holidays, breaks, days without classes, replacement days and the school's important dates.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[W::Calendar, W::Settings];
     type Args = YearArgs;
     type Output = YearAnswer;

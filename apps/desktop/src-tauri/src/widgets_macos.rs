@@ -1,6 +1,8 @@
+use crate::presentation;
 use app_core::{
     ports::{WidgetError, WidgetPort},
-    views::{WidgetDestination, WidgetKind, WidgetRoute},
+    presentation::Presentation,
+    views::{WidgetDestination, WidgetKind},
 };
 use std::{
     ffi::{c_char, c_void, CStr},
@@ -8,9 +10,8 @@ use std::{
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
 };
-use tauri::{AppHandle, Emitter, Manager, Url};
+use tauri::{AppHandle, Url};
 
 unsafe extern "C" {
     fn isct_widget_container(
@@ -91,68 +92,15 @@ impl WidgetPort for MacWidgets {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct WidgetLinks(Mutex<LinkState>);
-
-#[derive(Default)]
-struct LinkState {
-    ready: bool,
-    pending: Option<WidgetDestination>,
-}
-
-impl WidgetLinks {
-    fn state(&self) -> MutexGuard<'_, LinkState> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
+/// A widget was clicked.
 pub(crate) fn opened(app: &AppHandle, url: &Url) {
-    let Some(destination) = WidgetDestination::from_url(url) else {
-        return;
-    };
-    crate::window_close::show_main(app);
-    let links = app.state::<WidgetLinks>();
-    {
-        let mut state = links.state();
-        if !state.ready {
-            state.pending = Some(destination);
-            return;
-        }
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Ok(route) = resolve(&app, destination).await {
-            let _ = app.emit_to("main", "widget-route", route);
-        }
-    });
-}
-
-async fn resolve(
-    app: &AppHandle,
-    destination: WidgetDestination,
-) -> Result<WidgetRoute, crate::CommandError> {
-    let core = crate::core_ports::core(app);
-    crate::run_read_command(move || {
-        core.widget_route(destination)
-            .map_err(crate::CommandError::from)
-    })
-    .await
-}
-
-#[tauri::command]
-pub(crate) async fn widget_frontend_ready(
-    webview: tauri::Webview,
-    app: AppHandle,
-) -> Result<Option<WidgetRoute>, crate::CommandError> {
-    crate::require_local_main(&webview)?;
-    let pending = {
-        let links = app.state::<WidgetLinks>();
-        let mut state = links.state();
-        state.ready = true;
-        state.pending.take()
-    };
-    match pending {
-        Some(destination) => resolve(&app, destination).await.map(Some),
-        None => Ok(None),
+    if let Some(destination) = WidgetDestination::from_url(url) {
+        presentation::show(
+            app,
+            Box::new(move |core| {
+                let route = core.widget_route(destination)?;
+                Ok(Presentation::Widget { route })
+            }),
+        );
     }
 }

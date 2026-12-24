@@ -109,10 +109,9 @@ pub enum CoreEvent {
     /// What the update checks found; read `Core::app_update` for the
     /// current value.
     AppUpdate(updates::AppUpdate),
-    /// An agent asked for a step of the account form: bring the app forward
-    /// and open what `Core::take_account_setup` names.
+    /// Bring the app forward and show this.
     #[cfg(feature = "agent")]
-    AccountSetup,
+    Present(crate::presentation::Presentation),
 }
 
 impl CoreEvent {
@@ -132,7 +131,7 @@ impl CoreEvent {
             Self::ExamAccount(_) => "exam-account",
             Self::AppUpdate(_) => "app-update",
             #[cfg(feature = "agent")]
-            Self::AccountSetup => "account-setup",
+            Self::Present(_) => "present",
         }
     }
 
@@ -170,7 +169,7 @@ impl CoreEvent {
             Self::ExamAccount(account) => json!(account),
             Self::AppUpdate(update) => json!(update),
             #[cfg(feature = "agent")]
-            Self::AccountSetup => Value::Null,
+            Self::Present(presentation) => json!(presentation),
         }
     }
 }

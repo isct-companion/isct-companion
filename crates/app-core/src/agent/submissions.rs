@@ -3,7 +3,7 @@
 //! client, and Core executes exactly that, once. Core keeps each write
 //! unique and settles one whose outcome is unknown; what an agent passes is
 //! only a handle and the summary to compare.
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{non_empty, runtime, AgentError, Context};
 use crate::assignments::submissions::{
     ExecuteRequest, Preparation, SubmissionAction, SubmissionError, SubmissionOperation,
@@ -20,7 +20,10 @@ impl From<SubmissionError> for AgentError {
 
 /// Keep the ledger's failure code so the server can redact its diagnostics.
 fn service<'a>(cx: &Context<'a>) -> Result<&'a SubmissionService, AgentError> {
-    cx.submissions
+    cx.core
+        .submissions
+        .as_ref()
+        .as_ref()
         .map_err(|error| AgentError::Core(error.clone()))
 }
 
@@ -65,7 +68,7 @@ pub(super) struct SubmissionPrepare;
 impl Tool for SubmissionPrepare {
     const NAME: &'static str = "submission_prepare";
     const DESCRIPTION: &'static str = "Prepare an LMS write for one assignment; nothing is sent. For save, Core snapshots the files now in the workspace's submit/ (name, size, SHA-256) and reads the submission on the LMS; for remove, it reads what would be deleted. Returns a preparation id and a summary: the files, what is added, replaced or removed on the LMS, and whether the person can still change or withdraw it afterwards. A save that would replace a submission already on the LMS is refused with what it would replace. The same content against the same LMS state gives the same preparation. Only individual file assignments are supported.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const IDEMPOTENT: bool = true;
     type Args = PrepareArgs;
     type Output = Prepared;
@@ -117,7 +120,8 @@ pub(super) struct SubmissionSave;
 impl Tool for SubmissionSave {
     const NAME: &'static str = "submission_save";
     const DESCRIPTION: &'static str = "Hand the prepared files in to the LMS. At this school saving is submitting: the files replace the submission's file area and count as handed in. Pass the preparation id and the summary from submission_prepare unchanged; the person confirms it in their client. Core refuses a changed summary, files changed since the preparation, and a submission changed on the LMS meanwhile, and needs \"Allow AI agents to write to LMS\" in Settings. Core sends the write at most once: the same call again answers with the same operation, the result is read back from the LMS, and a write whose answer was lost stays outcome_unknown, blocking new writes to the assignment, until a read of the LMS shows what happened (the files' content is compared, not just their names). Never retry a failed write without asking the person.";
-    const EFFECT: Effect = Effect::LmsWrite;
+    const LEVEL: Level = Level::Confirmed;
+    const LMS_SWITCH: bool = true;
     type Args = WriteArgs;
     type Output = SubmissionOperation;
 
@@ -131,7 +135,8 @@ pub(super) struct SubmissionRemove;
 impl Tool for SubmissionRemove {
     const NAME: &'static str = "submission_remove";
     const DESCRIPTION: &'static str = "Remove the submission from the LMS: its files are deleted and the LMS cannot restore them, and the assignment counts as not handed in. Possible only while the LMS still accepts changes. Pass the preparation id and the summary from a submission_prepare with action remove, unchanged; the person confirms it in their client. Needs \"Allow AI agents to write to LMS\" in Settings. Like submission_save, Core sends it at most once, reads the result back and settles a lost answer by reading.";
-    const EFFECT: Effect = Effect::LmsWrite;
+    const LEVEL: Level = Level::Confirmed;
+    const LMS_SWITCH: bool = true;
     type Args = WriteArgs;
     type Output = SubmissionOperation;
 
@@ -152,7 +157,7 @@ pub(super) struct SubmissionStatus;
 impl Tool for SubmissionStatus {
     const NAME: &'static str = "submission_status";
     const DESCRIPTION: &'static str = "One LMS write's state: prepared, uploading, saving, verifying, succeeded, failed or outcome_unknown, whether it was sent, and why it failed. Answers from Core's own record without waiting for the LMS; a write whose outcome is unknown is read back from the LMS on Core's schedule, less often the longer it stays unknown, and is never sent again.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = StatusArgs;
     type Output = SubmissionOperation;
 

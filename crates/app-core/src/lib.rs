@@ -50,7 +50,10 @@ pub mod saved_secrets;
 
 pub mod reset;
 
+#[cfg(any(feature = "agent", feature = "ts"))]
 pub mod account_setup;
+#[cfg(any(feature = "agent", feature = "ts"))]
+pub mod presentation;
 
 #[cfg(feature = "agent")]
 mod agent_access;

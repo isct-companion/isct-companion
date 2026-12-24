@@ -1,6 +1,5 @@
 use super::*;
 use app_core::{
-    account_setup::SetupStep,
     events::{CoreEvent, EventError, EventSink},
     ports::{SecretError, SecretVault},
     school::SchoolAuthService,
@@ -20,30 +19,36 @@ impl SecretVault for Vault {
     }
 }
 /// Stands where the app's window listens: these tests run without one.
-struct NoWindow;
-impl EventSink for NoWindow {
-    fn emit(&self, _: CoreEvent) -> Result<(), EventError> {
+#[derive(Default)]
+struct Window(std::sync::Mutex<Vec<Value>>);
+impl EventSink for Window {
+    fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
+        if let CoreEvent::Present(_) = event {
+            self.0.lock().unwrap().push(event.payload());
+        }
         Ok(())
     }
 }
 struct Fixture {
     root: PathBuf,
     core: Arc<Core>,
+    window: Arc<Window>,
 }
 impl Fixture {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("isct-mcp-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
+        let window = Arc::new(Window::default());
         let core = Arc::new(Core::with_events(
             store,
             Arc::new(SchoolAuthService::with_status_cache(
                 Vault,
                 root.join("auth.json"),
             )),
-            Arc::new(NoWindow),
+            window.clone(),
         ));
-        Self { root, core }
+        Self { root, core, window }
     }
     fn enabled(&self, enabled: bool) {
         self.core
@@ -210,20 +215,23 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         assert_eq!(tool["_meta"]["anthropic/requiresUserInteraction"], true);
         assert_eq!(tool["annotations"]["destructiveHint"], destructive);
     }
-    // The step reaches the page once, though the tool answered already.
-    let opened = call("accounts_open", json!({"step":"matrix-scan"})).await;
-    assert_eq!(
-        opened["result"]["structuredContent"]["tokyoTech"]["saved"],
-        false
-    );
-    assert_eq!(
-        fixture.core.take_account_setup(),
-        Some(SetupStep::MatrixScan)
-    );
-    assert_eq!(fixture.core.take_account_setup(), None);
     // Replacing the setup has a tool, and a confirmation, of its own.
     let reset = call("accounts_open", json!({"step":"otp-reset"})).await;
     assert!(reset.get("error").is_some() || reset["result"]["isError"] == true);
+    call("accounts_open", json!({"step":"matrix-scan"})).await;
+    call("accounts_reset_otp", json!({})).await;
+    assert_eq!(
+        *fixture.window.0.lock().unwrap(),
+        [
+            json!({"kind":"accountStep","step":"matrix-scan"}),
+            json!({"kind":"otpReset"})
+        ]
+    );
+    // Core's own operation, without the fields an agent may not see.
+    let accounts = call("accounts_status", json!({})).await;
+    let saved = &accounts["result"]["structuredContent"]["credentials"]["science"];
+    assert_eq!(saved["saved"], false);
+    assert!(saved.get("username").is_none(), "{saved}");
     let grades = call("grades", json!({})).await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
     app_core::process::diagnostics::info("mcp-test", "Log probe token=example-secret");

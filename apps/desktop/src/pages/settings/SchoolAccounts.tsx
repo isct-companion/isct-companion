@@ -497,7 +497,7 @@ function Account({
   onStep,
 }: {
   /** The step an agent asked for, of this account; `onStep` once it opened. */
-  step?: SetupStep;
+  step?: AccountStep;
   onStep: () => void;
   profile: SchoolAuthProfile;
   title: string;
@@ -887,13 +887,16 @@ function Account({
   );
 }
 
+/** A step of the form, or replacing the school's OTP setup from it. */
+export type AccountStep = SetupStep | "otp-reset";
+
 export type AccountSetup = {
   /** The step an agent asked for, until the form opened it. */
-  step: SetupStep | undefined;
+  step: AccountStep | undefined;
   taken: () => void;
 };
 
-const STEP_ACCOUNT: Record<SetupStep, SchoolAuthProfile> = {
+const STEP_ACCOUNT: Record<AccountStep, SchoolAuthProfile> = {
   "science-account": "science",
   "otp-scan": "science",
   "otp-import": "science",

@@ -53,6 +53,15 @@ The server contract is recorded in slotledger as `approach/mcp-local-server`.
 The server's `tools/list` is the reference. Every tool comes with its
 description, an input schema that refuses unknown arguments, an output schema
 and MCP hints, all from the agent tool registry in `app-core`.
+
+To offer one more of the app's operations, add an entry to `OFFERS` in
+`crates/app-core/src/agent/registry.rs`: the operation's name, where a caller
+finds its arguments, and the type naming the fields of its answer an agent may
+see. Its schema, hints and confirmation follow from the operation. To have a
+tool show a place in the app, add a variant to `Presentation`
+(`crates/app-core/src/presentation.rs`) and its case in
+`apps/desktop/src/app/usePresentations.ts`.
+
 Every answer is a JSON object, returned as text and as structured content. A
 failure is an error result whose text is `{"code", "message"}`; `code` is one
 of Core's stable error codes, such as `agent-disabled` or `invalid-input`.
@@ -92,7 +101,7 @@ same database views as the app, including the person's own changes.
   its text.
 - `sync_status` says how fresh each source is and what keeps it from being
   read. `sync_refresh` reads the school data again, like the app's button.
-- `campus_printer` answers what the app's printer setting shows: whose student
+- `campus_printer_status` answers what the app's printer setting shows: whose student
   ID print jobs bill, whether the printer answers on this network (one short
   connect to it, hence `openWorldHint`) and whether the system has the app's
   printer queue.
@@ -119,7 +128,7 @@ everything in the app's own form in Settings and presses Connect.
   password, code, letter or image.
 - `accounts_open(step)` brings the app forward at `science-account`,
   `otp-scan`, `otp-import`, `tokyo-tech-account` or `matrix-scan`; the scans
-  turn the camera on. It returns at once.
+  turn the camera on. It returns at once; `accounts_status` follows the person.
 - `accounts_reset_otp` has the app replace the school's OTP setup, after
   which the codes in the person's other authenticators stop working. The
   person signs in on the school's page.
@@ -139,15 +148,17 @@ returns the absolute path, or the existing workspace as it is; and
 size and SHA-256. The agent writes the files to hand in into `submit/` itself.
 
 Write tools change only the person's own data on this device. Most are the
-app's own changes under their names in Core's operation registry, with the arguments
-`isctcomp commit` takes: `mark_session`, `set_class_room`, `edit_class_days`, `edit_exam`,
+app's own changes under their names in Core's operation registry, with the
+arguments `isctcomp commit` takes: `mark_session`, `set_class_room`,
+`edit_class_days`, `edit_exam`,
 `link_exam`, `remove_exam`, `record_lesson`, `remove_lesson_mark`,
 `set_assignment_mark`, `save_course`, `delete_course_batch`,
 `set_course_on_timetable`, `save_calendar_exception`,
 `delete_calendar_exception`, `save_intensive_schedule` and `copy_events`. So
-are `materials_open` and the notes tools, with the arguments `isctcomp
-materials` and `isctcomp notes` take. A change to a row names it by the `id` and version a read gave, and is refused
-once the row changed. The others speak of offerings, events and files by id:
+are `materials_open`, the notes tools, `sync_status`, `accounts_status` and
+`campus_printer_status`, with the arguments `isctcomp` takes. A change to a row
+names it by the `id` and version a read gave, and is refused once the row
+changed. The others speak of offerings, events and files by id:
 the plan (`plan_add`, `plan_remove`), weekly personal events
 (`weekly_event_create`, `weekly_event_update`, `weekly_event_delete`),
 `notes_save`, `workspace_create` and `submission_prepare`. Tools that remove or
@@ -156,8 +167,9 @@ overwrite carry `destructiveHint`; those safe to repeat carry
 School timetable and enrollment records are read independently of the plan.
 
 The app's settings, study profile, cloud sync, backup and reset are not
-tools, nor are retrying a sign-in, deleting an account or showing a secret, and neither is deleting a note. A test holds every operation to a
-tool or to an explicit reason for omitting it.
+tools, nor are retrying a sign-in, deleting an account or showing a secret, and
+neither is deleting a note. A test holds every operation to a tool or to an
+explicit reason for omitting it.
 
 Writes pass through the same validation and versioned store as the
 application. Each write commits in one transaction, with access checked

@@ -1,7 +1,5 @@
 use super::*;
-use app_jobs::sync;
 use app_local::{files::materials, ingest::subscriptions, test_support};
-use app_school::session;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
@@ -18,15 +16,11 @@ fn agent_access(store: &DataStore, enabled: bool) {
         .unwrap();
 }
 
+/// A real Core on a folder of its own, with no saved account.
 struct Fixture {
     root: PathBuf,
     store: DataStore,
-    files: crate::course_files::CourseFiles,
-    /// Core's own planner, never started: it knows no account.
-    sync: sync::PlanEngine,
-    /// Core's real sessions, with no network and no saved account.
-    sessions: session::SchoolSessions,
-    auth: Arc<app_school::session::auth::SchoolAuthService>,
+    core: Core,
 }
 
 impl Fixture {
@@ -34,44 +28,16 @@ impl Fixture {
         let root = crate::test_support::made_folder("isct-agent");
         let store = DataStore::initialize_dir(root.clone()).unwrap().0;
         agent_access(&store, true);
-        let files = crate::test_support::course_files(&store);
         let auth = Arc::new(app_school::session::auth::SchoolAuthService::new(
             crate::test_support::NoVault,
         ));
-        let sync = sync::PlanEngine::new(store.clone(), auth.clone(), session::Network::Offline);
-        let sessions = session::SchoolSessions::new(None, auth.clone());
-        Self {
-            root,
-            store,
-            files,
-            sync,
-            sessions,
-            auth,
-        }
+        let core = Core::new(store.clone(), auth);
+        core.course_files.start(root.join("files")).unwrap();
+        Self { root, store, core }
     }
 
-    fn accounts(&self) -> AccountParts {
-        AccountParts {
-            auth: self.auth.clone(),
-            setup: Arc::new(super::setup::AccountSetup::new(None)),
-            browser: None,
-        }
-    }
-
-    fn service(&self) -> AgentService {
-        AgentService::new(
-            self.store.clone(),
-            self.files.clone(),
-            self.sync.hints(),
-            self.workspaces(),
-            Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED))),
-            self.sessions.clone(),
-            self.accounts(),
-        )
-    }
-
-    fn workspaces(&self) -> AssignmentWorkspaces {
-        AssignmentWorkspaces::new(self.files.clone())
+    fn service(&self) -> AgentService<'_> {
+        self.core.agent()
     }
 
     fn seed_offering(&self) {
@@ -268,28 +234,22 @@ fn every_tool_declares_object_schemas_and_its_effect() {
             "{}",
             tool.name
         );
-        if tool.effect == Effect::Read {
+        if tool.read_only {
             assert!(tool.idempotent && !tool.destructive, "{}", tool.name);
         }
-        // Whatever a client's approval mode, a call that can change the
-        // school (an LMS write, a dev build's school_send) asks the person,
-        // and so does one that opens a school account's sign-in.
+        // Whatever a client's approval mode, a call that cannot be taken back
+        // asks the person, and says that it is destructive.
         let asks = tool.meta.get("anthropic/requiresUserInteraction") == Some(&json!(true));
-        let sensitive = !matches!(tool.effect, Effect::Read | Effect::LocalWrite);
-        assert_eq!(asks, sensitive, "{}", tool.name);
-        if asks {
-            // Opening the form changes nothing yet; the rest may.
-            let changes = tool.name != "accounts_open";
-            assert!(
-                tool.destructive == changes && tool.open_world == changes && !tool.read_only,
-                "{}",
-                tool.name
-            );
+        if tool.destructive && tool.open_world {
+            assert!(asks && !tool.read_only, "{}", tool.name);
+        }
+        if tool.lms_switch {
+            assert!(tool.destructive && tool.open_world, "{}", tool.name);
         }
     }
     let lms_writes = tools()
         .iter()
-        .filter(|tool| tool.effect == Effect::LmsWrite)
+        .filter(|tool| tool.lms_switch)
         .map(|tool| tool.name.as_str())
         .collect::<Vec<_>>();
     assert_eq!(lms_writes, ["submission_save", "submission_remove"]);
@@ -309,7 +269,8 @@ fn every_tool_declares_object_schemas_and_its_effect() {
 #[test]
 fn lms_write_tools_need_their_own_switch() {
     use app_rules::error::{Coded, ErrorCode};
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
+    fixture.core.submissions = Arc::new(Err(CoreFailure::new(ErrorCode::Compatibility, UNOPENED)));
     let service = fixture.service();
     let refused = service
         .call("submission_save", json!({"preparationId": "p"}))
@@ -434,21 +395,17 @@ fn transaction_rechecks_revoked_access_before_running_the_write() {
 fn concurrent_plan_add_converges_on_one_course_and_plan_item() {
     let fixture = Fixture::new();
     fixture.seed_offering();
-    let service = Arc::new(fixture.service());
-    let barrier = Arc::new(Barrier::new(2));
-    let mut threads = Vec::new();
-    for _ in 0..2 {
-        let service = service.clone();
-        let barrier = barrier.clone();
-        threads.push(std::thread::spawn(move || {
-            barrier.wait();
-            service.call("plan_add", json!({"offeringId":"202634954"}))
-        }));
-    }
-    let results = threads
-        .into_iter()
-        .map(|thread| thread.join().unwrap().unwrap())
-        .collect::<Vec<_>>();
+    let barrier = Barrier::new(2);
+    let add = || {
+        barrier.wait();
+        fixture
+            .service()
+            .call("plan_add", json!({"offeringId":"202634954"}))
+            .unwrap()
+    };
+    let results = std::thread::scope(|scope| {
+        [scope.spawn(add), scope.spawn(add)].map(|thread| thread.join().unwrap())
+    });
     assert_eq!(results[0], results[1]);
     assert_eq!(fixture.store.user_rows("manual_courses").unwrap().len(), 1);
     assert_eq!(fixture.store.user_rows("plan_items").unwrap().len(), 1);
@@ -592,17 +549,10 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
     ] {
         let tool = registry::find(name).unwrap();
         let answer = |view: &dyn Fn() -> Result<View, AgentError>| {
-            let workspaces = fixture.workspaces();
             let cx = Context {
-                store: &fixture.store,
-                files: &fixture.files,
-                sync: &fixture.sync.hints(),
-                workspaces: &workspaces,
-                submissions: Err(&CoreFailure::new(ErrorCode::Compatibility, UNOPENED)),
+                core: &fixture.core,
                 view,
                 now: jst(monday_morning()).unwrap(),
-                sessions: &fixture.sessions,
-                accounts: &fixture.accounts(),
             };
             tool.run(&cx, args.clone()).unwrap()
         };
@@ -653,22 +603,12 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         .call("today", json!({}))
         .unwrap();
     assert_eq!(later["overdue"], json!([]));
-    // Downloads are async; the desktop runs tools on a blocking thread.
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
-    let call = |name: &'static str| {
-        let service = service.clone();
-        runtime
-            .block_on(async move {
-                tokio::task::spawn_blocking(move || {
-                    service.call(name, json!({"assignmentId":"lms-assign:1"}))
-                })
-                .await
-            })
-            .unwrap()
+    // Downloads are async: a tool waits for them on the shell's runtime.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let call = |name: &str| {
+        service
+            .call(name, json!({"assignmentId":"lms-assign:1"}))
             .unwrap()
     };
     let read = call("assignment");
@@ -698,7 +638,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
 
     let elsewhere = fixture.root.join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
-    fixture.files.choose(Some(&elsewhere)).unwrap();
+    fixture.core.course_files.choose(Some(&elsewhere)).unwrap();
     assert_eq!(call("workspace_status")["exists"], false);
 }
 
@@ -904,8 +844,6 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.save-event",
             "commit.delete-event",
             "commit.set-lesson-marks",
-            // campus_printer
-            "campus-printer.status",
         ],
     ),
     (
@@ -967,14 +905,6 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
 // the two lists cannot drift apart unnoticed (`approach/agent-tool-registry`).
 #[test]
 fn every_operation_is_a_tool_or_says_why_not() {
-    let offered = |operation: &crate::operations::Operation| {
-        let action = operation.action.replace('-', "_");
-        let name = match operation.domain {
-            "query" | "commit" => action,
-            domain => format!("{domain}_{action}"),
-        };
-        registry::find(&name).is_some()
-    };
     let left_out = |operation: &crate::operations::Operation| {
         NOT_TOOLS
             .iter()
@@ -985,7 +915,7 @@ fn every_operation_is_a_tool_or_says_why_not() {
     let operations = crate::operations::operations();
     for operation in &operations {
         assert_eq!(
-            usize::from(offered(operation)) + left_out(operation),
+            usize::from(registry::offer(operation).is_some()) + left_out(operation),
             1,
             "{} must be a tool or say why not, once",
             operation.name()
@@ -1170,10 +1100,12 @@ fn notes_are_written_to_the_lesson_they_were_read_from() {
 
 // With no account saved, asking for a refresh does not fail: the source's
 // state in `sync_status` says what holds it.
-#[tokio::test]
-async fn sync_tools_tell_what_keeps_a_source_from_being_read() {
+#[test]
+fn sync_tools_tell_what_keeps_a_source_from_being_read() {
     let fixture = Fixture::new();
     let service = fixture.service();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _entered = runtime.enter();
     service
         .call("sync_refresh", json!({"source": "lms"}))
         .unwrap();
@@ -1202,7 +1134,7 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
         format!("https://lms.s.isct.ac.jp/2026/pluginfile.php/7/mod_resource/content/1/{name}")
     };
     let kept = materials::material_path(
-        &fixture.files.root().unwrap(),
+        &fixture.core.course_files.root().unwrap(),
         &materials::course_folder(&fixture.store, &course).unwrap(),
         &file("notes.txt").parse().unwrap(),
     )

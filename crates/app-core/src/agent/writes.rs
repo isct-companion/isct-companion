@@ -3,7 +3,7 @@
 //! are tools as they are (`registry::CHANGES`). Each write runs in one
 //! transaction and rechecks agent access there.
 use super::reads::IdArgs;
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_local::store::DataError;
 use app_rules::workspace::{dates::Term, records::string};
@@ -32,14 +32,14 @@ pub(super) struct PlanAdded {
 impl Tool for PlanAdd {
     const NAME: &'static str = "plan_add";
     const DESCRIPTION: &'static str = "Add a catalog offering from search_catalog to the person's local plan, in every quarter it is taught in (3Q–4Q goes into both).";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const IDEMPOTENT: bool = true;
     type Args = PlanAddArgs;
     type Output = PlanAdded;
 
     fn run(cx: &Context<'_>, args: PlanAddArgs) -> Result<PlanAdded, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
-        Ok(cx.store.agent_write(
+        Ok(cx.core.store.agent_write(
             crate::workspace::reads::CATALOG_PLANS,
             |write, latest_workspace| {
                 crate::workspace::add_catalog_courses(
@@ -84,7 +84,7 @@ pub(super) struct PlanRemoved {
 impl Tool for PlanRemove {
     const NAME: &'static str = "plan_remove";
     const DESCRIPTION: &'static str = "Remove an offering from the person's local plan.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const DESTRUCTIVE: bool = true;
     type Args = PlanRemoveArgs;
     type Output = PlanRemoved;
@@ -93,7 +93,7 @@ impl Tool for PlanRemove {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         parse_term(term)?;
-        let removed = cx.store.agent_write(&[], |write, _| {
+        let removed = cx.core.store.agent_write(&[], |write, _| {
             let plans = write.rows("plan_items")?;
             let removed = crate::workspace::remove_catalog_plans(
                 write,
@@ -139,7 +139,7 @@ pub(super) struct NewEvent {
 impl Tool for WeeklyEventCreate {
     const NAME: &'static str = "weekly_event_create";
     const DESCRIPTION: &'static str = "Create a weekly personal event (a lab meeting, club meeting or seminar) in one quarter and return its id. term is YYYY-nQ; times are HH:MM in Japan time. One-off events belong in the person's own calendar app.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     type Args = NewEvent;
     type Output = EventWritten;
 
@@ -154,6 +154,7 @@ impl Tool for WeeklyEventCreate {
             "room": event.room,
         });
         let id = cx
+            .core
             .store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
                 crate::workspace::save_event(write, current, &draft, term, None)
@@ -187,7 +188,7 @@ impl Tool for WeeklyEventUpdate {
     const NAME: &'static str = "weekly_event_update";
     const DESCRIPTION: &'static str =
         "Update a weekly personal event; fields left out keep their value. Times are HH:MM in Japan time.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const DESTRUCTIVE: bool = true;
     const IDEMPOTENT: bool = true;
     type Args = EventChange;
@@ -195,7 +196,8 @@ impl Tool for WeeklyEventUpdate {
 
     fn run(cx: &Context<'_>, change: EventChange) -> Result<EventWritten, AgentError> {
         let id = non_empty(&change.id, "id")?;
-        cx.store
+        cx.core
+            .store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
                 let mut row = live_event(current, id)?;
                 let editing = app_rules::workspace::records::EditedRow::current(&row)?;
@@ -224,14 +226,15 @@ impl Tool for WeeklyEventDelete {
     const NAME: &'static str = "weekly_event_delete";
     const DESCRIPTION: &'static str =
         "Delete a weekly personal event. A deleted event can be neither changed nor deleted again.";
-    const EFFECT: Effect = Effect::LocalWrite;
+    const LEVEL: Level = Level::Local;
     const DESTRUCTIVE: bool = true;
     type Args = IdArgs;
     type Output = EventWritten;
 
     fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<EventWritten, AgentError> {
         let id = non_empty(&id, "id")?;
-        cx.store
+        cx.core
+            .store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
                 live_event(current, id)?;
                 crate::workspace::delete_event(write, current, id)

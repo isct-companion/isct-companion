@@ -1,7 +1,7 @@
 //! The operations Core offers its entries, in one list: what each is called,
 //! what it takes, how far it reaches and how it runs
 //! (`approach/agent-tool-registry`). The command line is made from this list,
-//! and so are the MCP tools for changes, notes and course files;
+//! and so are the MCP tools `agent::registry` offers from it;
 //! `tests/operations.rs` holds every desktop command and phone SDK method
 //! against it. What an operation does is `Core`'s; this is only the list.
 //!
@@ -100,16 +100,12 @@ pub trait Person: Send + Sync {
 }
 
 type Answer = Result<Value, CoreFailure>;
+type Runs = Box<
+    dyn for<'a> Fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>
+        + Send
+        + Sync,
+>;
 type Run = for<'a> fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>;
-type RunInFolder =
-    Box<dyn Fn(CourseFiles, Map<String, Value>) -> BoxFuture<'static, Answer> + Send + Sync>;
-
-enum Runs {
-    OnCore(Run),
-    /// Needs the person's course folder and nothing else of Core, so the
-    /// agent's tools run it as it is.
-    InFolder(RunInFolder),
-}
 
 #[derive(Serialize)]
 pub struct Operation {
@@ -152,27 +148,7 @@ impl Operation {
                 ));
             }
         }
-        match &self.run {
-            Runs::OnCore(run) => run(core, person, arguments).await,
-            Runs::InFolder(run) => run(core.course_files.clone(), arguments).await,
-        }
-    }
-
-    /// Runs an operation on the course folder for an entry that holds no
-    /// whole Core (an agent's tools).
-    #[cfg(feature = "agent")]
-    pub(crate) async fn call_in_folder(
-        &self,
-        files: &CourseFiles,
-        arguments: Map<String, Value>,
-    ) -> Answer {
-        match &self.run {
-            Runs::InFolder(run) => run(files.clone(), self.taken(arguments)?).await,
-            Runs::OnCore(_) => Err(CoreFailure::new(
-                ErrorCode::Internal,
-                format!("{} needs all of Core", self.name()),
-            )),
-        }
+        (self.run)(core, person, arguments).await
     }
 
     /// The change a `commit` operation makes with these arguments, for an
@@ -357,6 +333,8 @@ pub fn operations() -> Vec<Operation> {
                 answer(&SchoolAccounts {
                     credentials,
                     session: core.school_session(),
+                    #[cfg(feature = "agent")]
+                    setup: core.setup_report(),
                 })
             }
             .boxed()
@@ -440,6 +418,9 @@ const fn yes() -> bool {
 struct SchoolAccounts {
     credentials: SchoolCredentialStatus,
     session: SchoolSessionSnapshot,
+    /// How far the person got in the app's own account form.
+    #[cfg(feature = "agent")]
+    setup: crate::agent::setup::SetupReport,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -571,7 +552,7 @@ fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<
     variants
         .iter()
         .filter_map(|variant| {
-            let mut operation = described(domain, level, variant, Runs::OnCore(run));
+            let mut operation = described(domain, level, variant, Box::new(run));
             let kind = operation.arguments.remove("kind")?;
             let kind = kind.get("const")?.as_str()?.to_owned();
             operation.required.retain(|name| name != "kind");
@@ -596,7 +577,7 @@ fn single<T: JsonSchema>(
             domain,
             level,
             &Value::Object(input_schema::<T>()),
-            Runs::OnCore(run),
+            Box::new(run),
         )
     }
 }
@@ -614,19 +595,14 @@ where
     R: Serialize,
     F: Future<Output = Result<R, CoreFailure>> + Send + 'static,
 {
-    let run: RunInFolder = Box::new(move |files, arguments| {
-        let work = parse(arguments).map(|arguments| run(files, arguments));
+    let run: Runs = Box::new(move |core, _, arguments| {
+        let work = parse(arguments).map(|arguments| run(core.course_files.clone(), arguments));
         async move { answer(&work?.await?) }.boxed()
     });
     Operation {
         action: action.into(),
         about: about.into(),
-        ..described(
-            domain,
-            level,
-            &Value::Object(input_schema::<T>()),
-            Runs::InFolder(run),
-        )
+        ..described(domain, level, &Value::Object(input_schema::<T>()), run)
     }
 }
 

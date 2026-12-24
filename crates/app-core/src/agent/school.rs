@@ -6,7 +6,7 @@
 //! and 教務Web hosts are). `school_fetch` reads (GET, HEAD) and recovers a
 //! lost session once; `school_send` takes every other method, asks the
 //! person on every call, and is never repeated after a lost session.
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{runtime, AgentError, Context};
 use app_infra::http::{Body, BoxFuture, Limits};
 use app_school::{
@@ -198,7 +198,7 @@ pub(super) struct SchoolFetch;
 impl Tool for SchoolFetch {
     const NAME: &'static str = "school_fetch";
     const DESCRIPTION: &'static str = "Dev builds only. Send a GET or HEAD to the LMS or 教務Web as the signed-in person: Core adds its own session cookies, signs in when the session needs it and recovers a lost session once. Answers the status, the final URL, the redirects followed, the response headers (no Set-Cookie) and the raw body: text inline, binary as Base64 up to 1 MiB, or written to a temp file named by saveAs. Only lms.s.isct.ac.jp and kyomu0.gakumu.titech.ac.jp are reachable; sign-in pages, LMS token pages and logout are not. For other methods use school_send.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const OPEN_WORLD: bool = true;
     type Args = FetchArgs;
     type Output = Exchanged;
@@ -228,7 +228,7 @@ pub(super) struct SchoolSend;
 impl Tool for SchoolSend {
     const NAME: &'static str = "school_send";
     const DESCRIPTION: &'static str = "Dev builds only. Send a POST, PUT, PATCH or DELETE to the LMS or 教務Web as the signed-in person, with a form, JSON or text body; the person confirms every call. This can change the person's data at the school (registration, submissions, settings): say what the request does before sending it. Core adds its own session cookies and signs in when needed, but never repeats the request: when the session turns out to have expired, the call fails and a school_fetch GET to the site renews it. Answers like school_fetch. Only lms.s.isct.ac.jp and kyomu0.gakumu.titech.ac.jp are reachable; sign-in pages, LMS token pages and logout are not.";
-    const EFFECT: Effect = Effect::SchoolSend;
+    const LEVEL: Level = Level::Confirmed;
     const OPEN_WORLD: bool = true;
     type Args = SendArgs;
     type Output = Exchanged;
@@ -340,7 +340,7 @@ fn exchange(
     save_as: Option<&str>,
 ) -> Result<Exchanged, AgentError> {
     let save_to = save_as.map(save_path).transpose()?;
-    let sessions = cx.sessions;
+    let sessions = cx.core.sessions();
     let site = request.site;
     let permit = sessions.permit(site.profile()).ok_or_else(|| {
         AgentError::Unavailable(

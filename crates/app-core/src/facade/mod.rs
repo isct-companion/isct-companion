@@ -20,6 +20,8 @@ use crate::assignments::workspaces::AssignmentWorkspaces;
 use crate::{
     agent_access::{AgentAccess, AgentListener},
     assignments::submissions::Submissions,
+    events::CoreEvent,
+    presentation::Presentation,
 };
 use crate::{
     course_files::CourseFiles, events::EventSink, read_models::finder::FinderCache,
@@ -35,6 +37,8 @@ use app_jobs::{
     sync::PlanEngine,
 };
 use app_local::store::DataStore;
+#[cfg(feature = "agent")]
+use app_rules::error::{CoreFailure, ErrorCode};
 use app_school::{
     browser::SchoolBrowserEngine,
     session::{auth::SchoolAuthService, SchoolSessions},
@@ -70,9 +74,9 @@ pub struct Core {
     /// The desktop's MCP listener as a duty of the engine.
     #[cfg(feature = "agent")]
     agent_access: Arc<AgentAccess>,
-    /// The account form's step an agent asked for, and how it goes.
+    /// How the person gets on in the account form, for an agent that helps.
     #[cfg(feature = "agent")]
-    pub(crate) account_setup: Arc<crate::agent::setup::AccountSetup>,
+    pub(crate) account_setup: crate::agent::setup::AccountSetup,
     /// The school accounts' sign-in and sessions, owned by Core.
     sessions: SchoolSessions,
     /// The ScienceTokyoExam client once a shell opened it with its ports;
@@ -147,6 +151,17 @@ impl Core {
     pub fn attach_agent_listener(&self, listener: Arc<dyn AgentListener>) {
         self.agent_access.attach(listener);
         self.sync.duties_changed();
+    }
+
+    /// Has the app come forward and show `presentation`.
+    #[cfg(feature = "agent")]
+    pub(crate) fn present(&self, presentation: Presentation) -> Result<(), CoreFailure> {
+        let events = self.events.as_ref().ok_or_else(|| {
+            CoreFailure::new(ErrorCode::Unavailable, "the app has no window to show")
+        })?;
+        events
+            .emit(CoreEvent::Present(presentation))
+            .map_err(|error| CoreFailure::of(&error))
     }
 
     /// Records a cold background start before a mobile shell starts the driver.

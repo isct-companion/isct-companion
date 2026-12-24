@@ -62,10 +62,6 @@ impl Core {
         sync.register(announcements.clone());
         #[cfg(feature = "agent")]
         let agent_access = Arc::new(AgentAccess::new(store.clone()));
-        #[cfg(feature = "agent")]
-        let account_setup = Arc::new(crate::agent::setup::AccountSetup::new(
-            events.clone().map(|events| events as Arc<dyn EventSink>),
-        ));
         // The demo scene has no school network at all: every sign-in ends
         // offline before it sends anything.
         #[cfg(feature = "demo")]
@@ -195,7 +191,7 @@ impl Core {
             #[cfg(feature = "agent")]
             agent_access,
             #[cfg(feature = "agent")]
-            account_setup,
+            account_setup: Default::default(),
             sessions,
             #[cfg(not(feature = "demo"))]
             exam_share,

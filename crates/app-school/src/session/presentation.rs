@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 /// (`identity::Identity::view`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolSessionState {
     NotConfigured,
@@ -25,6 +26,7 @@ pub enum SchoolSessionState {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchoolSignInProblemKind {
     InvalidCredentials,

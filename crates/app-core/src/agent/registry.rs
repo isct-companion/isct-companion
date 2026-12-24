@@ -5,52 +5,21 @@
 #[cfg(debug_assertions)]
 use super::school;
 use super::{
-    accounts, assignments, campus_printer, content, dto::pick, files, logs, reads, submissions,
-    sync, writes,
+    accounts, assignments, content, dto::pick, files, logs, reads, submissions, sync, writes,
 };
-use super::{runtime, AgentError, Context};
+use super::{runtime, AgentError, Context, ThroughClient};
+pub(super) use crate::operations::Level;
 use crate::operations::{
     operations,
     schema::{input_schema, schema},
-    Level, Operation,
+    Operation,
 };
 use app_rules::workspace::changes::WorkspaceChange;
+use app_school::printer::CampusPrinterStatus;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
-
-/// What a call does besides answering.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Effect {
-    /// Reads; changes nothing.
-    Read,
-    /// Changes the person's own local data (plans, weekly events, hidden
-    /// assignments).
-    LocalWrite,
-    /// Changes the school's LMS: hands work in or removes it. Needs the
-    /// person's LMS switch, and asks every client to confirm with the person
-    /// each time, whatever its approval mode.
-    LmsWrite,
-    /// Opens a step of a school account's sign-in in the app, for the person
-    /// to do there. Asks every client to confirm with the person each time.
-    AccountSetup,
-    /// Dev builds only: any request other than GET or HEAD to a school site
-    /// (`approach/mcp-dev-school-fetch`). Asks every client to confirm with
-    /// the person each time.
-    #[cfg(debug_assertions)]
-    SchoolSend,
-}
-
-/// Whether every call asks the person, whatever the client's approval mode.
-const fn asks(effect: Effect) -> bool {
-    match effect {
-        Effect::LmsWrite | Effect::AccountSetup => true,
-        #[cfg(debug_assertions)]
-        Effect::SchoolSend => true,
-        Effect::Read | Effect::LocalWrite => false,
-    }
-}
 
 /// The `_meta` key that has Claude Code ask the person before every call,
 /// even in bypass mode (`approach/mcp-local-server`).
@@ -59,7 +28,8 @@ const REQUIRES_INTERACTION: &str = "anthropic/requiresUserInteraction";
 pub struct ToolSpec {
     pub name: String,
     pub description: String,
-    pub effect: Effect,
+    /// Also needs the person's LMS switch.
+    pub(super) lms_switch: bool,
     /// Changes nothing (MCP `readOnlyHint`).
     pub read_only: bool,
     /// May remove or overwrite what is there (MCP `destructiveHint`).
@@ -78,8 +48,6 @@ pub struct ToolSpec {
 }
 
 type Run = Box<dyn Fn(&Context<'_>, Value) -> Result<Value, AgentError> + Send + Sync>;
-type RunOperation<Output> =
-    fn(&Context<'_>, &Operation, Map<String, Value>) -> Result<Output, AgentError>;
 
 impl ToolSpec {
     pub(super) fn run(&self, cx: &Context<'_>, args: Value) -> Result<Value, AgentError> {
@@ -92,12 +60,18 @@ impl ToolSpec {
 pub(super) trait Tool {
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
-    const EFFECT: Effect;
-    const DESTRUCTIVE: bool = false;
+    const LEVEL: Level;
+    /// Whether the client asks the person before every call, whatever its
+    /// approval mode.
+    const ASKS: bool = matches!(Self::LEVEL, Level::Confirmed);
+    /// Changes the school's LMS, which needs the person's switch as well.
+    const LMS_SWITCH: bool = false;
+    /// What cannot be taken back is destructive by its level.
+    const DESTRUCTIVE: bool = matches!(Self::LEVEL, Level::Confirmed);
     /// Reads are idempotent by nature; a write says so itself.
     const IDEMPOTENT: bool = false;
-    /// Sends requests of the agent's own to the school.
-    const OPEN_WORLD: bool = false;
+    /// Reaches the school.
+    const OPEN_WORLD: bool = matches!(Self::LEVEL, Level::Confirmed);
     /// The changes its answer is computed from, as the shared queries
     /// declare theirs; a tool that reads tables directly loads no view.
     const READS: &'static [WorkspaceChange] = &[];
@@ -106,95 +80,163 @@ pub(super) trait Tool {
     fn run(cx: &Context<'_>, args: Self::Args) -> Result<Self::Output, AgentError>;
 }
 
-/// A change of the app's that is a tool as it is: Core's own operation, with
-/// its name, arguments and rules (`approach/agent-tool-registry`).
-struct Change {
-    /// The operation, in its `commit` domain.
-    action: &'static str,
+/// An operation of Core's offered as a tool as it is, with its own name,
+/// arguments, level and rules (`approach/agent-tool-registry`). Offering one
+/// more is one entry of [`OFFERS`].
+pub(super) struct Offer {
+    /// `domain.action`.
+    operation: &'static str,
     /// Where a caller finds what the arguments name.
     source: &'static str,
     destructive: bool,
     idempotent: bool,
+    open_world: bool,
+    /// An argument that is `false` unless the call gives it, where the
+    /// operation's own default is for a person.
+    off: Option<&'static str>,
+    /// Runs it, and names what of its answer reaches a client.
+    run: fn(&Context<'_>, &Operation, Map<String, Value>) -> Result<Value, AgentError>,
+    output: fn() -> Map<String, Value>,
 }
 
-/// Changes nothing the person typed, and the same call again changes nothing.
-const fn mark(action: &'static str, source: &'static str) -> Change {
-    Change {
-        action,
+/// An operation whose answer reaches a client as `Output`, made from its
+/// `Fields`: a field neither names stays in the app.
+const fn answers<Fields, Output>(operation: &'static str, source: &'static str) -> Offer
+where
+    Fields: DeserializeOwned + Into<Output>,
+    Output: Serialize + JsonSchema,
+{
+    Offer {
+        operation,
         source,
         destructive: false,
         idempotent: true,
+        open_world: false,
+        off: None,
+        run: |cx, operation, args| {
+            let answer = runtime()?.block_on(operation.call(cx.core, &ThroughClient, args))?;
+            answered::<Output>(&pick::<Fields>(&answer)?.into())
+        },
+        output: output_schema::<Output>,
     }
 }
 
-/// Replaces or removes what the person entered.
-const fn replace(action: &'static str, source: &'static str) -> Change {
-    Change {
-        action,
+/// A change that touches nothing the person typed, and the same call again
+/// changes nothing.
+const fn mark(operation: &'static str, source: &'static str) -> Offer {
+    Offer {
+        operation,
         source,
+        destructive: false,
+        idempotent: true,
+        open_world: false,
+        off: None,
+        run: |cx, operation, args| {
+            let changed =
+                crate::workspace::commit_for_agent(&cx.core.store, operation.intent(args)?)?;
+            answered(&Committed { changed })
+        },
+        output: output_schema::<Committed>,
+    }
+}
+
+/// A change that replaces or removes what the person entered.
+const fn replace(operation: &'static str, source: &'static str) -> Offer {
+    Offer {
         destructive: true,
         idempotent: false,
+        ..mark(operation, source)
     }
 }
 
-const CHANGES: &[Change] = &[
-    mark("mark-session", "`key` is an occurrence's in `schedule`."),
+const OFFERS: &[Offer] = &[
+    answers::<accounts::Accounts, accounts::Accounts>(
+        "accounts.status",
+        "It also says how the last Connect ended and how far the person got in the app's account form; it never tells a username, password, code or letter. Read it once the person says they finished a step.",
+    ),
+    answers::<sync::Snapshot, sync::SyncAnswer>("sync.status", ""),
+    Offer {
+        open_world: true,
+        ..answers::<CampusPrinterStatus, CampusPrinterStatus>("campus-printer.status", "")
+    },
+    Offer {
+        open_world: true,
+        off: Some("large"),
+        ..answers::<files::Opened, files::Opened>(
+            "materials.open",
+            "`source` is the `url` of an item in `course_content`, of an attachment, or of a file in an earlier answer. If a large download outlasts the call, call again: it goes on, and the file is kept.",
+        )
+    },
+    answers::<Vec<files::Note>, files::Notes>(
+        "notes.list",
+        "`sectionIds` are lessons' in `course_content`.",
+    ),
+    answers::<files::Note, files::Note>("notes.read", "`id` is a note's in `notes_list`."),
+    Offer {
+        destructive: true,
+        idempotent: false,
+        ..answers::<files::Note, files::Note>(
+            "notes.save",
+            "`id` is a note's in `notes_list`; read it first, since its whole text is replaced.",
+        )
+    },
+    mark("commit.mark-session", "`key` is an occurrence's in `schedule`."),
     replace(
-        "set-class-room",
+        "commit.set-class-room",
         "`key` is an occurrence's in `schedule`; one class or every week of it, as `scope` says.",
     ),
     replace(
-        "edit-exam",
+        "commit.edit-exam",
         "`examKey` is an exam's `key` in `exams`. Send every field that should differ from the published one.",
     ),
     mark(
-        "link-exam",
+        "commit.link-exam",
         "`examKey` is an exam's `key` in `exams`, `courseId` a course's `id` in `courses`.",
     ),
-    replace("remove-exam", "`examKey` is an exam's `key` in `exams`."),
+    replace("commit.remove-exam", "`examKey` is an exam's `key` in `exams`."),
     mark(
-        "record-lesson",
+        "commit.record-lesson",
         "`occurrence` is a class's and `sectionId` a lesson's in `course_content`.",
     ),
     replace(
-        "remove-lesson-mark",
+        "commit.remove-lesson-mark",
         "`occurrence` is a class's in `course_content`.",
     ),
     replace(
-        "edit-class-days",
+        "commit.edit-class-days",
         "Use it to add a make-up class. `key` is one of a class's `keys` in `course_content`.",
     ),
     mark(
-        "set-assignment-mark",
+        "commit.set-assignment-mark",
         "Only the fields given change. The LMS is not touched.",
     ),
     replace(
-        "save-course",
+        "commit.save-course",
         "To change a course, `editing` is its `id` and, as `version`, its `editVersion` in `courses`; leave it out for a new one.",
     ),
     replace(
-        "delete-course-batch",
+        "commit.delete-course-batch",
         "Each course is its `id` and, as `version`, its `editVersion` in `courses`; one from the school is left as it is.",
     ),
     mark(
-        "set-course-on-timetable",
+        "commit.set-course-on-timetable",
         "`courseId` is a course's `id` in `courses`.",
     ),
     replace(
-        "save-calendar-exception",
+        "commit.save-calendar-exception",
         "To change one, `editing` is the `exception` of its day in `academic_year`; leave it out for a new one.",
     ),
     replace(
-        "delete-calendar-exception",
+        "commit.delete-calendar-exception",
         "`exception` is that of its day in `academic_year`.",
     ),
     replace(
-        "save-intensive-schedule",
+        "commit.save-intensive-schedule",
         "To change one, `editing` is the `id` and, as `version`, the `editVersion` of `intensive` in `course`; leave it out for a first one.",
     ),
-    Change {
+    Offer {
         destructive: false,
-        ..replace("copy-events", "Terms are YYYY-nQ.")
+        ..replace("commit.copy-events", "Terms are YYYY-nQ.")
     },
 ];
 
@@ -216,12 +258,9 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<reads::Recommended>(),
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
-        entry::<sync::SyncStatus>(),
-        entry::<accounts::AccountsStatus>(),
         entry::<accounts::AccountsOpen>(),
         entry::<accounts::AccountsResetOtp>(),
         entry::<logs::ApplicationLogs>(),
-        entry::<campus_printer::CampusPrinter>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),
         entry::<writes::WeeklyEventCreate>(),
@@ -238,39 +277,17 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         #[cfg(debug_assertions)]
         entry::<school::SchoolSend>(),
     ];
-    for operation in operations() {
-        let tool = match (operation.domain, operation.action.as_str()) {
-            ("commit", action) => {
-                let Some(change) = CHANGES.iter().find(|change| change.action == action) else {
-                    continue;
-                };
-                changed_by(operation, change)
-            }
-            ("materials", "open") => limited(in_folder::<files::Opened, files::Opened>(
-                operation,
-                "`source` is the `url` of an item in `course_content`, of an attachment, or of a file in an earlier answer. If a large download outlasts the call, call again: it goes on, and the file is kept.",
-            )),
-            ("notes", "list") => in_folder::<Vec<files::Note>, files::Notes>(
-                operation,
-                "`sectionIds` are lessons' in `course_content`.",
-            ),
-            ("notes", "read") => in_folder::<files::Note, files::Note>(
-                operation,
-                "`id` is a note's in `notes_list`.",
-            ),
-            ("notes", "save") => ToolSpec {
-                destructive: true,
-                ..in_folder::<files::Note, files::Note>(
-                    operation,
-                    "`id` is a note's in `notes_list`; read it first, since its whole text is replaced.",
-                )
-            },
-            _ => continue,
-        };
-        tools.push(tool);
-    }
+    tools.extend(operations().into_iter().filter_map(|operation| {
+        let offer = offer(&operation)?;
+        Some(offered(operation, offer))
+    }));
     tools
 });
+
+pub(super) fn offer(operation: &Operation) -> Option<&'static Offer> {
+    let name = operation.name();
+    OFFERS.iter().find(|offer| offer.operation == name)
+}
 
 #[derive(Serialize, JsonSchema)]
 struct Committed {
@@ -278,104 +295,62 @@ struct Committed {
     changed: bool,
 }
 
-fn changed_by(operation: Operation, change: &Change) -> ToolSpec {
-    ToolSpec {
-        destructive: change.destructive,
-        idempotent: change.idempotent,
-        ..generated::<Committed>(
-            operation.action.replace('-', "_"),
-            operation,
-            change.source,
-            |cx, operation, args| {
-                let changed =
-                    crate::workspace::commit_for_agent(cx.store, operation.intent(args)?)?;
-                Ok(Committed { changed })
-            },
-        )
+fn answered<Output: Serialize>(output: &Output) -> Result<Value, AgentError> {
+    serde_json::to_value(output).map_err(|error| AgentError::Compatibility(error.to_string()))
+}
+
+fn offered(operation: Operation, offer: &'static Offer) -> ToolSpec {
+    // A change goes by its action; anything else would be ambiguous alone.
+    let name = match operation.domain {
+        "commit" => operation.action.replace('-', "_"),
+        _ => operation.name().replace(['.', '-'], "_"),
+    };
+    let about = operation.about.replace('\n', " ");
+    let mut arguments = operation.arguments.clone();
+    if let Some(argument) = offer.off.and_then(|off| arguments.get_mut(off)) {
+        argument["default"] = json!(false);
     }
-}
-
-/// The tool of one of Core's operations on the course folder. `Fields` names
-/// what of its answer reaches a client, as `Output` does for a `Tool`.
-fn in_folder<Fields, Output>(operation: Operation, source: &str) -> ToolSpec
-where
-    Fields: DeserializeOwned + Into<Output> + 'static,
-    Output: Serialize + JsonSchema + 'static,
-{
-    generated::<Output>(
-        operation.name().replace('.', "_"),
-        operation,
-        source,
-        |cx, operation, args| {
-            let answer = runtime()?.block_on(operation.call_in_folder(cx.files, args))?;
-            Ok(pick::<Fields>(&answer)?.into())
-        },
-    )
-}
-
-/// Holds a tool to the person's size limit for automatic downloads until a
-/// call says `large`. The operation's own default is for a person, who asked
-/// for that file.
-fn limited(mut tool: ToolSpec) -> ToolSpec {
-    if let Some(large) = tool
-        .input_schema
-        .get_mut("properties")
-        .and_then(|arguments| arguments.get_mut("large"))
-    {
-        large["default"] = json!(false);
-    }
-    let run = tool.run;
-    tool.run = Box::new(move |cx, mut args| {
-        if let Some(args) = args.as_object_mut() {
-            args.entry("large").or_insert(json!(false));
-        }
-        run(cx, args)
-    });
-    tool
-}
-
-/// A tool that is an operation of Core's as it is: its name, arguments and
-/// description, and the effect its level says. `source` adds where a caller
-/// finds what the arguments name.
-fn generated<Output: Serialize + JsonSchema + 'static>(
-    name: String,
-    operation: Operation,
-    source: &str,
-    run: RunOperation<Output>,
-) -> ToolSpec {
-    let local = operation.level == Level::Local;
+    let confirmed = operation.level == Level::Confirmed;
     ToolSpec {
         name,
-        description: format!(
-            "{}. {source}",
-            operation.about.replace('\n', " ").trim_end_matches('.')
-        ),
-        effect: if local {
-            Effect::LocalWrite
-        } else {
-            Effect::Read
-        },
-        read_only: !local,
-        destructive: false,
-        idempotent: !local,
-        open_world: operation.level == Level::Network,
-        meta: Map::new(),
+        description: format!("{}. {}", about.trim_end_matches('.'), offer.source)
+            .trim_end()
+            .into(),
+        lms_switch: false,
+        read_only: reads_only(operation.level),
+        destructive: offer.destructive || confirmed,
+        idempotent: offer.idempotent,
+        open_world: offer.open_world || confirmed,
+        meta: meta(confirmed),
         input_schema: Map::from_iter([
             ("type".into(), json!("object")),
-            ("properties".into(), json!(operation.arguments)),
+            ("properties".into(), json!(arguments)),
             ("required".into(), json!(operation.required)),
             ("additionalProperties".into(), json!(false)),
         ]),
-        output_schema: schema::<Output>(SchemaSettings::draft2020_12().for_serialize()),
+        output_schema: (offer.output)(),
         reads: &[],
         run: Box::new(move |cx, args| {
-            let Value::Object(args) = args else {
+            let Value::Object(mut args) = args else {
                 return Err("arguments must be an object".into());
             };
-            serde_json::to_value(run(cx, &operation, args)?)
-                .map_err(|error| AgentError::Compatibility(error.to_string()))
+            if let Some(off) = offer.off {
+                args.entry(off).or_insert(json!(false));
+            }
+            (offer.run)(cx, &operation, args)
         }),
     }
+}
+
+/// Reading what this device lacks from the school changes nothing either.
+const fn reads_only(level: Level) -> bool {
+    matches!(level, Level::Read | Level::Network)
+}
+
+fn meta(asks: bool) -> Map<String, Value> {
+    asks.then(|| (REQUIRES_INTERACTION.to_string(), Value::Bool(true)))
+        .into_iter()
+        .collect()
 }
 
 /// Every tool, in the order `tools/list` shows them.
@@ -387,34 +362,31 @@ pub(super) fn find(name: &str) -> Option<&'static ToolSpec> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-/// The side effect decides the hints and `_meta`; a tool adds only whether
-/// it overwrites and whether repeating it is safe.
+/// The level decides the hints and `_meta`, unless a tool says otherwise.
 fn entry<T: Tool + 'static>() -> ToolSpec {
-    let lms_write = T::EFFECT == Effect::LmsWrite;
-    let asks = asks(T::EFFECT);
+    let read_only = reads_only(T::LEVEL);
     ToolSpec {
         name: T::NAME.into(),
         description: T::DESCRIPTION.into(),
-        effect: T::EFFECT,
-        read_only: T::EFFECT == Effect::Read,
-        destructive: T::DESTRUCTIVE || (asks && T::EFFECT != Effect::AccountSetup),
-        idempotent: T::EFFECT == Effect::Read || T::IDEMPOTENT,
-        open_world: lms_write || T::OPEN_WORLD,
-        meta: if asks {
-            Map::from_iter([(REQUIRES_INTERACTION.to_string(), Value::Bool(true))])
-        } else {
-            Map::new()
-        },
+        lms_switch: T::LMS_SWITCH,
+        read_only,
+        destructive: T::DESTRUCTIVE,
+        idempotent: read_only || T::IDEMPOTENT,
+        open_world: T::OPEN_WORLD,
+        meta: meta(T::ASKS),
         input_schema: input_schema::<T::Args>(),
-        output_schema: schema::<T::Output>(SchemaSettings::draft2020_12().for_serialize()),
+        output_schema: output_schema::<T::Output>(),
         reads: T::READS,
         run: Box::new(run::<T>),
     }
 }
 
+fn output_schema<Output: JsonSchema>() -> Map<String, Value> {
+    schema::<Output>(SchemaSettings::draft2020_12().for_serialize())
+}
+
 fn run<T: Tool>(cx: &Context<'_>, args: Value) -> Result<Value, AgentError> {
     let args = serde_json::from_value::<T::Args>(args)
         .map_err(|error| AgentError::InvalidInput(error.to_string()))?;
-    serde_json::to_value(T::run(cx, args)?)
-        .map_err(|error| AgentError::Compatibility(error.to_string()))
+    answered(&T::run(cx, args)?)
 }

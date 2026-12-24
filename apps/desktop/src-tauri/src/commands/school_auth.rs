@@ -1,7 +1,7 @@
 //! Credential commands keep potentially interactive OS vault calls off the UI thread.
 use crate::require_local_main;
 use crate::CommandError;
-use app_core::account_setup::{SetupProgress, SetupStep};
+use app_core::account_setup::SetupProgress;
 use app_core::school::{
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentialStatus,
     SchoolCredentials,
@@ -117,17 +117,6 @@ pub(crate) fn import_school_otp(
 ) -> Result<Vec<app_core::school::OtpImportAccount>, CommandError> {
     require_local_main(&webview)?;
     Ok(app_core::school::import_otp(&payload)?)
-}
-
-/// The step of the account form an agent asked for, once: read when the event
-/// `account-setup` arrives and when the page starts listening.
-#[tauri::command]
-pub(crate) fn take_account_setup(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-) -> Result<Option<SetupStep>, CommandError> {
-    require_local_main(&webview)?;
-    Ok(crate::core_ports::core(&app).take_account_setup())
 }
 
 /// How far the person got in an account's form, for the agent that helps.

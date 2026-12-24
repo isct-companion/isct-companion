@@ -6,7 +6,6 @@
 
 mod accounts;
 mod assignments;
-mod campus_printer;
 mod content;
 mod dto;
 mod files;
@@ -20,17 +19,13 @@ mod submissions;
 mod sync;
 mod writes;
 
-pub use registry::{tools, Effect, ToolSpec};
+pub use registry::{tools, ToolSpec};
 
 use crate::{
-    assignments::{
-        submissions::{SubmissionError, SubmissionService, Submissions},
-        workspaces::AssignmentWorkspaces,
-    },
-    course_files::CourseFiles,
+    assignments::submissions::SubmissionError,
+    operations::{Person, Question},
     Core,
 };
-use app_jobs::sync::PlanHints;
 use app_local::store::{AgentWriteError, DataError, DataStore};
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode, RuleError},
@@ -40,12 +35,7 @@ use app_rules::{
         records::{self, text},
     },
 };
-use app_school::{
-    browser::SchoolBrowserEngine,
-    session::{self, auth::SchoolAuthService},
-};
 use serde_json::Value;
-use setup::AccountSetup;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -124,51 +114,14 @@ impl From<AgentWriteError> for AgentError {
     }
 }
 
-#[derive(Clone)]
-pub struct AgentService {
-    store: DataStore,
-    files: CourseFiles,
-    sync: PlanHints,
-    workspaces: AssignmentWorkspaces,
-    /// Core's submission service, or why it could not open.
-    submissions: Submissions,
+/// The tools as they run on one Core.
+pub struct AgentService<'a> {
+    core: &'a Core,
     /// The moment a call answers for; tests fix it.
     now: fn() -> chrono::DateTime<chrono::Utc>,
-    sessions: session::SchoolSessions,
-    accounts: AccountParts,
 }
 
-/// What the account tools read and open.
-#[derive(Clone)]
-pub(crate) struct AccountParts {
-    pub(crate) auth: Arc<SchoolAuthService>,
-    pub(crate) setup: Arc<AccountSetup>,
-    /// `None` before the shell attached its web view.
-    pub(crate) browser: Option<SchoolBrowserEngine>,
-}
-
-impl AgentService {
-    pub(crate) fn new(
-        store: DataStore,
-        files: CourseFiles,
-        sync: PlanHints,
-        workspaces: AssignmentWorkspaces,
-        submissions: Submissions,
-        sessions: session::SchoolSessions,
-        accounts: AccountParts,
-    ) -> Self {
-        Self {
-            store,
-            files,
-            sync,
-            workspaces,
-            submissions,
-            now: app_infra::clock::now,
-            sessions,
-            accounts,
-        }
-    }
-
+impl AgentService<'_> {
     #[cfg(test)]
     fn with_clock(self, now: fn() -> chrono::DateTime<chrono::Utc>) -> Self {
         Self { now, ..self }
@@ -181,24 +134,19 @@ impl AgentService {
     /// again before each request that changes the LMS.
     pub fn call(&self, name: &str, args: Value) -> Result<Value, AgentError> {
         let tool = registry::find(name).ok_or(AgentError::UnknownTool)?;
-        if !self.store.agent_access_enabled()? {
+        let store = &self.core.store;
+        if !store.agent_access_enabled()? {
             return Err(AgentError::Disabled);
         }
-        if tool.effect == Effect::LmsWrite && !self.store.lms_writes_enabled()? {
+        if tool.lms_switch && !store.lms_writes_enabled()? {
             return Err(AgentError::Submission(SubmissionError::WritesDisabled));
         }
-        let view = || load_view(&self.store, tool.reads);
+        let view = || load_view(store, tool.reads);
         tool.run(
             &Context {
-                store: &self.store,
-                files: &self.files,
-                sync: &self.sync,
-                workspaces: &self.workspaces,
-                submissions: self.submissions.as_ref().as_ref(),
+                core: self.core,
                 view: &view,
                 now: jst((self.now)())?,
-                sessions: &self.sessions,
-                accounts: &self.accounts,
             },
             args,
         )
@@ -206,21 +154,28 @@ impl AgentService {
 }
 
 impl Core {
-    /// The tools as they run on this Core.
-    pub fn agent(&self) -> AgentService {
-        AgentService::new(
-            self.store.clone(),
-            self.course_files.clone(),
-            self.sync.hints(),
-            self.assignment_workspaces.clone(),
-            self.submissions.clone(),
-            self.sessions().clone(),
-            AccountParts {
-                auth: self.auth.clone(),
-                setup: self.account_setup.clone(),
-                browser: self.school_browser().ok(),
-            },
-        )
+    pub fn agent(&self) -> AgentService<'_> {
+        AgentService {
+            core: self,
+            now: app_infra::clock::now,
+        }
+    }
+}
+
+/// The person as an agent's call finds them. They agreed in the MCP client,
+/// which asks before every call of such a tool; what only they may answer is
+/// never asked through an agent.
+struct ThroughClient;
+
+impl Person for ThroughClient {
+    fn ask(&self, _: Question) -> Result<String, CoreFailure> {
+        Err(CoreFailure::new(
+            ErrorCode::Unavailable,
+            "only the person can answer this, in the app",
+        ))
+    }
+    fn confirm(&self, _: &str) -> Result<bool, CoreFailure> {
+        Ok(true)
     }
 }
 
@@ -229,19 +184,13 @@ type View = (
     Arc<app_rules::schedule::school_reads::SchoolReads>,
 );
 
-/// What a tool runs against: the store, and the view its declared changes
-/// load (tests swap in a view over every field).
+/// What a tool runs against: Core, and the view its declared changes load
+/// (tests swap in a view over every field).
 pub(crate) struct Context<'a> {
-    store: &'a DataStore,
-    files: &'a CourseFiles,
-    sync: &'a PlanHints,
-    workspaces: &'a AssignmentWorkspaces,
-    submissions: Result<&'a SubmissionService, &'a CoreFailure>,
+    core: &'a Core,
     view: &'a dyn Fn() -> Result<View, AgentError>,
     /// One moment for the whole call, in Japan time.
     now: chrono::DateTime<chrono::FixedOffset>,
-    sessions: &'a session::SchoolSessions,
-    accounts: &'a AccountParts,
 }
 
 /// A tool runs on a blocking thread of the shell's runtime; what it awaits

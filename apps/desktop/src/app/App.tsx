@@ -4,8 +4,7 @@ import { WorkspaceDialogs } from "./WorkspaceDialogs";
 import { AppRail, railPagesFor } from "./AppRail";
 import { useOpenHint } from "./useOpenHint";
 import { useShellRoutes } from "./useShellRoutes";
-import { useAccountSetup } from "./useAccountSetup";
-import { useWidgetRoutes } from "./useWidgetRoutes";
+import { usePresentations } from "./usePresentations";
 import { useSync } from "../store/sync";
 import { useAnimatedNavigate } from "./navigation";
 import { SchoolStatusDot } from "./SchoolStatus";
@@ -105,8 +104,11 @@ export function WorkspaceApp() {
   const [assignmentsRequest, setAssignmentsRequest] = useState<number>();
   const navigate = useAnimatedNavigate();
   const openAccounts = () => void navigate(paths.settings("accounts"));
-  useWidgetRoutes(storeReady, navigate, setAssignmentsRequest);
-  const accountSetup = useAccountSetup(storeReady, navigate);
+  const accountSetup = usePresentations(
+    storeReady,
+    navigate,
+    setAssignmentsRequest,
+  );
   const routes = useShellRoutes(navigate, sourceData?.courses);
   const { page, location, lectureEntry, kept, pagePath } = routes;
   const planningTerm = useCoursePlanningTerm(

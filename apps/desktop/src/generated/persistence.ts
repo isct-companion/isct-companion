@@ -1934,7 +1934,11 @@ setup: string, };
 
 export type SavedSecret = "science-password" | "tokyo-tech-password" | "matrix" | "otp-setup" | "otp-link" | "otp-qr" | "backup-password";
 
-export type SetupStep = "science-account" | "otp-scan" | "otp-import" | "tokyo-tech-account" | "matrix-scan" | "otp-reset";
+export type SetupStep = "science-account" | "otp-scan" | "otp-import" | "tokyo-tech-account" | "matrix-scan";
+
+export type WidgetRoute = { "kind": "course", courseId: string, } | { "kind": "exam", key: string, term: string, date: string, } | { "kind": "assignment", id: string, courseId: string | null, } | { "kind": "timetable" } | { "kind": "assignments" } | { "kind": "sync" } | { "kind": "unavailableCourse" } | { "kind": "unavailableAssignment" };
+
+export type Presentation = { "kind": "widget", route: WidgetRoute, } | { "kind": "accountStep", step: SetupStep, } | { "kind": "otpReset" };
 
 export type OtpEntry = "empty" | "scanning" | "reading" | "choose-account" | "unreadable" | "ready";
 

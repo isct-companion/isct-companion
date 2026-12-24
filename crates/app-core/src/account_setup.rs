@@ -1,5 +1,5 @@
-//! An agent helping the person set a school account up: which step of the
-//! app's own form it asked for, and how far the person got there. The form
+//! An agent helping the person set a school account up: the steps of the
+//! app's own form, and how far the person got there. The form
 //! holds what is typed and scanned; only the facts below leave it, none of
 //! which can carry a secret, a username or an image.
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,6 @@ pub enum SetupStep {
     TokyoTechAccount,
     /// The camera window that reads the Matrix card.
     MatrixScan,
-    /// The school's page, where the app replaces the school's OTP setup.
-    #[cfg_attr(feature = "agent", schemars(skip))]
-    OtpReset,
 }
 
 /// Where the OTP setup in the form stands.

@@ -1,6 +1,6 @@
 //! Tools that answer from local data and change nothing.
 use super::dto::{self, pick, pick_all};
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{fallback_term, non_empty, parse_term, text, visible_rows, AgentError, Context};
 use app_rules::{
     schedule::occurrence,
@@ -72,7 +72,7 @@ pub(super) struct TodayAnswer {
 impl Tool for Today {
     const NAME: &'static str = "today";
     const DESCRIPTION: &'static str = "Today in Japan time, with every personal change applied: the calendar state (holiday, replacement day), the classes, exams and quizzes actually held, weekly personal events falling today, open assignments not yet due, open assignments overdue in the last 7 days, and the GPA summary.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -177,7 +177,7 @@ pub(super) struct ScheduleAnswer {
 impl Tool for Schedule {
     const NAME: &'static str = "schedule";
     const DESCRIPTION: &'static str = "What actually happens on each date of an inclusive range (at most 366 days), as the app's calendar shows it: classes after holidays, replacement days, cancellations, moved or edited sessions and the person's exam and quiz marks; published exams; and weekly personal events. Cancelled classes stay in the answer, marked cancelled. For the weekly templates of a quarter use `courses`.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -233,7 +233,7 @@ pub(super) struct CoursesAnswer {
 impl Tool for Courses {
     const NAME: &'static str = "courses";
     const DESCRIPTION: &'static str = "The weekly templates of one academic quarter: registered or planned courses with their meetings, and weekly personal events. A template does not say what is held on a date; `schedule` does.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -271,7 +271,7 @@ pub(super) struct ExamsAnswer {
 impl Tool for Exams {
     const NAME: &'static str = "exams";
     const DESCRIPTION: &'static str = "Every exam and quiz of one academic quarter, from the unified exam list: the exam timetable with the person's corrections and links, and the class sessions the person marked as an exam or quiz. Entries without a time or a course are included.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -323,7 +323,7 @@ impl Tool for Course {
     const NAME: &'static str = "course";
     const DESCRIPTION: &'static str =
         "One course with its LMS items, assignments and the link to its syllabus page.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[
         W::Courses,
         W::Registrations,
@@ -348,6 +348,7 @@ impl Tool for Course {
         Ok(CourseAnswer {
             course: pick(&course)?,
             lms_items: cx
+                .core
                 .store
                 .table_rows("lms_items")?
                 .iter()
@@ -391,13 +392,13 @@ impl Tool for SearchCatalog {
     const NAME: &'static str = "search_catalog";
     const DESCRIPTION: &'static str =
         "Search the local bilingual course catalog (the public syllabus catalog Isct-Data publishes, as last read).";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = QueryArgs;
     type Output = CatalogAnswer;
 
     fn run(cx: &Context<'_>, QueryArgs { query }: QueryArgs) -> Result<CatalogAnswer, AgentError> {
         Ok(CatalogAnswer {
-            offerings: pick_all(&cx.store.catalog_search(&query)?)?,
+            offerings: pick_all(&cx.core.store.catalog_search(&query)?)?,
         })
     }
 }
@@ -421,14 +422,15 @@ pub(super) struct RegistrationAnswer {
 impl Tool for Registration {
     const NAME: &'static str = "registration";
     const DESCRIPTION: &'static str = "Imported read-only registration records.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = RegistrationArgs;
     type Output = RegistrationAnswer;
 
     fn run(cx: &Context<'_>, args: RegistrationArgs) -> Result<RegistrationAnswer, AgentError> {
         let term = args.term.map(Quarter::as_str);
         let rows =
-            cx.store
+            cx.core
+                .store
                 .table_rows("registrations")?
                 .into_iter()
                 .filter(|row| {
@@ -466,13 +468,13 @@ pub(super) struct GradesAnswer {
 impl Tool for Grades {
     const NAME: &'static str = "grades";
     const DESCRIPTION: &'static str = "Imported official grade records.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = NoArgs;
     type Output = GradesAnswer;
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<GradesAnswer, AgentError> {
         Ok(GradesAnswer {
-            grades: pick_all(&cx.store.table_rows("grades")?)?,
+            grades: pick_all(&cx.core.store.table_rows("grades")?)?,
         })
     }
 }
@@ -489,14 +491,14 @@ pub(super) struct GpaAnswer {
 impl Tool for Gpa {
     const NAME: &'static str = "gpa";
     const DESCRIPTION: &'static str = "Imported GPA, GPT and credit summaries.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = NoArgs;
     type Output = GpaAnswer;
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<GpaAnswer, AgentError> {
         Ok(GpaAnswer {
-            summary: pick_all(&cx.store.table_rows("gpa_summary")?)?,
-            by_term: pick_all(&cx.store.table_rows("gpa_by_term")?)?,
+            summary: pick_all(&cx.core.store.table_rows("gpa_summary")?)?,
+            by_term: pick_all(&cx.core.store.table_rows("gpa_by_term")?)?,
         })
     }
 }
@@ -511,13 +513,13 @@ pub(super) struct RequirementsAnswer {
 impl Tool for Requirements {
     const NAME: &'static str = "requirements";
     const DESCRIPTION: &'static str = "Imported graduation requirement progress.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = NoArgs;
     type Output = RequirementsAnswer;
 
     fn run(cx: &Context<'_>, _: NoArgs) -> Result<RequirementsAnswer, AgentError> {
         Ok(RequirementsAnswer {
-            requirements: pick_all(&cx.store.table_rows("requirement_progress")?)?,
+            requirements: pick_all(&cx.core.store.table_rows("requirement_progress")?)?,
         })
     }
 }
@@ -540,7 +542,7 @@ pub(super) struct RecommendedAnswer {
 impl Tool for Recommended {
     const NAME: &'static str = "recommended";
     const DESCRIPTION: &'static str = "Recommended courses for the person's admission year. departmentId defaults to the department chosen in Settings.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     const READS: &'static [W] = &[W::Finder, W::Settings];
     type Args = RecommendedArgs;
     type Output = RecommendedAnswer;
@@ -561,6 +563,7 @@ impl Tool for Recommended {
             .and_then(Value::as_i64);
         // No read model loads the list (`Fields::listed` in `workspace_changes`).
         let rows = cx
+            .core
             .store
             .table_rows("recommended_courses")?
             .into_iter()

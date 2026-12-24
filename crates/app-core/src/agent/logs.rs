@@ -1,4 +1,4 @@
-use super::registry::{Effect, Tool};
+use super::registry::{Level, Tool};
 use super::{AgentError, Context};
 use app_infra::diagnostics::{snapshot_page, LogSnapshot};
 use schemars::JsonSchema;
@@ -28,7 +28,7 @@ impl Tool for ApplicationLogs {
     const NAME: &'static str = "application_logs";
     const DESCRIPTION: &'static str =
         "Read a page of redacted diagnostic logs from the current desktop app session.";
-    const EFFECT: Effect = Effect::Read;
+    const LEVEL: Level = Level::Read;
     type Args = LogArgs;
     type Output = LogSnapshot;
 

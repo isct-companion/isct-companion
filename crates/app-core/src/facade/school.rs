@@ -2,7 +2,7 @@
 //! web view and the looks its pages take from this device's settings.
 use super::Core;
 #[cfg(feature = "agent")]
-use crate::account_setup::{SetupProgress, SetupStep};
+use crate::account_setup::SetupProgress;
 use crate::{
     events::EventSink,
     workspace::{WorkspaceCommit, WorkspaceIntent},
@@ -139,12 +139,6 @@ impl Core {
         #[cfg(feature = "agent")]
         self.account_setup.connected(profile, &outcome);
         Ok(outcome?)
-    }
-
-    /// The step of the account form an agent asked for, once.
-    #[cfg(feature = "agent")]
-    pub fn take_account_setup(&self) -> Option<SetupStep> {
-        self.account_setup.take()
     }
 
     /// How far the person got in the form of `profile`.
