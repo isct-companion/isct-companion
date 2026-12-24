@@ -5,6 +5,9 @@
 
 use super::*;
 use crate::{session::auth::EnrollmentError, session::fresh_otp};
+use app_rules::school::addresses::{
+    EXTIC_ORIGIN as ORIGIN, EXTIC_OTP_ADD, EXTIC_OTP_SETTINGS as ENTRY,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -12,10 +15,8 @@ use tokio_util::sync::CancellationToken;
 
 const SITE: SchoolSite = SchoolSite::SciencePortal;
 const PROFILE: SchoolAuthProfile = SchoolAuthProfile::Science;
-const ORIGIN: &str = "https://isct.ex-tic.com";
 const SETTINGS: &str = "/idm/user/mfa_setting";
 const ADD: &str = "/idm/user/totp_setting/add";
-pub(super) const ENTRY: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
 /// Reads and fills the portal's one-time password pages; its configuration
 /// replaces the placeholder.
 const ENROLLMENT_SCRIPT: &str = include_str!("../../../assets/otp-enrollment.js");
@@ -517,11 +518,7 @@ impl Inner {
                         otp.base = base;
                         otp.view.stage = SchoolOtpStage::SettingUp;
                     }) {
-                        inner.otp_navigate(
-                            id,
-                            page,
-                            "https://isct.ex-tic.com/idm/user/totp_setting/add",
-                        );
+                        inner.otp_navigate(id, page, EXTIC_OTP_ADD);
                     }
                 });
             }
@@ -533,11 +530,7 @@ impl Inner {
                 }),
             ) if owner.as_deref() == Some(&actual) => {
                 if self.otp_phase(id, page, Phase::ReadSecret, |otp| otp.reset_removed = true) {
-                    self.otp_navigate(
-                        id,
-                        page,
-                        "https://isct.ex-tic.com/idm/user/totp_setting/add",
-                    );
+                    self.otp_navigate(id, page, EXTIC_OTP_ADD);
                 }
             }
             (

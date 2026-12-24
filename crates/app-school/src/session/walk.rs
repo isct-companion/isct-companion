@@ -14,6 +14,7 @@ use crate::pages::maintenance_notice;
 use app_infra::http::{Body, Limits};
 use app_infra::lock::Guarded;
 use app_infra::web_view::{bare_path, WebCookie};
+use app_rules::school::addresses::TOKYO_PORTAL_HOST;
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
 use reqwest::header::{ACCEPT, COOKIE, ORIGIN, REFERER};
@@ -322,7 +323,7 @@ fn next_hop(from: &Url, location: Option<&str>) -> Result<Url, WalkError> {
 /// GetAccess's own rejection answers: the portal's top page (not a school
 /// host) and the `Message=fail` redirect the form's script would have sent.
 pub(super) fn is_rejection(url: &Url) -> bool {
-    if url.host_str() == Some("portal.titech.ac.jp") {
+    if url.host_str() == Some(TOKYO_PORTAL_HOST) {
         return true;
     }
     url.query()

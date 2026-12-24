@@ -2,6 +2,7 @@
 //! planned courses; the page shows them one at a time and highlights where the
 //! person clicks. It never clicks, fills, submits or posts back by itself.
 
+use app_rules::school::addresses::KYOMU_HOST;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -68,11 +69,15 @@ pub(crate) fn script(items: &[GuideItem]) -> Option<String> {
         return None;
     }
     let queue = serde_json::to_string(items).ok()?;
-    Some(GUIDE_SCRIPT.replace("__QUEUE__", &queue))
+    Some(
+        GUIDE_SCRIPT
+            .replace("__HOST__", KYOMU_HOST)
+            .replace("__QUEUE__", &queue),
+    )
 }
 
 const GUIDE_SCRIPT: &str = r#"(() => {
-  if (location.hostname !== 'kyomu0.gakumu.titech.ac.jp') return;
+  if (location.hostname !== '__HOST__') return;
   const queue = __QUEUE__;
   const ID = 'isct-companion-guide';
   document.getElementById(ID)?.remove();

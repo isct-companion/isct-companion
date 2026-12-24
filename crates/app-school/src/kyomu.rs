@@ -14,16 +14,16 @@ use crate::pages::{
 };
 use crate::session::Attempt;
 use app_infra::http::{Body, Limits};
+use app_rules::school::addresses::{GETACCESS_HOST, KYOMU_ENTRY};
 use app_rules::school::kyomu::{KyomuPayload, HOST, STUDENT_TOP};
 use reqwest::header::REFERER;
 use reqwest::Method;
 use std::sync::Arc;
 use url::Url;
 
-const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
 /// The menu every student page is opened from in the browser. Sent as the
 /// Referer only; the page itself is never requested.
-const MENU: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
+const MENU: &str = KYOMU_ENTRY;
 /// How the school answered a request, from its status and `Location` alone.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Reply {

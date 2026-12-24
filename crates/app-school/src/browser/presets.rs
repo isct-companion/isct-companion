@@ -12,6 +12,7 @@ use crate::session::address::{
     TSUBAME_HOST, TSUBAME_SIGN_IN_PATHS,
 };
 use app_infra::web_view::{self, Look};
+use app_rules::school::addresses::{EXTIC_HOST, KYOMU_HOST, LMS_HOST, SYLLABUS_HOST};
 use app_rules::school::styles::{of_site, SITES};
 use app_rules::school::{site::SchoolSite, styles::SchoolPageCustomization};
 use std::collections::HashMap;
@@ -24,11 +25,11 @@ const CONTROLS_JS: &str = include_str!("../../../../resources/site-styles/contro
 /// The pages a site's look is written for: a host, and the one path of a
 /// host other applications share.
 const PAGES: [(&str, Option<&str>, SchoolSite); 6] = [
-    ("lms.s.isct.ac.jp", None, SchoolSite::ScienceLms),
-    ("kyomu0.gakumu.titech.ac.jp", None, SchoolSite::Kyomu),
+    (LMS_HOST, None, SchoolSite::ScienceLms),
+    (KYOMU_HOST, None, SchoolSite::Kyomu),
     (TSUBAME_HOST, None, SchoolSite::Tsubame),
-    ("isct.ex-tic.com", None, SchoolSite::SciencePortal),
-    ("syllabus.s.isct.ac.jp", None, SchoolSite::Syllabus),
+    (EXTIC_HOST, None, SchoolSite::SciencePortal),
+    (SYLLABUS_HOST, None, SchoolSite::Syllabus),
     (
         GETACCESS_HOST,
         Some(GETACCESS_RESOURCE_LIST),
@@ -59,7 +60,7 @@ pub(super) fn site_of_page(url: &Url) -> Option<SchoolSite> {
 /// giving the site's marker, or `""`: from the same tables, before the page
 /// exists. Of `is_login_url` it needs the login segments and
 /// `signed_out_site`: a styled host's identity-provider sign-in steps all
-/// have an `auth` segment (isct.ex-tic.com) or are not the page styled
+/// have an `auth` segment (Extic) or are not the page styled
 /// (GetAccess). Frames keep the school's look, as they did when Core styled
 /// a loaded page.
 fn page_site_js() -> String {

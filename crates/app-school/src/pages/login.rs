@@ -10,6 +10,7 @@
 //! browser would have selected). Which step to take, how often and when to
 //! stop belong to `session`, which also owns the requests and the cookies.
 
+use app_rules::school::addresses::{GETACCESS_HOST, TOKYO_PORTAL_HOST};
 use scraper::{ElementRef, Html, Selector};
 
 /// A form as a browser would submit it: the action resolved against the page
@@ -200,8 +201,8 @@ pub(crate) fn resource_list(html: &str, url: &str) -> ResourceList {
     };
     let host = address.host_str().unwrap_or_default();
     let path = address.path().to_ascii_lowercase();
-    let getaccess = host == "portal.nap.gsic.titech.ac.jp";
-    if host == "portal.titech.ac.jp"
+    let getaccess = host == GETACCESS_HOST;
+    if host == TOKYO_PORTAL_HOST
         || path.ends_with("/portal.pl")
         || (getaccess && path.starts_with("/getaccess/login"))
         || !matches!(tokyo(html, url), TokyoPage::Other)

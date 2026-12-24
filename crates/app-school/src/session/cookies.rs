@@ -7,6 +7,7 @@ use crate::session::auth::SchoolAuthProfile;
 #[cfg(any(test, not(feature = "volatile-web-sessions")))]
 use app_infra::web_view::WebCookieRead;
 use app_infra::web_view::{WebCookie, HTTP_DATE};
+use app_rules::school::addresses::{EXTIC_SESSION, GETACCESS_LOGIN, GETACCESS_ROUTER};
 use chrono::{DateTime, Utc};
 use std::collections::{BTreeMap, HashSet};
 use url::Url;
@@ -155,11 +156,8 @@ pub(crate) fn same_identity(current: &[WebCookie], offered: &[WebCookie]) -> boo
 /// The identity provider's pages, whose cookies are the account's identity.
 pub(crate) fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
     match profile {
-        SchoolAuthProfile::Science => &["https://isct.ex-tic.com/auth/session"],
-        SchoolAuthProfile::TokyoTech => &[
-            "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login",
-            "https://rp.nap.gsic.titech.ac.jp/",
-        ],
+        SchoolAuthProfile::Science => &[EXTIC_SESSION],
+        SchoolAuthProfile::TokyoTech => &[GETACCESS_LOGIN, GETACCESS_ROUTER],
     }
 }
 

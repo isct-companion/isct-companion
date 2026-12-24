@@ -571,6 +571,7 @@ checks:
       enrolment.
     covers:
       - crates/app-local/src/ingest/lms.rs
+      - crates/app-rules/src/school/addresses.rs
       - crates/app-rules/src/school/lms.rs
       - crates/app-school/src/session/site.rs
       - crates/app-school/src/moodle/validate.rs

@@ -6,12 +6,8 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use url::Url;
 
-/// The LMS site root. The school has served Moodle under this fixed
-/// academic-year path since the merger; `SCHOOL-LMS-YEAR-ROLLOVER` covers a
-/// move.
-pub const LMS_WWWROOT: &str = "https://lms.s.isct.ac.jp/2025";
-/// The path every LMS page lives under.
-pub const LMS_PATH: &str = "/2025/";
+use super::addresses::LMS_HOST;
+pub use super::addresses::{LMS_PATH, LMS_WWWROOT};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,7 +161,7 @@ fn category_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
 
 pub fn is_lms_origin(url: &Url) -> bool {
     url.scheme() == "https"
-        && url.host_str() == Some("lms.s.isct.ac.jp")
+        && url.host_str() == Some(LMS_HOST)
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()

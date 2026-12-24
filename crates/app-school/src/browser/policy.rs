@@ -4,6 +4,7 @@
 
 use crate::session::address::automation_target;
 use app_infra::web_view::{browsing_url, without_parameters};
+use app_rules::school::addresses::{KYOMU_HOST, LMS_HOST};
 use app_rules::school::kyomu::KYOMU_SEARCH_PATH;
 use url::Url;
 
@@ -20,7 +21,7 @@ pub(crate) fn restore_record(raw: &str) -> Option<String> {
                 && value
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
-            (url.host_str() == Some("kyomu0.gakumu.titech.ac.jp")
+            (url.host_str() == Some(KYOMU_HOST)
                 && url.path().eq_ignore_ascii_case(KYOMU_SEARCH_PATH)
                 && match key.as_ref() {
                     "Quarters" | "Youbi" | "KaisiJigenS" | "KamokuCodeSeries" | "HisshuKbn" => value.len()<=128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b','),
@@ -35,7 +36,7 @@ pub(crate) fn restore_record(raw: &str) -> Option<String> {
                 // Keep only the draft editor action on the LMS assignment route.
                 || (key == "action"
                     && value == "editsubmission"
-                    && url.host_str() == Some("lms.s.isct.ac.jp")
+                    && url.host_str() == Some(LMS_HOST)
                     && url.path().ends_with("/mod/assign/view.php"))
                 || (key == "jwc"
                     && value.len() == 9

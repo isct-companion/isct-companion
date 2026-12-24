@@ -21,7 +21,9 @@ pub(super) fn entry_target(
         SchoolWebEntry::Return { .. } if presenter == Some(surface) => None,
         SchoolWebEntry::Go { url } | SchoolWebEntry::Return { url } => Some(url),
         SchoolWebEntry::Unsigned => Some(site.start_url().to_string()),
-        SchoolWebEntry::OtpSetup { .. } => Some(otp::ENTRY.into()),
+        SchoolWebEntry::OtpSetup { .. } => {
+            Some(app_rules::school::addresses::EXTIC_OTP_SETTINGS.into())
+        }
     }
 }
 

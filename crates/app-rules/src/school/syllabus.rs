@@ -1,8 +1,8 @@
 //! How the school names an offering: its id, its syllabus link and the code
 //! the LMS prints. What an offering holds is Isct-Data's catalog.
+#[cfg(not(feature = "demo"))]
+use super::addresses::SYLLABUS_ORIGIN;
 use unicode_normalization::UnicodeNormalization;
-
-const SYLLABUS_ORIGIN: &str = "https://syllabus.s.isct.ac.jp";
 
 /// The offering a シラバス link names, by its `jwc` query value or its last
 /// path segment. Offering IDs contain nine digits.

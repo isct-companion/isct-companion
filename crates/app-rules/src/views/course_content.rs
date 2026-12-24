@@ -9,6 +9,7 @@ use crate::schedule::lesson_plan::{
     RailLesson,
 };
 use crate::schedule::school_reads::SchoolReads;
+use crate::school::addresses::SYLLABUS_START;
 use crate::views::course_detail::{course_assignments, lms_record};
 use crate::views::lms_html::{
     lesson_summary, mark_schedule, pictures_only, preferred_language, project_html, schedule_dates,
@@ -274,8 +275,7 @@ fn syllabus(row: &Value) -> bool {
     let title = text(row, "title").unwrap_or_default().trim().to_lowercase();
     title == "シラバス"
         || title == "syllabus"
-        || text(row, "resourceUrl")
-            .is_some_and(|url| url.starts_with("https://syllabus.s.isct.ac.jp/"))
+        || text(row, "resourceUrl").is_some_and(|url| url.starts_with(SYLLABUS_START))
 }
 
 /// The section a material row sits in: the one with its section id, else

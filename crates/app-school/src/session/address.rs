@@ -4,11 +4,15 @@
 
 use super::auth::SchoolAuthProfile;
 use app_infra::web_view::bare_path;
-use app_rules::school::site::{SchoolSite, SCIENCE_DOMAINS, TOKYO_TECH_DOMAINS};
+use app_rules::school::addresses::{
+    EXTIC_HOST, SCIENCE_DOMAINS, TOKYO_PORTAL_HOST, TOKYO_TECH_DOMAINS,
+};
+pub(crate) use app_rules::school::addresses::{GETACCESS_HOST, TSUBAME_HOST};
+use app_rules::school::site::SchoolSite;
 use url::Url;
 
 /// The registrable domains of both accounts' school websites
-/// (`app_rules::school::site`). Every cookie under them belongs to a school session.
+/// (`app_rules::school::addresses`). Every cookie under them belongs to a school session.
 pub(crate) fn school_domains() -> impl Iterator<Item = &'static str> {
     SCIENCE_DOMAINS.iter().chain(TOKYO_TECH_DOMAINS).copied()
 }
@@ -87,13 +91,11 @@ pub(crate) fn is_login_url(url: &Url) -> bool {
 
 /// The path segments of a service's own login or SSO hand-off route.
 pub(crate) const LOGIN_SEGMENTS: [&str; 2] = ["login", "auth"];
-/// TSUBAME's host, and the paths (before `;`, without the trailing `/`) it
+/// The paths of TSUBAME's host (before `;`, without the trailing `/`) it
 /// answers a page with when its session is missing (`signed_out_site`).
-pub(crate) const TSUBAME_HOST: &str = "portal.t4.gsic.titech.ac.jp";
 pub(crate) const TSUBAME_SIGN_IN_PATHS: [&str; 2] = ["/ptl", "/ptl/requestLogin"];
-/// GetAccess's host and resource list, and the start of the `ReturnUrl` of
+/// GetAccess's resource list, and the start of the `ReturnUrl` of
 /// a 教務Web page sent there signed out (`signed_out_site`).
-pub(crate) const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
 pub(crate) const GETACCESS_RESOURCE_LIST: &str = "/GetAccess/ResourceList";
 pub(crate) const KYOMU_RETURN_PREFIX: &str = "/titech/";
 
@@ -143,11 +145,11 @@ pub(crate) fn is_identity_login(url: &Url) -> bool {
 fn is_login_step(url: &Url) -> bool {
     let path = url.path().trim_end_matches('/');
     match url.host_str() {
-        Some("isct.ex-tic.com") => matches!(
+        Some(EXTIC_HOST) => matches!(
             path,
             "/auth" | "/auth/session" | "/auth/session/second_factor"
         ),
-        Some("portal.nap.gsic.titech.ac.jp" | "portal.titech.ac.jp") => {
+        Some(GETACCESS_HOST | TOKYO_PORTAL_HOST) => {
             matches!(path, "" | "/portal.pl" | "/GetAccess/Login")
         }
         _ => false,

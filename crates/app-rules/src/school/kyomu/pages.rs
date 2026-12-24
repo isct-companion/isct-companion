@@ -1,6 +1,7 @@
 //! The list of 教務Web pages the app reads and the addresses each is at.
 
-pub const HOST: &str = "kyomu0.gakumu.titech.ac.jp";
+use crate::school::addresses::KYOMU_ORIGIN;
+pub use crate::school::addresses::{KYOMU_HOST as HOST, KYOMU_STUDENT_TOP as STUDENT_TOP};
 
 /// The 教務Web course-search page (科目申告 → 開講科目検索).
 pub const KYOMU_SEARCH_PATH: &str =
@@ -8,9 +9,6 @@ pub const KYOMU_SEARCH_PATH: &str =
 
 const SHINKOKU: &str = "/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/";
 const SEISEKI: &str = "/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/";
-
-/// The student top, whose side menu links the pages this account has.
-pub const STUDENT_TOP: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/";
 
 /// A 教務Web page the app reads: its kind and every address 教務Web
 /// publishes it at. The school gives each programme its own copy of some
@@ -99,7 +97,7 @@ pub fn expected_kind(path: &str) -> Option<&'static str> {
 pub fn page_url(kind: &str) -> Option<String> {
     page(kind)
         .and_then(|page| page.paths().next())
-        .map(|path| format!("https://{HOST}{path}"))
+        .map(|path| format!("{KYOMU_ORIGIN}{path}"))
 }
 
 #[cfg(test)]

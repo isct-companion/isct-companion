@@ -2371,4 +2371,6 @@ export const SCHOOL_START_URLS: Record<SchoolSite, string> = {
   "study-guide": "https://www.titech.ac.jp/student/students/life/resources"
 };
 
+export const KYOMU_PAGE_URLS = {"gpa":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_7.aspx","registrations":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx","declared":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_1.aspx","profile":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E5%AD%A6%E7%94%9F%E6%83%85%E5%A0%B1/PID4_2.aspx","grades":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_0.aspx","requirements":"https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_6.aspx"} as const;
+
 export const REFERENCE_KINDS = ["calendar","departments","important-dates","exams","class-schedules"] as const;

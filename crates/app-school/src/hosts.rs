@@ -2,6 +2,9 @@
 //! HTTP client that asks only them. The transport itself is `app_infra`'s.
 
 use app_infra::http;
+use app_rules::school::addresses::{
+    EXTIC_HOST, GETACCESS_HOST, GETACCESS_ROUTER_HOST, KYOMU_HOST, LMS_HOST,
+};
 pub use http::{NetError, NetRequest, Response};
 
 #[cfg(any(test, not(feature = "demo")))]
@@ -43,14 +46,14 @@ impl Host {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Host::Moodle => "lms.s.isct.ac.jp",
-            Host::Kyomu => "kyomu0.gakumu.titech.ac.jp",
-            Host::GetAccess => "portal.nap.gsic.titech.ac.jp",
-            Host::GetAccessRouter => "rp.nap.gsic.titech.ac.jp",
-            Host::ScienceAccount => "isct.ex-tic.com",
+            Host::Moodle => LMS_HOST,
+            Host::Kyomu => KYOMU_HOST,
+            Host::GetAccess => GETACCESS_HOST,
+            Host::GetAccessRouter => GETACCESS_ROUTER_HOST,
+            Host::ScienceAccount => EXTIC_HOST,
             Host::IsctData => http::DATA_HOST,
             #[cfg(feature = "campus-vpn")]
-            Host::CampusVpn => "apm.nap.gsic.titech.ac.jp",
+            Host::CampusVpn => app_rules::school::addresses::CAMPUS_APM_HOST,
         }
     }
 

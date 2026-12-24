@@ -1,11 +1,12 @@
 //! The published announcements file, in its two formats, and what of it Core
 //! accepts.
 use super::AnnouncementSeverity;
+use crate::school::addresses::SCHOOL_DOMAIN;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 
 /// Hosts a link may open: the school's and the app's own sites.
-const LINK_HOSTS: [&str; 2] = ["isct.ac.jp", "isctcomp.app"];
+const LINK_HOSTS: [&str; 2] = [SCHOOL_DOMAIN, "isctcomp.app"];
 
 /// An announcement's words: English, which every app can show, and Japanese
 /// and Chinese for apps set to those languages. Unlike school data, the

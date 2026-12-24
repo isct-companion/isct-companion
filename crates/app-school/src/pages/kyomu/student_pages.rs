@@ -12,6 +12,7 @@ use super::html::{
     next_element_sibling, nine_digits, select, table_data, table_rows, text_at, text_content,
     thead_rows,
 };
+use app_rules::school::addresses::{GETACCESS_ROUTER_HOST, TOKYO_PORTAL_HOST};
 use app_rules::school::kyomu::{expected_kind, KyomuPayload, HOST};
 use scraper::{ElementRef, Html};
 use serde_json::{json, Map, Value};
@@ -46,8 +47,7 @@ pub(crate) fn is_login_page(url: &url::Url, html: &str) -> bool {
 
 fn login_document(url: &url::Url, document: &Html) -> bool {
     let host = url.host_str().unwrap_or("");
-    let known_login_host =
-        [HOST, "portal.titech.ac.jp", "rp.nap.gsic.titech.ac.jp"].contains(&host);
+    let known_login_host = [HOST, TOKYO_PORTAL_HOST, GETACCESS_ROUTER_HOST].contains(&host);
     if url.scheme() != "https" || !known_login_host {
         return false;
     }

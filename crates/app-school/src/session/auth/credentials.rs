@@ -2,6 +2,7 @@
 //! credentials valid.
 
 use super::{totp::otp_config, SchoolAuthError};
+use app_rules::school::addresses::{EXTIC_HOST, GETACCESS_HOST, TOKYO_PORTAL_HOST};
 use serde::{Deserialize, Serialize};
 
 /// A school account: Science Tokyo's, for the LMS, or Tokyo Tech's, for 教務Web.
@@ -18,8 +19,8 @@ impl SchoolAuthProfile {
     /// The profile whose sign-in form lives on this exact origin.
     pub(crate) fn for_auth_host(host: &str) -> Option<Self> {
         match host {
-            "isct.ex-tic.com" => Some(Self::Science),
-            "portal.titech.ac.jp" | "portal.nap.gsic.titech.ac.jp" => Some(Self::TokyoTech),
+            EXTIC_HOST => Some(Self::Science),
+            TOKYO_PORTAL_HOST | GETACCESS_HOST => Some(Self::TokyoTech),
             _ => None,
         }
     }

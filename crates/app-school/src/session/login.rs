@@ -40,17 +40,8 @@ use std::sync::{
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
-/// The LMS dashboard: opening it starts the SAML hand-off that ends in a
-/// Moodle session, and it is the page that proves an LMS session.
-pub(crate) const LMS_HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
-/// GetAccess's resource list: where a sign-in starts (the agreement page
-/// follows) and the page whose portal menu proves a Tokyo Tech identity
-/// (`approach/getaccess-cert-page-redirect`).
-pub(crate) const GETACCESS_START: &str =
-    "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
-/// 教務Web's sign-in entry: the page that starts the GetAccess ticket round
-/// trip. A deep page opened without it only lands on the portal menu.
-pub(crate) const KYOMU_ENTRY: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
+pub(crate) use app_rules::school::addresses::{GETACCESS_START, KYOMU_ENTRY, LMS_HOME};
+
 /// Where 教務Web lands a signed-in student.
 pub(crate) const KYOMU_STUDENT: &str = "/Titech/Student/";
 /// The second-factor page Extic shows after the password.

@@ -1,7 +1,7 @@
 // Checks the layering of Core's crates (slotledger `9ghrzq`, `ygjage`, `p8pkm3`):
 // which of our crates each may depend on, which outside crates a layer must
-// not carry, which modules a crate's files may name, and that SQL stays in
-// app-local.
+// not carry, which modules a crate's files may name, that SQL stays in
+// app-local, and that the school's addresses stay in one file.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -55,6 +55,11 @@ const sqlCalls =
   /\.\s*(?:query_(?:row|map|one|and_then|row_and_then)|prepare_(?:cached|with_flags)|execute_batch|pragma_(?:update|query)\w*|transaction_with_behavior|unchecked_transaction)\s*(?=\()|\b(?:connection|conn|transaction|tx)\s*\.\s*(?:prepare|execute|query)\s*(?=\()/g;
 const sqlStatement =
   /^[\s\\]*(?:(?:SELECT|PRAGMA|VACUUM|SAVEPOINT|ATTACH|DETACH)\b|WITH\s[^"]*?\bAS\s*\(|(?:BEGIN|COMMIT|ROLLBACK)\s*(?:;|$|(?:IMMEDIATE|EXCLUSIVE|DEFERRED|TRANSACTION|TO)\b)|(?:INSERT|REPLACE)\s[^"]*?\bINTO\b|UPDATE\s+\S[^"]*?\bSET\b|DELETE\s+FROM\b|(?:CREATE|DROP|ALTER)\s+(?:\w+\s+)*(?:TABLE|INDEX|TRIGGER|VIEW)\b)/;
+
+// The one file that spells the school's hosts and addresses, and what such a
+// literal looks like anywhere else.
+const schoolAddresses = "crates/app-rules/src/school/addresses.rs";
+const schoolAddress = /^(?:https:\/\/)?\.?(?:[\w-]+\.)*(?:isct\.ac\.jp|titech\.ac\.jp|ex-tic\.com)(?:[\/?]|$)/;
 
 // `app-infra` holds HTTP beside the clock and durable files the store needs.
 // The compiler cannot keep the store off its HTTP client, so this does.
@@ -235,6 +240,24 @@ for (const pkg of metadata.packages) {
     }
     for (const { start, text } of ignoredSpans(source)) {
       if (text !== undefined && sqlStatement.test(text)) report(start, "holds a SQL statement");
+    }
+  }
+}
+
+// A literal that is one of the school's hosts or addresses belongs to
+// `schoolAddresses` (slotledger `approach/school-provider-boundary`). Prose
+// that mentions one, and the VPN helper, which carries no app crate, are
+// left alone.
+for (const pkg of metadata.packages) {
+  if (!allowed[pkg.name] || pkg.name === "tool-vpn-helper") continue;
+  for (const file of sources(join(dirname(pkg.manifest_path), "src"))) {
+    if (relative(root, file).split(sep).join("/") === schoolAddresses) continue;
+    const source = readFileSync(file, "utf8");
+    for (const { start, text } of ignoredSpans(source)) {
+      if (text !== undefined && schoolAddress.test(text)) {
+        const line = source.slice(0, start).split("\n").length;
+        problems.push(`${relative(root, file)}:${line} spells a school address; name it in ${schoolAddresses}`);
+      }
     }
   }
 }

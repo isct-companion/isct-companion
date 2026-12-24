@@ -80,8 +80,14 @@ Separate declarations by blank lines so rustfmt keeps their order. A module
 can use itself and the modules above it. Name each module for its subject or
 state and open it with a `//!` sentence stating its scope and limits. Give
 each file one responsibility and use sibling modules through the interface
-they expose. Run `yarn core:layers` to check the dependency rules and where
-SQL stands. The in-crate check covers `app-rules` through `app-jobs`.
+they expose. Run `yarn core:layers` to check the dependency rules, where
+SQL stands and where school addresses are spelled. The in-crate check covers
+`app-rules` through `app-jobs`.
+
+The school's hosts, entry pages and data domains are named in one file,
+`app-rules/src/school/addresses.rs`, the LMS's academic-year path among them.
+Every crate and the desktop app use its names; a new address is added there
+first. Shells get the ones they need from Core's generated constants.
 
 ### The command line
 

@@ -71,7 +71,7 @@ pub(super) async fn connect(
         scope: "openid email profile",
         prompt: "select_account",
         offline: false,
-        hosted_domain: Some("m.isct.ac.jp"),
+        hosted_domain: Some(app_rules::school::addresses::GOOGLE_HOSTED_DOMAIN),
         nonce: Some(&nonce),
     };
     #[cfg(target_os = "ios")]

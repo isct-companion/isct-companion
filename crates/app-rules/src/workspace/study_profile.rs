@@ -6,6 +6,10 @@
 //! undergraduate profiles by accident.
 
 use crate::error::StudyProfileError;
+use crate::school::addresses::{
+    GRADUATE_ENTREPRENEURSHIP_GUIDE, GRADUATE_GENERAL_GUIDE, GRADUATE_HUMANITIES_GUIDE,
+    UNDERGRADUATE_GUIDE,
+};
 use crate::workspace::dates::Term;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -149,14 +153,6 @@ impl CourseEligibility {
         }
     }
 }
-
-const UNDERGRADUATE_GUIDE: &str = "https://www.titech.ac.jp/guide/guide_2026/gakubu1/pdf/01.pdf";
-const GRADUATE_HUMANITIES_GUIDE: &str =
-    "https://www.titech.ac.jp/guide/guide_2026/graduate/pdf/03-01.pdf";
-const GRADUATE_ENTREPRENEURSHIP_GUIDE: &str =
-    "https://www.titech.ac.jp/guide/guide_2026/graduate/pdf/03-06.pdf";
-const GRADUATE_GENERAL_GUIDE: &str =
-    "https://www.titech.ac.jp/guide/guide_2026/graduate/pdf/01-01.pdf";
 
 use CourseEligibilityRuleId as EligibilityRule;
 

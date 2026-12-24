@@ -9,7 +9,12 @@ use app_school::session::auth;
 use serde::{Serialize, Serializer};
 use ts_rs::{Config, TS};
 
-use app_rules::{error, files::viewer, school::site::SchoolSite, workspace::contracts};
+use app_rules::{
+    error,
+    files::viewer,
+    school::{kyomu, site::SchoolSite},
+    workspace::contracts,
+};
 
 pub const OUTPUT: &str = "apps/desktop/src/generated/persistence.ts";
 
@@ -105,6 +110,7 @@ pub fn typescript() -> Result<String, TsExportError> {
         "SCHOOL_START_URLS: Record<SchoolSite, string>",
         &StartUrls,
     )?;
+    literal(&mut out, "KYOMU_PAGE_URLS", &KyomuPageUrls)?;
     literal(
         &mut out,
         "REFERENCE_KINDS",
@@ -137,6 +143,20 @@ fn literal(
         serde_json::to_string(value).map_err(|source| TsExportError::Json { name, source })?;
     out.push_str(&format!("export const {name} = {json} as const;\n\n"));
     Ok(())
+}
+
+/// The address each 教務Web page kind is named after (`kyomu::page_url`),
+/// for a link that opens the page in the school's own site.
+struct KyomuPageUrls;
+
+impl Serialize for KyomuPageUrls {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            kyomu::PAGES
+                .iter()
+                .filter_map(|page| Some((page.kind, kyomu::page_url(page.kind)?))),
+        )
+    }
 }
 
 struct StartUrls;

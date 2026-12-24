@@ -18,13 +18,12 @@ use crate::{
     session::auth::SchoolAuthProfile,
 };
 use app_infra::lock::Guarded;
+use app_rules::school::addresses::CAMPUS_APM_ENTRY as APM_ENTRY;
 use app_rules::school::site::SchoolSite;
 use std::sync::Mutex;
 use tool_vpn::SessionCookie;
 use url::Url;
 
-/// The SSL-VPN entry the portal's resource menu links to.
-pub(crate) const APM_ENTRY: &str = "https://apm.nap.gsic.titech.ac.jp/";
 /// Hand-offs and the proxy's password page together (the APM's policy page,
 /// the proxy's form, the way back); more means the way in changed.
 const MAX_STEPS: usize = 6;

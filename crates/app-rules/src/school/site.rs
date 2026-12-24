@@ -1,16 +1,13 @@
-//! The school's websites: which one an address belongs to, where each opens
-//! and the domains they keep their data under.
+//! The school's websites: which one an address belongs to and where each
+//! opens.
+use super::addresses::{
+    EXTIC_HOST, EXTIC_PORTAL, GETACCESS_HOST, GETACCESS_ROUTER_HOST, GETACCESS_START, GUIDE_HOST,
+    GUIDE_START, KYOMU_ENTRY, KYOMU_HOST, LIBRARY_HOST, LIBRARY_START, LMS_HOST, LMS_START,
+    MAIL_HOST, MAIL_START, OLD_LMS_HOST, SCIENCE_PORTAL_HOST, SYLLABUS_HOST, SYLLABUS_START,
+    TOKYO_PORTAL_HOST, TSUBAME_HOST, TSUBAME_START,
+};
 use serde::{Deserialize, Serialize};
 use url::Url;
-
-/// The registrable domains the Science Tokyo account's websites keep their
-/// data under (cookies, storage, caches), by the cookie domains measured on
-/// Extic, the LMS and the portal.
-pub const SCIENCE_DOMAINS: &[&str] = &["isct.ac.jp", "ex-tic.com"];
-
-/// The registrable domain of the Tokyo Tech account's websites (GetAccess,
-/// 教務Web, the portal, mail, the library, TSUBAME).
-pub const TOKYO_TECH_DOMAINS: &[&str] = &["titech.ac.jp"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -58,17 +55,15 @@ impl SchoolSite {
 
     pub fn for_url(raw: &str) -> Option<Self> {
         match Url::parse(raw).ok()?.host_str()? {
-            "lms.s.isct.ac.jp" | "t2schola.titech.ac.jp" => Some(Self::ScienceLms),
-            "syllabus.s.isct.ac.jp" => Some(Self::Syllabus),
-            "isct.ex-tic.com" | "portal.isct.ac.jp" => Some(Self::SciencePortal),
-            "portal.titech.ac.jp" | "portal.nap.gsic.titech.ac.jp" | "rp.nap.gsic.titech.ac.jp" => {
-                Some(Self::TokyoPortal)
-            }
-            "mailv4.m.titech.ac.jp" => Some(Self::TokyoMail),
-            "kyomu0.gakumu.titech.ac.jp" => Some(Self::Kyomu),
-            "request.libra.titech.ac.jp" => Some(Self::Library),
-            "portal.t4.gsic.titech.ac.jp" => Some(Self::Tsubame),
-            "www.titech.ac.jp" => Some(Self::StudyGuide),
+            LMS_HOST | OLD_LMS_HOST => Some(Self::ScienceLms),
+            SYLLABUS_HOST => Some(Self::Syllabus),
+            EXTIC_HOST | SCIENCE_PORTAL_HOST => Some(Self::SciencePortal),
+            TOKYO_PORTAL_HOST | GETACCESS_HOST | GETACCESS_ROUTER_HOST => Some(Self::TokyoPortal),
+            MAIL_HOST => Some(Self::TokyoMail),
+            KYOMU_HOST => Some(Self::Kyomu),
+            LIBRARY_HOST => Some(Self::Library),
+            TSUBAME_HOST => Some(Self::Tsubame),
+            GUIDE_HOST => Some(Self::StudyGuide),
             _ => None,
         }
     }
@@ -107,21 +102,15 @@ impl SchoolSite {
     /// safe page of its own.
     pub const fn start_url(self) -> &'static str {
         match self {
-            Self::SciencePortal => "https://isct.ex-tic.com/idm/user/portal/",
-            Self::ScienceLms => "https://lms.s.isct.ac.jp/2025/",
-            Self::TokyoPortal => {
-                "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja"
-            }
-            Self::TokyoMail => "https://mailv4.m.titech.ac.jp/cgi-bin/loginweb",
-            Self::Kyomu => "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
-            Self::Library => "https://request.libra.titech.ac.jp/portal/user.php?plang=jpn",
-            // The Tokyo Tech portal SSO entry; it signs in with the same
-            // GetAccess login as 教務Web instead of a mailed one-time code.
-            Self::Tsubame => "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
-            Self::Syllabus => "https://syllabus.s.isct.ac.jp/",
-            // 学修案内等一覧, where the student site's 学修案内 (理工学系) links;
-            // the guide PDFs live under www.titech.ac.jp/guide/.
-            Self::StudyGuide => "https://www.titech.ac.jp/student/students/life/resources",
+            Self::SciencePortal => EXTIC_PORTAL,
+            Self::ScienceLms => LMS_START,
+            Self::TokyoPortal => GETACCESS_START,
+            Self::TokyoMail => MAIL_START,
+            Self::Kyomu => KYOMU_ENTRY,
+            Self::Library => LIBRARY_START,
+            Self::Tsubame => TSUBAME_START,
+            Self::Syllabus => SYLLABUS_START,
+            Self::StudyGuide => GUIDE_START,
         }
     }
 }

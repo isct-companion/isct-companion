@@ -23,12 +23,14 @@ import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
 import { useRecords, type ShellRecords } from "../../platform/records";
-import type { SyncSnapshot, SyncView } from "../../generated/persistence";
+import {
+  KYOMU_PAGE_URLS,
+  type SyncSnapshot,
+  type SyncView,
+} from "../../generated/persistence";
 
-const KYOMU_REGISTRATION =
-  "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E7%A7%91%E7%9B%AE%E7%94%B3%E5%91%8A/PID1_0.aspx";
-const KYOMU_GPA =
-  "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_7.aspx";
+const KYOMU_REGISTRATION = KYOMU_PAGE_URLS.registrations;
+const KYOMU_GPA = KYOMU_PAGE_URLS.gpa;
 
 /** The Courses route: quarter planning, the one course finder, and the
  * course and offering panels. Its editors open through `courseEditors`. */

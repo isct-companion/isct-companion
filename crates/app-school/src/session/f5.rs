@@ -4,7 +4,7 @@
 
 use tool_vpn::{CookieError, SessionCookie};
 
-pub const CAMPUS_APM_HOST: &str = "apm.nap.gsic.titech.ac.jp";
+pub use app_rules::school::addresses::CAMPUS_APM_HOST;
 
 /// The helper's cookie from the APM session cookies. `MRHSession` is the
 /// session; `F5_ST` (its timers) goes along when the APM set it.
