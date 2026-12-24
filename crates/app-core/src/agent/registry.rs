@@ -80,6 +80,9 @@ pub(super) trait Tool {
     fn run(cx: &Context<'_>, args: Self::Args) -> Result<Self::Output, AgentError>;
 }
 
+/// Runs the operation and answers what an agent may see of it.
+type RunOffer = fn(&Context<'_>, &Operation, Map<String, Value>) -> Result<Value, AgentError>;
+
 /// An operation of Core's offered as a tool as it is, with its own name,
 /// arguments, level and rules (`approach/agent-tool-registry`). Offering one
 /// more is one entry of [`OFFERS`].
@@ -95,7 +98,7 @@ pub(super) struct Offer {
     /// operation's own default is for a person.
     off: Option<&'static str>,
     /// Runs it, and names what of its answer reaches a client.
-    run: fn(&Context<'_>, &Operation, Map<String, Value>) -> Result<Value, AgentError>,
+    run: RunOffer,
     output: fn() -> Map<String, Value>,
 }
 

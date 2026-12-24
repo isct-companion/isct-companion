@@ -823,7 +823,9 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
     (
         "a tool answers or does the same in an agent's own terms",
         &[
-            // today, schedule, courses, course, exams, assignment
+            // today, schedule, courses, course, exams, assignment, academic_year
+            "query.today",
+            "query.academic-year",
             "query.today-agenda",
             "query.timetable-weeks",
             "query.planning-week",
@@ -834,7 +836,9 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.lecture-list",
             "query.scheduled-courses",
             "query.workspace-overview",
-            // course_content, search_catalog
+            // course_content, lecture_search, search_catalog
+            "query.course-content",
+            "query.lecture-search",
             "query.class-days",
             "query.course-search",
             "courses.search",
@@ -913,14 +917,17 @@ fn every_operation_is_a_tool_or_says_why_not() {
             .count()
     };
     let operations = crate::operations::operations();
-    for operation in &operations {
-        assert_eq!(
-            usize::from(registry::offer(operation).is_some()) + left_out(operation),
-            1,
-            "{} must be a tool or say why not, once",
-            operation.name()
-        );
-    }
+    let unsettled: Vec<_> = operations
+        .iter()
+        .filter(|operation| {
+            usize::from(registry::offer(operation).is_some()) + left_out(operation) != 1
+        })
+        .map(|operation| operation.name())
+        .collect();
+    assert!(
+        unsettled.is_empty(),
+        "must be a tool or say why not, once: {unsettled:?}"
+    );
     for name in NOT_TOOLS.iter().flat_map(|(_, names)| *names) {
         assert!(
             operations
