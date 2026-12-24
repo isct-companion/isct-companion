@@ -11,8 +11,10 @@ use serde_json::Value;
 
 /// Class sessions marked as exams or quizzes use the same source and
 /// correction as the agenda, without laying out a day of unrelated sessions.
-/// As in the agenda, one gives way to a timetable row of its course that
-/// day; the mark stays and returns if the row goes.
+/// A marked session is listed only when the agenda of its day shows it as an
+/// exam (slotledger `kgtded`): one that gives way to a timetable row of its
+/// course, or whose slot another state decides, is not; the mark stays and
+/// returns when the slot is its again.
 pub(super) fn session_exam_views(
     workspace: &Value,
     rooms: &Rooms,
@@ -26,12 +28,13 @@ pub(super) fn session_exam_views(
         .filter(ScheduleChange::names_session)
         .filter_map(|change| session_exam_view(&sessions, term, &change))
         .filter(|view| {
-            !published.iter().any(|row| {
-                row.date == view.date
-                    && row
-                        .replaced_course()
-                        .is_some_and(|id| view.course_id.as_deref() == Some(id))
-            })
+            sessions
+                .blocks_on(&view.date, published, false)
+                .is_ok_and(|blocks| {
+                    blocks.iter().any(|block| {
+                        block.key == view.key && block.kind == OccurrenceKind::Exam
+                    })
+                })
         })
         .collect()
 }
