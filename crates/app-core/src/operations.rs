@@ -20,7 +20,10 @@ use crate::{
     workspace::{WorkspaceCommit, WorkspaceIntent},
     Core,
 };
-use app_jobs::status::SyncSnapshot;
+use app_jobs::{
+    school::{Hint, Scope},
+    status::SyncSnapshot,
+};
 use app_local::{
     backup::BackupService,
     files::{
@@ -31,6 +34,7 @@ use app_local::{
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     finder::{FinderPage, FinderRequest},
+    school::site::SchoolSite,
     views::query::WorkspaceQuery,
 };
 #[cfg(feature = "campus-printer")]
@@ -46,7 +50,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{future::Future, path::PathBuf};
+use std::{future::Future, path::PathBuf, time::Duration};
 
 /// How far an operation reaches (slotledger `j3cqr0`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -264,6 +268,25 @@ pub fn operations() -> Vec<Operation> {
         "When each kind of school data was last read and is next due",
         Level::Read,
         |core, _, _| async move { Ok(core.sync_snapshot().await) }.boxed(),
+    ));
+    list.push(single::<RefreshWanted, Refreshed>(
+        "sync",
+        "refresh",
+        "Reads the school's data again now and waits until it is read, at most five minutes; what else is due is read along. `sync` says how each source stands then",
+        Level::Network,
+        |core, _, RefreshWanted { source }| {
+            async move {
+                core.sync_hint(Hint::Refresh {
+                    scope: source.scope(),
+                });
+                let finished = core.sync.wait_quiet(REFRESH_LIMIT).await;
+                Ok(Refreshed {
+                    finished,
+                    sync: core.sync_snapshot().await,
+                })
+            }
+            .boxed()
+        },
     ));
     list.push(in_folder(
         "materials",
@@ -523,6 +546,49 @@ struct MaterialSource {
 
 const fn yes() -> bool {
     true
+}
+
+/// How long a refresh waits. What is still being read then stops with the
+/// command line, and the next one takes it up.
+const REFRESH_LIMIT: Duration = Duration::from_secs(300);
+
+#[derive(Deserialize, JsonSchema)]
+struct RefreshWanted {
+    /// What to read again; everything when left out.
+    #[serde(default)]
+    source: RefreshSource,
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum RefreshSource {
+    #[default]
+    Everything,
+    /// Courses, material and assignments.
+    Lms,
+    /// 教務Web: registrations, grades and credits.
+    Kyomu,
+    /// The calendar, exams and guides Isct-Data publishes; needs no account.
+    References,
+}
+
+impl RefreshSource {
+    fn scope(self) -> Scope {
+        let site = |site| Scope::Site { site };
+        match self {
+            Self::Everything => Scope::Everything,
+            Self::Lms => site(SchoolSite::ScienceLms),
+            Self::Kyomu => site(SchoolSite::Kyomu),
+            Self::References => Scope::References,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Refreshed {
+    /// Whether nothing was left to read before the wait ended.
+    finished: bool,
+    sync: SyncSnapshot,
 }
 
 #[derive(Deserialize, JsonSchema)]

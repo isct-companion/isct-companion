@@ -171,7 +171,9 @@ every bundle that has the release identity: a signed release, or a debug
 bundle with `ISCT_MACOS_PROVISIONING_PROFILE` set. An unsigned or development
 bundle has none.
 
-Refreshing and handing in are still to come.
+`sync refresh` reads the school's data again and returns when it is read.
+Deleting workspaces asks at the terminal first, as deleting an account does.
+Handing in is still to come.
 
 ### The development app
 

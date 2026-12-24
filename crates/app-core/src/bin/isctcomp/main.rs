@@ -3,9 +3,10 @@
 //! one added to Core is a command here without a line of its own. It parses
 //! arguments, calls Core and prints; it decides nothing itself.
 //!
-//! Answers go to stdout as JSON, failures to stderr with Core's code. It
-//! starts no background work, and goes to the network only for an operation
-//! that needs it (the school, or a campus device for `campus-printer status`).
+//! Answers go to stdout as JSON, failures to stderr with Core's code. Only
+//! `sync refresh` starts Core's background work, and only until it is done;
+//! the network is used only by an operation that needs it (the school, or a
+//! campus device for `campus-printer status`).
 //! What such an operation asks the person goes over the terminal itself,
 //! never stdin, stdout or stderr.
 #![cfg_attr(

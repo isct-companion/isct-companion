@@ -32,7 +32,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("backup.import"), &["import_backup"], &["import_backup"]),
     (Planned("backup.run-scheduled"), &["run_scheduled_task"], &[]),
     (Planned("reset"), &["reset"], &["reset"]),
-    (Planned("sync.refresh"), &["sync_hint"], &["sync_hint"]),
+    (Is("sync.refresh"), &["sync_hint"], &["sync_hint"]),
     (Is("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),
     (Is("accounts.connect"), &["connect_school", "import_school_otp", "parse_school_matrix"], &["connect_school", "import_otp", "parse_matrix_text"]),
     (Is("accounts.retry"), &["retry_school"], &["retry_school"]),
