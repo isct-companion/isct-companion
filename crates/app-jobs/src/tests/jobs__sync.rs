@@ -1447,6 +1447,47 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
 }
 
 #[tokio::test]
+async fn lease_commit_pauses_deadline() {
+    let (_engine, store) = engine("lease-commit-deadline");
+    let lease = Lease::alone(
+        store,
+        Key::new(Dataset::Reference, "calendar/2026"),
+        std::time::Duration::from_millis(50),
+    );
+    let result = lease
+        .bounded(lease.commit(|| {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            42
+        }))
+        .await;
+    assert_eq!(result.unwrap().unwrap(), 42);
+}
+
+#[tokio::test]
+async fn cancel_during_a_commit_reports_what_landed() {
+    let (_engine, store) = engine("lease-commit-cancel");
+    let lease = Lease::alone(
+        store,
+        Key::new(Dataset::Reference, "calendar/2026"),
+        std::time::Duration::from_secs(60),
+    );
+    let cancel = lease.cancel.clone();
+    let result = lease
+        .bounded(lease.commit(move || {
+            cancel.cancel();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            42
+        }))
+        .await;
+    assert_eq!(result.unwrap().unwrap(), 42);
+    // Outside a commit the cancel cuts the read at once.
+    assert!(matches!(
+        lease.bounded(std::future::pending::<()>()).await,
+        Err(crate::engine::Cut::Cancelled)
+    ));
+}
+
+#[tokio::test]
 async fn wait_idle_waits_for_a_commit_in_progress() {
     let (engine, _store) = engine("idle");
     engine.evaluate_now().await;

@@ -50,6 +50,8 @@ pub(crate) struct LeaseControl {
     paused: Box<dyn Fn() + Send + Sync>,
     /// The key read beside the lease's own committed with it.
     beside: AtomicBool,
+    /// A commit is running on a blocking thread.
+    committing: AtomicBool,
 }
 
 /// A read's time budget: running towards a deadline, or stopped with what
@@ -72,6 +74,7 @@ impl LeaseControl {
             resumed: Notify::new(),
             paused: Box::new(paused),
             beside: AtomicBool::new(false),
+            committing: AtomicBool::new(false),
         }
     }
 
@@ -102,6 +105,19 @@ impl LeaseControl {
                 },
                 Clock::Paused(_) => moved.await,
             }
+        }
+    }
+
+    /// Waits until no commit is running.
+    async fn committed(&self) {
+        loop {
+            let moved = self.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            if !self.committing.load(Ordering::Acquire) {
+                return;
+            }
+            moved.await;
         }
     }
 
@@ -171,12 +187,30 @@ impl Lease {
         control.resume();
     }
 
+    /// Runs a commit on a blocking thread, which dropping the future cannot
+    /// stop. Until it ends, the deadline is paused and a cancel waits, so a
+    /// read that landed is never recorded as timed out or cancelled.
+    pub(crate) async fn commit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, tokio::task::JoinError> {
+        self.control.committing.store(true, Ordering::Release);
+        self.control.pause();
+        let result = tokio::task::spawn_blocking(work).await;
+        self.control.committing.store(false, Ordering::Release);
+        self.control.resume();
+        result
+    }
+
     /// Races a read against its lease's cancellation and its deadline, which
-    /// a pause at a safe point moves later.
+    /// a pause at a safe point moves later. A commit in progress ends first.
     pub(crate) async fn bounded<E>(&self, work: impl Future<Output = E>) -> Result<E, Cut> {
         tokio::select! {
             biased;
-            _ = self.cancel.cancelled() => Err(Cut::Cancelled),
+            () = async {
+                self.cancel.cancelled().await;
+                self.control.committed().await;
+            } => Err(Cut::Cancelled),
             ended = work => Ok(ended),
             () = self.control.expired() => Err(Cut::Expired),
         }

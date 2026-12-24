@@ -1,10 +1,8 @@
 //! One leased read of a key: how it writes through the engine's gate, and how
 //! it ends.
 use crate::engine::{Cut, GateGuard, Lease, Pass};
-use app_local::store::sync_state::RunRecord;
 use app_local::store::{DataError, DataStore, Transaction, WorkspaceChangeSource};
 use app_rules::freshness::failure::ReadFailure;
-use app_rules::freshness::RunOutcome;
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::AccountWait;
 use chrono::{DateTime, Utc};
@@ -67,28 +65,6 @@ impl Lease {
         LeaseWriter {
             store: self.store.clone(),
             pass: self.pass.clone(),
-        }
-    }
-
-    /// The `sync_runs` row of a read that landed now.
-    pub(crate) fn run_record<'a>(
-        &'a self,
-        outcome: RunOutcome,
-        changed: usize,
-        source: &'a str,
-        finished_at: DateTime<Utc>,
-    ) -> RunRecord<'a> {
-        RunRecord {
-            run: &self.run,
-            key: &self.key,
-            started_at: self.started,
-            finished_at,
-            outcome,
-            changed,
-            requests: None,
-            bytes: None,
-            source,
-            error_kind: None,
         }
     }
 

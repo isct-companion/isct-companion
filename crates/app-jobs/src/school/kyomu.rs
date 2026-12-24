@@ -137,77 +137,78 @@ pub(crate) async fn read_kyomu_page(
         source.clone(),
     );
     let beside_read = beside.is_some();
-    let applied = tokio::task::spawn_blocking(move || {
-        writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-            let scope = match &beside {
-                Some(registered) => {
-                    let scope = registration_scope(registered);
-                    let registered_unavailable = registered.status == "unavailable";
-                    let changed = if registered_unavailable {
-                        record_kyomu_unavailable(transaction, registered).map(|()| 0)?
-                    } else if let Some(scope) = &scope {
-                        apply_kyomu_in_scope(transaction, registered, scope)?
-                    } else {
-                        apply_kyomu_payload(transaction, registered)?
-                    };
-                    let registrations = Key::new(Dataset::KyomuPage, "registrations");
-                    let source = page_url("registrations")
-                        .and_then(|url| Url::parse(&url).ok())
-                        .map(|url| freshness::source_of_url(&url))
-                        .unwrap_or_default();
-                    sync_state::record_run(
-                        transaction,
-                        &RunRecord {
-                            run: &run,
-                            key: &registrations,
-                            started_at: started,
-                            finished_at: app_infra::clock::now(),
-                            outcome: if registered_unavailable {
-                                RunOutcome::Unavailable
-                            } else {
-                                RunOutcome::Complete
+    let applied = lease
+        .commit(move || {
+            writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
+                let scope = match &beside {
+                    Some(registered) => {
+                        let scope = registration_scope(registered);
+                        let registered_unavailable = registered.status == "unavailable";
+                        let changed = if registered_unavailable {
+                            record_kyomu_unavailable(transaction, registered).map(|()| 0)?
+                        } else if let Some(scope) = &scope {
+                            apply_kyomu_in_scope(transaction, registered, scope)?
+                        } else {
+                            apply_kyomu_payload(transaction, registered)?
+                        };
+                        let registrations = Key::new(Dataset::KyomuPage, "registrations");
+                        let source = page_url("registrations")
+                            .and_then(|url| Url::parse(&url).ok())
+                            .map(|url| freshness::source_of_url(&url))
+                            .unwrap_or_default();
+                        sync_state::record_run(
+                            transaction,
+                            &RunRecord {
+                                run: &run,
+                                key: &registrations,
+                                started_at: started,
+                                finished_at: app_infra::clock::now(),
+                                outcome: if registered_unavailable {
+                                    RunOutcome::Unavailable
+                                } else {
+                                    RunOutcome::Complete
+                                },
+                                changed,
+                                requests: None,
+                                bytes: None,
+                                source: &source,
+                                error_kind: None,
                             },
-                            changed,
-                            requests: None,
-                            bytes: None,
-                            source: &source,
-                            error_kind: None,
+                        )?;
+                        scope
+                    }
+                    None => None,
+                };
+                let changed = if unavailable {
+                    record_kyomu_unavailable(transaction, &payload).map(|()| 0)?
+                } else if let Some(scope) = &scope {
+                    apply_kyomu_in_scope(transaction, &payload, scope)?
+                } else {
+                    apply_kyomu_payload(transaction, &payload)?
+                };
+                sync_state::record_run(
+                    transaction,
+                    &RunRecord {
+                        run: &run,
+                        key: &key,
+                        started_at: started,
+                        finished_at: app_infra::clock::now(),
+                        outcome: if unavailable {
+                            RunOutcome::Unavailable
+                        } else {
+                            RunOutcome::Complete
                         },
-                    )?;
-                    scope
-                }
-                None => None,
-            };
-            let changed = if unavailable {
-                record_kyomu_unavailable(transaction, &payload).map(|()| 0)?
-            } else if let Some(scope) = &scope {
-                apply_kyomu_in_scope(transaction, &payload, scope)?
-            } else {
-                apply_kyomu_payload(transaction, &payload)?
-            };
-            sync_state::record_run(
-                transaction,
-                &RunRecord {
-                    run: &run,
-                    key: &key,
-                    started_at: started,
-                    finished_at: app_infra::clock::now(),
-                    outcome: if unavailable {
-                        RunOutcome::Unavailable
-                    } else {
-                        RunOutcome::Complete
+                        changed,
+                        requests: None,
+                        bytes: None,
+                        source: &record_source,
+                        error_kind: None,
                     },
-                    changed,
-                    requests: None,
-                    bytes: None,
-                    source: &record_source,
-                    error_kind: None,
-                },
-            )?;
-            Ok::<_, IngestError>(changed)
+                )?;
+                Ok::<_, IngestError>(changed)
+            })
         })
-    })
-    .await;
+        .await;
     drop(permit);
     match applied {
         Ok(Ok(changed)) => {

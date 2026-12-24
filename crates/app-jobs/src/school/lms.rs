@@ -187,35 +187,36 @@ async fn lms_commit(lease: &Lease, read: LmsRead) -> KeyEnd {
     let source = moodle::source(lease.key.dataset);
     let writer = lease.writer();
     let (key, run, started) = (lease.key.clone(), lease.run.clone(), lease.started);
-    let applied = tokio::task::spawn_blocking(move || {
-        writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-            let now = app_infra::clock::now();
-            let changed = match &read {
-                LmsRead::Enrolment(read) => apply_lms_enrolment(transaction, read, now),
-                LmsRead::Deadlines(read) => apply_lms_deadlines(transaction, read, now),
-                LmsRead::Course(read) => apply_lms_course(transaction, read, now),
-                LmsRead::Assign(read) => apply_lms_assign(transaction, read, now),
-                LmsRead::History(read) => apply_lms_history(transaction, read, now),
-            }?;
-            sync_state::record_run(
-                transaction,
-                &RunRecord {
-                    run: &run,
-                    key: &key,
-                    started_at: started,
-                    finished_at: now,
-                    outcome: RunOutcome::Complete,
-                    changed,
-                    requests: None,
-                    bytes: None,
-                    source,
-                    error_kind: None,
-                },
-            )?;
-            Ok::<_, IngestError>(changed)
+    let applied = lease
+        .commit(move || {
+            writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
+                let now = app_infra::clock::now();
+                let changed = match &read {
+                    LmsRead::Enrolment(read) => apply_lms_enrolment(transaction, read, now),
+                    LmsRead::Deadlines(read) => apply_lms_deadlines(transaction, read, now),
+                    LmsRead::Course(read) => apply_lms_course(transaction, read, now),
+                    LmsRead::Assign(read) => apply_lms_assign(transaction, read, now),
+                    LmsRead::History(read) => apply_lms_history(transaction, read, now),
+                }?;
+                sync_state::record_run(
+                    transaction,
+                    &RunRecord {
+                        run: &run,
+                        key: &key,
+                        started_at: started,
+                        finished_at: now,
+                        outcome: RunOutcome::Complete,
+                        changed,
+                        requests: None,
+                        bytes: None,
+                        source,
+                        error_kind: None,
+                    },
+                )?;
+                Ok::<_, IngestError>(changed)
+            })
         })
-    })
-    .await;
+        .await;
     match applied {
         Ok(Ok(changed)) => KeyEnd::Done { changed },
         Ok(Err(Gated::Stale)) => KeyEnd::Stale,
