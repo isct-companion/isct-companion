@@ -662,10 +662,11 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         shown(&data, "2026-06-03"),
         [block("intensive-2026-06-03", "10:45")]
     );
-    // A change names one of the day's sessions: moving the cancelled weekly
-    // class leaves the added one where it is, and the other way round.
+    // Moving the cancelled weekly class away leaves the date added over it as
+    // a class of its own. Moving the added date moves the one session the
+    // two make (kgtded), and the cancelled class goes with it.
     data["intensiveSchedules"][0]["days"][1]["periods"] = json!([9, 10]);
-    for (moved, stays) in [("weekly-1", "extra"), ("extra", "weekly-1")] {
+    for (moved, stays) in [("weekly-1", Some("extra")), ("extra", None)] {
         let key = format!("course-{moved}-2026-04-14");
         data["scheduleOverrides"] = stored_rows(
             "scheduleOverrides",
@@ -677,13 +678,12 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
             .iter()
             .map(|row| row.key.clone())
             .collect();
-        assert_eq!(
-            left,
-            [
-                format!("course-{stays}-2026-04-14"),
-                "intensive-2026-04-14".to_owned()
-            ]
-        );
+        let mut expected: Vec<String> = stays
+            .map(|stays| format!("course-{stays}-2026-04-14"))
+            .into_iter()
+            .collect();
+        expected.push("intensive-2026-04-14".to_owned());
+        assert_eq!(left, expected);
     }
     // Once the weekly class is moved off its day, a day added there is the
     // day's class.
@@ -818,7 +818,8 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
         "08:50", "09:05", "09:20", "09:35", "09:50", "10:05", "10:20",
     ];
     for index in 0..6 {
-        rows.push(json!({"days":[1],"periods":[1,2],"room":format!("M-10{index}")}));
+        let first = 2 * index + 1;
+        rows.push(json!({"days":[1],"periods":[first, first + 1],"room":format!("M-10{index}")}));
         moves.push(json!({"id":format!("move-{index}"),"targetKey":format!("course-weekly-{index}-2026-04-13"),"targetKind":"course","date":"2026-04-14","startTime":quarters[index],"endTime":quarters[index + 1],"title":format!("Class {index}"),"hidden":false}));
     }
     moves.reverse();
@@ -3574,15 +3575,9 @@ fn a_course_has_one_session_per_slot_in_one_state() {
             one(later, SessionMark::Cancelled)
         );
     }
-    // Left alone, an exam-week session stays cancelled and can be marked as
-    // running: the weekly one on the day the added one moved away from.
-    let weekly = "course-weekly-0-2026-06-08";
-    assert_eq!(
-        shown(&data, "2026-06-08"),
-        one(weekly, SessionMark::Cancelled)
-    );
-    mark_session(&mut data, weekly, "class");
-    assert_eq!(shown(&data, "2026-06-08"), one(weekly, SessionMark::Class));
+    // The date added over the exam-week session and that session are one
+    // session (kgtded): moved away as the exam, it leaves nothing behind.
+    assert!(shown(&data, "2026-06-08").is_empty());
     // An exam of the timetable the person cancelled holds its slot cancelled
     // in every view: the weekly class it replaced does not come back beside
     // it, nor alone where cancelled sessions are left out.

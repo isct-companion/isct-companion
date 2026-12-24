@@ -201,7 +201,8 @@ impl Base {
         hits.next().is_none().then_some(one)
     }
 
-    pub(super) fn canonical(&self, slot: Slot) -> Slot {
+    /// The lesson a slot names, or the slot itself when it names none.
+    pub fn canonical(&self, slot: Slot) -> Slot {
         self.identity(slot).unwrap_or(slot)
     }
 
@@ -210,6 +211,10 @@ impl Base {
             || slot
                 .span(&self.clock)
                 .is_ok_and(|span| self.ambiguous_spans.iter().any(|a| overlaps(*a, span)))
+    }
+
+    pub fn course(&self) -> &str {
+        &self.course
     }
 
     pub fn get(&self, slot: Slot) -> Option<&Lesson> {

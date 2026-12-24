@@ -13,6 +13,7 @@ mod change;
 mod sessions;
 
 mod day;
+mod layered;
 mod planning;
 #[cfg(any(test, feature = "agent"))]
 pub mod problems;

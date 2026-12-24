@@ -88,6 +88,10 @@ impl UserEdits {
     pub fn len(&self) -> usize {
         self.changes.len()
     }
+    /// The slots the person changed, each where they made the change.
+    pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.changes.iter().map(|(&key, d)| d.bound(key))
+    }
     fn replace(&self, original: Slot, delta: Delta) -> Self {
         let mut next = self.clone();
         if delta.active() {

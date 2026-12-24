@@ -31,11 +31,11 @@ pub(crate) struct CourseSessions<'a> {
     pub(crate) range: Option<QuarterRange>,
     pub(super) periods: Vec<TeachingPeriod>,
     /// By session key, in order: sessions moved to one day keep that order.
-    changes: BTreeMap<String, ScheduleChange>,
+    pub(super) changes: BTreeMap<String, ScheduleChange>,
     /// The keys of the sessions a change puts on another day, by that day.
-    moved: HashMap<String, Vec<String>>,
+    pub(super) moved: HashMap<String, Vec<String>>,
     /// When each stored change was last saved, by its target key.
-    changed_at: HashMap<String, String>,
+    pub(super) changed_at: HashMap<String, String>,
     intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
 }
@@ -108,20 +108,6 @@ impl<'a> CourseSessions<'a> {
         Ok(blocks)
     }
 
-    /// When the person last changed the session or exam `key`.
-    pub(super) fn changed(&self, key: &str) -> Changed {
-        match self.changed_at.get(key) {
-            Some(at) => Changed {
-                drafted: false,
-                at: at.clone(),
-            },
-            None => Changed {
-                drafted: true,
-                at: String::new(),
-            },
-        }
-    }
-
     /// Slotledger `kgtded`: the course's other class sessions in the slot
     /// the session `key` holds, as its stored change puts it, that carry a
     /// change of the person's. Saving a change to `key` clears theirs, so the
@@ -170,7 +156,11 @@ impl<'a> CourseSessions<'a> {
 
     /// The sessions the courses have on `date` before any change of the
     /// person's, course by course; with `only`, the one under that key.
-    fn sources(&self, date: &str, only: Option<&str>) -> Result<Vec<Occurrence>, RuleError> {
+    pub(super) fn sources(
+        &self,
+        date: &str,
+        only: Option<&str>,
+    ) -> Result<Vec<Occurrence>, RuleError> {
         let Some(day) = self.day(date)? else {
             return Ok(Vec::new());
         };
@@ -392,15 +382,6 @@ pub(crate) fn slot_rivals(
         Some((sessions, _)) => sessions.slot_rivals(key),
         None => Ok(Vec::new()),
     }
-}
-
-/// When the person last changed a session, to tell two of their changes in
-/// one slot apart; older orders first. A change still being drafted has no
-/// stored time and is the latest.
-#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct Changed {
-    drafted: bool,
-    at: String,
 }
 
 /// The course and the meeting behind the weekly class session `key` names, the
