@@ -5,11 +5,12 @@ use crate::course_files::{
     materials::{Material, MaterialFailure},
     CourseFiles,
 };
+#[cfg(feature = "agent")]
+use app_local::files::workspaces::{digest, SubmitFile, SUBMIT_DIR};
 use app_local::files::{
     materials::course_folder,
     workspaces::{
-        digest, Attachment, HandInError, PreparedUpload, SubmitFile, WorkspaceError, WorkspaceInfo,
-        Workspaces, SUBMIT_DIR,
+        Attachment, HandInError, PreparedUpload, WorkspaceError, WorkspaceInfo, Workspaces,
     },
 };
 use app_rules::{
@@ -26,6 +27,7 @@ use app_rules::{
 #[cfg(feature = "agent")]
 use app_school::moodle::submission;
 use serde::Serialize;
+#[cfg(feature = "agent")]
 use std::path::Path;
 
 #[derive(Clone, Debug, Serialize)]
@@ -246,6 +248,7 @@ impl AssignmentWorkspaces {
     }
 
     /// `submit/` with each file's size and digest; `None` without a workspace.
+    #[cfg(feature = "agent")]
     pub(crate) fn status(
         &self,
         assignment: &str,

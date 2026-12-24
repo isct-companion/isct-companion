@@ -891,6 +891,9 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.set-lesson-marks",
             // campus_printer
             "campus-printer.status",
+            // assignment, workspace_status, workspace_create
+            "workspaces.show",
+            "workspaces.create",
         ],
     ),
     (
@@ -937,11 +940,18 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "commit.mark-all-recent-seen",
             "commit.dismiss-announcement",
             "materials.folder",
+            "materials.choose-folder",
+            // How the app's own hand-in packs `submit`; submission_prepare
+            // takes the files as they are.
+            "workspaces.set-submission",
             "backup.export",
             "reset-preview",
         ],
     ),
-    ("deletes what the person wrote", &["notes.move"]),
+    (
+        "deletes what the person wrote",
+        &["notes.move", "workspaces.delete", "workspaces.clean"],
+    ),
     (
         "signing in and out is the person's own, and takes their secrets",
         &["accounts"],

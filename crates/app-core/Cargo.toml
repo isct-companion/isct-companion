@@ -13,9 +13,10 @@ desktop-workspaces = ["app-rules/desktop-workspaces", "app-local/desktop-workspa
 mobile-reminders = ["app-jobs/mobile-reminders", "app-rules/mobile-reminders"]
 # The list of Core's operations and the schemas of their arguments, which the
 # command line and the MCP tools are made from.
-operations = ["dep:schemars", "app-rules/operations", "app-local/operations", "app-school/operations"]
+# Only the desktops have either, so it holds their assignment workspaces.
+operations = ["dep:schemars", "desktop-workspaces", "app-rules/operations", "app-local/operations", "app-school/operations"]
 # The tools of the local MCP server; only the desktop serves one.
-agent = ["app-jobs/agent", "operations", "desktop-workspaces", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent", "campus-printer"]
+agent = ["app-jobs/agent", "operations", "app-infra/agent", "app-rules/agent", "app-local/agent", "app-school/agent", "campus-printer"]
 ts = ["app-jobs/ts", "dep:ts-rs", "tool-matrix/ts", "app-rules/ts", "app-school/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS

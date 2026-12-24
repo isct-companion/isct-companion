@@ -12,28 +12,41 @@ pub(crate) mod schema;
 
 use schema::input_schema;
 
-use crate::{course_files::CourseFiles, reset::ResetScope, workspace::WorkspaceIntent, Core};
+use crate::{
+    assignments::workspaces::{CreatedWorkspace, HandInView},
+    course_files::CourseFiles,
+    read_models::schedule::ScheduleQuerySnapshot,
+    reset::{ResetReport, ResetScope},
+    workspace::{WorkspaceCommit, WorkspaceIntent},
+    Core,
+};
+use app_jobs::status::SyncSnapshot;
 use app_local::{
     backup::BackupService,
-    files::notes::{section_folder, CourseFolder},
+    files::{
+        notes::{section_folder, CourseFolder},
+        workspaces::WorkspaceInfo,
+    },
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
-    finder::FinderRequest,
+    finder::{FinderPage, FinderRequest},
     views::query::WorkspaceQuery,
 };
+#[cfg(feature = "campus-printer")]
+use app_school::printer::CampusPrinterStatus;
 use app_school::session::{
     auth::{
         import_otp, parse_matrix_text, OtpImportError, SchoolAuthProfile, SchoolCredentialStatus,
         SchoolCredentials, MATRIX_ROWS,
     },
-    SchoolSessionSnapshot,
+    SchoolConnectOutcome, SchoolSessionSnapshot,
 };
 use futures_util::future::{BoxFuture, FutureExt};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::future::Future;
+use std::{future::Future, path::PathBuf};
 
 /// How far an operation reaches (slotledger `j3cqr0`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -100,12 +113,18 @@ pub trait Person: Send + Sync {
 }
 
 type Answer = Result<Value, CoreFailure>;
-type Run = for<'a> fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>;
+/// What an operation does, in its own types: `T` it takes, `R` it answers.
+type Run<T, R> = for<'a> fn(&'a Core, &'a dyn Person, T) -> BoxFuture<'a, Result<R, CoreFailure>>;
+type RunOnCore = Box<
+    dyn for<'a> Fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>
+        + Send
+        + Sync,
+>;
 type RunInFolder =
     Box<dyn Fn(CourseFiles, Map<String, Value>) -> BoxFuture<'static, Answer> + Send + Sync>;
 
 enum Runs {
-    OnCore(Run),
+    OnCore(RunOnCore),
     /// Needs the person's course folder and nothing else of Core, so the
     /// agent's tools run it as it is.
     InFolder(RunInFolder),
@@ -182,7 +201,7 @@ impl Operation {
         &self,
         arguments: Map<String, Value>,
     ) -> Result<WorkspaceIntent, CoreFailure> {
-        intent(self.taken(arguments)?)
+        drafted(parse(self.taken(arguments)?)?)
     }
 
     fn taken(&self, mut arguments: Map<String, Value>) -> Result<Map<String, Value>, CoreFailure> {
@@ -206,55 +225,45 @@ impl Operation {
 
 /// Every operation, by domain.
 pub fn operations() -> Vec<Operation> {
-    let mut list = variants::<WorkspaceQuery>("query", Level::Read, |core, _, arguments| {
-        async move {
-            answer(
-                &core
-                    .schedule_query(vec![parse(arguments)?])
-                    .map_err(coded)?,
-            )
-        }
-        .boxed()
-    });
-    list.extend(variants::<WorkspaceIntent>(
+    let mut list = variants::<WorkspaceQuery, ScheduleQuerySnapshot>(
+        "query",
+        Level::Read,
+        |core, _, query| async move { core.schedule_query(vec![query]).map_err(coded) }.boxed(),
+    );
+    list.extend(variants::<WorkspaceIntent, WorkspaceCommit>(
         "commit",
         Level::Local,
-        |core, _, arguments| {
-            async move { answer(&core.workspace.commit(intent(arguments)?).map_err(coded)?) }
-                .boxed()
+        |core, _, intent| {
+            async move { core.workspace.commit(drafted(intent)?).map_err(coded) }.boxed()
         },
     ));
-    list.push(single::<FinderRequest>(
+    list.push(single::<FinderRequest, FinderPage>(
         "courses",
         "search",
         "Search the year's course catalog",
         Level::Read,
-        |core, _, arguments| {
-            async move { answer(&core.finder_query(parse(arguments)?).map_err(coded)?) }.boxed()
-        },
+        |core, _, request| async move { core.finder_query(request).map_err(coded) }.boxed(),
     ));
-    list.push(single::<NoArguments>(
+    list.push(single::<NoArguments, Value>(
         "backup",
         "export",
         "The person's own records as a backup file holds them",
         Level::Read,
         |core, _, _| {
             async move {
-                answer(
-                    &BackupService::new(core.store.clone())
-                        .snapshot()
-                        .map_err(coded)?,
-                )
+                BackupService::new(core.store.clone())
+                    .snapshot()
+                    .map_err(coded)
             }
             .boxed()
         },
     ));
-    list.push(single::<NoArguments>(
+    list.push(single::<NoArguments, SyncSnapshot>(
         "sync",
         "status",
         "When each kind of school data was last read and is next due",
         Level::Read,
-        |core, _, _| async move { answer(&core.sync_snapshot().await) }.boxed(),
+        |core, _, _| async move { Ok(core.sync_snapshot().await) }.boxed(),
     ));
     list.push(in_folder(
         "materials",
@@ -262,6 +271,19 @@ pub fn operations() -> Vec<Operation> {
         "The folder course files and notes are kept in",
         Level::Read,
         |files, NoArguments {}| async move { files.info().map_err(coded) },
+    ));
+    list.push(in_folder(
+        "materials",
+        "choose-folder",
+        "Keeps course files, notes and assignment workspaces in another folder from now on, or in the app's own again without one; what the folder before holds stays there",
+        Level::Local,
+        |files, chosen: ChosenFolder| async move {
+            // The app's own picker only offers folders that exist.
+            if let Some(folder) = chosen.folder.as_deref().filter(|folder| !folder.is_dir()) {
+                return Err(invalid(format!("{} is not a folder", folder.display())));
+            }
+            files.choose(chosen.folder.as_deref()).map_err(coded)
+        },
     ));
     list.push(in_folder(
         "materials",
@@ -338,7 +360,76 @@ pub fn operations() -> Vec<Operation> {
                 .map_err(coded)
         },
     ));
-    list.push(single::<NoArguments>(
+    list.push(single::<AssignmentKey, HandInView>(
+        "workspaces",
+        "show",
+        "An assignment's workspace folder, when it has one, and how the assignment can be handed in",
+        Level::Read,
+        |core, _, AssignmentKey { assignment }| {
+            async move { core.assignment_workspaces.hand_in(&assignment).map_err(coded) }.boxed()
+        },
+    ));
+    list.push(single::<AssignmentKey, CreatedWorkspace>(
+        "workspaces",
+        "create",
+        "Makes an assignment's workspace folder with its attachments, `ASSIGNMENT.md` and an empty `submit` folder, or answers the one it has; an attachment that could not be downloaded is listed as missing",
+        Level::Network,
+        |core, _, AssignmentKey { assignment }| {
+            async move {
+                core.assignment_workspaces
+                    .create(&assignment)
+                    .await
+                    .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<SubmissionForm, WorkspaceInfo>(
+        "workspaces",
+        "set-submission",
+        "Whether a workspace's `submit` folder is handed in as one ZIP, and the ZIP's name",
+        Level::Local,
+        |core, _, form| {
+            async move {
+                core.assignment_workspaces
+                    .at()
+                    .and_then(|all| all.set_submission(&form.path, form.zip, &form.zip_name))
+                    .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<WorkspacePath, ()>(
+        "workspaces",
+        "delete",
+        "Deletes a workspace folder with everything in it, the person's own files too",
+        Level::Confirmed,
+        |core, _, WorkspacePath { path }| {
+            async move {
+                core.assignment_workspaces
+                    .at()
+                    .and_then(|all| all.delete(&path))
+                    .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<NoArguments, usize>(
+        "workspaces",
+        "clean",
+        "Deletes every workspace folder nothing changed in for a month, and answers how many",
+        Level::Confirmed,
+        |core, _, _| {
+            async move {
+                core.assignment_workspaces
+                    .at()
+                    .and_then(|all| all.clean())
+                    .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<NoArguments, SchoolAccounts>(
         "accounts",
         "status",
         "The school accounts: which credentials are saved, and how each one's sign-in stands",
@@ -354,7 +445,7 @@ pub fn operations() -> Vec<Operation> {
                 .await
                 .map_err(|error| CoreFailure::new(ErrorCode::Internal, error.to_string()))?
                 .map_err(coded)?;
-                answer(&SchoolAccounts {
+                Ok(SchoolAccounts {
                     credentials,
                     session: core.school_session(),
                 })
@@ -362,53 +453,51 @@ pub fn operations() -> Vec<Operation> {
             .boxed()
         },
     ));
-    list.push(single::<AccountLogin>(
+    list.push(single::<AccountLogin, SchoolConnectOutcome>(
         "accounts",
         "connect",
         "Signs in to a school account and saves it once the school accepts it; only the answer `connected` saved it. Asks for the password and the OTP setup or the Matrix, which are no arguments; one left blank stays as saved",
         Level::Network,
-        |core, person, arguments| {
+        |core, person, AccountLogin { profile, username }| {
             async move {
-                let AccountLogin { profile, username } = parse(arguments)?;
                 let credentials = typed(person, profile, username)?;
-                answer(
-                    &core
-                        .connect_school(profile, credentials)
-                        .await
-                        .map_err(coded)?,
-                )
+                core.connect_school(profile, credentials)
+                    .await
+                    .map_err(coded)
             }
             .boxed()
         },
     ));
-    list.push(single::<Account>(
+    list.push(single::<Account, SchoolSessionSnapshot>(
+        "accounts",
+        "retry",
+        "Signs in to a school account once more with the credentials saved now, after one that failed or was refused; the answer says how the account then stands",
+        Level::Network,
+        |core, _, Account { profile }| {
+            async move { Ok(core.retry_school(profile).await) }.boxed()
+        },
+    ));
+    list.push(single::<Account, bool>(
         "accounts",
         "delete",
         "Signs a school account out and deletes its saved credentials, from the person's other Apple devices too where iCloud Keychain keeps them",
         Level::Confirmed,
-        |core, _, arguments| {
-            async move {
-                let Account { profile } = parse(arguments)?;
-                answer(&core.delete_credentials(profile).await.map_err(coded)?)
-            }
-            .boxed()
+        |core, _, Account { profile }| {
+            async move { core.delete_credentials(profile).await.map_err(coded) }.boxed()
         },
     ));
     #[cfg(feature = "campus-printer")]
-    list.push(single::<NoArguments>(
+    list.push(single::<NoArguments, CampusPrinterStatus>(
         "campus-printer",
         "status",
         "Whose student ID campus print jobs bill, whether the printer answers on this network, and whether the system has the app's printer queue",
         Level::Read,
-        |core, _, _| async move { answer(&core.campus_printer_status().await) }.boxed(),
+        |core, _, _| async move { Ok(core.campus_printer_status().await) }.boxed(),
     ));
-    list.extend(variants::<ResetScope>(
+    list.extend(variants::<ResetScope, ResetReport>(
         "reset-preview",
         Level::Read,
-        |core, _, arguments| {
-            async move { answer(&core.reset_preview(parse(arguments)?).await.map_err(coded)?) }
-                .boxed()
-        },
+        |core, _, scope| async move { core.reset_preview(scope).await.map_err(coded) }.boxed(),
     ));
     list
 }
@@ -434,6 +523,35 @@ struct MaterialSource {
 
 const fn yes() -> bool {
     true
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ChosenFolder {
+    /// The folder's whole path; the app's own folder when left out.
+    folder: Option<PathBuf>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct AssignmentKey {
+    /// The assignment's `id`.
+    assignment: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct WorkspacePath {
+    /// The workspace's `path`, as `workspaces show` answers it.
+    path: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct SubmissionForm {
+    /// The workspace's `path`, as `workspaces show` answers it.
+    path: String,
+    zip: bool,
+    /// The folder's own name when left out.
+    #[serde(default)]
+    zip_name: String,
 }
 
 #[derive(Serialize)]
@@ -564,14 +682,18 @@ fn lesson(course_id: String, section_id: u64) -> CourseFolder {
 }
 
 /// One operation per variant of a type tagged by `kind`.
-fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<Operation> {
+fn variants<T, R>(domain: &'static str, level: Level, run: Run<T, R>) -> Vec<Operation>
+where
+    T: DeserializeOwned + JsonSchema + 'static,
+    R: Serialize + 'static,
+{
     let Some(Value::Array(variants)) = input_schema::<T>().remove("oneOf") else {
         return Vec::new();
     };
     variants
         .iter()
         .filter_map(|variant| {
-            let mut operation = described(domain, level, variant, Runs::OnCore(run));
+            let mut operation = described(domain, level, variant, on_core(run));
             let kind = operation.arguments.remove("kind")?;
             let kind = kind.get("const")?.as_str()?.to_owned();
             operation.required.retain(|name| name != "kind");
@@ -582,13 +704,19 @@ fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<
         .collect()
 }
 
-fn single<T: JsonSchema>(
+/// One operation, declared whole: its name, what it says it does, how far it
+/// reaches, the type it takes and the type it answers.
+fn single<T, R>(
     domain: &'static str,
     action: &str,
     about: &str,
     level: Level,
-    run: Run,
-) -> Operation {
+    run: Run<T, R>,
+) -> Operation
+where
+    T: DeserializeOwned + JsonSchema + 'static,
+    R: Serialize + 'static,
+{
     Operation {
         action: action.into(),
         about: about.into(),
@@ -596,9 +724,21 @@ fn single<T: JsonSchema>(
             domain,
             level,
             &Value::Object(input_schema::<T>()),
-            Runs::OnCore(run),
+            on_core(run),
         )
     }
+}
+
+/// The one place an operation's types meet the JSON its entries speak.
+fn on_core<T, R>(run: Run<T, R>) -> Runs
+where
+    T: DeserializeOwned + 'static,
+    R: Serialize + 'static,
+{
+    Runs::OnCore(Box::new(move |core, person, arguments| {
+        let work = parse(arguments).map(|arguments| run(core, person, arguments));
+        async move { answer(&work?.await?) }.boxed()
+    }))
 }
 
 /// An operation that needs the course folder alone.
@@ -681,8 +821,8 @@ fn parse<T: DeserializeOwned>(arguments: Map<String, Value>) -> Result<T, CoreFa
     serde_json::from_value(Value::Object(arguments)).map_err(|error| invalid(error.to_string()))
 }
 
-fn intent(arguments: Map<String, Value>) -> Result<WorkspaceIntent, CoreFailure> {
-    let intent: WorkspaceIntent = parse(arguments)?;
+/// `intent`, unless the draft it carries is one no form would send.
+fn drafted(intent: WorkspaceIntent) -> Result<WorkspaceIntent, CoreFailure> {
     intent
         .check_draft()
         .map_err(|error| invalid(format!("draft: {error}")))?;
