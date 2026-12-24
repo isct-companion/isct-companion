@@ -43,30 +43,82 @@ export function useSchoolWebPage(site: SchoolSite | undefined) {
   return page?.site === site ? page : undefined;
 }
 
+/** What can start or end a movement of the view's place on the page. An
+ * animation with a delay is announced again when it begins to move, and its
+ * end corrects one that crept too slowly to keep the frames going. */
+const MOVES = [
+  "resize",
+  "scroll",
+  "transitionrun",
+  "transitionstart",
+  "transitionend",
+  "transitioncancel",
+  "animationstart",
+  "animationend",
+  "animationcancel",
+] as const;
+
+/** Frames without a change after which the view counts as at rest. */
+const RESTING_FRAMES = 10;
+
 /**
- * Keeps the native school view over `element` wherever it actually is. A
- * resize is not the only way it moves (a pane slides in, an outline reflows,
- * a notice appears above it), so its rectangle is read every frame and sent
- * only when it changed, once `ready` says the view is open. Returns the stop.
+ * Keeps the open native school view over `element` wherever it actually is.
+ * A resize is not the only way it moves (a pane slides in, the page enters,
+ * a list scrolls), so while something may be moving its rectangle is read
+ * every frame and sent when it changed; at rest no frame runs. `element` fills
+ * what its siblings leave, so a notice above it or a pane beside it resizes
+ * it. A send that failed is tried again within the same frames and at the
+ * next movement. Returns the stop.
  */
-export function followBounds(
-  element: () => HTMLElement | null,
-  ready: () => boolean,
-) {
+export function followBounds(element: HTMLElement) {
+  let seen = "";
   let sent = "";
+  let resting = 0;
   let frame = 0;
   const follow = () => {
-    const rect = element()?.getBoundingClientRect();
-    const next = rect ? schoolWebBounds(rect, window) : undefined;
-    const key = next ? JSON.stringify(next) : "";
-    if (ready() && next && key !== sent && !schoolWebExit.pending) {
+    const next = schoolWebBounds(element.getBoundingClientRect(), window);
+    const key = JSON.stringify(next);
+    // Nothing is sent while the app hides the view; wait for that to settle.
+    const leaving = schoolWebExit.pending;
+    resting = key === seen && !leaving ? resting + 1 : 0;
+    seen = key;
+    if (key !== sent && !leaving) {
       sent = key;
       void desktopBridge?.setSchoolWebBounds?.(next).catch(() => (sent = ""));
     }
-    frame = requestAnimationFrame(follow);
+    frame = resting < RESTING_FRAMES ? requestAnimationFrame(follow) : 0;
   };
-  frame = requestAnimationFrame(follow);
-  return () => cancelAnimationFrame(frame);
+  const wake = () => {
+    resting = 0;
+    frame ||= requestAnimationFrame(follow);
+  };
+
+  const listening = new AbortController();
+  const { signal } = listening;
+  for (const move of MOVES)
+    window.addEventListener(move, wake, { capture: true, signal });
+  const resized = new ResizeObserver(wake);
+  resized.observe(element);
+  // Another display scale moves the physical bounds (`schoolWebBounds`) even
+  // when the page's own size stays; each query reports leaving one scale.
+  const watchScale = () =>
+    window
+      .matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+      .addEventListener(
+        "change",
+        () => {
+          wake();
+          watchScale();
+        },
+        { once: true, signal },
+      );
+  watchScale();
+  wake();
+  return () => {
+    listening.abort();
+    resized.disconnect();
+    cancelAnimationFrame(frame);
+  };
 }
 
 /** The rectangle `element` gives the native view now, for opening it. */
