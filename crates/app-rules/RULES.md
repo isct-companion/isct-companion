@@ -11,6 +11,11 @@ slotledger is right: correct this file in the same change that notices it.
 
 ## Class sessions
 
+The person's changes are records, each with its own id, naming the lesson
+they change (a published one by its slot, or one the person added); what the
+person says about a lesson is each field from the record that wrote it last
+(decision `ftq4h5`). Two records never compete for a slot as a key.
+
 Code: `src/schedule/session_diff/` (the person's layer is stored and synced by `src/merge/session_diff/`).
 
 ### One course, one time slot, one state
@@ -26,9 +31,12 @@ with one state: class, quiz, exam or cancelled.
   slot.
 - Overlap groups transitively: if A overlaps B and B overlaps C, all three
   are one slot.
-- Within a slot, published sources are combined by their priority. Records
-  that cannot be combined make the slot ambiguous; array order never picks
-  one.
+- Within a slot, published sources are combined by their priority. Rows one
+  source gives over one time are one lesson whose time spans them all: the
+  catalog lists プログラミング創造演習 on Mondays as 5–8 and 7–8 in M-156,
+  which is one session in periods 5–8. Where such rows state a field
+  differently, the lesson still shows, with the first row's value, and the
+  field is left for the person to settle; a lesson is never hidden for it.
 - The resolver keeps the invariant when it reads. Writes do not clear other
   edits in the same slot.
 
@@ -74,7 +82,7 @@ before.
 | A session moved to another day | It takes place there: a cancellation by the calendar or the exam timetable belongs to its own day |
 | A session given another time or room on the same day | Still cancelled, if its day cancels it |
 | An exam timetable row for the course that day | The course's weekly sessions at other times are cancelled, and stay in the calendar; only the person's mark makes one run |
-| A date added where the person moved the session away | Another session, shown on its own |
+| A date added where the person moved the session away | A lesson of the person's own, beside the moved one |
 | A date added over a session, then moved away itself | The one session the two make moves with it |
 | Several records on one slot | Applied in the order they were saved, so each field holds the latest saved value, as synced records do |
 
