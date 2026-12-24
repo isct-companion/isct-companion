@@ -56,3 +56,27 @@ weekly class is cancelled because of the exam period. The exam takes the
 Why not prompt on every overlap: a cancelled session carries nothing the
 person could lose, and a prompt there would block the most common move,
 putting an exam into a week the school has cleared for exams.
+
+### Reading today's stored records into the layers
+
+Decision: `j3nsh5`. Code: `src/schedule/occurrence/layered.rs`.
+
+Until the storage changes shape, the stored session changes
+(`scheduleOverrides`) and added class dates (`extraClasses`) are read into the
+person's layer, and the weekly timetable, intensive days and exam timetable
+into the published layers. Where the old records allowed two readings, the
+reader picks the one that never hides a class:
+
+| Stored records | Read as |
+| --- | --- |
+| A date added on a day the calendar cancelled the class | That session marked as running, drawn under the added date's key |
+| A session moved to another day | It takes place there, whatever cancelled it on its own day |
+| An exam timetable row for the course that day | It replaces the course's weekly sessions at other times; one the person moved, re-roomed or marked as running stays beside it |
+| A date added where the person moved the session away | A class of its own on that date |
+| A date added over a session, then moved away itself | The one session the two make moves with it |
+| Several records on one slot | Applied in turn: cancelled ones first, then the ones that run, each kind oldest first; the slot is drawn under the last one's key |
+
+Example: on Monday 8 February an exam-period cancellation and a date the
+person added share 15:25. The person marks the added date as the exam and
+moves it to Thursday 4 February. Both records belong to one session, so
+nothing is left on the 8th, and the 4th shows the exam alone.
