@@ -4,11 +4,52 @@ use super::*;
 
 use crate::layered::{against, apply_edit, rebase, stale};
 
+/// When a record's field was last written: the hybrid logical clock of
+/// `merge::edit_history` (milliseconds, the revision a version without the
+/// clock wrote, the device). Later is greater.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Ord, PartialOrd)]
+pub struct Stamp(pub i64, pub u64, pub String);
+
+/// One record of the person's changes (slotledger `ftq4h5`): its own id, the
+/// lesson it changes, and its values with the time each was written. A unit
+/// the record names in `written` but holds no value for was cleared then; a
+/// unit it neither holds nor names says nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub target: Target,
+    pub delta: Delta,
+    pub at: Stamp,
+    pub written: BTreeMap<String, Stamp>,
+}
+
+impl Record {
+    fn stamp(&self, unit: &str) -> Option<&Stamp> {
+        self.written
+            .get(unit)
+            .or_else(|| self.delta.has_unit(unit).then_some(&self.at))
+    }
+}
+
+/// The person's layer of one course: their records, and what they say about
+/// each lesson, field by field from the latest record that wrote it. Two
+/// layers are equal when they say the same: a preview's draft ids and times
+/// are not the stored ones.
+#[derive(Clone, Debug)]
 pub struct UserEdits {
     pub(crate) course: String,
-    pub(crate) changes: BTreeMap<Slot, Delta>,
+    pub(crate) records: BTreeMap<String, Record>,
+    pub(crate) changes: BTreeMap<Target, Delta>,
 }
+
+impl PartialEq for UserEdits {
+    fn eq(&self, other: &Self) -> bool {
+        self.course == other.course && self.changes == other.changes
+    }
+}
+impl Eq for UserEdits {}
+
+/// The id a record gets until the store writes it and gives it its own.
+const DRAFT_ID: &str = "draft:";
 
 #[derive(Clone, Debug)]
 pub struct Form {
@@ -40,34 +81,132 @@ impl UserEdits {
     pub fn empty(course: &str) -> Self {
         Self {
             course: course.into(),
+            records: BTreeMap::new(),
             changes: BTreeMap::new(),
         }
     }
+
+    /// The layer the person's `records` make.
+    pub fn from_records(course: &str, records: BTreeMap<String, Record>) -> Self {
+        let mut user = Self {
+            course: course.into(),
+            records,
+            changes: BTreeMap::new(),
+        };
+        user.settle();
+        user
+    }
+
+    /// Works out what the records say about each lesson: each unit from the
+    /// record that wrote it last; the record id breaks a tie.
+    fn settle(&mut self) {
+        let mut by_target = BTreeMap::<Target, Vec<(&String, &Record)>>::new();
+        for (id, record) in &self.records {
+            by_target
+                .entry(record.target)
+                .or_default()
+                .push((id, record));
+        }
+        self.changes = by_target
+            .into_iter()
+            .filter_map(|(target, records)| {
+                let mut d = Delta::default();
+                for unit in Delta::units() {
+                    let latest = records
+                        .iter()
+                        .filter_map(|(id, record)| Some(((record.stamp(unit)?, *id), *record)))
+                        .max_by(|a, b| a.0.cmp(&b.0));
+                    if let Some((_, record)) = latest {
+                        d.copy_unit(unit, &record.delta);
+                    }
+                }
+                d.active().then_some((target, d))
+            })
+            .collect();
+    }
+
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
     }
     pub fn len(&self) -> usize {
         self.changes.len()
     }
+    pub fn records(&self) -> &BTreeMap<String, Record> {
+        &self.records
+    }
     /// The slots the person changed, each where they made the change.
     pub fn slots(&self) -> impl Iterator<Item = Slot> + '_ {
-        self.changes.iter().map(|(&key, d)| d.bound(key))
+        self.changes.iter().map(|(key, d)| d.bound(key.slot))
     }
-    fn replace(&self, original: Slot, delta: Delta) -> Self {
+
+    /// The person's word on `target` becomes `delta`. The lesson's latest
+    /// record takes it, or a new one when it has none; a unit is written
+    /// where it differs from what the lesson showed or from that record.
+    /// With nothing left to say, the lesson's records go.
+    pub(crate) fn put(&self, target: Target, delta: Delta) -> Self {
         let mut next = self.clone();
-        if delta.active() {
-            next.changes.insert(original, delta);
-        } else {
-            next.changes.remove(&original);
+        let mine: Vec<String> = self
+            .records
+            .iter()
+            .filter(|(_, record)| record.target == target)
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !delta.active() {
+            for id in &mine {
+                next.records.remove(id);
+            }
+            next.settle();
+            return next;
         }
+        let shown = self.changes.get(&target).cloned().unwrap_or_default();
+        let now = Stamp(
+            self.records
+                .values()
+                .flat_map(|record| record.written.values().chain([&record.at]))
+                .map(|stamp| stamp.0)
+                .max()
+                .unwrap_or_default()
+                + 1,
+            0,
+            String::new(),
+        );
+        let id = mine
+            .iter()
+            .max_by_key(|id| (&self.records[*id].at, *id))
+            .cloned()
+            .unwrap_or_else(|| {
+                let drafts = self.records.keys().filter(|id| id.starts_with(DRAFT_ID));
+                format!("{DRAFT_ID}{}", drafts.count())
+            });
+        let mut record = self.records.get(&id).cloned().unwrap_or(Record {
+            target,
+            delta: Delta::default(),
+            at: now.clone(),
+            written: BTreeMap::new(),
+        });
+        for unit in Delta::units() {
+            let mut wanted = Delta::default();
+            wanted.copy_unit(unit, &delta);
+            let mut was = Delta::default();
+            was.copy_unit(unit, &shown);
+            let mut held = Delta::default();
+            held.copy_unit(unit, &record.delta);
+            if wanted != was || wanted != held {
+                record.delta.copy_unit(unit, &delta);
+                record.written.insert(unit.into(), now.clone());
+            }
+        }
+        record.at = now;
+        next.records.insert(id, record);
+        next.settle();
         next
     }
 
     /// Make one unpublished value. Another user field may have changed since
     /// the form opened. External drift is checked against 'seen' on resolution.
     pub fn change(&self, form: &Form, draft: Draft) -> Checked<Self> {
-        let at = form.reference.original;
-        let mut d = self.changes.get(&at).cloned().unwrap_or_default();
+        let target = form.reference.target();
+        let mut d = self.changes.get(&target).cloned().unwrap_or_default();
         if self.course != form.reference.course
             || d.binding != form.previous.binding
             || d.presence != form.previous.presence
@@ -94,68 +233,68 @@ impl UserEdits {
         d.edit_fields(&draft, &form.seen, &form.previous)?;
         d.apply(form.seen.clone()).validate()?;
         d.nearby.get_or_insert(form.nearby);
-        Ok(self.replace(at, d))
+        Ok(self.put(target, d))
     }
 
     /// Hiding an existing lesson leaves its other changes intact. Removing
     /// one's own extra lesson reverses its addition, including dependent fields.
     pub fn hide(&self, form: &Form) -> Checked<Self> {
-        let at = form.reference.original;
-        let mut d = self.changes.get(&at).cloned().unwrap_or_default();
+        let target = form.reference.target();
+        let mut d = self.changes.get(&target).cloned().unwrap_or_default();
         if self.course != form.reference.course || d != form.previous || form.added {
             return Err(RuleError::conflict("Reopen this lesson before removing it"));
         }
         if d.added() {
-            return Ok(self.replace(at, Delta::default()));
+            return Ok(self.put(target, Delta::default()));
         }
         d.presence = Some(Difference {
             base: true,
             mine: false,
         });
         d.nearby.get_or_insert(form.nearby);
-        Ok(self.replace(at, d))
+        Ok(self.put(target, d))
     }
 
     pub fn restore(&self, reference: &EditRef) -> Checked<Self> {
-        let mut d = self
-            .changes
-            .get(&reference.original)
-            .cloned()
-            .unwrap_or_default();
+        let target = reference.target();
+        let mut d = self.changes.get(&target).cloned().unwrap_or_default();
         if self.course != reference.course || !d.hidden() {
             return Err(RuleError::conflict("No observed removal to restore"));
         }
         d.presence = None;
-        Ok(self.replace(reference.original, d))
+        Ok(self.put(target, d))
     }
 
     /// An undo receipt is the pair of values on either side of a commit.
-    /// Refuse to roll a subsequent change to an affected lesson back with it.
+    /// Puts back the records of each lesson the commit changed. Refuse to
+    /// roll a subsequent change to an affected lesson back with it.
     pub fn undo(&self, before: &Self, after: &Self) -> Checked<Self> {
         if self.course != before.course || self.course != after.course {
             return Err(RuleError::conflict("Different offering"));
         }
         let mut next = self.clone();
-        for key in before
+        for target in before
             .changes
             .keys()
             .chain(after.changes.keys())
             .collect::<BTreeSet<_>>()
         {
-            let previous = before.changes.get(key);
-            let written = after.changes.get(key);
-            if previous == written {
+            if before.changes.get(target) == after.changes.get(target) {
                 continue;
             }
-            if self.changes.get(key) != written {
+            if self.changes.get(target) != after.changes.get(target) {
                 return Err(RuleError::conflict("Undo would replace a newer edit"));
             }
-            if let Some(row) = previous {
-                next.changes.insert(*key, row.clone());
-            } else {
-                next.changes.remove(key);
-            }
+            next.records.retain(|_, record| record.target != *target);
+            next.records.extend(
+                before
+                    .records
+                    .iter()
+                    .filter(|(_, record)| record.target == *target)
+                    .map(|(id, record)| (id.clone(), record.clone())),
+            );
         }
+        next.settle();
         Ok(next)
     }
 }
@@ -163,29 +302,46 @@ impl UserEdits {
 impl Base {
     pub fn open(&self, user: &UserEdits, reference: &EditRef) -> Checked<Form> {
         self.check(user)?;
-        let at = reference.original;
-        let previous = user.changes.get(&at).cloned().unwrap_or_default();
-        let to = self.canonical(previous.bound(at));
+        let key = reference.target();
+        let at = key.slot;
+        let previous = user.changes.get(&key).cloned().unwrap_or_default();
         if self.availability != Availability::Complete
             || reference.course != self.course
-            || self.is_ambiguous(to)
             || previous.hidden()
-            || (self.canonical(at) != to && self.get(at).is_some())
-            || user
-                .changes
-                .iter()
-                .any(|(&k, v)| k != at && self.canonical(v.bound(k)) == to)
         {
             return Err(RuleError::conflict(
                 "An unambiguous live lesson is required",
             ));
         }
-        let seen = match self.get(to) {
-            Some(_) if previous.added() => return Err(stale()),
-            Some(lesson) => lesson.clone(),
-            None if previous.added() => Lesson::empty(to),
-            _ => return Err(RuleError::conflict("Lesson disappeared")),
-        };
+        if key.added {
+            if !previous.added() {
+                return Err(RuleError::conflict("Lesson disappeared"));
+            }
+            let to = previous.bound(at);
+            return Ok(Form {
+                reference: reference.clone(),
+                previous,
+                seen: Lesson::empty(to),
+                nearby: self.neighbours(to)?,
+                added: false,
+            });
+        }
+        let to = self.canonical(previous.bound(at));
+        if self.is_ambiguous(to)
+            || (self.canonical(at) != to && self.get(at).is_some())
+            || user
+                .changes
+                .iter()
+                .any(|(k, v)| *k != key && !k.added && self.canonical(v.bound(k.slot)) == to)
+        {
+            return Err(RuleError::conflict(
+                "An unambiguous live lesson is required",
+            ));
+        }
+        let seen = self
+            .get(to)
+            .cloned()
+            .ok_or_else(|| RuleError::conflict("Lesson disappeared"))?;
         Ok(Form {
             reference: reference.clone(),
             previous,
@@ -195,12 +351,28 @@ impl Base {
         })
     }
 
+    /// A lesson the person adds at `at`. Refused where the course already has
+    /// a lesson there that takes place for them; one that does not (cancelled,
+    /// hidden, moved away) leaves the slot free (kgtded).
     pub fn extra(&self, user: &UserEdits, at: Slot) -> Checked<Form> {
         self.check(user)?;
+        let span = at.span(&self.clock)?;
+        let held_here = self.timeline.values().any(|&s| {
+            self.standing(s, user).is_some_and(|(shown, held)| {
+                held && shown
+                    .when
+                    .span(&self.clock)
+                    .is_ok_and(|other| overlaps(span, other))
+            })
+        });
+        let key = Target {
+            slot: at,
+            added: true,
+        };
         if self.availability != Availability::Complete
-            || self.get(at).is_some()
+            || held_here
             || self.is_ambiguous(at)
-            || user.changes.contains_key(&at)
+            || user.changes.contains_key(&key)
         {
             return Err(RuleError::conflict(
                 "Already present, hidden, or incomplete",
@@ -210,6 +382,7 @@ impl Base {
             reference: EditRef {
                 course: self.course.clone(),
                 original: at,
+                added: true,
             },
             previous: Delta::default(),
             seen: Lesson::empty(at),
@@ -307,7 +480,8 @@ impl Base {
             .into_iter()
             .find(|c| c.reference == observed.reference)
             .ok_or_else(stale)?;
-        let at = fresh.reference.original;
+        let key = fresh.reference.target();
+        let at = key.slot;
         let old = &observed.prior;
         let mut d = fresh.prior.clone();
         if d.binding != old.binding || d.presence != old.presence {
@@ -326,11 +500,9 @@ impl Base {
                     return Err(stale());
                 }
                 let chosen = fresh.choice(observed, slot)?;
-                if user
-                    .changes
-                    .iter()
-                    .any(|(&k, v)| k != at && self.canonical(v.bound(k)) == self.canonical(slot))
-                {
+                if user.changes.iter().any(|(k, v)| {
+                    *k != key && !k.added && self.canonical(v.bound(k.slot)) == self.canonical(slot)
+                }) {
                     return Err(stale());
                 }
                 d = d.attached(chosen);
@@ -349,8 +521,15 @@ impl Base {
                     return Err(stale());
                 }
                 lesson.validate()?;
-                d = Delta::personal(at, lesson);
-                d.nearby = Some(self.neighbours(at)?);
+                // The missing lesson becomes one the person added: the
+                // published lesson's record goes, theirs takes its fields.
+                let mut own = Delta::personal(at, lesson);
+                own.nearby = Some(self.neighbours(at)?);
+                let mine = Target {
+                    slot: at,
+                    added: true,
+                };
+                return Ok(user.put(key, Delta::default()).put(mine, own));
             }
             Decision::Discard => {
                 if d != *old || fresh.current != observed.current || fresh.issue != observed.issue {
@@ -360,7 +539,7 @@ impl Base {
             }
             Decision::Later => return Ok(user.clone()),
         }
-        let next = user.replace(at, d);
+        let next = user.put(key, d);
         if validate_target
             && self
                 .resolve(&next)?
@@ -387,6 +566,7 @@ impl Form {
             reference: EditRef {
                 course: course.into(),
                 original: seen.when,
+                added: false,
             },
             previous: Delta::default(),
             seen,
@@ -398,7 +578,7 @@ impl Form {
         Self {
             previous: user
                 .changes
-                .get(&self.reference.original)
+                .get(&self.reference.target())
                 .cloned()
                 .unwrap_or_default(),
             ..self.clone()

@@ -6,7 +6,7 @@ mod resolve;
 mod source;
 
 pub use crate::layered::{Difference, Edit, Input, Source};
-pub use edit::{Decision, Form, UserEdits};
+pub use edit::{Decision, Form, Record, Stamp, UserEdits};
 pub use resolve::{Agenda, Conflict, Issue, Session};
 pub use source::{Availability, Base, Feed};
 
@@ -83,6 +83,29 @@ fn overlaps(a: Span, b: Span) -> bool {
 pub struct EditRef {
     pub course: String,
     pub original: Slot,
+    /// A lesson the person added, rather than a published one.
+    #[serde(default)]
+    pub added: bool,
+}
+
+impl EditRef {
+    pub fn target(&self) -> Target {
+        Target {
+            slot: self.original,
+            added: self.added,
+        }
+    }
+}
+
+/// Which lesson of a course a record of the person's changes (slotledger
+/// `ftq4h5`): a published one by the slot it was published at, or one the
+/// person added, by the slot they added it at. A published lesson and one the
+/// person added can share a slot: they are two lessons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Target {
+    pub slot: Slot,
+    pub added: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -165,6 +188,36 @@ pub(crate) struct Neighbours {
 }
 
 impl Delta {
+    /// The merge units of a difference: the lesson's own, then its
+    /// published fields.
+    pub(crate) fn units() -> impl Iterator<Item = &'static str> {
+        ["presence", "when", "binding", "nearby"]
+            .into_iter()
+            .chain(FIELD_UNITS.iter().copied())
+    }
+
+    /// Whether this difference holds a value for `unit`.
+    pub(crate) fn has_unit(&self, unit: &str) -> bool {
+        match unit {
+            "presence" => self.presence.is_some(),
+            "when" => self.when.is_some(),
+            "binding" => self.binding.is_some(),
+            "nearby" => self.nearby.is_some(),
+            field => self.has_field(field),
+        }
+    }
+
+    /// Takes `unit` from `from`, empty there or not.
+    pub(crate) fn copy_unit(&mut self, unit: &str, from: &Self) {
+        match unit {
+            "presence" => self.presence.clone_from(&from.presence),
+            "when" => self.when.clone_from(&from.when),
+            "binding" => self.binding = from.binding,
+            "nearby" => self.nearby = from.nearby,
+            field => self.copy_field(field, from),
+        }
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.presence.is_some() || self.when.is_some() || self.fields_changed()
     }

@@ -7,24 +7,25 @@ use serde_json::Value;
 
 const KIND: &str = "session_diff";
 const FORMAT: u8 = 1;
-/// The merge units of a row: the lesson's own, then its published fields.
+/// The merge units of a row: the lesson it changes, then the difference.
 fn units() -> Vec<&'static str> {
-    ["when", "presence", "binding", "nearby"]
-        .into_iter()
-        .chain(FIELD_UNITS.iter().copied())
-        .collect()
+    std::iter::once("target").chain(Delta::units()).collect()
 }
 
+/// A save: when and on which device, and the ids the store gives the
+/// records the save creates, in the order the preview numbered them.
 #[derive(Clone, Debug)]
 pub struct Write<'a> {
     pub at: DateTime<FixedOffset>,
     pub device: &'a str,
+    pub new_ids: &'a [String],
 }
 
+/// The person's records of one course, by id (slotledger `ftq4h5`).
 #[derive(Clone, Debug)]
 pub struct Replica {
     pub(super) course: String,
-    pub(super) rows: BTreeMap<Slot, Value>,
+    pub(super) rows: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -32,14 +33,14 @@ pub struct Replica {
 struct Snapshot {
     format: u8,
     course: String,
-    rows: Vec<(Slot, Value)>,
+    rows: Vec<(String, Value)>,
 }
 
 fn invalid() -> RuleError {
     RuleError::corrupt("Invalid session diff or write history")
 }
 
-pub(super) fn read(row: &Value) -> Checked<Delta> {
+pub(super) fn read(row: &Value) -> Checked<(Target, Delta)> {
     let mut payload = row.as_object().cloned().ok_or_else(invalid)?;
     if !edit_history::valid_units(row, &units())
         || row["updatedBy"]
@@ -51,9 +52,11 @@ pub(super) fn read(row: &Value) -> Checked<Delta> {
     {
         return Err(invalid());
     }
-    for name in ["rev", "updatedAt", "updatedBy", "history"] {
+    for name in ["rev", "updatedAt", "updatedBy", "history", "deletedAt"] {
         payload.remove(name);
     }
+    let target: Target = serde_json::from_value(payload.remove("target").ok_or_else(invalid)?)?;
+    target.slot.validate()?;
     let d: Delta = serde_json::from_value(Value::Object(payload.clone()))?;
     if serde_json::to_value(&d)? != Value::Object(payload) {
         return Err(invalid());
@@ -84,7 +87,7 @@ pub(super) fn read(row: &Value) -> Checked<Delta> {
     if d.presence.as_ref().is_some_and(|p| p.mine == p.base) {
         return Err(invalid());
     }
-    Ok(d)
+    Ok((target, d))
 }
 
 impl Replica {
@@ -98,19 +101,33 @@ impl Replica {
         })
     }
     pub fn edits(&self) -> Checked<UserEdits> {
-        let mut user = UserEdits::empty(&self.course);
-        for (&key, row) in &self.rows {
-            key.validate()?;
-            let d = read(row)?;
-            if d.active() {
-                user.changes.insert(key, d);
+        let stamp = |(ms, rev, device): edit_history::WrittenAt| Stamp(ms, rev, device);
+        let mut records = BTreeMap::new();
+        for (id, row) in &self.rows {
+            let (written, at, deleted) = edit_history::written(KIND, row);
+            if deleted {
+                continue;
             }
+            let (target, delta) = read(row)?;
+            records.insert(
+                id.clone(),
+                Record {
+                    target,
+                    delta,
+                    at: stamp(at),
+                    written: written
+                        .into_iter()
+                        .map(|(unit, at)| (unit, stamp(at)))
+                        .collect(),
+                },
+            );
         }
-        Ok(user)
+        Ok(UserEdits::from_records(&self.course, records))
     }
 
-    /// A local change after a published edit writes clear stamps. A pair of
-    /// inverse drafts that never reached commit need no row at all.
+    /// Writes the records `next` changed against `expected`, the layer the
+    /// preview was made from: a changed record under its id, a new one
+    /// under the next of `write.new_ids`, and one that went as deleted.
     pub fn commit(
         &self,
         expected: &UserEdits,
@@ -124,24 +141,43 @@ impl Replica {
         if write.device.trim().is_empty() {
             return Err(invalid());
         }
+        let content = |record: Option<&Record>| record.map(|r| (r.target, r.delta.clone()));
+        let mut fresh = write.new_ids.iter();
         let mut result = self.clone();
-        for &key in current
-            .changes
+        for id in current
+            .records
             .keys()
-            .chain(next.changes.keys())
+            .chain(next.records.keys())
             .collect::<BTreeSet<_>>()
         {
-            if current.changes.get(&key) == next.changes.get(&key) {
+            let before = content(current.records.get(id));
+            let after = content(next.records.get(id));
+            if before == after {
                 continue;
             }
-            let old = self.rows.get(&key);
-            let mut row =
-                serde_json::to_value(next.changes.get(&key).cloned().unwrap_or_default())?;
+            let (key, old) = match self.rows.get(id) {
+                Some(old) => (id.clone(), Some(old)),
+                None => (fresh.next().ok_or_else(invalid)?.clone(), None),
+            };
+            let mut row = match &after {
+                Some((target, delta)) => {
+                    let mut row = serde_json::to_value(delta)?;
+                    row["target"] = serde_json::to_value(target)?;
+                    row
+                }
+                None => {
+                    let mut row = old.cloned().ok_or_else(invalid)?;
+                    row["deletedAt"] = write.at.to_rfc3339().into();
+                    row
+                }
+            };
             row["rev"] = (old.and_then(|v| v["rev"].as_u64()).unwrap_or_default() + 1).into();
             row["updatedAt"] = write.at.to_rfc3339().into();
             row["updatedBy"] = write.device.into();
             edit_history::record(KIND, old, &mut row, &Restored::default());
-            read(&row)?;
+            if after.is_some() {
+                read(&row)?;
+            }
             result.rows.insert(key, row);
         }
         Ok(result)
@@ -152,12 +188,12 @@ impl Replica {
             return Err(RuleError::conflict("Different offering"));
         }
         let mut result = self.clone();
-        for (&key, b) in &remote.rows {
-            let value = match self.rows.get(&key) {
+        for (key, b) in &remote.rows {
+            let value = match self.rows.get(key) {
                 Some(a) => edit_history::merge(KIND, a, b),
                 None => b.clone(),
             };
-            result.rows.insert(key, value);
+            result.rows.insert(key.clone(), value);
         }
         result.edits()?;
         Ok(result)
@@ -167,7 +203,11 @@ impl Replica {
         Ok(serde_json::to_vec(&Snapshot {
             format: FORMAT,
             course: self.course.clone(),
-            rows: self.rows.iter().map(|(&k, v)| (k, v.clone())).collect(),
+            rows: self
+                .rows
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         })?)
     }
 
@@ -178,8 +218,8 @@ impl Replica {
             return Err(RuleError::compatibility("Unsupported session diff format"));
         }
         let mut result = Self::empty(&doc.course)?;
-        for (slot, row) in doc.rows {
-            if result.rows.insert(slot, row).is_some() {
+        for (id, row) in doc.rows {
+            if id.trim().is_empty() || result.rows.insert(id, row).is_some() {
                 return Err(invalid());
             }
         }

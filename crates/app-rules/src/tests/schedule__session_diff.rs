@@ -39,7 +39,12 @@ fn reference(slot: Slot) -> EditRef {
     EditRef {
         course: COURSE.into(),
         original: slot,
+        added: false,
     }
+}
+/// The published lesson at `slot`, as the person's layer names it.
+fn lesson(slot: Slot) -> Target {
+    Target { slot, added: false }
 }
 fn empty() -> UserEdits {
     UserEdits::empty(COURSE)
@@ -55,9 +60,12 @@ fn room(s: &str) -> Draft {
     }
 }
 fn write(device: &str) -> Write<'_> {
+    // The store's own ids for the records a save creates, apart per device.
+    let ids: Vec<String> = (0..4).map(|n| format!("{device}-{n}")).collect();
     Write {
         at: "2026-04-03T12:00:00+09:00".parse().unwrap(),
         device,
+        new_ids: Box::leak(ids.into_boxed_slice()),
     }
 }
 fn save(b: &Replica, u: &UserEdits, device: &str) -> Replica {
@@ -160,6 +168,57 @@ fn records_that_overlap_in_time_are_one_lesson() {
     };
     let chained = base([published(at(8), "initial"), exam_row, later]);
     assert_eq!(chained.resolve(&empty()).unwrap().sessions.len(), 1);
+}
+
+#[test]
+fn a_lesson_added_where_the_published_one_was_moved_away_is_a_second_lesson() {
+    // 1/19's class moved to 1/22, then 1/19 added again (ftq4h5): two
+    // records, two lessons, both through the resolver.
+    let b = series(&[19, 22]);
+    let moved = change(
+        &b,
+        &empty(),
+        at(19),
+        Draft {
+            when: Edit::Set(Slot {
+                time: Time::Periods([5, 6]),
+                ..at(22)
+            }),
+            ..Draft::default()
+        },
+    );
+    assert!(b.extra(&empty(), at(19)).is_err());
+    let both = moved
+        .change(&b.extra(&moved, at(19)).unwrap(), room("again"))
+        .unwrap();
+    assert_eq!(both.records().len(), 2);
+    let a = b.resolve(&both).unwrap();
+    assert!(a.conflicts.is_empty());
+    let shown: Vec<_> = a
+        .sessions
+        .iter()
+        .map(|s| (s.reference.added, s.shown.when))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (true, at(19)),
+            (false, at(22)),
+            (
+                false,
+                Slot {
+                    time: Time::Periods([5, 6]),
+                    ..at(22)
+                }
+            ),
+        ]
+    );
+    // Undoing the move brings the published lesson back onto 1/19, where it
+    // meets the added one and takes place: a collision, both kept.
+    let back = both.put(lesson(at(19)), Delta::default());
+    let a = b.resolve(&back).unwrap();
+    assert_eq!(a.conflicts[0].issue, Issue::Occupied);
+    assert!(a.conflicts[0].reference.added);
 }
 
 #[test]
@@ -292,7 +351,7 @@ fn a_suggestion_cannot_rebind_but_a_single_confirmation_survives_other_changes()
         .decide(
             &u,
             c,
-            Decision::Personal(u.changes[&at(8)].apply(prior.get(at(8)).unwrap().clone())),
+            Decision::Personal(u.changes[&lesson(at(8))].apply(prior.get(at(8)).unwrap().clone())),
         )
         .unwrap();
     assert!(fixed
@@ -328,9 +387,11 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let added = u
         .change(&b.extra(&u, at(2)).unwrap(), room("extra"))
         .unwrap();
-    let gone = added
-        .hide(&b.open(&added, &reference(at(2))).unwrap())
-        .unwrap();
+    let own = EditRef {
+        added: true,
+        ..reference(at(2))
+    };
+    let gone = added.hide(&b.open(&added, &own).unwrap()).unwrap();
     assert_eq!(gone, u);
     let published = save(&r, &added, "A");
     let cleared = save(&published, &gone, "B");
@@ -377,7 +438,7 @@ fn three_devices_keep_independent_changes_and_one_atomic_time_in_every_order() {
             x.merge(&y.merge(z).unwrap()).unwrap(),
         ] {
             let user = joined.merge(x).unwrap().edits().unwrap();
-            let d = &user.changes[&at(1)];
+            let d = &user.changes[&lesson(at(1))];
             assert_eq!(d.room.as_ref().unwrap().mine.as_deref(), Some("mine"));
             assert_eq!(d.mark.as_ref().unwrap().mine, SessionMark::Quiz);
             assert_eq!(
@@ -447,7 +508,7 @@ fn conversion_is_repeatable_keeps_exam_details_and_replays_clears_without_restam
     let newer = save(&old, &change(&n, &u, at(8), room("after removal")), "later");
     let merged = clear.merge(&newer).unwrap().edits().unwrap();
     assert_eq!(
-        merged.changes[&at(8)]
+        merged.changes[&lesson(at(8))]
             .room
             .as_ref()
             .unwrap()
@@ -455,7 +516,7 @@ fn conversion_is_repeatable_keeps_exam_details_and_replays_clears_without_restam
             .as_deref(),
         Some("after removal")
     );
-    assert!(merged.changes[&at(8)].mark.is_none());
+    assert!(merged.changes[&lesson(at(8))].mark.is_none());
 }
 
 #[test]
@@ -498,13 +559,14 @@ fn unknown_reordered_or_duplicate_origins_are_never_guessed_or_lost() {
     assert_eq!(c.pending[1].record, revised);
     assert_eq!(c.pending[2].record, future);
     assert!(c.replica.edits().unwrap().is_empty());
+    // Two copies of one record are the caller's to reconcile first: the
+    // second cannot be converted under the id the first took.
     let c = convert(COURSE, &rows[..2], &[proof(&original), proof(&revised)]).unwrap();
-    assert_eq!(c.pending.len(), 2);
-    assert!(c
-        .pending
-        .iter()
-        .all(|p| p.reason == Reason::DuplicateTarget));
-    assert_eq!(c.converted, 0);
+    assert_eq!(
+        c.pending.iter().map(|p| p.reason).collect::<Vec<_>>(),
+        vec![Reason::Invalid]
+    );
+    assert_eq!(c.converted, 1);
 }
 
 #[test]
@@ -517,7 +579,7 @@ fn invalid_or_mixed_replicas_cannot_silently_replace_an_edit() {
         ("/format", json!(2)),
         ("/rows/0/1/history/rev", json!(30)),
         ("/rows/0/1/room", json!({"mine":"tampered"})),
-        ("/rows/0/0/time/periods", json!([12, 1])),
+        ("/rows/0/1/target/slot/time/periods", json!([12, 1])),
     ] {
         let mut bad = doc.clone();
         *bad.pointer_mut(path).unwrap() = value;
@@ -575,6 +637,7 @@ fn actual_2026_meetings_keep_their_edit_when_reordered() {
             let key = EditRef {
                 course: owner.clone(),
                 original: slot,
+                added: false,
             };
             let f = prior.open(&u, &key).unwrap();
             u = u.change(&f, room("my edit")).unwrap();

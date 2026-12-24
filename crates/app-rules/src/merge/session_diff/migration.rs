@@ -47,7 +47,6 @@ impl Origin {
 pub enum Reason {
     MissingOrigin,
     AmbiguousOrigin,
-    DuplicateTarget,
     Unsupported,
     Invalid,
 }
@@ -117,6 +116,7 @@ const UNITS: &[(&str, &str)] = &[
     ("title", "title"),
     ("exam", "exam"),
     ("targetKey", "nearby"),
+    ("targetKey", "target"),
 ];
 
 fn time(start: &Option<String>, end: &Option<String>) -> Checked<Option<Time>> {
@@ -175,6 +175,10 @@ fn convert_row(course: &str, old: &ScheduleOverride, origin: &Origin) -> Checked
             "Legacy reference does not match the original",
         ));
     }
+    let target = Target {
+        slot: at,
+        added: false,
+    };
     let mut row = if old.meta.deleted_at.is_some() {
         serde_json::json!({})
     } else {
@@ -204,8 +208,9 @@ fn convert_row(course: &str, old: &ScheduleOverride, origin: &Origin) -> Checked
         if change.hidden {
             result = result.hide(&form.with_edits(&result))?;
         }
-        serde_json::to_value(result.changes.remove(&at).unwrap_or_default())?
+        serde_json::to_value(result.changes.remove(&target).unwrap_or_default())?
     };
+    row["target"] = serde_json::to_value(target)?;
     edit_history::project_units("schedule_overrides", &origin.record, &mut row, UNITS);
     replica::read(&row)?;
     Ok(row)
@@ -213,7 +218,7 @@ fn convert_row(course: &str, old: &ScheduleOverride, origin: &Origin) -> Checked
 
 enum Route {
     Exam,
-    Converted(Slot, Value),
+    Converted(String, Value),
 }
 
 fn route(course: &str, record: &Value, origins: &[Origin]) -> Result<Route, Reason> {
@@ -243,11 +248,13 @@ fn route(course: &str, record: &Value, origins: &[Origin]) -> Result<Route, Reas
         return Err(Reason::AmbiguousOrigin);
     }
     let row = convert_row(course, &old, origin).map_err(|_| Reason::Invalid)?;
-    Ok(Route::Converted(origin.lesson.when, row))
+    Ok(Route::Converted(old.meta.id.clone(), row))
 }
 
 /// Pure staging. Every legacy input must have exactly one destination before
-/// a caller may publish. Quarantine every colliding record, regardless of order.
+/// a caller may publish. Each converted record keeps its own id, so records
+/// on one lesson stay apart and are read field by field (slotledger
+/// `ftq4h5`); an id seen twice cannot be converted.
 pub fn convert(course: &str, records: &[Value], origins: &[Origin]) -> Checked<Converted> {
     let mut result = Converted {
         replica: Replica::empty(course)?,
@@ -255,29 +262,20 @@ pub fn convert(course: &str, records: &[Value], origins: &[Origin]) -> Checked<C
         exams: vec![],
         converted: 0,
     };
-    let mut by_slot = BTreeMap::<Slot, Vec<(&Value, Value)>>::new();
     for record in records {
         match route(course, record, origins) {
             Ok(Route::Exam) => result.exams.push(record.clone()),
-            Ok(Route::Converted(slot, row)) => by_slot.entry(slot).or_default().push((record, row)),
+            Ok(Route::Converted(id, row)) if !result.replica.rows.contains_key(&id) => {
+                result.replica.rows.insert(id, row);
+            }
+            Ok(Route::Converted(..)) => result.pending.push(Pending {
+                reason: Reason::Invalid,
+                record: record.clone(),
+            }),
             Err(reason) => result.pending.push(Pending {
                 reason,
                 record: record.clone(),
             }),
-        }
-    }
-    for (slot, group) in by_slot {
-        if group.len() == 1 {
-            for (_, row) in group {
-                result.replica.rows.insert(slot, row);
-            }
-        } else {
-            result
-                .pending
-                .extend(group.into_iter().map(|(old, _)| Pending {
-                    reason: Reason::DuplicateTarget,
-                    record: old.clone(),
-                }));
         }
     }
     result.converted = result.replica.rows.len();

@@ -209,6 +209,23 @@ macro_rules! layered_fields {
                 false $(|| self.$name.is_some())+
             }
 
+            /// Whether the person holds a value for the published field
+            /// `name`.
+            fn has_field(&self, name: &str) -> bool {
+                match name {
+                    $(stringify!($name) => self.$name.is_some(),)+
+                    _ => false,
+                }
+            }
+
+            /// Takes the published field `name` from `from`.
+            fn copy_field(&mut self, name: &str, from: &Self) {
+                match name {
+                    $(stringify!($name) => self.$name.clone_from(&from.$name),)+
+                    _ => {}
+                }
+            }
+
             /// Puts the person's values over the record's.
             fn apply_fields(&self, value: &mut $Value) {
                 $(if let Some(d) = &self.$name {

@@ -461,6 +461,22 @@ pub(super) fn record(
     cleared
 }
 
+/// When each unit of `row` was last written, cleared ones included, as
+/// (milliseconds, revision, device); when the row was last written; and
+/// whether it stands deleted.
+pub(crate) type WrittenAt = (i64, u64, String);
+pub(crate) fn written(kind: &str, row: &Value) -> (BTreeMap<String, WrittenAt>, WrittenAt, bool) {
+    let history = history_of(kind, row);
+    let latest = history.latest().clone();
+    let deleted = history.deleted_at().is_some();
+    let fields = history
+        .fields
+        .into_iter()
+        .map(|(unit, Stamp(ms, rev, device))| (unit, (ms, rev, device)))
+        .collect();
+    (fields, (latest.0, latest.1, latest.2), deleted)
+}
+
 #[cfg(test)]
 #[path = "../tests/merge__edit_history.rs"]
 mod tests;

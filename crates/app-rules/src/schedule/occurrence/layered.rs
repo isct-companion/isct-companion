@@ -10,7 +10,7 @@ use crate::error::RuleError;
 use crate::schedule::exams::ExamView;
 use crate::schedule::session_diff::{
     Availability, Base, Draft, Edit, EditRef, Exam, Feed, Input, Lesson, Published, Slot, Source,
-    Time, UserEdits,
+    Target, Time, UserEdits,
 };
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::dates::parse_civil_date;
@@ -174,18 +174,21 @@ impl CourseSessions<'_> {
         date: &str,
     ) -> Result<Vec<Occurrence>, RuleError> {
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
-        let mut user = UserEdits::empty(course);
+        let published = |slot: Slot| Target {
+            slot: base.canonical(slot),
+            added: false,
+        };
         // The person's stored changes name the session they were made on, by
-        // its key; the block under each key says which slot that is. A slot
-        // several blocks share is drawn from the one the person changed,
-        // else from the exam timetable's row, so its key is the one an edit
-        // of the slot writes to.
-        let mut slots = BTreeMap::<String, Slot>::new();
+        // its key; the block under each key says which lesson that is. A
+        // slot several blocks share is drawn from the one the person
+        // changed, else from the exam timetable's row, so its key is the one
+        // an edit of the slot writes to.
+        let mut targets = BTreeMap::<String, Target>::new();
         let mut by_block = BTreeMap::<String, Occurrence>::new();
-        let mut ranked = BTreeMap::<Slot, ((bool, bool), Occurrence)>::new();
+        let mut ranked = BTreeMap::<Target, ((bool, bool), Occurrence)>::new();
         for (slot, block) in day.drawn {
-            let at = base.canonical(slot);
-            slots.insert(block.key.clone(), at);
+            let at = published(slot);
+            targets.insert(block.key.clone(), at);
             by_block.insert(block.key.clone(), block.clone());
             let rank = (
                 self.changes.contains_key(&block.key),
@@ -195,76 +198,74 @@ impl CourseSessions<'_> {
                 ranked.insert(at, (rank, block));
             }
         }
-        let mut drawn: BTreeMap<Slot, Occurrence> = ranked
+        let mut drawn: BTreeMap<Target, Occurrence> = ranked
             .into_iter()
             .map(|(at, (_, block))| (at, block))
             .collect();
-        let mut beside = Vec::new();
-        for (slot, block) in day.added {
-            let at = base.canonical(slot);
-            // A date added where the person moved the course's session away
-            // is a class of its own, as the agenda drew it before.
-            let vacated = drawn.get(&at).is_some_and(|held| {
-                let seen = base.get(at).map_or(at, |lesson| lesson.when);
-                self.changes
-                    .get(&held.key)
-                    .and_then(|change| moved_to(change, seen))
-                    .is_some_and(|to| to.date != seen.date)
-            });
-            if vacated {
-                let change = self.changes.get(&block.key);
-                beside.extend(match change {
-                    Some(change) => self.edited(block, change),
-                    None => Some(block),
-                });
-                continue;
+        // The changes in the order they were saved, so each field holds the
+        // person's latest word on it, as a synced record does.
+        let mut saved: Vec<(&String, &ScheduleChange)> = self
+            .changes
+            .iter()
+            .filter(|(key, _)| key_date(key).is_some_and(|d| dates.contains(d)))
+            .collect();
+        saved.sort_by_key(|(key, _)| self.changed_at.get(*key).cloned().unwrap_or_default());
+        // Which lesson each added date is depends on where the person's
+        // changes to the published lessons put them: read those first.
+        let mut moved = UserEdits::empty(course);
+        for (key, change) in &saved {
+            if let Some(&at) = targets.get(*key) {
+                moved = apply_change(&base, &moved, at, change).unwrap_or(moved);
             }
-            slots.insert(block.key.clone(), at);
+        }
+        let mut user = UserEdits::empty(course);
+        for (slot, block) in day.added {
+            let at = published(slot);
             by_block.insert(block.key.clone(), block.clone());
-            user = match base.get(at) {
+            // The published lesson there, as the person's changes leave it:
+            // cancelled where it stood, or not there at all.
+            let stays_cancelled = base.standing(at.slot, &moved).is_some_and(|(shown, held)| {
+                !held && spans_meet(shown.when, at.slot, &self.periods)
+            });
+            match stays_cancelled {
                 // An added date on a day the calendar cancelled the class
-                // marks that session as running.
-                // It is drawn as the added date, under that date's key, unless
-                // the person changed the cancelled session itself.
-                Some(lesson) if lesson.mark == SessionMark::Cancelled => {
+                // marks that session as running; it is drawn as the added
+                // date unless the person changed the cancelled session itself.
+                true => {
+                    targets.insert(block.key.clone(), at);
                     let changed = drawn
                         .get(&at)
                         .is_some_and(|held| self.changes.contains_key(&held.key));
                     if !changed {
                         drawn.insert(at, block.clone());
                     }
-                    edit(&base, &user, at, mark_draft(SessionMark::Class)).unwrap_or(user)
+                    user = edit(&base, &user, at, mark_draft(SessionMark::Class)).unwrap_or(user);
                 }
-                Some(_) => user,
-                None => {
-                    drawn.insert(at, block.clone());
-                    base.extra(&user, at)
-                        .and_then(|form| {
-                            user.change(
-                                &form,
-                                Draft {
-                                    room: Edit::Set(Some(block.room.clone())),
-                                    ..Draft::default()
-                                },
-                            )
-                        })
-                        .unwrap_or(user)
-                }
-            };
+                // A free slot, or one the person moved the session away from:
+                // a lesson of their own.
+                false => match base.extra(&moved, slot) {
+                    Ok(form) => {
+                        let own = Target { slot, added: true };
+                        targets.insert(block.key.clone(), own);
+                        drawn.insert(own, block.clone());
+                        let room = Draft {
+                            room: Edit::Set(Some(block.room.clone())),
+                            ..Draft::default()
+                        };
+                        user = user.change(&form, room).unwrap_or(user);
+                    }
+                    // The course meets there already: the date is that session.
+                    Err(_) => {
+                        targets.insert(block.key.clone(), at);
+                    }
+                },
+            }
         }
-        // Several records on one slot, from before a slot held one, are
-        // applied in the order they were saved, so each field holds the
-        // person's latest word on it, as a synced record does.
-        let mut changes: Vec<(&String, &ScheduleChange)> = self
-            .changes
-            .iter()
-            .filter(|(key, _)| key_date(key).is_some_and(|d| dates.contains(d)))
-            .filter(|(key, _)| slots.contains_key(*key))
-            .collect();
-        changes.sort_by_key(|(key, _)| self.changed_at.get(*key).cloned().unwrap_or_default());
-        let mut by_key = BTreeMap::<Slot, String>::new();
-        for (key, change) in changes {
-            let at = slots[key];
+        let mut by_key = BTreeMap::<Target, String>::new();
+        for (key, change) in saved {
+            let Some(&at) = targets.get(key) else {
+                continue;
+            };
             if let Some(next) = apply_change(&base, &user, at, change) {
                 user = next;
                 by_key.insert(at, key.clone());
@@ -277,13 +278,18 @@ impl CourseSessions<'_> {
             if shown.when.date.to_string() != date {
                 continue;
             }
-            let at = base.canonical(session.reference.original);
-            // Drawn under the key of the change that decided the slot last.
+            let reference = &session.reference;
+            let at = if reference.added {
+                reference.target()
+            } else {
+                published(reference.original)
+            };
+            // Drawn under the key of the change that decided the lesson last.
             let decided = by_key.get(&at).and_then(|key| by_block.get(key));
             let Some(template) = decided.or_else(|| drawn.get(&at)) else {
                 continue;
             };
-            let by_person = by_key.contains_key(&at) || user_touched(&user, at);
+            let by_person = by_key.contains_key(&at) || user.changes.contains_key(&at);
             let mut block = template.clone();
             draw(&mut block, shown, &self.periods)?;
             if by_person {
@@ -291,24 +297,12 @@ impl CourseSessions<'_> {
             }
             resolved.push(block);
         }
-        resolved.extend(beside.into_iter().filter(|block| block.date == date));
         Ok(resolved)
     }
 }
 
-/// Whether the person's layer holds a change for the session at `at`.
-fn user_touched(user: &UserEdits, at: Slot) -> bool {
-    user.slots().any(|slot| slot == at)
-}
-
-fn edit(base: &Base, user: &UserEdits, at: Slot, draft: Draft) -> Result<UserEdits, RuleError> {
-    let form = base.open(
-        user,
-        &EditRef {
-            course: base.course().into(),
-            original: at,
-        },
-    )?;
+fn edit(base: &Base, user: &UserEdits, at: Target, draft: Draft) -> Result<UserEdits, RuleError> {
+    let form = base.open(user, &reference(base, at))?;
     user.change(&form, draft)
 }
 
@@ -322,25 +316,28 @@ fn mark_draft(mark: SessionMark) -> Draft {
 /// The person's stored `change` to the session at `at`, in their layer. None
 /// when it cannot be read there; the agenda then shows the session as
 /// published, as it did a change it could not read.
+fn reference(base: &Base, at: Target) -> EditRef {
+    EditRef {
+        course: base.course().into(),
+        original: at.slot,
+        added: at.added,
+    }
+}
+
 fn apply_change(
     base: &Base,
     user: &UserEdits,
-    at: Slot,
+    at: Target,
     change: &ScheduleChange,
 ) -> Option<UserEdits> {
-    let form = base
-        .open(
-            user,
-            &EditRef {
-                course: base.course().into(),
-                original: at,
-            },
-        )
-        .ok()?;
+    let form = base.open(user, &reference(base, at)).ok()?;
     if change.hidden {
         return user.hide(&form).ok();
     }
-    let seen = base.get(at).map_or(at, |lesson| lesson.when);
+    let seen = match base.get(at.slot) {
+        Some(lesson) if !at.added => lesson.when,
+        _ => at.slot,
+    };
     let mark = match change.mark.as_deref() {
         Some("class") => Some(SessionMark::Class),
         Some("exam") => Some(SessionMark::Exam),
@@ -365,9 +362,10 @@ fn apply_change(
     // Moved to another day, the session takes place there, whatever
     // cancelled it on its own day.
     let elsewhere = when.is_some_and(|to| to.date != seen.date);
-    let cancelled = base
-        .get(at)
-        .is_some_and(|lesson| lesson.mark == SessionMark::Cancelled);
+    let cancelled = !at.added
+        && base
+            .get(at.slot)
+            .is_some_and(|lesson| lesson.mark == SessionMark::Cancelled);
     let mark = mark.or((elsewhere && cancelled).then_some(SessionMark::Class));
     let draft = Draft {
         when: when.map_or(Edit::Leave, Edit::Set),
@@ -435,6 +433,14 @@ fn block_slot(block: &Occurrence) -> Option<Slot> {
         date: parse_civil_date(&block.date).ok()?,
         time: clock_time(Some(&block.start_time), Some(&block.end_time))?,
     })
+}
+
+/// Whether two slots share time, each read through the teaching clock.
+fn spans_meet(a: Slot, b: Slot, periods: &[crate::workspace::periods::TeachingPeriod]) -> bool {
+    match (a.span(periods), b.span(periods)) {
+        (Ok(a), Ok(b)) => a.0 == b.0 && a.1 < b.2 && b.1 < a.2,
+        _ => false,
+    }
 }
 
 fn same_time(a: Slot, b: Slot) -> bool {
