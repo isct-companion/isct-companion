@@ -101,6 +101,7 @@ const COLLECTIONS: &[(&str, &str)] = &[
     ("importantDates", "important_dates"),
     ("classSchedules", "class_schedules"),
     ("scheduleOverrides", "schedule_overrides"),
+    ("sessionRecords", "session_records"),
     ("subscriptions", "subscriptions"),
     ("scheduledTasks", "scheduled_tasks"),
 ];
@@ -420,6 +421,7 @@ impl DataStore {
                 | "course_overrides"
                 | "intensive_schedules"
                 | "schedule_overrides"
+                | "session_records"
                 | "subscriptions"
                 | "scheduled_tasks"
         )

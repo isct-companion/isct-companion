@@ -7,7 +7,7 @@
 use crate::error::RuleError;
 use crate::workspace::contracts::{
     Assignment, Course, IntensiveSchedule, Membership, PersonalEvent, PlanItem, ScheduleChange,
-    ScheduleOverride,
+    ScheduleOverride, SessionRecord,
 };
 use crate::workspace::records::{array, visible, visible_by_id};
 use serde::de::DeserializeOwned;
@@ -35,6 +35,9 @@ impl Row for IntensiveSchedule {
 }
 impl Row for ScheduleOverride {
     const FIELD: &'static str = "scheduleOverrides";
+}
+impl Row for SessionRecord {
+    const FIELD: &'static str = "sessionRecords";
 }
 /// A row of the same list, read without what the store keeps beside it.
 impl Row for ScheduleChange {

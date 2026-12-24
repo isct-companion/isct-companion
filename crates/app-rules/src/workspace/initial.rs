@@ -49,6 +49,7 @@ pub fn initial_workspace_value(
         "recommendedCourses": [],
         "importantDates": [],
         "scheduleOverrides": [],
+        "sessionRecords": [],
         "subscriptions": [],
         "scheduledTasks": [],
         "settings": {

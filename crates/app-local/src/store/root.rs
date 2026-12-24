@@ -478,8 +478,9 @@ pub(crate) fn file_version(path: &Path) -> Result<i64, rusqlite::Error> {
     connection.query_row("PRAGMA user_version", [], |row| row.get(0))
 }
 
-/// Upgrades this build's older school tables in place. Other school caches
-/// are rebuilt transactionally. A mismatched user format is refused.
+/// Upgrades an older, known user format and this build's older school tables
+/// in place. Other school caches are rebuilt transactionally. A user format
+/// this build does not know, a newer one included, is refused.
 fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
     let mut connection = Connection::open(path)?;
     connection.busy_timeout(Duration::from_secs(5))?;
@@ -487,14 +488,19 @@ fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
         connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let version: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let (user, school) = migrations::store_formats(version);
-    if user != migrations::USER_SCHEMA_VERSION {
+    let upgraded = user != migrations::USER_SCHEMA_VERSION;
+    if upgraded && !migrations::upgrade_user(&transaction, user, school)? {
         return Err(StoreOpenError::UnsupportedFormat {
             store: StoreKind::Store,
             found: user,
             expected: migrations::USER_SCHEMA_VERSION,
         });
     }
+    if upgraded {
+        log::info!(target: "app_local::store", "User tables of format {user} were upgraded in place");
+    }
     if school == migrations::SCHOOL_SCHEMA_VERSION {
+        transaction.commit()?;
         return Ok(false);
     }
     if migrations::upgrade_school(&transaction, school)? {

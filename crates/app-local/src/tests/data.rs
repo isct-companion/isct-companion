@@ -860,14 +860,23 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     let mut document: Value = store.export_document().unwrap();
     // Older backups also carried localNotes in a different shape.
     document["localNotes"] = json!({ "notes": [] });
-    for version in 6..=9 {
+    for version in 6..=10 {
         document["schemaVersion"] = json!(version);
         assert!(
             parse_import(&document.to_string()).is_ok(),
             "schema {version}"
         );
     }
-    for version in [5, 10] {
+    // Before schema 10 a copy has no session records to require.
+    document["tables"]
+        .as_object_mut()
+        .unwrap()
+        .remove("session_records");
+    document["schemaVersion"] = json!(9);
+    assert!(parse_import(&document.to_string()).is_ok());
+    document["schemaVersion"] = json!(10);
+    assert!(parse_import(&document.to_string()).is_err());
+    for version in [5, 11] {
         document["schemaVersion"] = json!(version);
         let rejected = parse_import(&document.to_string());
         assert!(

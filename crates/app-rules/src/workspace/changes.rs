@@ -130,6 +130,7 @@ impl WorkspaceChange {
                     "exceptions",
                     "classSchedules",
                     "scheduleOverrides",
+                    "sessionRecords",
                     "intensiveSchedules",
                 ],
                 &[],

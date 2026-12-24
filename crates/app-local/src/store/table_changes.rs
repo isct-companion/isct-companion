@@ -51,6 +51,7 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("class_schedules", &[Calendar], Owner::Cache),
     ("calendar_exceptions", &[Calendar], Owner::User),
     ("schedule_overrides", &[Calendar], Owner::User),
+    ("session_records", &[Calendar], Owner::User),
     ("intensive_schedules", &[Calendar], Owner::User),
     ("exams", &[Exams], Owner::Cache),
     // The campus map's file; its key's freshness, committed with it, is the
