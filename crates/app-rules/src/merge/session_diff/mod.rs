@@ -7,10 +7,11 @@ mod replica;
 mod resolve;
 mod source;
 
-pub use edit::{Decision, Draft, Edit, Form, UserEdits};
+pub use crate::merge::layered::{Difference, Edit, Input, Source};
+pub use edit::{Decision, Form, UserEdits};
 pub use replica::{Replica, Write};
 pub use resolve::{Agenda, Conflict, Issue, Session};
-pub use source::{Availability, Base, Feed, Published, Source};
+pub use source::{Availability, Base, Feed};
 
 use crate::error::RuleError;
 use crate::schedule::occurrence::SessionMark;
@@ -95,15 +96,40 @@ pub struct Exam {
     pub room: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lesson {
-    pub when: Slot,
-    pub room: Option<String>,
-    pub mark: SessionMark,
-    pub title: Option<String>,
-    pub exam: Option<Exam>,
+crate::merge::layered::layered_fields! {
+    fields {
+        room: Option<String> = None, Room, [School, Subscription, Derived];
+        mark: SessionMark = SessionMark::Class, Mark, [School, Subscription, Derived];
+        title: Option<String> = None, Title, [Subscription, School, Derived];
+        exam: Option<Exam> = None, Exam, [School, Subscription, Derived];
+    }
+    #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    value Lesson { when: Slot }
+    #[derive(Clone, Debug, PartialEq, Eq, Default)]
+    published Published;
+    #[derive(Clone, Debug, Default)]
+    draft Draft {
+        pub when: Edit<Slot>,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd)]
+    field Field { When }
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+    difference Delta {
+        // These are separate merge units. Learning a new neighbour on a second
+        // device must never overwrite a binding explicitly chosen on the first.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        binding: Option<Slot>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        nearby: Option<Neighbours>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub presence: Option<Difference<bool>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub when: Option<Difference<Slot>>,
+    }
 }
+
 impl Lesson {
     fn display(mut self) -> Self {
         if matches!(self.mark, SessionMark::Exam | SessionMark::Quiz) {
@@ -132,44 +158,6 @@ impl Lesson {
         }
         Ok(())
     }
-
-    fn empty(when: Slot) -> Self {
-        Self {
-            when,
-            room: None,
-            mark: SessionMark::Class,
-            title: None,
-            exam: None,
-        }
-    }
-}
-
-/// Missing means this source makes no assertion. Value(None) deliberately
-/// empties an optional field and blocks a lower-priority value.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Input<T> {
-    #[default]
-    Missing,
-    Value(T),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Ord, PartialOrd)]
-pub enum Field {
-    When,
-    Room,
-    Mark,
-    Title,
-    Exam,
-}
-
-/// 'base' and 'mine' are one merge unit. A missing Difference means follow
-/// the source, including changes that happen after the form closes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Difference<T> {
-    pub base: T,
-    pub mine: T,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,36 +167,9 @@ struct Neighbours {
     after: Option<Slot>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
-pub struct Delta {
-    // These are separate merge units. Learning a new neighbour on a second
-    // device must never overwrite a binding explicitly chosen on the first.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    binding: Option<Slot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nearby: Option<Neighbours>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub presence: Option<Difference<bool>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub when: Option<Difference<Slot>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub room: Option<Difference<Option<String>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mark: Option<Difference<SessionMark>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<Difference<Option<String>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exam: Option<Difference<Option<Exam>>>,
-}
 impl Delta {
     fn active(&self) -> bool {
-        self.presence.is_some()
-            || self.when.is_some()
-            || self.room.is_some()
-            || self.mark.is_some()
-            || self.title.is_some()
-            || self.exam.is_some()
+        self.presence.is_some() || self.when.is_some() || self.fields_changed()
     }
     fn bound(&self, origin: Slot) -> Slot {
         self.binding.unwrap_or(origin)
@@ -220,21 +181,10 @@ impl Delta {
         self.presence.as_ref().is_some_and(|d| d.base && !d.mine)
     }
     fn apply(&self, mut lesson: Lesson) -> Lesson {
-        if let Some(d) = &self.room {
-            lesson.room.clone_from(&d.mine);
-        }
-        if let Some(d) = &self.mark {
-            lesson.mark = d.mine;
-        }
-        if let Some(d) = &self.title {
-            lesson.title.clone_from(&d.mine);
-        }
         if let Some(d) = &self.when {
             lesson.when = d.mine;
         }
-        if let Some(d) = &self.exam {
-            lesson.exam.clone_from(&d.mine);
-        }
+        self.apply_fields(&mut lesson);
         lesson
     }
 }

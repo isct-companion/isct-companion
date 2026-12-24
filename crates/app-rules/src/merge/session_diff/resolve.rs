@@ -1,7 +1,7 @@
 //! Rebuild the ordered view from a complete snapshot. Suggestions are
 //! deliberately separate from bindings. A high score cannot prove intent.
 use super::*;
-use crate::text::merge::{three_way, Changed};
+use crate::merge::layered::conflict;
 
 #[derive(Debug)]
 pub struct Session<'a> {
@@ -50,22 +50,9 @@ struct Collisions {
     displaced: BTreeMap<Slot, Vec<Slot>>,
 }
 
-fn conflict<T: Eq>(d: &Option<Difference<T>>, new: &T) -> bool {
-    d.as_ref()
-        .is_some_and(|v| three_way(&v.base, &v.mine, new) == Changed::Conflict)
-}
-
 fn fields(d: &Delta, new: &Lesson) -> BTreeSet<Field> {
-    [
-        (Field::When, conflict(&d.when, &new.when)),
-        (Field::Room, conflict(&d.room, &new.room)),
-        (Field::Mark, conflict(&d.mark, &new.mark)),
-        (Field::Exam, conflict(&d.exam, &new.exam)),
-        (Field::Title, conflict(&d.title, &new.title)),
-    ]
-    .into_iter()
-    .filter_map(|(field, changed)| changed.then_some(field))
-    .collect()
+    let when = conflict(&d.when, &new.when).then_some(Field::When);
+    when.into_iter().chain(d.field_conflicts(new)).collect()
 }
 
 impl Base {
@@ -143,13 +130,7 @@ impl Base {
         let Some(moved) = &d.when else {
             return Ok(false);
         };
-        if d.presence.is_some()
-            || d.room.is_some()
-            || d.title.is_some()
-            || d.exam.is_some()
-            || d.mark.is_some()
-            || self.identity(moved.mine).is_none()
-        {
+        if d.presence.is_some() || d.fields_changed() || self.identity(moved.mine).is_none() {
             return Ok(false);
         }
         let mine = self.canonical(moved.mine);

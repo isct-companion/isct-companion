@@ -2,22 +2,7 @@
 //! previews the returned value with Base::resolve and commits that very value.
 use super::*;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Edit<T> {
-    #[default]
-    Leave,
-    Set(T),
-    Follow,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Draft {
-    pub room: Edit<Option<String>>,
-    pub mark: Edit<SessionMark>,
-    pub when: Edit<Slot>,
-    pub title: Edit<Option<String>>,
-    pub exam: Edit<Option<Exam>>,
-}
+use crate::merge::layered::{against, apply_edit, rebase, stale};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserEdits {
@@ -49,30 +34,6 @@ pub enum Decision {
     /// Keep the detached lesson as personal data.
     Personal(Lesson),
     Discard,
-}
-
-fn apply<T: Eq + Clone>(
-    value: &mut Option<Difference<T>>,
-    edit: Edit<T>,
-    seen: &T,
-    previous: &Option<Difference<T>>,
-) -> Checked<()> {
-    if edit == Edit::Leave {
-        return Ok(());
-    }
-    if value != previous {
-        return Err(RuleError::conflict(
-            "The edited field changed on another device",
-        ));
-    }
-    *value = match edit {
-        Edit::Set(mine) if &mine != seen => Some(Difference {
-            base: seen.clone(),
-            mine,
-        }),
-        _ => None,
-    };
-    Ok(())
 }
 
 impl UserEdits {
@@ -121,40 +82,17 @@ impl UserEdits {
                 mine: true,
             });
         }
-        if let Edit::Set(when) = draft.when {
+        if let Edit::Set(when) = &draft.when {
             when.validate()?;
         }
-        apply(
+        apply_edit(
             &mut d.when,
-            draft.when,
+            draft.when.clone(),
             &form.seen.when,
             &form.previous.when,
         )?;
-        apply(
-            &mut d.room,
-            draft.room,
-            &form.seen.room,
-            &form.previous.room,
-        )?;
-        apply(
-            &mut d.mark,
-            draft.mark,
-            &form.seen.mark,
-            &form.previous.mark,
-        )?;
-        apply(
-            &mut d.exam,
-            draft.exam,
-            &form.seen.exam,
-            &form.previous.exam,
-        )?;
+        d.edit_fields(&draft, &form.seen, &form.previous)?;
         d.apply(form.seen.clone()).validate()?;
-        apply(
-            &mut d.title,
-            draft.title,
-            &form.seen.title,
-            &form.previous.title,
-        )?;
         d.nearby.get_or_insert(form.nearby);
         Ok(self.replace(at, d))
     }
@@ -281,60 +219,25 @@ impl Base {
     }
 }
 
-fn against<T: Eq>(base: T, mine: T) -> Option<Difference<T>> {
-    (mine != base).then_some(Difference { base, mine })
-}
-
-fn rebase<T: Eq + Clone>(d: &mut Option<Difference<T>>, base: &T) {
-    *d = d.take().and_then(|d| against(base.clone(), d.mine));
-}
-
 impl Delta {
     fn attached(mut self, to: &Lesson) -> Self {
         if self.added() {
             self.presence = None;
         }
         rebase(&mut self.when, &to.when);
-        rebase(&mut self.room, &to.room);
-        rebase(&mut self.mark, &to.mark);
-        rebase(&mut self.exam, &to.exam);
-        rebase(&mut self.title, &to.title);
+        self.rebase_fields(to);
         self
     }
 
     fn personal(original: Slot, lesson: Lesson) -> Self {
-        Self {
+        let mut d = Self {
             presence: against(false, true),
-            room: against(None, lesson.room),
-            title: against(None, lesson.title),
-            exam: against(None, lesson.exam),
-            mark: against(SessionMark::Class, lesson.mark),
             when: against(original, lesson.when),
             ..Self::default()
-        }
+        };
+        d.own_fields(lesson);
+        d
     }
-}
-
-fn choose<T: Clone + Eq>(
-    d: &mut Option<Difference<T>>,
-    prior: &Option<Difference<T>>,
-    seen: &T,
-    latest: &T,
-    keep: bool,
-) -> Checked<()> {
-    if d != prior || seen != latest {
-        return Err(stale());
-    }
-    if keep {
-        rebase(d, latest);
-    } else {
-        *d = None;
-    }
-    Ok(())
-}
-
-fn stale() -> RuleError {
-    RuleError::conflict("Review the updated lesson before deciding")
 }
 
 impl Conflict {
@@ -360,11 +263,10 @@ impl Conflict {
         let a = observed.current.as_ref().ok_or_else(stale)?;
         let b = self.current.as_ref().ok_or_else(stale)?;
         match field {
-            Field::Room => choose(&mut d.room, &old.room, &a.room, &b.room, keep)?,
-            Field::Mark => choose(&mut d.mark, &old.mark, &a.mark, &b.mark, keep)?,
-            Field::When => choose(&mut d.when, &old.when, &a.when, &b.when, keep)?,
-            Field::Title => choose(&mut d.title, &old.title, &a.title, &b.title, keep)?,
-            Field::Exam => choose(&mut d.exam, &old.exam, &a.exam, &b.exam, keep)?,
+            Field::When => {
+                crate::merge::layered::choose(&mut d.when, &old.when, &a.when, &b.when, keep)?
+            }
+            field => d.choose_field(field, old, a, b, keep).ok_or_else(stale)??,
         }
         Ok(d)
     }
@@ -381,11 +283,7 @@ impl Conflict {
             .find(|l| l.when == slot)
             .ok_or_else(stale)?;
         let d = &self.prior;
-        if (d.room.is_some() && seen.room != current.room)
-            || (d.mark.is_some() && seen.mark != current.mark)
-            || (d.exam.is_some() && seen.exam != current.exam)
-            || (d.title.is_some() && seen.title != current.title)
-        {
+        if d.fields_drifted(seen, current) {
             return Err(stale());
         }
         Ok(current)

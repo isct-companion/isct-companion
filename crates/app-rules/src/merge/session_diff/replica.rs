@@ -7,9 +7,13 @@ use serde_json::Value;
 
 const KIND: &str = "session_diff";
 const FORMAT: u8 = 1;
-const UNITS: &[&str] = &[
-    "when", "presence", "room", "mark", "title", "exam", "binding", "nearby",
-];
+/// The merge units of a row: the lesson's own, then its published fields.
+fn units() -> Vec<&'static str> {
+    ["when", "presence", "binding", "nearby"]
+        .into_iter()
+        .chain(FIELD_UNITS.iter().copied())
+        .collect()
+}
 
 #[derive(Clone, Debug)]
 pub struct Write<'a> {
@@ -37,7 +41,7 @@ fn invalid() -> RuleError {
 
 pub(super) fn read(row: &Value) -> Checked<Delta> {
     let mut payload = row.as_object().cloned().ok_or_else(invalid)?;
-    if !edit_history::valid_units(row, UNITS)
+    if !edit_history::valid_units(row, &units())
         || row["updatedBy"]
             .as_str()
             .is_none_or(|s| s.trim().is_empty())

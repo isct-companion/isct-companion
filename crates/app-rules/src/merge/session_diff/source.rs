@@ -3,26 +3,12 @@
 use super::*;
 use crate::workspace::periods::validate_teaching_periods;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Source {
-    Derived,
-    Subscription,
-    School,
-}
+use crate::merge::layered::Sources as Rows;
 use Source::{Derived, School, Subscription};
 
-// The order is high to low. These closed lists also specify which sources
-// can contribute. Neither a cloud copy nor a user edit is an external source.
+// Presence follows the timetable order, high to low; each field's own order
+// is in `layered_fields!`. Neither a cloud copy nor a user edit is a source.
 const TIMETABLE: [Source; 3] = [School, Subscription, Derived];
-const CATALOG: [Source; 3] = [Subscription, School, Derived];
-
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Published {
-    pub room: Input<Option<String>>,
-    pub mark: Input<SessionMark>,
-    pub title: Input<Option<String>>,
-    pub exam: Input<Option<Exam>>,
-}
 
 #[derive(Clone, Debug)]
 pub struct Feed {
@@ -58,21 +44,6 @@ struct Row {
     source: Source,
     slot: Slot,
     facts: Option<Published>,
-}
-
-type Sources = BTreeMap<Source, Option<Published>>;
-
-fn first<T: Clone>(
-    sources: &Sources,
-    order: &[Source],
-    field: impl Fn(&Published) -> &Input<T>,
-) -> Option<T> {
-    order
-        .iter()
-        .find_map(|source| match field(sources.get(source)?.as_ref()?) {
-            Input::Missing => None,
-            Input::Value(v) => Some(v.clone()),
-        })
 }
 
 impl Base {
@@ -164,17 +135,11 @@ impl Base {
         else {
             return Ok(());
         };
-        let facts: Sources = sources
+        let facts: Rows<Published> = sources
             .into_iter()
             .map(|(source, (_, facts))| (source, facts))
             .collect();
-        let lesson = Lesson {
-            when: identity,
-            room: first(&facts, &TIMETABLE, |s| &s.room).flatten(),
-            mark: first(&facts, &TIMETABLE, |s| &s.mark).unwrap_or(SessionMark::Class),
-            title: first(&facts, &CATALOG, |s| &s.title).flatten(),
-            exam: first(&facts, &TIMETABLE, |s| &s.exam).flatten(),
-        };
+        let lesson = Lesson::published(identity, &facts);
         lesson.validate()?;
         for row in &group {
             self.aliases.insert(row.slot, identity);
