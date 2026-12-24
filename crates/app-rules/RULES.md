@@ -66,12 +66,21 @@ puts the quiz on the 10:45 class, and the list is empty again.
 - A lesson the person chooses for a change becomes the record's own target:
   from then on the record names that lesson, so a lesson the school later
   publishes where the change was first made is another lesson, shown as
-  published, and nothing is asked again. Keeping a change as the person's
+  published, and nothing is asked again. The record keeps its id and write
+  history and only its target changes, so a quiz another device marked on
+  it offline goes with it, and two devices choosing different lessons for
+  one change keep the choice made last. Keeping a change as the person's
   own lesson goes through the same check as adding one there, so it never
   replaces a lesson they already added.
 - Where a change shows the lesson (`Base::shown`), a marked exam's own date,
   time and room included, is what collisions test, what a review shows and
-  where it looks for candidates.
+  what its candidates are ranked by, so the one suggested is one the change
+  can go to.
+- A review looks for candidates between the lessons that were either side
+  of the change when it was made, for a lesson gone, a move onto a class
+  that takes place, and a lesson more than one change claims alike. A side
+  recorded as none was the term's edge; one whose lesson is gone since keeps
+  the search on the change's own day.
 - A write and the review list read the course's whole term: the lessons
   either side of a change are kept when it is made, and a class moved to
   another day is found between them. A day's agenda reads only the dates

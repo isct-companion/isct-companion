@@ -593,7 +593,7 @@ impl Base {
     }
 
     /// The person's change to `from` moved to the lesson `to`, by their own
-    /// choice: from then on the record names `to`, so a lesson the school
+    /// choice: from then on its records name `to`, so a lesson the school
     /// later publishes where it was is another lesson. Refused, keeping
     /// every change as it is, where another change already names a lesson
     /// there, or, for one of their own, where adding one there is refused
@@ -620,7 +620,17 @@ impl Base {
             }
             d.nearby = Some(self.neighbours(to.slot)?);
         }
-        let next = left.put(to, d);
+        // The change keeps its records, ids and write times: moving it is a
+        // write of its target, so another device's edit to it, or its own
+        // later choice, merges into the same records by the newer write.
+        let mut moved = user.clone();
+        for record in moved.records.values_mut() {
+            if record.target == from {
+                record.target = to;
+            }
+        }
+        moved.settle();
+        let next = moved.put(to, d);
         if self
             .resolve(&next)?
             .conflicts

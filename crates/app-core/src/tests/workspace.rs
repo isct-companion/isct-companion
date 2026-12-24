@@ -2526,3 +2526,327 @@ fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
     assert!(reviews(&decided).is_empty());
     assert!(service.apply(decide).is_err());
 }
+
+/// A device of three that sync through the store's own cloud merge; a course
+/// of the person's own lets Core edit its timetable without a school fixture.
+fn replica_of(label: &str, doc: &Value) -> WorkspaceService {
+    let replica = service(label);
+    replica
+        .store
+        .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    replica
+}
+
+fn seeded_device(label: &str) -> (WorkspaceService, String, String) {
+    let device = service(label);
+    let mut profile = device.read_back().unwrap().workspace["academicProfile"].clone();
+    profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"
+    }}]);
+    device
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+    let saved = mutate(
+        &device,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[{"days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"}]}),
+            term_id: "2026-1Q".into(),
+            editing: None,
+        },
+    );
+    let id = id_where(&saved, "title", "Seminar");
+    let day = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
+    let key = day.keys[0].clone();
+    set_room(&device, &key, "Studio 2", RoomScope::Once).unwrap();
+    (device, id, key)
+}
+
+fn move_class_and_set_room(device: &WorkspaceService, id: &str, target_room: &str) {
+    let existing = device.read_back().unwrap();
+    let editing = app_rules::workspace::records::EditedRow::current(course(&existing, id)).unwrap();
+    mutate(
+        device,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[
+                {"days":[1],"periods":[],"startTime":"10:45","endTime":"12:25","room":target_room},
+                {"days":[1],"periods":[],"startTime":"13:00","endTime":"14:40","room":"Studio"}
+            ]}),
+            term_id: "2026-1Q".into(),
+            editing: Some(editing),
+        },
+    );
+}
+
+fn attach_waiting_change(device: &WorkspaceService, time: &str) {
+    let read = device.read_back().unwrap();
+    let reviews = occurrence::session_reviews(&read.workspace, &read.school).unwrap();
+    assert_eq!(reviews.len(), 1);
+    let r = &reviews[0];
+    let candidate = r
+        .candidates
+        .iter()
+        .find(|c| c.start_time == time && c.date == r.changed.date)
+        .unwrap();
+    let settled = mutate(
+        device,
+        WorkspaceIntent::DecideSession {
+            review: r.id.clone(),
+            version: r.version.clone(),
+            decision: SessionDecision::Attach {
+                date: candidate.date.clone(),
+                start_time: time.into(),
+                end_time: candidate.end_time.clone(),
+            },
+        },
+    );
+    assert!(
+        occurrence::session_reviews(&settled.workspace, &settled.school)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+fn merged_on_a_third_device(a: &WorkspaceService, b: &WorkspaceService, label: &str) -> ReadBack {
+    let left = a.store.export_document().unwrap();
+    let right = b.store.export_document().unwrap();
+    let merged = app_rules::merge::cloud::merge(&left, &right);
+    assert_eq!(
+        merged["tables"]["session_records"],
+        app_rules::merge::cloud::merge(&right, &left)["tables"]["session_records"]
+    );
+    let replica = replica_of(label, &merged);
+    let view = replica.read_back().unwrap();
+    let outstanding = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+    let rows = merged["tables"]["session_records"].as_array().unwrap();
+    let live = rows.iter().filter(|r| r["deletedAt"].is_null()).count();
+    eprintln!(
+        "active={}, deleted={}, reviews={}",
+        live,
+        rows.len() - live,
+        outstanding.len()
+    );
+    for r in rows {
+        eprintln!(
+            "deleted={} present_on_b={} target={} room={} mark={}",
+            !r["deletedAt"].is_null(),
+            right["tables"]["session_records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["id"] == r["id"]),
+            r["target"]["slot"]["time"],
+            r["room"]["mine"],
+            r["mark"]["mine"]
+        );
+    }
+    view
+}
+
+fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+    let date = occurrence::key_date(key).unwrap();
+    let week = WorkspaceQuery::TimetableWeeks {
+        monday: date.into(),
+        reach: 0,
+    };
+    let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
+        crate::read_models::schedule::query(&c.workspace, &c.school, week)
+    else {
+        panic!("expected a timetable")
+    };
+    let shown: Vec<_> = weeks[0]
+        .agendas
+        .iter()
+        .flat_map(|d| &d.occurrences)
+        .filter(|b| b.date == date)
+        .cloned()
+        .collect();
+    eprintln!(
+        "shown={:?}",
+        shown
+            .iter()
+            .map(|b| (&b.start_time, &b.room, b.mark))
+            .collect::<Vec<_>>()
+    );
+    shown
+}
+
+fn quiz_offline_while_the_change_is_attached(label: &str, destination: Option<&str>) {
+    let (a, id, key) = seeded_device(&format!("cloud-{label}-a"));
+    let b = replica_of(
+        &format!("cloud-{label}-b"),
+        &a.store.export_document().unwrap(),
+    );
+    let changed = mutate(
+        &b,
+        WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: "quiz".into(),
+        },
+    );
+    assert!(changed.workspace["sessionRecords"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["mark"]["mine"] == "quiz"));
+    let expected = if let Some(room) = destination {
+        move_class_and_set_room(&a, &id, room);
+        attach_waiting_change(&a, "10:45");
+        "10:45"
+    } else {
+        set_room(&a, &key, "", RoomScope::Once).unwrap();
+        "08:50"
+    };
+    let c = merged_on_a_third_device(&a, &b, &format!("cloud-{label}-c"));
+    let shown = shown_on(&c, &key);
+    assert_eq!(shown.len(), if destination.is_some() { 2 } else { 1 });
+    let reviews = occurrence::session_reviews(&c.workspace, &c.school).unwrap();
+    assert!(reviews.is_empty());
+    if destination == Some("Studio") {
+        assert!(
+            shown
+                .iter()
+                .any(|r| r.quiz == Some(true) && r.start_time == expected),
+            "offline quiz lost in {label}"
+        );
+    } else {
+        assert!(occurrence::person_layer(&c.workspace, &id).is_empty());
+        assert!(shown.iter().all(|r| r.quiz != Some(true)));
+        assert_eq!(
+            shown
+                .iter()
+                .find(|r| r.start_time == expected)
+                .unwrap()
+                .room,
+            destination.unwrap_or("Studio")
+        );
+    }
+}
+
+/// One device attaches the change to the lesson the school moved it to while
+/// another marks it as a quiz offline: the quiz goes with the change.
+#[test]
+fn a_quiz_marked_offline_follows_the_change_to_the_lesson_chosen() {
+    quiz_offline_while_the_change_is_attached("quiz", Some("Studio"));
+}
+
+#[test]
+fn a_change_attached_where_the_room_matches_goes_by_its_newer_removal() {
+    quiz_offline_while_the_change_is_attached("matched", Some("Studio 2"));
+}
+
+#[test]
+fn clearing_the_last_field_after_an_offline_quiz_removes_the_change() {
+    quiz_offline_while_the_change_is_attached("clear", None);
+}
+
+/// Two devices choose different lessons for one change: it stays one change,
+/// on the lesson chosen last.
+#[test]
+fn two_devices_choosing_lessons_for_one_change_keep_the_newer_choice() {
+    let (a, id, key) = seeded_device("cloud-choice-a");
+    move_class_and_set_room(&a, &id, "Studio");
+    let b = replica_of("cloud-choice-b", &a.store.export_document().unwrap());
+    attach_waiting_change(&a, "10:45");
+    attach_waiting_change(&b, "13:00");
+    let c = merged_on_a_third_device(&a, &b, "cloud-choice-c");
+    let shown = shown_on(&c, &key);
+    assert_eq!(shown.len(), 2);
+    let reviews = occurrence::session_reviews(&c.workspace, &c.school).unwrap();
+    assert!(reviews.is_empty());
+    let changed: Vec<_> = shown
+        .iter()
+        .filter(|r| r.room == "Studio 2")
+        .map(|r| r.start_time.as_str())
+        .collect();
+    assert_eq!(
+        changed,
+        vec!["13:00"],
+        "only the newer choice should survive"
+    );
+}
+
+/// A change with nothing left to say stops affecting the timetable, and an
+/// older copy imported after a newer source edit does not bring it back.
+#[test]
+fn clearing_the_last_field_follows_the_published_lesson() {
+    let (a, id, key) = seeded_device("empty-diff-a");
+    set_room(&a, &key, "", RoomScope::Once).unwrap();
+    let mark = |mark: &str| {
+        mutate(
+            &a,
+            WorkspaceIntent::MarkSession {
+                key: key.clone(),
+                mark: mark.into(),
+            },
+        )
+    };
+    let quiz = mark("quiz");
+    assert_eq!(shown_on(&quiz, &key)[0].quiz, Some(true));
+    let older = a.store.export_document().unwrap();
+    let cleared = mark("class");
+    assert!(occurrence::person_layer(&cleared.workspace, &id).is_empty());
+    let editing = app_rules::workspace::records::EditedRow::current(course(&cleared, &id)).unwrap();
+    mutate(
+        &a,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[{"days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio 3"}]}),
+            term_id: "2026-1Q".into(),
+            editing: Some(editing),
+        },
+    );
+    let b = replica_of("empty-diff-b", &a.store.export_document().unwrap());
+    b.store
+        .merge_cloud_data(&older, store::WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    let current = b.read_back().unwrap();
+    assert!(occurrence::person_layer(&current.workspace, &id).is_empty());
+    let shown = shown_on(&current, &key);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].room, "Studio 3");
+    assert_ne!(shown[0].quiz, Some(true));
+    assert_ne!(shown[0].overridden, Some(true));
+    assert!(
+        occurrence::session_reviews(&current.workspace, &current.school)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_newer_mark_brings_back_a_change_removed_on_another_device() {
+    let (a, _, key) = seeded_device("later-write-a");
+    let b = replica_of("later-write-b", &a.store.export_document().unwrap());
+    set_room(&a, &key, "", RoomScope::Once).unwrap();
+    mutate(
+        &b,
+        WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: "quiz".into(),
+        },
+    );
+    let c = merged_on_a_third_device(&a, &b, "later-write-c");
+    let shown = shown_on(&c, &key);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].quiz, Some(true));
+    assert!(occurrence::session_reviews(&c.workspace, &c.school)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_newer_room_brings_back_a_change_removed_on_another_device() {
+    let (a, _, key) = seeded_device("later-room-a");
+    let b = replica_of("later-room-b", &a.store.export_document().unwrap());
+    set_room(&a, &key, "", RoomScope::Once).unwrap();
+    set_room(&b, &key, "Studio 4", RoomScope::Once).unwrap();
+    let c = merged_on_a_third_device(&a, &b, "later-room-c");
+    let shown = shown_on(&c, &key);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].room, "Studio 4");
+    assert!(occurrence::session_reviews(&c.workspace, &c.school)
+        .unwrap()
+        .is_empty());
+}

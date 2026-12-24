@@ -5222,4 +5222,119 @@ fn a_review_of_a_moved_exam_shows_the_exam_as_entered() {
         "the decision must show the attempted exam, candidates {:?}",
         item.candidates
     );
+    // The suggested lesson is one the change can go to.
+    let choose = |dest: &occurrence::ReviewLesson| {
+        occurrence::review_write(
+            &w,
+            &SchoolReads::fixture(&w),
+            &item.id,
+            &item.version,
+            occurrence::SessionDecision::Attach {
+                date: dest.date.clone(),
+                start_time: dest.start_time.clone(),
+                end_time: dest.end_time.clone(),
+            },
+        )
+    };
+    assert!(item
+        .candidates
+        .iter()
+        .any(|c| c.date == to && choose(c).is_ok()));
+    if let Some(dest) = &item.suggested {
+        let action = choose(dest);
+        assert!(
+            action.is_ok(),
+            "suggested {} {} is immediately refused: {:?}",
+            dest.date,
+            dest.start_time,
+            action.err()
+        );
+    }
+}
+
+/// The term's first class has only a neighbour after it: moved a day, it is
+/// found between the term's start and that neighbour, and never attached
+/// for the person.
+#[test]
+fn a_first_class_moved_a_day_is_found_from_the_terms_edge() {
+    let mut w = workspace();
+    let mut first = w["courses"][0]["meetings"][0].clone();
+    let mut rest = first.clone();
+    first["validTo"] = json!("2026-04-19");
+    rest["validFrom"] = json!("2026-04-20");
+    w["courses"][0]["meetings"] = json!([first, rest]);
+    let key = resolve_day_agenda(&w, "2026-1Q", "2026-04-13")
+        .remove(0)
+        .key;
+    mark_session(&mut w, &key, "quiz");
+    w["courses"][0]["meetings"][0]["days"] = json!([2]);
+    w["courses"][0]["meetings"][0]["validFrom"] = json!("2026-04-14");
+    let actual = resolve_day_agenda(&w, "2026-1Q", "2026-04-14");
+    assert_eq!(actual.len(), 1);
+    assert_ne!(actual[0].quiz, Some(true));
+    let waiting = reviews(&w);
+    assert_eq!(waiting.len(), 1);
+    assert!(
+        waiting[0].candidates.iter().any(|l| l.date == "2026-04-14"),
+        "new date not selectable: candidates {:?}, after {:?}",
+        waiting[0].candidates,
+        waiting[0].after
+    );
+}
+
+/// Two classes the person changed become one the school publishes over both:
+/// each change is ambiguous, and one can still be attached elsewhere rather
+/// than only discarded.
+#[test]
+fn a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere() {
+    let mut w = workspace();
+    let mut second = w["courses"][0]["meetings"][0].clone();
+    second["startTime"] = json!("10:45");
+    second["endTime"] = json!("12:25");
+    w["courses"][0]["meetings"]
+        .as_array_mut()
+        .unwrap()
+        .push(second);
+    let day = "2026-04-20";
+    let old = resolve_day_agenda(&w, "2026-1Q", day);
+    assert_eq!(old.len(), 2);
+    mark_session(&mut w, &old[0].key, "quiz");
+    set_room_as_the_form_does(&mut w, &old[1].key, "Studio 2");
+    w["courses"][0]["meetings"][0]["endTime"] = json!("12:25");
+    w["courses"][0]["meetings"][1]["startTime"] = json!("13:00");
+    w["courses"][0]["meetings"][1]["endTime"] = json!("14:40");
+    let waiting = reviews(&w);
+    assert_eq!(waiting.len(), 2);
+    assert!(waiting
+        .iter()
+        .all(|r| r.issue == occurrence::SessionIssue::Ambiguous));
+    let item = waiting
+        .iter()
+        .find(|r| r.changed.room.as_deref() == Some("Studio 2"))
+        .unwrap();
+    let try_action = |choice| {
+        occurrence::review_write(
+            &w,
+            &SchoolReads::fixture(&w),
+            &item.id,
+            &item.version,
+            choice,
+        )
+    };
+    assert!(try_action(occurrence::SessionDecision::Discard).is_ok());
+    assert!(
+        try_action(occurrence::SessionDecision::Personal).is_ok()
+            || item
+                .candidates
+                .iter()
+                .any(|c| try_action(occurrence::SessionDecision::Attach {
+                    date: c.date.clone(),
+                    start_time: c.start_time.clone(),
+                    end_time: c.end_time.clone()
+                })
+                .is_ok()),
+        "ambiguous room change can only be discarded: fields {:?}, candidates {:?}",
+        item.fields,
+        item.candidates
+    );
 }

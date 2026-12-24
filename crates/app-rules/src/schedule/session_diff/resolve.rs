@@ -97,34 +97,39 @@ impl Base {
     fn review(&self, key: Target, d: &Delta, issue: Issue) -> Checked<Conflict> {
         let target = self.target_of(key);
         let span = target.span(&self.clock)?;
+        // Where the change would take the lesson, a marked exam's own date
+        // and time included: candidates are ranked by how near they are to
+        // it, so the one suggested is one the change can go to.
+        let dest = self.shown(key, d).when.span(&self.clock)?;
         let mut context = self.neighbours(target)?;
         let mut candidates = vec![];
         let mut ranked = vec![];
         let mut include = |s: Slot, other: Span| {
             if let Some(lesson) = self.get(s) {
                 candidates.push(lesson.clone());
-                let distance = (span.0.and_time(span.1) - other.0.and_time(other.1))
+                let distance = (dest.0.and_time(dest.1) - other.0.and_time(other.1))
                     .num_minutes()
                     .abs();
-                ranked.push((!overlaps(span, other), distance, s));
+                ranked.push((!overlaps(dest, other), distance, s));
             }
         };
-        if matches!(issue, Issue::Missing | Issue::Occupied) {
+        if matches!(issue, Issue::Missing | Issue::Occupied | Issue::Ambiguous) {
             // Do not widen a window using the current array positions. Use
-            // surviving fences from when the person actually saw the lesson.
+            // the fences from when the person actually saw the lesson: one
+            // recorded as none was the term's edge; one that is gone since
+            // leaves that side unknown, and the search stays on the day.
             let old = d.nearby.unwrap_or_default();
             let left = old.before.and_then(|s| self.identity(s));
             let right = old.after.and_then(|s| self.identity(s));
             let low = left.map(|s| s.span(&self.clock)).transpose()?;
             let high = right.map(|s| s.span(&self.clock)).transpose()?;
-            // Where the change would take the lesson, a marked exam's own
-            // date and time included.
-            let dest = Some(self.shown(key, d).when.span(&self.clock)?);
+            let known =
+                |fence: Option<Slot>, found: Option<Slot>| fence.is_none() || found.is_some();
+            let bounded = d.nearby.is_some() && known(old.before, left) && known(old.after, right);
             for ((other, _), &s) in &self.timeline {
                 let inside = low.is_none_or(|l| l < *other) && high.is_none_or(|r| *other < r);
-                let bounded = low.is_some() && high.is_some();
                 if overlaps(span, *other)
-                    || dest.is_some_and(|to| overlaps(to, *other))
+                    || overlaps(dest, *other)
                     || (inside && (bounded || other.0 == span.0))
                 {
                     include(s, *other);
