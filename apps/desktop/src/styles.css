@@ -1379,6 +1379,7 @@ summary,
     transition-delay: 0s !important;
   }
   /* Looping indicators would flicker at that length: they hold still. */
+  .examSpin,
   .skeleton,
   .otpGuideTap::after,
   .otpGuideShot > img.otpGuideThumb,
