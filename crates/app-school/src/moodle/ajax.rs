@@ -178,8 +178,8 @@ fn cms(state: &Value) -> Vec<Value> {
 }
 
 /// What one activity page gave.
-#[derive(Default)]
-struct PageDetail {
+#[derive(Debug, Default)]
+pub(super) struct PageDetail {
     posts: Option<Vec<ForumPost>>,
     body: Option<String>,
     resource: Option<String>,
@@ -191,8 +191,11 @@ fn view_path(module: &str) -> String {
 
 /// One activity page, as the former reader did: same-origin pages of the
 /// six kinds only, a direct redirect to a file is the file, and a page that
-/// is not this activity is ignored. A failed request fails the key.
-async fn read_page(
+/// is not this activity is ignored. Transient HTTP errors (408, 429, 5xx
+/// other than 500) and failed requests fail the key; 500 and other non-200
+/// answers (such as 403/404) are skipped so one broken or hidden activity
+/// does not fail the course.
+pub(super) async fn read_page(
     attempt: &Attempt,
     shares: &Mutex<usize>,
     cmid: u64,
@@ -229,6 +232,11 @@ async fn read_page(
         }
         return Ok(detail);
     }
+    if app_infra::http::host_failing(response.status) && response.status != 500 {
+        return Err(MoodleError::Net(NetError::Http(response.status)));
+    }
+    // 500 means this activity page crashed; failing the key would stall the
+    // course while course/view.php already catches a site outage.
     if response.status != 200
         || !response
             .content_type()

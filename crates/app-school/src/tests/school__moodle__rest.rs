@@ -658,3 +658,35 @@ async fn captured_maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() 
     );
     assert_eq!(notice(&sessions), None);
 }
+
+#[tokio::test]
+async fn activity_page_fails_on_transient_http_errors_and_skips_page_errors() {
+    use crate::session::auth::SchoolAuthProfile::Science;
+    let attempt = |status| {
+        let auth = Arc::new(SchoolAuthService::new(NoVault));
+        let sessions = SchoolSessions::with_transport(
+            Arc::new(crate::session::one_answer::OneAnswer {
+                status,
+                content_type: "text/html",
+                body: "",
+            }),
+            auth,
+        );
+        sessions.assume_configured(Science);
+        Attempt::detached(&sessions, Site::Lms, Default::default())
+    };
+    let url = lms_url("mod/page/view.php?id=1").unwrap();
+    let shares = std::sync::Mutex::new(1);
+
+    let err = super::super::ajax::read_page(&attempt(503), &shares, 1, "page", url.as_str()).await;
+    assert!(
+        matches!(err, Err(MoodleError::Net(NetError::Http(503)))),
+        "503 should fail: {err:?}"
+    );
+
+    let ok = super::super::ajax::read_page(&attempt(500), &shares, 1, "page", url.as_str()).await;
+    assert!(ok.is_ok(), "500 should be skipped: {ok:?}");
+
+    let ok = super::super::ajax::read_page(&attempt(404), &shares, 1, "page", url.as_str()).await;
+    assert!(ok.is_ok(), "404 should be skipped: {ok:?}");
+}
