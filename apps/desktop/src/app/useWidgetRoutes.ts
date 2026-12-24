@@ -1,52 +1,46 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { onWidgetRoute } from "../platform/widget-links";
-import type { useAnimatedNavigate } from "./navigation";
+import type { usePageNavigate } from "./navigation";
 import { paths } from "./routes";
 
 /** Opens what a desktop widget was clicked on. `showAssignments` asks Lecture
  * Desk for the quarter's list. */
 export function useWidgetRoutes(
   storeReady: boolean,
-  navigate: ReturnType<typeof useAnimatedNavigate>,
+  navigate: ReturnType<typeof usePageNavigate>,
   showAssignments: (request: number) => void,
 ) {
-  const widgetNavigate = useRef(navigate);
-  useEffect(() => {
-    widgetNavigate.current = navigate;
-  }, [navigate]);
   useEffect(() => {
     if (!storeReady) return;
     return onWidgetRoute((route) => {
       switch (route.kind) {
         case "course":
-          void widgetNavigate.current(paths.lectures(route.courseId));
+          void navigate(paths.lectures(route.courseId));
           break;
         case "exam":
-          void widgetNavigate.current(paths.exam(route.key, route.term));
+          void navigate(paths.exam(route.key, route.term));
           break;
         case "assignment":
           if (route.courseId) {
-            void widgetNavigate.current(
-              paths.lectures(route.courseId, route.id),
-            );
+            void navigate(paths.lectures(route.courseId, route.id));
             break;
           }
           showAssignments(Date.now());
-          void widgetNavigate.current(paths.lectures());
+          void navigate(paths.lectures());
           break;
         case "assignments":
         case "unavailableAssignment":
           showAssignments(Date.now());
-          void widgetNavigate.current(paths.lectures());
+          void navigate(paths.lectures());
           break;
         case "sync":
-          void widgetNavigate.current(paths.settings("accounts"));
+          void navigate(paths.settings("accounts"));
           break;
         case "unavailableCourse":
         case "timetable":
-          void widgetNavigate.current(paths.timetable());
+          void navigate(paths.timetable());
           break;
       }
     });
-  }, [storeReady]);
+  }, [storeReady, navigate, showAssignments]);
 }

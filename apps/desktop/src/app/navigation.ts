@@ -1,30 +1,21 @@
 import { useCallback } from "react";
-import {
-  useLocation,
-  useNavigate,
-  type NavigateFunction,
-  type NavigateOptions,
-  type To,
-} from "react-router";
+import { useNavigate, type NavigateOptions, type To } from "react-router";
+
+import { clearZoom } from "../components/timetable/course-zoom";
 
 /**
- * Page changes animate through the platform's View Transitions, which
- * react-router drives with `viewTransition`; a WebView without them, or
- * Reduce Motion (styles.css), simply switches. Only a new page animates:
- * opening a drawer or changing a query parameter stays instant.
+ * Page changes switch at once and the new page enters by CSS
+ * (`data-page-enters`, styles.css): a View Transition takes the clicks while
+ * it starts, so only a course zoom asks for one. Any other navigation ends
+ * the zoom that is still paired.
  */
-export function useAnimatedNavigate(): NavigateFunction {
+export function usePageNavigate() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   return useCallback(
-    ((to: To | number, options?: NavigateOptions) => {
-      if (typeof to === "number") return navigate(to);
-      const target = typeof to === "string" ? to.split(/[?#]/)[0] : to.pathname;
-      return navigate(to, {
-        viewTransition: Boolean(target) && target !== pathname,
-        ...options,
-      });
-    }) as NavigateFunction,
-    [navigate, pathname],
+    (to: To, options?: NavigateOptions) => {
+      if (!options?.viewTransition) clearZoom();
+      return navigate(to, options);
+    },
+    [navigate],
   );
 }

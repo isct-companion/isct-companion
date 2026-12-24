@@ -105,7 +105,7 @@ summary,
    background; the content sits on one plane beside and below them. */
 .rail {
   position: fixed;
-  /* The main page has a view-transition stacking context over its padding. */
+  /* The main page's own stacking context lies over the rail in its padding. */
   z-index: 100;
   inset: 0 auto 0 0;
   width: var(--rail);
@@ -211,8 +211,19 @@ summary,
   display: flex;
   flex-direction: column;
   gap: 0;
-  /* Short, so a click right after switching pages lands on a settled page. */
-  animation: enter var(--motion-duration-fast) var(--motion-easing-standard);
+}
+/* The page that takes over (app/KeptPage.tsx) enters: showing it again ends
+   its `display: none`, which restarts the animation. Without a fill mode no
+   transform stays on it. Defined before the reduced-motion block, which
+   replaces it with a fade. */
+.workspaceMain[data-page-enters] > * {
+  animation: pageIn var(--motion-duration-slow) var(--motion-easing-emphasized);
+}
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
 }
 @keyframes enter {
   from {
@@ -3219,17 +3230,21 @@ textarea.codeArea {
     "Meiryo", "Noto Sans CJK JP", system-ui, sans-serif;
 }
 
-/* Page changes (app/navigation.ts): the rail and the status bar stay put,
-   the page fades and rises into place. */
-.rail {
-  view-transition-name: app-rail;
-}
-.workspaceMain {
+/* Course zoom (components/timetable/course-zoom.ts): the clicked block or row
+   and the course page's title share one name while paired, and the group
+   morphs between them while the page around them changes. The rail, in the
+   root, stays put. react-router also replays a zoom's transition on a later
+   back or forward; with nothing paired it holds only the root and ends at
+   once. */
+[data-course-zoom] .workspaceMain {
   view-transition-name: app-page;
 }
-::view-transition-old(root),
+::view-transition-group(root),
 ::view-transition-new(root) {
   animation: none;
+}
+::view-transition-old(root) {
+  display: none;
 }
 ::view-transition-old(app-page) {
   animation: var(--motion-duration-fast) var(--motion-easing-standard) both
@@ -3239,9 +3254,6 @@ textarea.codeArea {
   animation: var(--motion-duration-slow) var(--motion-easing-emphasized) both
     pageIn;
 }
-/* Course zoom (app/course-zoom.ts): the clicked block or row and the course
-   page's title share one name while paired, and the group morphs between
-   them. */
 [data-course-zoom] .lmsCourseIdentity {
   view-transition-name: course-zoom;
 }
@@ -3259,12 +3271,6 @@ textarea.codeArea {
 @keyframes pageOut {
   to {
     opacity: 0;
-  }
-}
-@keyframes pageIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.995);
   }
 }
 
