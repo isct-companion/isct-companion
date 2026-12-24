@@ -254,6 +254,50 @@ fn history_of(kind: &str, row: &Value) -> History {
     }
 }
 
+/// A new-format record always has exact history, even when it only
+/// carries clears. Do not turn a damaged stamp into a fresh edit.
+pub(super) fn valid_units(row: &Value, allowed: &[&str]) -> bool {
+    let Ok(h) = History::deserialize(&row[HISTORY]) else {
+        return false;
+    };
+    h.rev == revision(row)
+        && h.rev > 0
+        && h.rev < u64::MAX
+        && h.deletion.is_none()
+        && h.fields.iter().all(|(name, stamp)| {
+            allowed.contains(&name.as_str()) && stamp > &UNWRITTEN && stamp.0 < i64::MAX
+        })
+        && row.as_object().is_some_and(|o| {
+            o.keys()
+                .all(|name| STAMPS.contains(&name.as_str()) || h.fields.contains_key(name))
+        })
+}
+
+/// Re-key units without making the conversion a user write. A removed
+/// override is a clear of every field, including those the old row omitted.
+pub(super) fn project_units(kind: &str, old: &Value, new: &mut Value, units: &[(&str, &str)]) {
+    let h = history_of(kind, old);
+    let mut next = History {
+        rev: h.rev,
+        ..History::default()
+    };
+    for &(from, to) in units {
+        let mut at = h.at(from);
+        if let Some(deletion) = &h.deletion {
+            if deletion.deleted.is_some() {
+                at = at.max(&deletion.at);
+            }
+        }
+        if *at != UNWRITTEN {
+            next.fields.insert(to.into(), at.clone());
+        }
+    }
+    for key in ["rev", "updatedAt", "updatedBy"] {
+        new[key] = old[key].clone();
+    }
+    new[HISTORY] = json!(next);
+}
+
 /// Between two values of one write that differ: one over none, the one naming
 /// courses by formal id (`course_keys`), else a fixed one.
 fn preferred(a: Option<&Value>, b: Option<&Value>) -> Ordering {

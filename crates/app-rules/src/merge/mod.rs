@@ -14,3 +14,5 @@ pub mod drafts;
 
 pub mod courses;
 pub mod shown;
+
+pub mod session_diff;
