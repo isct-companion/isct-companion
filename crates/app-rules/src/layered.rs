@@ -191,6 +191,28 @@ macro_rules! layered_fields {
             $($Variant,)+
         }
 
+        impl $Field {
+            /// The published field's name; empty for one of the record's own.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $($Field::$Variant => stringify!($name),)+
+                    #[allow(unreachable_patterns)]
+                    _ => "",
+                }
+            }
+        }
+
+        impl $Published {
+            /// The fields two rows of one source state differently.
+            fn differing(&self, other: &Self) -> Vec<$Field> {
+                let mut fields = Vec::new();
+                $(if self.$name != other.$name {
+                    fields.push($Field::$Variant);
+                })+
+                fields
+            }
+        }
+
         $(#[$xm])*
         pub struct $Diff {
             $($diff_fixed)*

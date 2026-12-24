@@ -84,12 +84,6 @@ impl CourseSessions<'_> {
                 day.added.push((slot, block));
                 continue;
             }
-            // One source keeps one row a slot: a second meeting of the course
-            // over the same time is the same session (as `one_per_slot` drew
-            // it before), not a second one.
-            if day.drawn.keys().any(|other| same_time(*other, slot)) {
-                continue;
-            }
             let cancelled = block.cancelled == Some(true);
             day.feeds.push(Feed {
                 source: Source::Derived,
@@ -130,14 +124,6 @@ impl CourseSessions<'_> {
                 continue;
             };
             let day = courses.entry(course).or_default();
-            let taken = day.feeds.iter().any(|feed| {
-                feed.source == Source::Subscription
-                    && feed.facts.is_some()
-                    && same_time(feed.slot, slot)
-            });
-            if taken {
-                continue;
-            }
             let mark = if block.cancelled == Some(true) {
                 SessionMark::Cancelled
             } else {

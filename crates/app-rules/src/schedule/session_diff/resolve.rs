@@ -18,7 +18,6 @@ pub struct Agenda<'a> {
     /// External and user changes currently agree. Do not write a clear
     /// or change the original binding based on this observation alone.
     pub aligned: Vec<EditRef>,
-    pub ambiguous: Vec<Slot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +25,8 @@ pub enum Issue {
     Fields(BTreeSet<Field>),
     Missing,
     Ambiguous,
+    /// One source states these fields differently for the lesson.
+    Unsettled(BTreeSet<Field>),
     Occupied,
 }
 
@@ -274,7 +275,6 @@ impl Base {
             });
         }
         let mut agenda = Agenda {
-            ambiguous: self.ambiguous.iter().copied().collect(),
             ..Agenda::default()
         };
         let mut visible: BTreeMap<Target, _> = self
@@ -305,8 +305,7 @@ impl Base {
             let target = self.target_of(key, d);
             let source = if key.added { None } else { self.get(target) };
             if !key.added
-                && (self.is_ambiguous(target)
-                    || claims.get(&target) != Some(&1)
+                && (claims.get(&target) != Some(&1)
                     || (self.canonical(key.slot) != target && self.get(key.slot).is_some()))
             {
                 agenda
@@ -348,6 +347,30 @@ impl Base {
         }
         for slot in yielded {
             visible.remove(&Target { slot, added: false });
+        }
+        // Fields a source disagrees with itself on wait for the person,
+        // unless they already gave their own value.
+        for (&identity, fields) in &self.unsettled {
+            let key = Target {
+                slot: identity,
+                added: false,
+            };
+            let d = user
+                .changes
+                .iter()
+                .find(|(k, v)| !k.added && self.target_of(**k, v) == identity)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default();
+            let open: BTreeSet<Field> = fields
+                .iter()
+                .copied()
+                .filter(|field| !d.has_unit(field.name()))
+                .collect();
+            if !open.is_empty() && visible.contains_key(&key) {
+                agenda
+                    .conflicts
+                    .push(self.review(key, &d, Issue::Unsettled(open))?);
+            }
         }
         let mut sorted = visible
             .into_values()

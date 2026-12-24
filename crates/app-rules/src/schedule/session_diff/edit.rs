@@ -327,8 +327,7 @@ impl Base {
             });
         }
         let to = self.canonical(previous.bound(at));
-        if self.is_ambiguous(to)
-            || (self.canonical(at) != to && self.get(at).is_some())
+        if (self.canonical(at) != to && self.get(at).is_some())
             || user
                 .changes
                 .iter()
@@ -371,7 +370,6 @@ impl Base {
         };
         if self.availability != Availability::Complete
             || held_here
-            || self.is_ambiguous(at)
             || user.changes.contains_key(&key)
         {
             return Err(RuleError::conflict(

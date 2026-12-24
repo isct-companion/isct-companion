@@ -33,8 +33,10 @@ pub struct Base {
     pub(super) lessons: BTreeMap<Slot, Lesson>,
     /// Every published slot of a lesson, mapped to that lesson's identity.
     pub(super) aliases: BTreeMap<Slot, Slot>,
-    pub(super) ambiguous: BTreeSet<Slot>,
-    ambiguous_spans: Vec<Span>,
+    /// Fields one source states differently in rows of one lesson, by the
+    /// lesson's identity: shown as its first row states them, and left for
+    /// the person to settle.
+    pub(super) unsettled: BTreeMap<Slot, BTreeSet<Field>>,
     pub(super) clock: Vec<TeachingPeriod>,
     pub(super) timeline: BTreeMap<(Span, Slot), Slot>,
 }
@@ -62,8 +64,7 @@ impl Base {
             availability,
             lessons: BTreeMap::new(),
             aliases: BTreeMap::new(),
-            ambiguous: BTreeSet::new(),
-            ambiguous_spans: Vec::new(),
+            unsettled: BTreeMap::new(),
             clock: clock.to_vec(),
             timeline: BTreeMap::new(),
         };
@@ -96,29 +97,33 @@ impl Base {
                 _ => groups.push((row.span, vec![row])),
             }
         }
-        for (span, group) in groups {
-            result.add(span, group)?;
+        for (_, group) in groups {
+            result.add(group)?;
         }
         Ok(result)
     }
 
-    fn add(&mut self, span: Span, group: Vec<Row>) -> Checked<()> {
-        let mut sources = BTreeMap::<Source, (Slot, Option<Published>)>::new();
-        let mut ambiguous = false;
+    fn add(&mut self, group: Vec<Row>) -> Checked<()> {
+        let mut by_source = BTreeMap::<Source, Vec<&Row>>::new();
         for row in &group {
-            match sources.get(&row.source) {
-                // Two distinguishable rows of one source in one slot cannot
-                // be merged by array order. Keep the slot unavailable.
-                Some((slot, facts)) => ambiguous |= (slot, facts) != (&row.slot, &row.facts),
-                None => {
-                    sources.insert(row.source, (row.slot, row.facts.clone()));
+            by_source.entry(row.source).or_default().push(row);
+        }
+        // One source's rows over one time are one lesson (kgtded): its time
+        // spans them all, and the facts they share stand. Where they state a
+        // field differently, the first row's value shows and the field waits
+        // for the person; the lesson is never hidden for it.
+        let mut unsettled = BTreeSet::new();
+        let mut sources = BTreeMap::<Source, (Slot, Option<Published>)>::new();
+        for (source, rows) in by_source {
+            let slot = spanning(&rows, &self.clock)?;
+            let mut present = rows.iter().filter_map(|row| row.facts.as_ref());
+            let facts = present.next().cloned();
+            if let Some(first) = &facts {
+                for other in present {
+                    unsettled.extend(first.differing(other));
                 }
             }
-        }
-        if ambiguous {
-            self.ambiguous.extend(group.iter().map(|row| row.slot));
-            self.ambiguous_spans.push(span);
-            return Ok(());
+            sources.insert(source, (slot, facts));
         }
         if !TIMETABLE
             .iter()
@@ -147,6 +152,9 @@ impl Base {
         self.timeline
             .insert((identity.span(&self.clock)?, identity), identity);
         self.lessons.insert(identity, lesson);
+        if !unsettled.is_empty() {
+            self.unsettled.insert(identity, unsettled);
+        }
         Ok(())
     }
 
@@ -169,13 +177,6 @@ impl Base {
     /// The lesson a slot names, or the slot itself when it names none.
     pub fn canonical(&self, slot: Slot) -> Slot {
         self.identity(slot).unwrap_or(slot)
-    }
-
-    pub(super) fn is_ambiguous(&self, slot: Slot) -> bool {
-        self.ambiguous.contains(&slot)
-            || slot
-                .span(&self.clock)
-                .is_ok_and(|span| self.ambiguous_spans.iter().any(|a| overlaps(*a, span)))
     }
 
     pub fn course(&self) -> &str {
@@ -210,4 +211,43 @@ impl Base {
                 .map(|(_, slot)| *slot),
         })
     }
+}
+
+/// The slot rows of one source over one time make: from the earliest start
+/// to the latest end, in periods when every row gives periods.
+fn spanning(rows: &[&Row], clock: &[TeachingPeriod]) -> Checked<Slot> {
+    let first = rows
+        .first()
+        .ok_or_else(|| RuleError::InvalidInput("Empty slot".into()))?;
+    if rows.len() == 1 {
+        return Ok(first.slot);
+    }
+    let periods: Option<Vec<[u8; 2]>> = rows
+        .iter()
+        .map(|row| match row.slot.time {
+            Time::Periods(pair) => Some(pair),
+            Time::Clock { .. } => None,
+        })
+        .collect();
+    let time = match periods {
+        Some(pairs) => Time::Periods(
+            pairs
+                .iter()
+                .fold(pairs[0], |[a, b], [c, d]| [a.min(*c), b.max(*d)]),
+        ),
+        None => Time::Clock {
+            start: rows
+                .iter()
+                .fold(first.span.1, |start, row| start.min(row.span.1)),
+            end: rows
+                .iter()
+                .fold(first.span.2, |end, row| end.max(row.span.2)),
+        },
+    };
+    let slot = Slot {
+        date: first.slot.date,
+        time,
+    };
+    slot.span(clock)?;
+    Ok(slot)
 }

@@ -109,10 +109,30 @@ fn external_priority_withdrawal_and_unknown_are_distinct() {
     .unwrap();
     let agenda = waiting.resolve(&user).unwrap();
     assert!(agenda.waiting && agenda.conflicts.is_empty());
+    // One source over one time is one lesson. The catalog's own duplicates
+    // (5–8 and 7–8, one room, as CSC.T244 lists them) merge into 5–8.
+    let periods = |pair| Slot {
+        time: Time::Periods(pair),
+        ..at(1)
+    };
+    let listed = base([
+        published(periods([5, 8]), "M-156"),
+        published(periods([7, 8]), "M-156"),
+    ]);
+    let a = listed.resolve(&empty()).unwrap();
+    assert!(a.conflicts.is_empty());
+    assert_eq!(a.sessions.len(), 1);
+    assert_eq!(a.sessions[0].shown.when, periods([5, 8]));
+    // Rows that state a field differently still show the lesson, with the
+    // first row's value, and leave that field for the person.
     let duplicate = base([published(at(1), "first"), published(at(1), "second")]);
-    let a = duplicate.resolve(&user).unwrap();
-    assert!(a.sessions.is_empty());
-    assert_eq!(a.conflicts[0].issue, Issue::Ambiguous);
+    let a = duplicate.resolve(&empty()).unwrap();
+    assert_eq!(a.sessions.len(), 1);
+    assert_eq!(a.sessions[0].shown.room.as_deref(), Some("first"));
+    assert_eq!(a.conflicts[0].issue, Issue::Unsettled([Field::Room].into()));
+    // Their own room settles it.
+    let settled = change(&duplicate, &empty(), at(1), room("mine"));
+    assert!(duplicate.resolve(&settled).unwrap().conflicts.is_empty());
 }
 
 #[test]
