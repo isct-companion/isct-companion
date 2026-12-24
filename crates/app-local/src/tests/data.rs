@@ -682,6 +682,67 @@ fn courses_merge_when_any_of_their_sources_is_written() {
 }
 
 #[test]
+fn catalog_fts_replaces_renamed_and_duplicate_offerings_in_one_batch() {
+    let store = store("catalog-fts-rename");
+    let offering = |title_en: &str| {
+        json!({
+            "id":"202602431", "year":2026, "quarters":["3Q"], "code":"CSC.T273",
+            "title":{"en":title_en,"ja":"コンパイラ"}, "instructors":[],
+            "credits":{"lecture":2,"exercise":0,"lab":0}, "instructionLanguage":"en",
+            "format":{"kinds":["lecture"]}, "media":{}, "academicUnit":{}, "intensive":false,
+            "fetchedAt":{}, "schedule":[],
+            "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202602431"
+        })
+    };
+    let matches = |term: &str| -> i64 {
+        store
+            .open()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM offerings_fts WHERE offerings_fts MATCH ?1",
+                [term],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let rows_for = |id: &str| -> i64 {
+        store
+            .open()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM offerings_fts WHERE offering_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    store
+        .catalog_upsert_offerings(&[offering("Compilers")])
+        .unwrap();
+    assert_eq!(matches("Compilers"), 1);
+    assert_eq!(rows_for("202602431"), 1);
+
+    // Same id twice in one batch: only the final row stays indexed.
+    store
+        .catalog_upsert_offerings(&[offering("Translators"), offering("Optimizers")])
+        .unwrap();
+    assert_eq!(matches("Compilers"), 0);
+    assert_eq!(matches("Translators"), 0);
+    assert_eq!(matches("Optimizers"), 1);
+    assert_eq!(rows_for("202602431"), 1);
+
+    // Unchanged batch leaves the index intact with no writes.
+    assert_eq!(
+        store
+            .catalog_upsert_offerings(&[offering("Optimizers")])
+            .unwrap(),
+        0
+    );
+    assert_eq!(rows_for("202602431"), 1);
+}
+
+#[test]
 fn assignment_pin_round_trips_as_a_syncable_overlay() {
     let store = store("pinned-assignment");
     insert_school_assignment(&store);

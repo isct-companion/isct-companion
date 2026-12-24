@@ -22,8 +22,9 @@ impl DataStore {
             string_field(offering, "id")?;
         }
         let mut changed = 0;
+        let mut fts_rowids = FtsRowIds::new();
         for offering in offerings {
-            changed += usize::from(upsert_offering_in(transaction, offering)?);
+            changed += usize::from(upsert_offering_in(transaction, offering, &mut fts_rowids)?);
         }
         Ok(changed)
     }
@@ -103,8 +104,45 @@ fn same_content(incoming: &Value, stored: &Value) -> bool {
     strip(incoming) == strip(stored)
 }
 
+/// Cached `offering_id -> FTS rowid` map for one catalog batch so updates
+/// delete by rowid instead of scanning the unindexed `offering_id` column.
+struct FtsRowIds(Option<std::collections::HashMap<String, Vec<i64>>>);
+
+impl FtsRowIds {
+    fn new() -> Self {
+        Self(None)
+    }
+
+    fn load(
+        &mut self,
+        transaction: &Transaction<'_>,
+    ) -> Result<&mut std::collections::HashMap<String, Vec<i64>>, DataError> {
+        if self.0.is_none() {
+            let mut statement =
+                transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
+            let mut map: std::collections::HashMap<String, Vec<i64>> =
+                std::collections::HashMap::new();
+            let rows = statement.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (rowid, id) = row?;
+                map.entry(id).or_default().push(rowid);
+            }
+            self.0 = Some(map);
+        }
+        self.0
+            .as_mut()
+            .ok_or_else(|| DataError::storage("FTS rowid map missing"))
+    }
+}
+
 /// Merges one offering into `offerings` and its search index.
-fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result<bool, DataError> {
+fn upsert_offering_in(
+    transaction: &Transaction<'_>,
+    offering: &Value,
+    fts_rowids: &mut FtsRowIds,
+) -> Result<bool, DataError> {
     let mut offering = offering.clone();
     let offering_id = string_field(&offering, "id")?.to_string();
     let existing: Option<String> = transaction
@@ -146,12 +184,16 @@ fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result
     serde_json::from_value::<Offering>(offering.clone())
         .map_err(|error| format!("offering validation failed: {error}"))?;
     let changed = upsert_row(transaction, "offerings", &offering, true)?;
-    index_offering(transaction, &offering)?;
+    index_offering(transaction, &offering, fts_rowids)?;
     Ok(changed || revived)
 }
 
 /// Replaces one offering's search index row.
-fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(), DataError> {
+fn index_offering(
+    transaction: &Transaction<'_>,
+    offering: &Value,
+    fts_rowids: &mut FtsRowIds,
+) -> Result<(), DataError> {
     let id = string_field(offering, "id")?;
     let code = offering
         .get("code")
@@ -181,9 +223,14 @@ fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(),
         .filter_map(|name| name.get("en").and_then(Value::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    transaction
-        .execute("DELETE FROM offerings_fts WHERE offering_id=?1", [id])
-        .map_err(DataError::from)?;
+    let rowids = fts_rowids.load(transaction)?;
+    if let Some(existing) = rowids.remove(id) {
+        for rowid in existing {
+            transaction
+                .execute("DELETE FROM offerings_fts WHERE rowid=?1", [rowid])
+                .map_err(DataError::from)?;
+        }
+    }
     transaction
         .execute(
             "INSERT INTO offerings_fts
@@ -192,6 +239,10 @@ fn index_offering(transaction: &Transaction<'_>, offering: &Value) -> Result<(),
             params![id, code, title_ja, title_en, instructors_ja, instructors_en],
         )
         .map_err(DataError::from)?;
+    rowids
+        .entry(id.to_owned())
+        .or_default()
+        .push(transaction.last_insert_rowid());
     Ok(())
 }
 
