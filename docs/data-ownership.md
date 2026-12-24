@@ -12,6 +12,7 @@ merge behavior are deliberately out of scope.
 | Room table: what the school's rooms are called, for every room shown or looked up               | Official subscription | SQLite reference cache (`room_table`)                           | Replaced when the published file changes; may be rebuilt        |
 | Assignment marks and course overrides                                                           | User                  | Dedicated SQLite overlay tables                                 | Explicit soft delete only; overlays survive missing school rows |
 | Events, plans, plan items and manual courses                                                    | User                  | SQLite user tables                                              | Explicit soft delete only                                       |
+| Changes to single class sessions and added class dates, one record per change                   | User                  | SQLite user table (`session_records`)                           | Explicit soft delete only; an undo deletes its own records      |
 | Markdown course notes                                                                           | Local user            | Course notes directory, in no backup or cloud copy              | Never removed by cache cleanup                                  |
 | Downloaded school attachments and thumbnails                                                    | Cache                 | Course materials directory / memory                             | May be evicted by cache policy                                  |
 | Merged courses and the memberships their quarters imply                                         | Derived cache         | SQLite school-cache tables (`merged_rows`)                      | May be rebuilt                                                  |
@@ -26,7 +27,13 @@ merge behavior are deliberately out of scope.
 | Latest copy of the user tables                                                                  | Local user            | `local/user-snapshot/workspace-latest.json`                     | Replaced by daily maintenance                                   |
 
 All SQLite tables above share one file, `store/<generation>/store.db`, so a
-commit is whole across all of them. Ownership is by table: backup and cloud sync
+commit is whole across all of them. A store of an older, known user format is
+upgraded in place when it opens; one of a format this build does not know is
+refused untouched. User format 4 added `session_records`: class-session changes
+of the older format (`scheduleOverrides` rows of a class, and a course's
+`extraClasses`) are converted into it as ordinary edits after the store opens
+and after a copy is merged or restored. Corrections of the exam timetable stay
+in `scheduleOverrides`. Ownership is by table: backup and cloud sync
 read the user tables only. Because a damaged file would take the user tables
 with the caches, daily maintenance keeps the copy above, in the format Settings
 imports.
