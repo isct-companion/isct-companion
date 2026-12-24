@@ -68,10 +68,19 @@ puts the quiz on the 10:45 class, and the list is empty again.
   publishes where the change was first made is another lesson, shown as
   published, and nothing is asked again. The record keeps its id and write
   history and only its target changes, so a quiz another device marked on
-  it offline goes with it, and two devices choosing different lessons for
-  one change keep the choice made last. Keeping a change as the person's
-  own lesson goes through the same check as adding one there, so it never
-  replaces a lesson they already added.
+  it offline goes with it. Keeping a change as the person's own lesson goes
+  through the same check as adding one there, so it never replaces a lesson
+  they already added.
+- A choice decides with the lesson what it makes of it: whether the lesson
+  is the person's own, its time, its neighbours, and each field the change
+  held or now holds, rebased on the lesson chosen. Each of these is written
+  with the choice even where its value stays, so two devices choosing
+  differently for one change merge into the choice made last, whole: never
+  its lesson with a room the other choice rebased or cleared. A field the
+  change never held stays with whoever wrote it.
+- A review offers only the lessons its decision accepts, read from the same
+  layer, and suggests one only among them: a class two changes both name is
+  offered to neither.
 - Where a change shows the lesson (`Base::shown`), a marked exam's own date,
   time and room included, is what collisions test, what a review shows and
   what its candidates are ranked by, so the one suggested is one the change
@@ -156,6 +165,8 @@ before.
 | A session given another time or room on the same day | Still cancelled, if its day cancels it |
 | An exam timetable row for the course that day | The course's weekly sessions at other times are cancelled, and stay in the calendar; only the person's mark makes one run |
 | A date added where the person moved the session away | A lesson of the person's own, beside the moved one |
+| A date added where the person moved another session to | A lesson of the person's own; the two in one slot wait for the person |
+| A weekly session marked as running on a day teaching another weekday's timetable | A lesson of the person's own at its usual time and room: the published layer draws no session for the mark |
 | A date added over a session, then moved away itself | The one session the two make moves with it |
 | Several records on one slot | Applied in the order they were saved, so each field holds the latest saved value, as synced records do |
 
@@ -174,3 +185,11 @@ it: the meeting at that position now. If a meeting was put before it since,
 the old format already showed the change on the new first meeting, and the
 conversion keeps it there rather than guess another; it moves nothing the
 person sees. A change no session takes stays as it is and is tried again.
+
+Converting is no edit of the person's. A converted record's id comes from the
+old rows it holds, and each of its fields keeps the time the person wrote it
+in its old row (the row's edit time where it kept none), so every device and
+every copy that converts the same old change makes the same record: an edit
+another device made to it since, or its removal, stays the later. Each course
+is read over its whole term, so a converted change knows the lessons either
+side of it, as one made now does.

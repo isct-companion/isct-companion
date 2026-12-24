@@ -149,6 +149,10 @@ impl CourseSessions<'_> {
             .into_iter()
             .filter(|conflict| days.contains(&conflict.reference.original.date))
             .filter(|conflict| !matches!(conflict.issue, Issue::Unsettled(_)))
+            .map(|mut conflict| {
+                lessons.base.offer(&lessons.user, &mut conflict);
+                conflict
+            })
             .collect();
         Ok(Some((lessons.base, conflicts)))
     }

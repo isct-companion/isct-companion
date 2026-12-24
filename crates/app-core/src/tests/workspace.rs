@@ -2538,7 +2538,9 @@ fn replica_of(label: &str, doc: &Value) -> WorkspaceService {
     replica
 }
 
-fn seeded_device(label: &str) -> (WorkspaceService, String, String) {
+/// A device with a Monday seminar at 08:50 in Studio, its course id, and
+/// the key of its second lesson.
+fn device_with_seminar(label: &str) -> (WorkspaceService, String, String) {
     let device = service(label);
     let mut profile = device.read_back().unwrap().workspace["academicProfile"].clone();
     profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
@@ -2559,6 +2561,12 @@ fn seeded_device(label: &str) -> (WorkspaceService, String, String) {
     let id = id_where(&saved, "title", "Seminar");
     let day = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
     let key = day.keys[0].clone();
+    (device, id, key)
+}
+
+/// [`device_with_seminar`], its second lesson moved to Studio 2.
+fn seeded_device(label: &str) -> (WorkspaceService, String, String) {
+    let (device, id, key) = device_with_seminar(label);
     set_room(&device, &key, "Studio 2", RoomScope::Once).unwrap();
     (device, id, key)
 }
@@ -2746,26 +2754,7 @@ fn clearing_the_last_field_after_an_offline_quiz_removes_the_change() {
 /// on the lesson chosen last.
 #[test]
 fn two_devices_choosing_lessons_for_one_change_keep_the_newer_choice() {
-    let (a, id, key) = seeded_device("cloud-choice-a");
-    move_class_and_set_room(&a, &id, "Studio");
-    let b = replica_of("cloud-choice-b", &a.store.export_document().unwrap());
-    attach_waiting_change(&a, "10:45");
-    attach_waiting_change(&b, "13:00");
-    let c = merged_on_a_third_device(&a, &b, "cloud-choice-c");
-    let shown = shown_on(&c, &key);
-    assert_eq!(shown.len(), 2);
-    let reviews = occurrence::session_reviews(&c.workspace, &c.school).unwrap();
-    assert!(reviews.is_empty());
-    let changed: Vec<_> = shown
-        .iter()
-        .filter(|r| r.room == "Studio 2")
-        .map(|r| r.start_time.as_str())
-        .collect();
-    assert_eq!(
-        changed,
-        vec!["13:00"],
-        "only the newer choice should survive"
-    );
+    the_later_choice_of_a_lesson_holds_whole("cloud-choice", false, "Studio", false);
 }
 
 /// A change with nothing left to say stops affecting the timetable, and an
@@ -2849,4 +2838,371 @@ fn a_newer_room_brings_back_a_change_removed_on_another_device() {
     assert!(occurrence::session_reviews(&c.workspace, &c.school)
         .unwrap()
         .is_empty());
+}
+
+/// Two devices settle the same waiting change offline of each other; the
+/// later attaches it to 13:00, published in Studio. The later choice holds
+/// whole: its lesson, whether the lesson is the person's own, and each field
+/// rebased on it, whatever the earlier choice (keeping the class as one's
+/// own, or attaching it to 10:45, published in `room_at_1045`) made of
+/// them. A quiz marked before both goes with the change. Either device
+/// importing the other's copy, and one first reading the merged copy, shows
+/// the later choice and asks nothing again.
+fn the_later_choice_of_a_lesson_holds_whole(
+    label: &str,
+    earlier_personal: bool,
+    room_at_1045: &str,
+    quiz: bool,
+) {
+    let (a, id, key) = seeded_device(&format!("{label}-a"));
+    if quiz {
+        let mark = WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: "quiz".into(),
+        };
+        mutate(&a, mark);
+    }
+    move_class_and_set_room(&a, &id, room_at_1045);
+    let b = replica_of(&format!("{label}-b"), &a.store.export_document().unwrap());
+    if earlier_personal {
+        let current = a.read_back().unwrap();
+        let waiting = occurrence::session_reviews(&current.workspace, &current.school).unwrap();
+        assert_eq!(waiting.len(), 1);
+        let decide = WorkspaceIntent::DecideSession {
+            review: waiting[0].id.clone(),
+            version: waiting[0].version.clone(),
+            decision: SessionDecision::Personal,
+        };
+        let kept = mutate(&a, decide);
+        assert!(occurrence::session_reviews(&kept.workspace, &kept.school)
+            .unwrap()
+            .is_empty());
+    } else {
+        attach_waiting_change(&a, "10:45");
+    }
+    attach_waiting_change(&b, "13:00");
+    let chosen = shown_on(&b.read_back().unwrap(), &key)
+        .into_iter()
+        .find(|v| v.start_time == "13:00")
+        .unwrap();
+    assert_eq!(chosen.room, "Studio 2");
+    assert_eq!(chosen.quiz == Some(true), quiz);
+    let left = a.store.export_document().unwrap();
+    let right = b.store.export_document().unwrap();
+    let merged = app_rules::merge::cloud::merge(&left, &right);
+    let row = &merged["tables"]["session_records"][0];
+    assert!(
+        app_rules::schedule::session_diff::check_record(row).is_ok(),
+        "two accepted choices merged into a change no device can read"
+    );
+    assert_eq!(
+        row["target"],
+        right["tables"]["session_records"][0]["target"]
+    );
+    let c = merged_on_a_third_device(&a, &b, &format!("{label}-c"));
+    for (device, remote) in [(&a, &right), (&b, &left)] {
+        device
+            .store
+            .merge_cloud_data(remote, store::WorkspaceChangeSource::CloudSync)
+            .unwrap();
+        let local = device.read_back().unwrap();
+        let stored = &local.workspace["sessionRecords"][0];
+        for field in ["target", "presence", "room", "mark"] {
+            assert_eq!(stored[field], row[field], "an import differs on {field}");
+        }
+    }
+    assert!(
+        occurrence::session_reviews(&c.workspace, &c.school)
+            .unwrap()
+            .is_empty(),
+        "a settled change asks again after sync"
+    );
+    let seen = shown_on(&c, &key);
+    assert_eq!(seen.len(), 2);
+    let result = seen.iter().find(|v| v.start_time == "13:00").unwrap();
+    assert_eq!(result.room, chosen.room, "the later choice lost its room");
+    assert_eq!(result.quiz, chosen.quiz);
+    let other = seen.iter().find(|v| v.start_time == "10:45").unwrap();
+    assert_eq!(other.room, room_at_1045, "the earlier choice still shows");
+}
+
+#[test]
+fn a_later_attachment_outranks_keeping_the_class_as_ones_own() {
+    the_later_choice_of_a_lesson_holds_whole("choice-own", true, "Studio", false);
+}
+
+#[test]
+fn a_later_attachment_keeps_its_rooms_own_base() {
+    the_later_choice_of_a_lesson_holds_whole("choice-base", false, "Studio 3", false);
+}
+
+#[test]
+fn a_later_attachment_keeps_a_room_the_earlier_one_cleared() {
+    the_later_choice_of_a_lesson_holds_whole("choice-cleared", false, "Studio 2", true);
+}
+
+/// Two devices hold the same old cancellation of the seminar's second
+/// lesson. One converts it and marks the lesson `new_mark`; the other
+/// converts it later, offline of that. Both conversions are one record, as
+/// old as the cancellation, so the person's newer mark holds on every device,
+/// a class running again (which takes the record away) included.
+fn a_later_conversion_keeps_the_newer_mark(new_mark: &str) {
+    let (a, id, key) = device_with_seminar(&format!("convert-{new_mark}-a"));
+    let saved = a.read_back().unwrap();
+    let class =
+        lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
+    a.store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":format!("{id}-weekly-0-{}",class.date),"targetKind":"course","mark":"cancelled","hidden":false}),
+        )
+        .unwrap();
+    let old = a.store.export_document().unwrap();
+    a.store
+        .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
+        .unwrap();
+    let mark = WorkspaceIntent::MarkSession {
+        key: key.clone(),
+        mark: new_mark.into(),
+    };
+    let expected = shown_on(&mutate(&a, mark), &key)[0].mark;
+    assert_ne!(expected, Some(occurrence::SessionMark::Cancelled));
+    let b = replica_of(&format!("convert-{new_mark}-b"), &old);
+    let a_doc = a.store.export_document().unwrap();
+    let b_doc = b.store.export_document().unwrap();
+    assert_eq!(
+        a_doc["tables"]["session_records"][0]["id"], b_doc["tables"]["session_records"][0]["id"],
+        "two conversions of one old change are two records"
+    );
+    let mut views = vec![merged_on_a_third_device(
+        &a,
+        &b,
+        &format!("convert-{new_mark}-c"),
+    )];
+    for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
+        device
+            .store
+            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
+            .unwrap();
+        views.push(device.read_back().unwrap());
+    }
+    let marks: Vec<_> = views
+        .iter()
+        .map(|view| shown_on(view, &key)[0].mark)
+        .collect();
+    assert_eq!(
+        marks,
+        vec![expected; 3],
+        "a later conversion overrode the newer {new_mark}"
+    );
+}
+
+#[test]
+fn a_later_conversion_keeps_a_quiz_marked_since() {
+    a_later_conversion_keeps_the_newer_mark("quiz");
+}
+
+#[test]
+fn a_later_conversion_keeps_a_class_running_again_since() {
+    a_later_conversion_keeps_the_newer_mark("class");
+}
+
+/// The old format drew a weekly class on a day teaching another weekday's
+/// timetable only because the person marked it as running. Converted, it
+/// is a lesson of their own, and still shows.
+#[test]
+fn a_class_marked_running_on_a_replacement_day_stays_after_conversion() {
+    let (a, id, _) = device_with_seminar("convert-replacement");
+    let date = "2026-05-18";
+    mutate(
+        &a,
+        WorkspaceIntent::SaveCalendarException {
+            draft: json!({"date":date,"type":"replacement","replacementDay":2,"label":"Tuesday classes"}),
+            editing: None,
+        },
+    );
+    let key = format!("{id}-weekly-0-{date}");
+    assert!(shown_on(&a.read_back().unwrap(), &key).is_empty());
+    a.store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":key,"targetKind":"course","mark":"class","hidden":false}),
+        )
+        .unwrap();
+    let before = shown_on(&a.read_back().unwrap(), &key);
+    assert_eq!(before.len(), 1);
+    a.store
+        .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
+        .unwrap();
+    let read = a.read_back().unwrap();
+    let after = shown_on(&read, &key);
+    assert_eq!(after.len(), 1, "a class vanished during conversion");
+    assert_eq!(after[0].mark, before[0].mark);
+    assert_eq!(after[0].start_time, before[0].start_time);
+    assert!(!rows(&read.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+}
+
+/// A class date the person added, with a quiz, where a class they moved
+/// from Monday now stands too. Converted, the added date stays theirs, quiz
+/// and all, and the two lessons in one slot wait for the person.
+#[test]
+fn an_added_date_a_moved_class_also_holds_waits_for_the_person() {
+    let (a, id, _) = device_with_seminar("convert-added");
+    let date = "2026-04-14";
+    let old_key = format!("{id}-extra-{date}");
+    a.store
+        .put_user_record(
+            "course_overrides",
+            json!({"courseId":id,"sourceKey":id,"extraClasses":[date]}),
+        )
+        .unwrap();
+    a.store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":old_key,"targetKind":"course","mark":"quiz","hidden":false}),
+        )
+        .unwrap();
+    a.store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":format!("{id}-weekly-0-2026-04-13"),"targetKind":"course","date":date,"hidden":false}),
+        )
+        .unwrap();
+    a.store
+        .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
+        .unwrap();
+    let current = a.read_back().unwrap();
+    let added = rows(&current.workspace, "sessionRecords")
+        .unwrap()
+        .find(|r| is_live(r) && r["target"]["added"] == true && r["target"]["slot"]["date"] == date)
+        .expect("the added date was lost");
+    assert_eq!(added["mark"]["mine"], "quiz");
+    assert!(!rows(&current.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+    let waiting = occurrence::session_reviews(&current.workspace, &current.school).unwrap();
+    assert!(waiting
+        .iter()
+        .all(|r| r.issue == occurrence::SessionIssue::Occupied));
+    assert_eq!(waiting.len(), 2);
+}
+
+/// Two devices first change one lesson offline of each other, its room on
+/// one and its mark on the other. Both changes show on the one lesson.
+#[test]
+fn first_changes_of_one_lesson_on_two_devices_both_show() {
+    let (a, _, key) = device_with_seminar("first-edits-a");
+    let b = replica_of("first-edits-b", &a.store.export_document().unwrap());
+    set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
+    let quiz = WorkspaceIntent::MarkSession {
+        key: key.clone(),
+        mark: "quiz".into(),
+    };
+    mutate(&b, quiz);
+    let read = merged_on_a_third_device(&a, &b, "first-edits-c");
+    let shown = shown_on(&read, &key);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].room, "Studio 2");
+    assert_eq!(shown[0].quiz, Some(true));
+}
+
+/// The seminar's timetable as 08:50, 10:45 and 13:00 again, after
+/// [`move_class_and_set_room`] took the 08:50 meeting away.
+fn publish_the_morning_again(device: &WorkspaceService, id: &str) {
+    let now = device.read_back().unwrap();
+    let editing = app_rules::workspace::records::EditedRow::current(course(&now, id)).unwrap();
+    mutate(
+        device,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[
+                {"days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"},
+                {"days":[1],"periods":[],"startTime":"10:45","endTime":"12:25","room":"Studio"},
+                {"days":[1],"periods":[],"startTime":"13:00","endTime":"14:40","room":"Studio"}
+            ]}),
+            term_id: "2026-1Q".into(),
+            editing: Some(editing),
+        },
+    );
+}
+
+/// A change attached to 10:45 names that lesson: a lesson published again
+/// at 08:50, where the change was first made, is another one, and marking
+/// it leaves the change at 10:45.
+#[test]
+fn a_lesson_published_again_where_a_change_was_made_is_another_lesson() {
+    let (a, id, key) = seeded_device("published-again");
+    move_class_and_set_room(&a, &id, "Studio");
+    attach_waiting_change(&a, "10:45");
+    publish_the_morning_again(&a, &id);
+    let quiz = WorkspaceIntent::MarkSession {
+        key: key.clone(),
+        mark: "quiz".into(),
+    };
+    let shown = shown_on(&mutate(&a, quiz), &key);
+    assert!(shown
+        .iter()
+        .any(|v| v.start_time == "08:50" && v.quiz == Some(true)));
+    assert!(
+        shown
+            .iter()
+            .any(|v| v.start_time == "10:45" && v.room == "Studio 2"),
+        "marking the lesson published again took the attached change"
+    );
+}
+
+/// A change attached to 10:45 on one device, and a quiz marked at 10:45 on
+/// another: two changes of one lesson, which both hold.
+#[test]
+fn a_change_attached_where_another_device_marked_a_quiz_keeps_both() {
+    let (a, id, key) = device_with_seminar("attached-quiz");
+    let b = replica_of("attached-quiz-b", &a.store.export_document().unwrap());
+    set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
+    move_class_and_set_room(&a, &id, "Studio");
+    attach_waiting_change(&a, "10:45");
+    move_class_and_set_room(&b, &id, "Studio");
+    let destination = shown_on(&b.read_back().unwrap(), &key)
+        .into_iter()
+        .find(|v| v.start_time == "10:45")
+        .unwrap();
+    let quiz = WorkspaceIntent::MarkSession {
+        key: destination.key,
+        mark: "quiz".into(),
+    };
+    mutate(&b, quiz);
+    let shown = shown_on(&merged_on_a_third_device(&a, &b, "attached-quiz-c"), &key);
+    assert!(shown
+        .iter()
+        .any(|v| v.start_time == "10:45" && v.room == "Studio 2" && v.quiz == Some(true)));
+}
+
+/// Both devices come to the same timetable, 08:50 published again, but
+/// only one knows the room change was attached to 10:45. A quiz the other
+/// marks at 08:50 is a change of that lesson: it does not pull the room
+/// change back to 08:50.
+#[test]
+fn a_quiz_on_a_lesson_published_again_leaves_a_change_attached_elsewhere() {
+    let (a, id, key) = device_with_seminar("unseen-attachment");
+    let b = replica_of("unseen-attachment-b", &a.store.export_document().unwrap());
+    set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
+    move_class_and_set_room(&a, &id, "Studio");
+    attach_waiting_change(&a, "10:45");
+    publish_the_morning_again(&a, &id);
+    publish_the_morning_again(&b, &id);
+    let quiz = WorkspaceIntent::MarkSession {
+        key: key.clone(),
+        mark: "quiz".into(),
+    };
+    mutate(&b, quiz);
+    let shown = shown_on(
+        &merged_on_a_third_device(&a, &b, "unseen-attachment-c"),
+        &key,
+    );
+    assert!(shown
+        .iter()
+        .any(|v| v.start_time == "08:50" && v.quiz == Some(true) && v.room == "Studio"));
+    assert!(shown
+        .iter()
+        .any(|v| v.start_time == "10:45" && v.room == "Studio 2" && v.quiz != Some(true)));
 }

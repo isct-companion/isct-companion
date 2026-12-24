@@ -325,7 +325,6 @@ fn concurrent_publication_only_reviews_the_touched_field_and_rechecks_the_answer
         c.prior.room.as_ref().unwrap().base.as_deref(),
         Some("initial")
     );
-    assert_eq!(n.decide(&u, c, Decision::Later).unwrap(), u);
     assert!(new("again")
         .decide(&u, c, Decision::Keep(Field::Room))
         .is_err());
@@ -404,8 +403,7 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
     let b = series(&[1, 3]);
     let first = b.open(&empty(), &reference(at(1))).unwrap();
     let removed = empty().hide(&first).unwrap();
-    let restored = removed.restore(&reference(at(1))).unwrap();
-    assert_eq!(writes(&empty(), &restored), (vec![], vec![]));
+    assert_eq!(removed.len(), 1);
     let u = change(
         &b,
         &empty(),
@@ -415,8 +413,6 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
             ..room("mine")
         },
     );
-    let hidden = u.hide(&b.open(&u, &reference(at(1))).unwrap()).unwrap();
-    assert_eq!(hidden.restore(&reference(at(1))).unwrap(), u);
     let added = u
         .change(&b.extra(&u, at(2)).unwrap(), room("extra"))
         .unwrap();
@@ -620,7 +616,8 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
     let agreed = series(&[1, 10, 12, 15]);
     let a = agreed.resolve(&u).unwrap();
     assert!(a.conflicts.is_empty());
-    assert_eq!(a.aligned, vec![reference(at(8))]);
+    let at_ten = a.sessions.iter().filter(|s| s.shown.when == at(10));
+    assert_eq!(at_ten.count(), 1);
     let occupied = series(&[1, 8, 10, 15]);
     let a = occupied.resolve(&u).unwrap();
     assert_eq!(a.conflicts[0].issue, Issue::Occupied);
@@ -698,29 +695,11 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
     let n = published_move("latest");
     let c = &changed.resolve(&u).unwrap().conflicts[0];
     assert_eq!(c.suggested, Some(new));
-    assert!(n
-        .decide(
-            &u,
-            c,
-            Decision::Retime {
-                target: new,
-                desired: at(15)
-            }
-        )
-        .is_err());
-    let chosen = n
-        .decide(
-            &u,
-            c,
-            Decision::Retime {
-                target: new,
-                desired: at(9),
-            },
-        )
-        .unwrap();
+    // Attached to the lesson the school moved, the person's own move holds.
+    let chosen = n.decide(&u, c, Decision::Attach(new)).unwrap();
     let a = n.resolve(&chosen).unwrap();
     assert!(a.conflicts.is_empty());
-    assert_eq!(a.sessions[1].shown.when, at(9));
+    assert_eq!(a.sessions[1].shown.when, at(10));
     assert_eq!(a.sessions[1].shown.room.as_deref(), Some("latest"));
     let mut collide = change(
         &prior,

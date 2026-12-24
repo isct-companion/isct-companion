@@ -16,8 +16,8 @@ mod day;
 mod lessons;
 pub use lessons::{
     class_days_write, convert_legacy_sessions, own_room, person_layer, review_write,
-    session_reviews, session_undo, session_write, RecordWrites, SessionChange, SessionConversion,
-    SessionWrite,
+    session_reviews, session_undo, session_write, LegacyRows, RecordWrites, SessionChange,
+    SessionConversion, SessionWrite, StoredRow,
 };
 pub(crate) use lessons::{recorded_lessons, resolved_session};
 mod planning;

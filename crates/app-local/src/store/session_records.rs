@@ -1,11 +1,11 @@
 //! The one-time conversion of the old session format (slotledger `7crxyp`):
 //! the class-session rows of `schedule_overrides` and the added dates of
-//! `course_overrides.extraClasses` become `session_records`, written as
-//! ordinary edits that sync. It runs after the store opens and after a copy
+//! `course_overrides.extraClasses` become `session_records` that sync. A
+//! converted record keeps the person's write times, so converting is no edit. It runs after the store opens and after a copy
 //! is merged or restored, so rows an older copy brings are converted too; a
 //! change it cannot place stays as it was and is tried again next time.
 use super::*;
-use app_rules::schedule::occurrence::convert_legacy_sessions;
+use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
 use app_rules::workspace::changes::WorkspaceChange;
 
 impl DataStore {
@@ -18,12 +18,29 @@ impl DataStore {
             WorkspaceChange::Exams,
         ];
         self.workspace_write(source, &reads, |write, current, school| {
-            let conversion = convert_legacy_sessions(current, school)?;
+            let stored_rows = |table: &str| -> Result<Vec<_>, DataError> {
+                Ok(write
+                    .rows(table)?
+                    .into_iter()
+                    .map(|row| {
+                        let written = app_rules::merge::edit_history::written(table, &row);
+                        (row, written)
+                    })
+                    .collect())
+            };
+            let stored = LegacyRows {
+                schedule_overrides: stored_rows("schedule_overrides")?,
+                course_overrides: stored_rows("course_overrides")?,
+            };
+            let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {
                 return Ok(());
             }
+            // Each record comes as the conversion makes it, its id and its
+            // write times included: the same record whichever device or copy
+            // converts it, merged into one this store already holds.
             for record in conversion.records {
-                write.put("session_records", record, None)?;
+                write.adopt("session_records", record)?;
             }
             for id in &conversion.retired {
                 write.delete("schedule_overrides", id, None)?;

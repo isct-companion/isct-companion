@@ -6,7 +6,7 @@
 //! An old change names its session by the position of the course's meeting,
 //! and does not say when the session was published. It is placed where the
 //! old format shows it: the meeting at that position now.
-use super::{clock_time, joined, spans_meet, CourseDay, CourseSessions};
+use super::{block_slot, clock_time, joined, spans_meet, CourseDay, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::SessionMark;
 use crate::schedule::occurrence::sessions::key_date;
@@ -16,6 +16,7 @@ use crate::schedule::session_diff::{
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::dates::parse_civil_date;
 use chrono::NaiveDate;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The old records a conversion placed: the session changes by key, and the
@@ -26,14 +27,51 @@ pub(crate) struct Handled {
     pub dates: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// Where a unit of a converted change comes from: an old session change, by
+/// its key, and the field of it whose write time the unit keeps (none for a
+/// unit the conversion derives); or a date a course's `extraClasses` added.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Origin {
+    Change {
+        key: String,
+        field: Option<&'static str>,
+    },
+    Added {
+        course: String,
+        date: String,
+    },
+}
+
+/// The origin of each unit of each lesson the old format changes.
+pub(crate) type Origins = BTreeMap<Target, BTreeMap<&'static str, Origin>>;
+
+/// An old row as the store holds it, and when each of its units was
+/// written, as a merge reads it (`merge::edit_history::written`).
+pub type StoredRow = (Value, BTreeMap<String, Value>);
+
+/// The stored rows of the old format, with their write times, so a converted
+/// change keeps when the person made it. A row missing here is read from the
+/// workspace, without write times.
+#[derive(Debug, Default)]
+pub struct LegacyRows {
+    pub schedule_overrides: Vec<StoredRow>,
+    pub course_overrides: Vec<StoredRow>,
+}
+
 /// What the one-time conversion of the old session format writes
 /// (slotledger `7crxyp`, `j3nsh5`): new session records, the old session
 /// rows they now hold, to be deleted, and the added dates they hold, to leave
 /// each course's `extraClasses`. A change the conversion cannot place stays
 /// as it is and is tried again on the next conversion.
+///
+/// A record is the same whichever device converts it, and however often: its
+/// id comes from the old rows it holds and each of its fields keeps the time
+/// the person wrote it there. Converting is no edit of the person's, so an
+/// edit another device made since, the removal of the record included, stays
+/// the later one.
 #[derive(Debug, Default)]
 pub struct SessionConversion {
-    pub records: Vec<serde_json::Value>,
+    pub records: Vec<Value>,
     pub retired: Vec<String>,
     pub converted_dates: BTreeMap<String, BTreeSet<String>>,
 }
@@ -45,25 +83,28 @@ impl SessionConversion {
 }
 
 /// The conversion of every old session change and added date the workspace
-/// still holds.
+/// still holds. `stored` gives the old rows' write history.
 pub fn convert_legacy_sessions(
-    workspace: &serde_json::Value,
+    workspace: &Value,
     school: &crate::schedule::school_reads::SchoolReads,
+    stored: &LegacyRows,
 ) -> Result<SessionConversion, RuleError> {
     use crate::schedule::course_scope::placement_terms;
-    use crate::schedule::session_diff::{record_content, Record, Stamp};
     use crate::workspace::contracts::ScheduleOverride;
     use crate::workspace::rows;
     let mut handled = Handled::default();
-    let mut layers = BTreeMap::<String, UserEdits>::new();
+    let mut layers = BTreeMap::<String, (UserEdits, Origins)>::new();
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        for (course, user) in sessions.legacy_layers(&mut handled)? {
-            let into = layers
+        for (course, (user, origins)) in sessions.legacy_layers(&mut handled)? {
+            let (into, from) = layers
                 .entry(course.clone())
-                .or_insert_with(|| UserEdits::empty(&course));
+                .or_insert_with(|| (UserEdits::empty(&course), Origins::new()));
             for (target, delta) in &user.changes {
                 *into = into.put(*target, delta.clone());
+            }
+            for (target, units) in origins {
+                from.entry(target).or_default().extend(units);
             }
         }
     }
@@ -71,15 +112,13 @@ pub fn convert_legacy_sessions(
         converted_dates: handled.dates,
         ..SessionConversion::default()
     };
-    for (course, user) in layers {
+    let old = Stored { workspace, stored };
+    for (course, (user, origins)) in layers {
         for (target, delta) in user.changes {
-            let record = Record {
-                target,
-                delta,
-                at: Stamp::default(),
-                written: BTreeMap::new(),
-            };
-            conversion.records.push(record_content(&course, &record)?);
+            let units = origins.get(&target).cloned().unwrap_or_default();
+            conversion
+                .records
+                .push(old.record(&course, target, delta, &units)?);
         }
     }
     conversion.retired = rows::all::<ScheduleOverride>(workspace)
@@ -89,13 +128,202 @@ pub fn convert_legacy_sessions(
     Ok(conversion)
 }
 
+/// The old rows a conversion reads its records' ids and write times from.
+struct Stored<'a> {
+    workspace: &'a Value,
+    stored: &'a LegacyRows,
+}
+
+impl Stored<'_> {
+    /// The live old row of the session change `key`, and its write times.
+    fn change(&self, key: &str) -> Option<(&Value, Option<&BTreeMap<String, Value>>)> {
+        let live = |row: &Value| {
+            row["targetKey"].as_str() == Some(key) && crate::workspace::records::not_deleted(row)
+        };
+        let stored = self.stored.schedule_overrides.iter();
+        let view = self.workspace["scheduleOverrides"].as_array();
+        stored
+            .clone()
+            .find(|(row, _)| live(row))
+            .map(|(row, at)| (row, Some(at)))
+            .or_else(|| {
+                view.into_iter()
+                    .flatten()
+                    .find(|row| live(row))
+                    .map(|row| (row, None))
+            })
+    }
+
+    /// The course's own overlay row, which lists its added dates, and its
+    /// write times.
+    fn overlay(&self, course: &str) -> Option<&StoredRow> {
+        self.stored.course_overrides.iter().find(|(row, _)| {
+            row["courseId"].as_str() == Some(course) && crate::workspace::records::not_deleted(row)
+        })
+    }
+
+    /// What names the old input `origin` everywhere: its row's id, and the
+    /// date of an added one.
+    fn identity(&self, origin: &Origin) -> String {
+        let id = |row: Option<&Value>| row.and_then(|row| row["id"].as_str()).map(str::to_owned);
+        match origin {
+            Origin::Change { key, .. } => format!(
+                "schedule_overrides/{}",
+                id(self.change(key).map(|(row, _)| row)).unwrap_or_else(|| key.clone())
+            ),
+            Origin::Added { course, date } => format!(
+                "course_overrides/{}/{date}",
+                id(self.overlay(course).map(|(row, _)| row)).unwrap_or_else(|| course.clone())
+            ),
+        }
+    }
+
+    /// When the person wrote what `origin` gave the unit, and the old row:
+    /// the field's own time in that row, or the row's latest write. None for
+    /// a row whose write times this device does not hold.
+    fn written(&self, origin: &Origin) -> Option<(Value, &Value)> {
+        let (row, times, unit) = match origin {
+            Origin::Change { key, field } => {
+                let (row, times) = self.change(key)?;
+                (row, times?, field.map(str::to_owned))
+            }
+            Origin::Added { course, date } => {
+                let (row, times) = self.overlay(course)?;
+                (row, times, Some(format!("extraClasses/{date}")))
+            }
+        };
+        let at = unit
+            .and_then(|unit| times.get(&unit).cloned())
+            .or_else(|| {
+                times
+                    .values()
+                    .max_by(|a, b| order(a).cmp(&order(b)))
+                    .cloned()
+            })?;
+        Some((at, row))
+    }
+
+    /// The converted record of the person's change `delta` to `target`.
+    fn record(
+        &self,
+        course: &str,
+        target: Target,
+        delta: Delta,
+        units: &BTreeMap<&'static str, Origin>,
+    ) -> Result<Value, RuleError> {
+        use crate::schedule::session_diff::{record_content, Record, Stamp};
+        let record = Record {
+            target,
+            delta,
+            at: Stamp::default(),
+            written: BTreeMap::new(),
+        };
+        let mut row = record_content(course, &record)?;
+        let mut fields = serde_json::Map::new();
+        let mut edited: Option<(Value, &Value)> = None;
+        for unit in Delta::units().filter(|unit| record.delta.has_unit(unit)) {
+            let Some((at, from)) = units.get(unit).and_then(|origin| self.written(origin)) else {
+                continue;
+            };
+            if edited
+                .as_ref()
+                .is_none_or(|(latest, _)| order(&at) > order(latest))
+            {
+                edited = Some((at.clone(), from));
+            }
+            fields.insert(unit.into(), at);
+        }
+        // The lesson the record names was the old change's from the start.
+        if let Some((at, _)) = &edited {
+            for unit in ["courseId", "target", "nearby"] {
+                if row.get(unit).is_some() && !fields.contains_key(unit) {
+                    fields.insert(unit.into(), at.clone());
+                }
+            }
+        }
+        let sources: BTreeSet<String> =
+            units.values().map(|origin| self.identity(origin)).collect();
+        let hash = crate::workspace::versions::content_hash(&json!([
+            "session-record",
+            course,
+            target,
+            sources
+        ]))?;
+        row["id"] = format!(
+            "{}-{}-{}-{}-{}",
+            &hash[0..8],
+            &hash[8..12],
+            &hash[12..16],
+            &hash[16..20],
+            &hash[20..32]
+        )
+        .into();
+        let (updated_at, updated_by) = edited
+            .as_ref()
+            .map(|(_, from)| (from["updatedAt"].clone(), from["updatedBy"].clone()))
+            .unwrap_or_else(|| ("1970-01-01T00:00:00Z".into(), "".into()));
+        row["updatedAt"] = updated_at;
+        row["updatedBy"] = updated_by;
+        row["rev"] = 1.into();
+        row["source"] = json!({"provider": "manual"});
+        row["history"] = json!({"rev": 1, "fields": fields});
+        Ok(row)
+    }
+}
+
+/// A stored write time, as the clock orders it.
+fn order(at: &Value) -> (i64, u64, &str) {
+    (
+        at[0].as_i64().unwrap_or_default(),
+        at[1].as_u64().unwrap_or_default(),
+        at[2].as_str().unwrap_or_default(),
+    )
+}
+
+/// Notes `origin` as where every unit of the lesson `at` came from that
+/// differs between `before` and `after`.
+fn note(
+    origins: &mut Origins,
+    before: &UserEdits,
+    after: &UserEdits,
+    at: Target,
+    origin: impl Fn(&str) -> Origin,
+) {
+    let was = before.changes.get(&at).cloned().unwrap_or_default();
+    let now = after.changes.get(&at).cloned().unwrap_or_default();
+    for unit in Delta::units() {
+        let (mut a, mut b) = (Delta::default(), Delta::default());
+        a.copy_unit(unit, &was);
+        b.copy_unit(unit, &now);
+        if a != b {
+            origins.entry(at).or_default().insert(unit, origin(unit));
+        }
+    }
+}
+
+/// The field of an old session change a unit of the person's layer holds;
+/// none for one the conversion derives.
+fn old_field(unit: &str) -> Option<&'static str> {
+    match unit {
+        "when" => Some("when"),
+        "presence" => Some("hidden"),
+        "room" => Some("room"),
+        "mark" => Some("mark"),
+        "title" => Some("title"),
+        "exam" => Some("exam"),
+        _ => None,
+    }
+}
+
 impl CourseSessions<'_> {
     /// The old format's changes and added dates as the person's layer, by
-    /// course, for every day they touch (the one-time conversion).
+    /// course, with where each unit came from (the one-time conversion).
+    /// Each course is read over the whole term, as a write reads it, so a
+    /// converted change records the lessons either side of it in the term.
     fn legacy_layers(
         &self,
         handled: &mut Handled,
-    ) -> Result<BTreeMap<String, UserEdits>, RuleError> {
+    ) -> Result<BTreeMap<String, (UserEdits, Origins)>, RuleError> {
         let mut days = BTreeSet::new();
         for (key, change) in &self.changes {
             days.extend(key_date(key).and_then(|date| parse_civil_date(date).ok()));
@@ -109,26 +337,23 @@ impl CourseSessions<'_> {
             let added = course.extra_classes().iter();
             days.extend(added.filter_map(|date| parse_civil_date(date).ok()));
         }
-        let links = self.legacy_links();
-        let mut merged = BTreeMap::<String, UserEdits>::new();
-        for day in days {
-            let dates = joined(&links, BTreeSet::from([day]));
-            let mut courses = BTreeSet::new();
-            for date in &dates {
-                courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
-            }
-            for course in courses {
-                let found = self.course_day(&course, &dates)?;
-                let user = self.legacy_user(&course, found, &dates, handled)?;
-                let into = merged
-                    .entry(course.clone())
-                    .or_insert_with(|| UserEdits::empty(&course));
-                for (target, delta) in &user.changes {
-                    *into = into.put(*target, delta.clone());
-                }
-            }
+        let mut courses = BTreeSet::new();
+        for date in joined(&self.legacy_links(), days) {
+            courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
         }
-        Ok(merged)
+        courses.extend(
+            self.changes
+                .keys()
+                .filter_map(|key| self.legacy_running(key)?.course_id),
+        );
+        let mut layers = BTreeMap::new();
+        for course in courses {
+            let dates = self.term_reach(&course, Some(&UserEdits::empty(&course)));
+            let found = self.course_day(&course, &dates)?;
+            let layer = self.legacy_user(&course, found, &dates, handled)?;
+            layers.insert(course, layer);
+        }
+        Ok(layers)
     }
 
     /// The person's `records` of `course` over `dates`, with the old changes
@@ -150,7 +375,8 @@ impl CourseSessions<'_> {
         if !pending {
             return Ok(records);
         }
-        let mut user = self.legacy_user(course, day.clone(), dates, &mut Handled::default())?;
+        let (mut user, _) =
+            self.legacy_user(course, day.clone(), dates, &mut Handled::default())?;
         for (target, delta) in &records.changes {
             let mut merged = user.changes.get(target).cloned().unwrap_or_default();
             for unit in Delta::units() {
@@ -165,14 +391,15 @@ impl CourseSessions<'_> {
 
     /// The person's layer the stored changes and added dates of the old
     /// format make for the course (slotledger `j3nsh5`): what the one-time
-    /// conversion writes as records.
+    /// conversion writes as records, and where each of their units came
+    /// from.
     fn legacy_user(
         &self,
         course: &str,
         day: CourseDay,
         dates: &BTreeSet<NaiveDate>,
         handled: &mut Handled,
-    ) -> Result<UserEdits, RuleError> {
+    ) -> Result<(UserEdits, Origins), RuleError> {
         use crate::schedule::session_diff::Availability;
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
         let published = |slot: Slot| Target {
@@ -207,7 +434,48 @@ impl CourseSessions<'_> {
                 moved = apply_change(&base, &moved, at, change).unwrap_or(moved);
             }
         }
+        let none = UserEdits::empty(course);
+        // A lesson of the person's own where the published lessons and the
+        // person's moves leave the slot free; where only a move of theirs
+        // holds it, one too, and the two wait for them (an occupied slot).
+        let own = |slot: Slot| {
+            base.extra(&moved, slot)
+                .or_else(|_| base.extra(&none, slot))
+                .ok()
+        };
+        let room = |room: &str| Draft {
+            room: Edit::Set(Some(room.to_owned())),
+            ..Draft::default()
+        };
         let mut user = UserEdits::empty(course);
+        let mut origins = Origins::new();
+        // A weekly session the old format drew only because a change marked
+        // it as running, on a day teaching another weekday's timetable.
+        for (key, _) in &saved {
+            let Some(block) = self.legacy_running(key) else {
+                continue;
+            };
+            let Some(slot) = block_slot(&block) else {
+                continue;
+            };
+            if block.course_id.as_deref() != Some(course) || targets.contains_key(*key) {
+                continue;
+            }
+            let Some(form) = own(slot) else {
+                continue;
+            };
+            let at = Target { slot, added: true };
+            let next = user
+                .change(&form, room(&block.room))
+                .unwrap_or_else(|_| user.clone());
+            let origin = |_: &str| Origin::Change {
+                key: (*key).clone(),
+                field: Some("mark"),
+            };
+            note(&mut origins, &user, &next, at, origin);
+            user = next;
+            targets.insert((*key).clone(), at);
+        }
         for (slot, block) in day.added {
             let at = published(slot);
             handled
@@ -215,6 +483,10 @@ impl CourseSessions<'_> {
                 .entry(course.to_owned())
                 .or_default()
                 .insert(block.date.clone());
+            let origin = |_: &str| Origin::Added {
+                course: course.to_owned(),
+                date: block.date.clone(),
+            };
             // The published lesson there, as the person's changes leave it:
             // cancelled where it stood, or not there at all.
             let stays_cancelled = base.standing(at.slot, &moved).is_some_and(|(shown, held)| {
@@ -224,22 +496,24 @@ impl CourseSessions<'_> {
                 // An added date on a day the calendar cancelled the class
                 // marks that session as running.
                 targets.insert(block.key.clone(), at);
-                user = edit(&base, &user, at, mark_draft(SessionMark::Class)).unwrap_or(user);
+                let next = edit(&base, &user, at, mark_draft(SessionMark::Class))
+                    .unwrap_or_else(|_| user.clone());
+                note(&mut origins, &user, &next, at, origin);
+                user = next;
                 continue;
             }
-            match base.extra(&moved, slot) {
-                // A free slot, or one the person moved the session away
-                // from: a lesson of their own.
-                Ok(form) => {
-                    targets.insert(block.key.clone(), Target { slot, added: true });
-                    let room = Draft {
-                        room: Edit::Set(Some(block.room.clone())),
-                        ..Draft::default()
-                    };
-                    user = user.change(&form, room).unwrap_or(user);
+            match own(slot) {
+                Some(form) => {
+                    let mine = Target { slot, added: true };
+                    targets.insert(block.key.clone(), mine);
+                    let next = user
+                        .change(&form, room(&block.room))
+                        .unwrap_or_else(|_| user.clone());
+                    note(&mut origins, &user, &next, mine, origin);
+                    user = next;
                 }
                 // The course meets there already: the date is that session.
-                Err(_) => {
+                None => {
                     targets.insert(block.key.clone(), at);
                 }
             }
@@ -249,11 +523,16 @@ impl CourseSessions<'_> {
                 continue;
             };
             if let Some(next) = apply_change(&base, &user, at, change) {
+                let origin = |unit: &str| Origin::Change {
+                    key: key.clone(),
+                    field: old_field(unit),
+                };
+                note(&mut origins, &user, &next, at, origin);
                 user = next;
                 handled.keys.insert(key.clone());
             }
         }
-        Ok(user)
+        Ok((user, origins))
     }
 }
 

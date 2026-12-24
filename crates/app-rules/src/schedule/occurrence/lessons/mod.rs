@@ -14,7 +14,7 @@ mod recorded;
 mod review;
 mod write;
 
-pub use legacy::{convert_legacy_sessions, SessionConversion};
+pub use legacy::{convert_legacy_sessions, LegacyRows, SessionConversion, StoredRow};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};
 pub(crate) use write::resolved_session;
@@ -124,6 +124,14 @@ impl CourseSessions<'_> {
         for date in &dates {
             courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
         }
+        // A session only an old change draws, on a day teaching another
+        // weekday's timetable (`legacy_running`).
+        let running = self.changes.keys().filter(|key| {
+            key_date(key)
+                .and_then(|date| parse_civil_date(date).ok())
+                .is_some_and(|date| dates.contains(&date))
+        });
+        courses.extend(running.filter_map(|key| self.legacy_running(key)?.course_id));
         for (course, user) in &self.layers {
             let touches = user
                 .changes

@@ -959,8 +959,9 @@ fn session_mark(mark: &str) -> Result<occurrence::SessionMark, DataError> {
 }
 
 /// Stores what a session write changed (slotledger `ftq4h5`): each changed
-/// record under its id at the revision read, each new one under an id the
-/// store gives it, and each record it took away as deleted.
+/// record under its id at the revision read, with the units a choice of its
+/// lesson decided written again; each new one under an id the store gives
+/// it; and each record it took away as deleted.
 pub(super) fn save_session(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -968,16 +969,17 @@ pub(super) fn save_session(
 ) -> Result<(), DataError> {
     let (put, delete) = done.writes()?;
     for (id, mut content) in put {
-        let rev = match &id {
+        let (rev, rewritten) = match &id {
             Some(id) => {
                 content["id"] = id.clone().into();
-                rows(current, "sessionRecords")?
+                let rev = rows(current, "sessionRecords")?
                     .find(|row| row["id"].as_str() == Some(id.as_str()))
-                    .and_then(|row| row["rev"].as_u64())
+                    .and_then(|row| row["rev"].as_u64());
+                (rev, done.rewritten(id))
             }
-            None => None,
+            None => (None, Default::default()),
         };
-        write.put("session_records", content, rev)?;
+        write.put_rewriting("session_records", content, rev, &rewritten)?;
     }
     for id in delete {
         delete_visible(write, current, "sessionRecords", "session_records", &id)?;

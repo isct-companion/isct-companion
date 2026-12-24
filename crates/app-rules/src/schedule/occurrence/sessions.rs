@@ -199,8 +199,7 @@ impl<'a> CourseSessions<'a> {
                 return None;
             }
             let key = weekly_key(course_id, meeting, day.date, &self.periods)?;
-            let legacy = format!("{course_id}-weekly-{index}-{}", day.date);
-            let (alternation, cancelled) = self.weekly_turn(meeting, &legacy, day, &turns)?;
+            let (alternation, cancelled) = self.weekly_turn(meeting, day, &turns)?;
             Some(WeeklyTurn {
                 index,
                 meeting,
@@ -248,7 +247,6 @@ impl<'a> CourseSessions<'a> {
     fn weekly_turn(
         &self,
         meeting: &Meeting,
-        key: &str,
         day: &Day<'_>,
         turns: &Resolution,
     ) -> Option<(Option<Alternation>, bool)> {
@@ -261,18 +259,42 @@ impl<'a> CourseSessions<'a> {
                 .contains(&day.weekday)
                 .then(|| (Some(alternation.clone()), *cancelled)),
             // Exam weeks and closed days keep the weekly session as
-            // cancelled, so the person can mark it as running.
-            Resolution::Weekly(marker) => (meeting.days.contains(&day.teaching_weekday)
-                || meeting.days.contains(&day.weekday) && self.marked_as_running(key))
-            .then(|| (marker.clone(), day.weekly_classes_stop)),
+            // cancelled, so the person can mark it as running. A day that
+            // teaches another weekday's timetable has none of its own: an
+            // old change marking one as running is a lesson the person
+            // added (`legacy_running`).
+            Resolution::Weekly(marker) => meeting
+                .days
+                .contains(&day.teaching_weekday)
+                .then(|| (marker.clone(), day.weekly_classes_stop)),
             Resolution::Hide => None,
         }
     }
 
-    /// Whether the old format marks the session its `key` names as running.
-    fn marked_as_running(&self, key: &str) -> bool {
-        let change = self.changes.get(key);
-        change.and_then(|change| change.mark.as_deref()) == Some("class")
+    /// The weekly session an old change marks as running on a day whose
+    /// timetable does not have it (one teaching another weekday's): the
+    /// meeting at its usual time and room, which the conversion makes a
+    /// lesson of the person's own. The old format drew it from the mark
+    /// alone, so the published layer must not.
+    pub(super) fn legacy_running(&self, key: &str) -> Option<Occurrence> {
+        let change = self.changes.get(key)?;
+        if change.mark.as_deref() != Some("class") {
+            return None;
+        }
+        let (course, _, meeting) = self.weekly_meeting(key)?;
+        let date = key_date(key)?;
+        let day = self.day(date).ok().flatten()?;
+        if !meeting.days.contains(&day.weekday) || meeting.days.contains(&day.teaching_weekday) {
+            return None;
+        }
+        meeting_occurrence(
+            course,
+            meeting,
+            key.to_owned(),
+            date,
+            self.rooms,
+            &self.periods,
+        )
     }
 
     /// A class date the person added (slotledger `3eb157`): the course meets

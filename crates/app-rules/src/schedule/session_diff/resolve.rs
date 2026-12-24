@@ -15,9 +15,6 @@ pub struct Agenda<'a> {
     pub waiting: bool,
     pub sessions: Vec<Session<'a>>,
     pub conflicts: Vec<Conflict>,
-    /// External and user changes currently agree. Do not write a clear
-    /// or change the original binding based on this observation alone.
-    pub aligned: Vec<EditRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -268,14 +265,14 @@ impl Base {
                 .filter_map(|&s| self.standing(s, user))
                 .any(|(shown, _)| shown == own);
             if standing {
-                agenda.aligned.push(self.reference(key));
                 return Ok(None);
             }
             return Ok(Some(Lesson::empty(target)));
         }
         match self.get(target) {
             Some(current) => return Ok(Some(current.clone())),
-            None if self.agrees_with_move(d, target)? => agenda.aligned.push(self.reference(key)),
+            // The school moved the lesson where the person did: they agree.
+            None if self.agrees_with_move(d, target)? => {}
             None => {
                 let review = self.review(key, d, Issue::Missing)?;
                 if !d.hidden() || !review.candidates.is_empty() {

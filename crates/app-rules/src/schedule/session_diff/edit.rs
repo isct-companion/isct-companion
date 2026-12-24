@@ -74,16 +74,10 @@ pub struct Form {
 
 #[derive(Clone, Debug)]
 pub enum Decision {
-    Later,
     Follow(Field),
     Keep(Field),
     /// An explicit user selection. Other candidates are only suggestions.
     Attach(Slot),
-    /// Attach to the observed lesson and choose a time in one commit.
-    Retime {
-        target: Slot,
-        desired: Slot,
-    },
     /// Keep the detached lesson as personal data.
     Personal(Lesson),
     Discard,
@@ -170,6 +164,14 @@ impl UserEdits {
     /// person left alone is not written again. With nothing left to say, the
     /// lesson's records go.
     pub(crate) fn put(&self, target: Target, delta: Delta) -> Self {
+        self.put_deciding(target, delta, &BTreeSet::new())
+    }
+
+    /// [`Self::put`], where the units `decided` are written whether or not
+    /// they differ: a choice of the lesson a change names decides them along
+    /// with it, so a copy where another choice decided them merges as one
+    /// choice, the later. A decided unit no record holds is written cleared.
+    fn put_deciding(&self, target: Target, delta: Delta, decided: &BTreeSet<&str>) -> Self {
         let mut next = self.clone();
         let mine: Vec<String> = self
             .records
@@ -210,7 +212,7 @@ impl UserEdits {
             wanted.copy_unit(unit, &delta);
             let mut was = Delta::default();
             was.copy_unit(unit, &shown);
-            if wanted == was {
+            if wanted == was && !decided.contains(unit) {
                 continue;
             }
             let writers: Vec<String> = if delta.has_unit(unit) {
@@ -218,10 +220,16 @@ impl UserEdits {
                     .map(|(id, _)| id.clone());
                 vec![showing.unwrap_or_else(|| home.clone())]
             } else {
-                mine.iter()
+                let holders: Vec<String> = mine
+                    .iter()
                     .filter(|id| self.records[*id].delta.has_unit(unit))
                     .cloned()
-                    .collect()
+                    .collect();
+                if holders.is_empty() && decided.contains(unit) {
+                    vec![home.clone()]
+                } else {
+                    holders
+                }
             };
             for id in writers {
                 let record = next.records.entry(id.clone()).or_insert_with(|| Record {
@@ -289,16 +297,6 @@ impl UserEdits {
             mine: false,
         });
         d.nearby.get_or_insert(form.nearby);
-        Ok(self.put(target, d))
-    }
-
-    pub fn restore(&self, reference: &EditRef) -> Checked<Self> {
-        let target = reference.target();
-        let mut d = self.changes.get(&target).cloned().unwrap_or_default();
-        if self.course != reference.course || !d.hidden() {
-            return Err(RuleError::conflict("No observed removal to restore"));
-        }
-        d.presence = None;
         Ok(self.put(target, d))
     }
 
@@ -529,9 +527,6 @@ impl Base {
         decision: Decision,
     ) -> Checked<UserEdits> {
         self.check(user)?;
-        if matches!(decision, Decision::Later) {
-            return Ok(user.clone());
-        }
         let fresh = self
             .resolve(user)?
             .conflicts
@@ -549,7 +544,7 @@ impl Base {
             Decision::Follow(field) | Decision::Keep(field) => {
                 d = fresh.field_decision(observed, field, matches!(decision, Decision::Keep(_)))?;
             }
-            Decision::Attach(slot) | Decision::Retime { target: slot, .. } => {
+            Decision::Attach(slot) => {
                 if d != *old || fresh.issue != observed.issue {
                     return Err(stale());
                 }
@@ -558,12 +553,7 @@ impl Base {
                     slot: chosen.when,
                     added: false,
                 };
-                d = d.attached(chosen);
-                if let Decision::Retime { desired, .. } = decision {
-                    desired.validate()?;
-                    d.when = against(chosen.when, desired);
-                }
-                return self.relocate(user, key, to, d);
+                return self.relocate(user, key, to, d.attached(chosen));
             }
             Decision::Personal(lesson) => {
                 if d != *old
@@ -574,7 +564,7 @@ impl Base {
                 }
                 lesson.validate()?;
                 // The missing lesson becomes one the person added: the
-                // published lesson's record goes, theirs takes its fields.
+                // change's records now name it, with its fields as theirs.
                 let mine = Target {
                     slot: at,
                     added: true,
@@ -587,9 +577,26 @@ impl Base {
                 }
                 d = Delta::default();
             }
-            Decision::Later => return Ok(user.clone()),
         }
         Ok(user.put(key, d))
+    }
+
+    /// Leaves among the lessons a waiting change may go to only those the
+    /// person can attach it to now, and the suggestion only where it is one
+    /// of them: a review offers what `decide` accepts, read from the same
+    /// layer.
+    pub fn offer(&self, user: &UserEdits, conflict: &mut Conflict) {
+        let fits = |slot: Slot| self.decide(user, conflict, Decision::Attach(slot)).is_ok();
+        let kept: Vec<Lesson> = conflict
+            .candidates
+            .iter()
+            .filter(|lesson| fits(lesson.when))
+            .cloned()
+            .collect();
+        conflict.suggested = conflict
+            .suggested
+            .filter(|slot| kept.iter().any(|lesson| lesson.when == *slot));
+        conflict.candidates = kept;
     }
 
     /// The person's change to `from` moved to the lesson `to`, by their own
@@ -620,9 +627,22 @@ impl Base {
             }
             d.nearby = Some(self.neighbours(to.slot)?);
         }
-        // The change keeps its records, ids and write times: moving it is a
-        // write of its target, so another device's edit to it, or its own
-        // later choice, merges into the same records by the newer write.
+        // The change keeps its records and ids: moving it is a write of its
+        // target, so another device's edit to it, or its own later choice,
+        // merges into the same records by the newer write. The choice
+        // decides with the target what it makes of the lesson there: whether
+        // it is theirs, its time, its neighbours, and each field the change
+        // held or now holds, rebased on the lesson chosen. A field it never
+        // held is left to whoever wrote it: a quiz marked on another device
+        // goes with the change wherever it is attached.
+        let held = user.changes.get(&from).cloned().unwrap_or_default();
+        let decided: BTreeSet<&str> = Delta::units()
+            .filter(|unit| {
+                matches!(*unit, "presence" | "when" | "nearby")
+                    || held.has_unit(unit)
+                    || d.has_unit(unit)
+            })
+            .collect();
         let mut moved = user.clone();
         for record in moved.records.values_mut() {
             if record.target == from {
@@ -630,7 +650,7 @@ impl Base {
             }
         }
         moved.settle();
-        let next = moved.put(to, d);
+        let next = moved.put_deciding(to, d, &decided);
         if self
             .resolve(&next)?
             .conflicts

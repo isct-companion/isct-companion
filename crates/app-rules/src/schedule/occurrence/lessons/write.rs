@@ -52,7 +52,9 @@ impl SessionWrite {
         };
         let mut put = Vec::new();
         for (id, record) in self.after.records() {
-            if content(&self.before, id) == Some((record.target, record.delta.clone())) {
+            if content(&self.before, id) == Some((record.target, record.delta.clone()))
+                && self.rewritten(id).is_empty()
+            {
                 continue;
             }
             let stored = self.before.records().contains_key(id).then(|| id.clone());
@@ -66,6 +68,24 @@ impl SessionWrite {
             .cloned()
             .collect();
         Ok((put, delete))
+    }
+}
+
+impl SessionWrite {
+    /// The units of the record `id` this write writes, a value it keeps
+    /// included: what a choice of the record's lesson decides with it
+    /// (`UserEdits::put`). The store stamps each as written now.
+    pub fn rewritten(&self, id: &str) -> std::collections::BTreeSet<String> {
+        let Some(after) = self.after.records().get(id) else {
+            return Default::default();
+        };
+        let before = self.before.records().get(id);
+        after
+            .written
+            .iter()
+            .filter(|(unit, at)| before.and_then(|record| record.written.get(*unit)) != Some(*at))
+            .map(|(unit, _)| unit.clone())
+            .collect()
     }
 }
 

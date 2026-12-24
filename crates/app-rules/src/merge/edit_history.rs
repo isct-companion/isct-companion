@@ -354,6 +354,17 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
+/// When each unit of a stored `row` was written, as a merge reads it: its own
+/// history, or the edit time of a row an earlier version wrote. Each time is
+/// the history's own stored form.
+pub fn written(kind: &str, row: &Value) -> BTreeMap<String, Value> {
+    history_of(kind, row)
+        .fields
+        .into_iter()
+        .map(|(unit, at)| (unit, json!(at)))
+        .collect()
+}
+
 /// What a restored copy says of its fields, read before the restore
 /// restamps it and the way a merge reads it: a copy 1.4.2 wrote has no
 /// history, and its `pinned: false` would otherwise lose to an older pin.
@@ -377,12 +388,15 @@ impl Restored {
 /// Records a local edit of `previous` into `next`, which already carries its
 /// new revision, time and device. A restored copy's clears are written again
 /// where this device does not know them: an item it never saw would
-/// otherwise come back from an older copy. Returns whether any was.
+/// otherwise come back from an older copy. The units `rewritten` count as
+/// written whether or not they changed. Returns whether any unit was written
+/// without a change of content.
 pub(super) fn record(
     kind: &str,
     previous: Option<&Value>,
     next: &mut Value,
     restored: &Restored,
+    rewritten: &BTreeSet<String>,
 ) -> bool {
     let seen = restored.0.latest().0;
     let mut history = previous.map_or_else(History::default, |row| history_of(kind, row));
@@ -399,6 +413,12 @@ pub(super) fn record(
         }
     }
     let mut cleared = false;
+    for unit in rewritten {
+        if old.get(unit) == units.get(unit) {
+            history.fields.insert(unit.clone(), at.clone());
+            cleared = true;
+        }
+    }
     for (unit, when) in &restored.0.fields {
         if !units.contains_key(unit) && history.at(unit) < when {
             history.fields.insert(unit.clone(), at.clone());
