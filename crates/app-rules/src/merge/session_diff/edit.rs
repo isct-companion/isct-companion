@@ -223,16 +223,16 @@ impl Base {
         self.check(user)?;
         let at = reference.original;
         let previous = user.changes.get(&at).cloned().unwrap_or_default();
-        let to = previous.bound(at);
+        let to = self.canonical(previous.bound(at));
         if self.availability != Availability::Complete
             || reference.course != self.course
-            || self.ambiguous.contains(&to)
+            || self.is_ambiguous(to)
             || previous.hidden()
-            || (at != to && self.get(at).is_some())
+            || (self.canonical(at) != to && self.get(at).is_some())
             || user
                 .changes
                 .iter()
-                .any(|(&k, v)| k != at && v.bound(k) == to)
+                .any(|(&k, v)| k != at && self.canonical(v.bound(k)) == to)
         {
             return Err(RuleError::conflict(
                 "An unambiguous live lesson is required",
@@ -256,8 +256,8 @@ impl Base {
     pub fn extra(&self, user: &UserEdits, at: Slot) -> Checked<Form> {
         self.check(user)?;
         if self.availability != Availability::Complete
-            || self.lessons.contains_key(&at)
-            || self.ambiguous.contains(&at)
+            || self.get(at).is_some()
+            || self.is_ambiguous(at)
             || user.changes.contains_key(&at)
         {
             return Err(RuleError::conflict(
@@ -429,7 +429,7 @@ impl Base {
                 if user
                     .changes
                     .iter()
-                    .any(|(&k, v)| k != at && v.bound(k) == slot)
+                    .any(|(&k, v)| k != at && self.canonical(v.bound(k)) == self.canonical(slot))
                 {
                     return Err(stale());
                 }

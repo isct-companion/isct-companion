@@ -107,6 +107,61 @@ fn external_priority_withdrawal_and_unknown_are_distinct() {
 }
 
 #[test]
+fn records_that_overlap_in_time_are_one_lesson() {
+    // An exam timetable row in clock time over a weekly class in periods,
+    // published after the person edited that class (kgtded).
+    let clock = |date: Slot, start: &str, end: &str| Slot {
+        time: Time::Clock {
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+        },
+        ..date
+    };
+    let exam_time = clock(at(8), "11:00", "12:00");
+    let exam_row = Feed {
+        source: Source::Subscription,
+        slot: exam_time,
+        facts: Some(Published {
+            mark: Input::Value(SessionMark::Exam),
+            exam: Input::Value(Some(Exam {
+                date: None,
+                time: Some(exam_time.time),
+                room: Some("W9-326".into()),
+            })),
+            ..Published::default()
+        }),
+    };
+    let title = Draft {
+        title: Edit::Set(Some("mine".into())),
+        ..Draft::default()
+    };
+    let user = change(&series(&[1, 8]), &empty(), at(8), title);
+    let b = base([
+        published(at(1), "initial"),
+        published(at(8), "initial"),
+        exam_row.clone(),
+    ]);
+    assert_eq!(b.get(exam_time).unwrap().when, at(8));
+    let a = b.resolve(&user).unwrap();
+    assert!(a.conflicts.is_empty());
+    assert_eq!(a.sessions.len(), 2);
+    let exam = &a.sessions[1];
+    assert_eq!(exam.reference, reference(at(8)));
+    assert_eq!(exam.shown.mark, SessionMark::Exam);
+    assert_eq!(exam.shown.when, exam_time);
+    assert_eq!(exam.shown.room.as_deref(), Some("W9-326"));
+    assert_eq!(exam.shown.title.as_deref(), Some("mine"));
+    // A overlaps B and B overlaps C: one lesson, though A and C do not meet.
+    let later = Feed {
+        source: Source::School,
+        slot: clock(at(8), "11:50", "13:00"),
+        facts: Some(Published::default()),
+    };
+    let chained = base([published(at(8), "initial"), exam_row, later]);
+    assert_eq!(chained.resolve(&empty()).unwrap().sessions.len(), 1);
+}
+
+#[test]
 fn insertion_and_removal_change_position_only_even_after_a_personal_move() {
     let s = at(8);
     let b = series(&[1, 3, 5, 8, 10]);
@@ -621,8 +676,25 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
             vec![(at(1), at(1)), (at(8), at(10)), (at(15), at(15))]
         );
     }
+    // A published time that overlaps the original is the same lesson: the
+    // school changed its time under the person's move (kgtded).
+    let widened = base([
+        published(at(1), "initial"),
+        published(
+            Slot {
+                time: Time::Periods([3, 6]),
+                ..at(8)
+            },
+            "initial",
+        ),
+        published(at(15), "initial"),
+    ]);
+    assert_eq!(
+        widened.resolve(&u).unwrap().conflicts[0].issue,
+        Issue::Fields([Field::When].into())
+    );
     let new = Slot {
-        time: Time::Periods([3, 6]),
+        time: Time::Periods([5, 6]),
         ..at(8)
     };
     let published_move = |name: &str| {

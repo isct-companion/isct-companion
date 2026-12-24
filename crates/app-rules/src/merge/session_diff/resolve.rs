@@ -77,7 +77,7 @@ impl Base {
     }
 
     fn review(&self, original: Slot, d: &Delta, issue: Issue) -> Checked<Conflict> {
-        let target = d.bound(original);
+        let target = self.canonical(d.bound(original));
         let span = target.span(&self.clock)?;
         let mut context = self.neighbours(target)?;
         let mut candidates = vec![];
@@ -95,8 +95,8 @@ impl Base {
             // Do not widen a window using the current array positions. Use
             // surviving fences from when the person actually saw the lesson.
             let old = d.nearby.unwrap_or_default();
-            let left = old.before.filter(|s| self.lessons.contains_key(s));
-            let right = old.after.filter(|s| self.lessons.contains_key(s));
+            let left = old.before.and_then(|s| self.identity(s));
+            let right = old.after.and_then(|s| self.identity(s));
             let low = left.map(|s| s.span(&self.clock)).transpose()?;
             let high = right.map(|s| s.span(&self.clock)).transpose()?;
             let dest = d
@@ -148,22 +148,29 @@ impl Base {
             || d.title.is_some()
             || d.exam.is_some()
             || d.mark.is_some()
-            || !self.lessons.contains_key(&moved.mine)
+            || self.identity(moved.mine).is_none()
         {
             return Ok(false);
         }
+        let mine = self.canonical(moved.mine);
         let from = target.span(&self.clock)?;
         let to = moved.mine.span(&self.clock)?;
-        Ok(!self.timeline.iter().any(|((other, _), s)| {
-            *s != moved.mine && (overlaps(*other, from) || overlaps(*other, to))
-        }))
+        Ok(!self
+            .timeline
+            .iter()
+            .any(|((other, _), s)| *s != mine && (overlaps(*other, from) || overlaps(*other, to))))
     }
 
     /// Where this person sees a published lesson, and whether it takes place.
     /// A hidden lesson is not shown at all.
     fn standing(&self, slot: Slot, user: &UserEdits) -> Option<(Lesson, bool)> {
         let lesson = self.get(slot)?.clone();
-        let shown = match user.changes.get(&slot).filter(|d| d.bound(slot) == slot) {
+        let edit = user
+            .changes
+            .iter()
+            .find(|(&k, d)| self.canonical(d.bound(k)) == slot)
+            .map(|(_, d)| d);
+        let shown = match edit {
             Some(d) if d.hidden() => return None,
             Some(d) => d.apply(lesson).display(),
             None => lesson.display(),
@@ -181,7 +188,7 @@ impl Base {
         let mut blocked = BTreeSet::new();
         let mut displaced = BTreeMap::<Slot, Vec<Slot>>::new();
         for (&key, d) in &user.changes {
-            let target = d.bound(key);
+            let target = self.canonical(d.bound(key));
             if d.hidden() || (!d.added() && self.get(target).is_none()) {
                 continue;
             }
@@ -220,7 +227,7 @@ impl Base {
     /// For a missing or newly occupied address, only the person may
     /// transfer fields. Equal results need no new binding or cloud write.
     fn baseline(&self, key: Slot, d: &Delta, agenda: &mut Agenda<'_>) -> Checked<Option<Lesson>> {
-        let target = d.bound(key);
+        let target = self.canonical(d.bound(key));
         match self.get(target) {
             Some(current) if d.added() => {
                 if *current == d.apply(Lesson::empty(target)) {
@@ -270,16 +277,16 @@ impl Base {
             .collect();
         let mut claims = BTreeMap::<Slot, usize>::new();
         for (&key, d) in &user.changes {
-            *claims.entry(d.bound(key)).or_default() += 1;
+            *claims.entry(self.canonical(d.bound(key))).or_default() += 1;
         }
         let Collisions { blocked, displaced } = self.collisions(user)?;
         let mut yielded = BTreeSet::new();
         for (&key, d) in &user.changes {
-            let target = d.bound(key);
+            let target = self.canonical(d.bound(key));
             let source = self.get(target);
-            if self.ambiguous.contains(&target)
+            if self.is_ambiguous(target)
                 || claims.get(&target) != Some(&1)
-                || (key != target && self.get(key).is_some())
+                || (self.canonical(key) != target && self.get(key).is_some())
             {
                 agenda
                     .conflicts
