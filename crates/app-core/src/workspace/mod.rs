@@ -19,7 +19,7 @@ use app_rules::{
     schedule::{
         class_room::RoomScope,
         exams,
-        lesson_plan::{self, ClassDayDraft, LessonAnchor},
+        lesson_plan::{ClassDayDraft, LessonAnchor},
         school_reads,
     },
     views::{
@@ -419,8 +419,7 @@ struct UndoReceipts {
 #[derive(Clone)]
 struct ClassDaysReceipt {
     course_id: String,
-    /// Each session the draft marked, and each whose change its marks
-    /// cleared, with its record before.
+    /// Each session the draft marked and its record before.
     rows: Vec<(String, Option<Value>)>,
     /// The course's added dates before.
     extra: Vec<String>,
@@ -429,10 +428,9 @@ struct ClassDaysReceipt {
 #[derive(Clone)]
 struct SessionMarkReceipt {
     key: String,
-    /// Each session the mark changed, the marked one first, and its record's
-    /// own fields before, without its storage identity; `None` when the
-    /// session had no record.
-    rows: Vec<(String, Option<Value>)>,
+    /// The record's own fields, without its storage identity; `None` when
+    /// the session had no record.
+    row: Option<Value>,
 }
 
 impl WorkspaceService {
@@ -698,12 +696,13 @@ fn apply_intent(
                 return Ok(());
             }
             let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
-            save_session_change(write, current, school, &exam_key, row).map(|_| ())
+            save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
+            let before = session_record(current, school, &key)?;
             let row = exams::marked_session_override(current, school, &key, &mark)?;
-            let rows = save_session_change(write, current, school, &key, row)?;
-            undo.session = Some(SessionMarkReceipt { key, rows });
+            save_exam_override(write, current, school, &key, row)?;
+            undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
         }
         WorkspaceIntent::SetClassRoom { key, room, scope } => {
@@ -723,10 +722,7 @@ fn apply_intent(
                 .ok_or_else(|| {
                     DataError::InvalidInput("nothing to undo for this session".into())
                 })?;
-            for (key, row) in receipt.rows {
-                save_exam_override(write, current, school, &key, row)?;
-            }
-            Ok(())
+            save_exam_override(write, current, school, &key, receipt.row)
         }
         WorkspaceIntent::LinkExam {
             exam_key,
@@ -771,11 +767,10 @@ fn apply_intent(
             set_lesson_marks(write, current, &course_id, marks)
         }
         WorkspaceIntent::EditClassDays { course_id, draft } => {
-            let draft = lesson_plan::held_instead_of_added(current, school, &course_id, draft)?;
             let course: app_rules::workspace::contracts::Course =
                 app_rules::workspace::rows::by_id(current, &course_id)?
                     .ok_or_else(|| "course was not found".to_string())?;
-            let mut receipt = ClassDaysReceipt {
+            let receipt = ClassDaysReceipt {
                 extra: course.extra_classes().to_vec(),
                 rows: draft
                     .marks
@@ -789,9 +784,7 @@ fn apply_intent(
                     .collect::<Result<_, DataError>>()?,
                 course_id: course_id.clone(),
             };
-            receipt
-                .rows
-                .extend(edit_class_days(write, current, school, &course_id, &draft)?);
+            edit_class_days(write, current, school, &course_id, &draft)?;
             undo.class_days = Some(receipt);
             Ok(())
         }
@@ -891,40 +884,6 @@ fn session_record(
             }
             Value::Object(draft)
         }))
-}
-
-/// Saves `row` as the change to the session `key` and clears the person's
-/// other changes in the slot the session then holds (slotledger `kgtded`).
-/// Returns each session it changed, `key` first, with its record before.
-fn save_session_change(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    key: &str,
-    row: Option<Value>,
-) -> Result<Vec<(String, Option<Value>)>, DataError> {
-    let cleared = lesson_plan::slot_changes_cleared(current, school, key, row.as_ref())?;
-    let mut before = vec![(key.to_owned(), session_record(current, school, key)?)];
-    save_exam_override(write, current, school, key, row)?;
-    before.extend(clear_session_changes(write, current, school, cleared)?);
-    Ok(before)
-}
-
-/// Removes the person's changes to the sessions `keys`, returning each with
-/// its record before.
-fn clear_session_changes(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    keys: Vec<String>,
-) -> Result<Vec<(String, Option<Value>)>, DataError> {
-    let mut before = Vec::with_capacity(keys.len());
-    for key in keys {
-        let record = session_record(current, school, &key)?;
-        save_exam_override(write, current, school, &key, None)?;
-        before.push((key, record));
-    }
-    Ok(before)
 }
 
 /// One override per session key: write the new content, or remove the row

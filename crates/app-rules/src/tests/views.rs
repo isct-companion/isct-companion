@@ -10,10 +10,7 @@ use crate::schedule::exams::{
     corrected_exam_override, effective_change, exam_association, exam_views, linked_exam_override,
     marked_session_override, removed_exam_override, upcoming_exams, ExamCorrection, ExamView,
 };
-use crate::schedule::lesson_plan::{
-    course_classes, held_instead_of_added, slot_changes_cleared, ClassDayDraft, ClassDayEdit,
-    ClassStatus, DayMark,
-};
+use crate::schedule::lesson_plan::{course_classes, ClassDayDraft, ClassDayEdit, ClassStatus};
 use crate::schedule::occurrence::problems::{schedule_problems, ScheduleProblemKind};
 use crate::schedule::occurrence::{
     intensive_days, occurrences_on_date, planning_week, scheduled_courses, AgendaOptions, GridSlot,
@@ -3465,8 +3462,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
 /// sources put one there: an exam-week day the person added holds its weekly
 /// session (cancelled by the exam weeks) and itself, and a session moved onto
 /// it adds a third. The calendar and the course page show the same one, and
-/// the person's mark on it is what it shows. Saving keeps one of the
-/// person's states in a slot (slotledger `kgtded`).
+/// the person's mark on it is what it shows.
 #[test]
 fn a_course_has_one_session_per_slot_in_one_state() {
     let mut data = workspace();
@@ -3474,21 +3470,6 @@ fn a_course_has_one_session_per_slot_in_one_state() {
         {"days":[1],"startTime":"15:25","endTime":"17:05","room":"W9-326"},
         {"days":[4],"startTime":"15:25","endTime":"17:05","room":"W9-326"}
     ]));
-    // Adding an exam-week day marks its weekly session, which the exam weeks
-    // cancel, as held instead; a day without a session of the course is
-    // added.
-    let school = SchoolReads::fixture(&data);
-    let draft = ClassDayDraft {
-        add: vec!["2026-06-01".into(), "2026-05-26".into()],
-        ..Default::default()
-    };
-    let draft = held_instead_of_added(&data, &school, "course", draft).unwrap();
-    assert_eq!(draft.add, ["2026-05-26"]);
-    let held = DayMark {
-        key: "course-weekly-0-2026-06-01".into(),
-        mark: SessionMark::Class,
-    };
-    assert_eq!(draft.marks, [held]);
     // After the teaching weeks (to 05-27): a class on Thursday 05-28, none on
     // Monday 06-01, and the final exam moved from Monday 06-08 to Thursday
     // 06-04, where the person cancelled the class they had added.
@@ -3520,17 +3501,11 @@ fn a_course_has_one_session_per_slot_in_one_state() {
         json!({"mark":"exam","date":"2026-06-04","exam":{}}),
     ];
     for moved in moves {
+        let rows = data["scheduleOverrides"].as_array_mut().unwrap();
+        rows.retain(|row| row["targetKey"] != "course-extra-2026-06-08");
         let mut row = moved;
         row["id"] = json!("moved");
         row["targetKey"] = json!("course-extra-2026-06-08");
-        row["hidden"] = json!(false);
-        // Saving the move clears the cancellation on the slot it moves into,
-        // and nothing else.
-        let school = SchoolReads::fixture(&data);
-        let cleared = slot_changes_cleared(&data, &school, "course-extra-2026-06-08", Some(&row));
-        assert_eq!(cleared.unwrap(), ["course-extra-2026-06-04"]);
-        let rows = data["scheduleOverrides"].as_array_mut().unwrap();
-        rows.retain(|row| row["targetKey"] != "course-extra-2026-06-08");
         rows.push(stored("scheduleOverrides", row));
 
         let added = "course-extra-2026-05-28";

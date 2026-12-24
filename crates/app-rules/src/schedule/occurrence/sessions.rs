@@ -3,7 +3,6 @@
 //! course's days, each as the person changed it. A session keeps the key it
 //! is made under here wherever it moves, and stored changes name it by that.
 use super::change::changed;
-use super::conflicts::overlap;
 use super::contracts::Occurrence;
 use super::courses::{course_occurrence, meeting_occurrence, scheduled_courses};
 use crate::error::RuleError;
@@ -86,55 +85,6 @@ impl<'a> CourseSessions<'a> {
                 .map(|row| row.course_id)
                 .collect(),
         })
-    }
-
-    /// The sessions on `date` as the person changed them: the day's own, then
-    /// the ones moved here from another day.
-    pub(super) fn classes_on(&self, date: &str) -> Result<Vec<Occurrence>, RuleError> {
-        let mut blocks: Vec<_> = self
-            .sources(date, None)?
-            .into_iter()
-            .filter_map(|session| match self.changes.get(&session.key) {
-                Some(change) => self.edited(session, change),
-                None => Some(session),
-            })
-            .collect();
-        for key in self.moved.get(date).into_iter().flatten() {
-            if let Some(session) = self.original(key)? {
-                blocks.extend(self.edited(session, &self.changes[key]));
-            }
-        }
-        blocks.retain(|block| block.date == date);
-        Ok(blocks)
-    }
-
-    /// Slotledger `kgtded`: the course's other class sessions in the slot
-    /// the session `key` holds, as its stored change puts it, that carry a
-    /// change of the person's. Saving a change to `key` clears theirs, so the
-    /// slot keeps one of the person's states and the rest is worked out from
-    /// the school's sources again.
-    fn slot_rivals(&self, key: &str) -> Result<Vec<String>, RuleError> {
-        let Some(session) = self.original(key)? else {
-            return Ok(Vec::new());
-        };
-        let held = match self.changes.get(key) {
-            Some(change) => self.edited(session, change),
-            None => Some(session),
-        };
-        let Some(held) = held else {
-            return Ok(Vec::new());
-        };
-        let mut rivals = Vec::new();
-        for block in self.classes_on(&held.date)? {
-            if block.key != key
-                && self.changes.contains_key(&block.key)
-                && block.course_id == held.course_id
-                && overlap(&block, &held)?
-            {
-                rivals.push(block.key);
-            }
-        }
-        Ok(rivals)
     }
 
     /// The session a stored key names, at its original date.
@@ -368,20 +318,6 @@ pub fn session_with(
             None => Some(session),
         }),
     )
-}
-
-/// The class sessions whose stored changes saving a change to `key` clears
-/// (`CourseSessions::slot_rivals`), read from `workspace` with that change in
-/// place. Empty for an exam of the timetable: its row also links the course.
-pub(crate) fn slot_rivals(
-    workspace: &Value,
-    rooms: &Rooms,
-    key: &str,
-) -> Result<Vec<String>, RuleError> {
-    match session_source(workspace, rooms, key)? {
-        Some((sessions, _)) => sessions.slot_rivals(key),
-        None => Ok(Vec::new()),
-    }
 }
 
 /// The course and the meeting behind the weekly class session `key` names, the

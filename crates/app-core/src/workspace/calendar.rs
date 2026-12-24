@@ -259,15 +259,13 @@ pub(super) fn set_lesson_marks(
 const EXTRA_CLASSES: usize = 60;
 
 /// Saves the class-days editor's draft in one write (slotledger `3eb157`).
-/// Returns the sessions outside the draft whose changes its marks cleared
-/// (slotledger `kgtded`), each with its record before.
 pub(super) fn edit_class_days(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     school: &app_rules::schedule::school_reads::SchoolReads,
     course_id: &str,
     draft: &lesson_plan::ClassDayDraft,
-) -> Result<Vec<(String, Option<Value>)>, DataError> {
+) -> Result<(), DataError> {
     let schedule = |error: app_rules::error::RuleError| DataError::from(error.to_string());
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
@@ -300,7 +298,7 @@ pub(super) fn edit_class_days(
         put_course_override(write, course, [("extraClasses", json!(dates))])?;
     }
     if draft.marks.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     // Each mark is judged on the class days as the added dates leave them,
     // so a draft can cancel a day it adds.
@@ -321,9 +319,7 @@ pub(super) fn edit_class_days(
         .map_err(schedule)?;
         super::save_exam_override(write, current, school, &mark.key, row)?;
     }
-    let cleared =
-        lesson_plan::class_draft_clears(current, school, course_id, draft).map_err(schedule)?;
-    super::clear_session_changes(write, current, school, cleared)
+    Ok(())
 }
 
 fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {

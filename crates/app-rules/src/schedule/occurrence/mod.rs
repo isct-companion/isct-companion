@@ -31,5 +31,5 @@ pub(crate) use planning::{planning_week, week_length};
 #[cfg(feature = "ts")]
 pub(crate) use planning::{CourseConflict, EventCarryOver, PlanningDay};
 pub use sessions::{key_date, session_with};
-pub(crate) use sessions::{slot_rivals, weekly_meeting, CourseSessions};
+pub(crate) use sessions::{weekly_meeting, CourseSessions};
 pub(crate) use times::intensive_days;

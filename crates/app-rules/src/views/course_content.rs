@@ -4,9 +4,9 @@
 //! the lesson rail with its labels and where the course is.
 use crate::error::RuleError;
 use crate::schedule::lesson_plan::{
-    align, class_at, class_day_span, course_classes, held_instead_of_added, label_number,
-    next_class_date, stored_marks, with_class_draft, ClassDayDraft, ClassDayEdit, ClassLesson,
-    LessonAnchor, LessonSource, RailLesson,
+    align, class_at, class_day_span, course_classes, label_number, next_class_date, stored_marks,
+    with_class_draft, ClassDayDraft, ClassDayEdit, ClassLesson, LessonAnchor, LessonSource,
+    RailLesson,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::views::course_detail::{course_assignments, lms_record};
@@ -570,8 +570,7 @@ pub fn class_days(
                 school,
                 course_id,
             )?;
-            let edited = draft.clone().edited(edit, &current, &saved, span.as_ref());
-            held_instead_of_added(workspace, school, course_id, edited)?
+            draft.clone().edited(edit, &current, &saved, span.as_ref())
         }
         None => draft.clone(),
     };
