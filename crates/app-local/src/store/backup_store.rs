@@ -41,8 +41,10 @@ impl DataStore {
             // Copies that name a course by external key, or an edited
             // course under an id its course has left, join the formal course.
             course_keys::settle(transaction)?;
-            Ok(())
-        })
+            Ok::<_, DataError>(())
+        })?;
+        // An older copy brings session changes of the old format.
+        self.convert_legacy_sessions(source)
     }
 
     /// Restores `old` as this device's newest edits, the way document apps
@@ -66,7 +68,8 @@ impl DataStore {
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
             restore_rows(transaction, old, head)
-        })
+        })?;
+        self.convert_legacy_sessions(source)
     }
 
     /// What `restore_records_with_head` would change here: the restore itself

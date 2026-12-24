@@ -130,6 +130,13 @@ fn notification_plan_with_tracked(
                     .filter(|change| class_keys.contains(change.target_key.as_str()))
                     .filter_map(|change| change.session_date().map(str::to_owned)),
             );
+            // A tracked class the person's records moved shows on another day.
+            dates.extend(
+                crate::schedule::occurrence::recorded_lessons(workspace)
+                    .into_iter()
+                    .filter(|lesson| lesson.shown != lesson.from)
+                    .map(|lesson| lesson.shown.to_string()),
+            );
         }
         let term = reminder_term(workspace);
         let mut terms = std::collections::BTreeSet::from([term.clone()]);

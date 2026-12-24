@@ -153,6 +153,13 @@ pub(crate) fn years_reaching(
         };
         years.extend(origin);
     }
+    for lesson in crate::schedule::occurrence::recorded_lessons(workspace) {
+        let shown = lesson.shown.to_string();
+        if shown.as_str() >= from && shown.as_str() <= to {
+            years
+                .extend(crate::schedule::calendar::academic_year_of(&lesson.from.to_string()).ok());
+        }
+    }
     Ok(years)
 }
 

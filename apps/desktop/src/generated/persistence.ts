@@ -190,6 +190,12 @@ base?: ExamBase,
  */
 exam?: SessionExam, };
 
+export type SessionRecord = { courseId: string, target: unknown, 
+/**
+ * Core's opaque form baseline, present on editable views only.
+ */
+editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+
 export type SessionExam = { date?: string, startTime?: string, endTime?: string, room?: string, };
 
 export type ExamBase = { date: string, startTime?: string, endTime?: string, room: string, term: string, code: string, kind: "exam" | "class", title: string, courseId?: string, };
@@ -341,7 +347,7 @@ currentTerm: `${number}-${Quarter}`, terms?: Array<`${number}-${Quarter}`>, cour
  * The red/white group chosen for each semester ("2026-3Q4Q") of
  * alternating 物理学演習・実験 classes.
  */
-classGroups?: Partial<Record<string, ClassGroup>>, scheduleOverrides: Array<ScheduleOverride>, subscriptions: Array<Subscription>, scheduledTasks: Array<ScheduledTask>, settings: Settings, academicProfile: AcademicProfile, logs?: Array<WorkspaceLog>, importStatus: ImportStatus, syncStatus: SyncStatus, };
+classGroups?: Partial<Record<string, ClassGroup>>, scheduleOverrides: Array<ScheduleOverride>, sessionRecords?: Array<SessionRecord>, subscriptions: Array<Subscription>, scheduledTasks: Array<ScheduledTask>, settings: Settings, academicProfile: AcademicProfile, logs?: Array<WorkspaceLog>, importStatus: ImportStatus, syncStatus: SyncStatus, };
 
 export type IntegerPolicy = { default: number, min: number, max: number, };
 
@@ -2242,6 +2248,7 @@ export const EMPTY_WORKSPACE: Workspace = {
   "scheduledTasks": [],
   "schemaVersion": 3,
   "selectedTerm": "2026-1Q",
+  "sessionRecords": [],
   "settings": {
     "agentAccess": {
       "enabled": false,

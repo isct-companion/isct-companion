@@ -11,6 +11,7 @@ use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
 use crate::schedule::course_scope::{enrolments, placement_terms};
+use crate::schedule::session_diff::{self, UserEdits};
 use crate::workspace::contracts::{
     Course, IntensiveSchedule, Meeting, ScheduleChange, ScheduleOverride,
 };
@@ -19,7 +20,7 @@ use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPer
 use crate::workspace::records::text;
 use crate::workspace::rows;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The course sources and single-session changes used by every dated read of a term.
 pub(crate) struct CourseSessions<'a> {
@@ -35,6 +36,13 @@ pub(crate) struct CourseSessions<'a> {
     pub(super) moved: HashMap<String, Vec<String>>,
     /// When each stored change was last saved, by its target key.
     pub(super) changed_at: HashMap<String, String>,
+    /// The person's layer of each course: their session records
+    /// (slotledger `ftq4h5`). The changes above are the old format's, read
+    /// only to convert them.
+    pub(super) layers: BTreeMap<String, UserEdits>,
+    /// The days the person's records move lessons from, by the day they
+    /// move them to.
+    pub(super) moved_into: HashMap<String, BTreeSet<String>>,
     intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
 }
@@ -67,6 +75,26 @@ impl<'a> CourseSessions<'a> {
                 moved.entry(date.into()).or_default().push(key.clone());
             }
         }
+        let layers = session_diff::layers(records(workspace));
+        let mut moved_into: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for user in layers.values() {
+            for (target, d) in &user.changes {
+                let from = target.slot.date;
+                let to = [
+                    d.when.as_ref().map(|when| when.mine.date),
+                    d.exam
+                        .as_ref()
+                        .and_then(|exam| exam.mine.as_ref())
+                        .and_then(|exam| exam.date),
+                ];
+                for date in to.into_iter().flatten().filter(|date| *date != from) {
+                    moved_into
+                        .entry(date.to_string())
+                        .or_default()
+                        .insert(from.to_string());
+                }
+            }
+        }
         Ok(Self {
             workspace,
             rooms,
@@ -79,6 +107,8 @@ impl<'a> CourseSessions<'a> {
             changed_at: rows::all::<ScheduleOverride>(workspace)
                 .map(|row| (row.change.target_key, row.meta.updated_at))
                 .collect(),
+            layers,
+            moved_into,
             intensive: rows::all(workspace).collect(),
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
@@ -361,4 +391,13 @@ pub fn key_date(key: &str) -> Option<&str> {
 /// class and an intensive day are dated on their own.
 pub(super) fn weekly_session(key: &str) -> bool {
     key.contains("-weekly-")
+}
+
+/// The person's session records the workspace holds, deleted ones left out.
+pub(super) fn records(workspace: &Value) -> impl Iterator<Item = &Value> {
+    workspace["sessionRecords"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row.get("deletedAt").is_none_or(Value::is_null))
 }

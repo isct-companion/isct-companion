@@ -14,15 +14,15 @@
 use crate::error::RuleError;
 use crate::schedule::calendar::{calendar_state, quarter_range};
 use crate::schedule::course_scope::course_terms;
-use crate::schedule::exams::{marked_session_override, published_exam_views};
+use crate::schedule::exams::published_exam_views;
 use crate::schedule::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::contracts::{Course, ScheduleChange};
-use crate::workspace::records::{text, visible};
+use crate::workspace::records::text;
 use crate::workspace::rows;
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashSet;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -76,7 +76,7 @@ pub enum ClassStatus {
 
 impl ClassStatus {
     /// The day is a lesson: it counts in the course's lessons.
-    pub(crate) fn takes_place(self) -> bool {
+    pub fn takes_place(self) -> bool {
         matches!(self, Self::Class | Self::Added | Self::Quiz)
     }
 
@@ -429,8 +429,8 @@ pub fn drafted_extra_dates(course: &Course, draft: &ClassDayDraft) -> Vec<String
 }
 
 /// A copy of the workspace, without what class days never read, as it would
-/// be with `draft` saved: the added dates first, so a draft can cancel a
-/// date it adds, then each session's mark as the timetable sets it.
+/// be with `draft` saved: the course's session records as the draft leaves
+/// them (`occurrence::class_days_write`, the same write saving makes).
 pub fn with_class_draft(
     workspace: &Value,
     school: &SchoolReads,
@@ -444,37 +444,21 @@ pub fn with_class_draft(
         .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
         .map(|(field, value)| (field.clone(), value.clone()))
         .collect();
-    let dates = rows::shown::<Course>(workspace, course_id)
-        .map(|course| drafted_extra_dates(&course, draft))
-        .unwrap_or_default();
-    if let Some(course) = preview
-        .get_mut("courses")
-        .and_then(Value::as_array_mut)
-        .and_then(|courses| {
-            courses
-                .iter_mut()
-                .find(|row| visible(row) && text(row, "id") == Some(course_id))
-        })
-    {
-        if !course["overrides"].is_object() {
-            course["overrides"] = json!({});
-        }
-        course["overrides"]["extraClasses"] = json!(dates);
+    let done = crate::schedule::occurrence::class_days_write(workspace, school, course_id, draft)?;
+    let mut records: Vec<Value> = workspace["sessionRecords"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| text(row, "courseId") != Some(course_id))
+        .cloned()
+        .collect();
+    for (id, record) in done.after.records() {
+        records.push(crate::schedule::session_diff::record_row(
+            course_id, id, record,
+        )?);
     }
-    let mut preview = Value::Object(preview);
-    for DayMark { key, mark } in &draft.marks {
-        let row = marked_session_override(&preview, school, key, mark.as_str())?;
-        let overrides = preview["scheduleOverrides"]
-            .as_array_mut()
-            .map(std::mem::take)
-            .unwrap_or_default();
-        preview["scheduleOverrides"] = overrides
-            .into_iter()
-            .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
-            .chain(row)
-            .collect();
-    }
-    Ok(preview)
+    preview.insert("sessionRecords".into(), Value::Array(records));
+    Ok(Value::Object(preview))
 }
 
 /// Quick add: the first day after the course's last class day on which the

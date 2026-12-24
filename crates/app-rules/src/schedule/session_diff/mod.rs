@@ -4,11 +4,13 @@
 mod edit;
 mod resolve;
 mod source;
+mod stored;
 
 pub use crate::layered::{Difference, Edit, Input, Source};
 pub use edit::{Decision, Form, Record, Stamp, UserEdits};
 pub use resolve::{Agenda, Conflict, Issue, Session};
 pub use source::{Availability, Base, Feed};
+pub use stored::{layers, record_content, record_from_row, record_row};
 
 use crate::error::RuleError;
 use crate::schedule::occurrence::SessionMark;

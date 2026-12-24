@@ -11,7 +11,6 @@ use super::stored_row::{
 };
 use super::view::ExamSchedule;
 use crate::error::RuleError;
-use crate::schedule::class_room::no_class;
 use crate::schedule::occurrence::{session_with, CourseSessions};
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::dates::parse_civil_date;
@@ -196,34 +195,6 @@ fn source_cancels_session(
 ) -> Result<bool, RuleError> {
     Ok(session_with(workspace, &school.rooms, key, None)?
         .is_some_and(|session| session.cancelled == Some(true)))
-}
-
-/// The stored override after the person gives one class session a room. The
-/// room it has anyway, or none, is dropped so later changes still reach it.
-pub fn session_room_override(
-    workspace: &Value,
-    school: &SchoolReads,
-    key: &str,
-    room: &str,
-) -> Result<Option<Value>, RuleError> {
-    let usual = session_with(workspace, &school.rooms, key, None)?.ok_or_else(no_class)?;
-    let stored = effective_change(workspace, school, key)?;
-    let mut row = session_override_base(stored.as_ref(), key);
-    let mark = stored.and_then(|stored| stored.change.mark);
-    row.remove("room");
-    if crate::schedule::class_room::differs(school.rooms.table(), room, &usual.room) {
-        row.insert("room".into(), room.into());
-        row.insert("courseId".into(), usual.course_id.into());
-    }
-    match mark.as_deref() {
-        Some("class") => {
-            row.insert("mark".into(), "class".into());
-            Ok(Some(Value::Object(row)))
-        }
-        // An exam or a quiz has a room of its own (`corrected_exam_override`).
-        Some(_) => Err(no_class()),
-        None => Ok(unmarked(row)),
-    }
 }
 
 /// The stored correction after the user deletes this exam from their

@@ -26,6 +26,7 @@ mod room_table_store;
 pub mod root;
 mod schedule_overrides;
 mod school_projection;
+mod session_records;
 mod settings;
 pub mod sync_state;
 mod table_changes;
@@ -259,6 +260,8 @@ impl DataStore {
             index_overlay_columns(transaction, None)?;
             course_keys::settle(transaction)
         })?;
+        // Session changes of the old format become records (`7crxyp`).
+        store.convert_legacy_sessions(WorkspaceChangeSource::Scheduler)?;
         Ok((store, created))
     }
 

@@ -25,12 +25,11 @@ mod link;
 
 mod edit;
 
-pub(crate) use adoption::existing_override;
 pub use adoption::{effective_change, StoredChange};
 pub use correction::recorded_exam;
 pub use edit::{
     corrected_exam_override, correction_changes_exam, marked_session_override,
-    removed_exam_override, session_room_override, ExamCorrection,
+    removed_exam_override, ExamCorrection,
 };
 pub use link::{exam_association, linked_exam_override, ExamAssociation, ExamLinkCourse};
 #[cfg(test)]
@@ -41,3 +40,11 @@ pub(crate) use list::{
     today_exams, years_reaching,
 };
 pub use view::{ExamConflict, ExamSchedule, ExamView};
+
+/// Whether `key` names a row of the exam timetable, published now or kept by
+/// a correction (`reference:<table>:<id>`), whose corrections stay in
+/// `scheduleOverrides`, rather than a class session, whose changes are
+/// session records (slotledger `ftq4h5`).
+pub fn is_exam_key(school: &crate::schedule::school_reads::SchoolReads, key: &str) -> bool {
+    key.starts_with("reference:") || published::published_row(school, key).is_some()
+}

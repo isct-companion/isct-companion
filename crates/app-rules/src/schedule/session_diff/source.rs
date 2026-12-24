@@ -183,6 +183,11 @@ impl Base {
         &self.course
     }
 
+    /// The teaching clock the lessons' periods are read through.
+    pub fn clock(&self) -> &[TeachingPeriod] {
+        &self.clock
+    }
+
     pub fn get(&self, slot: Slot) -> Option<&Lesson> {
         self.lessons.get(&self.identity(slot)?)
     }

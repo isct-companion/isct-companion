@@ -1530,10 +1530,13 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
         draft,
     };
     let saved = mutate(&service, save(draft.clone()));
-    assert_eq!(
-        course(&saved, &course_id)["overrides"]["extraClasses"],
-        json!([free])
-    );
+    // The added day is a session record of its own (slotledger `ftq4h5`).
+    assert!(rows(&saved.workspace, "sessionRecords")
+        .unwrap()
+        .any(|row| is_live(row)
+            && row["courseId"] == course_id.as_str()
+            && row["target"]["added"] == true
+            && row["target"]["slot"]["date"] == free.as_str()));
     assert_eq!(status_on(&saved, &free), Some(ClassStatus::Cancelled));
     assert_eq!(status_on(&saved, &first.date), Some(ClassStatus::Exam));
     let undo = || WorkspaceIntent::UndoClassDays {
@@ -1553,6 +1556,75 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     };
     assert!(service.apply(add(&first.date)).is_err());
     assert!(service.apply(add("2030-01-07")).is_err());
+}
+
+/// A session change of the old format becomes a session record on its
+/// own, as an ordinary edit, and the old row goes (slotledger `7crxyp`):
+/// the class shows the same before and after, and a second pass writes
+/// nothing.
+#[test]
+fn old_session_changes_become_records_once() {
+    let service = service("legacy-sessions");
+    let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
+    profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"
+    }}]);
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[{
+                "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
+            }]}),
+            term_id: "2026-1Q".into(),
+            editing: None,
+        },
+    );
+    let course_id = id_where(&saved, "title", "Seminar");
+    use app_rules::schedule::lesson_plan::ClassStatus;
+    let status = |snapshot: &ReadBack, date: &str| {
+        lesson_plan::course_classes(&snapshot.workspace, &snapshot.school, &course_id)
+            .unwrap()
+            .into_iter()
+            .find(|class| class.date == date)
+            .map(|class| class.status)
+    };
+    let first = lesson_plan::course_classes(&saved.workspace, &saved.school, &course_id).unwrap()
+        [0]
+    .clone();
+    service
+        .store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":first.keys[0],"targetKind":"course","mark":"cancelled","hidden":false}),
+        )
+        .unwrap();
+    let before = service.read_back().unwrap();
+    assert_eq!(status(&before, &first.date), Some(ClassStatus::Cancelled));
+    service
+        .store
+        .convert_legacy_sessions(app_local::store::WorkspaceChangeSource::Scheduler)
+        .unwrap();
+    let after = service.read_back().unwrap();
+    assert_eq!(status(&after, &first.date), Some(ClassStatus::Cancelled));
+    let records: Vec<_> = rows(&after.workspace, "sessionRecords")
+        .unwrap()
+        .filter(|row| is_live(row))
+        .collect();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["courseId"], course_id.as_str());
+    assert_eq!(records[0]["mark"]["mine"], "cancelled");
+    assert!(!rows(&after.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+    service
+        .store
+        .convert_legacy_sessions(app_local::store::WorkspaceChangeSource::Scheduler)
+        .unwrap();
+    assert_eq!(service.read_back().unwrap().seq, after.seq);
 }
 
 #[test]

@@ -9,7 +9,6 @@
 //! session's other changes (`scheduleOverrides`).
 use crate::error::RuleError;
 use crate::rooms::{RoomTable, Rooms};
-use crate::schedule::exams::existing_override;
 use crate::schedule::occurrence::{session_with, weekly_meeting};
 use crate::text::merge::{three_way, Changed};
 use crate::workspace::contracts::{Course, Meeting};
@@ -137,11 +136,13 @@ pub(crate) fn class_room(
     rooms: &Rooms,
     key: &str,
 ) -> Result<ClassRoom, RuleError> {
-    let change = existing_override(workspace, key)?;
-    let session = session_with(workspace, rooms, key, change.as_ref())?.ok_or_else(no_class)?;
+    let session = session_with(workspace, rooms, key, None)?.ok_or_else(no_class)?;
+    // The room set for this class alone is the person's session record's
+    // (slotledger `ftq4h5`).
+    let own = crate::schedule::occurrence::own_room(workspace, rooms, key);
     let weekly = weekly_meeting(workspace, rooms, key)?
         .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
-    let once = weekly.is_none() || change.is_some_and(|change| change.room.is_some());
+    let once = weekly.is_none() || own.is_some();
     let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {
@@ -165,7 +166,7 @@ pub(crate) fn class_room(
     });
     Ok(ClassRoom {
         slot,
-        room: session.room,
+        room: own.unwrap_or(session.room),
         scopes,
         scope: if once {
             RoomScope::Once

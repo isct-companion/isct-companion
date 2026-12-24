@@ -4,6 +4,7 @@ use super::queue::queue_due;
 use super::*;
 use app_infra::tasks::RuntimeTaskError;
 use app_local::store::{DataStore, WorkspaceChangeSource};
+use app_rules::workspace::backup::BACKUP_SCHEMA_VERSION;
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -1069,20 +1070,23 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
     assert_eq!(device.titles(), ["on this device"]);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
+    assert_eq!(
+        clouds.document(Drive)["schemaVersion"],
+        BACKUP_SCHEMA_VERSION
+    );
     assert_eq!(clouds.titles(Drive), ["on this device"]);
     assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
     assert_eq!(state.providers[0].failure, None);
     assert_eq!(state.providers[0].blocked, None);
 
-    at_format(10);
+    at_format(BACKUP_SCHEMA_VERSION + 1);
     device.add_event("edited here");
     let state = device.sync(Direction::Upload).await;
     assert_eq!(
         state.providers[0].blocked,
         Some(FormatMismatch {
-            found: 10,
-            supported: 9
+            found: BACKUP_SCHEMA_VERSION + 1,
+            supported: BACKUP_SCHEMA_VERSION
         })
     );
     // Answered, not cooling down: nothing is due until an update, and the
@@ -1102,7 +1106,10 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.clone())
         .unwrap();
     assert_eq!(queue_due(&journal, app_infra::clock::now()), None);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 10);
+    assert_eq!(
+        clouds.document(Drive)["schemaVersion"],
+        BACKUP_SCHEMA_VERSION + 1
+    );
 }
 
 #[tokio::test]

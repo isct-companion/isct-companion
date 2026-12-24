@@ -14,6 +14,11 @@ mod sessions;
 
 mod day;
 mod layered;
+pub(crate) use layered::recorded_lessons;
+pub use layered::{
+    class_days_write, convert_legacy_sessions, own_room, person_layer, session_undo, session_write,
+    RecordWrites, SessionChange, SessionConversion, SessionWrite,
+};
 mod planning;
 #[cfg(any(test, feature = "agent"))]
 pub mod problems;

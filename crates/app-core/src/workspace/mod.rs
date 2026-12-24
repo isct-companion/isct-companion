@@ -20,7 +20,7 @@ use app_rules::{
         class_room::RoomScope,
         exams,
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        school_reads,
+        occurrence, school_reads,
     },
     views::{
         preferences::Preference,
@@ -419,18 +419,24 @@ struct UndoReceipts {
 #[derive(Clone)]
 struct ClassDaysReceipt {
     course_id: String,
-    /// Each session the draft marked and its record before.
-    rows: Vec<(String, Option<Value>)>,
-    /// The course's added dates before.
-    extra: Vec<String>,
+    /// The course's session records before and after the draft.
+    done: occurrence::SessionWrite,
 }
 
 #[derive(Clone)]
 struct SessionMarkReceipt {
     key: String,
+    done: MarkUndo,
+}
+
+/// What undoing a mark puts back: an exam row's correction as it was, or a
+/// class session's records (slotledger `ftq4h5`).
+#[derive(Clone)]
+enum MarkUndo {
     /// The record's own fields, without its storage identity; `None` when
-    /// the session had no record.
-    row: Option<Value>,
+    /// the exam had no record.
+    Exam(Option<Value>),
+    Session(Box<occurrence::SessionWrite>),
 }
 
 impl WorkspaceService {
@@ -695,14 +701,35 @@ fn apply_intent(
             {
                 return Ok(());
             }
+            if !exams::is_exam_key(school, &exam_key) {
+                let done = occurrence::session_write(
+                    current,
+                    school,
+                    &exam_key,
+                    occurrence::SessionChange::Exam(correction),
+                )?;
+                return save_session(write, current, &done);
+            }
             let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
-            let before = session_record(current, school, &key)?;
-            let row = exams::marked_session_override(current, school, &key, &mark)?;
-            save_exam_override(write, current, school, &key, row)?;
-            undo.session = Some(SessionMarkReceipt { key, row: before });
+            let done = if exams::is_exam_key(school, &key) {
+                let before = session_record(current, school, &key)?;
+                let row = exams::marked_session_override(current, school, &key, &mark)?;
+                save_exam_override(write, current, school, &key, row)?;
+                MarkUndo::Exam(before)
+            } else {
+                let done = occurrence::session_write(
+                    current,
+                    school,
+                    &key,
+                    occurrence::SessionChange::Mark(session_mark(&mark)?),
+                )?;
+                save_session(write, current, &done)?;
+                MarkUndo::Session(Box::new(done))
+            };
+            undo.session = Some(SessionMarkReceipt { key, done });
             Ok(())
         }
         WorkspaceIntent::SetClassRoom { key, room, scope } => {
@@ -712,8 +739,13 @@ fn apply_intent(
                 // The weekly room then shows on this class too.
                 once = "";
             }
-            let row = exams::session_room_override(current, school, &key, once)?;
-            save_exam_override(write, current, school, &key, row)
+            let done = occurrence::session_write(
+                current,
+                school,
+                &key,
+                occurrence::SessionChange::Room(once.to_owned()),
+            )?;
+            save_session(write, current, &done)
         }
         WorkspaceIntent::UndoMarkSession { key } => {
             let receipt = undo
@@ -722,7 +754,13 @@ fn apply_intent(
                 .ok_or_else(|| {
                     DataError::InvalidInput("nothing to undo for this session".into())
                 })?;
-            save_exam_override(write, current, school, &key, receipt.row)
+            match receipt.done {
+                MarkUndo::Exam(row) => save_exam_override(write, current, school, &key, row),
+                MarkUndo::Session(done) => {
+                    let back = occurrence::session_undo(current, &done)?;
+                    save_session(write, current, &back)
+                }
+            }
         }
         WorkspaceIntent::LinkExam {
             exam_key,
@@ -737,6 +775,15 @@ fn apply_intent(
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::RemoveExam { exam_key } => {
+            if !exams::is_exam_key(school, &exam_key) {
+                let done = occurrence::session_write(
+                    current,
+                    school,
+                    &exam_key,
+                    occurrence::SessionChange::Unmark,
+                )?;
+                return save_session(write, current, &done);
+            }
             let row = exams::removed_exam_override(current, school, &exam_key)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
@@ -767,25 +814,8 @@ fn apply_intent(
             set_lesson_marks(write, current, &course_id, marks)
         }
         WorkspaceIntent::EditClassDays { course_id, draft } => {
-            let course: app_rules::workspace::contracts::Course =
-                app_rules::workspace::rows::by_id(current, &course_id)?
-                    .ok_or_else(|| "course was not found".to_string())?;
-            let receipt = ClassDaysReceipt {
-                extra: course.extra_classes().to_vec(),
-                rows: draft
-                    .marks
-                    .iter()
-                    .map(|mark| {
-                        Ok((
-                            mark.key.clone(),
-                            session_record(current, school, &mark.key)?,
-                        ))
-                    })
-                    .collect::<Result<_, DataError>>()?,
-                course_id: course_id.clone(),
-            };
-            edit_class_days(write, current, school, &course_id, &draft)?;
-            undo.class_days = Some(receipt);
+            let done = edit_class_days(write, current, school, &course_id, &draft)?;
+            undo.class_days = Some(ClassDaysReceipt { course_id, done });
             Ok(())
         }
         WorkspaceIntent::UndoClassDays { course_id } => {
@@ -793,13 +823,8 @@ fn apply_intent(
                 .class_days
                 .take_if(|receipt| receipt.course_id == course_id)
                 .ok_or_else(|| DataError::InvalidInput("nothing to undo for this course".into()))?;
-            let course = visible_row(current, "courses", &course_id)
-                .ok_or_else(|| "course was not found".to_string())?;
-            put_course_override(write, course, [("extraClasses", json!(receipt.extra))])?;
-            for (key, row) in receipt.rows {
-                save_exam_override(write, current, school, &key, row)?;
-            }
-            Ok(())
+            let back = occurrence::session_undo(current, &receipt.done)?;
+            save_session(write, current, &back)
         }
         WorkspaceIntent::MarkTimetableReviewed => {
             let mut status = current
@@ -884,6 +909,48 @@ fn session_record(
             }
             Value::Object(draft)
         }))
+}
+
+/// The mark a session takes, as `MarkSession` names it.
+fn session_mark(mark: &str) -> Result<occurrence::SessionMark, DataError> {
+    Ok(match mark {
+        "class" => occurrence::SessionMark::Class,
+        "exam" => occurrence::SessionMark::Exam,
+        "quiz" => occurrence::SessionMark::Quiz,
+        "cancelled" => occurrence::SessionMark::Cancelled,
+        _ => {
+            return Err(DataError::InvalidInput(
+                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
+            ))
+        }
+    })
+}
+
+/// Stores what a session write changed (slotledger `ftq4h5`): each changed
+/// record under its id at the revision read, each new one under an id the
+/// store gives it, and each record it took away as deleted.
+pub(super) fn save_session(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    done: &occurrence::SessionWrite,
+) -> Result<(), DataError> {
+    let (put, delete) = done.writes()?;
+    for (id, mut content) in put {
+        let rev = match &id {
+            Some(id) => {
+                content["id"] = id.clone().into();
+                rows(current, "sessionRecords")?
+                    .find(|row| row["id"].as_str() == Some(id.as_str()))
+                    .and_then(|row| row["rev"].as_u64())
+            }
+            None => None,
+        };
+        write.put("session_records", content, rev)?;
+    }
+    for id in delete {
+        delete_visible(write, current, "sessionRecords", "session_records", &id)?;
+    }
+    Ok(())
 }
 
 /// One override per session key: write the new content, or remove the row

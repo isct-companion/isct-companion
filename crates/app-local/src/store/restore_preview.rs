@@ -344,6 +344,13 @@ impl Things {
                 let name = names.course(&course_id);
                 (RestoreKind::Timetable, key, false, name)
             }
+            // A change to one class, named by its course and the day it was
+            // published on (slotledger `ftq4h5`).
+            "session_records" => {
+                let (name, _) = names.course(&course_id);
+                let day = row["target"]["slot"]["date"].as_str().map(date);
+                (RestoreKind::Timetable, key, false, (name, day))
+            }
             _ => {
                 // A change to a class added since or before says nothing on
                 // the side that has no such class.
