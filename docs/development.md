@@ -173,7 +173,9 @@ bundle has none.
 
 `sync refresh` reads the school's data again and returns when it is read.
 Deleting workspaces asks at the terminal first, as deleting an account does.
-Handing in is still to come.
+So do `backup import`, `reset school-caches` and a `commit update-settings`
+that changes what AI agents may do. A full reset is only in the app, which can
+stop cloud sync first. Handing in is still to come.
 
 ### The development app
 

@@ -30,12 +30,14 @@ use app_local::{
         notes::{section_folder, CourseFolder},
         workspaces::WorkspaceInfo,
     },
+    store::WorkspaceChangeSource,
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     finder::{FinderPage, FinderRequest},
     school::site::SchoolSite,
     views::query::WorkspaceQuery,
+    workspace::backup::parse_import,
 };
 #[cfg(feature = "campus-printer")]
 use app_school::printer::CampusPrinterStatus;
@@ -169,10 +171,7 @@ impl Operation {
         if self.level == Level::Confirmed {
             let given = Value::Object(arguments.clone());
             if !person.confirm(&format!("{} {given}\n{}.", self.name(), self.about))? {
-                return Err(CoreFailure::new(
-                    ErrorCode::Cancelled,
-                    "the person did not agree",
-                ));
+                return Err(disagreed());
             }
         }
         match &self.run {
@@ -237,8 +236,18 @@ pub fn operations() -> Vec<Operation> {
     list.extend(variants::<WorkspaceIntent, WorkspaceCommit>(
         "commit",
         Level::Local,
-        |core, _, intent| {
-            async move { core.workspace.commit(drafted(intent)?).map_err(coded) }.boxed()
+        |core, person, intent| {
+            async move {
+                let intent = drafted(intent)?;
+                // A program at a shell must not let itself in.
+                if changes_agent_access(&intent)
+                    && !person.confirm("This changes what AI agents may do in the app.")?
+                {
+                    return Err(disagreed());
+                }
+                core.workspace.commit(intent).map_err(coded)
+            }
+            .boxed()
         },
     ));
     list.push(single::<FinderRequest, FinderPage>(
@@ -258,6 +267,43 @@ pub fn operations() -> Vec<Operation> {
                 BackupService::new(core.store.clone())
                     .snapshot()
                     .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<BackupFile, ()>(
+        "backup",
+        "import",
+        "Puts the records of a backup file back as this device's newest edits; clouds that are on get them the next time the app syncs",
+        Level::Confirmed,
+        |core, _, BackupFile { file }| {
+            async move {
+                let document = std::fs::read_to_string(&file)
+                    .map_err(|error| invalid(format!("{}: {error}", file.display())))?;
+                BackupService::new(core.store.clone())
+                    .restore(
+                        &parse_import(&document).map_err(coded)?,
+                        WorkspaceChangeSource::CloudRestore,
+                    )
+                    .map_err(coded)
+            }
+            .boxed()
+        },
+    ));
+    list.push(single::<CachesReset, ResetReport>(
+        "reset",
+        "school-caches",
+        "Clears what was read from the school, to read it again; the person's own records, saved accounts and the school pages' sign-in stay",
+        Level::Confirmed,
+        |core, _, CachesReset { delete_downloads }| {
+            async move {
+                core.reset(ResetScope::SchoolCaches {
+                    // Those cookies are in the app's web view.
+                    sign_out_web: false,
+                    delete_downloads,
+                })
+                .await
+                .map_err(coded)
             }
             .boxed()
         },
@@ -593,6 +639,20 @@ struct Refreshed {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct BackupFile {
+    /// The backup file's whole path.
+    file: PathBuf,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct CachesReset {
+    /// Also removes the course files that were downloaded.
+    #[serde(default)]
+    delete_downloads: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct ChosenFolder {
     /// The folder's whole path; the app's own folder when left out.
     folder: Option<PathBuf>,
@@ -894,6 +954,19 @@ fn drafted(intent: WorkspaceIntent) -> Result<WorkspaceIntent, CoreFailure> {
         .check_draft()
         .map_err(|error| invalid(format!("draft: {error}")))?;
     Ok(intent)
+}
+
+/// Whether `intent` sets the switches of Settings → AI agents.
+fn changes_agent_access(intent: &WorkspaceIntent) -> bool {
+    let WorkspaceIntent::UpdateSettings { shown, edited } = intent else {
+        return false;
+    };
+    let access = |settings: &Value| settings.get("agentAccess").cloned();
+    access(edited) != shown.as_ref().and_then(access)
+}
+
+fn disagreed() -> CoreFailure {
+    CoreFailure::new(ErrorCode::Cancelled, "the person did not agree")
 }
 
 fn answer(value: &impl Serialize) -> Answer {

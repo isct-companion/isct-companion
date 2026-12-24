@@ -107,6 +107,64 @@ async fn a_change_and_the_queries_after_it_need_no_shell() {
     );
 }
 
+// A backup file brings back what was changed since, clearing the school's
+// caches leaves it, and neither starts without the person's yes.
+#[tokio::test]
+async fn a_backup_comes_back_and_outlives_the_school_caches() {
+    let data = Data::new();
+    let year = async |year: &str| {
+        let words = ["commit", "set-study-profile", "--admission-year", year];
+        data.run(&[&words[..], &["--study-enrollments", "[]"]].concat())
+            .await
+            .unwrap();
+    };
+    let saved = async || {
+        let records = data
+            .run(&["query", "records", "--fields", r#"["academicProfile"]"#])
+            .await
+            .unwrap();
+        records["values"][0]["value"]["academicProfile"]["admissionYear"].clone()
+    };
+    let agreed = async |words: &[&str]| {
+        let person = Types {
+            text: "",
+            agrees: true,
+        };
+        data.run_as(words, Login::Own, MemoryVault::default(), person)
+            .await
+            .unwrap();
+    };
+    year("2024").await;
+    let backup = data.run(&["backup", "export"]).await.unwrap();
+    let file = data.0.join("backup.json");
+    std::fs::write(&file, backup.to_string()).unwrap();
+    year("2025").await;
+
+    let import = ["backup", "import", "--file", file.to_str().unwrap()];
+    let refused = data.run(&import).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Cancelled);
+    assert_eq!(saved().await, 2025);
+    agreed(&import).await;
+    assert_eq!(saved().await, 2024);
+    agreed(&["reset", "school-caches"]).await;
+    assert_eq!(saved().await, 2024);
+}
+
+// A program at a shell cannot let AI agents in; other settings need no yes.
+#[tokio::test]
+async fn only_the_person_changes_what_agents_may_do() {
+    let data = Data::new();
+    let set = async |edited: &str| {
+        data.run(&["commit", "update-settings", "--edited", edited])
+            .await
+    };
+    let refused = set(r#"{"agentAccess":{"enabled":true,"lmsWrites":true}}"#)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Cancelled);
+    set(r#"{"density":"compact"}"#).await.unwrap();
+}
+
 // A failure carries the code a shell gets, an argument no operation takes is
 // refused instead of ignored, and a wrong path makes no folder.
 #[tokio::test]

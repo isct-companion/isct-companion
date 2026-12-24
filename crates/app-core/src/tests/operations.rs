@@ -29,9 +29,10 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Is("sync.status"), &["sync_snapshot"], &["sync_snapshot"]),
     (Is("reset-preview"), &["reset_preview"], &["reset_preview"]),
 
-    (Planned("backup.import"), &["import_backup"], &["import_backup"]),
+    (Is("backup.import"), &["import_backup"], &["import_backup"]),
     (Planned("backup.run-scheduled"), &["run_scheduled_task"], &[]),
-    (Planned("reset"), &["reset"], &["reset"]),
+    // A full reset has to stop cloud sync first, which only the app attaches.
+    (Is("reset.school-caches"), &["reset"], &["reset"]),
     (Is("sync.refresh"), &["sync_hint"], &["sync_hint"]),
     (Is("accounts.status"), &["school_credential_status", "school_session_snapshot"], &["credential_status", "school_session"]),
     (Is("accounts.connect"), &["connect_school", "import_school_otp", "parse_school_matrix"], &["connect_school", "import_otp", "parse_matrix_text"]),

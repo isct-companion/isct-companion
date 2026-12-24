@@ -944,7 +944,8 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             // How the app's own hand-in packs `submit`; submission_prepare
             // takes the files as they are.
             "workspaces.set-submission",
-            "backup.export",
+            "backup",
+            "reset",
             "reset-preview",
         ],
     ),
