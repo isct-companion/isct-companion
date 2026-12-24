@@ -801,12 +801,18 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
         (&moved["overridden"], &moved["termId"]),
         (&json!(true), &json!("2026-3Q"))
     );
-    // The corrected published exam is on the calendar with the person's room.
-    let exam = &day("2026-11-26")[0];
-    assert_eq!(
-        (&exam["kind"], &exam["room"]),
-        (&json!("exam"), &json!("W2"))
-    );
+    // The corrected published exam is on the calendar with the person's room,
+    // and the weekly class it replaces stays there cancelled.
+    let exam_day = day("2026-11-26");
+    let exam = exam_day
+        .iter()
+        .find(|block| block["kind"] == "exam")
+        .unwrap();
+    assert_eq!(exam["room"], json!("W2"));
+    assert!(exam_day
+        .iter()
+        .filter(|block| block["kind"] == "course")
+        .all(|block| block["cancelled"] == json!(true)));
     // A record Core skipped leaves the class as scheduled and is reported.
     assert_eq!(day("2026-11-09")[0]["overridden"], json!(null));
     assert_eq!(schedule["problems"][0]["id"], "broken");
