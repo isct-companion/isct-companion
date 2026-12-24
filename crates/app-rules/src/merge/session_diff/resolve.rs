@@ -43,6 +43,13 @@ pub struct Conflict {
     pub prior: Delta,
 }
 
+/// Moves that must wait for the person, and the lessons that do not take
+/// place and so give their time to a move shown on top of them.
+struct Collisions {
+    blocked: BTreeSet<Slot>,
+    displaced: BTreeMap<Slot, Vec<Slot>>,
+}
+
 fn conflict<T: Eq>(d: &Option<Difference<T>>, new: &T) -> bool {
     d.as_ref()
         .is_some_and(|v| three_way(&v.base, &v.mine, new) == Changed::Conflict)
@@ -152,11 +159,27 @@ impl Base {
         }))
     }
 
+    /// Where this person sees a published lesson, and whether it takes place.
+    /// A hidden lesson is not shown at all.
+    fn standing(&self, slot: Slot, user: &UserEdits) -> Option<(Lesson, bool)> {
+        let lesson = self.get(slot)?.clone();
+        let shown = match user.changes.get(&slot).filter(|d| d.bound(slot) == slot) {
+            Some(d) if d.hidden() => return None,
+            Some(d) => d.apply(lesson).display(),
+            None => lesson.display(),
+        };
+        let held = shown.mark != SessionMark::Cancelled;
+        Some((shown, held))
+    }
+
     /// Neither a second personal addition nor a competing move can win by
     /// traversal order. Keep both patches for a decision on the collision.
-    fn collisions(&self, user: &UserEdits) -> Checked<BTreeSet<Slot>> {
+    /// A lesson that does not take place yields its time to the one moved
+    /// onto it (kgtded); the second map lists what each move displaces.
+    fn collisions(&self, user: &UserEdits) -> Checked<Collisions> {
         let mut dests = Vec::new();
         let mut blocked = BTreeSet::new();
+        let mut displaced = BTreeMap::<Slot, Vec<Slot>>::new();
         for (&key, d) in &user.changes {
             let target = d.bound(key);
             if d.hidden() || (!d.added() && self.get(target).is_none()) {
@@ -171,12 +194,18 @@ impl Base {
                 continue;
             }
             let dest = shown.when.span(&self.clock)?;
-            if self
-                .timeline
-                .iter()
-                .any(|((other, _), s)| *s != target && overlaps(dest, *other))
-            {
-                blocked.insert(key);
+            for &s in self.timeline.values().filter(|&&s| s != target) {
+                let Some((occupant, held)) = self.standing(s, user) else {
+                    continue;
+                };
+                if !overlaps(dest, occupant.when.span(&self.clock)?) {
+                    continue;
+                }
+                if held {
+                    blocked.insert(key);
+                } else {
+                    displaced.entry(key).or_default().push(s);
+                }
             }
             for &(previous, span) in &dests {
                 if overlaps(dest, span) {
@@ -185,7 +214,7 @@ impl Base {
             }
             dests.push((key, dest));
         }
-        Ok(blocked)
+        Ok(Collisions { blocked, displaced })
     }
 
     /// For a missing or newly occupied address, only the person may
@@ -243,7 +272,8 @@ impl Base {
         for (&key, d) in &user.changes {
             *claims.entry(d.bound(key)).or_default() += 1;
         }
-        let blocked = self.collisions(user)?;
+        let Collisions { blocked, displaced } = self.collisions(user)?;
+        let mut yielded = BTreeSet::new();
         for (&key, d) in &user.changes {
             let target = d.bound(key);
             let source = self.get(target);
@@ -282,6 +312,10 @@ impl Base {
                     shown,
                 },
             );
+            yielded.extend(displaced.get(&key).into_iter().flatten().copied());
+        }
+        for slot in yielded {
+            visible.remove(&slot);
         }
         let mut sorted = visible
             .into_values()

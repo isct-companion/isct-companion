@@ -583,6 +583,44 @@ fn equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a
         .decide(&u, &a.conflicts[0], Decision::Follow(Field::When))
         .unwrap()
         .is_empty());
+    // A lesson that does not take place gives its time to the moved one
+    // (kgtded): the exam-week cancellation under a moved exam, or a lesson
+    // the person cancelled. The slot then shows the moved lesson alone.
+    let exam_week = base([
+        published(at(1), "initial"),
+        published(at(8), "initial"),
+        Feed {
+            source: Source::School,
+            slot: at(10),
+            facts: Some(Published {
+                mark: Input::Value(SessionMark::Cancelled),
+                ..Published::default()
+            }),
+        },
+        published(at(15), "initial"),
+    ]);
+    let cancelled_by_person = change(
+        &occupied,
+        &u,
+        at(10),
+        Draft {
+            mark: Edit::Set(SessionMark::Cancelled),
+            ..Draft::default()
+        },
+    );
+    for (b, user) in [(&exam_week, &u), (&occupied, &cancelled_by_person)] {
+        let a = b.resolve(user).unwrap();
+        assert!(a.conflicts.is_empty());
+        let shown: Vec<_> = a
+            .sessions
+            .iter()
+            .map(|s| (s.reference.original, s.shown.when))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![(at(1), at(1)), (at(8), at(10)), (at(15), at(15))]
+        );
+    }
     let new = Slot {
         time: Time::Periods([3, 6]),
         ..at(8)
