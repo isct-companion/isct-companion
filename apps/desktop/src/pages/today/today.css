@@ -1,48 +1,52 @@
-/* The page's two columns under one title row. Left: the overview (TodayPage).
-   Right: what is to do (.daySide). */
-.todayPage {
-  flex: 1;
-}
-
-/* What leads the page: the next class and the days work is due on. */
-.leadCards {
+/* Today's schedule: the agenda rows and the next day's card (TodayAgenda). */
+/* The agenda's columns are the list's, and every row takes them as a
+   subgrid: the state and time columns grow to their widest label in any row
+   instead of letting it paint over the course square, and stay aligned. A
+   row's inline padding counts toward its edge columns, so the first floor
+   adds it back. */
+.dayAgenda {
   display: grid;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(min(100%, calc(240px * var(--text))), 1fr)
-  );
-  gap: var(--space-6);
-  margin-top: var(--space-4);
+  grid-template-columns:
+    minmax(calc(58px + var(--space-row-x)), max-content)
+    minmax(58px, max-content) 16px minmax(0, 1fr);
+  column-gap: var(--space-row-gap);
 }
-.nextClass {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-4);
+.dayAgenda > * {
+  grid-column: 1 / -1;
 }
-.leadCard {
-  --tint-line: inset 0 0 0 0 transparent;
+.dayAgendaRow {
+  --course: var(--muted);
   width: 100%;
-  min-width: 0;
-  min-height: calc(112px * var(--text));
+  min-height: 66px;
   display: grid;
-  align-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-9) var(--space-7);
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-row-y) var(--space-row-x);
   border: 0;
-  border-radius: var(--radius-panel);
-  background: var(--surface-3);
-  color: var(--ink);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: transparent;
   text-align: left;
 }
-/* The class card wears the course's hue at the tokens' `hero` tint, the same
-   as the phones' hero card (approach/now-card-tint). */
-.leadCard.tinted {
-  --tint-line: inset 0 0 0 0.5px
+/* Before :hover and .focus, which share its specificity and must win. */
+.dayAgendaRow.exam {
+  background: color-mix(in srgb, var(--course) 5%, transparent);
+}
+.dayAgendaRow:not(:disabled):hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+}
+.dayAgendaRow.focus {
+  margin: var(--space-2) 0;
+  border-bottom-color: transparent;
+  border-radius: var(--radius-surface);
+  /* The 'now' tint the phone's hero card uses (design/README.md): the
+     course hue at the theme's hero lightness and capped chroma, fading
+     slightly from top to bottom, with a hairline in the tint. */
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px
     color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
-  box-shadow: var(--tint-line);
 }
 @supports (color: oklch(from red l c h)) {
-  .leadCard.tinted {
+  .dayAgendaRow.focus {
     --hero: oklch(
       from var(--course) var(--hero-lightness) min(c, var(--hero-chroma)) h
     );
@@ -57,331 +61,73 @@
     );
   }
 }
-/* The hairline is an inset shadow, so the states repeat it under the shared
-   ink layer (ui.css). */
-button.leadCard:not([aria-disabled="true"]):hover {
+.agendaState {
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* The focus row draws its hairline as an inset shadow, so its states repeat
+   it under the shared ink layer (ui.css). */
+.dayAgendaRow.focus:not(:disabled):hover {
   box-shadow:
-    var(--tint-line),
+    inset 0 0 0 0.5px
+      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
     inset 0 0 0 100vmax var(--state-hover);
 }
-button.leadCard:not([aria-disabled="true"]):active {
+.dayAgendaRow.focus:not(:disabled):active {
   box-shadow:
-    var(--tint-line),
+    inset 0 0 0 0.5px
+      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
     inset 0 0 0 100vmax var(--state-press);
 }
-.leadState {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
+.dayAgendaRow.focus .agendaState {
+  color: var(--course);
 }
-.leadState > h2 {
-  font: inherit;
-}
-.leadState > span:last-child {
-  color: var(--muted);
-}
-.leadCard > b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--type-title-size) * var(--text));
-  line-height: 1.3;
-}
-.leadCard.cancelled > b {
-  text-decoration: line-through;
-}
-.leadMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: var(--space-5);
-}
-.nextClass .leadMeta :is(time, .sessionDetail) {
-  color: inherit;
+.dayAgendaRow time {
   font-size: calc(var(--type-row-size) * var(--text));
-}
-.nextClass .leadMeta > time {
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-/* Deadlines by day: a bar a day, a square per assignment in its course's
-   colour, stacked from the baseline. A crowded day squeezes its squares
-   rather than growing the card. */
-.deadlineChart {
-  display: flex;
-  gap: var(--space-1);
-}
-.deadlineBar {
-  flex: 1 1 0;
-  min-width: 0;
-  display: grid;
-  grid-template-rows: calc(56px * var(--text)) auto;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-1) var(--space-1);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
+.dayAgendaRow time small {
+  display: block;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.deadlineBar:is(.overdue, .later) {
-  flex: none;
-  padding-inline: var(--space-3);
-}
-.deadlineBar.weekend {
-  background: var(--line);
-}
-.deadlineBar.chosen {
-  background: var(--accent-soft);
-}
-.deadlineStack {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: var(--space-1);
-  min-height: 0;
-  border-bottom: 2px solid var(--line-strong);
-}
-.deadlineStack > i {
-  flex: 0 1 calc(12px * var(--text));
-  min-height: 3px;
-  border-radius: var(--radius-course-marker);
-  background: var(--course, var(--muted));
-}
-.deadlineBar > small {
-  overflow: hidden;
-  font-size: calc(var(--type-block-size) * var(--text));
-  text-align: center;
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-weight: 700;
   white-space: nowrap;
 }
-.deadlineBar.today > small {
-  color: var(--accent);
-  font-weight: 600;
+.agendaCourse .uiTag {
+  margin-inline-end: var(--space-2);
 }
-.deadlineBar.overdue > small {
-  color: var(--danger);
-  font-weight: 600;
-}
-.deadlineSummary {
-  min-height: 1lh;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.leadMeta > small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-
-/* The line under a session's title (SessionDetail). */
-.sessionDetail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  min-width: 0;
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-}
-.sessionDetail .conflict {
+.dayAgendaRow.conflict .agendaCourse small {
   color: var(--danger);
 }
-.dayNotice {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-
-/* The chosen day in the app's format; the system's date field under it only
-   opens the picker. */
-.stripDate {
-  position: relative;
-}
-.stripDate > .uiInputWrapper {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.stripDate .uiInput {
-  width: 100%;
-  height: 100%;
-}
-/* Back to today keeps its place while today is in view. */
-.stripBack[inert] {
-  visibility: hidden;
-}
-/* Every day side by side; the strip hides its scrollbar, since the wheel
-   moves it. */
-.dayStrip {
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-block: 1px solid var(--line);
-}
-/* The strip closes with its own line. */
-.todaySection[data-today-section="days"] + .todaySection {
-  margin-top: 0;
-  padding-top: var(--space-4);
-  border-top: 0;
-}
-/* The height holds before any week is drawn: without it there is nothing to
-   scroll yet, and the strip cannot open on today. */
-.dayStripWeeks {
-  box-sizing: border-box;
-  display: flex;
-  min-height: calc(200px * var(--text));
-}
-.stripWeek {
-  flex: none;
-  display: flex;
-}
-.stripDay {
-  position: relative;
-  flex: none;
-  box-sizing: border-box;
-  width: var(--day-width);
-  padding: var(--space-5) var(--space-4);
-  border-right: 1px solid var(--line);
-}
-.stripDay.chosen {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-/* The day's name picks it, and so does the column around the sessions. */
-.stripPick {
-  display: block;
-  padding: 0 var(--space-3) var(--space-3);
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.stripPick::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-/* What the day holds stays above that cover. */
-.stripDay > :not(.stripPick) {
-  position: relative;
-  z-index: 1;
-}
-.stripDay.today > .stripPick {
-  color: var(--ink);
-}
-.stripDay.chosen > .stripPick {
-  color: var(--accent);
-}
-.stripDay > .dayNotice {
-  padding: 0 var(--space-3) var(--space-3);
-}
-.stripSession {
-  --course: var(--muted);
-  width: 100%;
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--ink);
-  text-align: left;
-}
-.stripSession {
-  position: relative;
-  padding-left: var(--space-9);
-}
-.stripSession::before {
-  content: "";
-  position: absolute;
-  top: calc(var(--space-3) + 3px);
-  left: var(--space-3);
-  width: 8px;
-  height: 8px;
+.agendaLine {
+  width: 10px;
+  height: 10px;
   border-radius: var(--radius-course-marker);
   background: var(--course);
+  justify-self: center;
 }
-/* Time and room on one line; the full room is in the session's sheet. */
-.stripMeta {
-  display: flex;
+.agendaCourse {
   min-width: 0;
-  column-gap: var(--space-3);
-  white-space: nowrap;
+  display: grid;
+  gap: var(--space-2);
 }
-.stripMeta .sessionDetail {
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-.stripMeta .sessionDetail > span {
-  min-width: 0;
+.agendaCourse b,
+.agendaCourse small {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.stripSession time,
-.stripSession .sessionDetail {
+.agendaCourse b {
+  font-size: calc(var(--type-row-size) * var(--text));
+}
+.agendaCourse small {
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
-  font-variant-numeric: tabular-nums;
 }
-/* Two balanced lines, so a Japanese title does not leave one character on
-   the second. */
-.stripSession > b {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: calc(var(--type-note-size) * var(--text));
-  line-height: 1.35;
-  overflow-wrap: break-word;
-  text-wrap: balance;
-}
-.stripDay.past .stripSession {
-  color: var(--muted);
-}
-.stripDay.past .stripSession::before {
-  opacity: 0.4;
-}
-.stripSession.cancelled > b {
-  text-decoration: line-through;
-}
-
-/* New items take a line each, so the page fits the window it opens in. */
-[data-today-section="recent"] .dueRow {
-  min-height: 0;
-  padding-block: var(--space-3);
-}
-[data-today-section="recent"] .dueAssignment > span {
-  grid-auto-flow: column;
-  justify-content: start;
-  align-items: baseline;
-  gap: var(--space-5);
-}
-
-/* What is to do: the exams ahead over the work to hand in, in one scroll. */
-.daySide {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 0 var(--space-5) var(--space-4);
-}
-.daySide > .todaySection:first-child {
-  padding-top: var(--space-4);
-}
-/* Where the page is narrow the overview has it to itself. The panel library
-   sets `display` inline. */
-@container today (max-width: 880px) {
-  #today-second,
-  .homePage .workspaceSeparator {
-    display: none !important;
-  }
-}
-/* Due on the day shown. */
-.dueRow.onDay {
-  border-radius: var(--radius-control);
-  background: var(--surface-3);
+.nextClass time {
+  display: grid;
+  gap: var(--space-1);
 }

@@ -1,5 +1,5 @@
 import timetableAxis from "./timetable-axis.json";
-import { addCivilDays, tokyoDate } from "@app/lib/civil-date";
+import { tokyoDate } from "@app/lib/civil-date";
 import { seedWorkspace } from "@app/lib/model";
 import type { Course, PlanItem, Workspace } from "@app/lib/model";
 import type {
@@ -295,30 +295,6 @@ export function todayAgendaFor(
 /** Core's axis for the default teaching periods. A Core test fails when the
  * file falls behind (`tests/schedule.rs`). */
 export const DEFAULT_TIMETABLE_AXIS = timetableAxis as TimetableAxis;
-
-/** Core's `timetableWeeks` for the week asked for: `occurrences` says what
- * each of its seven days holds. */
-export function timetableWeekFor(
-  query: unknown,
-  occurrences: (date: string) => unknown[],
-): unknown[] {
-  const { monday } = query as { monday: string };
-  return [
-    {
-      monday,
-      axis: DEFAULT_TIMETABLE_AXIS,
-      agendas: [0, 1, 2, 3, 4, 5, 6].map((offset) => {
-        const date = addCivilDays(monday, offset);
-        return {
-          date,
-          occurrences: occurrences(date),
-          importantDates: [],
-          noClasses: false,
-        };
-      }),
-    },
-  ];
-}
 
 /** What a scripted host says every schedule answer read: each change but
  * sync freshness. Core names fewer per query (`WorkspaceQuery::reads`); a

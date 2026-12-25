@@ -2170,9 +2170,9 @@ checks:
     preconditions: A desktop build with classes, a Lectures course with an exam, and tips
       reset in Settings → About.
     steps:
-      - action: Open the timetable export menu, then right-click a class on Today's day strip near
-          window edges. Step days and right-click both during and after the slide.
-        reason: Menus must flip at edges and stay anchored to the pointer during day transitions.
+      - action: Open the timetable export menu, then right-click a Today calendar class near
+          window edges. Step weeks and right-click both during and after the slide.
+        reason: Menus must flip at edges and stay anchored to the pointer during week transitions.
       - action: Open a Today exam editor and a Lectures course exam editor; inspect the backdrop,
           dialog and a tip near the course pane edge.
         reason: Dialogs and tips must escape pane clipping and cover the navigation rail and
@@ -2205,9 +2205,9 @@ checks:
       - apps/desktop/src/app/KeptPage.tsx
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
       - apps/desktop/src/components/guide.tsx
-      - apps/desktop/src/pages/today/sessions.tsx
+      - apps/desktop/src/components/timetable/timetable.tsx
       - apps/desktop/src/components/ui/overlays.tsx
-      - apps/desktop/src/pages/today/DayStrip.tsx
+      - apps/desktop/src/pages/today/CalendarView.tsx
       - apps/desktop/src/styles.css
       - apps/desktop/src/pages/lectures/lectures.css
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
@@ -3121,7 +3121,7 @@ checks:
       including a recent missed deadline and a submitted assignment.
     steps:
       - action: |
-          Read the deadlines in Day by day on Today, then open All assignments.
+          Read the assignment rows on Today, then open All assignments.
         reason: |
           Check that past-due styling is distinguishable from the countdown of
           upcoming work, and that a submitted row in the archive reads as submitted.
@@ -3130,7 +3130,7 @@ checks:
         reason: |
           Verify that the archive's selected scope and the course and state on
           each row remain legible when switching between the two lists.
-    observe: Today's Assignments card and deadlines and the full and quarter-specific archives in Lecture Desk.
+    observe: The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
     expected: |
       The selected scope is visible. Course, submission status and deadline
       can be distinguished on the native desktop at the user's display scale.
@@ -3138,7 +3138,7 @@ checks:
       Legibility and visual distinction at native display scale require the
       desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
     covers:
-      - apps/desktop/src/pages/today/DayStrip.tsx
+      - apps/desktop/src/pages/today/TodayAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureDesk.tsx
     verified: null
@@ -4468,16 +4468,16 @@ checks:
           Each half must open its own course; both opening the exercise means
           the halves lost their course ids.
       - action: |
-          On Today, step Day by day back to that weekday of a 1Q week.
+          Open Today → Calendar and step back to a 1Q week.
         reason: |
-          Dated days go through the day agenda, a separate path from the
-          template; they must list the two halves without a conflict.
+          The dated calendar goes through the day agenda, a separate path from
+          the template; it must show the same split without a conflict.
     observe: |
       The Timetable grid cell, the course detail each half opens, and the same
-      day in Today's day strip.
+      slot in the Today calendar.
     expected: |
-      The Timetable shows one split cell and the day strip two classes, with
-      no conflict, and each half opens its own course.
+      Both views show one split cell with no conflict, and each half opens its
+      own course.
     why_manual: |
       The pairing itself is tested in Core; what is left is whether the cell
       reads right, which a person sees at a glance in the real app.
@@ -5737,7 +5737,7 @@ checks:
     preconditions: Desktop, iPhone and Android with current data, then a fresh install or
       cleared data; use a teaching day and normal animation settings.
     steps:
-      - action: Swipe the timetable slowly and quickly on phones, step a day on desktop, and open
+      - action: Swipe the timetable slowly and quickly on phones, step a week on desktop, and open
           and close courses from timetable blocks and Today rows; on an Android tablet also
           open a Lectures row.
         reason: Week movement should follow the gesture and courses should transition from the
@@ -5751,7 +5751,7 @@ checks:
         reason: Changing digits should roll, and uncached screens should show shaped placeholders
           while cached screens show content immediately.
       - action: Enable Reduce Motion or remove animations on each platform and repeat; pin or hide
-          an assignment and mark a class, then swipe cards and change weeks or days.
+          an assignment and mark a class, then swipe cards and change weeks.
         reason: Reduced-motion behavior must follow each platform setting and haptics must
           distinguish writes from navigation.
     observe: Today, timetable, Lectures and course pages on each device.
@@ -5774,7 +5774,8 @@ checks:
       - apps/desktop/src/pages/lectures/lectures.css
       - apps/desktop/src/app/App.tsx
       - apps/desktop/src/pages/lectures/LectureExams.tsx
-      - apps/desktop/src/pages/today/DayStrip.tsx
+      - apps/desktop/src/pages/today/TodayAgenda.tsx
+      - apps/desktop/src/pages/today/TodayAssignments.tsx
     verified: null
 
 
@@ -7489,19 +7490,18 @@ checks:
     preconditions: The desktop app during a teaching weekday, with a class or exam and a Mac
       able to sleep overnight.
     steps:
-      - action: Open Timetable; wait a minute and inspect the line across a class. On Today,
-          watch the next-class card as a class begins or ends.
-        reason: Timetable must mark today and update the line above all blocks; Today must move
-          its tint to the class now on or next.
+      - action: Open Today → Calendar and Timetable; wait a minute and inspect the line across a
+          class or exam.
+        reason: Both views must tint today and update the line above all blocks.
       - action: Inspect the date field and the break label in English, Japanese and Chinese at the
           largest text size.
         reason: The date must be aligned and the translated label must fit on one line.
       - action: Leave Today hidden while the Mac sleeps overnight; wake it and immediately return
           to Today and Timetable.
         reason: The new day must be selected on the first frame after a throttled clock resumes.
-    observe: Today's next-class card and Timetable, especially the tinted row, line and break band.
-    expected: The line tracks the clock over every block in today’s column, the line and
-      Today's date move to the new day after sleep, and the date and translated break label remain aligned and legible.
+    observe: Today Calendar and Timetable, especially the tinted column, line and break band.
+    expected: The line tracks the clock over every block in today’s column, moves to the new
+      day after sleep, and the date and translated break label remain aligned and legible.
     why_manual: Position and typography are visual; real sleep and WebView timer throttling
       require the native app. Clock recovery is covered by schedule-and-dates.
     covers:
@@ -7511,7 +7511,7 @@ checks:
       - resources/locales/ja.json
       - resources/locales/zh.json
       - apps/desktop/src/components/timetable/workspace.ts
-      - apps/desktop/src/pages/today/NextClass.tsx
+      - apps/desktop/src/pages/today/CalendarView.tsx
       - apps/desktop/src/components/ui/ui.css
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/app/useCoreLifecycle.ts
@@ -8538,7 +8538,7 @@ checks:
           The one-line "Connect your school accounts" prompt (reason in its
           tooltip) belongs only on an empty Home and opens Settings → Accounts; it
           must not sit above an existing timetable.
-    observe: The welcome sheet, Today, its timeline and the Lectures rail on
+    observe: The welcome sheet, Today, the week grid and the Lectures rail on
       desktop; the sheet and the four pages on the iPhone.
     expected: |
       Each platform shows the sheet once, applies both languages live, and
@@ -8565,7 +8565,7 @@ checks:
       with tonight's deadline showing), in light and then dark appearance.
     steps:
       - action: |
-          Open Today on desktop and look at the next class card;
+          Open Today on desktop and look at the current or next class row;
           open Today on the phones and look at the hero card.
         reason: |
           The tint comes from design/tokens `hero` in OKLCH and each shell
@@ -8579,7 +8579,7 @@ checks:
           own lightness; a mismatch or a murky dark card only shows on the real
           screens.
     observe: |
-      Desktop Today's next class card; the hero card on iOS and Android.
+      Desktop Today focus row; the hero card on iOS and Android.
     expected: |
       The whole card is a pale wash of the course's own hue that fades a little
       toward the bottom, the same on the left and right, with a thin outline in
@@ -8681,10 +8681,10 @@ checks:
 
   - id: DESKTOP-EXAM-MARKS
     area: desktop
-    title: Marked exams and quizzes stand out on Today and appear in every exam list
+    title: Marked exams and quizzes stand out on the calendar and appear in every exam list
     persona: undergraduate-senior
     preconditions: |
-      The desktop app with this week's classes on Today, in light and
+      The desktop app with this week's classes on the Calendar, in light and
       then dark appearance.
     steps:
       - action: |
@@ -8695,19 +8695,19 @@ checks:
           choosing the checked one must return the session to a plain class.
           A stale check mark or a session that stays an exam is the bug.
       - action: |
-          In Day by day on Today, compare the exam and quiz with the plain
-          classes around them.
+          Compare the exam and quiz blocks with the plain classes around them.
         reason: |
-          An exam once could not be told apart from a class. The tag now says
-          it: solid for an exam, outlined for a quiz. Only a cancelled class
-          is struck through.
+          The exam was drawn lighter than a class (17% against 22%) and could
+          not be told apart; it now takes the stronger fill, a ring in the
+          course colour and a solid tag. The quiz is a little weaker, with an
+          outlined tag, and never striped, since stripes mean cancelled.
       - action: |
           Open Lectures → Exams, then the marked course's panel and Today's
           upcoming exams.
         reason: |
-          A marked session used to change only its own block. It must be
+          A marked session used to change only the calendar block. It must be
           listed under Exams as "Marked on the calendar", in the course's
-          exams and on Today; clicking it on Today must open it there.
+          exams and on Today; clicking the calendar block must open it there.
       - action: |
           Settings → Notifications, turn off Count quizzes as exams, look at
           Today, then turn it back on.
@@ -8726,11 +8726,12 @@ checks:
           back as a quiz, and a deleted published exam must leave My exams
           and Today yet stay findable by search.
     observe: |
-      Today's days, the Exams list and editor in Lectures, the notice
+      The calendar blocks, the Exams list and editor in Lectures, the notice
       at the bottom, the course panel and Today's upcoming exams.
     expected: |
-      On both the exam carries a solid Exam tag and the quiz an outlined
-      Quiz tag, neither struck through, both readable in dark mode;
+      The exam block is clearly darker and ringed with a solid Exam tag, the
+      quiz a step lighter, unstriped, with an outlined Quiz tag, both readable
+      in dark mode;
       both sessions are listed in Exams (the quiz labelled Quiz), the course
       panel and Today, and the quiz leaves Today while the switch is off;
       Delete leaves a plain class on the calendar, Undo restores the quiz,
@@ -8740,8 +8741,8 @@ checks:
       Which sessions become exams, the toggle and the lists are covered by
       Core's schedule tests and the lecture-desk e2e suite.
     covers:
-      - apps/desktop/src/pages/today/DayStrip.tsx
-      - apps/desktop/src/pages/today/sessions.tsx
+      - apps/desktop/src/pages/today/CalendarView.tsx
+      - apps/desktop/src/components/timetable/timetable.tsx
       - apps/desktop/src/components/exams/ExamEditor.tsx
       - apps/desktop/src/components/notifications/notify.ts
       - apps/desktop/src/styles.css
@@ -9734,7 +9735,7 @@ checks:
       - apps/desktop/src/pages/courses/CoursesPage.tsx
       - apps/desktop/src/pages/courses/TimetableExportButton.tsx
       - apps/desktop/src/pages/courses/editors.tsx
-      - apps/desktop/src/pages/today/DayStrip.tsx
+      - apps/desktop/src/pages/today/TodayAgenda.tsx
       - apps/desktop/src/pages/today/TodayPage.tsx
     verified: null
 

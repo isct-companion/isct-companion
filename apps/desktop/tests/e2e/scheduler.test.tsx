@@ -7,7 +7,7 @@ import {
   mountApp,
   planningWeekFor,
   shellQueries,
-  timetableWeekFor,
+  todayAgendaFor,
   until,
   workspaceFixture,
   type FakeCore,
@@ -182,27 +182,29 @@ describe("The weekly event editor", () => {
         workspace: eventWorkspace(),
         queries: {
           ...eventQueries,
-          timetableWeeks: (query) =>
-            timetableWeekFor(query, (date) =>
-              date === today
-                ? [
-                    {
-                      key: `${event.id}-${today}`,
-                      id: event.id,
-                      kind: "event",
-                      courseId: null,
-                      date: today,
-                      title: event.title,
-                      subtitle: null,
-                      room: event.room,
-                      roomLabel: event.room,
-                      startTime: "00:00",
-                      endTime: "23:59",
-                      color: "#556b8d",
-                    },
-                  ]
-                : [],
-            ),
+          todayAgenda: (query) =>
+            todayAgendaFor(query, {
+              rows: [
+                {
+                  status: "now",
+                  highlighted: false,
+                  occurrence: {
+                    key: `${event.id}-${today}`,
+                    id: event.id,
+                    kind: "event",
+                    courseId: null,
+                    date: today,
+                    title: event.title,
+                    subtitle: null,
+                    room: event.room,
+                    roomLabel: event.room,
+                    startTime: "00:00",
+                    endTime: "23:59",
+                    color: "#556b8d",
+                  },
+                },
+              ],
+            }),
         },
       },
       { route: paths.home() },
@@ -211,7 +213,7 @@ describe("The weekly event editor", () => {
 
     const row = await until(() => {
       const node = app!.host.querySelector<HTMLButtonElement>(
-        ".stripDay.today .stripSession.event",
+        ".dayAgendaRow.event",
       );
       if (!node) throw new Error("Today does not show the event.");
       return node;

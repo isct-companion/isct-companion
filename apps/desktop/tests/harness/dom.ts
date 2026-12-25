@@ -58,7 +58,6 @@ export function installWindowGlobals(window: Window & typeof globalThis): void {
     const geometry: Record<string, { width: number; height: number }> = {
       finderResults: { width: 400, height: 600 },
       finderRow: { width: 0, height: 96 },
-      dayStrip: { width: 840, height: 300 },
       diagnosticLogs: { width: 800, height: 420 },
       diagnosticLogRow: { width: 0, height: 48 },
     };
@@ -83,10 +82,8 @@ export function installWindowGlobals(window: Window & typeof globalThis): void {
       options?: ScrollToOptions | number,
       y?: number,
     ) {
-      const to =
-        typeof options === "number" ? { left: options, top: y } : options;
-      if (typeof to?.top === "number") this.scrollTop = to.top;
-      if (typeof to?.left === "number") this.scrollLeft = to.left;
+      if (typeof options === "number") this.scrollTop = y ?? 0;
+      else if (typeof options?.top === "number") this.scrollTop = options.top;
       this.dispatchEvent(new window.Event("scroll"));
     };
     window.HTMLElement.prototype.scrollIntoView ??=

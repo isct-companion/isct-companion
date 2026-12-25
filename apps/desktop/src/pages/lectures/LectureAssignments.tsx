@@ -89,13 +89,8 @@ export function LectureAssignments({
       assignments={byAssignment}
       row={workRow}
       hiddenRow={restoreAssignment ? hiddenRow : undefined}
-      completed={(assignment) =>
-        assignmentRowStatus(
-          taskView?.states?.[assignment.id],
-          taskView?.deadlines?.[assignment.id],
-        ).submitted
-      }
       matches={needle ? matchesWork : undefined}
+      pastLabel={t("lectures.pastDeadline")}
       empty={t(
         needle
           ? "lectures.noMatchingAssignments"

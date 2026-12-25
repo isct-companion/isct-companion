@@ -20,10 +20,9 @@ export function ResizableWorkspace({
   secondSize,
   firstMin = "20%",
   secondMin = "30%",
-  firstMax,
+  firstMax = "75%",
   secondMax,
   firstCollapsible = false,
-  secondCollapsible = false,
   firstPanelRef,
   onFirstCollapse,
 }: {
@@ -37,9 +36,6 @@ export function ResizableWorkspace({
   firstMax?: number | string;
   secondMax?: number | string;
   firstCollapsible?: boolean;
-  /** Dragged down to its edge, the second panel folds; the separator stays
-   * to pull it back. */
-  secondCollapsible?: boolean;
   firstPanelRef?: Ref<PanelImperativeHandle | null>;
   onFirstCollapse?: (collapsed: boolean) => void;
 }) {
@@ -79,7 +75,7 @@ export function ResizableWorkspace({
         collapsedThreshold={48}
         panelRef={firstPanelRef}
         minSize={firstMin}
-        maxSize={firstMax ?? (secondCollapsible ? "100%" : "75%")}
+        maxSize={firstMax}
       >
         {children[0]}
       </Panel>
@@ -97,8 +93,6 @@ export function ResizableWorkspace({
             ? "preserve-pixel-size"
             : "preserve-relative-size"
         }
-        collapsible={secondCollapsible}
-        collapsedSize={0}
         minSize={secondMin}
         maxSize={secondMax ?? (firstCollapsible ? "100%" : "80%")}
       >

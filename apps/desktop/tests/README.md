@@ -98,7 +98,6 @@ import {
   overviewFor,
   planningWeekFor,
   todayAgendaFor,
-  timetableWeekFor,
   repositoryRoot,
   readRepoFile,
 } from "@tests/harness";

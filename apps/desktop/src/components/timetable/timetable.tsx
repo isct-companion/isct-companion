@@ -1,10 +1,13 @@
+import { MapPin } from "lucide-react";
 import { primaryModifierName } from "../../lib/shortcuts";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { t, type MessageKey } from "../../i18n";
 import { alternationLabel } from "../../lib/alternation";
 import { periodsLabel } from "../../lib/periods";
 import type { Alternation } from "../../lib/model";
-import { ContextMenu } from "../ui";
+import { ContextMenu, Tag, type ContextAction } from "../ui";
+import { GuideTip } from "../guide";
+import { zoomFrom } from "./course-zoom";
 import { axisPosition, axisRows, nowPercent } from "../../lib/timetable-layout";
 import { jstMinutes } from "../../lib/civil-date";
 import type {
@@ -42,8 +45,6 @@ export type Block = {
   key: string;
   id: string;
   kind: "course" | "event" | "exam";
-  /** The course of an exam; a class has it as its `id`. */
-  courseId?: string;
   date?: string;
   termId?: string;
   title: string;
@@ -74,9 +75,16 @@ export type Block = {
   mark?: SessionMark | null;
 };
 
+/** One entry of a block's right-click menu; `current` when the block
+ * already is what the action sets. */
+export type BlockAction = ContextAction;
+
 export type DayColumn = {
   label: MessageKey;
+  date?: string;
   isToday?: boolean;
+  calendarNotice?: string;
+  noClasses?: boolean;
   blocks: Block[];
 };
 
@@ -84,7 +92,7 @@ export type DayColumn = {
  * A shared 演習・実験 block as its two courses, exercise on the left, so
  * each half names and opens its own course. Other blocks stay whole.
  */
-export function blockHalves(
+function blockHalves(
   block: Block,
 ): { block: Block; side?: "left" | "right" }[] {
   const pair = block.alternation?.pair;
@@ -114,6 +122,8 @@ export function WeekTimetable({
   onSlot,
   onAddEvent,
   activeSlots,
+  actionsFor,
+  zoom,
 }: {
   days: DayColumn[];
   axis?: TimetableAxis;
@@ -128,13 +138,30 @@ export function WeekTimetable({
   onAddEvent?: (day: number, periods: [number, number]) => void;
   /** Slots to highlight, as `${day}:${from}-${to}`. */
   activeSlots?: ReadonlySet<string>;
+  /** Right-click entries for a block; none leaves the native menu alone. */
+  actionsFor?: (block: Block) => BlockAction[];
+  /** A click on a class opens its course page, so the block morphs into
+   * that page's title (`course-zoom`). */
+  zoom?: boolean;
 }) {
   const rows = axis ? axisRows(axis) : [];
   const nowOffset =
     now && axis ? nowPercent(axis, jstMinutes(new Date(now))) : undefined;
+  // The right-click marks are invisible until someone is told: the tip
+  // points at the first class drawn that has them.
+  const tipBlock = actionsFor
+    ? days
+        .flatMap((column) => column.blocks.flatMap(blockHalves))
+        .find(
+          ({ block }) =>
+            CLOCK.test(block.startTime) &&
+            CLOCK.test(block.endTime) &&
+            actionsFor(block).length > 0,
+        )?.block.key
+    : undefined;
   return (
     <div
-      className="tt"
+      className={`tt${days.some((column) => column.calendarNotice) ? " hasCalendarNotice" : ""}`}
       style={{ "--days": days.length } as React.CSSProperties}
     >
       <div
@@ -146,10 +173,23 @@ export function WeekTimetable({
         {days.map((column) => {
           const head = (
             <div
-              className={`ttHead${column.isToday ? " today" : ""}`}
+              className={`ttHead${column.isToday ? " today" : ""}${column.noClasses ? " noClasses" : ""}`}
               key={column.label}
             >
               <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
+              {column.date && (
+                <small title={column.date}>
+                  {Number(column.date.slice(-2))}
+                </small>
+              )}
+              {column.calendarNotice && (
+                <span
+                  className="ttCalendarNotice"
+                  title={column.calendarNotice}
+                >
+                  {column.calendarNotice}
+                </span>
+              )}
             </div>
           );
           return head;
@@ -179,7 +219,7 @@ export function WeekTimetable({
         </div>
         {days.map((column, dayIndex) => (
           <div
-            className={`ttCol${column.isToday ? " today" : ""}`}
+            className={`ttCol${column.isToday ? " today" : ""}${column.noClasses ? " noClasses" : ""}`}
             key={column.label}
           >
             {onSlot &&
@@ -271,24 +311,41 @@ export function WeekTimetable({
                 grid &&
                 (grid.startTime !== block.startTime ||
                   grid.endTime !== block.endTime);
+              const cancelled = block.cancelled;
+              const exam = block.kind === "exam" && !cancelled;
+              const compactNotice = Boolean(snapped && block.usualRoom);
+              const roomNotice = block.usualRoom
+                ? t("timetable.notTheUsualRoom", { room: block.usualRoom })
+                : undefined;
               const times = `${block.startTime}–${block.endTime}`;
               const summary = [
                 block.title,
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
+                roomNotice,
+                block.sourceChanged &&
+                  t("exam.thePublishedTimetableChangedAfter"),
               ]
                 .filter(Boolean)
                 .join(" · ");
-              return (
+              // The block's own title explains the mark: one hint per block,
+              // none nested inside it.
+              const sourceChanged = block.sourceChanged && (
+                <span className="ttSourceChanged">!</span>
+              );
+              const button = (
                 <UiButton
-                  key={block.key}
                   type="button"
                   className={[
                     "ttBlock",
                     block.kind,
                     block.dim ? "dim" : "",
                     block.planned ? "planned" : "",
+                    cancelled ? "cancelled" : "",
+                    block.quiz ? "quiz" : "",
+                    block.sourceChanged ? "sourceChanged" : "",
+                    compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",
                   ]
                     .filter(Boolean)
@@ -309,25 +366,84 @@ export function WeekTimetable({
                     } as React.CSSProperties
                   }
                   title={summary}
-                  onClick={() => onSelect?.(block)}
+                  aria-label={
+                    compactNotice
+                      ? [
+                          t(block.quiz ? "common.quiz" : "common.exam"),
+                          summary,
+                          block.sourceChanged && t("common.timetableChanged"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : undefined
+                  }
+                  onClick={(event) => {
+                    if (zoom && block.kind === "course")
+                      zoomFrom(event.currentTarget);
+                    onSelect?.(block);
+                  }}
                 >
-                  <b>{block.title}</b>
-                  {snapped ? (
+                  {/* An exam or quiz says so before its title, so a short
+                    block still reads as one. */}
+                  {exam ? (
+                    <b>
+                      <span className="ttExamTag">
+                        {t(block.quiz ? "common.quiz" : "common.exam")}
+                      </span>
+                      {sourceChanged}
+                      {compactNotice && (
+                        <MapPin className="ttRoomNotice" aria-hidden />
+                      )}
+                      {block.title}
+                    </b>
+                  ) : (
+                    <b>
+                      {sourceChanged}
+                      {block.title}
+                    </b>
+                  )}
+                  {/* An exam can need its actual times and a room notice together. */}
+                  {cancelled ? (
+                    <small className="ttRoom">{t("common.noClass")}</small>
+                  ) : snapped ? (
                     <small className="ttRoom">{times}</small>
                   ) : (
+                    !block.usualRoom &&
                     block.roomLabel && (
                       <small className="ttRoom">{block.roomLabel}</small>
                     )
+                  )}
+                  {roomNotice && !compactNotice && (
+                    <Tag tone="warn" className="ttRoom ttRoomElsewhere">
+                      {block.roomLabel}
+                    </Tag>
                   )}
                   {block.alternation && (
                     <small className="ttAlternation">
                       {alternationLabel(block.alternation)}
                     </small>
                   )}
-                  {block.subtitle && (
+                  {block.subtitle && !compactNotice && (
                     <span className="ttCode">{block.subtitle}</span>
                   )}
                 </UiButton>
+              );
+              return (
+                <ContextMenu
+                  key={block.key}
+                  actions={actionsFor?.(block) ?? []}
+                >
+                  {block.key === tipBlock ? (
+                    <GuideTip
+                      id="timetable-marks"
+                      text="timetable.rightClickAClassTo"
+                    >
+                      {button}
+                    </GuideTip>
+                  ) : (
+                    button
+                  )}
+                </ContextMenu>
               );
             })}
             {column.isToday && nowOffset !== undefined && (

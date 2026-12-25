@@ -319,9 +319,20 @@ summary,
   font-weight: 600;
   color: var(--ink);
 }
+.ttHead small {
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+/* Today is the filled date and the now line; the column itself stays plain. */
 /* A planning week has no dates: its weekday name carries today. */
-.ttHead.today b {
+.ttHead.today:not(:has(small)) b {
   color: var(--accent);
+}
+.ttHead.today small {
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 .ttAxis,
 .ttCol {
@@ -446,6 +457,17 @@ summary,
   font-weight: var(--type-block-weight);
   line-height: 1.35;
 }
+.ttBlockCompactNotice b {
+  -webkit-line-clamp: 1;
+}
+.ttBlock .ttRoomNotice {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: var(--space-1);
+  color: var(--warn);
+  vertical-align: -0.1em;
+}
 .ttBlock span,
 .ttBlock small {
   font-size: calc(var(--type-block-size) * var(--text));
@@ -472,6 +494,14 @@ summary,
   display: block;
   max-width: 100%;
 }
+/* An exam away from the course's usual room: the room as a warn tag, in
+   the tag's own colour rather than the block's ink. */
+.ttBlock .ttRoomElsewhere {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--tag);
+}
 /* A course only planned for the quarter is intent, not a booked class: an
    outline in the course colour, no fill. */
 .ttBlock.planned {
@@ -479,19 +509,90 @@ summary,
   box-shadow: inset 0 0 0 1.5px
     color-mix(in srgb, var(--course) 45%, var(--surface));
 }
+/* An exam is the one deeper fill, a quiz a class's fill; neither is ringed
+   (a ring means the class in progress) nor striped (stripes mean the class
+   is not held). Each says what it is with a tag before its title. */
+.ttBlock.exam {
+  background: color-mix(
+    in srgb,
+    var(--course) var(--course-tint-exam),
+    var(--surface)
+  );
+}
+.ttBlock.exam.quiz {
+  background: color-mix(
+    in srgb,
+    var(--course) var(--course-tint-fill),
+    var(--surface)
+  );
+}
+/* Solid in the course's own colour; a quiz's is outlined. */
+.ttBlock .ttExamTag {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding: 0 5px;
+  border-radius: var(--radius-chip);
+  background: var(--course);
+  color: var(--course-on-solid);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: var(--type-block-weight);
+  line-height: 1.4;
+  opacity: 1;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.ttBlock.quiz .ttExamTag {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--course);
+  color: color-mix(in srgb, var(--course) var(--course-tint-ink), var(--ink));
+}
+/* The published exam moved after the user's edit: a warning dot, the
+   details are in the exam editor. */
+.ttBlock .ttSourceChanged {
+  display: inline-block;
+  margin-right: var(--space-2);
+  min-width: 1.5em;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--surface);
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 1;
+  vertical-align: 1px;
+}
 .ttBlock.dim {
   opacity: 0.28;
 }
 .ttBlock.selected {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+/* Preserve timetable context on holidays without implying a class takes place. */
+.ttHead.noClasses,
+.ttCol.noClasses {
+  background: color-mix(in srgb, var(--muted) 8%, var(--surface));
+}
+.ttHead.noClasses {
+  color: var(--muted);
+}
 /* A class not held: grey, striped and struck through; stripes mean nothing
-   else. */
+   else. A holiday column is flat grey and draws its classes this way. Last
+   of the block styles, so it wins over the kind and the selection. */
 :root {
-  /* A class not held, wherever one is drawn (.stripSession, .classDayChip.off). */
+  /* A class not held, wherever one is drawn (also .classDayChip.off). */
   --not-held-fill:
     repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
     color-mix(in srgb, var(--muted) 10%, var(--surface));
+}
+.ttBlock.cancelled {
+  --course: var(--muted) !important;
+  background: var(--not-held-fill);
+  color: var(--muted);
+  box-shadow: none;
+}
+.ttBlock.cancelled b {
+  text-decoration: line-through;
 }
 /* The one layer over the blocks, as the phones draw it last. */
 .ttNow {
@@ -1312,6 +1413,21 @@ summary,
       opacity: 0;
     }
   }
+  @keyframes todayRise {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes weekSlide {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pageIn {
+    from {
+      opacity: 0;
+    }
+  }
   @keyframes paneEnter {
     from {
       opacity: 0;
@@ -1395,7 +1511,7 @@ fieldset.sheetCol {
 .todayFlow {
   min-height: 0;
   overflow: auto;
-  padding: var(--space-4) var(--space-6) var(--space-6);
+  padding: var(--space-4) var(--space-6) 36px;
 }
 .importantDates {
   display: flex;
@@ -2358,6 +2474,11 @@ fieldset.sheetCol {
   padding-bottom: var(--space-2);
 }
 
+/* Today: assignments heading with its count and link */
+.dueSection > header {
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
 /* Submitted ahead of the deadline: green; past and never submitted: red;
    past and submitted: gray. */
 .dueRow.done {
@@ -2374,7 +2495,9 @@ fieldset.sheetCol {
   opacity: 0.4;
 }
 
-/* A row of title over course, its tag aligned right. */
+/* Today: assignment rows (title + course stacked, deadline aligned right).
+   Hide floats over the deadline on hover instead of reserving a column, so
+   the deadline chips line up at the row's right edge. */
 .dueRow {
   position: relative;
   grid-template-columns: 10px minmax(0, 1fr);
@@ -2396,6 +2519,38 @@ fieldset.sheetCol {
   min-width: 0;
   display: grid;
   gap: 3px;
+}
+.dueRow > .uiButton.dueHide {
+  position: absolute;
+  top: 50%;
+  right: var(--space-row-x);
+  transform: translateY(-50%);
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.dueRow > .uiButton.dueHide:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dueRow:hover > .uiButton.dueHide {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+/* Without hover the button stays visible in its own column. */
+@media (hover: none) {
+  .dueRow {
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+  .dueRow > .uiButton.dueHide {
+    position: static;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .moreToggle {
   justify-self: start;
@@ -2777,6 +2932,27 @@ fieldset.sheetCol {
   outline-offset: -2px;
 }
 
+.tt.hasCalendarNotice .ttGrid {
+  grid-template-rows: minmax(50px, auto) minmax(0, 1fr);
+}
+.tt.hasCalendarNotice .ttHead {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 1px var(--space-3);
+  padding: 5px;
+}
+.ttCalendarNotice {
+  display: block;
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* ---------- settings: lists, configs ---------- */
 /* One-time notice on data accuracy, in the first-run sheet. */
 .dataNotice {
@@ -2928,7 +3104,7 @@ textarea.codeArea {
     transform: translate3d(0, 10px, 0);
   }
 }
-.homePage > .todayHeader,
+.todayPage > .todayHeader,
 .todayPage > .todayFlow > * {
   animation: todayRise var(--motion-duration-slow)
     var(--motion-easing-emphasized) backwards;
@@ -2942,16 +3118,38 @@ textarea.codeArea {
 .todayPage > .todayFlow > :nth-child(3) {
   animation-delay: 150ms;
 }
-/* ---------- Home: the overview beside what is to do ---------- */
-.homePage {
+/* Stepping weeks slides the grid in from the arrow's side (approach/
+   motion-week-swipe); the first draw and a reload do not move. */
+.weekPane {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  container: today / inline-size;
+}
+.weekSlide {
+  animation: weekSlide var(--motion-duration-slow)
+    var(--motion-easing-emphasized) backwards;
+}
+@keyframes weekSlide {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--slide, 0) * 24px), 0, 0);
+  }
+}
+/* ---------- Home: the day beside the week ---------- */
+.homePage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   min-width: 0;
   min-height: 0;
 }
+.homePage.needsSetup {
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .homeSetup {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: var(--space-5);
@@ -2960,6 +3158,25 @@ textarea.codeArea {
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
+.homeDay {
+  display: flex;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.homeWeek {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.homePage.planning {
+  grid-template-columns: minmax(0, 1fr);
+}
+.homePage.planning .homeDay {
+  display: none;
+}
+
 /* Remaining time before a deadline; tone rises inside three days and one day. */
 .finderLoadMore {
   display: flex;
@@ -2969,12 +3186,27 @@ textarea.codeArea {
   padding: var(--space-6);
 }
 
-.quarterPage {
+.quarterPage,
+.calendarWorkspace {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+.calendarWorkspace {
+  gap: 0;
+}
+.calendarRange {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.calendarWorkspace .ttCard {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 :lang(zh) {
   --font-sans:
@@ -3143,18 +3375,7 @@ textarea.codeArea {
     transform: rotate(1turn);
   }
 }
-/* After the keyframes they replace: the last definition wins. */
 @media (prefers-reduced-motion: reduce) {
-  @keyframes todayRise {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes pageIn {
-    from {
-      opacity: 0;
-    }
-  }
   .schoolStatusSpinner {
     animation: none;
   }
@@ -3190,7 +3411,7 @@ textarea.codeArea {
   border-radius: 0;
   background: transparent;
 }
-/* One toolbar for every pane (the reader's tools, the timeline's days):
+/* One toolbar for every pane (the reader's tools, the calendar's weeks):
    centred groups on soft pills under a hairline, as the web page's are. */
 .paneToolbar {
   display: flex;
@@ -3295,6 +3516,13 @@ textarea.codeArea {
   min-height: 26px;
   border: 0;
   background: transparent;
+}
+.paneToolbar input[type="date"] {
+  height: 30px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
 }
 .titleRow .lmsReaderTitle {
   flex: 1;
