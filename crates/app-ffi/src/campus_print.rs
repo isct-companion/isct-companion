@@ -300,11 +300,7 @@ impl Session {
                 } => report,
                 _ => CampusPrintReport::failed("campusPrint.notice.queueFailed"),
             };
-            Ok(CampusPrintProgress::Ended {
-                id: op.id(),
-                title,
-                report,
-            })
+            Ok(CampusPrintProgress::Ended { id: op.id(), title, report })
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Err(crate::session::unavailable("Campus printer"))
@@ -411,9 +407,7 @@ mod phone {
     pub(super) async fn state(core: &app_core::Core) -> CampusPrinterState {
         match core.campus_printer_status().await.readiness() {
             Ok(student_id) => CampusPrinterState::Ready { student_id },
-            Err(reason) => CampusPrinterState::Problem {
-                message: message(reason),
-            },
+            Err(reason) => CampusPrinterState::Problem { message: message(reason) },
         }
     }
 

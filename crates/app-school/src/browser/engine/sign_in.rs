@@ -305,9 +305,7 @@ impl SchoolBrowserEngine {
             let arrival = self.0.page_moves.watch();
             self.0.start(site, browser, profile, Start::Go(url.clone()));
             arrival
-                .until(ARRIVE_WAIT, || {
-                    self.0.state.with(|state| state.op(site).is_none())
-                })
+                .until(ARRIVE_WAIT, || self.0.state.with(|state| state.op(site).is_none()))
                 .await;
             shown = Some((browser, (site, url)));
         }
@@ -478,10 +476,8 @@ impl Inner {
         if accepted == Some(true) {
             let _ = self.browser.cover(id, true);
             let engine = SchoolBrowserEngine(self.clone());
-            self.tasks.spawn_on(
-                &self.runtime,
-                async move { engine.take_over_hand(id).await },
-            );
+            self.tasks
+                .spawn_on(&self.runtime, async move { engine.take_over_hand(id).await });
         }
         self.publish_hand(id);
     }

@@ -318,21 +318,14 @@ fn project_lms_timetable(
                     "courseId":id,"termId":term,"status":"lms-member",
                     "evidence":{"provider":"lms","externalId":lms_id.to_string()},
                     "rev":lms["rev"],"updatedAt":lms["updatedAt"],"updatedBy":"lms"});
-                pushed.push(Pushed::Membership(
-                    text(lms, "id").to_owned(),
-                    membership.clone(),
-                ));
+                pushed.push(Pushed::Membership(text(lms, "id").to_owned(), membership.clone()));
                 workspace["memberships"]
                     .as_array_mut()
                     .ok_or_else(|| RuleError::corrupt("Missing memberships."))?
                     .push(membership);
             }
             if !array(workspace, "terms").contains(&json!(term)) {
-                pushed.push(Pushed::Term(
-                    text(lms, "id").to_owned(),
-                    term.clone(),
-                    id.clone(),
-                ));
+                pushed.push(Pushed::Term(text(lms, "id").to_owned(), term.clone(), id.clone()));
                 workspace["terms"]
                     .as_array_mut()
                     .ok_or_else(|| RuleError::corrupt("Missing terms."))?

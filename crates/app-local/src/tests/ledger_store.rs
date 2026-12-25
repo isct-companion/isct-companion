@@ -51,9 +51,7 @@ fn a_claim_that_is_refused_or_blocked_records_nothing() {
 
     let claim = |id: &str| {
         ledger
-            .claim("prepared", "run", |_| {
-                Ok::<_, DataError>(Some((operation(id), ())))
-            })
+            .claim("prepared", "run", |_| Ok::<_, DataError>(Some((operation(id), ()))))
             .unwrap()
     };
     assert!(matches!(claim("first"), Claimed::Recorded(())));
@@ -73,9 +71,7 @@ fn deadlines_follow_only_committed_work() {
     LedgerStore::create(&path).unwrap();
     let ledger = LedgerStore::open(&path).unwrap();
     ledger
-        .claim("prepared", "run", |_| {
-            Ok::<_, DataError>(Some((operation("first"), ())))
-        })
+        .claim("prepared", "run", |_| Ok::<_, DataError>(Some((operation("first"), ()))))
         .unwrap();
     let mut change = OperationChange {
         state: "outcome_unknown",

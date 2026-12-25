@@ -281,18 +281,10 @@ async fn fetch(
             .await?
             .into()),
         COURSES_KIND => Ok(client
-            .fetch_courses(
-                index_url,
-                year,
-                Some(expected_index_hash),
-                known_hash,
-                known_files,
-            )
+            .fetch_courses(index_url, year, Some(expected_index_hash), known_hash, known_files)
             .await?
             .into()),
-        _ => Err(SubscriptionError::Validation(
-            "unsupported subscription type".into(),
-        )),
+        _ => Err(SubscriptionError::Validation("unsupported subscription type".into())),
     }
 }
 /// Index hashes probed recently, so one evaluation's reference keys probe a
@@ -366,11 +358,7 @@ pub(crate) async fn read_from_index(
 ) -> KeyEnd {
     let index_url = index_url.to_string();
     let Some((kind, scope)) = parse_key(&lease.key.key) else {
-        return KeyEnd::failed(
-            ReadFailure::Unsupported,
-            index_url,
-            "not an official data key",
-        );
+        return KeyEnd::failed(ReadFailure::Unsupported, index_url, "not an official data key");
     };
     match read_scope(lease, &kind, scope, &index_url, probes).await {
         Ok(changed) => KeyEnd::Done { changed },
@@ -390,9 +378,10 @@ async fn read_scope(
     index_url: &str,
     probes: &IndexProbes,
 ) -> Result<usize, ReferenceError> {
-    let stored = lease.writer().store().write(None, |transaction| {
-        StoredFile::read(transaction, &lease.key, kind, scope)
-    })?;
+    let stored = lease
+        .writer()
+        .store()
+        .write(None, |transaction| StoredFile::read(transaction, &lease.key, kind, scope))?;
     let result = read_file(lease, kind, scope, index_url, probes, &stored).await;
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
@@ -525,29 +514,27 @@ async fn read_file(
     };
     next.rows = payload.rows();
     let encoded = next.encode();
-    write(
-        Some(WorkspaceChangeSource::ReferencePull),
-        &mut |transaction: &Transaction<'_>| -> Result<usize, ReferenceError> {
-            let changed = payload.apply(transaction)?;
-            sync_state::commit(
-                transaction,
-                key,
-                Commit {
-                    validator: Some(&encoded),
-                    outcome: Outcome::Complete,
-                    message: None,
-                },
-                now,
-            )?;
-            record(
-                transaction,
-                RunOutcome::Complete,
-                changed,
-                &fetched.data_url,
-            )?;
-            Ok(changed)
-        },
-    )
+    write(Some(WorkspaceChangeSource::ReferencePull), &mut |transaction: &Transaction<
+        '_,
+    >|
+     -> Result<
+        usize,
+        ReferenceError,
+    > {
+        let changed = payload.apply(transaction)?;
+        sync_state::commit(
+            transaction,
+            key,
+            Commit {
+                validator: Some(&encoded),
+                outcome: Outcome::Complete,
+                message: None,
+            },
+            now,
+        )?;
+        record(transaction, RunOutcome::Complete, changed, &fetched.data_url)?;
+        Ok(changed)
+    })
 }
 
 /// What is stored for one reference key when a read starts.

@@ -35,38 +35,17 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
     let root = crate::test_support::folder("exam-cache");
     let owner = root.join("account");
     let now = SystemTime::now();
-    let stale = put_copy(
-        &owner,
-        "stale",
-        "stale.txt",
-        true,
-        now - Duration::from_secs(31 * 86_400),
-    )
-    .await;
-    let current = put_copy(
-        &owner,
-        "current",
-        "current.MD",
-        true,
-        now - Duration::from_secs(29 * 86_400),
-    )
-    .await;
-    let preview = put_copy(
-        &owner,
-        "preview",
-        "preview.txt",
-        false,
-        now - Duration::from_secs(25 * 3_600),
-    )
-    .await;
-    let opened = put_copy(
-        &owner,
-        "retained",
-        "retained.bat",
-        false,
-        now - Duration::from_secs(23 * 3_600),
-    )
-    .await;
+    let stale =
+        put_copy(&owner, "stale", "stale.txt", true, now - Duration::from_secs(31 * 86_400)).await;
+    let current =
+        put_copy(&owner, "current", "current.MD", true, now - Duration::from_secs(29 * 86_400))
+            .await;
+    let preview =
+        put_copy(&owner, "preview", "preview.txt", false, now - Duration::from_secs(25 * 3_600))
+            .await;
+    let opened =
+        put_copy(&owner, "retained", "retained.bat", false, now - Duration::from_secs(23 * 3_600))
+            .await;
     let orphan = owner.join("interrupted").join("partial.txt");
     fs::create_dir_all(orphan.parent().unwrap()).unwrap();
     let file = fs::File::create(&orphan).unwrap();
@@ -87,22 +66,13 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
     );
 
     let opened_folder = opened.parent().unwrap();
-    assert!(matches!(
-        retain(opened_folder, &current).await,
-        Err(ExamError::NotFound)
-    ));
-    assert!(matches!(
-        export_name(opened_folder, &current).await,
-        Err(ExamError::NotFound)
-    ));
+    assert!(matches!(retain(opened_folder, &current).await, Err(ExamError::NotFound)));
+    assert!(matches!(export_name(opened_folder, &current).await, Err(ExamError::NotFound)));
     assert!(retain(opened_folder, &opened).await.unwrap());
     assert!(!retain(opened_folder, &opened).await.unwrap());
     // The uploader names the file; only its validated type picks what an
     // exported copy may run as.
-    assert_eq!(
-        export_name(opened_folder, &opened).await.unwrap(),
-        "retained.bat.txt"
-    );
+    assert_eq!(export_name(opened_folder, &opened).await.unwrap(), "retained.bat.txt");
 
     let folder = current.parent().unwrap();
     assert_eq!(export_name(folder, &current).await.unwrap(), "current.MD");
@@ -114,14 +84,8 @@ async fn stale_exam_copies_are_unavailable_and_maintenance_keeps_recent_download
     assert_eq!(opened_copy.export_name, "current.MD");
     clean_root(&root, now + Duration::from_secs(2 * 86_400)).unwrap();
 
-    assert!(
-        current.is_file(),
-        "opening a surviving download renews its lifetime"
-    );
-    assert!(
-        opened.is_file(),
-        "retaining an open preview keeps its bytes"
-    );
+    assert!(current.is_file(), "opening a surviving download renews its lifetime");
+    assert!(opened.is_file(), "retaining an open preview keeps its bytes");
     assert_eq!(
         downloads(&owner, ContentLanguage::En)
             .await

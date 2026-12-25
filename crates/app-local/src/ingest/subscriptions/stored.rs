@@ -38,11 +38,7 @@ pub fn stored_rows(
         "important-dates" => &[("important_dates", "important-date")],
         "exams" => &[("exams", "exam"), ("exams", "exam-week-class")],
         "class-schedules" => &[("class_schedules", "class-schedule")],
-        _ => {
-            return Err(DataError::InvalidInput(
-                "unsupported subscription type".into(),
-            ))
-        }
+        _ => return Err(DataError::InvalidInput("unsupported subscription type".into())),
     };
     let mut rows = 0;
     for (table, prefix) in sources {

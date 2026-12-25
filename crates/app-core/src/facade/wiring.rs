@@ -78,10 +78,7 @@ impl Core {
         // instead of fetching.
         #[cfg(not(feature = "demo"))]
         runtime.downloads.attach_sessions(sessions.clone());
-        let moodle = Arc::new(MoodleClient::new(
-            auth.clone(),
-            sessions.credential_signal(),
-        ));
+        let moodle = Arc::new(MoodleClient::new(auth.clone(), sessions.credential_signal()));
         sync.attach_school(SchoolReaders {
             sessions: sessions.clone(),
             moodle: moodle.clone(),
@@ -105,10 +102,8 @@ impl Core {
         let course_files = CourseFiles::new(store.clone(), runtime.downloads.clone());
         #[cfg(feature = "desktop-workspaces")]
         let assignment_workspaces = AssignmentWorkspaces::new(course_files.clone());
-        let hand_in_uploads = Arc::new(app_school::moodle::HandInUploads::new(
-            moodle.clone(),
-            sessions.clone(),
-        ));
+        let hand_in_uploads =
+            Arc::new(app_school::moodle::HandInUploads::new(moodle.clone(), sessions.clone()));
         // A ledger that cannot open leaves writes off and reads untouched;
         // the tools answer with the reason.
         #[cfg(feature = "agent")]

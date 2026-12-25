@@ -187,10 +187,7 @@ impl SchoolSessions {
             auth,
             listener: OnceLock::new(),
             accounts: [
-                account(
-                    SchoolAuthProfile::Science,
-                    vec![SiteSession::new(Site::Lms)],
-                ),
+                account(SchoolAuthProfile::Science, vec![SiteSession::new(Site::Lms)]),
                 account(
                     SchoolAuthProfile::TokyoTech,
                     vec![

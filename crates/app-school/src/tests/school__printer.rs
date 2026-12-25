@@ -13,14 +13,8 @@ async fn the_probe_is_one_connect_to_the_lpd_port() {
     held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let closed = held.local_addr().unwrap();
     let started = std::time::Instant::now();
-    assert_eq!(
-        probe_at(closed, Duration::from_millis(500)).await,
-        PrinterReach::Unreachable
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "bounded by its timeout"
-    );
+    assert_eq!(probe_at(closed, Duration::from_millis(500)).await, PrinterReach::Unreachable);
+    assert!(started.elapsed() < Duration::from_secs(2), "bounded by its timeout");
 }
 
 // Only a verified account name in the student-ID shape bills jobs; every
@@ -29,27 +23,16 @@ async fn the_probe_is_one_connect_to_the_lpd_port() {
 fn the_student_id_comes_only_from_a_verified_account_name() {
     assert_eq!(
         PrinterAccount::of(Ok("24m12345".into())),
-        PrinterAccount::Ready {
-            student_id: "24M12345".into()
-        }
+        PrinterAccount::Ready { student_id: "24M12345".into() }
     );
     assert_eq!(
         PrinterAccount::of(Ok(" 23D00001 ".into())).student(),
         StudentId::parse("23D00001")
     );
-    assert_eq!(
-        PrinterAccount::of(Ok("staff.member".into())),
-        PrinterAccount::NotStudentId
-    );
-    assert_eq!(
-        PrinterAccount::of(Err(WebStop::NotConfigured)),
-        PrinterAccount::NotConnected
-    );
+    assert_eq!(PrinterAccount::of(Ok("staff.member".into())), PrinterAccount::NotStudentId);
+    assert_eq!(PrinterAccount::of(Err(WebStop::NotConfigured)), PrinterAccount::NotConnected);
     for stop in [WebStop::Rejected, WebStop::NeedsWeb] {
-        assert_eq!(
-            PrinterAccount::of(Err(stop)),
-            PrinterAccount::NeedsAttention
-        );
+        assert_eq!(PrinterAccount::of(Err(stop)), PrinterAccount::NeedsAttention);
     }
     for stop in [
         WebStop::Unreachable,
@@ -153,10 +136,7 @@ async fn a_send_waits_for_the_one_before_it() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!send.is_finished(), "sent while another send held the turn");
     drop(earlier);
-    assert_eq!(
-        send.await.unwrap(),
-        CampusPrintOutcome::Unreachable { printed: 0 }
-    );
+    assert_eq!(send.await.unwrap(), CampusPrintOutcome::Unreachable { printed: 0 });
 }
 
 // Editing a field and tapping thumbnails must select the same physical pages.
@@ -168,21 +148,12 @@ fn choosing_pages_and_toggling_thumbnails_share_the_print_selection() {
     assert_eq!(selected.pages, Some(vec![1, 2, 3, 5]));
     assert_eq!(selected.sheets, 2);
     let all = selection(5, selected.text, Some(4), false);
-    assert_eq!(
-        (all.text.as_deref(), all.pages, all.sheets),
-        (None, Some(vec![]), 5)
-    );
+    assert_eq!((all.text.as_deref(), all.pages, all.sheets), (None, Some(vec![]), 5));
     // Out of all pages a tap takes one; out of none it adds one.
     let fewer = selection(5, all.text, Some(2), false);
-    assert_eq!(
-        (fewer.text.as_deref(), fewer.pages),
-        (Some("1, 3-5"), Some(vec![1, 3, 4, 5]))
-    );
+    assert_eq!((fewer.text.as_deref(), fewer.pages), (Some("1, 3-5"), Some(vec![1, 3, 4, 5])));
     let first = selection(5, Some(String::new()), Some(2), false);
-    assert_eq!(
-        (first.text.as_deref(), first.pages),
-        (Some("2"), Some(vec![2]))
-    );
+    assert_eq!((first.text.as_deref(), first.pages), (Some("2"), Some(vec![2])));
     for field in ["", "+2", "4-2", "1-6", "1-2-3"] {
         assert_eq!(selection(5, Some(field.into()), None, false).pages, None);
     }

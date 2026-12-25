@@ -331,10 +331,7 @@ async fn fetch(
         mobile_release(listing, running, DOWNLOADS)
     });
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let (url, select) = (
-        _source.as_deref().unwrap_or(DESKTOP_LISTING),
-        desktop_release,
-    );
+    let (url, select) = (_source.as_deref().unwrap_or(DESKTOP_LISTING), desktop_release);
     let listing = read_json(url).await?;
     let Some(mut release) = select(&listing, running)? else {
         return Ok(None);

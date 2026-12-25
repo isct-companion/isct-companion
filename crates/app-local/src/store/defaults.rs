@@ -68,14 +68,7 @@ fn retire_builtin_refresh_tasks(
         let now = defaults::now();
         task["deletedAt"] = json!(now);
         let rev = previous["rev"].as_u64().unwrap_or(0) + 1;
-        local_edit::edit(
-            "scheduled_tasks",
-            Some(&previous),
-            &mut task,
-            rev,
-            &now,
-            device_id,
-        )?;
+        local_edit::edit("scheduled_tasks", Some(&previous), &mut task, rev, &now, device_id)?;
         upsert_row(transaction, "scheduled_tasks", &task, false)?;
     }
     Ok(())

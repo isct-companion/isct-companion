@@ -2,13 +2,9 @@ use super::*;
 
 #[test]
 fn the_link_carries_the_ui_language_the_service_knows_and_drops_any_other() {
-    let url = url::Url::parse(&form_url(
-        Topic::General,
-        "1.4.3 (2)",
-        "iPhone 16 · iOS 26",
-        "zh-Hans",
-    ))
-    .unwrap();
+    let url =
+        url::Url::parse(&form_url(Topic::General, "1.4.3 (2)", "iPhone 16 · iOS 26", "zh-Hans"))
+            .unwrap();
     assert_eq!(url.as_str().split('?').next().unwrap(), FORM);
     let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     assert_eq!(

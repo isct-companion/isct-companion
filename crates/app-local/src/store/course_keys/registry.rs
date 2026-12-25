@@ -19,21 +19,17 @@ fn collect_subjects(
     };
     for code in printed_codes(printed) {
         let subject: Option<String> = connection
-            .query_row(
-                "SELECT subject_id FROM subject_codes WHERE code=?1",
-                [code],
-                |row| row.get(0),
-            )
+            .query_row("SELECT subject_id FROM subject_codes WHERE code=?1", [code], |row| {
+                row.get(0)
+            })
             .optional()?;
         let subject = subject
             .map(|subject| {
                 follow_merges(subject, |id| {
                     connection
-                        .query_row(
-                            "SELECT merged_into FROM subjects WHERE id=?1",
-                            [id],
-                            |row| row.get::<_, Option<String>>(0),
-                        )
+                        .query_row("SELECT merged_into FROM subjects WHERE id=?1", [id], |row| {
+                            row.get::<_, Option<String>>(0)
+                        })
                         .optional()
                         .map(Option::flatten)
                 })

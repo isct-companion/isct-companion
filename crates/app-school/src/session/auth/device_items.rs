@@ -117,10 +117,7 @@ impl SchoolAuthService {
         profile: SchoolAuthProfile,
     ) -> Result<Option<String>, SchoolAuthError> {
         let _items = self.session_items.lock();
-        Ok(secret_parts::load(
-            self.vault.as_ref(),
-            session_account(profile),
-        )?)
+        Ok(secret_parts::load(self.vault.as_ref(), session_account(profile))?)
     }
 
     pub(crate) fn store_session(
@@ -129,18 +126,11 @@ impl SchoolAuthService {
         session: &str,
     ) -> Result<(), SchoolAuthError> {
         let _items = self.session_items.lock();
-        Ok(secret_parts::store(
-            self.vault.as_ref(),
-            session_account(profile),
-            session,
-        )?)
+        Ok(secret_parts::store(self.vault.as_ref(), session_account(profile), session)?)
     }
 
     pub(crate) fn delete_session(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {
         let _items = self.session_items.lock();
-        Ok(secret_parts::delete(
-            self.vault.as_ref(),
-            session_account(profile),
-        )?)
+        Ok(secret_parts::delete(self.vault.as_ref(), session_account(profile))?)
     }
 }

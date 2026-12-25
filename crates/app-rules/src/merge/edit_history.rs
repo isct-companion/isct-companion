@@ -369,13 +369,7 @@ pub fn with_history(kind: &str, rows: impl IntoIterator<Item = Value>) -> Vec<(V
                 .deleted_at()
                 .and(history.deletion.as_ref())
                 .map(|d| d.at.clone());
-            (
-                row,
-                Written {
-                    fields: history.fields,
-                    deleted,
-                },
-            )
+            (row, Written { fields: history.fields, deleted })
         })
         .collect()
 }

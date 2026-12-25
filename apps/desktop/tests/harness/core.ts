@@ -9,7 +9,7 @@ import {
 } from "@app/generated/persistence";
 import type { Workspace } from "@app/lib/model";
 import type { DesktopTool } from "@app/platform/desktop-bridge";
-import { SCHEDULE_READS } from "./fixtures";
+import { SCHEDULE_READS, schoolProfiles } from "./fixtures";
 
 /**
  * A scripted stand-in for the Tauri host.
@@ -51,6 +51,11 @@ export type FakeCoreOptions = {
   capabilities?: Record<string, unknown>;
   /** Answer `schedule_query` by query kind. Unlisted kinds resolve to null. */
   queries?: QueryTable;
+  /** Script individual commands before falling through to handle and the defaults. */
+  commands?: Record<
+    string,
+    (args: CommandCall["args"], core: FakeCore) => unknown
+  >;
   /** Answer `finder_query`; the second argument is the live fake store. */
   finder?: (request: Record<string, unknown>, core: FakeCore) => unknown;
   /** Answer any other command; return `undefined` to fall through to null. */
@@ -68,6 +73,9 @@ export type FakeCore = {
   calls: CommandCall[];
   /** The `intent` of every accepted `commit`, in order. */
   intents: WorkspaceIntent[];
+  intentsOf<K extends WorkspaceIntent["kind"]>(
+    kind: K,
+  ): Extract<WorkspaceIntent, { kind: K }>[];
   /** Core's commit sequence; each `commit` advances it. */
   seq: number;
   workspace: Workspace;
@@ -122,6 +130,12 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
   const core: FakeCore = {
     calls,
     intents,
+    intentsOf<K extends WorkspaceIntent["kind"]>(kind: K) {
+      return intents.filter(
+        (intent): intent is Extract<WorkspaceIntent, { kind: K }> =>
+          intent.kind === kind,
+      );
+    },
     seq: 0,
     workspace: structuredClone(options.workspace),
     publish(workspace) {
@@ -206,6 +220,9 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
     invokeOptions?: CommandCall["options"],
   ): Promise<unknown> => {
     calls.push({ command, args, options: invokeOptions });
+    const scripted = options.commands;
+    if (scripted && Object.hasOwn(scripted, command))
+      return scripted[command](args, core);
     const custom = options.handle?.(command, args, core);
     if (custom !== undefined) return custom;
     switch (command) {
@@ -282,6 +299,37 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
         return options.capabilities ?? {};
       case "notification_permission":
         return core.workspace.settings.notifications.localPermission;
+      case "leave_school_web":
+      case "hide_school_web":
+      case "configure_school_web_policy":
+      case "set_school_web_zoom":
+      case "set_school_web_bounds":
+      case "set_kyomu_guide":
+      case "reload_school_web":
+      case "navigate_school_web":
+      case "school_web_back":
+      case "school_web_forward":
+        return true;
+      case "open_school_site": {
+        const entry = args.entry as { kind: string; url?: string };
+        return {
+          site: args.site,
+          url: entry.url ?? "https://portal.isct.ac.jp/resident",
+          phase: "pageLoaded",
+        };
+      }
+      case "resolve_school_url": {
+        const url = String(args.url);
+        return {
+          site: url.includes("lms") ? "science-lms" : args.site,
+          url,
+        };
+      }
+      case "school_session_snapshot":
+        return {
+          revision: 0,
+          profiles: schoolProfiles("not-configured", "not-configured"),
+        };
       case "school_credential_status":
         return emptyCredentialStatus();
       case "sync_snapshot":
@@ -402,10 +450,45 @@ function idleSync(): SyncSnapshot {
 
 function emptyCredentialStatus() {
   const profile = {
+    availability: "not-configured",
     saved: false,
     username: "",
     hasOtp: false,
     hasMatrix: false,
   };
   return { science: profile, tokyoTech: { ...profile } };
+}
+
+export function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+export function sent(core: FakeCore, name: string, index = 0) {
+  const call = core.commands(name)[index];
+  if (!call) throw new Error(`Missing ${name} call #${index + 1}`);
+  return call.args;
+}
+
+export function syncSnapshot(
+  generation: number,
+  runs: unknown[],
+  run: string,
+  sources: unknown[] = [],
+) {
+  return {
+    generation,
+    resetting: false,
+    attention: {
+      primary: runs.length ? { kind: "active", run } : null,
+      problem: null,
+      busy: runs.length > 0,
+    },
+    runs,
+    sources,
+    references: [],
+  };
 }

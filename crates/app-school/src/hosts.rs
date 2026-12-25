@@ -108,10 +108,7 @@ impl Http {
 
     pub(crate) async fn send(&self, request: NetRequest) -> Result<Response, NetError> {
         if Host::of(&request.url).map(Host::name) != Some(request.host) {
-            return Err(NetError::Invalid(format!(
-                "URL does not belong to {}",
-                request.host
-            )));
+            return Err(NetError::Invalid(format!("URL does not belong to {}", request.host)));
         }
         self.0.send(request).await
     }

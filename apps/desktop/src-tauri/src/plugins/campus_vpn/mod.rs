@@ -104,10 +104,7 @@ impl From<VpnState> for VpnStatus {
         match state {
             VpnState::Disconnected => blank("disconnected"),
             VpnState::Connecting => blank("connecting"),
-            VpnState::Connected {
-                address,
-                expires_at,
-            } => Self {
+            VpnState::Connected { address, expires_at } => Self {
                 address,
                 expires_at: expires_at.map(|at| at.to_rfc3339()),
                 ..blank("connected")

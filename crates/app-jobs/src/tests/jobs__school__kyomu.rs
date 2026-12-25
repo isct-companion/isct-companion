@@ -19,8 +19,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 fn page_state(store: &DataStore, kind: &str) -> Option<KeyState> {
-    let connection = store.test_connection();
-    sync_state::get(&connection, &Key::new(Dataset::KyomuPage, kind)).unwrap()
+    app_local::test_support::key_state(store, &Key::new(Dataset::KyomuPage, kind))
 }
 
 fn capture(name: &str) -> String {
@@ -108,10 +107,9 @@ fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
         assert!(state.fetched_at.is_some(), "{kind}");
         assert_eq!(apply(&payload).unwrap(), 0, "{kind} read again");
         match kind {
-            "grades" => assert_eq!(
-                store.table_rows("grades").unwrap().len(),
-                grade_rows(&payload.data)
-            ),
+            "grades" => {
+                assert_eq!(store.table_rows("grades").unwrap().len(), grade_rows(&payload.data))
+            }
             "declared" => assert_declared_categories_add_up(&payload.data),
             "gpa" => assert!(store
                 .table_rows("gpa_summary")

@@ -323,17 +323,15 @@ impl ClassDayDraft {
                 .find(|saved| saved.occurrence() == day.occurrence())
                 .map_or(SessionMark::Class, |saved| saved.status.mark());
             if mark != before {
-                draft.marks.extend(day.keys.iter().map(|key| DayMark {
-                    key: key.clone(),
-                    mark,
-                }));
+                draft.marks.extend(
+                    day.keys
+                        .iter()
+                        .map(|key| DayMark { key: key.clone(), mark }),
+                );
             }
         };
         match edit {
-            ClassDayEdit::Mark {
-                occurrences,
-                mark: to,
-            } => {
+            ClassDayEdit::Mark { occurrences, mark: to } => {
                 for day in occurrences.iter().filter_map(|occurrence| day(occurrence)) {
                     mark(&mut self, day, *to);
                 }
@@ -433,9 +431,7 @@ pub fn with_class_draft(
         .cloned()
         .collect();
     for (id, record) in done.after.records() {
-        records.push(crate::schedule::session_diff::record_row(
-            course_id, id, record,
-        )?);
+        records.push(crate::schedule::session_diff::record_row(course_id, id, record)?);
     }
     preview.insert("sessionRecords".into(), Value::Array(records));
     Ok(Value::Object(preview))

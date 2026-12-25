@@ -99,11 +99,9 @@ pub(crate) fn session_end<E>(
         RunError::Offline => KeyEnd::Offline { source },
         RunError::Net(error) => net_end(error, source),
         RunError::Cancelled => KeyEnd::Cancelled { source },
-        RunError::Deadline => KeyEnd::failed(
-            ReadFailure::Timeout,
-            source,
-            "the read ran past its deadline",
-        ),
+        RunError::Deadline => {
+            KeyEnd::failed(ReadFailure::Timeout, source, "the read ran past its deadline")
+        }
     }
 }
 

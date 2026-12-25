@@ -260,10 +260,7 @@ pub struct DocumentCloud<T> {
 
 impl<T: WorkspaceTransport> DocumentCloud<T> {
     pub fn new(transport: T, device_name: Option<String>) -> Self {
-        Self {
-            transport,
-            device_name,
-        }
+        Self { transport, device_name }
     }
 
     #[cfg(test)]
@@ -355,10 +352,7 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
             let selected = file
                 .version_document(revision)
                 .ok_or(DocumentError::VersionMissing)?;
-            Ok((
-                selected.clone(),
-                file.merged_document().ok_or(CloudSyncError::OlderFormat)?,
-            ))
+            Ok((selected.clone(), file.merged_document().ok_or(CloudSyncError::OlderFormat)?))
         })
     }
 }

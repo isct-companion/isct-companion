@@ -66,16 +66,11 @@ pub(crate) fn cloud_stores(
 ) -> Result<DocumentCloud<Providers>, SdkError> {
     let mut stores = Providers::default();
     if let Some(native) = native {
-        stores = stores.with(
-            app_core::cloud::CloudProvider::Icloud,
-            TaggedWorkspace::new(Cloud(native)),
-        );
+        stores = stores
+            .with(app_core::cloud::CloudProvider::Icloud, TaggedWorkspace::new(Cloud(native)));
     }
     if let Some(drive) = drive {
-        stores = stores.with(
-            app_core::cloud::CloudProvider::GoogleDrive,
-            GoogleDrive::new(drive)?,
-        );
+        stores = stores.with(app_core::cloud::CloudProvider::GoogleDrive, GoogleDrive::new(drive)?);
     }
     Ok(DocumentCloud::new(stores, name))
 }

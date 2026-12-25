@@ -110,10 +110,7 @@ impl Downloader {
         if !is_lms_origin(url) {
             return Err(FetchError::Invalid);
         }
-        let key = FlightKey {
-            target: target.clone(),
-            limit,
-        };
+        let key = FlightKey { target: target.clone(), limit };
         let downloader = self.clone();
         let url = url.clone();
         let work = async move {

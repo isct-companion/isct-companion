@@ -33,9 +33,7 @@ pub(super) fn claude_desktop() -> Option<ClaudeDesktop> {
     let id = objc2_foundation::NSString::from_str("com.anthropic.claudefordesktop");
     let url =
         objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&id)?;
-    Some(ClaudeDesktop {
-        path: url.path()?.to_string(),
-    })
+    Some(ClaudeDesktop { path: url.path()?.to_string() })
 }
 
 /// Whether anything on this computer opens extensions.

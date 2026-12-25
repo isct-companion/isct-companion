@@ -26,10 +26,7 @@ fn every_table_in_every_database_file_says_what_it_feeds() {
         .iter()
         .filter(|name| !name.starts_with("sqlite_") && entry(name).is_none())
         .collect();
-    assert!(
-        unlisted.is_empty(),
-        "tables missing from TABLES: {unlisted:?}"
-    );
+    assert!(unlisted.is_empty(), "tables missing from TABLES: {unlisted:?}");
     // Every name a shell can receive is produced by some table.
     let produced = changes_for(&names.into_iter().collect());
     assert_eq!(produced, WorkspaceChange::ALL.into_iter().collect());
@@ -40,26 +37,15 @@ fn tables_map_to_change_names_and_cloud_capture() {
     // Rows of one commit merge; the FTS index's shadow tables count as the
     // catalog they index.
     assert_eq!(
-        changes_for(&tables(&[
-            "assignment_marks",
-            "assignments",
-            "offerings_fts_data"
-        ])),
+        changes_for(&tables(&["assignment_marks", "assignments", "offerings_fts_data"])),
         [Assignments, Finder].into_iter().collect()
     );
     // A run record alone changes nothing a shell shows, and no user data.
     assert!(changes_for(&tables(&["sync_runs"])).is_empty());
-    assert!(!touches_user_data(&tables(&[
-        "sync_runs",
-        "dataset_state",
-        "grades"
-    ])));
+    assert!(!touches_user_data(&tables(&["sync_runs", "dataset_state", "grades"])));
     assert!(touches_user_data(&tables(&["dataset_state", "plan_items"])));
     // An unknown table is over-refreshed and captured, never missed.
     let unknown = tables(&["catalog_staging"]);
-    assert_eq!(
-        changes_for(&unknown),
-        WorkspaceChange::ALL.into_iter().collect()
-    );
+    assert_eq!(changes_for(&unknown), WorkspaceChange::ALL.into_iter().collect());
     assert!(touches_user_data(&unknown));
 }

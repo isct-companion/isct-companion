@@ -262,11 +262,7 @@ impl Identity {
     pub(super) fn view(
         &self,
         refusal: Option<SchoolSignInProblem>,
-    ) -> (
-        SchoolSessionState,
-        Option<SchoolSignInProblem>,
-        Option<DateTime<Utc>>,
-    ) {
+    ) -> (SchoolSessionState, Option<SchoolSignInProblem>, Option<DateTime<Utc>>) {
         let state = self.state.guard();
         if !matches!(state.activity, Activity::Idle) {
             return (SchoolSessionState::SigningIn, None, None);
@@ -282,11 +278,9 @@ impl Identity {
                 };
                 (shown, Some(problem), None)
             }
-            Some(Obstacle::Held(hold)) => (
-                SchoolSessionState::Unavailable,
-                Some(hold.problem),
-                Some(hold.until),
-            ),
+            Some(Obstacle::Held(hold)) => {
+                (SchoolSessionState::Unavailable, Some(hold.problem), Some(hold.until))
+            }
         }
     }
 
@@ -350,10 +344,7 @@ impl Identity {
         }
         state.hold_for(
             RETRY_NOT_BEFORE,
-            problem(
-                Kind::Anomaly,
-                "the school sent a fresh sign-in back to the sign-in page",
-            ),
+            problem(Kind::Anomaly, "the school sent a fresh sign-in back to the sign-in page"),
         );
     }
 }
@@ -370,10 +361,7 @@ impl Inner {
 }
 
 fn problem(kind: Kind, message: impl Into<String>) -> SchoolSignInProblem {
-    SchoolSignInProblem {
-        kind,
-        message: message.into(),
-    }
+    SchoolSignInProblem { kind, message: message.into() }
 }
 
 #[cfg(test)]

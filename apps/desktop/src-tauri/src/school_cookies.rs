@@ -204,11 +204,7 @@ fn store_view(app: &AppHandle) -> Result<Webview, String> {
         None,
     )?;
     let view = main
-        .add_child(
-            builder,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(1.0, 1.0),
-        )
+        .add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(1.0, 1.0))
         .map_err(|error| format!("School data store is unavailable: {error}"))?;
     view.hide().map_err(|error| error.to_string())?;
     Ok(view)
@@ -353,10 +349,7 @@ mod native {
                     // SAFETY: a record's display name is its registrable domain.
                     .filter(|record| is_school_domain(&unsafe { record.displayName() }.to_string()))
                     .collect();
-                log::info!(
-                    "[school-web] clearing {} school website records",
-                    chosen.len()
-                );
+                log::info!("[school-web] clearing {} school website records", chosen.len());
                 if chosen.is_empty() {
                     answer(&done, Ok(()));
                     return;

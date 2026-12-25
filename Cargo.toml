@@ -8,6 +8,9 @@ default-members = ["apps/desktop/src-tauri"]
 [workspace.lints.rust]
 unreachable_pub = "warn"
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+
 [profile.release]
 panic = "unwind"
 codegen-units = 1

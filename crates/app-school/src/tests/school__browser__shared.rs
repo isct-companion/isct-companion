@@ -44,10 +44,6 @@ fn a_new_identity_reopens_views_left_on_the_sign_in_page_but_not_a_sign_in_by_ha
         let seats = vec![lms.clone(), manual.clone()];
         assert_eq!(by_hand(&seats, None), expected, "{manual:?}");
         assert!(!by_hand(&seats, Some(manual.browser)));
-        assert_eq!(
-            to_reopen(&seats, Some(lms.browser)).is_empty(),
-            expected,
-            "{manual:?}"
-        );
+        assert_eq!(to_reopen(&seats, Some(lms.browser)).is_empty(), expected, "{manual:?}");
     }
 }

@@ -32,14 +32,7 @@ pub(crate) fn export_quarter_ics(
     let range = quarter_range(workspace, term)?.ok_or_else(|| {
         RuleError::InvalidInput("Configure this quarter's dates before exporting it.".into())
     })?;
-    export_calendar_ics(
-        workspace,
-        school,
-        &range.from,
-        &range.to,
-        scope,
-        generated_at,
-    )
+    export_calendar_ics(workspace, school, &range.from, &range.to, scope, generated_at)
 }
 
 pub(crate) fn export_calendar_ics(
@@ -83,10 +76,7 @@ pub(crate) fn export_calendar_ics(
                 continue;
             }
             lines.push("BEGIN:VEVENT".into());
-            lines.push(format!(
-                "UID:{}@isctcompanion.local",
-                percent_encode(&block.key)
-            ));
+            lines.push(format!("UID:{}@isctcompanion.local", percent_encode(&block.key)));
             lines.push(format!("DTSTAMP:{stamp}"));
             lines.push(format!("SUMMARY:{}", escape(&block.title)));
             lines.push(format!(

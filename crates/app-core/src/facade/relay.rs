@@ -99,22 +99,14 @@ impl StoreEvents {
         let sink = events.clone();
         // Delivered after every commit it merges has landed.
         let workspace = Coalescer::new(COALESCE_WINDOW, move |source, changes| {
-            let _ = sink.emit(CoreEvent::WorkspaceChanged {
-                source,
-                changes,
-                seq: seq.get(),
-            });
+            let _ = sink.emit(CoreEvent::WorkspaceChanged { source, changes, seq: seq.get() });
         });
         let sink = events.clone();
         let catalog = Coalescer::new(COALESCE_WINDOW, move |year, versions: Vec<u64>| {
             let version = versions.last().copied().unwrap_or_default();
             let _ = sink.emit(CoreEvent::CatalogChanged { year, version });
         });
-        Self {
-            sink: events,
-            workspace,
-            catalog,
-        }
+        Self { sink: events, workspace, catalog }
     }
 }
 

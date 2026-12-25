@@ -68,13 +68,7 @@ pub(in crate::session) enum Action {
 
 impl How {
     pub(super) fn connects(&self) -> bool {
-        matches!(
-            self,
-            Self::Person(Asked {
-                action: Action::Connect(_),
-                ..
-            })
-        )
+        matches!(self, Self::Person(Asked { action: Action::Connect(_), .. }))
     }
 }
 

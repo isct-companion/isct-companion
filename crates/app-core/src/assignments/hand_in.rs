@@ -65,13 +65,7 @@ fn selection(
         .map_err(|error| SubmissionError::Storage(error.to_string()))?
         .ok_or(SubmissionError::AssignmentUnavailable)?;
     let files = selected_files(paths)?;
-    Ok((
-        LmsModule {
-            cmid,
-            course: Some(course),
-        },
-        files,
-    ))
+    Ok((LmsModule { cmid, course: Some(course) }, files))
 }
 
 /// Reads the same current detail used for the assignment page and the desktop workspace.
@@ -80,9 +74,7 @@ pub(crate) fn assignment_detail_in(
     assignment: &str,
 ) -> Result<(Arc<serde_json::Value>, Option<AssignmentDetail>), DataError> {
     let fields = app_rules::workspace::changes::loaded_fields(query::reads_of(&[
-        WorkspaceQuery::AssignmentDetail {
-            assignment_id: assignment.into(),
-        },
+        WorkspaceQuery::AssignmentDetail { assignment_id: assignment.into() },
     ]));
     let (workspace, _, _) = store.view(&fields)?;
     let detail = course_detail::assignment_detail(

@@ -224,10 +224,7 @@ impl DataStore {
         let as_of = self.commit_seq.get();
         let versions = &self.table_versions;
         let revision = |tables: &BTreeSet<String>| {
-            format!(
-                "{}:{today}",
-                versions.latest(tables.iter().map(String::as_str))
-            )
+            format!("{}:{today}", versions.latest(tables.iter().map(String::as_str)))
         };
         if let Some(index) = reader
             .views
@@ -235,11 +232,7 @@ impl DataStore {
             .position(|view| view.fields == *fields && view.day == today && view.holds(versions))
         {
             let view = reader.views.remove(index);
-            let found = (
-                view.workspace.clone(),
-                view.school.clone(),
-                revision(&view.tables),
-            );
+            let found = (view.workspace.clone(), view.school.clone(), revision(&view.tables));
             reader.views.push(view);
             return Ok(found);
         }
@@ -257,16 +250,8 @@ impl DataStore {
                     .unwrap_or_else(|| defaults[key.as_str()].clone());
             }
             let workspace = Arc::new(workspace);
-            let found = (
-                workspace.clone(),
-                view.school.clone(),
-                revision(&view.tables),
-            );
-            reader.views.push(CachedView {
-                as_of,
-                workspace,
-                ..view
-            });
+            let found = (workspace.clone(), view.school.clone(), revision(&view.tables));
+            reader.views.push(CachedView { as_of, workspace, ..view });
             return Ok(found);
         }
         reader.tracking();
@@ -591,8 +576,6 @@ impl DataStore {
 
     /// The records dataset_state feeds, `SYNC_RECORDS`.
     fn sync_records_from(connection: &Connection) -> Result<Value, DataError> {
-        Ok(freshness_records(&crate::store::sync_state::list(
-            connection, None,
-        )?)?)
+        Ok(freshness_records(&crate::store::sync_state::list(connection, None)?)?)
     }
 }

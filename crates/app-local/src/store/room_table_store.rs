@@ -29,11 +29,9 @@ pub fn put_room_table(
 /// Rooms the stored file lists; 0 without one.
 pub fn room_table_rooms(connection: &Connection) -> Result<usize, DataError> {
     Ok(connection
-        .query_row(
-            "SELECT rooms FROM room_table WHERE format=?1",
-            [FORMAT_VERSION],
-            |row| row.get(0),
-        )
+        .query_row("SELECT rooms FROM room_table WHERE format=?1", [FORMAT_VERSION], |row| {
+            row.get(0)
+        })
         .optional()?
         .unwrap_or(0))
 }
@@ -41,11 +39,9 @@ pub fn room_table_rooms(connection: &Connection) -> Result<usize, DataError> {
 /// The stored table; empty until one is downloaded.
 pub(super) fn read_room_table(connection: &Connection) -> Result<RoomTable, DataError> {
     let data: Option<String> = connection
-        .query_row(
-            "SELECT data FROM room_table WHERE format=?1",
-            [FORMAT_VERSION],
-            |row| row.get(0),
-        )
+        .query_row("SELECT data FROM room_table WHERE format=?1", [FORMAT_VERSION], |row| {
+            row.get(0)
+        })
         .optional()?;
     data.map_or_else(
         || Ok(RoomTable::default()),

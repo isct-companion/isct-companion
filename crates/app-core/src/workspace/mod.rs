@@ -457,10 +457,7 @@ enum MarkUndo {
 
 impl WorkspaceService {
     pub fn new(store: DataStore) -> Self {
-        Self {
-            store,
-            undo: Arc::default(),
-        }
+        Self { store, undo: Arc::default() }
     }
 
     /// Applies `intent` and returns what it changed, for a shell that
@@ -628,10 +625,7 @@ fn apply_intent(
                 &mut study_enrollments,
             )?;
             let mut profile = academic_profile_with_admission_year(current, admission_year)?;
-            profile.insert(
-                "studyEnrollments".into(),
-                serde_json::to_value(study_enrollments)?,
-            );
+            profile.insert("studyEnrollments".into(), serde_json::to_value(study_enrollments)?);
             write.save_setting("academicProfile", &Value::Object(profile))
         }
         WorkspaceIntent::EditAcademicProfile { shown, edited } => {
@@ -648,22 +642,18 @@ fn apply_intent(
         }
         WorkspaceIntent::AddTerm { term_id } => edit_terms(write, current, term_id, true),
         WorkspaceIntent::RemoveTerm { term_id } => edit_terms(write, current, term_id, false),
-        WorkspaceIntent::SaveCourse {
-            draft,
-            term_id,
-            editing,
-        } => save_course(write, current, draft, term_id, editing),
+        WorkspaceIntent::SaveCourse { draft, term_id, editing } => {
+            save_course(write, current, draft, term_id, editing)
+        }
         WorkspaceIntent::DeleteCourseBatch { courses } => {
             delete_course_batch(write, current, courses)
         }
-        WorkspaceIntent::RemoveCatalogPlans {
-            course_ids,
-            term_id,
-        } => remove_course_plans_from_term(write, current, &course_ids, &term_id),
-        WorkspaceIntent::SetCourseOnTimetable {
-            course_id,
-            on_timetable,
-        } => set_course_on_timetable(write, current, &course_id, on_timetable),
+        WorkspaceIntent::RemoveCatalogPlans { course_ids, term_id } => {
+            remove_course_plans_from_term(write, current, &course_ids, &term_id)
+        }
+        WorkspaceIntent::SetCourseOnTimetable { course_id, on_timetable } => {
+            set_course_on_timetable(write, current, &course_id, on_timetable)
+        }
         WorkspaceIntent::AddCatalogCourses { offering_ids } => {
             undo.catalog = Some(add_catalog_courses(write, current, offering_ids)?);
             Ok(())
@@ -672,19 +662,16 @@ fn apply_intent(
             let receipt = undo.catalog.take();
             undo_catalog_courses(write, offering_ids, receipt)
         }
-        WorkspaceIntent::SaveEvent {
-            draft,
-            term_id,
-            editing,
-        } => save_event(write, current, &draft, &term_id, editing).map(|_| ()),
+        WorkspaceIntent::SaveEvent { draft, term_id, editing } => {
+            save_event(write, current, &draft, &term_id, editing).map(|_| ())
+        }
         WorkspaceIntent::DeleteEvent { event } => {
             edited_row(current, "events", &event)?;
             delete_event(write, current, &event.id)
         }
-        WorkspaceIntent::CopyEvents {
-            from_term_id,
-            term_id,
-        } => copy_events(write, current, &from_term_id, &term_id),
+        WorkspaceIntent::CopyEvents { from_term_id, term_id } => {
+            copy_events(write, current, &from_term_id, &term_id)
+        }
         WorkspaceIntent::SaveCalendarException { draft, editing } => {
             save_calendar_exception(write, current, draft, editing)
         }
@@ -694,10 +681,9 @@ fn apply_intent(
                 .delete("calendar_exceptions", &exception.id, None)
                 .map(|_| ())
         }
-        WorkspaceIntent::SetSubscription {
-            subscription_kind,
-            enabled,
-        } => set_subscription(write, current, subscription_kind, enabled),
+        WorkspaceIntent::SetSubscription { subscription_kind, enabled } => {
+            set_subscription(write, current, subscription_kind, enabled)
+        }
         WorkspaceIntent::EditExam {
             exam_key,
             date,
@@ -706,12 +692,7 @@ fn apply_intent(
             room,
             if_changed,
         } => {
-            let correction = exams::ExamCorrection {
-                date,
-                start_time,
-                end_time,
-                room,
-            };
+            let correction = exams::ExamCorrection { date, start_time, end_time, room };
             if if_changed
                 && !exams::correction_changes_exam(current, school, &exam_key, &correction)
             {
@@ -748,12 +729,7 @@ fn apply_intent(
             undo.session = Some(SessionMarkReceipt { key, done });
             Ok(())
         }
-        WorkspaceIntent::SetClassRoom {
-            key,
-            room,
-            scope,
-            seen,
-        } => {
+        WorkspaceIntent::SetClassRoom { key, room, scope, seen } => {
             let mut once = room.trim();
             if scope != RoomScope::Once {
                 save_weekly_room(write, current, school, &key, once, scope)?;
@@ -764,18 +740,11 @@ fn apply_intent(
                 current,
                 school,
                 &key,
-                occurrence::SessionChange::Room {
-                    room: once.to_owned(),
-                    seen,
-                },
+                occurrence::SessionChange::Room { room: once.to_owned(), seen },
             )?;
             save_session(write, current, &done)
         }
-        WorkspaceIntent::DecideSession {
-            review,
-            version,
-            decision,
-        } => {
+        WorkspaceIntent::DecideSession { review, version, decision } => {
             let done = occurrence::review_write(current, school, &review, &version, decision)?;
             save_session(write, current, &done)
         }
@@ -794,10 +763,7 @@ fn apply_intent(
                 }
             }
         }
-        WorkspaceIntent::LinkExam {
-            exam_key,
-            course_id,
-        } => {
+        WorkspaceIntent::LinkExam { exam_key, course_id } => {
             let row = exams::linked_exam_override(
                 current,
                 school,
@@ -822,11 +788,9 @@ fn apply_intent(
         WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
             set_scheduled_task_enabled(write, current, &task_id, enabled)
         }
-        WorkspaceIntent::SaveIntensiveSchedule {
-            course_id,
-            draft,
-            editing,
-        } => save_intensive(write, current, &course_id, draft, editing),
+        WorkspaceIntent::SaveIntensiveSchedule { course_id, draft, editing } => {
+            save_intensive(write, current, &course_id, draft, editing)
+        }
         WorkspaceIntent::SetAssignmentMark {
             assignment_id,
             hidden,
@@ -838,10 +802,9 @@ fn apply_intent(
             occurrence,
             section_id,
         } => record_lesson(write, current, &course_id, occurrence, section_id),
-        WorkspaceIntent::RemoveLessonMark {
-            course_id,
-            occurrence,
-        } => remove_lesson_mark(write, current, &course_id, &occurrence),
+        WorkspaceIntent::RemoveLessonMark { course_id, occurrence } => {
+            remove_lesson_mark(write, current, &course_id, &occurrence)
+        }
         WorkspaceIntent::SetLessonMarks { course_id, marks } => {
             set_lesson_marks(write, current, &course_id, marks)
         }

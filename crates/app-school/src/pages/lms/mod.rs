@@ -72,15 +72,9 @@ pub(crate) fn page_config(html: &str) -> PageConfig {
             .map(|value| value.as_str().to_string())
     };
     PageConfig {
-        sesskey: capture(config_pattern(
-            &SESSKEY,
-            r#""sesskey":"([A-Za-z0-9]{1,64})""#,
-        )),
-        language: capture(config_pattern(
-            &LANGUAGE,
-            r#""language":"([A-Za-z_-]{1,16})""#,
-        ))
-        .unwrap_or_default(),
+        sesskey: capture(config_pattern(&SESSKEY, r#""sesskey":"([A-Za-z0-9]{1,64})""#)),
+        language: capture(config_pattern(&LANGUAGE, r#""language":"([A-Za-z_-]{1,16})""#))
+            .unwrap_or_default(),
     }
 }
 

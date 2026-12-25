@@ -52,9 +52,9 @@ impl Slot {
             {
                 Ok(())
             }
-            _ => Err(RuleError::InvalidInput(
-                "Use whole minutes and an end after the start.".into(),
-            )),
+            _ => {
+                Err(RuleError::InvalidInput("Use whole minutes and an end after the start.".into()))
+            }
         }
     }
 
@@ -172,11 +172,7 @@ impl Lesson {
     pub(crate) fn validate(&self) -> Checked<()> {
         self.when.validate()?;
         if let Some(time) = self.exam.as_ref().and_then(|e| e.time) {
-            Slot {
-                date: self.when.date,
-                time,
-            }
-            .validate()?;
+            Slot { date: self.when.date, time }.validate()?;
         }
         Ok(())
     }

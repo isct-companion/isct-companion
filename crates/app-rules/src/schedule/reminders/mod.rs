@@ -79,17 +79,13 @@ fn notification_plan_with_tracked(
     tracked: &BTreeSet<&str>,
 ) -> Result<NotificationPlan, RuleError> {
     if horizon < now {
-        return Err(RuleError::InvalidInput(
-            "notification horizon must not precede now".into(),
-        ));
+        return Err(RuleError::InvalidInput("notification horizon must not precede now".into()));
     }
     let start_date = parse_civil_date(&tokyo_date(now))?;
     let through_date = parse_civil_date(&tokyo_date(horizon))?;
     let days = (through_date - start_date).num_days();
     if days > 366 {
-        return Err(RuleError::InvalidInput(
-            "notification horizon is too long".into(),
-        ));
+        return Err(RuleError::InvalidInput("notification horizon is too long".into()));
     }
     let language = ContentLanguage::of(workspace);
     let japanese = language == ContentLanguage::Ja;
@@ -100,10 +96,7 @@ fn notification_plan_with_tracked(
     let mut items = Vec::new();
     let preferences = notification_preferences(settings);
     let (classes, exams) = (preferences.classes, preferences.exams);
-    let (class_lead, exam_lead) = (
-        preferences.class_lead_minutes,
-        preferences.exam_lead_minutes,
-    );
+    let (class_lead, exam_lead) = (preferences.class_lead_minutes, preferences.exam_lead_minutes);
     if !(1..=10080).contains(&exam_lead) {
         return Err(RuleError::InvalidInput(
             "Exam reminder time must be between 1 minute and 7 days.".into(),
@@ -231,9 +224,7 @@ fn notification_plan_with_tracked(
         }
     }
     if classes {
-        items.extend(room_changes::notices(
-            workspace, school, language, now, horizon,
-        ));
+        items.extend(room_changes::notices(workspace, school, language, now, horizon));
     }
     if preferences.assignments {
         for assignment in rows::all::<Assignment>(workspace).filter(open_assignment) {
@@ -261,15 +252,9 @@ fn notification_plan_with_tracked(
                     }
                 } else if lead % 60 == 0 {
                     let hours = lead / 60;
-                    format!(
-                        "Due in {hours} {}",
-                        if hours == 1 { "hour" } else { "hours" }
-                    )
+                    format!("Due in {hours} {}", if hours == 1 { "hour" } else { "hours" })
                 } else {
-                    format!(
-                        "Due in {lead} {}",
-                        if lead == 1 { "minute" } else { "minutes" }
-                    )
+                    format!("Due in {lead} {}", if lead == 1 { "minute" } else { "minutes" })
                 };
                 items.push(NotificationItem {
                     key,

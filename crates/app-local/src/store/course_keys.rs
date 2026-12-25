@@ -60,11 +60,7 @@ fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError
 /// The internal id `key` names on this device.
 pub fn lookup(connection: &Connection, key: &str) -> Result<Option<String>, DataError> {
     connection
-        .query_row(
-            "SELECT course_id FROM course_keys WHERE key=?1",
-            [key],
-            |row| row.get(0),
-        )
+        .query_row("SELECT course_id FROM course_keys WHERE key=?1", [key], |row| row.get(0))
         .optional()
         .map_err(DataError::from)
 }
@@ -75,9 +71,7 @@ pub(crate) fn lms_links(connection: &Connection) -> Result<HashMap<u64, String>,
         .prepare_cached("SELECT key, course_id FROM course_keys WHERE key LIKE 'lms:%'")
         .map_err(DataError::from)?;
     let links = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
         .map_err(DataError::from)?
         .filter_map(|row| {
             row.map(|(key, id)| Some((key.strip_prefix("lms:")?.parse().ok()?, id)))

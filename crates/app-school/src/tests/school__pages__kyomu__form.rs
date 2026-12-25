@@ -32,10 +32,7 @@ fn pairs(fields: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn form_data_is_what_the_browser_posts_without_a_submitter() {
-    let checked = |control: FormControl| FormControl {
-        checked: true,
-        ..control
-    };
+    let checked = |control: FormControl| FormControl { checked: true, ..control };
     let select = |name: &str, options: Vec<SelectOption>| FormControl {
         options,
         ..control(Select, "", name, None)
@@ -55,14 +52,8 @@ fn form_data_is_what_the_browser_posts_without_a_submitter() {
             ..control(Input, "text", "off", Some("v"))
         },
         control(Input, "text", "", Some("nameless")),
-        select(
-            "size",
-            vec![option("10", false, false), option("50", false, false)],
-        ),
-        select(
-            "single",
-            vec![option("a", true, false), option("b", true, false)],
-        ),
+        select("size", vec![option("10", false, false), option("50", false, false)]),
+        select("single", vec![option("a", true, false), option("b", true, false)]),
         FormControl {
             multiple: true,
             list_box: true,
@@ -75,10 +66,7 @@ fn form_data_is_what_the_browser_posts_without_a_submitter() {
                 ],
             )
         },
-        select(
-            "skip",
-            vec![option("x", false, true), option("y", false, false)],
-        ),
+        select("skip", vec![option("x", false, true), option("y", false, false)]),
         control(Textarea, "", "note", Some("line")),
     ];
     // Unchecked boxes, buttons, submit and image inputs, disabled and

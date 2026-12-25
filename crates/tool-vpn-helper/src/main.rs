@@ -115,10 +115,7 @@ fn observe(line: &str) -> Observation {
         .and_then(|rest| rest.rsplit_once("', index "))
     {
         if let Ok(index) = index.trim().parse() {
-            return Observation::Device {
-                name: name.to_string(),
-                index,
-            };
+            return Observation::Device { name: name.to_string(), index };
         }
     }
     if let Some(at) = line
@@ -230,11 +227,7 @@ fn handle(reader: impl Read, mut writer: impl Write, cfg: &Config, state: &State
         }
         Err(e) => Reply::error(format!("bad request: {e}")),
     };
-    let _ = writeln!(
-        writer,
-        "{}",
-        serde_json::to_string(&reply).unwrap_or_default()
-    );
+    let _ = writeln!(writer, "{}", serde_json::to_string(&reply).unwrap_or_default());
 }
 
 fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {

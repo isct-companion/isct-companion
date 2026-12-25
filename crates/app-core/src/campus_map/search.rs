@@ -45,11 +45,7 @@ impl Index {
     fn add(&mut self, raw: &str, spelling: Spelling, found: Found) {
         let key = rooms::key(raw);
         if !key.is_empty() {
-            self.entries.push(Entry {
-                key,
-                spelling,
-                found,
-            });
+            self.entries.push(Entry { key, spelling, found });
         }
     }
 

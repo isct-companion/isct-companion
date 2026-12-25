@@ -66,11 +66,8 @@ impl SchoolAuthService {
     fn sync_payload(
         accounts: HashMap<SchoolAuthProfile, SchoolCredentials>,
     ) -> Result<String, SchoolAuthError> {
-        serde_json::to_string(&SchoolCredentialBundle {
-            version: 1,
-            accounts,
-        })
-        .map_err(|_| SchoolAuthError::storage("School credentials could not be encoded."))
+        serde_json::to_string(&SchoolCredentialBundle { version: 1, accounts })
+            .map_err(|_| SchoolAuthError::storage("School credentials could not be encoded."))
     }
 
     fn parse_sync_payload(

@@ -41,10 +41,7 @@ fn file_links_are_stored_without_web_service_path_or_credential() {
         plain_file_url(&format!("{WS_FILE}?forcedownload=1&token=abc")).as_deref(),
         Some(format!("{FILE}?forcedownload=1").as_str())
     );
-    assert_eq!(
-        plain_file_url(&format!("{WS_FILE}?token=abc")).as_deref(),
-        Some(FILE)
-    );
+    assert_eq!(plain_file_url(&format!("{WS_FILE}?token=abc")).as_deref(), Some(FILE));
     // Never another origin, however it looks.
     assert_eq!(
         plain_file_url("https://evil.lms.s.isct.ac.jp/2025/webservice/pluginfile.php/1/x"),
@@ -131,10 +128,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     assert!(!stored.contains("/webservice/pluginfile.php/") && !stored.contains("token="));
     for (_, module) in &modules {
         for file in &module.files {
-            assert_eq!(
-                plain_file_url(&file.url).as_deref(),
-                Some(file.url.as_str())
-            );
+            assert_eq!(plain_file_url(&file.url).as_deref(), Some(file.url.as_str()));
         }
     }
     crate::moodle::validate::validate_course(1, state).unwrap();
@@ -150,10 +144,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
 
     let assign = assign_state(7, &capture("mod_assign_get_submission_status"))
         .expect("the status names the student's attempt");
-    assert!(matches!(
-        assign["submission"].as_str(),
-        Some("open" | "submitted" | "graded")
-    ));
+    assert!(matches!(assign["submission"].as_str(), Some("open" | "submitted" | "graded")));
 
     let discussions = capture("mod_forum_get_forum_discussions");
     assert!(!has_warnings(&discussions));
@@ -165,10 +156,7 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
             !record.body_html.contains("/webservice/pluginfile.php/")
                 && !record.body_html.contains("token=")
         );
-        assert_eq!(
-            record.id,
-            format!("announcement-p{}", id_of(post.get("id")).unwrap())
-        );
+        assert_eq!(record.id, format!("announcement-p{}", id_of(post.get("id")).unwrap()));
         assert!(record
             .source_url
             .ends_with(&format!("?d={}", id_of(post.get("discussion")).unwrap())));

@@ -229,9 +229,7 @@ pub(crate) fn serve(mut writer: impl Write, cfg: &Config, state: &State, bypass:
             }
             if last_beat.is_none_or(|at| now - at >= Duration::from_secs(STANDBY_HEARTBEAT_SECS)) {
                 last_beat = Some(now);
-                let beat = StandbyEvent::Standby {
-                    tunnel: up.is_some(),
-                };
+                let beat = StandbyEvent::Standby { tunnel: up.is_some() };
                 // The app hung up: it quit, crashed or turned standby off.
                 if send(&mut writer, &beat).is_err() {
                     break Ok(());

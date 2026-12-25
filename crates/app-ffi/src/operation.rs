@@ -125,10 +125,7 @@ impl Operation {
     pub(crate) fn new(
         id: u64,
         cancellable: bool,
-    ) -> (
-        Self,
-        watch::Sender<Option<Result<OperationResult, SdkError>>>,
-    ) {
+    ) -> (Self, watch::Sender<Option<Result<OperationResult, SdkError>>>) {
         let (tx, rx) = watch::channel(None);
         (
             Self {
@@ -150,12 +147,8 @@ impl Operation {
     pub fn status(&self) -> Result<OperationStatus, SdkError> {
         Ok(match self.receiver.borrow().as_ref() {
             None => OperationStatus::Pending,
-            Some(Ok(value)) => OperationStatus::Completed {
-                result: value.clone(),
-            },
-            Some(Err(error)) => OperationStatus::Failed {
-                error: error.clone(),
-            },
+            Some(Ok(value)) => OperationStatus::Completed { result: value.clone() },
+            Some(Err(error)) => OperationStatus::Failed { error: error.clone() },
         })
     }
     /// Releases this operation's waiters; the admitted domain operation continues.

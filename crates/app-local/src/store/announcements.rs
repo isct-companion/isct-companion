@@ -39,11 +39,7 @@ pub fn key() -> Key {
 /// The stored alerts; none before the first read.
 pub(super) fn stored(connection: &Connection) -> Result<Vec<Announcement>, DataError> {
     let data: Option<String> = connection
-        .query_row(
-            "SELECT data FROM announcements WHERE format=?1",
-            [STORED],
-            |row| row.get(0),
-        )
+        .query_row("SELECT data FROM announcements WHERE format=?1", [STORED], |row| row.get(0))
         .optional()?;
     data.map_or(Ok(Vec::new()), |data| Ok(serde_json::from_str(&data)?))
 }
@@ -51,11 +47,7 @@ pub(super) fn stored(connection: &Connection) -> Result<Vec<Announcement>, DataE
 /// Whether a read has stored its file, alerts or none.
 pub fn has_stored_file(connection: &Connection) -> Result<bool, DataError> {
     Ok(connection
-        .query_row(
-            "SELECT 1 FROM announcements WHERE format=?1",
-            [STORED],
-            |_| Ok(()),
-        )
+        .query_row("SELECT 1 FROM announcements WHERE format=?1", [STORED], |_| Ok(()))
         .optional()?
         .is_some())
 }
@@ -69,11 +61,7 @@ pub fn store(
     transaction.execute("DELETE FROM announcements WHERE format<>?1", [STORED])?;
     let data = serde_json::to_string(announcements)?;
     let current: Option<String> = transaction
-        .query_row(
-            "SELECT data FROM announcements WHERE format=?1",
-            [STORED],
-            |row| row.get(0),
-        )
+        .query_row("SELECT data FROM announcements WHERE format=?1", [STORED], |row| row.get(0))
         .optional()?;
     if current.as_deref() == Some(data.as_str()) {
         return Ok(0);

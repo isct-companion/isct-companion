@@ -37,3 +37,7 @@ mod driver;
 #[cfg(feature = "ts")]
 pub use driver::declarations;
 pub use driver::{MatrixCameraDriver, MatrixPhotoScan};
+
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod test_support;

@@ -146,10 +146,7 @@ impl Operation {
         if self.level == Level::Confirmed {
             let given = Value::Object(arguments.clone());
             if !person.confirm(&format!("{} {given}\n{}.", self.name(), self.about))? {
-                return Err(CoreFailure::new(
-                    ErrorCode::Cancelled,
-                    "the person did not agree",
-                ));
+                return Err(CoreFailure::new(ErrorCode::Cancelled, "the person did not agree"));
             }
         }
         match &self.run {
@@ -216,14 +213,9 @@ pub fn operations() -> Vec<Operation> {
         }
         .boxed()
     });
-    list.extend(variants::<WorkspaceIntent>(
-        "commit",
-        Level::Local,
-        |core, _, arguments| {
-            async move { answer(&core.workspace.commit(intent(arguments)?).map_err(coded)?) }
-                .boxed()
-        },
-    ));
+    list.extend(variants::<WorkspaceIntent>("commit", Level::Local, |core, _, arguments| {
+        async move { answer(&core.workspace.commit(intent(arguments)?).map_err(coded)?) }.boxed()
+    }));
     list.push(single::<FinderRequest>(
         "courses",
         "search",
@@ -316,12 +308,7 @@ pub fn operations() -> Vec<Operation> {
                     .map_err(coded)?;
             }
             notes
-                .save(
-                    files.store(),
-                    folder,
-                    note.id.unwrap_or_default(),
-                    note.text,
-                )
+                .save(files.store(), folder, note.id.unwrap_or_default(), note.text)
                 .map_err(coded)
         },
     ));
@@ -402,14 +389,9 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, _| async move { answer(&core.campus_printer_status().await) }.boxed(),
     ));
-    list.extend(variants::<ResetScope>(
-        "reset-preview",
-        Level::Read,
-        |core, _, arguments| {
-            async move { answer(&core.reset_preview(parse(arguments)?).await.map_err(coded)?) }
-                .boxed()
-        },
-    ));
+    list.extend(variants::<ResetScope>("reset-preview", Level::Read, |core, _, arguments| {
+        async move { answer(&core.reset_preview(parse(arguments)?).await.map_err(coded)?) }.boxed()
+    }));
     list
 }
 
@@ -592,12 +574,7 @@ fn single<T: JsonSchema>(
     Operation {
         action: action.into(),
         about: about.into(),
-        ..described(
-            domain,
-            level,
-            &Value::Object(input_schema::<T>()),
-            Runs::OnCore(run),
-        )
+        ..described(domain, level, &Value::Object(input_schema::<T>()), Runs::OnCore(run))
     }
 }
 
@@ -621,12 +598,7 @@ where
     Operation {
         action: action.into(),
         about: about.into(),
-        ..described(
-            domain,
-            level,
-            &Value::Object(input_schema::<T>()),
-            Runs::InFolder(run),
-        )
+        ..described(domain, level, &Value::Object(input_schema::<T>()), Runs::InFolder(run))
     }
 }
 

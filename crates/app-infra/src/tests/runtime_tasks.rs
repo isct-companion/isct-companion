@@ -10,27 +10,19 @@ async fn close_rejects_new_work_and_waits_for_existing_work() {
     }));
     tasks.close();
     assert!(!tasks.spawn(async {}));
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(10), tasks.wait())
-            .await
-            .is_err()
-    );
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(10), tasks.wait())
+        .await
+        .is_err());
     send.send(()).unwrap();
     tasks.wait().await;
-    assert_eq!(
-        tasks.run(async { 42 }).await,
-        Err(RuntimeTaskError::Stopped)
-    );
+    assert_eq!(tasks.run(async { 42 }).await, Err(RuntimeTaskError::Stopped));
 }
 
 #[test]
 fn missing_runtime_is_a_recoverable_admission_error() {
     let tasks = RuntimeTasks::default();
     assert!(!tasks.spawn(async {}));
-    assert_eq!(
-        tasks.run(async { 42 }).now_or_never(),
-        Some(Err(RuntimeTaskError::Unavailable))
-    );
+    assert_eq!(tasks.run(async { 42 }).now_or_never(), Some(Err(RuntimeTaskError::Unavailable)));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -53,8 +45,5 @@ async fn worker_failures_are_typed_and_do_not_close_admission() {
     // A worker cancelled from outside is not a panic; it has its own category.
     let worker = tokio::spawn(std::future::pending::<()>());
     worker.abort();
-    assert_eq!(
-        RuntimeTaskError::from(worker.await.unwrap_err()),
-        RuntimeTaskError::Interrupted
-    );
+    assert_eq!(RuntimeTaskError::from(worker.await.unwrap_err()), RuntimeTaskError::Interrupted);
 }

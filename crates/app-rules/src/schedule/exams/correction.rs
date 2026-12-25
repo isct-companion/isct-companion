@@ -67,10 +67,7 @@ pub(super) fn removed_view(
         source: schedule.clone(),
         edited: false,
         mark: None,
-        conflict: Some(ExamConflict {
-            base: schedule,
-            removed: true,
-        }),
+        conflict: Some(ExamConflict { base: schedule, removed: true }),
     })
 }
 
@@ -89,18 +86,14 @@ pub(super) fn apply_override(
     }
     let filled = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
     let clock_value = |value| filled(value).as_deref().and_then(canonical_clock);
-    let (new_date, new_room, new_title) = (
-        filled(&change.date),
-        filled(&change.room),
-        filled(&change.title),
-    );
+    let (new_date, new_room, new_title) =
+        (filled(&change.date), filled(&change.room), filled(&change.title));
     if let Some(date) = &new_date {
         view.date.clone_from(date);
     }
-    let timed = if let (Some(start), Some(end)) = (
-        clock_value(&change.start_time),
-        clock_value(&change.end_time),
-    ) {
+    let timed = if let (Some(start), Some(end)) =
+        (clock_value(&change.start_time), clock_value(&change.end_time))
+    {
         view.start_time = Some(start);
         view.end_time = Some(end);
         view.periods = None;
@@ -159,10 +152,7 @@ pub(super) fn apply_override(
                 three_way(&base, &mine, &theirs) == Conflict
             };
             if date || time || room {
-                view.conflict = Some(ExamConflict {
-                    base,
-                    removed: false,
-                });
+                view.conflict = Some(ExamConflict { base, removed: false });
             }
         }
     }

@@ -90,16 +90,14 @@ impl DesktopRuntime {
         // Core's duties keep these ports until it shuts down.
         core.attach_ports(app_core::ports::PlatformPorts {
             exporter: Some(Arc::new(DesktopExport(app.clone()))),
-            notifications: Some(Arc::new(
-                crate::commands::notifications::DesktopNotifications(app.clone()),
-            )),
+            notifications: Some(Arc::new(crate::commands::notifications::DesktopNotifications(
+                app.clone(),
+            ))),
             cloud: Some(crate::cloud_sync::services(app)),
         });
         // The MCP listener exists only while Allow local agents is on; Core
         // starts, stops and retries it.
-        core.attach_agent_listener(Arc::new(crate::agent_server::AgentListenerPort(
-            app.clone(),
-        )));
+        core.attach_agent_listener(Arc::new(crate::agent_server::AgentListenerPort(app.clone())));
         #[cfg(target_os = "macos")]
         if app.path().resource_dir().is_ok_and(|path| {
             path.parent().is_some_and(|contents| {

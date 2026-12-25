@@ -28,11 +28,7 @@ pub fn put_campus_map(
 /// Units the stored file holds; 0 without one.
 pub fn campus_map_units(connection: &Connection) -> Result<usize, DataError> {
     let units: Option<i64> = connection
-        .query_row(
-            "SELECT units FROM campus_map WHERE format=?1",
-            [FORMAT],
-            |row| row.get(0),
-        )
+        .query_row("SELECT units FROM campus_map WHERE format=?1", [FORMAT], |row| row.get(0))
         .optional()?;
     Ok(units.map_or(0, |units| usize::try_from(units).unwrap_or(0)))
 }
@@ -42,11 +38,7 @@ impl DataStore {
     pub fn campus_map_hash(&self) -> Result<Option<String>, DataError> {
         Ok(self
             .open()?
-            .query_row(
-                "SELECT hash FROM campus_map WHERE format=?1",
-                [FORMAT],
-                |row| row.get(0),
-            )
+            .query_row("SELECT hash FROM campus_map WHERE format=?1", [FORMAT], |row| row.get(0))
             .optional()?)
     }
 
@@ -54,11 +46,9 @@ impl DataStore {
     pub fn campus_map_file(&self) -> Result<Option<(String, Vec<u8>)>, DataError> {
         Ok(self
             .open()?
-            .query_row(
-                "SELECT hash, data FROM campus_map WHERE format=?1",
-                [FORMAT],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            .query_row("SELECT hash, data FROM campus_map WHERE format=?1", [FORMAT], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()?)
     }
 }

@@ -11,10 +11,7 @@ const UNOPENED: &str = "The submission ledger has format 4, which this version c
 
 fn agent_access(store: &DataStore, enabled: bool) {
     store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({"agentAccess":{"enabled":enabled}}),
-        )
+        .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":enabled}}))
         .unwrap();
 }
 
@@ -75,30 +72,10 @@ impl Fixture {
         ))
         .unwrap();
         self.store
-            .write(None, |tx| {
-                subscriptions::apply_reference(tx, Some(&calendar), None)
-            })
+            .write(None, |tx| subscriptions::apply_reference(tx, Some(&calendar), None))
             .unwrap();
     }
 
-    /// A row of `table` as LMS ingest stores it.
-    fn seed_lms(&self, table: &str, value: &serde_json::Value) {
-        self.store
-            .write(None, |transaction| {
-                transaction
-                    .execute(
-                        &format!(
-                            "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
-                             VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)"
-                        ),
-                        rusqlite::params![value["id"].as_str().unwrap(), value.to_string()],
-                    )
-                    .map_err(DataError::from)
-            })
-            .unwrap();
-    }
-
-    /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
         service.commit(intent).unwrap();
@@ -111,33 +88,6 @@ fn monday_morning() -> chrono::DateTime<chrono::Utc> {
 }
 
 #[test]
-fn trace_keeps_validation_write_and_read_shape_together() {
-    let fixture = Fixture::new();
-    let service = fixture.service();
-    let created = service
-        .call(
-            "weekly_event_create",
-            json!({"term":"2026-3Q","title":"Review","days":[1],"startTime":"09:00","endTime":"09:45"}))
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
-    assert!(created.get("rev").is_none());
-
-    let updated = service
-        .call(
-            "weekly_event_update",
-            json!({"id":id,"room":"W9","endTime":"10:00"}),
-        )
-        .unwrap();
-    assert_eq!(updated, json!({"id":id}));
-    let templates = service
-        .call("courses", json!({"year":2026,"quarter":"3Q"}))
-        .unwrap();
-    assert_eq!(templates["events"][0]["room"], "W9");
-    assert_eq!(templates["events"][0]["endTime"], "10:00");
-    assert!(templates["events"][0].get("rev").is_none());
-}
-
-#[test]
 fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     let fixture = Fixture::new();
     let service = fixture.service();
@@ -146,6 +96,20 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
             "weekly_event_create",
             json!({"term":"2026-3Q","title":"Lab","days":[2],"startTime":"13:30","endTime":"15:10"}))
         .unwrap();
+    let id = lab["id"].as_str().unwrap();
+    assert!(lab.get("rev").is_none());
+
+    let updated = service
+        .call("weekly_event_update", json!({"id":id,"room":"W9","endTime":"16:00"}))
+        .unwrap();
+    assert_eq!(updated, json!({"id":id}));
+    let templates = service
+        .call("courses", json!({"year":2026,"quarter":"3Q"}))
+        .unwrap();
+    assert_eq!(templates["events"][0]["room"], "W9");
+    assert_eq!(templates["events"][0]["endTime"], "16:00");
+    assert!(templates["events"][0].get("rev").is_none());
+
     let before = fixture.store.user_rows("personal_events").unwrap();
     for (tool, args) in [
         (
@@ -160,14 +124,8 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
             "weekly_event_create",
             json!({"term":"2026-3Q","title":"No days","startTime":"09:00","endTime":"10:00"}),
         ),
-        (
-            "weekly_event_update",
-            json!({"id":lab["id"],"endTime":"12:00"}),
-        ),
-        (
-            "weekly_event_update",
-            json!({"id":"missing","title":"Ghost"}),
-        ),
+        ("weekly_event_update", json!({"id":lab["id"],"endTime":"12:00"})),
+        ("weekly_event_update", json!({"id":"missing","title":"Ghost"})),
     ] {
         let error = service.call(tool, args.clone()).unwrap_err();
         assert_eq!(error.code(), ErrorCode::InvalidInput, "{args}");
@@ -185,10 +143,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
             )
         })
         .unwrap_err();
-    assert!(matches!(
-        error,
-        AgentWriteError::Data(DataError::InvalidInput(_))
-    ));
+    assert!(matches!(error, AgentWriteError::Data(DataError::InvalidInput(_))));
 
     service
         .call("weekly_event_delete", json!({"id":lab["id"]}))
@@ -223,10 +178,7 @@ fn closed_access_and_unknown_calls_fail_before_mutation() {
         .is_empty());
 
     agent_access(&fixture.store, false);
-    assert!(matches!(
-        service.call("grades", json!({})),
-        Err(AgentError::Disabled)
-    ));
+    assert!(matches!(service.call("grades", json!({})), Err(AgentError::Disabled)));
     assert!(matches!(
         service.call(
             "weekly_event_create",
@@ -266,11 +218,7 @@ fn every_tool_declares_object_schemas_and_its_effect() {
         let changes_school = !matches!(tool.effect, Effect::Read | Effect::LocalWrite);
         assert_eq!(asks, changes_school, "{}", tool.name);
         if asks {
-            assert!(
-                tool.destructive && tool.open_world && !tool.read_only,
-                "{}",
-                tool.name
-            );
+            assert!(tool.destructive && tool.open_world && !tool.read_only, "{}", tool.name);
         }
     }
     let lms_writes = tools()
@@ -321,73 +269,39 @@ fn school_tools_keep_credentials_and_sign_in_out_of_reach() {
     let fixture = Fixture::new();
     let service = fixture.service();
     let lms = |path: &str| format!("https://lms.s.isct.ac.jp{path}");
-    for (tool, args) in [
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": "https://isct.ex-tic.com/auth/session"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "kyomu", "url": lms("/2025/my/")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": "http://lms.s.isct.ac.jp/2025/my/"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "headers": {"Cookie": "MoodleSession=x"}}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "headers": {"authorization": "Bearer x"}}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/user/managetoken.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025//user/%6Danagetoken.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/admin/tool/mobile/launch.php?service=moodle_mobile_app")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/login/logout.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "kyomu", "url": "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "saveAs": "../escape"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "method": "POST"}),
-        ),
-        (
-            "school_send",
-            json!({"site": "lms", "url": lms("/2025/my/"), "method": "GET"}),
-        ),
+    let refused = |tool: &str, args: serde_json::Value| {
+        let error = service.call(tool, args.clone()).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidInput, "{tool} {args}");
+    };
+    for path in [
+        "/2025/user/managetoken.php",
+        "/2025//user/%6Danagetoken.php",
+        "/2025/admin/tool/mobile/launch.php?service=moodle_mobile_app",
+        "/2025/login/logout.php",
     ] {
-        let refused = service.call(tool, args.clone()).unwrap_err();
-        assert_eq!(refused.code(), ErrorCode::InvalidInput, "{args}");
+        refused("school_fetch", json!({"site":"lms","url":lms(path)}));
     }
+    let home = lms("/2025/my/");
+    for args in [
+        json!({"site":"lms","url":"https://isct.ex-tic.com/auth/session"}),
+        json!({"site":"kyomu","url":home}),
+        json!({"site":"lms","url":"http://lms.s.isct.ac.jp/2025/my/"}),
+        json!({"site":"lms","url":home,"headers":{"Cookie":"MoodleSession=x"}}),
+        json!({"site":"lms","url":home,"headers":{"authorization":"Bearer x"}}),
+        json!({"site":"kyomu","url":"https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx"}),
+        json!({"site":"lms","url":home,"saveAs":"../escape"}),
+        json!({"site":"lms","url":home,"method":"POST"}),
+    ] {
+        refused("school_fetch", args);
+    }
+    refused("school_send", json!({"site":"lms","url":home,"method":"GET"}));
     // A request that passes the checks goes to Core's sessions, which
     // send nothing for an account never set up. Tools run on a blocking
     // thread of the shell's runtime, as here.
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let _entered = runtime.enter();
     let unset = service
-        .call(
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/")}),
-        )
+        .call("school_fetch", json!({"site": "lms", "url": lms("/2025/my/")}))
         .unwrap_err();
     assert_eq!(unset.code(), ErrorCode::Unavailable, "{unset}");
     assert_eq!(
@@ -498,19 +412,13 @@ fn plan_add_places_a_multi_quarter_offering_in_each_of_its_quarters() {
             let courses = service
                 .call("courses", json!({"year":2026,"quarter":quarter}))
                 .unwrap();
-            assert_eq!(
-                courses["courses"][0]["offeringId"], "202612346",
-                "{quarter}"
-            );
+            assert_eq!(courses["courses"][0]["offeringId"], "202612346", "{quarter}");
             courses["courses"][0]["id"].clone()
         })
         .into();
     assert_eq!(ids[0], ids[1]);
     service
-        .call(
-            "plan_remove",
-            json!({"offeringId":"202612346","term":"2026-3Q"}),
-        )
+        .call("plan_remove", json!({"offeringId":"202612346","term":"2026-3Q"}))
         .unwrap();
     let removed = service
         .call("courses", json!({"year":2026,"quarter":"3Q"}))
@@ -559,7 +467,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         "folderFiles":null, "resourceUrl":null,
         "visible":true, "source":{"provider":"lms"}
     });
-    fixture.seed_lms("lms_items", &item);
+    app_local::test_support::seed(&fixture.store, "lms_items", &item);
     let detail = service.call("course", json!({"id": course})).unwrap();
     assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
@@ -591,11 +499,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
             };
             tool.run(&cx, args.clone()).unwrap()
         };
-        assert_eq!(
-            answer(&|| load_view(&fixture.store, tool.reads)),
-            answer(&every),
-            "{name}"
-        );
+        assert_eq!(answer(&|| load_view(&fixture.store, tool.reads)), answer(&every), "{name}");
     }
 }
 
@@ -616,7 +520,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
-    fixture.seed_lms("assignments", &assignment);
+    app_local::test_support::seed(&fixture.store, "assignments", &assignment);
     // From its own instant a deadline is over, to agents as on the app's pages.
     fn at_the_deadline() -> chrono::DateTime<chrono::Utc> {
         "2026-10-20T14:59:00Z".parse().unwrap()
@@ -709,9 +613,8 @@ fn seed_personal_schedule(fixture: &Fixture) {
         key: key("2026-10-26"),
         mark: "cancelled".into(),
     });
-    let feed = test_support::exams(include_str!(
-        "../../tests/fixtures/schedule/published-exams.json"
-    ));
+    let feed =
+        test_support::exams(include_str!("../../tests/fixtures/schedule/published-exams.json"));
     fixture
         .store
         .write(None, |tx| subscriptions::apply_exam_feed(tx, &feed))
@@ -738,27 +641,17 @@ fn seed_personal_schedule(fixture: &Fixture) {
         row.as_object_mut()
             .unwrap()
             .extend(change.as_object().unwrap().clone());
-        (id.to_owned(), key(date), row.to_string())
+        row
     };
     let rows = [
         row("moved", "2026-11-16", json!({"date":"2026-12-10"})),
-        row(
-            "broken",
-            "2026-11-09",
-            json!({"periods":[5,3],"title":"Broken"}),
-        ),
+        row("broken", "2026-11-09", json!({"periods":[5,3],"title":"Broken"})),
     ];
     fixture
         .store
         .write(None, |transaction| {
             for row in &rows {
-                transaction
-                    .execute(
-                        "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
-                         VALUES (?1,?2,?3,'seed','2026-10-01T00:00:00Z','sync',1)",
-                        rusqlite::params![row.0, row.1, row.2],
-                    )
-                    .map_err(DataError::from)?;
+                app_local::test_support::seed_row(transaction, "schedule_overrides", row)?;
             }
             Ok::<_, DataError>(())
         })
@@ -793,19 +686,13 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
             .clone()
     };
     let quiz = &day("2026-10-19")[0];
-    assert_eq!(
-        (&quiz["kind"], &quiz["quiz"]),
-        (&json!("exam"), &json!(true))
-    );
+    assert_eq!((&quiz["kind"], &quiz["quiz"]), (&json!("exam"), &json!(true)));
     // Cancelled stays in `schedule` to explain the day, marked as such.
     assert_eq!(day("2026-10-26")[0]["cancelled"], true);
     // The moved class leaves its own date and lands in 4Q.
     assert!(day("2026-11-16").is_empty());
     let moved = &day("2026-12-10")[0];
-    assert_eq!(
-        (&moved["overridden"], &moved["termId"]),
-        (&json!(true), &json!("2026-3Q"))
-    );
+    assert_eq!((&moved["overridden"], &moved["termId"]), (&json!(true), &json!("2026-3Q")));
     // The corrected published exam is on the calendar with the person's room,
     // and the weekly class it replaces stays there cancelled.
     let exam_day = day("2026-11-26");
@@ -854,11 +741,7 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
     let corrected =
         find("reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-MEC.F201-final");
     assert_eq!(
-        (
-            &corrected["room"],
-            &corrected["source"]["room"],
-            &corrected["edited"]
-        ),
+        (&corrected["room"], &corrected["source"]["room"], &corrected["edited"]),
         (&json!("W2"), &json!("W2-401,W2-402"), &json!(true))
     );
     // Listed although the calendar cannot place it.
@@ -868,10 +751,7 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
             .is_none()
     );
     let marked = find(quiz["key"].as_str().unwrap());
-    assert_eq!(
-        (&marked["kind"], &marked["origin"]),
-        (&json!("quiz"), &json!("session"))
-    );
+    assert_eq!((&marked["kind"], &marked["origin"]), (&json!("quiz"), &json!("session")));
 }
 
 /// Why an operation of Core's is not a tool of the MCP server.
@@ -953,10 +833,7 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
         ],
     ),
     ("deletes what the person wrote", &["notes.move"]),
-    (
-        "signing in and out is the person's own, and takes their secrets",
-        &["accounts"],
-    ),
+    ("signing in and out is the person's own, and takes their secrets", &["accounts"]),
 ];
 
 // An operation the app gains is offered to agents or left out on purpose;
@@ -1012,15 +889,9 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
 
     let key = class("2026-11-02")["key"].clone();
     let cancel = json!({"key": key, "mark": "cancelled"});
-    assert_eq!(
-        call("mark_session", cancel.clone()).unwrap(),
-        json!({"changed": true})
-    );
+    assert_eq!(call("mark_session", cancel.clone()).unwrap(), json!({"changed": true}));
     assert_eq!(class("2026-11-02")["cancelled"], true);
-    assert_eq!(
-        call("mark_session", cancel).unwrap(),
-        json!({"changed": false})
-    );
+    assert_eq!(call("mark_session", cancel).unwrap(), json!({"changed": false}));
     call(
         "set_class_room",
         json!({"key": class("2026-10-05")["key"], "room": "W9-1", "scope": "once"}),
@@ -1175,10 +1046,7 @@ async fn sync_tools_tell_what_keeps_a_source_from_being_read() {
         .unwrap();
     let status = service.call("sync_status", json!({})).unwrap();
     let sources = status["sources"].as_array().unwrap();
-    assert!(
-        sources.iter().any(|source| source["source"] == "lms"),
-        "{status}"
-    );
+    assert!(sources.iter().any(|source| source["source"] == "lms"), "{status}");
 }
 
 // A file already in the course folder opens without the school; one that is
@@ -1209,19 +1077,12 @@ fn a_course_file_opens_from_its_folder_or_says_why_not() {
     let _entered = runtime.enter();
     let open = |source: String| {
         service
-            .call(
-                "materials_open",
-                json!({"courseId": course, "source": source}),
-            )
+            .call("materials_open", json!({"courseId": course, "source": source}))
             .unwrap()
     };
     let ready = open(file("notes.txt"));
     assert_eq!(
-        (
-            &ready["state"],
-            &ready["file"]["text"],
-            &ready["file"]["bytes"]
-        ),
+        (&ready["state"], &ready["file"]["text"], &ready["file"]["bytes"]),
         (&json!("ready"), &json!("week one"), &json!(8))
     );
     assert_eq!(

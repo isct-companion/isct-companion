@@ -82,10 +82,7 @@ impl Login {
         let folder = dirs::data_dir()
             .ok_or_else(|| invalid("this system names no data folder"))?
             .join(self.status_folder());
-        Ok(SchoolAuthService::with_status_cache(
-            self.vault(),
-            folder.join(STATUS_FILE),
-        ))
+        Ok(SchoolAuthService::with_status_cache(self.vault(), folder.join(STATUS_FILE)))
     }
 }
 
@@ -133,17 +130,12 @@ fn person_at_terminal() -> Result<(), CoreFailure> {
     if std::io::stdin().is_terminal() {
         Ok(())
     } else {
-        Err(no_terminal(std::io::Error::other(
-            "its input is not a terminal",
-        )))
+        Err(no_terminal(std::io::Error::other("its input is not a terminal")))
     }
 }
 
 fn no_terminal(error: std::io::Error) -> CoreFailure {
-    CoreFailure::new(
-        ErrorCode::Unavailable,
-        format!("this needs a terminal to ask at: {error}"),
-    )
+    CoreFailure::new(ErrorCode::Unavailable, format!("this needs a terminal to ask at: {error}"))
 }
 
 /// The desktop app's data folder: the development app's in a debug build, so

@@ -60,9 +60,7 @@ impl app_rules::error::Coded for SubmissionError {
 /// up, and a file whose size changed by then is not sent.
 pub fn selected_files(paths: Vec<(PathBuf, String)>) -> Result<Vec<UploadFile>, SubmissionError> {
     if paths.is_empty() {
-        return Err(SubmissionError::InvalidInput(
-            "Choose at least one file.".into(),
-        ));
+        return Err(SubmissionError::InvalidInput("Choose at least one file.".into()));
     }
     paths
         .into_iter()
@@ -101,9 +99,9 @@ impl DraftUpload {
         let ended = outcome.wait_for(Option::is_some).await;
         match ended.as_deref() {
             Ok(Some(result)) => result.clone(),
-            _ => Err(SubmissionError::Browser(
-                "The upload stopped before the files went up.".into(),
-            )),
+            _ => {
+                Err(SubmissionError::Browser("The upload stopped before the files went up.".into()))
+            }
         }
     }
 }
@@ -161,9 +159,7 @@ impl PendingSubmission {
         let request = uuid::Uuid::new_v4().to_string();
         let url = upload_url(raw, &request)?.to_string();
         if files.is_empty() {
-            return Err(SubmissionError::InvalidInput(
-                "Choose at least one file.".into(),
-            ));
+            return Err(SubmissionError::InvalidInput("Choose at least one file.".into()));
         }
         let (sender, outcome) = watch::channel(None);
         let upload = DraftUpload {

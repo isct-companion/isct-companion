@@ -6,16 +6,12 @@ use app_rules::workspace::records::string_field;
 /// record ID. Its offering still identifies the course after a device change.
 fn described_offering(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
     let raw: Option<String> = connection
-        .query_row(
-            "SELECT value FROM manual_courses WHERE id=?1 AND source='kyomu'",
-            [id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM manual_courses WHERE id=?1 AND source='kyomu'", [id], |row| {
+            row.get(0)
+        })
         .optional()?;
     match raw {
-        Some(raw) => Ok(app_rules::merge::drafts::offering_key(
-            &serde_json::from_str(&raw)?,
-        )),
+        Some(raw) => Ok(app_rules::merge::drafts::offering_key(&serde_json::from_str(&raw)?)),
         None => Ok(None),
     }
 }

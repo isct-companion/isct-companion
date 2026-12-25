@@ -12,7 +12,7 @@ agent = ["operations", "desktop-workspaces", "app-rules/agent"]
 demo = ["app-infra/demo", "app-rules/demo"]
 campus-map = ["app-rules/campus-map"]
 desktop-workspaces = ["app-rules/desktop-workspaces"]
-test-support = ["app-infra/test-support"]
+test-support = ["app-infra/test-support", "app-rules/test-support"]
 
 [dependencies]
 log = "0.4"
@@ -34,6 +34,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
+app-rules = { path = "../app-rules", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
 
 [lints]

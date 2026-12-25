@@ -13,10 +13,7 @@ fn only_the_address_device_and_campus_route_lines_are_acted_on() {
         Observation::Route("utun7".into())
     );
     // The default route and any other subnet never mark the tunnel as up.
-    assert_eq!(
-        observe("add net 0.0.0.0: gateway utun7"),
-        Observation::Other
-    );
+    assert_eq!(observe("add net 0.0.0.0: gateway utun7"), Observation::Other);
     assert_eq!(observe("add net 131.112.0.0: gateway"), Observation::Other);
     // On Windows the route is read from the table on the adapter named here.
     assert_eq!(
@@ -26,10 +23,7 @@ fn only_the_address_device_and_campus_route_lines_are_acted_on() {
             index: 23
         }
     );
-    assert_eq!(
-        observe("Using Wintun device 'isct-campus', index none"),
-        Observation::Other
-    );
+    assert_eq!(observe("Using Wintun device 'isct-campus', index none"), Observation::Other);
 }
 
 /// A line in the system code page (here GBK, as on a Chinese Windows) once
@@ -69,10 +63,7 @@ fn the_session_end_is_read_from_openconnects_utc_line() {
         Observation::Expires(1_793_696_107)
     );
     assert_eq!(utc_seconds("Thu, 01 Jan 1970 00:00:00 UTC"), Some(0));
-    assert_eq!(
-        utc_seconds("Thu, 29 Feb 2024 23:59:59 UTC"),
-        Some(1_709_251_199)
-    );
+    assert_eq!(utc_seconds("Thu, 29 Feb 2024 23:59:59 UTC"), Some(1_709_251_199));
     // Another zone is not guessed at.
     assert_eq!(
         observe("Session authentication will expire at Tue, 03 Nov 2026 17:55:07 JST"),
@@ -113,10 +104,7 @@ fn inner_with_exited_child(routed: bool) -> Inner {
 fn a_tunnel_whose_openconnect_exited_is_reported_ended() {
     let mut st = inner_with_exited_child(true);
     assert!(reap(&mut st));
-    assert_eq!(
-        state_of(st.routed, st.child.is_some()),
-        HelperState::Disconnected
-    );
+    assert_eq!(state_of(st.routed, st.child.is_some()), HelperState::Disconnected);
     assert_eq!((st.address, st.expires, st.error), (None, None, None));
 }
 
@@ -149,10 +137,7 @@ fn hook(reason: &str, name: &str) -> String {
         let stub = dir.join(tool);
         fs::write(
             &stub,
-            format!(
-                "#!/bin/sh\n{{ echo \"{tool} $*\"; {input}; }} >> '{}'\n",
-                calls.display()
-            ),
+            format!("#!/bin/sh\n{{ echo \"{tool} $*\"; {input}; }} >> '{}'\n", calls.display()),
         )
         .unwrap();
         fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
@@ -192,22 +177,10 @@ fn hook(reason: &str, name: &str) -> String {
 #[test]
 fn a_reconnect_attempt_repins_the_apm_and_withdraws_the_campus_resolvers() {
     let calls = hook("attempt-reconnect", "attempt");
-    assert!(
-        calls.contains("route delete -host 131.112.12.180"),
-        "{calls}"
-    );
-    assert!(
-        calls.contains("route add -host 131.112.12.180 172.20.10.1"),
-        "{calls}"
-    );
-    assert!(
-        calls.contains("remove State:/Network/Service/isct-campus-vpn/DNS"),
-        "{calls}"
-    );
-    assert!(
-        !calls.contains("-net 131.112.0.0/16"),
-        "the tunnel's route stays: {calls}"
-    );
+    assert!(calls.contains("route delete -host 131.112.12.180"), "{calls}");
+    assert!(calls.contains("route add -host 131.112.12.180 172.20.10.1"), "{calls}");
+    assert!(calls.contains("remove State:/Network/Service/isct-campus-vpn/DNS"), "{calls}");
+    assert!(!calls.contains("-net 131.112.0.0/16"), "the tunnel's route stays: {calls}");
     assert!(hook("reconnect", "back").contains("d.add ServerAddresses"));
 }
 
@@ -216,14 +189,8 @@ fn a_reconnect_attempt_repins_the_apm_and_withdraws_the_campus_resolvers() {
 #[test]
 fn a_disconnect_removes_the_pin_the_route_and_the_resolvers() {
     let calls = hook("disconnect", "down");
-    assert!(
-        calls.contains("route delete -net 131.112.0.0/16"),
-        "{calls}"
-    );
-    assert!(
-        calls.contains("route delete -host 131.112.12.180"),
-        "{calls}"
-    );
+    assert!(calls.contains("route delete -net 131.112.0.0/16"), "{calls}");
+    assert!(calls.contains("route delete -host 131.112.12.180"), "{calls}");
     assert!(calls.contains("remove State:/Network"), "{calls}");
 }
 
@@ -250,20 +217,13 @@ fn the_bundled_daemon_runs_its_own_openconnect_and_a_root_owned_hook() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_daemon_plist_runs_the_bundled_helper_interactively() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/assets/app.isctcompanion.vpn.plist"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.isctcompanion.vpn.plist");
     let lint = Command::new("/usr/bin/plutil")
         .arg("-lint")
         .arg(path)
         .output()
         .unwrap();
-    assert!(
-        lint.status.success(),
-        "{}",
-        String::from_utf8_lossy(&lint.stdout)
-    );
+    assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
     let plist = std::fs::read_to_string(path).unwrap();
     assert!(plist.contains("<string>Contents/Resources/resources/vpn/isct-vpn-helper</string>"));
     assert!(plist.contains("<key>ProcessType</key>\n  <string>Interactive</string>"));

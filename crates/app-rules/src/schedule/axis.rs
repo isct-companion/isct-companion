@@ -74,11 +74,7 @@ pub(crate) fn axis_for_occurrences<'a>(
             latest = Some((end_minutes, end));
         }
     }
-    timetable_axis(
-        periods,
-        earliest.map(|(_, at)| at),
-        latest.map(|(_, at)| at),
-    )
+    timetable_axis(periods, earliest.map(|(_, at)| at), latest.map(|(_, at)| at))
 }
 
 /// Every period is one row; a block of two periods is two rows. A class
@@ -111,10 +107,7 @@ pub(crate) fn timetable_axis(
             }
         }
         let height = f64::from(block.periods[1].saturating_sub(block.periods[0]) + 1);
-        stops.push(AxisStop {
-            minutes: start,
-            offset,
-        });
+        stops.push(AxisStop { minutes: start, offset });
         stops.push(AxisStop {
             minutes: end,
             offset: offset + height,
@@ -146,13 +139,7 @@ pub(crate) fn timetable_axis(
                 row.top += lead;
                 row.bottom += lead;
             }
-            stops.insert(
-                0,
-                AxisStop {
-                    minutes: earliest,
-                    offset: 0.0,
-                },
-            );
+            stops.insert(0, AxisStop { minutes: earliest, offset: 0.0 });
             offset += lead;
         }
     }
@@ -160,17 +147,10 @@ pub(crate) fn timetable_axis(
         let latest = clock_minutes(raw)?;
         if latest > last {
             offset += f64::from(latest - last) / pace(periods.last())?;
-            stops.push(AxisStop {
-                minutes: latest,
-                offset,
-            });
+            stops.push(AxisStop { minutes: latest, offset });
         }
     }
-    Ok(TimetableAxis {
-        length: offset,
-        stops,
-        rows,
-    })
+    Ok(TimetableAxis { length: offset, stops, rows })
 }
 
 impl TimetableAxis {

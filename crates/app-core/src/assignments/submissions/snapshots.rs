@@ -87,10 +87,7 @@ impl Snapshots {
             .join(&self.boot)
             .join(uuid::Uuid::now_v7().to_string());
         fs::create_dir_all(&folder)?;
-        let mut capture = Capture {
-            folder,
-            staged: Vec::new(),
-        };
+        let mut capture = Capture { folder, staged: Vec::new() };
         for (index, name) in names.iter().enumerate() {
             let source = submit.join(name);
             let kind = fs::symlink_metadata(&source)?;

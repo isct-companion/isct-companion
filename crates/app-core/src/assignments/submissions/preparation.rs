@@ -132,10 +132,7 @@ impl Preparation {
             self.action.name(),
         );
         for file in &self.files {
-            material.push_str(&format!(
-                "{:?}\t{}\t{}\n",
-                file.name, file.bytes, file.sha256
-            ));
+            material.push_str(&format!("{:?}\t{}\t{}\n", file.name, file.bytes, file.sha256));
         }
         hex_digest(material.as_bytes())
     }
@@ -282,13 +279,9 @@ pub(super) fn supported(rules: &SubmissionRules) -> Result<(), Unsupported> {
 /// what it removes for good.
 pub(super) fn reversibility(action: SubmissionAction, rules: &SubmissionRules) -> Reversibility {
     match action {
-        SubmissionAction::Save => {
-            rules
-                .cutoff
-                .map_or(Reversibility::WhileOpen, |at| Reversibility::UntilCutoff {
-                    at,
-                })
-        }
+        SubmissionAction::Save => rules
+            .cutoff
+            .map_or(Reversibility::WhileOpen, |at| Reversibility::UntilCutoff { at }),
         SubmissionAction::Remove => Reversibility::Irreversible,
     }
 }

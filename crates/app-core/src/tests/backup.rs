@@ -10,10 +10,7 @@ use serde_json::{json, Value};
 /// A settings edit without a form.
 fn change_settings(store: &DataStore, edited: Value) {
     crate::workspace::WorkspaceService::new(store.clone())
-        .commit(crate::workspace::WorkspaceIntent::UpdateSettings {
-            shown: None,
-            edited,
-        })
+        .commit(crate::workspace::WorkspaceIntent::UpdateSettings { shown: None, edited })
         .unwrap();
 }
 
@@ -48,22 +45,12 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
     assert_eq!(settings["notifications"]["examLeadMinutes"], 25);
     let original_value: String = store
         .test_connection()
-        .query_row(
-            "SELECT value FROM settings WHERE key='userPreferences'",
-            [],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM settings WHERE key='userPreferences'", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&original_value).unwrap(),
-        legacy
-    );
+    assert_eq!(serde_json::from_str::<Value>(&original_value).unwrap(), legacy);
     let first = BackupService::new(store).snapshot().unwrap();
     let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
-    assert_eq!(
-        BackupService::new(store.clone()).snapshot().unwrap()["tables"],
-        first["tables"]
-    );
+    assert_eq!(BackupService::new(store.clone()).snapshot().unwrap()["tables"], first["tables"]);
 
     // Its site styles had another shape. Neither they nor one another build
     // synced like that keep the settings from being read and saved.
@@ -123,12 +110,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
             json!({"customization": {"sites": {site: {part: {"text": text, "base": base}}}}}),
         );
     };
-    style(
-        "lms",
-        "css",
-        "a{border-radius:17px}",
-        "a{border-radius:8px}",
-    );
+    style("lms", "css", "a{border-radius:17px}", "a{border-radius:8px}");
     style(
         "syllabus",
         "css",
@@ -154,10 +136,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     // A mark that is off again shows nothing, and a course counts once
     // however many records describe it.
     let put = |table, row| laptop.store.put_user_record(table, row).unwrap();
-    put(
-        "assignment_marks",
-        json!({"id": "off", "sourceKey": "lms:1", "hidden": false}),
-    );
+    put("assignment_marks", json!({"id": "off", "sourceKey": "lms:1", "hidden": false}));
     put(
         "course_overrides",
         json!({"id": "color", "sourceKey": "c1", "courseId": "c1", "color": "#123456", "title": "Mine"}),
@@ -167,18 +146,8 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
     put("schedule_overrides", exam("Calculus retake"));
-    style(
-        "lms",
-        "css",
-        "a{border-radius:17px}",
-        "a{border-radius:17px}",
-    );
-    style(
-        "syllabus",
-        "css",
-        "a{border-radius:17px}\n",
-        "a{border-radius:17px}\n",
-    );
+    style("lms", "css", "a{border-radius:17px}", "a{border-radius:17px}");
+    style("syllabus", "css", "a{border-radius:17px}\n", "a{border-radius:17px}\n");
     style("lms", "js", "a();\r\nb();", "");
     // Another weekday at the same hours is another time.
     put(
@@ -195,10 +164,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .unwrap()
         .iter()
         .map(|section| &section["effect"]);
-    assert_eq!(
-        effects.collect::<Vec<_>>(),
-        ["returned", "changed", "removed"]
-    );
+    assert_eq!(effects.collect::<Vec<_>>(), ["returned", "changed", "removed"]);
     for (section, title) in [(0, "deleted by mistake"), (2, "added after")] {
         let items = &sections[section]["items"];
         assert_eq!(items.as_array().unwrap().len(), 1, "{sections}");
@@ -277,11 +243,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .backup
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
-    assert_eq!(
-        preview(),
-        app_local::store::RestoreChanges::default(),
-        "it did what it said"
-    );
+    assert_eq!(preview(), app_local::store::RestoreChanges::default(), "it did what it said");
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
     assert_eq!(exam_reminders(&laptop), true);
     let restored = laptop.backup.snapshot().unwrap();
@@ -296,17 +258,11 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     );
 
     phone.sync_in(&restored);
-    assert_eq!(
-        phone.events(),
-        ["deleted by mistake", "kept", "offline on the phone"]
-    );
+    assert_eq!(phone.events(), ["deleted by mistake", "kept", "offline on the phone"]);
     assert_eq!(exam_reminders(&phone), true);
     // The old copy arriving late cannot undo the restore.
     phone.sync_in(&old);
-    assert_eq!(
-        phone.events(),
-        ["deleted by mistake", "kept", "offline on the phone"]
-    );
+    assert_eq!(phone.events(), ["deleted by mistake", "kept", "offline on the phone"]);
 }
 
 /// A pass of daily maintenance leaves a copy of the user tables outside the
@@ -315,14 +271,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
 fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
     let fixture = Fixture::default();
     fixture.add_event("kept outside the store");
-    fixture
-        .store
-        .test_connection()
-        .execute_batch(
-            "INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-               VALUES('lms-course:42','{}','hash','2026-10-01T00:00:00Z','school',1);",
-        )
-        .unwrap();
+    app_local::test_support::seed(&fixture.store, "lms_courses", &json!({"id":"lms-course:42"}));
     cleanup::Maintenance::new(fixture.store.clone(), Vec::new())
         .pass(app_infra::clock::now())
         .unwrap();
@@ -334,10 +283,7 @@ fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
     let document =
         app_rules::workspace::backup::parse_import(&std::fs::read_to_string(path).unwrap())
             .unwrap();
-    assert_eq!(
-        document["tables"]["personal_events"][0]["title"],
-        "kept outside the store"
-    );
+    assert_eq!(document["tables"]["personal_events"][0]["title"], "kept outside the store");
     assert!(document["tables"].get("lms_courses").is_none());
 }
 
@@ -365,10 +311,7 @@ fn a_restored_clear_holds_on_a_device_that_never_saw_the_item() {
         .unwrap();
     phone.sync_in(&with);
     let rows = phone.store.user_rows("course_overrides").unwrap();
-    assert!(
-        !rows[0]["extraClasses"].to_string().contains("2026-05-01"),
-        "{rows:?}"
-    );
+    assert!(!rows[0]["extraClasses"].to_string().contains("2026-05-01"), "{rows:?}");
     // Restoring it again changes nothing.
     let version = || cloud::version(&phone.backup.snapshot().unwrap()).unwrap();
     let restore = || {

@@ -32,12 +32,6 @@ fn exam_paths_select_their_own_feed_kind() {
         exam_scope("exam-week-classes/graduate/2026-2q.json", 2026, classes),
         Some(("graduate".into(), "2q".into()))
     );
-    assert_eq!(
-        exam_scope("exam-week-classes/graduate/2026-2q.json", 2026, exams),
-        None
-    );
-    assert_eq!(
-        exam_scope("exam/graduate/2026-2q.json", 2026, classes),
-        None
-    );
+    assert_eq!(exam_scope("exam-week-classes/graduate/2026-2q.json", 2026, exams), None);
+    assert_eq!(exam_scope("exam/graduate/2026-2q.json", 2026, classes), None);
 }

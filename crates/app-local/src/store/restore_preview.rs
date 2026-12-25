@@ -144,9 +144,7 @@ fn color(value: &Value) -> Option<RestoreText> {
     value
         .as_str()
         .filter(|color| is_hex_color(color))
-        .map(|color| RestoreText::Color {
-            color: color.into(),
-        })
+        .map(|color| RestoreText::Color { color: color.into() })
 }
 fn switch(on: bool) -> RestoreText {
     label(if on {
@@ -764,12 +762,7 @@ fn fields(table: &str, row: &Value) -> Fields {
 fn preference<'a>(
     key: &str,
     value: &Value,
-) -> (
-    &'a str,
-    Option<&'a str>,
-    Option<&'a str>,
-    Option<RestoreText>,
-) {
+) -> (&'a str, Option<&'a str>, Option<&'a str>, Option<RestoreText>) {
     let minutes = |value: &Value| {
         value.as_u64().map(|minutes| match minutes {
             0 => "0 min".to_owned(),

@@ -2,36 +2,42 @@ use crate::schedule::alternation::{class_group_choices, Alternation, Turn};
 use crate::schedule::lesson_plan::course_classes;
 use crate::schedule::occurrence::{occurrences_on_date, planning_week, AgendaOptions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
+use crate::test_support::{course, quarter, stored, stored_rows};
 use crate::views::lecture_list::lecture_list;
-use crate::views::tests::{course, resolve_day_agenda, stored, stored_rows};
+use crate::views::tests::resolve_day_agenda;
 use serde_json::{json, Value};
 
 fn workspace() -> Value {
-    json!({
-        "currentTerm":"2026-3Q", "selectedTerm":"2026-3Q",
-        "courses":[course(json!({"id":"ex","termId":"2026-3Q","offeringId":"202600215","title":"Exercises in Physics II English Class","code":"LAS.P106","color":"#526e91",
-            "meetings":[{"days":[5],"periods":[7,8],"startTime":"15:25","endTime":"17:05","room":"M-B107"}]}))],
-        "memberships":stored_rows("memberships", json!([
+    let mut data = crate::test_support::workspace();
+    for field in ["currentTerm", "selectedTerm"] {
+        data[field] = json!("2026-3Q");
+    }
+    data["courses"] = json!([course(
+        json!({"id":"ex","termId":"2026-3Q","offeringId":"202600215","title":"Exercises in Physics II English Class","code":"LAS.P106","color":"#526e91",
+            "meetings":[{"days":[5],"periods":[7,8],"startTime":"15:25","endTime":"17:05","room":"M-B107"}]})
+    )]);
+    data["memberships"] = stored_rows(
+        "memberships",
+        json!([
             {"id":"m3","termId":"2026-3Q","courseId":"ex","status":"lms-member"},
             {"id":"m4","termId":"2026-4Q","courseId":"ex","status":"lms-member"}
-        ])),
-        "planItems":[], "events":[], "intensiveSchedules":[], "exceptions":[],
-        "scheduleOverrides":[], "exams":[],
-        "classSchedules":[{"id":"class-schedule:2026:2026-LAS.P106-EN","academicYear":2026,"courseCode":"LAS.P106",
-            "offeringIds":["202600215"],"quarters":["3Q","4Q"],"sourceIds":["pdf"],"sessions":[
-                {"date":"2026-10-02","kind":"orientation"},
-                {"date":"2026-10-16","kind":"exercise","group":"red","number":"3Q-1"},
-                {"date":"2026-10-23","kind":"exercise","group":"white","number":"3Q-1"},
-                {"date":"2026-11-27","kind":"exam"},
-                {"date":"2026-12-04","kind":"no-class"}
-            ]}],
-        "academicCalendar":[
-            {"id":"calendar:2026:quarter-start:3Q","academicYear":2026,"quarter":"3Q","date":"2026-09-28","type":"quarter-start","teachingRanges":[{"start":"2026-10-01","end":"2026-11-24"}]},
-            {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","date":"2026-12-02","type":"quarter-end"},
-            {"id":"calendar:2026:quarter-start:4Q","academicYear":2026,"quarter":"4Q","date":"2026-12-03","type":"quarter-start"},
-            {"id":"calendar:2026:quarter-end:4Q","academicYear":2026,"quarter":"4Q","date":"2027-02-08","type":"quarter-end"}
-        ]
-    })
+        ]),
+    );
+    data["classSchedules"] = json!([{"id":"class-schedule:2026:2026-LAS.P106-EN","academicYear":2026,"courseCode":"LAS.P106",
+    "offeringIds":["202600215"],"quarters":["3Q","4Q"],"sourceIds":["pdf"],"sessions":[
+        {"date":"2026-10-02","kind":"orientation"},
+        {"date":"2026-10-16","kind":"exercise","group":"red","number":"3Q-1"},
+        {"date":"2026-10-23","kind":"exercise","group":"white","number":"3Q-1"},
+        {"date":"2026-11-27","kind":"exam"},
+        {"date":"2026-12-04","kind":"no-class"}
+    ]}]);
+    let mut fall = quarter(2026, "3Q", "2026-09-28", "2026-12-02");
+    fall[0]["teachingRanges"] = json!([{"start":"2026-10-01","end":"2026-11-24"}]);
+    data["academicCalendar"] = fall
+        .into_iter()
+        .chain(quarter(2026, "4Q", "2026-12-03", "2027-02-08"))
+        .collect();
+    data
 }
 
 fn blocks(workspace: &Value, term: &str, date: &str) -> Vec<Occurrence> {
@@ -105,15 +111,9 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         // Without a published schedule the shared block stays weekly.
         assert!(!alternation(shared).scheduled && alternation(shared).turn.is_none());
         let pair = alternation(shared).pair.as_ref().unwrap();
-        assert_eq!(
-            (pair[0].course_id.as_str(), pair[1].course_id.as_str()),
-            ("ex", "lab")
-        );
+        assert_eq!((pair[0].course_id.as_str(), pair[1].course_id.as_str()), ("ex", "lab"));
         // The pair is not a clash, but another course in the slot still is.
-        assert_eq!(
-            shared.conflict_with.as_deref(),
-            Some(&["Seminar".to_owned()][..])
-        );
+        assert_eq!(shared.conflict_with.as_deref(), Some(&["Seminar".to_owned()][..]));
     };
     check(&resolve_day_agenda(&data, "2026-3Q", "2026-10-30"));
     let week = planning_week(&data, &Default::default(), "2026-3Q").unwrap();

@@ -72,10 +72,7 @@ fn response(status: http::StatusCode, content_type: &str) -> http::response::Bui
     http::Response::builder()
         .status(status)
         .header(http::header::CONTENT_TYPE, content_type)
-        .header(
-            http::header::CACHE_CONTROL,
-            "private, max-age=0, must-revalidate",
-        )
+        .header(http::header::CACHE_CONTROL, "private, max-age=0, must-revalidate")
         .header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(http::header::ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
         .header(http::header::ACCESS_CONTROL_ALLOW_HEADERS, "Range")
@@ -168,9 +165,9 @@ fn serve(path: &Path, range: Option<&http::HeaderValue>, digest: &str) -> http::
     };
     // Reading from the same handle as metadata also avoids a replacement race.
     // PDF/media range requests must not allocate/read the whole cached file.
-    let (offset, length) = requested.as_ref().map_or((0, size), |range| {
-        (*range.start(), range.end() - range.start() + 1)
-    });
+    let (offset, length) = requested
+        .as_ref()
+        .map_or((0, size), |range| (*range.start(), range.end() - range.start() + 1));
     let Ok(length) = usize::try_from(length) else {
         return error(Reason::Network, None);
     };

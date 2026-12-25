@@ -229,9 +229,7 @@ impl NativeBrowser {
         });
         // Without the operation loop every command would be queued and never run.
         if !started {
-            return Err(BrowserError::Unavailable(
-                "The school view queue could not start.".into(),
-            ));
+            return Err(BrowserError::Unavailable("The school view queue could not start.".into()));
         }
         Ok(this)
     }
@@ -485,11 +483,7 @@ impl NativeBrowser {
                 (shown.map(|id| id.site), p.bounds)
             })
             .unwrap_or_default();
-        host::Placement {
-            shown,
-            bounds,
-            focus,
-        }
+        host::Placement { shown, bounds, focus }
     }
     /// The site in front, which a key pressed in a view is for: a sign-in view
     /// stands in for other sites than its own.
@@ -540,10 +534,7 @@ impl NativeBrowser {
                 Some(view) => Some(step(&view.page)),
                 None => p.popups.get(&id).map(|popup| step(&popup.page)),
             })?;
-        Some(PageId {
-            browser: id,
-            sequence,
-        })
+        Some(PageId { browser: id, sequence })
     }
     pub(crate) fn current_page(&self, id: BrowserId) -> Option<PageId> {
         self.page(id, false)
@@ -554,22 +545,13 @@ impl NativeBrowser {
     /// Records a popup Core just registered, before its first report.
     pub(crate) fn popup_opened(&self, id: BrowserId) {
         if let Ok(mut p) = self.presentation.lock() {
-            p.popups.insert(
-                id,
-                PopupRecord {
-                    page: AtomicU64::new(0),
-                },
-            );
+            p.popups.insert(id, PopupRecord { page: AtomicU64::new(0) });
         }
     }
     /// A page of a view or popup loaded: its next page.
     pub(crate) fn loaded(&self, id: BrowserId, url: Url) {
         if let (Some(page), Some(listener)) = (self.next_page(id), self.listener()) {
-            listener.page_loaded(PageLoaded {
-                page,
-                cause: None,
-                url,
-            });
+            listener.page_loaded(PageLoaded { page, cause: None, url });
         }
     }
     /// The popup's page or window closed it.
@@ -673,11 +655,7 @@ impl NativeBrowser {
                 if let Some(listener) = weak.upgrade().and_then(|n| n.listener()) {
                     // WebKit does not expose a request ID here. Never label a late
                     // callback with the most recently dispatched action.
-                    listener.page_loaded(PageLoaded {
-                        page,
-                        cause: None,
-                        url,
-                    });
+                    listener.page_loaded(PageLoaded { page, cause: None, url });
                 }
             }),
             download: Arc::new(move |event| download(&download_weak, id, event)),
@@ -783,10 +761,7 @@ impl NativeBrowser {
             let _ = sender.send(handle);
         });
         if let Err(error) = installed {
-            log::error!(
-                "[school-web] {:?} WebKit host unavailable: {error}",
-                id.site
-            );
+            log::error!("[school-web] {:?} WebKit host unavailable: {error}", id.site);
             return None;
         }
         // `create` runs off the main thread, so waiting here cannot block it.
@@ -805,9 +780,7 @@ impl NativeBrowser {
         apart: bool,
     ) -> Result<(), BrowserError> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let host = SiteHost {
-            native: Arc::downgrade(self),
-        };
+        let host = SiteHost { native: Arc::downgrade(self) };
         let webview = view.clone();
         view.with_webview(move |platform| {
             let _ = sender.send(host::install(&platform, webview, id, apart, host));
@@ -936,11 +909,7 @@ impl Browser<SchoolSite> for NativeBrowser {
                 p.covered.remove(&id);
             }
         }
-        log::info!(
-            "[school-web] {:?} view {} covered={covered}",
-            id.site,
-            id.generation
-        );
+        log::info!("[school-web] {:?} view {} covered={covered}", id.site, id.generation);
         self.send(Operation::Present)
     }
     fn shutdown(&self) -> BrowserFuture<'_, ()> {

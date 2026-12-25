@@ -84,19 +84,11 @@ impl<Old, New: Clone, View: Debug + PartialEq> Migration<Old, New, View> {
         assert_eq!(first, b.settle(reverse), "sync order changed the result");
         a.sync_all(ORDER);
         a.reopen(i);
-        assert_eq!(
-            first,
-            a.agreed(),
-            "repeated sync and reopen changed the result"
-        );
+        assert_eq!(first, a.agreed(), "repeated sync and reopen changed the result");
         for world in [&a, &b] {
             (self.edit)(world.copies[i].service(), next.clone());
         }
-        assert_eq!(
-            a.settle(ORDER),
-            b.settle(ORDER),
-            "the same next edit diverged"
-        );
+        assert_eq!(a.settle(ORDER), b.settle(ORDER), "the same next edit diverged");
     }
 }
 
@@ -137,7 +129,7 @@ impl<View: Debug + PartialEq> Replicas<View> {
     }
 
     fn import(&mut self, doc: &Value) -> WorkspaceService {
-        let service = replica_of("migration", doc);
+        let service = replica_of(doc);
         self.folders.push(service.store.directory().to_owned());
         service
     }
@@ -185,11 +177,7 @@ impl<View: Debug + PartialEq> Replicas<View> {
         let (store, created) = DataStore::initialize_dir(dir).unwrap();
         assert!(!created);
         let reopened = WorkspaceService::new(store);
-        assert_eq!(
-            before,
-            (self.read)(&reopened.read_back().unwrap()),
-            "reopen on device {i}"
-        );
+        assert_eq!(before, (self.read)(&reopened.read_back().unwrap()), "reopen on device {i}");
         self.copies.insert(i, Replica::New(reopened));
     }
 
@@ -215,19 +203,11 @@ impl<View: Debug + PartialEq> Replicas<View> {
         let read = |device: &WorkspaceService| (self.read)(&device.read_back().unwrap());
         let expected = read(self.copies[0].service());
         for (i, copy) in self.copies.iter().enumerate().skip(1) {
-            assert_eq!(
-                expected,
-                read(copy.service()),
-                "device {i} differs from device 0"
-            );
+            assert_eq!(expected, read(copy.service()), "device {i} differs from device 0");
         }
         let doc = self.copies[0].export();
         let fresh = self.import(&doc);
-        assert_eq!(
-            expected,
-            (self.read)(&fresh.read_back().unwrap()),
-            "fresh import"
-        );
+        assert_eq!(expected, (self.read)(&fresh.read_back().unwrap()), "fresh import");
         expected
     }
 }

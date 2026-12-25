@@ -27,12 +27,7 @@ fn origin_label(uri: &str) -> String {
 /// is on screen; any other is answered without accepting, as a closed dialog
 /// would be.
 pub(super) fn show_dialog(key: u64) {
-    let Some(Pending::Dialog {
-        args,
-        deferral,
-        ctx,
-    }) = take(key)
-    else {
+    let Some(Pending::Dialog { args, deferral, ctx }) = take(key) else {
         return;
     };
     let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
@@ -88,12 +83,7 @@ fn run_dialog(
         }
         COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT => {
             unsafe {
-                MessageBoxW(
-                    Some(owner),
-                    &HSTRING::from(message),
-                    &HSTRING::from(title),
-                    MB_OK,
-                )
+                MessageBoxW(Some(owner), &HSTRING::from(message), &HSTRING::from(title), MB_OK)
             };
             Some(String::new())
         }
@@ -219,22 +209,8 @@ fn prompt_template(title: &str, message: &str) -> Vec<u32> {
         EDIT,
         "",
     );
-    item(
-        &mut words,
-        BS_DEFPUSHBUTTON | WS_TABSTOP,
-        [129, 72, 50, 14],
-        1,
-        BUTTON,
-        "OK",
-    );
-    item(
-        &mut words,
-        WS_TABSTOP,
-        [183, 72, 50, 14],
-        2,
-        BUTTON,
-        "Cancel",
-    );
+    item(&mut words, BS_DEFPUSHBUTTON | WS_TABSTOP, [129, 72, 50, 14], 1, BUTTON, "OK");
+    item(&mut words, WS_TABSTOP, [183, 72, 50, 14], 2, BUTTON, "Cancel");
     if words.len() % 2 == 1 {
         words.push(0);
     }

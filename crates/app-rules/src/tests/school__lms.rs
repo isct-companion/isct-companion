@@ -4,9 +4,7 @@ use super::*;
 /// a lookalike host, another scheme or port, or an address carrying a user.
 #[test]
 fn the_lms_origin_is_matched_exactly() {
-    assert!(lms_url(
-        "https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=42"
-    ));
+    assert!(lms_url("https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=42"));
     assert!(lms_url("https://lms.s.isct.ac.jp/2025/my/"));
     for other in [
         "https://evil.lms.s.isct.ac.jp/2026/mod/resource/view.php?id=42",
@@ -23,14 +21,8 @@ fn the_lms_origin_is_matched_exactly() {
 #[test]
 fn school_text_loses_one_level_of_escaping_and_nothing_else() {
     for (school, shown) in [
-        (
-            "Archaeology &amp; Anthropology C",
-            "Archaeology & Anthropology C",
-        ),
-        (
-            "&lt;b&gt; &quot;x&quot; &apos;y&apos;&nbsp;z",
-            "<b> \"x\" 'y' z",
-        ),
+        ("Archaeology &amp; Anthropology C", "Archaeology & Anthropology C"),
+        ("&lt;b&gt; &quot;x&quot; &apos;y&apos;&nbsp;z", "<b> \"x\" 'y' z"),
         ("&#39;x&#39; &#x41; &#12354;&#x3044;", "'x' A あい"),
         (
             "Archaeology &amp; Biological Anthropology C",

@@ -18,9 +18,7 @@ pub struct PartialFiles {
 
 impl Default for PartialFiles {
     fn default() -> Self {
-        Self {
-            sequence: AtomicU64::new(1),
-        }
+        Self { sequence: AtomicU64::new(1) }
     }
 }
 

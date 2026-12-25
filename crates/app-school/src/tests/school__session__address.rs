@@ -51,10 +51,7 @@ fn automation_reaches_adapter_sites_and_identity_providers_only() {
         ("https://isct.ex-tic.com/", SchoolSite::SciencePortal),
         ("https://portal.isct.ac.jp/", SchoolSite::SciencePortal),
         ("https://portal.titech.ac.jp/", SchoolSite::TokyoPortal),
-        (
-            "https://portal.nap.gsic.titech.ac.jp/",
-            SchoolSite::TokyoPortal,
-        ),
+        ("https://portal.nap.gsic.titech.ac.jp/", SchoolSite::TokyoPortal),
         ("https://rp.nap.gsic.titech.ac.jp/", SchoolSite::TokyoPortal),
         ("https://mailv4.m.titech.ac.jp/", SchoolSite::TokyoMail),
         ("https://kyomu0.gakumu.titech.ac.jp/", SchoolSite::Kyomu),
