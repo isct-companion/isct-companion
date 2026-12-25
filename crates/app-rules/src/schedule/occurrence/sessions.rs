@@ -373,7 +373,7 @@ impl<'a> CourseSessions<'a> {
 
     /// The course, the position and the meeting a weekly session's key
     /// names: by its time, or by the position the old format's keys give.
-    fn weekly_meeting(&self, key: &str) -> Option<(&Course, usize, &Meeting)> {
+    pub(super) fn weekly_meeting(&self, key: &str) -> Option<(&Course, usize, &Meeting)> {
         let date = key_date(key)?;
         let named = key.strip_suffix(date)?.strip_suffix('-')?;
         self.courses.iter().find_map(|course| {

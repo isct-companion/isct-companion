@@ -240,8 +240,8 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
 /// does before it writes (slotledger `7crxyp`).
 fn convert(data: &mut Value) {
     let school = SchoolReads::fixture(data);
-    let stored = occurrence::LegacyRows::default();
-    let conversion = occurrence::convert_legacy_sessions(data, &school, &stored).unwrap();
+    let conversion =
+        occurrence::convert_legacy_sessions(data, &school, &legacy_rows(data)).unwrap();
     if conversion.is_empty() {
         return;
     }
@@ -263,6 +263,45 @@ fn convert(data: &mut Value) {
                 listed.retain(|date| date.as_str().is_none_or(|date| !dates.contains(date)));
             }
         }
+    }
+}
+
+/// The old-format rows a store would hand the conversion, with the write
+/// history a merge reads: the session rows as stored, and each course's
+/// overlay as a row saved before them.
+fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
+    use crate::schedule::session_diff::Stamp;
+    let history = |kind: &str, row: &Value| {
+        let written = crate::merge::edit_history::written(kind, row);
+        let stamp = |(ms, rev, device)| Stamp(ms, rev, device);
+        occurrence::StoredHistory {
+            fields: written
+                .fields
+                .into_iter()
+                .map(|(u, at)| (u, stamp(at)))
+                .collect(),
+            deleted: written.deleted.map(stamp),
+        }
+    };
+    let overrides = data["scheduleOverrides"].as_array().into_iter().flatten();
+    let courses = data["courses"].as_array().into_iter().flatten();
+    occurrence::LegacyRows {
+        schedule_overrides: overrides
+            .map(|row| (row.clone(), history("schedule_overrides", row)))
+            .collect(),
+        course_overrides: courses
+            .filter(|course| course["overrides"].is_object())
+            .map(|course| {
+                let mut row = course["overrides"].clone();
+                row["id"] = json!(format!("{}-overlay", course["id"].as_str().unwrap()));
+                row["courseId"] = course["id"].clone();
+                row["rev"] = json!(1);
+                row["updatedAt"] = json!("2026-03-01T00:00:00Z");
+                row["updatedBy"] = json!("test");
+                let at = history("course_overrides", &row);
+                (row, at)
+            })
+            .collect(),
     }
 }
 
@@ -5361,6 +5400,30 @@ fn a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere() {
         item.fields,
         item.candidates
     );
+}
+
+/// An old change of a class the school no longer holds that day names that
+/// lesson, gone: converted, it waits for the person rather than staying in
+/// the old format. One of a date the person added and took out since is
+/// theirs to drop, and goes.
+#[test]
+fn a_converted_change_of_a_class_gone_since_waits_for_the_person() {
+    let mut w = workspace();
+    w["courses"][0]["meetings"][0]["validTo"] = json!("2026-04-19");
+    w["scheduleOverrides"] = stored_rows(
+        "scheduleOverrides",
+        json!([
+            {"id":"gone","targetKey":"course-weekly-0-2026-04-20","mark":"quiz"},
+            {"id":"dropped","targetKey":"course-extra-2026-04-21","mark":"quiz"}
+        ]),
+    );
+    convert(&mut w);
+    assert!(w["scheduleOverrides"].as_array().unwrap().is_empty());
+    assert!(resolve_day_agenda(&w, "2026-1Q", "2026-04-20").is_empty());
+    let waiting = reviews(&w);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].issue, occurrence::SessionIssue::Missing);
+    assert_eq!(waiting[0].changed.mark, SessionMark::Quiz);
 }
 
 /// A class the person removed in the old format, the only change on its

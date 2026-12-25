@@ -258,6 +258,26 @@ fn a_lesson_added_where_the_published_one_was_moved_away_is_a_second_lesson() {
     assert!(a.conflicts[0].reference.added);
 }
 
+/// The school publishing the very lesson the person added agrees with them:
+/// one lesson shows, the published one, and nothing waits.
+#[test]
+fn a_lesson_the_school_publishes_where_the_person_added_it_is_one_lesson() {
+    let before = series(&[1]);
+    let added = empty()
+        .change(&before.extra(&empty(), at(2)).unwrap(), room("lab"))
+        .unwrap();
+    let after = base([published(at(1), "initial"), published(at(2), "lab")]);
+    let a = after.resolve(&added).unwrap();
+    assert!(a.conflicts.is_empty());
+    let on_two: Vec<_> = a
+        .sessions
+        .iter()
+        .filter(|s| s.shown.when == at(2))
+        .collect();
+    assert_eq!(on_two.len(), 1);
+    assert!(on_two[0].source.is_some());
+}
+
 #[test]
 fn insertion_and_removal_change_position_only_even_after_a_personal_move() {
     let s = at(8);
@@ -316,6 +336,17 @@ fn concurrent_publication_only_reviews_the_touched_field_and_rechecks_the_answer
             published(at(5), "initial"),
         ])
     };
+    // The school publishing the person's own room agrees with them: it
+    // shows, and nothing waits.
+    let same = new("mine");
+    let agreed = same.resolve(&u).unwrap();
+    assert!(agreed.conflicts.is_empty());
+    let mine = agreed
+        .sessions
+        .iter()
+        .find(|s| s.reference.original == at(3));
+    assert_eq!(mine.unwrap().shown.room.as_deref(), Some("mine"));
+    // Changed again to another room, the two differ: the field waits.
     let n = new("official");
     let a = n.resolve(&u).unwrap();
     let c = &a.conflicts[0];

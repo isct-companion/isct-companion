@@ -28,38 +28,39 @@ pub(crate) struct Handled {
     pub dates: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// Where a unit of a converted change comes from: an old session change, by
-/// its key, and the field of it whose write time the unit keeps (none for a
-/// unit the conversion derives); or a date a course's `extraClasses` added.
+/// The old input a converted record holds: an old session change, by its
+/// key, or a date a course's `extraClasses` added.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Origin {
-    Change {
-        key: String,
-        field: Option<&'static str>,
-    },
-    Added {
-        course: String,
-        date: String,
-    },
+    Change { key: String },
+    Added { course: String, date: String },
 }
 
-/// The origin of each unit of each lesson the old format changes.
-pub(crate) type Origins = BTreeMap<Target, BTreeMap<&'static str, Origin>>;
+/// One converted record (slotledger `7crxyp`): what one old input says on its
+/// own, about the lesson it names. Old inputs of one lesson are records of
+/// one lesson, which a read merges field by field like any other.
+#[derive(Clone, Debug)]
+pub(crate) struct Converted {
+    pub origin: Origin,
+    pub target: Target,
+    pub delta: Delta,
+}
 
 /// What the one-time conversion of the old session format writes
 /// (slotledger `7crxyp`, `j3nsh5`): new session records, the old session
 /// rows they now hold, to be deleted, and the added dates they hold, to leave
-/// each course's `extraClasses`. A change the conversion cannot place stays
-/// as it is and is tried again on the next conversion.
+/// each course's `extraClasses`.
 ///
-/// A record is the same whichever device converts it, and however often
-/// (`converted`): its id comes from the old rows it holds and each of its
-/// fields keeps the time the person wrote or cleared it there. Converting is
-/// no edit of the person's, so an edit another device made since, the removal
-/// of the record included, stays the later one; and an old change the person
-/// took back before converting becomes a removed record, so another device's
-/// copy of it does not come back. A retired old row is marked `converted`, so
-/// its removal is not taken for the person's.
+/// Each old input becomes one record of its own (`converted`), the same
+/// whichever device converts it, and however often: its id comes from that
+/// input alone and each of its fields keeps the time the person wrote or
+/// cleared it there. Converting is no edit of the person's, so an edit
+/// another device made since, the removal of the record included, stays the
+/// later one; and an old change the person took back before converting
+/// becomes a removed record, so another device's copy of it does not come
+/// back. A retired old row is marked `converted`, so its removal is not
+/// taken for the person's. An old change no lesson takes any longer names
+/// its own lesson, which is gone: it waits for the person.
 #[derive(Debug, Default)]
 pub struct SessionConversion {
     pub records: Vec<Value>,
@@ -84,34 +85,23 @@ pub fn convert_legacy_sessions(
     use crate::workspace::contracts::ScheduleOverride;
     use crate::workspace::rows;
     let mut handled = Handled::default();
-    let mut layers = BTreeMap::<String, (UserEdits, Origins)>::new();
+    let old = Stored::new(workspace, stored);
+    let mut records = BTreeMap::<String, Value>::new();
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        for (course, (user, origins)) in sessions.legacy_layers(&mut handled)? {
-            let (into, from) = layers
-                .entry(course.clone())
-                .or_insert_with(|| (UserEdits::empty(&course), Origins::new()));
-            for (target, delta) in &user.changes {
-                *into = into.put(*target, delta.clone());
-            }
-            for (target, units) in origins {
-                from.entry(target).or_default().extend(units);
+        for (course, (_, converted)) in sessions.legacy_layers(&mut handled)? {
+            for one in converted {
+                let row = old.record(&course, &one)?;
+                let id = row["id"].as_str().unwrap_or_default().to_owned();
+                records.insert(id, row);
             }
         }
     }
     let mut conversion = SessionConversion {
         converted_dates: handled.dates,
+        records: records.into_values().collect(),
         ..SessionConversion::default()
     };
-    let old = Stored::new(workspace, stored);
-    for (course, (user, origins)) in layers {
-        for (target, delta) in user.changes {
-            let units = origins.get(&target).cloned().unwrap_or_default();
-            conversion
-                .records
-                .push(old.record(&course, target, delta, &units)?);
-        }
-    }
     conversion.records.extend(old.withdrawn()?);
     conversion.retired = rows::all::<ScheduleOverride>(workspace)
         .filter(|row| handled.keys.contains(&row.change.target_key))
@@ -120,25 +110,21 @@ pub fn convert_legacy_sessions(
     Ok(conversion)
 }
 
-/// Notes `origin` as where every unit of the lesson `at` came from that
-/// differs between `before` and `after`.
-fn note(
-    origins: &mut Origins,
-    before: &UserEdits,
-    after: &UserEdits,
-    at: Target,
-    origin: impl Fn(&str) -> Origin,
-) {
-    let was = before.changes.get(&at).cloned().unwrap_or_default();
+/// What `after` says of the lesson `at` that `under` does not: the units of
+/// it that differ, with `after`'s values.
+fn alone(under: &UserEdits, after: &UserEdits, at: Target) -> Delta {
+    let was = under.changes.get(&at).cloned().unwrap_or_default();
     let now = after.changes.get(&at).cloned().unwrap_or_default();
+    let mut delta = Delta::default();
     for unit in Delta::units() {
         let (mut a, mut b) = (Delta::default(), Delta::default());
         a.copy_unit(unit, &was);
         b.copy_unit(unit, &now);
         if a != b {
-            origins.entry(at).or_default().insert(unit, origin(unit));
+            delta.copy_unit(unit, &now);
         }
     }
+    delta
 }
 
 /// The field of an old session change a unit of the person's layer holds;
@@ -157,13 +143,14 @@ pub(super) fn old_field(unit: &str) -> Option<&'static str> {
 
 impl CourseSessions<'_> {
     /// The old format's changes and added dates as the person's layer, by
-    /// course, with where each unit came from (the one-time conversion).
+    /// course, and the record each makes on its own (the one-time
+    /// conversion).
     /// Each course is read over the whole term, as a write reads it, so a
     /// converted change records the lessons either side of it in the term.
     fn legacy_layers(
         &self,
         handled: &mut Handled,
-    ) -> Result<BTreeMap<String, (UserEdits, Origins)>, RuleError> {
+    ) -> Result<BTreeMap<String, (UserEdits, Vec<Converted>)>, RuleError> {
         let mut days = BTreeSet::new();
         for (key, change) in &self.changes {
             days.extend(key_date(key).and_then(|date| parse_civil_date(date).ok()));
@@ -181,11 +168,19 @@ impl CourseSessions<'_> {
         for date in joined(&self.legacy_links(), days) {
             courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
         }
-        courses.extend(
-            self.changes
-                .keys()
-                .filter_map(|key| self.legacy_running(key)?.course_id),
-        );
+        // A course whose lesson an old change names is read, whether or not
+        // that lesson is still published.
+        courses.extend(self.changes.keys().filter_map(|key| {
+            let named = |course: &&crate::workspace::contracts::Course| {
+                ["-weekly-", "-extra-"]
+                    .iter()
+                    .any(|kind| key.starts_with(&format!("{}{kind}", course.meta.id)))
+            };
+            self.courses
+                .iter()
+                .find(named)
+                .map(|row| row.meta.id.clone())
+        }));
         let mut layers = BTreeMap::new();
         for course in courses {
             let dates = self.term_reach(&course, Some(&UserEdits::empty(&course)));
@@ -230,16 +225,16 @@ impl CourseSessions<'_> {
     }
 
     /// The person's layer the stored changes and added dates of the old
-    /// format make for the course (slotledger `j3nsh5`): what the one-time
-    /// conversion writes as records, and where each of their units came
-    /// from.
+    /// format make for the course (slotledger `j3nsh5`), as a read shows them
+    /// before the conversion; and the record each of them makes on its own,
+    /// which the conversion writes.
     fn legacy_user(
         &self,
         course: &str,
         day: CourseDay,
         dates: &BTreeSet<NaiveDate>,
         handled: &mut Handled,
-    ) -> Result<(UserEdits, Origins), RuleError> {
+    ) -> Result<(UserEdits, Vec<Converted>), RuleError> {
         use crate::schedule::session_diff::Availability;
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
         let published = |slot: Slot| Target {
@@ -288,9 +283,14 @@ impl CourseSessions<'_> {
             ..Draft::default()
         };
         let mut user = UserEdits::empty(course);
-        let mut origins = Origins::new();
+        let mut converted = Vec::new();
+        // What the records made so far say of each lesson: what the next old
+        // change of it is read over, as it was saved over them.
+        let mut so_far = UserEdits::empty(course);
         // A weekly session the old format drew only because a change marked
-        // it as running, on a day teaching another weekday's timetable.
+        // it as running, on a day teaching another weekday's timetable: a
+        // lesson of the person's own, in that change's record.
+        let mut running = BTreeSet::new();
         for (key, _) in &saved {
             let Some(block) = self.legacy_running(key) else {
                 continue;
@@ -305,16 +305,13 @@ impl CourseSessions<'_> {
                 continue;
             };
             let at = Target { slot, added: true };
-            let next = user
-                .change(&form, room(&block.room))
-                .unwrap_or_else(|_| user.clone());
-            let origin = |_: &str| Origin::Change {
-                key: (*key).clone(),
-                field: Some("mark"),
+            let Ok(made) = none.change(&form, room(&block.room)) else {
+                continue;
             };
-            note(&mut origins, &user, &next, at, origin);
-            user = next;
+            so_far = so_far.put(at, made.changes.get(&at).cloned().unwrap_or_default());
+            user = user.change(&form, room(&block.room)).unwrap_or(user);
             targets.insert((*key).clone(), at);
+            running.insert((*key).clone());
         }
         for (slot, block) in day.added {
             let at = published(slot);
@@ -323,7 +320,7 @@ impl CourseSessions<'_> {
                 .entry(course.to_owned())
                 .or_default()
                 .insert(block.date.clone());
-            let origin = |_: &str| Origin::Added {
+            let origin = Origin::Added {
                 course: course.to_owned(),
                 date: block.date.clone(),
             };
@@ -336,21 +333,32 @@ impl CourseSessions<'_> {
                 // An added date on a day the calendar cancelled the class
                 // marks that session as running.
                 targets.insert(block.key.clone(), at);
-                let next = edit(&base, &user, at, mark_draft(SessionMark::Class))
-                    .unwrap_or_else(|_| user.clone());
-                note(&mut origins, &user, &next, at, origin);
-                user = next;
+                let running = mark_draft(SessionMark::Class);
+                user = edit(&base, &user, at, running.clone()).unwrap_or(user);
+                if let Ok(made) = edit(&base, &none, at, running) {
+                    so_far = so_far.put(at, made.changes.get(&at).cloned().unwrap_or_default());
+                    converted.push(Converted {
+                        origin,
+                        target: at,
+                        delta: alone(&none, &made, at),
+                    });
+                }
                 continue;
             }
             match own(slot) {
                 Some(form) => {
                     let mine = Target { slot, added: true };
                     targets.insert(block.key.clone(), mine);
-                    let next = user
-                        .change(&form, room(&block.room))
-                        .unwrap_or_else(|_| user.clone());
-                    note(&mut origins, &user, &next, mine, origin);
-                    user = next;
+                    user = user.change(&form, room(&block.room)).unwrap_or(user);
+                    if let Ok(made) = none.change(&form, room(&block.room)) {
+                        let delta = alone(&none, &made, mine);
+                        so_far = so_far.put(mine, delta.clone());
+                        converted.push(Converted {
+                            origin,
+                            target: mine,
+                            delta,
+                        });
+                    }
                 }
                 // The course meets there already: the date is that session.
                 None => {
@@ -359,20 +367,83 @@ impl CourseSessions<'_> {
             }
         }
         for (key, change) in saved {
-            let Some(&at) = targets.get(key) else {
+            let placed = targets
+                .get(key)
+                .and_then(|&at| Some((at, apply_change(&base, &user, at, change)?)));
+            let Some((at, next)) = placed else {
+                if let Some(gone) = self.unplaced(&base, course, key, change) {
+                    handled.keys.insert(key.clone());
+                    converted.extend(gone);
+                }
                 continue;
             };
-            if let Some(next) = apply_change(&base, &user, at, change) {
-                let origin = |unit: &str| Origin::Change {
-                    key: key.clone(),
-                    field: old_field(unit),
-                };
-                note(&mut origins, &user, &next, at, origin);
-                user = next;
-                handled.keys.insert(key.clone());
-            }
+            user = next;
+            handled.keys.insert(key.clone());
+            // The change's own record: what it says over the records made
+            // so far of its lesson, the lesson the person added included.
+            // One that made its lesson holds that lesson too.
+            let under = so_far.within(|target| *target == at);
+            let Some(mine) = apply_change(&base, &under, at, change) else {
+                continue;
+            };
+            let over = if running.contains(key) { &none } else { &under };
+            so_far = so_far.put(at, mine.changes.get(&at).cloned().unwrap_or_default());
+            converted.push(Converted {
+                origin: Origin::Change { key: key.clone() },
+                target: at,
+                delta: alone(over, &mine, at),
+            });
         }
-        Ok((user, origins))
+        Ok((user, converted))
+    }
+
+    /// The record of an old change of `course` no lesson takes: on the slot
+    /// its weekly meeting had that day, where no lesson of the course is
+    /// now, a lesson that is no more, so it waits for the person
+    /// (`Issue::Missing`). One on a date the person added and took out since
+    /// is theirs to drop: it goes with no record (Some(None)). None leaves
+    /// the change as it is: another course's, or one whose meeting is gone
+    /// or whose slot another lesson holds, which nothing names for sure.
+    fn unplaced(
+        &self,
+        published: &Base,
+        course: &str,
+        key: &str,
+        change: &ScheduleChange,
+    ) -> Option<Option<Converted>> {
+        use crate::schedule::session_diff::{Availability, Feed, Published, Source};
+        let date = key_date(key)?;
+        if key == format!("{course}-extra-{date}") {
+            return Some(None);
+        }
+        let (row, _, meeting) = self.weekly_meeting(key)?;
+        if row.meta.id != course {
+            return None;
+        }
+        let (start, end) = super::super::times::meeting_clock(meeting, &self.periods).ok()?;
+        let slot = Slot {
+            date: parse_civil_date(date).ok()?,
+            time: clock_time(Some(&start), Some(&end))?,
+        };
+        if published.get(published.canonical(slot)).is_some() {
+            return None;
+        }
+        let feed = Feed {
+            source: Source::Derived,
+            slot,
+            facts: Some(Published::default()),
+        };
+        let gone = Base::fold(course, &self.periods, Availability::Complete, vec![feed]).ok()?;
+        let at = Target { slot, added: false };
+        let none = UserEdits::empty(course);
+        let made = apply_change(&gone, &none, at, change)?;
+        Some(Some(Converted {
+            origin: Origin::Change {
+                key: key.to_owned(),
+            },
+            target: at,
+            delta: alone(&none, &made, at),
+        }))
     }
 }
 

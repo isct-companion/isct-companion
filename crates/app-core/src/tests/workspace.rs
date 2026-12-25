@@ -3074,11 +3074,21 @@ fn an_added_date_a_moved_class_also_holds_waits_for_the_person() {
         .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
         .unwrap();
     let current = a.read_back().unwrap();
-    let added = rows(&current.workspace, "sessionRecords")
+    // The added date and its quiz are records of one lesson of the person's.
+    let added: Vec<_> = rows(&current.workspace, "sessionRecords")
         .unwrap()
-        .find(|r| is_live(r) && r["target"]["added"] == true && r["target"]["slot"]["date"] == date)
-        .expect("the added date was lost");
-    assert_eq!(added["mark"]["mine"], "quiz");
+        .filter(|r| {
+            is_live(r) && r["target"]["added"] == true && r["target"]["slot"]["date"] == date
+        })
+        .collect();
+    assert!(
+        added.iter().any(|r| r["presence"]["mine"] == true),
+        "the added date was lost"
+    );
+    assert!(
+        added.iter().any(|r| r["mark"]["mine"] == "quiz"),
+        "its quiz was lost"
+    );
     assert!(!rows(&current.workspace, "scheduleOverrides")
         .unwrap()
         .any(is_live));

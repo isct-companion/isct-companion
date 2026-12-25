@@ -18,6 +18,65 @@ person says about a lesson is each field from the record that wrote it last
 
 Code: `src/schedule/session_diff/` (the resolver and the stored record), `src/schedule/occurrence/lessons/` (the agenda's reading, writes and the old format's conversion).
 
+### The states, and what each does
+
+Three premises decide every case below. The latest write across devices is
+what is true. The school and the subscriptions mostly come to what the person
+already knows, so where they differ the person decides. And the person's
+changes are kept to the fewest: one the school comes to agree with stops
+mattering, silently.
+
+**One device: a field.** A change keeps the value the lesson had when the
+person changed it (the base) beside the person's own.
+
+| The published value now | Result | Test |
+| --- | --- | --- |
+| The base | The person's value shows; nothing waits | `concurrent_publication_only_reviews_the_touched_field_and_rechecks_the_answer` |
+| The person's value | Agreement: it shows, nothing waits | same |
+| Neither | The field waits for the person (`Fields`) | same; `a_room_the_school_changes_under_the_persons_is_flagged` |
+
+Agreement is read, never written: the person's value stays stored, and a
+later published value that differs from both waits for them again.
+
+**One device: a lesson.**
+
+| The person's change | The school since | Result | Test |
+| --- | --- | --- | --- |
+| A move | Moved the lesson to the same place | Agreement | `equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a_choice` |
+| A removal | Removed it too, nothing near to take its place | Agreement | `a_converted_removal_the_school_also_made_waits_for_nothing` |
+| A lesson of their own | Published the same lesson | The published one shows | `a_lesson_the_school_publishes_where_the_person_added_it_is_one_lesson` |
+| Any | Took the lesson away | Waits, with the lessons it may belong to (`Missing`) | `a_mark_whose_lesson_moved_away_waits_until_the_person_attaches_it` |
+| A move | Onto a lesson that takes place | Both wait (`Occupied`) | `equal_moves_are_quiet_but_overlapping_replacements_and_competing_moves_need_a_choice` |
+| A move | Onto one that does not take place | The move takes its slot | `a_course_has_one_session_per_slot_in_one_state` |
+| Two changes | Merged their lessons into one | Each waits (`Ambiguous`) | `a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere` |
+| None | States one field two ways | The lesson shows, flagged (`Unsettled`, not listed) | `a_weekly_meeting_and_an_intensive_day_disagreeing_show_one_flagged_lesson` |
+
+**Two devices, offline of each other.** Each field merges by its later write;
+a removal is a write.
+
+| One device | The other | Result | Test |
+| --- | --- | --- | --- |
+| A field | Another field | Both hold | `first_changes_of_one_lesson_on_two_devices_both_show` |
+| A field | The same field | The later holds | `three_devices_keep_independent_changes_and_one_atomic_time_in_every_order` |
+| Removes the change | A later field | The change is back, with that field | `a_newer_mark_brings_back_a_change_removed_on_another_device` |
+| A field, then clears the last one | An earlier field | The change is gone | `clearing_the_last_field_after_an_offline_quiz_removes_the_change` |
+| Chooses a lesson for a change | Chooses another, later | The later choice, whole | `two_devices_choosing_lessons_for_one_change_keep_the_newer_choice`, `a_later_attachment_*` |
+| Chooses a lesson | A field the change never held | Both hold | `a_quiz_marked_offline_follows_the_change_to_the_lesson_chosen` |
+| A choice, on a change of two records | Another choice | Every record readable, the later choice whole | `a_change_in_two_records_*` |
+
+**The old format, converted.** Every old input becomes the record it says on
+its own, the same on every device.
+
+| Old input | Converted | Test |
+| --- | --- | --- |
+| A change, on one device or several, over any timetable | One record, its id from the old row alone | `one_old_change_converted_over_two_timetables_*` |
+| A field cleared in the old version | Cleared, as of then | `a_cancellation_cleared_before_converting_stays_cleared` |
+| A change deleted in the old version | A removed record | `a_cancellation_deleted_before_converting_stays_deleted` |
+| A change converted later elsewhere, after a newer edit | The newer edit holds | `a_later_conversion_keeps_*` |
+| A change whose lesson is gone that day | Waits (`Missing`) | `a_converted_change_of_a_class_gone_since_waits_for_the_person` |
+| A change of an added date taken out since | Dropped | same |
+| Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
+
 ### Finding a lesson again: keys, reads and writes
 
 Decision: `ftq4h5`. Code: `src/schedule/occurrence/lessons/mod.rs`.
@@ -170,7 +229,7 @@ before.
 | A date added where the person moved another session to | A lesson of the person's own; the two in one slot wait for the person |
 | A weekly session marked as running on a day teaching another weekday's timetable | A lesson of the person's own at its usual time and room: the published layer draws no session for the mark |
 | A date added over a session, then moved away itself | The one session the two make moves with it |
-| Several records on one slot | Applied in the order they were saved, so each field holds the latest saved value, as synced records do |
+| Several records on one slot | A record each; each field holds the latest saved value, as synced records do |
 
 Why a room change does not make a replaced session run: the person changed
 its room, not its state. The state is a field of its own, and the published
@@ -186,11 +245,18 @@ say when the session was published. It is placed where the old format shows
 it: the meeting at that position now. If a meeting was put before it since,
 the old format already showed the change on the new first meeting, and the
 conversion keeps it there rather than guess another; it moves nothing the
-person sees. A change no session takes stays as it is and is tried again.
+person sees. A change whose meeting has no lesson that day any more becomes
+a record of that lesson, gone, and waits for the person; one of an added date
+the person took out since is dropped. Only a change nothing names for sure (a
+meeting position past the course's meetings, or a slot another lesson holds)
+stays as it is and is tried again.
 
-Converting is no edit of the person's. A converted record's id comes from the
-old rows it holds alone (a lesson the person added from its added date), never
-from the timetable a device converts it with, and each of its fields keeps the
+Converting is no edit of the person's. Each old input (a change, an added
+date) becomes one record of its own: what it says on its own, read over the
+records of the inputs saved before it on that lesson; a read merges the
+records of one lesson field by field, as it merges any. A record's id comes
+from its old input alone, never from the timetable a device converts it with,
+and each of its fields keeps the
 time the person wrote it in its old row (the row's edit time where it kept
 none), so every device and every copy that converts the same old change makes
 the same record: an edit another device made to it since, or its removal,

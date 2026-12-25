@@ -3,9 +3,9 @@
 //! person wrote and cleared them, and a removed record for an old change the
 //! person took back before converting. Every device and copy converting the
 //! same old rows writes the same records.
-use super::legacy::{old_field, Origin};
+use super::legacy::{old_field, Converted, Origin};
 use crate::error::RuleError;
-use crate::schedule::session_diff::{record_content, Delta, Record, Stamp, Target};
+use crate::schedule::session_diff::{record_content, Delta, Record, Stamp};
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::records::not_deleted;
 use serde_json::{json, Map, Value};
@@ -94,90 +94,66 @@ impl<'a> Stored<'a> {
         }
     }
 
-    /// When the person wrote what `origin` gave a unit, and the old row: the
-    /// field's own time in that row, or the row's latest write. None for a
-    /// row whose write history this device does not hold.
-    fn written(&self, origin: &Origin) -> Option<(Stamp, &Value)> {
-        let (row, history, unit) = match origin {
-            Origin::Change { key, field } => {
-                let (row, history) = self.change(key)?;
-                (row, history?, field.map(str::to_owned))
-            }
-            Origin::Added { course, date } => {
-                let (row, history) = self.overlay(course)?;
-                (row, history, Some(format!("extraClasses/{date}")))
-            }
-        };
-        let latest = || history.fields.values().max().cloned();
-        let at = unit
-            .and_then(|unit| history.fields.get(&unit).cloned())
-            .or_else(latest)?;
-        Some((at, row))
+    /// The old row of `origin`, and its write history where this device
+    /// holds it.
+    fn row(&self, origin: &Origin) -> Option<(&Value, Option<&StoredHistory>)> {
+        match origin {
+            Origin::Change { key } => self.change(key),
+            Origin::Added { course, .. } => self
+                .overlay(course)
+                .map(|(row, history)| (row, Some(history))),
+        }
     }
 
-    /// The converted record of the person's change `delta` to `target`, its
-    /// units from the old inputs `units` names. A unit the record holds keeps
-    /// when the person wrote it; one an old change of it last cleared keeps
-    /// when they cleared it, so another device's older copy of the value
-    /// stays cleared.
-    pub(super) fn record(
-        &self,
-        course: &str,
-        target: Target,
-        delta: Delta,
-        units: &BTreeMap<&'static str, Origin>,
-    ) -> Result<Value, RuleError> {
+    /// When the person wrote or cleared the `unit` of a record `origin`
+    /// makes: its field's own time in the old row, or the row's latest write
+    /// (an added date's, for every unit of its lesson).
+    fn written(origin: &Origin, history: &StoredHistory, unit: &str) -> Option<Stamp> {
+        let field = match origin {
+            Origin::Change { .. } => old_field(unit).map(str::to_owned),
+            Origin::Added { date, .. } => Some(format!("extraClasses/{date}")),
+        };
+        field
+            .and_then(|field| history.fields.get(&field))
+            .or_else(|| history.fields.values().max())
+            .cloned()
+    }
+
+    /// The record one old input makes (`Converted`). A unit it holds keeps
+    /// when the person wrote it; one its old change cleared keeps when they
+    /// cleared it, so another device's older copy of the value stays cleared.
+    pub(super) fn record(&self, course: &str, one: &Converted) -> Result<Value, RuleError> {
         let record = Record {
-            target,
-            delta,
+            target: one.target,
+            delta: one.delta.clone(),
             at: Stamp::default(),
             written: BTreeMap::new(),
         };
         let mut row = record_content(course, &record)?;
         let mut fields = BTreeMap::<String, Stamp>::new();
-        let mut edited: Option<(Stamp, &Value)> = None;
-        for unit in Delta::units().filter(|unit| record.delta.has_unit(unit)) {
-            let Some((at, from)) = units.get(unit).and_then(|origin| self.written(origin)) else {
-                continue;
-            };
-            if edited.as_ref().is_none_or(|(latest, _)| at > *latest) {
-                edited = Some((at.clone(), from));
-            }
-            fields.insert(unit.into(), at);
-        }
-        let changes: BTreeSet<&str> = units
-            .values()
-            .filter_map(|origin| match origin {
-                Origin::Change { key, .. } => Some(key.as_str()),
-                Origin::Added { .. } => None,
-            })
-            .collect();
-        for key in changes {
-            let Some((_, Some(history))) = self.change(key) else {
-                continue;
-            };
-            for unit in Delta::units().filter(|unit| !record.delta.has_unit(unit)) {
-                let cleared = old_field(unit).and_then(|field| history.fields.get(field));
-                if let Some(at) = cleared {
-                    let held = fields.entry(unit.into()).or_insert_with(|| at.clone());
-                    *held = held.clone().max(at.clone());
+        let found = self.row(&one.origin);
+        if let Some((_, Some(history))) = found {
+            for unit in Delta::units() {
+                let held = one.delta.has_unit(unit);
+                let cleared = !held
+                    && matches!(one.origin, Origin::Change { .. })
+                    && old_field(unit).is_some_and(|field| history.fields.contains_key(field));
+                if held || cleared {
+                    let at = Self::written(&one.origin, history, unit);
+                    fields.extend(at.map(|at| (unit.to_owned(), at)));
                 }
             }
-        }
-        // The lesson the record names was the old change's from the start.
-        if let Some((at, _)) = &edited {
-            for unit in ["courseId", "target", "nearby"] {
-                if row.get(unit).is_some() {
+            // The lesson the record names was the old input's from the start.
+            if let Some(at) = fields.values().max().cloned() {
+                for unit in ["courseId", "target"] {
                     fields.entry(unit.into()).or_insert_with(|| at.clone());
                 }
             }
         }
-        let sources: BTreeSet<String> =
-            units.values().map(|origin| self.identity(origin)).collect();
-        row["id"] = record_id(&sources, course, Some(target))?.into();
-        let (updated_at, updated_by) = edited
-            .as_ref()
-            .map(|(_, from)| (from["updatedAt"].clone(), from["updatedBy"].clone()))
+        row["id"] = record_id(&self.identity(&one.origin))?.into();
+        let (updated_at, updated_by) = found
+            .map(|(old, _)| (old["updatedAt"].clone(), old["updatedBy"].clone()))
+            .filter(|(at, _)| at.is_string())
             .unwrap_or_else(|| (epoch().into(), "".into()));
         row["updatedAt"] = updated_at;
         row["updatedBy"] = updated_by;
@@ -245,7 +221,7 @@ impl<'a> Stored<'a> {
         at: &Stamp,
         deleted: Option<String>,
     ) -> Result<Option<Value>, RuleError> {
-        let id = record_id(&BTreeSet::from([source.to_owned()]), course, None)?;
+        let id = record_id(source)?;
         if self.known.contains(id.as_str()) {
             return Ok(None);
         }
@@ -291,28 +267,10 @@ fn added(row: &str, date: &str) -> String {
     format!("course_overrides/{row}/{date}")
 }
 
-/// The id of the record the old inputs `sources` make. A lesson the person
-/// added is named by its added date, whatever old changes of it say; any
-/// other by the old changes it holds. Neither depends on the timetable a
-/// device reads them with. Only a record with no old input of its own is
-/// named by its course and lesson.
-fn record_id(
-    sources: &BTreeSet<String>,
-    course: &str,
-    target: Option<Target>,
-) -> Result<String, RuleError> {
-    let dates: BTreeSet<&String> = sources
-        .iter()
-        .filter(|source| source.starts_with("course_overrides/"))
-        .collect();
-    let named = if !dates.is_empty() {
-        json!(["session-record", dates])
-    } else if !sources.is_empty() {
-        json!(["session-record", sources])
-    } else {
-        json!(["session-record", course, target])
-    };
-    let hash = crate::workspace::versions::content_hash(&named)?;
+/// The id of the record the old input `source` makes, on every device and
+/// over any timetable: from that input alone.
+fn record_id(source: &str) -> Result<String, RuleError> {
+    let hash = crate::workspace::versions::content_hash(&json!(["session-record", source]))?;
     Ok(format!(
         "{}-{}-{}-{}-{}",
         &hash[0..8],
