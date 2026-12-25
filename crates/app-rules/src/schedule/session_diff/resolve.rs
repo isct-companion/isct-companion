@@ -321,7 +321,13 @@ impl Base {
         for (&key, d) in &user.changes {
             let target = self.target_of(key);
             let source = if key.added { None } else { self.get(target) };
-            if !key.added && claims.get(&target) != Some(&1) {
+            // Converted on devices whose meetings placed it on different
+            // lessons, and never placed by the person: theirs to decide.
+            let unsure = user.placed.get(&key).is_some_and(|lessons| {
+                let named: BTreeSet<Slot> = lessons.iter().map(|at| self.target_of(*at)).collect();
+                named.len() > 1
+            });
+            if unsure || !key.added && claims.get(&target) != Some(&1) {
                 agenda
                     .conflicts
                     .push(self.review(key, d, Issue::Ambiguous)?);

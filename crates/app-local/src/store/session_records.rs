@@ -25,14 +25,6 @@ impl DataStore {
             let stored = LegacyRows {
                 schedule_overrides: stored_rows(write, "schedule_overrides")?,
                 course_overrides: stored_rows(write, "course_overrides")?,
-                meetings: stored_rows(write, "manual_courses")?
-                    .into_iter()
-                    .filter_map(|(row, history)| {
-                        let id = row["id"].as_str()?.to_owned();
-                        Some((id, history.fields.get("meetings")?.clone()))
-                    })
-                    .collect(),
-                session_records: stored_rows(write, "session_records")?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {

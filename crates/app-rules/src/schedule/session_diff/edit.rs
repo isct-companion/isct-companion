@@ -20,6 +20,10 @@ pub struct Record {
     pub delta: Delta,
     pub at: Stamp,
     pub written: BTreeMap<String, Stamp>,
+    /// The lessons the conversion of the old format placed the record on,
+    /// one per device that converted it (slotledger `7crxyp`). More than one,
+    /// with a lesson the person never chose, leaves the choice to them.
+    pub placed: BTreeSet<Target>,
 }
 
 impl Record {
@@ -51,6 +55,9 @@ pub struct UserEdits {
     pub(crate) course: String,
     pub(crate) records: BTreeMap<String, Record>,
     pub(crate) changes: BTreeMap<Target, Delta>,
+    /// The lessons the conversion placed a change on, by the change, where
+    /// devices placed it more than once and the person has not chosen.
+    pub(crate) placed: BTreeMap<Target, BTreeSet<Target>>,
 }
 
 impl PartialEq for UserEdits {
@@ -89,6 +96,7 @@ impl UserEdits {
             course: course.into(),
             records: BTreeMap::new(),
             changes: BTreeMap::new(),
+            placed: BTreeMap::new(),
         }
     }
 
@@ -98,6 +106,7 @@ impl UserEdits {
             course: course.into(),
             records,
             changes: BTreeMap::new(),
+            placed: BTreeMap::new(),
         };
         user.settle();
         user
@@ -128,6 +137,17 @@ impl UserEdits {
                 (d.active() && (!target.added || d.added())).then_some((target, d))
             })
             .collect();
+        self.placed = BTreeMap::new();
+        for record in self.records.values() {
+            let worked_out = record
+                .written
+                .get("target")
+                .is_some_and(|at| crate::workspace::fields::by_conversion(&at.2));
+            if worked_out && record.placed.len() > 1 && self.changes.contains_key(&record.target) {
+                let held = self.placed.entry(record.target).or_default();
+                held.extend(record.placed.iter().copied());
+            }
+        }
     }
 
     /// The layer of the records whose lesson `keep` names.
@@ -249,6 +269,7 @@ impl UserEdits {
                     delta: Delta::default(),
                     at: now.clone(),
                     written: BTreeMap::new(),
+                    placed: BTreeSet::new(),
                 });
                 record.delta.copy_unit(unit, &delta);
                 record.written.insert(unit.into(), now.clone());
@@ -675,7 +696,15 @@ impl Base {
             }
         }
         moved.settle();
-        let next = moved.put_deciding(to, d, &decided);
+        let mut next = moved.put_deciding(to, d, &decided);
+        // The lesson is the person's choice now, the one the conversion
+        // worked out included: written with the choice.
+        for record in next.records.values_mut() {
+            if record.target == to {
+                record.written.insert("target".into(), record.at.clone());
+            }
+        }
+        next.settle();
         if self
             .resolve(&next)?
             .conflicts

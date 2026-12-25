@@ -6,7 +6,7 @@
 //! An old change names its session by the position of the course's meeting,
 //! and does not say when the session was published. It is placed where the
 //! old format shows it: the meeting at that position now.
-use super::converted::{added, record_id, LegacyRows, Stored, Withdrawal};
+use super::converted::{LegacyRows, Stored};
 use super::{block_slot, clock_time, joined, spans_meet, CourseDay, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::SessionMark;
@@ -113,35 +113,19 @@ pub fn convert_legacy_sessions(
     use crate::workspace::rows;
     let mut handled = Handled::default();
     let old = Stored::new(workspace, stored);
-    // What the conversion retired already and placed over meetings the course
-    // has changed since is read again, as converting the merged copy would.
-    let (again, dates) = old.replaced();
-    let reread;
-    let workspace = if again.is_empty() && dates.is_empty() {
-        workspace
-    } else {
-        reread = with_inputs(workspace, again, &dates);
-        &reread
-    };
     let mut records = BTreeMap::<String, Value>::new();
     let mut retire = BTreeSet::<String>::new();
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
         for (course, (_, outcomes)) in sessions.legacy_layers(&mut handled)? {
             for outcome in outcomes {
-                let (row, done) = match &outcome {
-                    Outcome::Record(one) => (Some(old.record(&course, one)?), true),
+                retire.extend(outcome.key().map(str::to_owned));
+                let row = match &outcome {
+                    Outcome::Record(one) => Some(old.record(&course, one)?),
                     Outcome::Withdrawn { key, course, date } => {
-                        match old.withdrawal(key, course, date)? {
-                            Withdrawal::Remove(row) => (Some(row), true),
-                            Withdrawal::Retire => (None, true),
-                            Withdrawal::Keep => (None, false),
-                        }
+                        old.withdrawal(key, course, date)?
                     }
                 };
-                if done {
-                    retire.extend(outcome.key().map(str::to_owned));
-                }
                 if let Some(row) = row {
                     let id = row["id"].as_str().unwrap_or_default().to_owned();
                     records.insert(id, row);
@@ -161,35 +145,6 @@ pub fn convert_legacy_sessions(
             .map(|row| row.meta.id)
             .collect(),
     })
-}
-
-/// `workspace` with the old inputs `rows` and `dates` (`Stored::replaced`)
-/// in it again, to convert.
-fn with_inputs(
-    workspace: &Value,
-    rows: Vec<Value>,
-    dates: &BTreeMap<String, Vec<String>>,
-) -> Value {
-    let mut again = workspace.clone();
-    if let Some(changes) = again["scheduleOverrides"].as_array_mut() {
-        changes.extend(rows);
-    }
-    for course in again["courses"].as_array_mut().into_iter().flatten() {
-        let Some(added) = course["id"].as_str().and_then(|id| dates.get(id)).cloned() else {
-            continue;
-        };
-        if !course["overrides"].is_object() {
-            course["overrides"] = serde_json::json!({});
-        }
-        let listed = &mut course["overrides"]["extraClasses"];
-        if !listed.is_array() {
-            *listed = serde_json::json!([]);
-        }
-        if let Some(listed) = listed.as_array_mut() {
-            listed.extend(added.into_iter().map(Value::from));
-        }
-    }
-    again
 }
 
 /// What `after` says of the lesson `at` that `under` does not: the units of
@@ -448,18 +403,6 @@ impl CourseSessions<'_> {
                 }
             }
         }
-        // An old change of a date the conversion made a lesson of already
-        // (the date gone from `extraClasses` since): the record that date
-        // made, found by the id it was given, and read over that record alone.
-        for (key, _) in &saved {
-            if targets.contains_key(*key) {
-                continue;
-            }
-            if let Some(record) = self.converted_date(course, key) {
-                targets.insert((*key).clone(), record.target);
-                so_far = so_far.put(record.target, record.delta.clone());
-            }
-        }
         for (key, change) in saved {
             // The change's own record: what it says over the records made so
             // far of its lesson, the lesson the person added included. One
@@ -484,29 +427,8 @@ impl CourseSessions<'_> {
         Ok((user, outcomes))
     }
 
-    /// The live record the conversion made of the date an old change of
-    /// `course` names, by the id the date gave it (`converted`): none for
-    /// another change, or where that record is gone.
-    fn converted_date(
-        &self,
-        course: &str,
-        key: &str,
-    ) -> Option<&crate::schedule::session_diff::Record> {
-        let date = key_date(key)?;
-        if key != format!("{course}-extra-{date}") {
-            return None;
-        }
-        let courses = self.workspace["courses"].as_array()?;
-        let row = courses
-            .iter()
-            .find(|row| row["id"].as_str() == Some(course))?;
-        let overlay = row["overlayId"].as_str().unwrap_or(course);
-        let id = record_id(&added(overlay, date)).ok()?;
-        self.layers.get(course)?.records().get(&id)
-    }
-
     /// What becomes of an old change of `course` no lesson takes. One of a
-    /// date the person added and took out since goes with the date. One
+    /// date no longer listed goes with the date. One
     /// whose weekly meeting has no lesson that day any more, nor any lesson
     /// at its slot, names that lesson, gone: it waits for the person
     /// (`Issue::Missing`), between the lessons either side of it in the term.
@@ -540,25 +462,12 @@ impl CourseSessions<'_> {
         if published.get(published.canonical(slot)).is_some() {
             return None;
         }
-        // The lesson as it was published, its meeting's room included, so the
-        // record holds what the person changed it from, as a device that
-        // still has the lesson converts it.
-        let gone_block = super::super::courses::meeting_occurrence(
-            row,
-            meeting,
-            key.to_owned(),
-            date,
-            self.rooms,
-            &self.periods,
-        )?;
+        // What the lesson was published as is not known: the record keeps
+        // only what the person said.
         let feed = Feed {
             source: Source::Derived,
             slot,
-            facts: Some(Published {
-                room: crate::schedule::session_diff::Input::Value(Some(gone_block.room)),
-                mark: crate::schedule::session_diff::Input::Value(SessionMark::Class),
-                ..Published::default()
-            }),
+            facts: Some(Published::default()),
         };
         let gone = Base::fold(course, &self.periods, Availability::Complete, vec![feed]).ok()?;
         let at = Target { slot, added: false };

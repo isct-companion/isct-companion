@@ -27,6 +27,7 @@ pub(crate) const LISTS: &[(&str, &str, &str)] = &[
     ("course_overrides", "lessonLog", "occurrence"),
     ("course_overrides", "extraClasses", ""),
     ("course_overrides", "rooms", "slot"),
+    ("session_records", "placed", ""),
     ("terms", "value", ""),
 ];
 /// Switches that are off until someone turns them on: a new record writing

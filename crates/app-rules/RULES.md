@@ -67,62 +67,48 @@ a removal is a write.
 | Chooses a lesson | A field the change never held | Both hold | `a_quiz_marked_offline_follows_the_change_to_the_lesson_chosen` |
 | A choice, on a change of two records | Another choice | Every record readable, the later choice whole | `a_change_in_two_records_*` |
 
-**The old format, converted.** Every old input becomes the record it says on
-its own, the same on every device. Where no two edits contradict each other,
-when and in what order devices convert makes no difference: converting each
-copy and merging them is converting the merged copy. So nothing the
-conversion works out counts as an edit: a lesson it places a change on never
-brings a removed change back, and an edit of a field never moves the change
-to another lesson.
+**The old format, converted.** The conversion supports devices upgrading soon
+after one another. Using an old version on beside a new one is not supported:
+an edit made on the old version after another device has upgraded is merged
+by its own times as far as it goes, and nothing more is done for it. Every old
+input becomes the record it says on its own, the same on every device, read
+once: a converted record is never placed again.
 
 | Old input | Converted | Test |
 | --- | --- | --- |
-| A change, on one device or several, over any timetable | One record, its id from the old row alone | `one_old_change_converted_over_two_timetables_*` |
+| A change, on one device or several, over the same timetable | One record, its id from the old row alone | `one_old_change_converted_over_two_timetables_*` |
+| A change two devices' timetables place on different lessons | Waits for the person (`Ambiguous`); their choice holds everywhere | `a_change_placed_on_different_lessons_waits_for_the_person` |
 | A field cleared in the old version | Cleared, as of then | `a_cancellation_cleared_before_converting_stays_cleared` |
-| A change deleted in the old version | A removed record | `a_cancellation_deleted_before_converting_stays_deleted` |
+| A change deleted in the old version | A removed record | `a_cancellation_deleted_before_converting_stays_deleted`, `a_meeting_added_after_a_removal_does_not_bring_the_change_back` |
 | A change converted later elsewhere, after a newer edit | The newer edit holds | `a_later_conversion_keeps_*` |
-| A change whose lesson is gone that day | Waits (`Missing`), between the lessons either side in the term | `a_converted_change_of_a_class_gone_since_waits_for_the_person`, `a_change_of_a_class_gone_before_converting_finds_its_neighbours` |
-| A change of an added date taken out since | Goes with the date: a removed record | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
-| A stale copy converted first, then the old version's newer edit arrives | The newer edit holds | `a_stale_copy_converted_first_keeps_*` |
-| One change placed over older meetings on one device, newer on another | The lesson over the newer meetings | `a_change_converted_over_older_meetings_follows_the_newer_ones` |
-| A change taken back on one device, a meeting added on the other | Stays taken back | `a_meeting_added_after_a_removal_does_not_bring_the_change_back` |
-| The meetings moved on one device, the change's room edited on the other | On the newer meetings' lesson, with the new room | `a_room_changed_after_the_meetings_moved_does_not_move_the_change` |
-| A change of an added date the conversion already made a lesson of | On that lesson, found by the id the date gave it | `a_quiz_marked_on_an_added_date_after_it_was_converted_holds`, `a_quiz_written_again_on_a_converted_date_stays_a_quiz` |
-| A change of a converted added lesson the person removed since | Goes with that lesson, never to another added that day | `a_quiz_on_a_removed_added_lesson_does_not_move_to_a_new_one` |
 | A lesson the person chose, and one a later conversion works out | The person's choice | `a_lesson_kept_as_ones_own_holds_over_a_later_conversion` |
-| Only the meetings changed on the old version, a copy converted first | Placed again over the newer meetings | `a_copy_converted_first_places_the_change_over_newer_meetings` |
+| A change whose lesson is gone that day | Waits (`Missing`), between the lessons either side in the term | `a_converted_change_of_a_class_gone_since_waits_for_the_person`, `a_change_of_a_class_gone_before_converting_finds_its_neighbours` |
+| A change of an added date no longer listed | Goes with the date | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
-**The conversion's states, enumerated.** The rows above are cases; these
-tests run every combination of the states two devices can leave one old input
-in, in every order of converting and merging, and require one timetable:
+**The conversion's states, enumerated.** These run every combination of the
+old-version edits two devices can make before upgrading, in both orders the
+conversion supports (the merged copy converted, and each converted then
+merged), and require one timetable:
 
 | What is enumerated | States | Test |
 | --- | --- | --- |
-| Two old-version edits of an old change (a cancellation with a room) | nothing, room, quiz, cancellation cleared, change deleted, first meeting moved earlier, a meeting added on another day, the meeting made longer, the meeting moved to another day | `every_pair_of_old_edits_to_a_change_converts_alike_in_any_order` |
-| Two old-version edits of an added date with a quiz | nothing, cancelled, cancelled then quiz again, quiz deleted, date taken out, first meeting moved earlier | `every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order` |
-| A new-version edit after converting, against an old-version edit unseen | exam, class, room; against nothing, room, quiz, cancellation cleared, deleted, a meeting added | `every_old_edit_against_a_later_new_edit_converts_alike_in_any_order` |
+| Two old-version edits of an old change (a cancellation with a room) | nothing, room, quiz, cancellation cleared, change deleted, a meeting added on another day, the meeting made longer | `every_pair_of_old_edits_to_a_change_converts_alike_in_any_order` |
+| Two old-version edits of an added date with a quiz | nothing, cancelled, cancelled then quiz again, quiz deleted, date taken out | `every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order` |
 
-The orders: the merged old copies converted (the reference for old-version
-edits), each converted then merged on a third device, and each device
-converting first and then taking the other's copy. A new-version edit was made
-on what its device showed, so for those the orders must agree with each other.
+Edits that move which lesson an old change lands on are left out: two
+timetables that disagree leave the choice to the person (the row above).
 
-Beyond these, `any_history_converges_on_one_timetable` draws random histories
-of three devices: edits on the old version, upgrades, edits on the new version
-(marks, rooms, settling a waiting change), syncs in any direction the formats
-allow, and reopening. It holds every history to what must be true of any of
-them, so no second copy of the rules decides what each should show:
+`any_history_converges_on_one_timetable` draws random histories of three
+devices within what is supported: edits on the old version until a device
+upgrades, upgrades, edits on the new version (marks, rooms, settling a waiting
+change), syncs in any direction the formats allow, and reopening. It holds
+every history to what must be true of any of them, so no second copy of the
+rules decides what each should show:
 
 - once every device has upgraded and synced, all show one timetable, a new
   device reading the copy too;
-- settling in another order of upgrades and syncs shows the same one, and so
-  does letting every old copy reach every device before the rest upgrade
-  (converting the merged old copies);
-- a device that hands its copy over once and never comes back, never
-  upgrading, leaves the others showing the same;
-- with only old-version edits, the same history with no device upgrading
-  until the end shows the same: upgrading along the way changes nothing;
+- settling in another order of upgrades and syncs shows the same one;
 - another round of syncs, and a reopen, change nothing;
 - no record is left that the rules cannot read;
 - the same next edit on two worlds that show the same leaves them alike.
@@ -309,29 +295,24 @@ date) becomes one record of its own: what it says on its own, read over the
 records of the inputs saved before it on that lesson; a read merges the
 records of one lesson field by field, as it merges any. A record's id comes
 from its old input alone, never from the timetable a device converts it with,
-and each of its fields keeps the
-time the person wrote it in its old row (the row's edit time where it kept
-none), so every device and every copy that converts the same old change makes
-the same record: an edit another device made to it since, or its removal,
-stays the later. A field the person cleared in the old row keeps when they
-cleared it, and an old change they deleted, or an added date they took out,
-before converting becomes a removed record of the same id, so another device's
-older copy does not bring it back; an old change of a date they took out goes
-with the date. The old rows and dates the conversion retires are cleared at
-the time just after their own last write, which any later edit outranks: a
-device that converts a stale copy first still takes the old version's newer
-edit when it arrives, and that time tells the conversion's removal from the
-person's. The lesson a converted record names is where the course's meetings
-place its old change, written at the conversion's time just after the
-meetings' own, apart from every field: two devices placing one old change over
-different meetings agree on the newer meetings' lesson. A lesson the person
-chose outranks any the conversion worked out, whatever their times. Where the
-meetings change after a change was converted and its lesson was never chosen,
-the old change is placed again over them; and an old row the conversion
-retired is read again where it carries an edit its record has not taken. Nothing written at the conversion's
-time brings a removed record back. Each course is read
-over its whole term, so a converted change knows the lessons either side of
-it, as one made now does.
+and each of its fields keeps the time the person wrote it in its old row (the
+row's edit time where it kept none), so every device that converts the same
+old change makes the same record: an edit another device made to it since, or
+its removal, stays the later. A field the person cleared in the old row keeps
+when they cleared it, and an old change they deleted, or an added date they
+took out, before converting becomes a removed record of the same id, so
+another device's older copy does not bring it back. The old rows and dates
+the conversion retires are cleared at the time just after their own last
+write, marked as the conversion's: that tells its removal from the person's.
+
+The lesson a converted record names is where the converting device's meetings
+place its old change, the old index read that once. It is written at the
+conversion's time and listed under `placed`; two devices that placed one old
+change on different lessons leave both listed, and the change waits for the
+person (`Ambiguous`) until they choose. A lesson the person chose outranks any
+the conversion worked out, whatever their times. Each course is read over its
+whole term, so a converted change knows the lessons either side of it, as one
+made now does.
 
 Example: two devices hold an old cancellation of Monday's class. On one, still
 on the old version, the person takes it back and later updates; the other

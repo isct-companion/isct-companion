@@ -302,13 +302,6 @@ fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
                 (row, at)
             })
             .collect(),
-        meetings: Default::default(),
-        session_records: data["sessionRecords"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|row| (row.clone(), history("session_records", row)))
-            .collect(),
     }
 }
 

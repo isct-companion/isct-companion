@@ -58,8 +58,19 @@ pub fn record_from_row(row: &Value) -> Checked<(String, String, Record)> {
             delta,
             at,
             written,
+            placed: placed(row),
         },
     ))
+}
+
+/// The lessons the conversion of the old format placed a stored row on.
+fn placed(row: &Value) -> BTreeSet<Target> {
+    let listed = row.get("placed").and_then(Value::as_array);
+    listed
+        .into_iter()
+        .flatten()
+        .filter_map(|lesson| serde_json::from_str(lesson.as_str()?).ok())
+        .collect()
 }
 
 /// The lesson a stored row changes and its difference: the target's slot
@@ -136,6 +147,14 @@ pub fn record_content(course: &str, record: &Record) -> Checked<Value> {
     let mut row = serde_json::to_value(&record.delta)?;
     row["courseId"] = course.into();
     row["target"] = serde_json::to_value(record.target)?;
+    if !record.placed.is_empty() {
+        let placed: Checked<Vec<String>> = record
+            .placed
+            .iter()
+            .map(|lesson| Ok(serde_json::to_string(lesson)?))
+            .collect();
+        row["placed"] = serde_json::to_value(placed?)?;
+    }
     Ok(row)
 }
 
