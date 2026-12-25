@@ -26,7 +26,7 @@ struct CloudBackupsScreen: View {
                     row(version)
                 }
             } footer: {
-                Text(t("settings.backup.historyKeepsRecentDailyWeekly"))
+                Text(t("settings.backup.historyRetention"))
             }
             .themedRows()
         }

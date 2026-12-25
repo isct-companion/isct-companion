@@ -48,9 +48,8 @@ impl Duty for Cloud {
 }
 
 impl CloudSync {
-    /// When the next automatic pass is due: at once after a local change,
-    /// else at the earliest retry, hourly upload or check for other
-    /// devices' changes. `None` without ports, or once stopped.
+    /// The next capture, delivery, retry or check for other devices' changes.
+    /// No work runs without ports or once the worker has stopped.
     pub fn next_due(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         if self.0.tasks.is_closed() {
             return None;

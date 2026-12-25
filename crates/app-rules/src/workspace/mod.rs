@@ -24,4 +24,3 @@ pub mod settings;
 pub mod versions;
 
 pub mod backup;
-pub mod retention;

@@ -67,7 +67,7 @@ export function CloudBackups({
       </UiButton>
       <SettingsHeader title="settings.backup.cloudBackups" />
       <SettingsGroup
-        footer={t("settings.backup.historyKeepsRecentDailyWeekly")}
+        footer={t("settings.backup.historyRetention")}
       >
         {(sync?.history ?? []).map((version) => (
           <Row

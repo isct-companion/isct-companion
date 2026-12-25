@@ -8,9 +8,7 @@ use app_local::store::record_file;
 use app_rules::merge::cloud;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
-
-const SNAPSHOT_INTERVAL_SECONDS: i64 = 60 * 60;
+use std::{path::PathBuf, sync::Mutex};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Job {
@@ -36,10 +34,6 @@ pub(super) struct Journal {
     pub(super) parked_providers: Vec<ProviderState>,
     #[serde(default)]
     pub(super) parked_versions: Vec<CloudVersion>,
-    /// Last confirmed upload per provider. The hourly automatic-upload limit
-    /// counts from here, so a pull does not postpone the next upload.
-    #[serde(default)]
-    pub(super) uploaded_at: HashMap<CloudProvider, String>,
 }
 
 impl Journal {
@@ -201,38 +195,6 @@ impl Journal {
         Ok(())
     }
 
-    pub(super) fn upload_due(
-        &self,
-        provider: CloudProvider,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> bool {
-        self.upload_due_at(provider).is_none_or(|at| at <= now)
-    }
-
-    /// When the hourly automatic upload to `provider` is next allowed;
-    /// `None` when it is now.
-    pub(super) fn upload_due_at(
-        &self,
-        provider: CloudProvider,
-    ) -> Option<chrono::DateTime<chrono::Utc>> {
-        // Journals from before `uploaded_at` only know the last sync of any kind.
-        self.uploaded_at
-            .get(&provider)
-            .map(String::as_str)
-            .or_else(|| {
-                self.state
-                    .providers
-                    .iter()
-                    .find(|row| row.provider == provider)
-                    .and_then(|row| row.last_synced_at.as_deref())
-            })
-            .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
-            .map(|last| {
-                last.with_timezone(&chrono::Utc)
-                    + chrono::Duration::seconds(SNAPSHOT_INTERVAL_SECONDS)
-            })
-    }
-
     pub(super) fn recover(&mut self) {
         self.state.syncing = false;
         for job in &mut self.jobs {
@@ -285,7 +247,7 @@ impl Journal {
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
-        state.history = history(&state.versions, app_infra::clock::now());
+        state.history = history(&state.versions);
         let pending = state.tasks.iter().any(|task| {
             task.deliveries
                 .iter()

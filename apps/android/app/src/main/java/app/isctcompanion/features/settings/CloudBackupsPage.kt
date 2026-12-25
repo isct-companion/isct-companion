@@ -84,7 +84,7 @@ internal fun CloudBackupsPage() {
                 }
             }
         }
-        Footer(t("settings.backup.historyKeepsRecentDailyWeekly"))
+        Footer(t("settings.backup.historyRetention"))
     }
 }
 

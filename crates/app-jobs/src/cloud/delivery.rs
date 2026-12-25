@@ -103,7 +103,6 @@ impl CloudSync {
         provider: CloudProvider,
         result: Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError>,
     ) -> Result<(), CloudSyncError> {
-        let direction = task.direction;
         let task = task.id.as_str();
         match &result {
             Ok(_) => app_infra::diagnostics::info(
@@ -156,9 +155,6 @@ impl CloudSync {
                 Ok(None) => {}
                 Ok(Some((document, versions))) => {
                     let now = app_infra::clock::now().to_rfc3339();
-                    if direction == Direction::Upload {
-                        journal.uploaded_at.insert(provider, now.clone());
-                    }
                     provider_state.failure = None;
                     provider_state.blocked = None;
                     provider_state.last_synced_at = Some(now);

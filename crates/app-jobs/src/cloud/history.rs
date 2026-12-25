@@ -1,17 +1,10 @@
-//! The restore list: the versions the clouds hold, merged into one entry each
-//! and thinned by the retention rule.
+//! One restore entry per version across providers, newest first.
 use super::{
     document,
     state::{CloudHistoryEntry, CloudVersion},
 };
 
-/// Merges each version the clouds list into one entry, newest first, and
-/// leaves out what `backup::retention` would drop at `now`, so the list
-/// already matches what the next upload keeps.
-pub(super) fn history(
-    versions: &[CloudVersion],
-    now: chrono::DateTime<chrono::Utc>,
-) -> Vec<CloudHistoryEntry> {
+pub(super) fn history(versions: &[CloudVersion]) -> Vec<CloudHistoryEntry> {
     let saved =
         |version: &CloudVersion| chrono::DateTime::parse_from_rfc3339(&version.saved_at).ok();
     let mut sorted = versions.iter().collect::<Vec<_>>();
@@ -40,14 +33,9 @@ pub(super) fn history(
             )),
         }
     }
-    let expired = app_rules::workspace::retention::expired(
-        entries.iter().map(|(_, entry)| entry.saved_at.as_str()),
-        now,
-    );
     entries
         .into_iter()
-        .enumerate()
-        .filter(|(index, _)| expired.binary_search(index).is_err())
-        .map(|(_, (_, entry))| entry)
+        .take(document::HISTORY_LIMIT)
+        .map(|(_, entry)| entry)
         .collect()
 }

@@ -19,6 +19,8 @@ const CLOUD_FORMAT: &str = "IsctCompanion";
 const CLOUD_FORMAT_VERSION: u64 = 3;
 /// Every provider stores the workspace envelope under this one name.
 pub const CLOUD_FILE_NAME: &str = "IsctCompanion.json";
+/// Previous revisions per provider, in addition to the current copy.
+pub(super) const HISTORY_LIMIT: usize = 20;
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
 /// Where Apple devices keep the workspace: one record in this container's
 /// private database, its envelope in an asset field. The Mac and iOS apps must
@@ -598,37 +600,19 @@ fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFi
     let Some(current) = current else {
         return Vec::new();
     };
-    let mut seen = std::collections::HashSet::new();
-    let history = std::iter::once(current)
-        .chain(current.history())
-        .filter(|old| seen.insert(old.revision))
+    // Conditional writes need the previous head first. Provider
+    // revisions also order copies made on devices with skewed clocks.
+    let mut history = current
+        .history()
+        .filter(|old| old.revision != current.revision)
+        .collect::<Vec<_>>();
+    history.sort_by_key(|old| std::cmp::Reverse(old.revision));
+    history.dedup_by_key(|old| old.revision);
+    std::iter::once(current)
+        .chain(history)
+        .take(HISTORY_LIMIT)
         .map(flatten_history)
-        .collect::<Vec<_>>();
-    let now = app_infra::clock::now();
-    let new_backup = now.to_rfc3339();
-    // The new current document and this retained history are one atomic write.
-    let expired = app_rules::workspace::retention::expired(
-        std::iter::once(new_backup.as_str())
-            .chain(history.iter().map(|old| old.updated_at.as_str())),
-        now,
-    )
-    .into_iter()
-    .collect::<std::collections::HashSet<_>>();
-    // Keep the previous current document first, even under clock skew: native
-    // conditional writers also compare it with the remote document they read.
-    let mut kept = history
-        .into_iter()
-        .enumerate()
-        .filter(|(index, _)| *index == 0 || !expired.contains(&(index + 1)))
-        .map(|(_, old)| old)
-        .collect::<Vec<_>>();
-    // Newest first after the replaced copy, so trimming drops the oldest.
-    if let Some(older) = kept.get_mut(1..) {
-        older.sort_by_key(|old| {
-            std::cmp::Reverse(chrono::DateTime::parse_from_rfc3339(&old.updated_at).ok())
-        });
-    }
-    kept
+        .collect()
 }
 
 fn flatten_history(old: &CloudWorkspaceFile) -> CloudWorkspaceFile {

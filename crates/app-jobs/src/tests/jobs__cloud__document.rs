@@ -1,5 +1,4 @@
 use super::*;
-use chrono::DurationRound;
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -28,28 +27,29 @@ fn days_ago(file: &mut CloudWorkspaceFile, days: i64) {
 }
 
 #[test]
-fn rapid_edits_thin_out_and_versions_older_than_four_weeks_go_once_three_are_newer() {
-    let mut file = make_workspace_file(json!({"old":true}), "Phone", Some("Phone"), None).unwrap();
+fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
+    let mut file = make_workspace_file(json!({"edit":0}), "Phone", Some("Phone"), None).unwrap();
     days_ago(&mut file, 60);
-    // Twenty edits within one hour two days ago: only the three newest copies
-    // stay, since the newest already stands for that day and week.
-    let base = (app_infra::clock::now() - chrono::Duration::days(2))
-        .duration_trunc(chrono::Duration::hours(1))
-        .unwrap();
-    for edit in 1..=20 {
+    for edit in 1..=45 {
+        if edit > 1 {
+            file.updated_at = match edit {
+                40 => "unknown",
+                41 => "2099-01-01T12:00:00Z",
+                _ => "2026-01-01T12:00:00Z",
+            }
+            .to_string();
+        }
         file =
             make_workspace_file(json!({"edit":edit}), "Phone", Some("Phone"), Some(&file)).unwrap();
-        if edit < 3 {
-            assert!(file.previous.iter().any(|old| old.document["old"] == true));
-        }
-        file.updated_at = (base + chrono::Duration::seconds(edit)).to_rfc3339();
+        let kept = file
+            .previous
+            .iter()
+            .map(|old| old.document["edit"].as_i64().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(kept, ((edit - 20).max(0)..edit).rev().collect::<Vec<_>>());
     }
-    let kept = file
-        .previous
-        .iter()
-        .map(|old| old.document["edit"].as_i64().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(kept, [19, 18]);
+    assert_eq!(file.version_document(26).unwrap()["edit"], 25);
+    assert!(file.version_document(25).is_none());
     assert!(file
         .previous
         .iter()
@@ -59,7 +59,6 @@ fn rapid_edits_thin_out_and_versions_older_than_four_weeks_go_once_three_are_new
 #[test]
 fn retained_history_stays_flat_and_restore_rotates_current() {
     let mut file = make_workspace_file(json!({"value":1}), "Laptop", Some("Laptop"), None).unwrap();
-    // One copy a day within the last week: retention keeps every one.
     days_ago(&mut file, 6);
     for value in 2..=6 {
         file = make_workspace_file(json!({"value":value}), "Phone", Some("Phone"), Some(&file))
