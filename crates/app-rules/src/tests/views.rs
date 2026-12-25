@@ -302,6 +302,7 @@ fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
                 (row, at)
             })
             .collect(),
+        meetings: Default::default(),
     }
 }
 
@@ -5424,6 +5425,36 @@ fn a_converted_change_of_a_class_gone_since_waits_for_the_person() {
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].issue, occurrence::SessionIssue::Missing);
     assert_eq!(waiting[0].changed.mark, SessionMark::Quiz);
+}
+
+/// A class the school took away before the conversion (the 20th, between
+/// the 13th and the 27th), which the person had changed in the old format.
+/// Its room change waits with no other week offered; its removal, which the
+/// school made too, waits for nothing.
+#[test]
+fn a_change_of_a_class_gone_before_converting_finds_its_neighbours() {
+    let waiting = |change: Value| {
+        let mut w = workspace();
+        let original = w["courses"][0]["meetings"][0].clone();
+        let mut first = original.clone();
+        let mut rest = original;
+        first["validTo"] = json!("2026-04-19");
+        rest["validFrom"] = json!("2026-04-27");
+        w["courses"][0]["meetings"] = json!([first, rest]);
+        let mut row = json!({"id":"old","targetKey":"course-weekly-0-2026-04-20"});
+        row.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        w["scheduleOverrides"] = stored_rows("scheduleOverrides", json!([row]));
+        convert(&mut w);
+        assert!(w["scheduleOverrides"].as_array().unwrap().is_empty());
+        reviews(&w)
+    };
+    let room = waiting(json!({"room":"Studio 2"}));
+    assert_eq!(room.len(), 1);
+    assert_eq!(room[0].issue, occurrence::SessionIssue::Missing);
+    assert!(room[0].candidates.is_empty(), "{:?}", room[0].candidates);
+    assert!(waiting(json!({"hidden":true})).is_empty());
 }
 
 /// A class the person removed in the old format, the only change on its

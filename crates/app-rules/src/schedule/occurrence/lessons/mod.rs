@@ -15,7 +15,7 @@ mod recorded;
 mod review;
 mod write;
 
-pub use converted::{LegacyRows, StoredHistory, StoredRow, CONVERTED};
+pub use converted::{conversion_time, stamps, LegacyRows, StoredHistory, StoredRow};
 pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};

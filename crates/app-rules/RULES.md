@@ -51,6 +51,9 @@ later published value that differs from both waits for them again.
 | Two changes | Merged their lessons into one | Each waits (`Ambiguous`) | `a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere` |
 | None | States one field two ways | The lesson shows, flagged (`Unsettled`, not listed) | `a_weekly_meeting_and_an_intensive_day_disagreeing_show_one_flagged_lesson` |
 
+A lesson of the person's own is there while a record says they added it:
+what another record holds of it alone says nothing once that one is gone.
+
 **Two devices, offline of each other.** Each field merges by its later write;
 a removal is a write.
 
@@ -73,8 +76,10 @@ its own, the same on every device.
 | A field cleared in the old version | Cleared, as of then | `a_cancellation_cleared_before_converting_stays_cleared` |
 | A change deleted in the old version | A removed record | `a_cancellation_deleted_before_converting_stays_deleted` |
 | A change converted later elsewhere, after a newer edit | The newer edit holds | `a_later_conversion_keeps_*` |
-| A change whose lesson is gone that day | Waits (`Missing`) | `a_converted_change_of_a_class_gone_since_waits_for_the_person` |
-| A change of an added date taken out since | Dropped | same |
+| A change whose lesson is gone that day | Waits (`Missing`), between the lessons either side in the term | `a_converted_change_of_a_class_gone_since_waits_for_the_person`, `a_change_of_a_class_gone_before_converting_finds_its_neighbours` |
+| A change of an added date taken out since | Goes with the date: a removed record | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
+| A stale copy converted first, then the old version's newer edit arrives | The newer edit holds | `a_stale_copy_converted_first_keeps_*` |
+| One change placed over older meetings on one device, newer on another | The lesson over the newer meetings | `a_change_converted_over_older_meetings_follows_the_newer_ones` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
 ### Finding a lesson again: keys, reads and writes
@@ -263,8 +268,14 @@ the same record: an edit another device made to it since, or its removal,
 stays the later. A field the person cleared in the old row keeps when they
 cleared it, and an old change they deleted, or an added date they took out,
 before converting becomes a removed record of the same id, so another device's
-older copy does not bring it back. An old row the conversion retires is marked
-`converted`, so its removal is not taken for the person's. Each course is read
+older copy does not bring it back; an old change of a date they took out goes
+with the date. The old rows and dates the conversion retires are cleared at
+the time just after their own last write, which any later edit outranks: a
+device that converts a stale copy first still takes the old version's newer
+edit when it arrives, and that time tells the conversion's removal from the
+person's. The lesson a converted record names is as new as the newer of its
+old change and the course's meetings, so two devices placing one old change
+over different meetings agree on the newer meetings' lesson. Each course is read
 over its whole term, so a converted change knows the lessons either side of
 it, as one made now does.
 

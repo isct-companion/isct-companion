@@ -104,7 +104,9 @@ impl UserEdits {
     }
 
     /// Works out what the records say about each lesson: each unit from the
-    /// record that wrote it last; the record id breaks a tie.
+    /// record that wrote it last; the record id breaks a tie. A lesson of the
+    /// person's own is there while a record says they added it: what another
+    /// record holds of it alone, once that is removed, says nothing.
     fn settle(&mut self) {
         let mut by_target = BTreeMap::<Target, Vec<(&String, &Record)>>::new();
         for (id, record) in &self.records {
@@ -123,7 +125,7 @@ impl UserEdits {
                         d.copy_unit(unit, &record.delta);
                     }
                 }
-                d.active().then_some((target, d))
+                (d.active() && (!target.added || d.added())).then_some((target, d))
             })
             .collect();
     }

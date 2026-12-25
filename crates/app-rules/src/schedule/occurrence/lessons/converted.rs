@@ -1,19 +1,21 @@
 //! What the conversion of the old session format writes (slotledger
-//! `7crxyp`): each record with the id its old rows give it and the times the
-//! person wrote and cleared them, and a removed record for an old change the
-//! person took back before converting. Every device and copy converting the
-//! same old rows writes the same records.
+//! `7crxyp`): the record each old input makes, with the id that input gives
+//! it and the times the person wrote and cleared it, and a removed record for
+//! an old input the person took back before converting. Every device and copy
+//! converting the same old rows writes the same records.
+//!
+//! Converting is no edit of the person's, and nothing it writes outranks one:
+//! a record's fields keep the person's own times, and the old rows and dates
+//! it retires are cleared at the time just after their own
+//! (`conversion_time`), which any later edit, on any device, outranks. That
+//! time also tells a removal the conversion made from one the person made.
 use super::legacy::{old_field, Converted, Origin};
 use crate::error::RuleError;
-use crate::schedule::session_diff::{record_content, Delta, Record, Stamp};
+use crate::schedule::session_diff::{record_content, record_from_row, Delta, Record, Stamp};
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::records::not_deleted;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
-
-/// The field an old session row the conversion retired carries, so its
-/// removal is not taken for the person's.
-pub const CONVERTED: &str = "converted";
+use std::collections::BTreeMap;
 
 /// What a stored row says of its writes, as a merge reads it
 /// (`merge::edit_history::written`): when each unit was last written, a
@@ -28,30 +30,56 @@ pub struct StoredHistory {
 pub type StoredRow = (Value, StoredHistory);
 
 /// The stored rows of the old format, deleted ones included, with their
-/// write history, so a converted change keeps when the person made it. A row
-/// missing here is read from the workspace, without write history.
+/// write history, so a converted change keeps when the person made it; and
+/// when each course's meetings were last written. A row missing here is read
+/// from the workspace, without write history.
 #[derive(Debug, Default)]
 pub struct LegacyRows {
     pub schedule_overrides: Vec<StoredRow>,
     pub course_overrides: Vec<StoredRow>,
+    pub meetings: BTreeMap<String, Stamp>,
+}
+
+/// What a device's clock gains to mark a write of the conversion's.
+const CONVERSION: &str = "~converted";
+
+/// The time the conversion clears what it retires at: just after `after`,
+/// the latest write of what it clears, so any later edit outranks it and a
+/// removal of the person's is told apart from it.
+pub fn conversion_time(after: &Stamp) -> Stamp {
+    Stamp(after.0, after.1, format!("{}{CONVERSION}", after.2))
+}
+
+fn by_conversion(at: &Stamp) -> bool {
+    at.2.ends_with(CONVERSION)
 }
 
 /// The old rows a conversion reads its records' ids and write times from.
 pub(super) struct Stored<'a> {
     workspace: &'a Value,
     stored: &'a LegacyRows,
-    /// The ids of the session records the workspace holds, removed ones
-    /// included.
-    known: BTreeSet<&'a str>,
+    /// The session records the workspace holds: when each was last written,
+    /// none for a removed one.
+    known: BTreeMap<String, Option<Stamp>>,
 }
 
 impl<'a> Stored<'a> {
     pub(super) fn new(workspace: &'a Value, stored: &'a LegacyRows) -> Self {
         let rows = workspace["sessionRecords"].as_array().into_iter().flatten();
+        let known = rows
+            .filter_map(|row| {
+                let id = row["id"].as_str()?.to_owned();
+                let live = not_deleted(row)
+                    .then(|| record_from_row(row).ok())
+                    .flatten()
+                    .map(|(_, _, record)| record.at);
+                Some((id, live))
+            })
+            .collect();
         Self {
             workspace,
             stored,
-            known: rows.filter_map(|row| row["id"].as_str()).collect(),
+            known,
         }
     }
 
@@ -83,7 +111,7 @@ impl<'a> Stored<'a> {
     fn identity(&self, origin: &Origin) -> String {
         let id = |row: Option<&Value>| row.and_then(|row| row["id"].as_str()).map(str::to_owned);
         match origin {
-            Origin::Change { key, .. } => {
+            Origin::Change { key } => {
                 let row = self.change(key).map(|(row, _)| row);
                 changed(&id(row).unwrap_or_else(|| key.clone()))
             }
@@ -122,6 +150,10 @@ impl<'a> Stored<'a> {
     /// The record one old input makes (`Converted`). A unit it holds keeps
     /// when the person wrote it; one its old change cleared keeps when they
     /// cleared it, so another device's older copy of the value stays cleared.
+    /// The lesson it names was worked out from the old input over the
+    /// course's meetings, so it is as new as the newer of the two: two devices
+    /// placing one old change over different meetings agree on the newer
+    /// meetings' lesson, and a lesson the person chooses later outranks both.
     pub(super) fn record(&self, course: &str, one: &Converted) -> Result<Value, RuleError> {
         let record = Record {
             target: one.target,
@@ -133,7 +165,7 @@ impl<'a> Stored<'a> {
         let mut fields = BTreeMap::<String, Stamp>::new();
         let found = self.row(&one.origin);
         if let Some((_, Some(history))) = found {
-            for unit in Delta::units() {
+            for unit in Delta::units().filter(|unit| *unit != "nearby") {
                 let held = one.delta.has_unit(unit);
                 let cleared = !held
                     && matches!(one.origin, Origin::Change { .. })
@@ -143,10 +175,16 @@ impl<'a> Stored<'a> {
                     fields.extend(at.map(|at| (unit.to_owned(), at)));
                 }
             }
-            // The lesson the record names was the old input's from the start.
-            if let Some(at) = fields.values().max().cloned() {
-                for unit in ["courseId", "target"] {
-                    fields.entry(unit.into()).or_insert_with(|| at.clone());
+        }
+        let placed = fields
+            .values()
+            .chain(self.stored.meetings.get(course))
+            .max()
+            .cloned();
+        if let Some(at) = placed {
+            for unit in ["courseId", "target", "nearby"] {
+                if row.get(unit).is_some() {
+                    fields.insert(unit.into(), at.clone());
                 }
             }
         }
@@ -163,11 +201,34 @@ impl<'a> Stored<'a> {
         Ok(row)
     }
 
-    /// A removed record for each old change the person took back before
+    /// The removed record of the old change `key`, which goes with the date
+    /// `date` of `course` the person took out: removed when the date was.
+    pub(super) fn withdrawal(
+        &self,
+        key: &str,
+        course: &str,
+        date: &str,
+    ) -> Result<Option<Value>, RuleError> {
+        let Some((row, history)) = self.overlay(course) else {
+            return Ok(None);
+        };
+        let mut listed = row["extraClasses"].as_array().into_iter().flatten();
+        let unit = format!("extraClasses/{date}");
+        match history.fields.get(&unit) {
+            Some(at) if !listed.any(|item| item.as_str() == Some(date)) => {
+                let source = self.identity(&Origin::Change { key: key.into() });
+                self.removal(&source, course, at, None)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A removed record for each old input the person took back before
     /// converting: a session row they deleted, and a class date they took
     /// out of a course's `extraClasses`. Another device converting its copy
-    /// of the change makes a record of the same id, which the removal
-    /// outranks where it is the later. None is made twice.
+    /// of the input makes a record of the same id, which the removal
+    /// outranks where it is the later. A removal the conversion made is no
+    /// one's (`conversion_time`).
     pub(super) fn withdrawn(&self) -> Result<Vec<Value>, RuleError> {
         let mut removed = Vec::new();
         for (row, history) in &self.stored.schedule_overrides {
@@ -176,7 +237,7 @@ impl<'a> Stored<'a> {
             };
             let names_session = serde_json::from_value::<ScheduleChange>(row.clone())
                 .is_ok_and(|change| change.names_session());
-            if row.get(CONVERTED).is_some_and(|marked| marked == true) || !names_session {
+            if by_conversion(at) || !names_session {
                 continue;
             }
             let key = row["targetKey"].as_str().unwrap_or_default();
@@ -198,11 +259,11 @@ impl<'a> Stored<'a> {
                 let Some(date) = unit.strip_prefix("extraClasses/") else {
                     continue;
                 };
-                if listed
+                let still = listed
                     .into_iter()
                     .flatten()
-                    .any(|item| item.as_str() == Some(date))
-                {
+                    .any(|item| item.as_str() == Some(date));
+                if still || by_conversion(at) {
                     continue;
                 }
                 removed.extend(self.removal(&added(id, date), course, at, None)?);
@@ -212,8 +273,7 @@ impl<'a> Stored<'a> {
     }
 
     /// The removed record of the old input `source`, removed at `at`; none
-    /// where a record of that id is held already, the one this device
-    /// converted from it included.
+    /// where its record is removed already, or was written since.
     fn removal(
         &self,
         source: &str,
@@ -222,8 +282,10 @@ impl<'a> Stored<'a> {
         deleted: Option<String>,
     ) -> Result<Option<Value>, RuleError> {
         let id = record_id(source)?;
-        if self.known.contains(id.as_str()) {
-            return Ok(None);
+        match self.known.get(&id) {
+            Some(None) => return Ok(None),
+            Some(Some(written)) if written >= at => return Ok(None),
+            _ => {}
         }
         let deleted = deleted.unwrap_or_else(|| civil_time(at));
         Ok(Some(json!({
@@ -281,8 +343,8 @@ fn record_id(source: &str) -> Result<String, RuleError> {
     ))
 }
 
-/// Write times as a record's stored history holds them.
-fn stamps(fields: &BTreeMap<String, Stamp>) -> Map<String, Value> {
+/// Write times as a stored history holds them.
+pub fn stamps(fields: &BTreeMap<String, Stamp>) -> Map<String, Value> {
     fields
         .iter()
         .map(|(unit, at)| (unit.clone(), json!([at.0, at.1, at.2])))
