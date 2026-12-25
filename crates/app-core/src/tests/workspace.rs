@@ -1,5 +1,9 @@
 use super::*;
 use app_local::{backup, store, test_support};
+use occurrence::SessionMark;
+
+#[path = "workspace__replicas.rs"]
+mod replicas;
 
 /// What a test reads back around a write: every workspace field
 /// (`DataStore::load_reads`) and the commit sequence, which moves only when a
@@ -2484,7 +2488,7 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
 /// same decision cannot be made twice.
 #[test]
 fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
-    use app_rules::schedule::occurrence::{SessionDecision, SessionReview};
+    use app_rules::schedule::occurrence::SessionReview;
     use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
     let service = service("session-reviews");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
@@ -2512,13 +2516,7 @@ fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
     let first = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[0].keys
         [0]
     .clone();
-    let marked = mutate(
-        &service,
-        WorkspaceIntent::MarkSession {
-            key: first,
-            mark: "quiz".into(),
-        },
-    );
+    let marked = mutate(&service, mark_intent(&first, SessionMark::Quiz));
     let reviews = |snapshot: &ReadBack| -> Vec<SessionReview> {
         let query = WorkspaceQuery::SessionReviews;
         match crate::read_models::schedule::query(&snapshot.workspace, &snapshot.school, query) {
@@ -2538,16 +2536,8 @@ fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
     );
     let waiting = reviews(&moved);
     assert_eq!(waiting.len(), 1);
-    let there = waiting[0].suggested.clone().unwrap();
-    let decide = WorkspaceIntent::DecideSession {
-        review: waiting[0].id.clone(),
-        version: waiting[0].version.clone(),
-        decision: SessionDecision::Attach {
-            date: there.date,
-            start_time: there.start_time,
-            end_time: there.end_time,
-        },
-    };
+    let there = waiting[0].suggested.as_ref().unwrap();
+    let decide = decision_intent(&waiting[0], attach(there));
     let decided = mutate(&service, decide.clone());
     assert!(reviews(&decided).is_empty());
     assert!(service.apply(decide).is_err());
@@ -2613,44 +2603,93 @@ fn move_class_and_set_room(device: &WorkspaceService, id: &str, target_room: &st
     );
 }
 
+fn mark_intent(key: &str, mark: SessionMark) -> WorkspaceIntent {
+    WorkspaceIntent::MarkSession {
+        key: key.into(),
+        mark: mark.as_str().into(),
+    }
+}
+
+fn reviews(view: &ReadBack) -> Vec<occurrence::SessionReview> {
+    occurrence::session_reviews(&view.workspace, &view.school).unwrap()
+}
+
+fn decision_intent(
+    review: &occurrence::SessionReview,
+    decision: SessionDecision,
+) -> WorkspaceIntent {
+    WorkspaceIntent::DecideSession {
+        review: review.id.clone(),
+        version: review.version.clone(),
+        decision,
+    }
+}
+
+fn attach(to: &occurrence::ReviewLesson) -> SessionDecision {
+    SessionDecision::Attach {
+        date: to.date.clone(),
+        start_time: to.start_time.clone(),
+        end_time: to.end_time.clone(),
+    }
+}
+
+fn keep_waiting_change(device: &WorkspaceService) -> ReadBack {
+    let waiting = reviews(&device.read_back().unwrap());
+    assert_eq!(waiting.len(), 1);
+    let kept = mutate(
+        device,
+        decision_intent(&waiting[0], SessionDecision::Personal),
+    );
+    assert!(reviews(&kept).is_empty());
+    kept
+}
+
 fn attach_waiting_change(device: &WorkspaceService, time: &str) {
     let read = device.read_back().unwrap();
-    let reviews = occurrence::session_reviews(&read.workspace, &read.school).unwrap();
-    assert_eq!(reviews.len(), 1);
-    let r = &reviews[0];
+    let waiting = reviews(&read);
+    assert_eq!(waiting.len(), 1);
+    let r = &waiting[0];
     let candidate = r
         .candidates
         .iter()
         .find(|c| c.start_time == time && c.date == r.changed.date)
         .unwrap();
-    let settled = mutate(
-        device,
-        WorkspaceIntent::DecideSession {
-            review: r.id.clone(),
-            version: r.version.clone(),
-            decision: SessionDecision::Attach {
-                date: candidate.date.clone(),
-                start_time: time.into(),
-                end_time: candidate.end_time.clone(),
-            },
-        },
-    );
-    assert!(
-        occurrence::session_reviews(&settled.workspace, &settled.school)
-            .unwrap()
-            .is_empty()
-    );
+    let settled = mutate(device, decision_intent(r, attach(candidate)));
+    assert!(reviews(&settled).is_empty());
 }
 
 fn merged_on_a_third_device(a: &WorkspaceService, b: &WorkspaceService, label: &str) -> ReadBack {
     let left = a.store.export_document().unwrap();
     let right = b.store.export_document().unwrap();
-    let merged = app_rules::merge::cloud::merge(&left, &right);
+    import_pair(&left, &right, label)
+}
+
+fn import_pair(left: &Value, right: &Value, label: &str) -> ReadBack {
+    let merged = app_rules::merge::cloud::merge(left, right);
     assert_eq!(
         merged["tables"]["session_records"],
-        app_rules::merge::cloud::merge(&right, &left)["tables"]["session_records"]
+        app_rules::merge::cloud::merge(right, left)["tables"]["session_records"]
     );
     replica_of(label, &merged).read_back().unwrap()
+}
+
+/// A fresh import of the merge and the two existing devices importing
+/// each other's original copy. Take both snapshots before either import.
+fn sync_three(a: &WorkspaceService, b: &WorkspaceService, label: &str) -> [ReadBack; 3] {
+    let left = a.store.export_document().unwrap();
+    let right = b.store.export_document().unwrap();
+    let import = |device: &WorkspaceService, remote: &Value| {
+        device
+            .store
+            .merge_cloud_data(remote, store::WorkspaceChangeSource::CloudSync)
+            .unwrap();
+        device.read_back().unwrap()
+    };
+    [
+        import_pair(&left, &right, label),
+        import(a, &right),
+        import(b, &left),
+    ]
 }
 
 fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
@@ -2688,13 +2727,7 @@ fn quiz_offline_while_the_change_is_attached(label: &str, destination: Option<&s
         &format!("cloud-{label}-b"),
         &a.store.export_document().unwrap(),
     );
-    let changed = mutate(
-        &b,
-        WorkspaceIntent::MarkSession {
-            key: key.clone(),
-            mark: "quiz".into(),
-        },
-    );
+    let changed = mutate(&b, mark_intent(&key, SessionMark::Quiz));
     assert!(changed.workspace["sessionRecords"]
         .as_array()
         .unwrap()
@@ -2711,7 +2744,7 @@ fn quiz_offline_while_the_change_is_attached(label: &str, destination: Option<&s
     let c = merged_on_a_third_device(&a, &b, &format!("cloud-{label}-c"));
     let shown = shown_on(&c, &key);
     assert_eq!(shown.len(), if destination.is_some() { 2 } else { 1 });
-    let reviews = occurrence::session_reviews(&c.workspace, &c.school).unwrap();
+    let reviews = reviews(&c);
     assert!(reviews.is_empty());
     if destination == Some("Studio") {
         assert!(
@@ -2764,19 +2797,10 @@ fn two_devices_choosing_lessons_for_one_change_keep_the_newer_choice() {
 fn clearing_the_last_field_follows_the_published_lesson() {
     let (a, id, key) = seeded_device("empty-diff-a");
     set_room(&a, &key, "", RoomScope::Once).unwrap();
-    let mark = |mark: &str| {
-        mutate(
-            &a,
-            WorkspaceIntent::MarkSession {
-                key: key.clone(),
-                mark: mark.into(),
-            },
-        )
-    };
-    let quiz = mark("quiz");
+    let quiz = mutate(&a, mark_intent(&key, SessionMark::Quiz));
     assert_eq!(shown_on(&quiz, &key)[0].quiz, Some(true));
     let older = a.store.export_document().unwrap();
-    let cleared = mark("class");
+    let cleared = mutate(&a, mark_intent(&key, SessionMark::Class));
     assert!(occurrence::person_layer(&cleared.workspace, &id).is_empty());
     let editing = app_rules::workspace::records::EditedRow::current(course(&cleared, &id)).unwrap();
     mutate(
@@ -2798,11 +2822,7 @@ fn clearing_the_last_field_follows_the_published_lesson() {
     assert_eq!(shown[0].room, "Studio 3");
     assert_ne!(shown[0].quiz, Some(true));
     assert_ne!(shown[0].overridden, Some(true));
-    assert!(
-        occurrence::session_reviews(&current.workspace, &current.school)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(reviews(&current).is_empty());
 }
 
 #[test]
@@ -2810,20 +2830,12 @@ fn a_newer_mark_brings_back_a_change_removed_on_another_device() {
     let (a, _, key) = seeded_device("later-write-a");
     let b = replica_of("later-write-b", &a.store.export_document().unwrap());
     set_room(&a, &key, "", RoomScope::Once).unwrap();
-    mutate(
-        &b,
-        WorkspaceIntent::MarkSession {
-            key: key.clone(),
-            mark: "quiz".into(),
-        },
-    );
+    mutate(&b, mark_intent(&key, SessionMark::Quiz));
     let c = merged_on_a_third_device(&a, &b, "later-write-c");
     let shown = shown_on(&c, &key);
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].quiz, Some(true));
-    assert!(occurrence::session_reviews(&c.workspace, &c.school)
-        .unwrap()
-        .is_empty());
+    assert!(reviews(&c).is_empty());
 }
 
 #[test]
@@ -2836,9 +2848,7 @@ fn a_newer_room_brings_back_a_change_removed_on_another_device() {
     let shown = shown_on(&c, &key);
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].room, "Studio 4");
-    assert!(occurrence::session_reviews(&c.workspace, &c.school)
-        .unwrap()
-        .is_empty());
+    assert!(reviews(&c).is_empty());
 }
 
 /// Two devices settle the same waiting change offline of each other; the
@@ -2857,27 +2867,12 @@ fn the_later_choice_of_a_lesson_holds_whole(
 ) {
     let (a, id, key) = seeded_device(&format!("{label}-a"));
     if quiz {
-        let mark = WorkspaceIntent::MarkSession {
-            key: key.clone(),
-            mark: "quiz".into(),
-        };
-        mutate(&a, mark);
+        mutate(&a, mark_intent(&key, SessionMark::Quiz));
     }
     move_class_and_set_room(&a, &id, room_at_1045);
     let b = replica_of(&format!("{label}-b"), &a.store.export_document().unwrap());
     if earlier_personal {
-        let current = a.read_back().unwrap();
-        let waiting = occurrence::session_reviews(&current.workspace, &current.school).unwrap();
-        assert_eq!(waiting.len(), 1);
-        let decide = WorkspaceIntent::DecideSession {
-            review: waiting[0].id.clone(),
-            version: waiting[0].version.clone(),
-            decision: SessionDecision::Personal,
-        };
-        let kept = mutate(&a, decide);
-        assert!(occurrence::session_reviews(&kept.workspace, &kept.school)
-            .unwrap()
-            .is_empty());
+        keep_waiting_change(&a);
     } else {
         attach_waiting_change(&a, "10:45");
     }
@@ -2900,22 +2895,15 @@ fn the_later_choice_of_a_lesson_holds_whole(
         row["target"],
         right["tables"]["session_records"][0]["target"]
     );
-    let c = merged_on_a_third_device(&a, &b, &format!("{label}-c"));
-    for (device, remote) in [(&a, &right), (&b, &left)] {
-        device
-            .store
-            .merge_cloud_data(remote, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        let local = device.read_back().unwrap();
+    let [c, a_synced, b_synced] = sync_three(&a, &b, &format!("{label}-c"));
+    for local in [a_synced, b_synced] {
         let stored = &local.workspace["sessionRecords"][0];
         for field in ["target", "presence", "room", "mark"] {
             assert_eq!(stored[field], row[field], "an import differs on {field}");
         }
     }
     assert!(
-        occurrence::session_reviews(&c.workspace, &c.school)
-            .unwrap()
-            .is_empty(),
+        reviews(&c).is_empty(),
         "a settled change asks again after sync"
     );
     let seen = shown_on(&c, &key);
@@ -2947,46 +2935,25 @@ fn a_later_attachment_keeps_a_room_the_earlier_one_cleared() {
 /// converts it later, offline of that. Both conversions are one record, as
 /// old as the cancellation, so the person's newer mark holds on every device,
 /// a class running again (which takes the record away) included.
-fn a_later_conversion_keeps_the_newer_mark(new_mark: &str) {
-    let (a, id, key) = device_with_seminar(&format!("convert-{new_mark}-a"));
-    let saved = a.read_back().unwrap();
-    let class =
-        lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
-    a.store
-        .put_user_record(
-            "schedule_overrides",
-            json!({"targetKey":format!("{id}-weekly-0-{}",class.date),"targetKind":"course","mark":"cancelled","hidden":false}),
-        )
-        .unwrap();
+fn a_later_conversion_keeps_the_newer_mark(new_mark: SessionMark) {
+    let (a, key, _) = device_with_old_change(
+        &format!("convert-{new_mark:?}-a"),
+        json!({"mark": "cancelled"}),
+    );
     let old = a.store.export_document().unwrap();
     a.store
         .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
         .unwrap();
-    let mark = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: new_mark.into(),
-    };
-    let expected = shown_on(&mutate(&a, mark), &key)[0].mark;
+    let expected = shown_on(&mutate(&a, mark_intent(&key, new_mark)), &key)[0].mark;
     assert_ne!(expected, Some(occurrence::SessionMark::Cancelled));
-    let b = replica_of(&format!("convert-{new_mark}-b"), &old);
+    let b = replica_of(&format!("convert-{new_mark:?}-b"), &old);
     let a_doc = a.store.export_document().unwrap();
     let b_doc = b.store.export_document().unwrap();
     assert_eq!(
         a_doc["tables"]["session_records"][0]["id"], b_doc["tables"]["session_records"][0]["id"],
         "two conversions of one old change are two records"
     );
-    let mut views = vec![merged_on_a_third_device(
-        &a,
-        &b,
-        &format!("convert-{new_mark}-c"),
-    )];
-    for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
-        device
-            .store
-            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        views.push(device.read_back().unwrap());
-    }
+    let views = sync_three(&a, &b, &format!("convert-{new_mark:?}-c"));
     let marks: Vec<_> = views
         .iter()
         .map(|view| shown_on(view, &key)[0].mark)
@@ -2994,18 +2961,18 @@ fn a_later_conversion_keeps_the_newer_mark(new_mark: &str) {
     assert_eq!(
         marks,
         vec![expected; 3],
-        "a later conversion overrode the newer {new_mark}"
+        "a later conversion overrode the newer {new_mark:?}"
     );
 }
 
 #[test]
 fn a_later_conversion_keeps_a_quiz_marked_since() {
-    a_later_conversion_keeps_the_newer_mark("quiz");
+    a_later_conversion_keeps_the_newer_mark(SessionMark::Quiz);
 }
 
 #[test]
 fn a_later_conversion_keeps_a_class_running_again_since() {
-    a_later_conversion_keeps_the_newer_mark("class");
+    a_later_conversion_keeps_the_newer_mark(SessionMark::Class);
 }
 
 /// The old format drew a weekly class on a day teaching another weekday's
@@ -3091,7 +3058,7 @@ fn an_added_date_a_moved_class_also_holds_waits_for_the_person() {
     assert!(!rows(&current.workspace, "scheduleOverrides")
         .unwrap()
         .any(is_live));
-    let waiting = occurrence::session_reviews(&current.workspace, &current.school).unwrap();
+    let waiting = reviews(&current);
     assert!(waiting
         .iter()
         .all(|r| r.issue == occurrence::SessionIssue::Occupied));
@@ -3105,11 +3072,7 @@ fn first_changes_of_one_lesson_on_two_devices_both_show() {
     let (a, _, key) = device_with_seminar("first-edits-a");
     let b = replica_of("first-edits-b", &a.store.export_document().unwrap());
     set_room(&a, &key, "Studio 2", RoomScope::Once).unwrap();
-    let quiz = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: "quiz".into(),
-    };
-    mutate(&b, quiz);
+    mutate(&b, mark_intent(&key, SessionMark::Quiz));
     let read = merged_on_a_third_device(&a, &b, "first-edits-c");
     let shown = shown_on(&read, &key);
     assert_eq!(shown.len(), 1);
@@ -3145,11 +3108,7 @@ fn a_lesson_published_again_where_a_change_was_made_is_another_lesson() {
     move_class_and_set_room(&a, &id, "Studio");
     attach_waiting_change(&a, "10:45");
     publish_the_morning_again(&a, &id);
-    let quiz = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: "quiz".into(),
-    };
-    let shown = shown_on(&mutate(&a, quiz), &key);
+    let shown = shown_on(&mutate(&a, mark_intent(&key, SessionMark::Quiz)), &key);
     assert!(shown
         .iter()
         .any(|v| v.start_time == "08:50" && v.quiz == Some(true)));
@@ -3175,11 +3134,7 @@ fn a_change_attached_where_another_device_marked_a_quiz_keeps_both() {
         .into_iter()
         .find(|v| v.start_time == "10:45")
         .unwrap();
-    let quiz = WorkspaceIntent::MarkSession {
-        key: destination.key,
-        mark: "quiz".into(),
-    };
-    mutate(&b, quiz);
+    mutate(&b, mark_intent(&destination.key, SessionMark::Quiz));
     let shown = shown_on(&merged_on_a_third_device(&a, &b, "attached-quiz-c"), &key);
     assert!(shown
         .iter()
@@ -3199,11 +3154,7 @@ fn a_quiz_on_a_lesson_published_again_leaves_a_change_attached_elsewhere() {
     attach_waiting_change(&a, "10:45");
     publish_the_morning_again(&a, &id);
     publish_the_morning_again(&b, &id);
-    let quiz = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: "quiz".into(),
-    };
-    mutate(&b, quiz);
+    mutate(&b, mark_intent(&key, SessionMark::Quiz));
     let shown = shown_on(
         &merged_on_a_third_device(&a, &b, "unseen-attachment-c"),
         &key,
@@ -3223,8 +3174,75 @@ mod migration_order {
     use super::*;
     use app_rules::merge::{cloud, local_edit};
     use lesson_plan::ClassStatus;
-    use occurrence::SessionMark::{self, Class};
+    use occurrence::SessionMark::Class;
     use store::WorkspaceChangeSource::CloudSync;
+
+    #[derive(Clone, Copy, Debug)]
+    enum OldEdit {
+        Room,
+        Quiz,
+        Uncancel,
+        DeleteChange,
+        Earlier,
+        Wednesday,
+        Longer,
+        ToWednesday,
+        Friday,
+        QuizOff,
+        DropDate,
+        MarkExtra(SessionMark),
+    }
+
+    use OldEdit::*;
+
+    impl OldEdit {
+        /// Stamp the same edit the same way in the exhaustive pairs and random histories.
+        fn apply(self, doc: &mut Value, at: &str, device: &str) -> bool {
+            let (table, key) = match self {
+                Room | Quiz | Uncancel | DeleteChange => ("schedule_overrides", Some("-weekly-")),
+                MarkExtra(_) | QuizOff => ("schedule_overrides", Some("-extra-")),
+                DropDate => ("course_overrides", None),
+                Earlier | Wednesday | Longer | ToWednesday | Friday => ("manual_courses", None),
+            };
+            let rows = doc["tables"][table].as_array_mut().unwrap();
+            let mut matches = rows.iter_mut().filter(|row| {
+                key.is_none_or(|part| row["targetKey"].as_str().is_some_and(|k| k.contains(part)))
+            });
+            let row = matches.next().expect("missing old row");
+            assert!(matches.next().is_none(), "ambiguous {table} row");
+            if !row["deletedAt"].is_null() && matches!(self, DeleteChange | QuizOff) {
+                return false;
+            }
+            let prior = row.clone();
+            row.as_object_mut().unwrap().remove("deletedAt");
+            match self {
+                Room => row["room"] = json!("Studio 3"),
+                Quiz => row["mark"] = json!("quiz"),
+                MarkExtra(mark) => row["mark"] = json!(mark),
+                Uncancel => {
+                    row.as_object_mut().unwrap().remove("mark");
+                }
+                DeleteChange | QuizOff => row["deletedAt"] = json!(at),
+                Earlier => {
+                    let mut early = row["meetings"][0].clone();
+                    early["startTime"] = json!("07:00");
+                    early["endTime"] = json!("08:40");
+                    row["meetings"].as_array_mut().unwrap().insert(0, early);
+                }
+                Wednesday | Friday => {
+                    let mut other = row["meetings"][0].clone();
+                    let day = if matches!(self, Wednesday) { 3 } else { 5 };
+                    other["days"] = json!([day]);
+                    row["meetings"].as_array_mut().unwrap().push(other);
+                }
+                Longer => row["meetings"][0]["endTime"] = json!("12:25"),
+                ToWednesday => row["meetings"][0]["days"] = json!([3]),
+                DropDate => row["extraClasses"] = json!([]),
+            }
+            let rev = prior["rev"].as_u64().unwrap() + 1;
+            local_edit::edit(table, Some(&prior), row, rev, at, device).unwrap()
+        }
+    }
 
     #[derive(Clone, Copy)]
     enum Device {
@@ -3232,37 +3250,22 @@ mod migration_order {
         B,
     }
 
-    /// One device's copy of `base` after one edit of its one `table` row, as
-    /// the store's own writer stamps it: device A's a moment before B's.
-    fn branch(
-        base: &Value,
-        device: Device,
-        table: &str,
-        edit: impl FnOnce(&mut Value, &str),
-    ) -> Value {
+    fn branch(base: &Value, device: Device, edits: &[OldEdit]) -> Value {
         let mut doc = base.clone();
-        let t0 =
+        let mut time =
             chrono::DateTime::parse_from_rfc3339(base["exportedAt"].as_str().unwrap()).unwrap();
-        let (ms, device) = match device {
-            Device::A => (1, "A"),
-            Device::B => (2, "B"),
+        let (device, ms) = match device {
+            Device::A => ("A", 1),
+            Device::B => ("B", 2),
         };
-        let at = (t0 + chrono::TimeDelta::milliseconds(ms)).to_rfc3339();
-        doc["exportedAt"] = json!(at);
-        let [row] = doc["tables"][table].as_array_mut().unwrap().as_mut_slice() else {
-            panic!("expected exactly one {table} row");
-        };
-        let prior = row.clone();
-        edit(row, &at);
-        let rev = prior["rev"].as_u64().unwrap() + 1;
-        assert!(local_edit::edit(table, Some(&prior), row, rev, &at, device).unwrap());
+        let step = chrono::TimeDelta::milliseconds(ms);
+        for edit in edits {
+            time += step;
+            let at = time.to_rfc3339();
+            doc["exportedAt"] = json!(at);
+            assert!(edit.apply(&mut doc, &at, device), "{edit:?}");
+        }
         doc
-    }
-
-    fn waiting(view: &ReadBack) -> usize {
-        occurrence::session_reviews(&view.workspace, &view.school)
-            .unwrap()
-            .len()
     }
 
     type Day = (Vec<(String, SessionMark, String)>, usize);
@@ -3272,7 +3275,7 @@ mod migration_order {
             .into_iter()
             .map(|o| (o.start_time, o.mark.unwrap(), o.room))
             .collect();
-        (shown, waiting(view))
+        (shown, reviews(view).len())
     }
 
     /// One device takes the last change of a lesson back; the other then
@@ -3281,14 +3284,8 @@ mod migration_order {
     fn a_meeting_added_after_a_removal_does_not_bring_the_change_back() {
         let (source, key, _) = device_with_old_change("p11", json!({"mark":"cancelled"}));
         let base = source.store.export_document().unwrap();
-        let a = branch(&base, Device::A, "schedule_overrides", |r, at| {
-            r["deletedAt"] = json!(at)
-        });
-        let b = branch(&base, Device::B, "manual_courses", |c, _| {
-            let mut wednesday = c["meetings"][0].clone();
-            wednesday["days"] = json!([3]);
-            c["meetings"].as_array_mut().unwrap().push(wednesday);
-        });
+        let a = branch(&base, Device::A, &[DeleteChange]);
+        let b = branch(&base, Device::B, &[Wednesday]);
         let control = replica_of("p11-first", &cloud::merge(&a, &b));
         let expected = day(&control.read_back().unwrap(), &key);
         assert_eq!(
@@ -3338,7 +3335,7 @@ mod migration_order {
                 (block.start_time.clone(), c.status)
             })
             .collect();
-        (shown, waiting(view))
+        (shown, reviews(view).len())
     }
 
     // An older cloud copy contains only the old rows. Apply it after this
@@ -3389,16 +3386,8 @@ mod migration_order {
             .unwrap();
         let b = replica_of("taken-out-b", &old);
         assert_eq!(extra(&b.read_back().unwrap(), &id).0.len(), 1);
-        let a_doc = a.store.export_document().unwrap();
-        let b_doc = b.store.export_document().unwrap();
-        let mut views = vec![
-            a.read_back().unwrap(),
-            merged_on_a_third_device(&a, &b, "taken-out-c"),
-        ];
-        for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
-            device.store.merge_cloud_data(doc, CloudSync).unwrap();
-            views.push(device.read_back().unwrap());
-        }
+        let mut views = vec![a.read_back().unwrap()];
+        views.extend(sync_three(&a, &b, "taken-out-c"));
         let late = replica_of("taken-out-late", &old);
         views.push(pull_old(&late, removed));
         for view in views {
@@ -3428,12 +3417,7 @@ mod migration_order {
     fn an_ambiguous_added_date_offers_its_own_times() {
         let (source, id) = added_seminar("added-choice");
         let old = mark_old_date(&source, &id);
-        let early = meetings_edit(Device::A, &old, |m| {
-            let mut first = m[0].clone();
-            first["startTime"] = json!("07:00");
-            first["endTime"] = json!("08:40");
-            m.as_array_mut().unwrap().insert(0, first);
-        });
+        let early = branch(&old, Device::A, &[Earlier]);
         let a = replica_of("added-choice-a", &early);
         let b = replica_of("added-choice-b", &old);
         let merged = cloud::merge(
@@ -3443,7 +3427,7 @@ mod migration_order {
         for (i, start) in ["07:00", "08:50"].into_iter().enumerate() {
             let device = replica_of(&format!("added-choice-{i}"), &merged);
             let view = device.read_back().unwrap();
-            let reviews = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+            let reviews = reviews(&view);
             assert_eq!(reviews.len(), 1);
             let choices: Vec<_> = reviews[0]
                 .candidates
@@ -3462,18 +3446,7 @@ mod migration_order {
     }
 
     fn keep_monday(a: &WorkspaceService, key: &str) -> Day {
-        let before = a.read_back().unwrap();
-        assert_eq!(waiting(&before), 1);
-        let reviews = occurrence::session_reviews(&before.workspace, &before.school).unwrap();
-        mutate(
-            a,
-            WorkspaceIntent::DecideSession {
-                review: reviews[0].id.clone(),
-                version: reviews[0].version.clone(),
-                decision: SessionDecision::Personal,
-            },
-        );
-        let expected = day(&a.read_back().unwrap(), key);
+        let expected = day(&keep_waiting_change(a), key);
         assert_eq!(
             expected,
             (vec![("08:50".into(), Class, "Studio 2".into())], 0)
@@ -3511,131 +3484,69 @@ mod migration_order {
         assert_eq!(day(&merged, &key), expected);
     }
 
-    /// An edit made on the old version, by one device, to a copy of the old
-    /// format: what it changes and how.
-    type OldEdit = (&'static str, fn(&Value, Device) -> Value);
-
-    /// The orders two devices' old copies can be converted and merged in:
-    /// the merged copy converted (what the other must show), and each
-    /// converted then merged on a third device. A device converting first
-    /// and only then taking an old copy another device kept editing is the
-    /// old version used on beside the new one, which is not supported
-    /// (slotledger `7crxyp`).
-    fn orders<T: PartialEq + std::fmt::Debug>(
-        label: &str,
-        a: &Value,
-        b: &Value,
+    /// Converting the merged copy and merging the converted copies on a
+    /// third device must agree for every pair of old edits (slotledger 7crxyp).
+    fn check_pairs<T: PartialEq + std::fmt::Debug>(
+        base: &Value,
+        edits: &[&[OldEdit]],
         read: impl Fn(&ReadBack) -> T,
-    ) -> Option<String> {
-        let control = read(
-            &replica_of(&format!("{label}-m"), &cloud::merge(a, b))
-                .read_back()
-                .unwrap(),
-        );
-        let (left, right) = (
-            replica_of(&format!("{label}-a"), a),
-            replica_of(&format!("{label}-b"), b),
-        );
-        let got = read(&merged_on_a_third_device(
-            &left,
-            &right,
-            &format!("{label}-c"),
-        ));
-        (got != control).then(||format!("{label}: independently converted copies show {got:?}, the merged copy converted shows {control:?}"))
+    ) {
+        let mut differ = Vec::new();
+        for left in edits {
+            let a = branch(base, Device::A, left);
+            for right in edits {
+                let b = branch(base, Device::B, right);
+                let control = replica_of("pair-control", &cloud::merge(&a, &b));
+                let expected = read(&control.read_back().unwrap());
+                let first = replica_of("pair-a", &a);
+                let second = replica_of("pair-b", &b);
+                let got = read(&merged_on_a_third_device(&first, &second, "pair-c"));
+                if got != expected {
+                    differ.push(format!(
+                        "{left:?} / {right:?}: separate {got:?}, together {expected:?}"
+                    ));
+                }
+            }
+        }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
-    fn row_edit(device: Device, base: &Value, edit: fn(&mut Value, &str)) -> Value {
-        branch(base, device, "schedule_overrides", edit)
-    }
-
-    fn meetings_edit(device: Device, base: &Value, edit: fn(&mut Value)) -> Value {
-        branch(base, device, "manual_courses", |row, _| {
-            edit(&mut row["meetings"])
-        })
-    }
-
-    /// Every pair of old-version edits two devices can make to one old
-    /// change, a cancellation with a room on a Monday class, converted in
-    /// every order: each order shows what converting the merged copy shows.
     #[test]
     fn every_pair_of_old_edits_to_a_change_converts_alike_in_any_order() {
-        let edits: [OldEdit; 7] = [
-            ("nothing", |base, _| base.clone()),
-            ("room", |base, d| {
-                row_edit(d, base, |r, _| r["room"] = json!("Studio 3"))
-            }),
-            ("quiz", |base, d| {
-                row_edit(d, base, |r, _| r["mark"] = json!("quiz"))
-            }),
-            ("uncancel", |base, d| {
-                row_edit(d, base, |r, _| {
-                    r.as_object_mut().unwrap().remove("mark");
-                })
-            }),
-            ("delete", |base, d| {
-                row_edit(d, base, |r, at| r["deletedAt"] = json!(at))
-            }),
-            ("wednesday", |base, d| {
-                meetings_edit(d, base, |m| {
-                    let mut other = m[0].clone();
-                    other["days"] = json!([3]);
-                    m.as_array_mut().unwrap().push(other);
-                })
-            }),
-            ("longer", |base, d| {
-                meetings_edit(d, base, |m| m[0]["endTime"] = json!("12:25"))
-            }),
-        ];
         let (source, key, _) = device_with_old_change(
             "matrix-change",
             json!({"mark": "cancelled", "room": "Studio 2"}),
         );
-        let base = source.store.export_document().unwrap();
-        let mut differ = Vec::new();
-        for (a_name, a_edit) in edits {
-            for (b_name, b_edit) in edits {
-                let (a, b) = (a_edit(&base, Device::A), b_edit(&base, Device::B));
-                let label = format!("change-{a_name}-{b_name}");
-                differ.extend(orders(&label, &a, &b, |view| day(view, &key)));
-            }
-        }
-        assert!(differ.is_empty(), "{}", differ.join("\n"));
+        check_pairs(
+            &source.store.export_document().unwrap(),
+            &[
+                &[],
+                &[Room],
+                &[Quiz],
+                &[Uncancel],
+                &[DeleteChange],
+                &[Wednesday],
+                &[Longer],
+            ],
+            |view| day(view, &key),
+        );
     }
 
-    /// Every pair of old-version edits two devices can make to a class date
-    /// the person added with a quiz on it, converted in every order: each
-    /// order shows what converting the merged copy shows.
     #[test]
     fn every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order() {
-        let edits: [OldEdit; 5] = [
-            ("nothing", |base, _| base.clone()),
-            ("cancel", |base, d| {
-                row_edit(d, base, |r, _| r["mark"] = json!("cancelled"))
-            }),
-            ("again", |base, d| {
-                let cancelled = row_edit(d, base, |r, _| r["mark"] = json!("cancelled"));
-                row_edit(d, &cancelled, |r, _| r["mark"] = json!("quiz"))
-            }),
-            ("unmark", |base, d| {
-                row_edit(d, base, |r, at| r["deletedAt"] = json!(at))
-            }),
-            ("drop-date", |base, d| {
-                branch(base, d, "course_overrides", |r, _| {
-                    r["extraClasses"] = json!([])
-                })
-            }),
-        ];
         let (source, id) = added_seminar("matrix-added");
-        let base = mark_old_date(&source, &id);
-        let mut differ = Vec::new();
-        for (a_name, a_edit) in edits {
-            for (b_name, b_edit) in edits {
-                let (a, b) = (a_edit(&base, Device::A), b_edit(&base, Device::B));
-                let label = format!("added-{a_name}-{b_name}");
-                differ.extend(orders(&label, &a, &b, |view| extra(view, &id)));
-            }
-        }
-        assert!(differ.is_empty(), "{}", differ.join("\n"));
+        let cancel = MarkExtra(SessionMark::Cancelled);
+        check_pairs(
+            &mark_old_date(&source, &id),
+            &[
+                &[],
+                &[cancel],
+                &[cancel, MarkExtra(SessionMark::Quiz)],
+                &[QuizOff],
+                &[DropDate],
+            ],
+            |view| extra(view, &id),
+        );
     }
 
     /// Random histories of the conversion (slotledger `7crxyp`, `h2k8tb`):
@@ -3649,94 +3560,51 @@ mod migration_order {
         use proptest::prelude::*;
 
         #[derive(Clone, Copy, Debug)]
-        enum OldKind {
-            Room,
-            Quiz,
-            Uncancel,
-            DeleteChange,
-            Earlier,
-            Wednesday,
-            Longer,
-            /// The Monday meeting moved to Wednesday: Monday's class is gone.
-            ToWednesday,
-            Friday,
-            QuizOff,
-            DropDate,
-        }
-
-        #[derive(Clone, Copy, Debug)]
         enum NewKind {
             /// A mark on the Monday lesson `0` or on Tuesday's `1`, the n-th
             /// lesson that day.
-            Mark(&'static str, bool, usize),
+            Mark(SessionMark, bool, usize),
             Room(bool, usize),
-            /// Settles the first waiting change: attach to its suggestion,
-            /// keep it as one's own, or discard it.
-            Decide(u8),
+            Decide(Choice),
         }
 
         #[derive(Clone, Copy, Debug)]
-        enum Op {
-            Old(usize, OldKind),
-            Upgrade(usize),
-            New(usize, NewKind),
-            Sync(usize, usize),
-            Reopen(usize),
+        enum Choice {
+            Suggested,
+            Personal,
+            Discard,
         }
 
-        const DEVICES: usize = 3;
-
         fn new_kind() -> impl Strategy<Value = NewKind> {
-            let mark = prop_oneof![Just("quiz"), Just("class"), Just("cancelled"), Just("exam")];
+            let mark = prop_oneof![
+                Just(SessionMark::Quiz),
+                Just(Class),
+                Just(SessionMark::Cancelled),
+                Just(SessionMark::Exam)
+            ];
             prop_oneof![
                 (mark, any::<bool>(), 0..2usize).prop_map(|(m, t, n)| NewKind::Mark(m, t, n)),
                 (any::<bool>(), 0..2usize).prop_map(|(t, n)| NewKind::Room(t, n)),
-                (0..3u8).prop_map(NewKind::Decide),
+                (0..3u8).prop_map(|i| NewKind::Decide(
+                    [Choice::Suggested, Choice::Personal, Choice::Discard][usize::from(i)]
+                )),
             ]
         }
 
-        fn op() -> impl Strategy<Value = Op> {
-            let device = 0..DEVICES;
-            let old = prop_oneof![
-                Just(OldKind::Room),
-                Just(OldKind::Quiz),
-                Just(OldKind::Uncancel),
-                Just(OldKind::DeleteChange),
-                Just(OldKind::Earlier),
-                Just(OldKind::Wednesday),
-                Just(OldKind::Longer),
-                Just(OldKind::ToWednesday),
-                Just(OldKind::Friday),
-                Just(OldKind::QuizOff),
-                Just(OldKind::DropDate),
-            ];
+        fn old_kind() -> impl Strategy<Value = OldEdit> {
             prop_oneof![
-                3 => (device.clone(), old).prop_map(|(d, k)| Op::Old(d, k)),
-                2 => device.clone().prop_map(Op::Upgrade),
-                3 => (device.clone(), new_kind()).prop_map(|(d, k)| Op::New(d, k)),
-                3 => (device.clone(), device.clone()).prop_map(|(a, b)| Op::Sync(a, b)),
-                1 => device.prop_map(Op::Reopen),
+                Just(Room),
+                Just(Quiz),
+                Just(Uncancel),
+                Just(DeleteChange),
+                Just(Earlier),
+                Just(Wednesday),
+                Just(Longer),
+                Just(ToWednesday),
+                Just(Friday),
+                Just(QuizOff),
+                Just(DropDate),
             ]
-        }
-
-        /// One device: still on the old version, holding its old copy, or
-        /// upgraded, with its store.
-        enum Copy {
-            Old(Value),
-            New(WorkspaceService),
-        }
-
-        struct World {
-            label: String,
-            copies: Vec<Copy>,
-            /// The folders of the stores this world opened, removed with it:
-            /// a run opens thousands.
-            folders: Vec<std::path::PathBuf>,
-            /// Milliseconds past the first copy's export: when the next edit
-            /// on the old version is made.
-            tick: i64,
-            made: usize,
-            t0: chrono::DateTime<chrono::FixedOffset>,
         }
 
         fn base() -> &'static Value {
@@ -3756,161 +3624,6 @@ mod migration_order {
                     .unwrap();
                 mark_old_date(&source, &id)
             })
-        }
-
-        impl World {
-            fn new(label: &str) -> Self {
-                let base = base().clone();
-                let t0 = chrono::DateTime::parse_from_rfc3339(base["exportedAt"].as_str().unwrap())
-                    .unwrap();
-                Self {
-                    label: label.to_owned(),
-                    copies: (0..DEVICES).map(|_| Copy::Old(base.clone())).collect(),
-                    folders: Vec::new(),
-                    tick: 0,
-                    made: 0,
-                    t0,
-                }
-            }
-
-            fn replica(&mut self, doc: &Value) -> WorkspaceService {
-                self.made += 1;
-                let name = format!("isct-workspace-{}-{}", self.label, self.made);
-                let path = crate::test_support::folder(&name);
-                let store = DataStore::initialize_dir(path.clone()).unwrap().0;
-                self.folders.push(path);
-                let replica = WorkspaceService::new(store);
-                replica.store.merge_cloud_data(doc, CloudSync).unwrap();
-                replica
-            }
-
-            fn doc(&self, i: usize) -> Value {
-                match &self.copies[i] {
-                    Copy::Old(doc) => doc.clone(),
-                    Copy::New(store) => store.store.export_document().unwrap(),
-                }
-            }
-
-            /// A copy of this world: each store read back from its own copy.
-            fn fork(&mut self, label: &str) -> World {
-                let docs: Vec<(bool, Value)> = (0..DEVICES)
-                    .map(|i| (matches!(self.copies[i], Copy::New(_)), self.doc(i)))
-                    .collect();
-                let mut other = World {
-                    label: label.to_owned(),
-                    copies: Vec::new(),
-                    folders: Vec::new(),
-                    tick: self.tick,
-                    made: 0,
-                    t0: self.t0,
-                };
-                for (upgraded, doc) in docs {
-                    let copy = if upgraded {
-                        Copy::New(other.replica(&doc))
-                    } else {
-                        Copy::Old(doc)
-                    };
-                    other.copies.push(copy);
-                }
-                other
-            }
-
-            fn apply(&mut self, op: Op) {
-                match op {
-                    // Using the old version on beside an upgraded device is
-                    // not supported (slotledger `7crxyp`): no device edits
-                    // on the old version once another has upgraded.
-                    Op::Old(_, _)
-                        if self.copies.iter().any(|copy| matches!(copy, Copy::New(_))) => {}
-                    Op::Old(i, kind) => {
-                        self.tick += 1;
-                        let at =
-                            (self.t0 + chrono::TimeDelta::milliseconds(self.tick)).to_rfc3339();
-                        if let Copy::Old(doc) = &mut self.copies[i] {
-                            old_edit(doc, kind, &at, &format!("device-{i}"));
-                        }
-                    }
-                    Op::Upgrade(i) => {
-                        if let Copy::Old(doc) = &self.copies[i] {
-                            let doc = doc.clone();
-                            self.copies[i] = Copy::New(self.replica(&doc));
-                        }
-                    }
-                    Op::New(i, kind) => {
-                        if let Copy::New(store) = &self.copies[i] {
-                            new_edit(store, kind);
-                        }
-                    }
-                    Op::Sync(from, to) if from != to => {
-                        let doc = self.doc(from);
-                        let upgraded = matches!(self.copies[from], Copy::New(_));
-                        match &mut self.copies[to] {
-                            // An old version cannot read the new format.
-                            Copy::Old(_) if upgraded => {}
-                            Copy::Old(held) => {
-                                *held = app_rules::merge::cloud::merge(held, &doc);
-                            }
-                            Copy::New(store) => {
-                                store.store.merge_cloud_data(&doc, CloudSync).unwrap();
-                            }
-                        }
-                    }
-                    Op::Sync(..) => {}
-                    Op::Reopen(i) => {
-                        if let Copy::New(store) = &self.copies[i] {
-                            let dir = store.store.directory().to_path_buf();
-                            let before = look(&store.read_back().unwrap());
-                            drop(self.copies.remove(i));
-                            let (store, created) = DataStore::initialize_dir(dir).unwrap();
-                            assert!(!created);
-                            let reopened = WorkspaceService::new(store);
-                            assert_eq!(before, look(&reopened.read_back().unwrap()));
-                            self.copies.insert(i, Copy::New(reopened));
-                        }
-                    }
-                }
-            }
-
-            /// Every device upgrades, then all sync with all until nothing is
-            /// left to carry, in `order`.
-            fn settle(&mut self, order: &[usize]) {
-                for &i in order {
-                    self.apply(Op::Upgrade(i));
-                }
-                for _ in 0..2 {
-                    for &a in order {
-                        for &b in order {
-                            self.apply(Op::Sync(a, b));
-                        }
-                    }
-                }
-            }
-
-            /// What each device shows, and one more reading the first one's
-            /// copy afresh.
-            fn shown(&mut self) -> Vec<Seen> {
-                let mut seen: Vec<_> = self
-                    .copies
-                    .iter()
-                    .map(|copy| match copy {
-                        Copy::New(store) => look(&store.read_back().unwrap()),
-                        Copy::Old(_) => panic!("every device left has upgraded"),
-                    })
-                    .collect();
-                let doc = self.doc(0);
-                let fresh = self.replica(&doc);
-                seen.push(look(&fresh.read_back().unwrap()));
-                seen
-            }
-        }
-
-        impl Drop for World {
-            fn drop(&mut self) {
-                self.copies.clear();
-                for folder in &self.folders {
-                    let _ = std::fs::remove_dir_all(folder);
-                }
-            }
         }
 
         type Seen = (
@@ -3936,81 +3649,7 @@ mod migration_order {
                 .into_iter()
                 .map(|o| (o.date, o.start_time, o.end_time, o.mark, o.room))
                 .collect();
-            (
-                lessons,
-                occurrence::session_reviews(&view.workspace, &view.school).unwrap(),
-            )
-        }
-
-        /// One edit of the old version to its copy `doc`, stamped as its own
-        /// writer stamps it.
-        fn old_edit(doc: &mut Value, kind: OldKind, at: &str, device: &str) {
-            let (table, find): (&str, fn(&Value) -> bool) = match kind {
-                OldKind::Room | OldKind::Quiz | OldKind::Uncancel | OldKind::DeleteChange => {
-                    ("schedule_overrides", |r| {
-                        r["targetKey"]
-                            .as_str()
-                            .is_some_and(|k| k.contains("-weekly-"))
-                    })
-                }
-                OldKind::QuizOff => ("schedule_overrides", |r| {
-                    r["targetKey"]
-                        .as_str()
-                        .is_some_and(|k| k.contains("-extra-"))
-                }),
-                OldKind::Earlier
-                | OldKind::Wednesday
-                | OldKind::Longer
-                | OldKind::ToWednesday
-                | OldKind::Friday => ("manual_courses", |_| true),
-                OldKind::DropDate => ("course_overrides", |_| true),
-            };
-            let Some(row) = doc["tables"][table]
-                .as_array_mut()
-                .and_then(|rows| rows.iter_mut().find(|r| find(r)))
-            else {
-                return;
-            };
-            let prior = row.clone();
-            if !row["deletedAt"].is_null()
-                && matches!(kind, OldKind::DeleteChange | OldKind::QuizOff)
-            {
-                return;
-            }
-            if let Some(object) = row.as_object_mut() {
-                object.remove("deletedAt");
-            }
-            match kind {
-                OldKind::Room => row["room"] = json!("Studio 3"),
-                OldKind::Quiz => row["mark"] = json!("quiz"),
-                OldKind::Uncancel => {
-                    row.as_object_mut().unwrap().remove("mark");
-                }
-                OldKind::DeleteChange | OldKind::QuizOff => {
-                    row["deletedAt"] = json!(at);
-                }
-                OldKind::Earlier => {
-                    let mut early = row["meetings"][0].clone();
-                    early["startTime"] = json!("07:00");
-                    early["endTime"] = json!("08:40");
-                    row["meetings"].as_array_mut().unwrap().insert(0, early);
-                }
-                OldKind::Wednesday => {
-                    let mut other = row["meetings"][0].clone();
-                    other["days"] = json!([3]);
-                    row["meetings"].as_array_mut().unwrap().push(other);
-                }
-                OldKind::Longer => row["meetings"][0]["endTime"] = json!("12:25"),
-                OldKind::ToWednesday => row["meetings"][0]["days"] = json!([3]),
-                OldKind::Friday => {
-                    let mut other = row["meetings"][0].clone();
-                    other["days"] = json!([5]);
-                    row["meetings"].as_array_mut().unwrap().push(other);
-                }
-                OldKind::DropDate => row["extraClasses"] = json!([]),
-            }
-            let rev = prior["rev"].as_u64().unwrap_or_default() + 1;
-            app_rules::merge::local_edit::edit(table, Some(&prior), row, rev, at, device).unwrap();
+            (lessons, reviews(view))
         }
 
         /// One edit of the new version, on what the device shows; a refused
@@ -4026,34 +3665,19 @@ mod migration_order {
                 (!shown.is_empty()).then(|| shown[n % shown.len()].key.clone())
             };
             let result = match kind {
-                NewKind::Mark(mark, tuesday, n) => lesson(tuesday, n).map(|key| {
-                    device.apply(WorkspaceIntent::MarkSession {
-                        key,
-                        mark: mark.into(),
-                    })
-                }),
+                NewKind::Mark(mark, tuesday, n) => {
+                    lesson(tuesday, n).map(|key| device.apply(mark_intent(&key, mark)))
+                }
                 NewKind::Room(tuesday, n) => lesson(tuesday, n)
                     .map(|key| set_room(device, &key, "Studio 4", RoomScope::Once)),
-                NewKind::Decide(how) => {
-                    let waiting =
-                        occurrence::session_reviews(&view.workspace, &view.school).unwrap();
-                    waiting.first().map(|review| {
-                        let decision = match (how, &review.suggested) {
-                            (0, Some(to)) => SessionDecision::Attach {
-                                date: to.date.clone(),
-                                start_time: to.start_time.clone(),
-                                end_time: to.end_time.clone(),
-                            },
-                            (1, _) => SessionDecision::Personal,
-                            _ => SessionDecision::Discard,
-                        };
-                        device.apply(WorkspaceIntent::DecideSession {
-                            review: review.id.clone(),
-                            version: review.version.clone(),
-                            decision,
-                        })
-                    })
-                }
+                NewKind::Decide(how) => reviews(&view).first().map(|review| {
+                    let decision = match (how, &review.suggested) {
+                        (Choice::Suggested, Some(to)) => attach(to),
+                        (Choice::Personal, _) => SessionDecision::Personal,
+                        _ => SessionDecision::Discard,
+                    };
+                    device.apply(decision_intent(review, decision))
+                }),
             };
             if let Some(Err(err)) = result {
                 assert!(
@@ -4069,69 +3693,17 @@ mod migration_order {
             }
         }
 
-        fn cases() -> u32 {
-            std::env::var("PROPTEST_CASES")
-                .ok()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(12)
-        }
-
         proptest! {
-            #![proptest_config(ProptestConfig {
-                cases: cases(),
-                failure_persistence: None,
-                ..ProptestConfig::default()
-            })]
+            #![proptest_config(replicas::config())]
 
-            /// However the devices' histories interleave, within what is
-            /// supported: once all have upgraded and synced, they show one
-            /// timetable, the same in either order of settling, after another
-            /// round, after a reopen and on a new device; every record stays
-            /// readable; and the same next edit on two such worlds leaves them
-            /// alike.
             #[test]
             fn any_history_converges_on_one_timetable(
-                history in proptest::collection::vec(op(), 0..10),
-                (i, kind) in (0..DEVICES, new_kind()),
+                history in proptest::collection::vec(replicas::step(old_kind(), new_kind()), 0..10),
+                next in (0..replicas::DEVICES, new_kind()),
             ) {
-                let run = format!("random-{:x}", rand_label(&history));
-                let mut one = World::new(&run);
-                for &step in &history {
-                    one.apply(step);
-                }
-                let mut two = one.fork(&format!("{run}-fork"));
-                one.settle(&[0, 1, 2]);
-                two.settle(&[2, 1, 0]);
-                let first = one.shown();
-                let second = two.shown();
-                prop_assert!(first.iter().all(|seen| *seen == first[0]), "devices differ: {first:?}");
-                prop_assert!(second.iter().all(|seen| *seen == second[0]), "devices differ: {second:?}");
-                prop_assert_eq!(&first[0], &second[0], "the settling order changed the timetable");
-                one.settle(&[0, 1, 2]);
-                one.apply(Op::Reopen(i));
-                prop_assert_eq!(one.shown(), first, "another round changed the timetable");
-                for world in [&mut one, &mut two] {
-                    world.apply(Op::New(i, kind));
-                    world.settle(&[0, 1, 2]);
-                }
-                let after = one.shown();
-                prop_assert!(
-                    after.iter().chain(two.shown().iter()).all(|seen| *seen == after[0]),
-                    "the same next edit gave two timetables"
-                );
+                replicas::Migration { old: OldEdit::apply, edit: new_edit, read: look }
+                    .check(base(), history, next);
             }
-        }
-
-        /// A label from the history, so each case's stores have their own
-        /// folders.
-        fn rand_label(history: &[Op]) -> u64 {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            format!("{history:?}").hash(&mut hasher);
-            static RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                .hash(&mut hasher);
-            hasher.finish()
         }
     }
 }
@@ -4164,21 +3736,11 @@ fn shown_everywhere(
     label: &str,
     key: &str,
 ) -> Vec<(String, Option<occurrence::SessionMark>, usize)> {
-    let a_doc = a.store.export_document().unwrap();
-    let b_doc = b.store.export_document().unwrap();
-    let mut views = vec![merged_on_a_third_device(a, b, label)];
-    for (device, doc) in [(a, &b_doc), (b, &a_doc)] {
-        device
-            .store
-            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        views.push(device.read_back().unwrap());
-    }
-    views
+    sync_three(a, b, label)
         .iter()
         .map(|view| {
             let shown = shown_on(view, key);
-            let waiting = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+            let waiting = reviews(view);
             (shown[0].room.clone(), shown[0].mark, waiting.len())
         })
         .collect()
@@ -4252,8 +3814,8 @@ fn a_cancellation_deleted_before_converting_stays_deleted() {
 /// over the old 10:30 timetable. One old change is one record, whatever
 /// timetable converted it, so the newer mark holds everywhere and nothing
 /// waits.
-fn one_old_change_converted_over_two_timetables_is_one_record(new_mark: &str) {
-    let label = format!("two-timetables-{new_mark}");
+fn one_old_change_converted_over_two_timetables_is_one_record(new_mark: SessionMark) {
+    let label = format!("two-timetables-{new_mark:?}");
     let (a, _, _) = device_with_old_change(&format!("{label}-a"), json!({"mark": "cancelled"}));
     let old = a.store.export_document().unwrap();
     let now = a.read_back().unwrap();
@@ -4270,11 +3832,7 @@ fn one_old_change_converted_over_two_timetables_is_one_record(new_mark: &str) {
     a.store
         .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
         .unwrap();
-    let mark = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: new_mark.into(),
-    };
-    let expected = shown_on(&mutate(&a, mark), &key)[0].mark;
+    let expected = shown_on(&mutate(&a, mark_intent(&key, new_mark)), &key)[0].mark;
     assert_ne!(expected, Some(occurrence::SessionMark::Cancelled));
     let b = replica_of(&format!("{label}-b"), &old);
     let views = shown_everywhere(&a, &b, &format!("{label}-c"), &key);
@@ -4287,12 +3845,12 @@ fn one_old_change_converted_over_two_timetables_is_one_record(new_mark: &str) {
 
 #[test]
 fn one_old_change_converted_over_two_timetables_keeps_a_quiz() {
-    one_old_change_converted_over_two_timetables_is_one_record("quiz");
+    one_old_change_converted_over_two_timetables_is_one_record(SessionMark::Quiz);
 }
 
 #[test]
 fn one_old_change_converted_over_two_timetables_keeps_the_class_running() {
-    one_old_change_converted_over_two_timetables_is_one_record("class");
+    one_old_change_converted_over_two_timetables_is_one_record(SessionMark::Class);
 }
 
 /// A quiz and a room made first on two devices offline are two records of
@@ -4300,17 +3858,16 @@ fn one_old_change_converted_over_two_timetables_keeps_the_class_running() {
 /// the other, after marking the lesson `second_mark`, attaches it to 13:00
 /// later. Every device shows 13:00 as the later choice left it, room
 /// included, every record stays readable, and nothing waits.
-fn a_change_in_two_records_attached_later_keeps_its_room(label: &str, second_mark: Option<&str>) {
+fn a_change_in_two_records_attached_later_keeps_its_room(
+    label: &str,
+    second_mark: Option<SessionMark>,
+) {
     let (first, id, key) = device_with_seminar(&format!("split-{label}-1"));
     let second = replica_of(
         &format!("split-{label}-2"),
         &first.store.export_document().unwrap(),
     );
-    let mark = |value: &str| WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: value.into(),
-    };
-    mutate(&first, mark("quiz"));
+    mutate(&first, mark_intent(&key, SessionMark::Quiz));
     set_room(&second, &key, "Studio 2", RoomScope::Once).unwrap();
     let shared = app_rules::merge::cloud::merge(
         &first.store.export_document().unwrap(),
@@ -4326,17 +3883,9 @@ fn a_change_in_two_records_attached_later_keeps_its_room(label: &str, second_mar
     let a = replica_of(&format!("split-{label}-a"), &shared);
     let b = replica_of(&format!("split-{label}-b"), &shared);
     move_class_and_set_room(&a, &id, "Studio");
-    let current = a.read_back().unwrap();
-    let waiting = occurrence::session_reviews(&current.workspace, &current.school).unwrap();
-    assert_eq!(waiting.len(), 1);
-    let keep = WorkspaceIntent::DecideSession {
-        review: waiting[0].id.clone(),
-        version: waiting[0].version.clone(),
-        decision: SessionDecision::Personal,
-    };
-    mutate(&a, keep);
+    keep_waiting_change(&a);
     if let Some(value) = second_mark {
-        mutate(&b, mark(value));
+        mutate(&b, mark_intent(&key, value));
     }
     move_class_and_set_room(&b, &id, "Studio");
     attach_waiting_change(&b, "13:00");
@@ -4353,27 +3902,12 @@ fn a_change_in_two_records_attached_later_keeps_its_room(label: &str, second_mar
             "a merged record no device can read: {row}"
         );
     }
-    let a_doc = a.store.export_document().unwrap();
-    let b_doc = b.store.export_document().unwrap();
-    let mut views = vec![merged_on_a_third_device(
-        &a,
-        &b,
-        &format!("split-{label}-c"),
-    )];
-    for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
-        device
-            .store
-            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        views.push(device.read_back().unwrap());
-    }
+    let views = sync_three(&a, &b, &format!("split-{label}-c"));
     for view in &views {
         let shown = shown_on(view, &key);
         let at = shown.iter().find(|v| v.start_time == "13:00").unwrap();
         assert_eq!((&at.room, at.mark), (&chosen.room, chosen.mark));
-        assert!(occurrence::session_reviews(&view.workspace, &view.school)
-            .unwrap()
-            .is_empty());
+        assert!(reviews(view).is_empty());
     }
 }
 
@@ -4384,12 +3918,12 @@ fn a_change_in_two_records_attached_later_keeps_its_room_and_quiz() {
 
 #[test]
 fn a_change_in_two_records_marked_an_exam_then_attached_keeps_its_room() {
-    a_change_in_two_records_attached_later_keeps_its_room("exam", Some("exam"));
+    a_change_in_two_records_attached_later_keeps_its_room("exam", Some(SessionMark::Exam));
 }
 
 #[test]
 fn a_change_in_two_records_unmarked_then_attached_keeps_its_room() {
-    a_change_in_two_records_attached_later_keeps_its_room("class", Some("class"));
+    a_change_in_two_records_attached_later_keeps_its_room("class", Some(SessionMark::Class));
 }
 
 /// Two devices hold an old cancellation of the seminar's first meeting at
@@ -4429,24 +3963,11 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
     a.store
         .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
         .unwrap();
-    let quiz = WorkspaceIntent::MarkSession {
-        key: morning.clone(),
-        mark: "quiz".into(),
-    };
-    mutate(&a, quiz);
+    mutate(&a, mark_intent(&morning, SessionMark::Quiz));
     let b = replica_of("earlier-b", &old);
-    let a_doc = a.store.export_document().unwrap();
-    let b_doc = b.store.export_document().unwrap();
-    let mut views = vec![merged_on_a_third_device(&a, &b, "earlier-c")];
-    for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
-        device
-            .store
-            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        views.push(device.read_back().unwrap());
-    }
+    let views = sync_three(&a, &b, "earlier-c");
     for view in &views {
-        let waiting = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+        let waiting = reviews(view);
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0].issue, occurrence::SessionIssue::Ambiguous);
     }
@@ -4469,8 +3990,6 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
                 ("08:50".to_owned(), Some(occurrence::SessionMark::Class)),
             ]
         );
-        assert!(occurrence::session_reviews(&view.workspace, &view.school)
-            .unwrap()
-            .is_empty());
+        assert!(reviews(&view).is_empty());
     }
 }
