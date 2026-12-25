@@ -34,25 +34,12 @@ impl History {
 
     fn reconcile(&self, now: &str, facts: ReminderPortFacts, workspace: &Value) -> Reconciliation {
         let history = DeliveryHistory::read(&self.registered, &self.fired).unwrap();
-        reconcile_workspace(
-            history,
-            instant(now),
-            facts,
-            workspace,
-            &SchoolReads::default(),
-        )
-        .unwrap()
+        reconcile_workspace(history, instant(now), facts, workspace, &SchoolReads::default())
+            .unwrap()
     }
 
     fn confirm(&self, plan: &Reconciliation, now: &str, receipt: ReminderReceipt) -> Confirmation {
-        confirm_delivery(
-            &self.registered,
-            &self.fired,
-            instant(now).into(),
-            plan,
-            receipt,
-        )
-        .unwrap()
+        confirm_delivery(&self.registered, &self.fired, instant(now).into(), plan, receipt).unwrap()
     }
 }
 
@@ -168,13 +155,9 @@ fn ownership_survives_an_interrupted_registration_until_the_os_confirms_failure(
     }
 
     let now = instant(PRE_DUE);
-    let active = notification_plan(
-        &workspace,
-        &SchoolReads::default(),
-        now,
-        now + Duration::hours(1),
-    )
-    .unwrap();
+    let active =
+        notification_plan(&workspace, &SchoolReads::default(), now, now + Duration::hours(1))
+            .unwrap();
     let history = History::new();
     let recovered = history.reconcile(
         PRE_DUE,
@@ -194,10 +177,7 @@ fn denying_permission_does_not_claim_due_items_or_register_future_items() {
     let history = History::new();
     let mut workspace = workspace();
     workspace["settings"]["notifications"]["assignmentLeadMinutes"] = json!([60, 30]);
-    let blocked = ReminderPortFacts {
-        permitted: false,
-        ..facts()
-    };
+    let blocked = ReminderPortFacts { permitted: false, ..facts() };
     let plan = history.reconcile(GRACE, blocked, &workspace);
     assert!(plan.delivery.permission_needed);
     assert!(plan.delivery.deliver_now.is_empty() && plan.delivery.register.is_empty());

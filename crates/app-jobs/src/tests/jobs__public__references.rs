@@ -15,9 +15,7 @@ fn state(store: &DataStore, kind: &str, year: i32) -> Option<KeyState> {
 
 fn rows(store: &DataStore, kind: &str, year: i32) -> usize {
     store
-        .write(None, |transaction| {
-            stored_rows(transaction, kind, year_scope(kind, year))
-        })
+        .write(None, |transaction| stored_rows(transaction, kind, year_scope(kind, year)))
         .unwrap()
 }
 

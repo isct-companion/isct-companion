@@ -213,9 +213,7 @@ async fn execute(
         Some(ScheduledAction::Hook) => Err(SchedulerError::InvalidTask(
             "Scheduled custom hooks must select a built-in action.".into(),
         )),
-        None => Err(SchedulerError::InvalidTask(
-            "Scheduled task action is unsupported.".into(),
-        )),
+        None => Err(SchedulerError::InvalidTask("Scheduled task action is unsupported.".into())),
     }
 }
 
@@ -235,10 +233,7 @@ impl Scheduler {
     /// What a task runs with; `None` without a shell's export port.
     pub(crate) fn services(&self, store: &DataStore) -> Option<SchedulerServices> {
         let exporter = self.exporter.lock().ok()?.clone()?;
-        Some(SchedulerServices {
-            store: store.clone(),
-            exporter,
-        })
+        Some(SchedulerServices { store: store.clone(), exporter })
     }
 
     /// When a pass is next due (`PlanEngine` asks): at once before the
@@ -358,13 +353,8 @@ impl Scheduler {
         services: &SchedulerServices,
         id: &str,
     ) -> Result<String, SchedulerError> {
-        self.run(
-            services,
-            id,
-            Some(app_infra::clock::now().to_rfc3339()),
-            true,
-        )
-        .await
+        self.run(services, id, Some(app_infra::clock::now().to_rfc3339()), true)
+            .await
     }
 
     async fn run(
@@ -392,9 +382,7 @@ impl Scheduler {
                 SchedulerError::InvalidTask("Scheduled task no longer exists.".into())
             })?;
         if deleted(&task) {
-            return Err(SchedulerError::InvalidTask(
-                "Scheduled task no longer exists.".into(),
-            ));
+            return Err(SchedulerError::InvalidTask("Scheduled task no longer exists.".into()));
         }
 
         let occurrence = if force {

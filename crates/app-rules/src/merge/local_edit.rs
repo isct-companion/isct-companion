@@ -24,14 +24,7 @@ pub fn edit(
     at: &str,
     by: &str,
 ) -> Result<bool, RuleError> {
-    write(
-        kind,
-        previous,
-        next,
-        Restored::default(),
-        &BTreeSet::new(),
-        (rev, at, by),
-    )
+    write(kind, previous, next, Restored::default(), &BTreeSet::new(), (rev, at, by))
 }
 
 /// [`edit`] that also writes the units `rewritten` where their value stays:
@@ -45,14 +38,7 @@ pub fn rewrite(
     at: &str,
     by: &str,
 ) -> Result<bool, RuleError> {
-    write(
-        kind,
-        previous,
-        next,
-        Restored::default(),
-        rewritten,
-        (rev, at, by),
-    )
+    write(kind, previous, next, Restored::default(), rewritten, (rev, at, by))
 }
 
 /// [`edit`] where `next` is a restored copy: what it cleared stays cleared.
@@ -65,14 +51,7 @@ pub fn restore(
     by: &str,
 ) -> Result<bool, RuleError> {
     let restored = Restored::of(kind, next);
-    write(
-        kind,
-        previous,
-        next,
-        restored,
-        &BTreeSet::new(),
-        (rev, at, by),
-    )
+    write(kind, previous, next, restored, &BTreeSet::new(), (rev, at, by))
 }
 
 fn write(
@@ -88,14 +67,7 @@ fn write(
         if kind == "academicProfile" {
             let known =
                 read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
-            carry(
-                kind,
-                &previous["value"],
-                known,
-                &mut next["value"],
-                "value/",
-                &restored,
-            );
+            carry(kind, &previous["value"], known, &mut next["value"], "value/", &restored);
         } else if USER_BACKUP_TABLES.contains(&kind) {
             let previous = current_shape(kind, previous.clone());
             let known = contract_shape(kind, &previous);

@@ -567,11 +567,9 @@ impl SchoolUiDelegate {
         host: Rc<SiteHost>,
         view: BrowserId,
     ) -> Retained<Self> {
-        let shim = mtm.alloc::<Self>().set_ivars(UiIvars {
-            original,
-            host,
-            view,
-        });
+        let shim = mtm
+            .alloc::<Self>()
+            .set_ivars(UiIvars { original, host, view });
         unsafe { msg_send![super(shim), init] }
     }
 
@@ -595,13 +593,7 @@ impl SchoolUiDelegate {
         match ivars.host.new_window(ivars.view, request, None, features) {
             NewWindowDecision::Popup(id) => {
                 log::info!("[school-web] popup opened site={:?} host={host}", id.site);
-                Some(open_popup(
-                    self.mtm(),
-                    web_view,
-                    configuration,
-                    id,
-                    ivars.host.clone(),
-                ))
+                Some(open_popup(self.mtm(), web_view, configuration, id, ivars.host.clone()))
             }
             NewWindowDecision::External(url) => {
                 ivars.host.open_external(url);
@@ -1274,10 +1266,7 @@ fn open_popup(
     // Into the view's superview, above the view and the site's earlier popups.
     arrange_popups();
     if unsafe { web_view.superview() }.is_none() {
-        log::warn!(
-            "[school-web] popup has no place over its view site={:?}",
-            id.site
-        );
+        log::warn!("[school-web] popup has no place over its view site={:?}", id.site);
     }
     if let Some(window) = opener.window() {
         let responder: &NSResponder = &web_view;
@@ -1442,8 +1431,6 @@ pub(crate) unsafe fn install(
             check(navigation_object, sel!(webView:didFinishNavigation:)),
         );
     }
-    (ui.is_some() || navigation.is_some()).then_some(DelegateHandle {
-        _ui: ui,
-        _navigation: navigation,
-    })
+    (ui.is_some() || navigation.is_some())
+        .then_some(DelegateHandle { _ui: ui, _navigation: navigation })
 }

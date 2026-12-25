@@ -92,9 +92,7 @@ pub fn parse_import(document: &str) -> Result<Value, RuleError> {
         .collect();
     for table in &required {
         if !tables.get(*table).is_some_and(Value::is_array) {
-            return Err(RuleError::compatibility(format!(
-                "import table {table} must be an array"
-            )));
+            return Err(RuleError::compatibility(format!("import table {table} must be an array")));
         }
     }
     for (name, rows) in tables {

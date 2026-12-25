@@ -26,14 +26,8 @@ fn malformed_native_frames_are_rejected_before_conversion() {
         },
         frame(16, 16, &y, &uv),
     ] {
-        assert!(matches!(
-            matrix_analysis_from_yuv(&bad),
-            Err(MatrixOcrError::InvalidImage(_))
-        ));
-        assert!(matches!(
-            matrix_full_luma_from_yuv(&bad),
-            Err(MatrixOcrError::InvalidImage(_))
-        ));
+        assert!(matches!(matrix_analysis_from_yuv(&bad), Err(MatrixOcrError::InvalidImage(_))));
+        assert!(matches!(matrix_full_luma_from_yuv(&bad), Err(MatrixOcrError::InvalidImage(_))));
     }
 }
 
@@ -80,10 +74,7 @@ fn camera_full_luma_matches_the_per_pixel_conversion_exactly() {
                     clamp(luma + kb * cb) as u32,
                 );
                 let expected = ((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) as u8;
-                assert_eq!(
-                    actual, expected,
-                    "{matrix:?} full {full_range} at {px},{py}"
-                );
+                assert_eq!(actual, expected, "{matrix:?} full {full_range} at {px},{py}");
             }
         }
     }

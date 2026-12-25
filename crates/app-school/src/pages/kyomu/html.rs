@@ -247,9 +247,7 @@ pub(super) fn thead_rows(table: ElementRef<'_>) -> usize {
     table
         .child_elements()
         .find(|child| is(*child, "thead"))
-        .map_or(0, |head| {
-            head.child_elements().filter(|row| is(*row, "tr")).count()
-        })
+        .map_or(0, |head| head.child_elements().filter(|row| is(*row, "tr")).count())
 }
 
 /// `row.cells`.

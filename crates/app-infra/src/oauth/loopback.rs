@@ -63,14 +63,11 @@ impl Loopback {
                 .accept()
                 .await
                 .map_err(|_| OAuthError::Loopback)?;
-            let callback = timeout(
-                CONNECTION_TIMEOUT,
-                read_callback(&mut stream, &self.redirect),
-            )
-            .await
-            .ok()
-            .flatten()
-            .filter(|url| pending.is_answered_by(url));
+            let callback = timeout(CONNECTION_TIMEOUT, read_callback(&mut stream, &self.redirect))
+                .await
+                .ok()
+                .flatten()
+                .filter(|url| pending.is_answered_by(url));
             let response = if callback.is_some() {
                 ANSWERED
             } else {

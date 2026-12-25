@@ -91,21 +91,18 @@ pub(crate) async fn read_kyomu_page(
             )
             .await;
         match read {
-            Ok(_) if lease.is_cancelled() || permit.is_cancelled() => Err(KeyEnd::Cancelled {
-                source: source.clone(),
-            }),
+            Ok(_) if lease.is_cancelled() || permit.is_cancelled() => {
+                Err(KeyEnd::Cancelled { source: source.clone() })
+            }
             Ok(payload) => Ok(payload),
-            Err(error) => Err(session_end(
-                error,
-                SchoolAuthProfile::TokyoTech,
-                source.clone(),
-                |error| {
+            Err(error) => {
+                Err(session_end(error, SchoolAuthProfile::TokyoTech, source.clone(), |error| {
                     if !matches!(error, NetError::HostPaused { .. } | NetError::Cancelled) {
                         emit(IngestState::Error, 0, error.to_string());
                     }
                     net_end(error, source.clone())
-                },
-            )),
+                }))
+            }
         }
     };
     let beside = if kind == "declared" {
@@ -130,12 +127,8 @@ pub(crate) async fn read_kyomu_page(
     let unavailable = payload.status == "unavailable";
     let message = payload.message.clone();
     let writer = lease.writer();
-    let (key, run, started, record_source) = (
-        lease.key.clone(),
-        lease.run.clone(),
-        lease.started,
-        source.clone(),
-    );
+    let (key, run, started, record_source) =
+        (lease.key.clone(), lease.run.clone(), lease.started, source.clone());
     let beside_read = beside.is_some();
     let applied = tokio::task::spawn_blocking(move || {
         writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {

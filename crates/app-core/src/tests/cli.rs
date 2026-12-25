@@ -43,10 +43,7 @@ impl Data {
     }
 
     async fn run(&self, words: &[&str]) -> Result<Value, CoreFailure> {
-        let nobody = Types {
-            text: "",
-            agrees: false,
-        };
+        let nobody = Types { text: "", agrees: false };
         self.run_as(words, Login::Own, MemoryVault::default(), nobody)
             .await
     }
@@ -101,10 +98,7 @@ async fn a_change_and_the_queries_after_it_need_no_shell() {
         .run(&["query", "records", "--fields", r#"["academicProfile"]"#])
         .await
         .unwrap();
-    assert_eq!(
-        records["values"][0]["value"]["academicProfile"]["admissionYear"],
-        2024
-    );
+    assert_eq!(records["values"][0]["value"]["academicProfile"]["admissionYear"], 2024);
 }
 
 // A failure carries the code a shell gets, an argument no operation takes is
@@ -161,10 +155,9 @@ fn only_the_build_inside_the_app_uses_the_accounts_the_app_saved() {
     assert_ne!(Login::App.status_folder(), Login::Own.status_folder());
 
     // Where the installed app keeps them.
-    let app: Value = serde_json::from_str(include_str!(
-        "../../../../apps/desktop/src-tauri/tauri.conf.json"
-    ))
-    .unwrap();
+    let app: Value =
+        serde_json::from_str(include_str!("../../../../apps/desktop/src-tauri/tauri.conf.json"))
+            .unwrap();
     assert_eq!(app["productName"], APP_SERVICE);
     assert_eq!(app["identifier"], Login::App.status_folder());
 }
@@ -174,10 +167,7 @@ fn only_the_build_inside_the_app_uses_the_accounts_the_app_saved() {
 #[tokio::test]
 async fn no_secret_is_in_an_answer_or_a_failure() {
     let data = Data::new();
-    let typed = |text| Types {
-        text,
-        agrees: false,
-    };
+    let typed = |text| Types { text, agrees: false };
     let run = |words: &'static [&'static str], text| {
         data.run_as(words, Login::Own, saved_vault(), typed(text))
     };
@@ -189,11 +179,7 @@ async fn no_secret_is_in_an_answer_or_a_failure() {
     let mut shown = vec![status.to_string()];
     // Each is refused before anything is sent.
     for (words, text, code) in [
-        (
-            &["accounts", "connect"][..],
-            "hunter2-password",
-            ErrorCode::OtpImportInvalid,
-        ),
+        (&["accounts", "connect"][..], "hunter2-password", ErrorCode::OtpImportInvalid),
         (
             &["accounts", "connect", "--profile", "tokyo-tech"],
             "hunter2-password",
@@ -237,10 +223,7 @@ async fn deleting_an_account_asks_and_leaves_the_apps_to_finish_in_the_app() {
     };
     let saved = |vault: &MemoryVault| {
         let accounts = vault.load("school-accounts").unwrap().unwrap();
-        (
-            accounts.contains("science"),
-            accounts.contains("tokyo-tech"),
-        )
+        (accounts.contains("science"), accounts.contains("tokyo-tech"))
     };
     let vault = saved_vault();
 

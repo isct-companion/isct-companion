@@ -547,10 +547,7 @@ impl SubmissionService {
                     .and_then(|()| {
                         root.publish(&[root::Candidate {
                             kind: StoreKind::Submissions,
-                            generation: root::Generation {
-                                id,
-                                format: ledger_store::FORMAT,
-                            },
+                            generation: root::Generation { id, format: ledger_store::FORMAT },
                         }])
                     })
                     .map_err(|error| SubmissionError::Storage(error.to_string()))?;
@@ -795,9 +792,7 @@ impl SubmissionService {
         };
         let checked = match self
             .read(
-                Purpose::Preflight {
-                    operation: &operation.id,
-                },
+                Purpose::Preflight { operation: &operation.id },
                 preparation.module,
                 permit.clone(),
                 false,
@@ -940,10 +935,7 @@ impl SubmissionService {
         let read = match self.transport.permit() {
             Ok(permit) => {
                 self.read(
-                    Purpose::Verify {
-                        operation: &operation.id,
-                        check,
-                    },
+                    Purpose::Verify { operation: &operation.id, check },
                     operation.module,
                     Arc::new(permit),
                     operation.action == SubmissionAction::Save,

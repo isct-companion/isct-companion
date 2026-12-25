@@ -72,10 +72,7 @@ impl NoteStore {
                 *selected = Some(root.clone());
             }
         }
-        Notes {
-            root,
-            store: self.clone(),
-        }
+        Notes { root, store: self.clone() }
     }
 
     /// The folder selected last, which every course-file service uses; `None`
@@ -183,9 +180,7 @@ impl Notes {
             (note, trash)
         };
         if target.try_exists()? {
-            return Err(NoteError::Input(
-                "A note already exists at the destination".into(),
-            ));
+            return Err(NoteError::Input("A note already exists at the destination".into()));
         }
         fs::rename(&source, &target)?;
         fs::File::options()
@@ -305,15 +300,11 @@ fn canonical_root_if_present(root: &Path) -> Result<Option<PathBuf>, NoteError> 
 
 fn ensure_directory(path: &Path, root: Option<&Path>) -> Result<(), NoteError> {
     if path.is_symlink() {
-        return Err(NoteError::Storage(
-            "Notes folder points outside storage root".into(),
-        ));
+        return Err(NoteError::Storage("Notes folder points outside storage root".into()));
     }
     if let Some(root) = root {
         if !app_infra::files::canonical(path)?.starts_with(root) {
-            return Err(NoteError::Storage(
-                "Notes folder points outside storage root".into(),
-            ));
+            return Err(NoteError::Storage("Notes folder points outside storage root".into()));
         }
     }
     Ok(())

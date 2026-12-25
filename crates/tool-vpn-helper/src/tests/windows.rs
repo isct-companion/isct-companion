@@ -28,11 +28,7 @@ fn the_route_hook_shim_starts_the_helper_beside_it() {
     };
     assert_eq!(run(), Some(2), "no helper beside the shim");
     let system = std::env::var_os("SystemRoot").unwrap();
-    fs::copy(
-        Path::new(&system).join(r"System32\whoami.exe"),
-        dir.join(HELPER_EXE),
-    )
-    .unwrap();
+    fs::copy(Path::new(&system).join(r"System32\whoami.exe"), dir.join(HELPER_EXE)).unwrap();
     assert_eq!(run(), Some(1), "the helper's own exit code");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -56,13 +52,7 @@ fn the_service_runs_only_the_installed_copies() {
         value("--openconnect"),
         r"C:\Program Files\IsctCompanion\VPN\openconnect\openconnect.exe"
     );
-    assert_eq!(
-        value("--script"),
-        r"C:\Program Files\IsctCompanion\VPN\isct-vpn-script.js"
-    );
-    assert_eq!(
-        value("--log"),
-        r"C:\ProgramData\IsctCompanion\VPN\helper.log"
-    );
+    assert_eq!(value("--script"), r"C:\Program Files\IsctCompanion\VPN\isct-vpn-script.js");
+    assert_eq!(value("--log"), r"C:\ProgramData\IsctCompanion\VPN\helper.log");
     assert_eq!(value("--server"), "apm.example");
 }

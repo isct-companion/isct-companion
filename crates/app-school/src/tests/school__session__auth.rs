@@ -41,10 +41,7 @@ fn reports_invalid_input_and_incompatible_storage_separately() {
 fn current_code_changes_at_expiry_and_preserves_leading_zeroes() {
     let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
     let ending = current_otp_at(secret, 59).unwrap();
-    assert_eq!(
-        (ending.otp.as_str(), ending.expires_at, ending.period),
-        ("287082", 60, 30)
-    );
+    assert_eq!((ending.otp.as_str(), ending.expires_at, ending.period), ("287082", 60, 30));
     let next = current_otp_at(secret, ending.expires_at).unwrap();
     assert_eq!((next.otp.as_str(), next.expires_at), ("359152", 90));
     // RFC 6238's SHA-1 vector at this time ends in 081804.
@@ -59,10 +56,7 @@ fn upcoming_codes_cover_consecutive_windows() {
         .windows(2)
         .all(|pair| pair[1].from - pair[0].from == 30));
     for window in &windows {
-        assert_eq!(
-            window.code,
-            current_otp_at("JBSWY3DPEHPK3PXP", window.from).unwrap().otp
-        );
+        assert_eq!(window.code, current_otp_at("JBSWY3DPEHPK3PXP", window.from).unwrap().otp);
     }
 }
 
@@ -74,10 +68,7 @@ fn enrollment_keeps_unconfirmed_otp_out_of_export_and_saves_confirmed_otp_withou
     let service = SchoolAuthService::new(vault.clone());
     assert!(service.otp_setup_link().is_err());
 
-    assert_eq!(
-        service.enrollment_account("other", USER),
-        Err(EnrollmentError::Account)
-    );
+    assert_eq!(service.enrollment_account("other", USER), Err(EnrollmentError::Account));
     let base = service.enrollment_account(USER, USER).unwrap();
     service
         .stage_enrollment("registration", USER, base, SECRET)
@@ -101,10 +92,7 @@ fn enrollment_keeps_unconfirmed_otp_out_of_export_and_saves_confirmed_otp_withou
     // Only the school's successful Connect promotes the complete credentials.
     restarted.promote(Science, &credentials).unwrap();
     let link = restarted.otp_setup_link().unwrap();
-    assert_eq!(
-        current_otp_at(&link, 59).unwrap().otp,
-        current_otp_at(SECRET, 59).unwrap().otp
-    );
+    assert_eq!(current_otp_at(&link, 59).unwrap().otp, current_otp_at(SECRET, 59).unwrap().otp);
     restarted.mark_sign_out(Science, true).unwrap();
     assert!(restarted.otp_setup_link().is_err());
     restarted.delete(Science).unwrap();
@@ -198,10 +186,7 @@ fn a_refusal_stays_local_and_holds_only_the_credentials_it_is_about() {
 
     relaunched.delete(Science).unwrap();
     assert!(relaunched.load(Science).unwrap().is_none());
-    assert_eq!(
-        relaunched.load(TokyoTech).unwrap().unwrap().username,
-        "tokyo"
-    );
+    assert_eq!(relaunched.load(TokyoTech).unwrap().unwrap().username, "tokyo");
 }
 
 fn refusal_vault() -> ScriptedVault {
@@ -282,10 +267,7 @@ fn a_refusal_outlives_an_old_acceptance_marker_it_could_not_remove() {
         Some(problem("science")),
         "a relaunch must not send the refused password again"
     );
-    assert_eq!(
-        service.refusal_unsaved(Science),
-        relaunched.refusal(Science).is_none()
-    );
+    assert_eq!(service.refusal_unsaved(Science), relaunched.refusal(Science).is_none());
 
     relaunched.clear_refusal(Science, &science).unwrap();
     assert_eq!(relaunched.refusal(Science), None);
@@ -382,20 +364,14 @@ fn persisted_account_status_does_not_unlock_keychain_or_persist_secrets() {
     let restarted = SchoolAuthService::with_status_cache(locked, path.clone());
     let status = restarted.status().unwrap();
     assert!(status.science.saved);
-    assert_eq!(
-        status.science.availability,
-        CredentialAvailability::SavedLocked
-    );
+    assert_eq!(status.science.availability, CredentialAvailability::SavedLocked);
     assert_eq!(inspect.reads.load(SeqCst), 0);
     // Display metadata cannot authorize an actual login or bypass the vault.
     assert!(restarted.load(Science).is_err());
     assert!(restarted.delete(Science).is_err());
     let status = restarted.status().unwrap();
     assert!(status.science.saved);
-    assert_eq!(
-        status.science.availability,
-        CredentialAvailability::AccessDenied
-    );
+    assert_eq!(status.science.availability, CredentialAvailability::AccessDenied);
 }
 
 #[test]
@@ -423,10 +399,7 @@ fn missing_vault_entry_keeps_saved_metadata_for_the_next_process() {
     assert!(!empty_read.configured(Science));
 
     let next = SchoolAuthService::with_status_cache(vault, path.clone());
-    assert_eq!(
-        next.status().unwrap().science.availability,
-        CredentialAvailability::SavedLocked
-    );
+    assert_eq!(next.status().unwrap().science.availability, CredentialAvailability::SavedLocked);
     assert!(next.configured(Science));
     assert!(next.load(Science).unwrap().is_some());
 }
@@ -532,10 +505,7 @@ fn lms_token_stays_on_this_device_until_the_account_is_forgotten() {
             .unwrap()
             .synchronized
     );
-    assert_eq!(
-        service.load_moodle_token(science).unwrap(),
-        Some(token.clone())
-    );
+    assert_eq!(service.load_moodle_token(science).unwrap(), Some(token.clone()));
 
     // A record of an older format is not read: it goes, and the next read
     // launches a new token.

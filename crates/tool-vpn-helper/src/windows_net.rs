@@ -165,9 +165,7 @@ fn add_address(index: u32, address: Ipv4Addr) -> Result<(), String> {
     row.PrefixOrigin = IpPrefixOriginManual;
     row.SuffixOrigin = IpSuffixOriginManual;
     row.DadState = IpDadStatePreferred;
-    check("set the tunnel address", unsafe {
-        CreateUnicastIpAddressEntry(&row)
-    })
+    check("set the tunnel address", unsafe { CreateUnicastIpAddressEntry(&row) })
 }
 
 fn set_mtu(index: u32, mtu: u32) -> Result<(), String> {
@@ -175,15 +173,11 @@ fn set_mtu(index: u32, mtu: u32) -> Result<(), String> {
     unsafe { InitializeIpInterfaceEntry(&mut row) };
     row.Family = AF_INET;
     row.InterfaceIndex = index;
-    check("read the tunnel interface", unsafe {
-        GetIpInterfaceEntry(&mut row)
-    })?;
+    check("read the tunnel interface", unsafe { GetIpInterfaceEntry(&mut row) })?;
     row.NlMtu = mtu;
     // SetIpInterfaceEntry refuses an IPv4 row that carries a site prefix.
     row.SitePrefixLength = 0;
-    check("set the tunnel MTU", unsafe {
-        SetIpInterfaceEntry(&mut row)
-    })
+    check("set the tunnel MTU", unsafe { SetIpInterfaceEntry(&mut row) })
 }
 
 pub(crate) fn add_route(
@@ -200,20 +194,18 @@ pub(crate) fn add_route(
     row.NextHop = sockaddr(next_hop);
     row.Metric = 0;
     row.Protocol = MIB_IPPROTO_NETMGMT;
-    check(
-        &format!("add the route to {destination}/{length}"),
-        unsafe { CreateIpForwardEntry2(&row) },
-    )
+    check(&format!("add the route to {destination}/{length}"), unsafe {
+        CreateIpForwardEntry2(&row)
+    })
 }
 
 /// Removes the route to `destination`/`length` on interface `index`, if any.
 pub(crate) fn delete_route(destination: Ipv4Addr, length: u8, index: u32) -> Result<(), String> {
     for row in routes() {
         if row.InterfaceIndex == index && prefix(&row) == Some((destination, length)) {
-            check(
-                &format!("remove the route to {destination}/{length}"),
-                unsafe { DeleteIpForwardEntry2(&row) },
-            )?;
+            check(&format!("remove the route to {destination}/{length}"), unsafe {
+                DeleteIpForwardEntry2(&row)
+            })?;
         }
     }
     Ok(())
@@ -285,10 +277,7 @@ fn routes() -> Vec<MIB_IPFORWARD_ROW2> {
 }
 
 fn prefix(row: &MIB_IPFORWARD_ROW2) -> Option<(Ipv4Addr, u8)> {
-    Some((
-        ipv4(&row.DestinationPrefix.Prefix)?,
-        row.DestinationPrefix.PrefixLength,
-    ))
+    Some((ipv4(&row.DestinationPrefix.Prefix)?, row.DestinationPrefix.PrefixLength))
 }
 
 fn sockaddr(address: Ipv4Addr) -> SOCKADDR_INET {
@@ -317,10 +306,7 @@ fn ipv4(address: &SOCKADDR_INET) -> Option<Ipv4Addr> {
 fn check(what: &str, result: WIN32_ERROR) -> Result<(), String> {
     match result {
         NO_ERROR | ERROR_OBJECT_ALREADY_EXISTS => Ok(()),
-        error => Err(format!(
-            "{what}: {}",
-            windows::core::Error::from(error.to_hresult())
-        )),
+        error => Err(format!("{what}: {}", windows::core::Error::from(error.to_hresult()))),
     }
 }
 

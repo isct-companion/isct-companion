@@ -288,20 +288,12 @@ impl UserEdits {
             return Err(RuleError::conflict("The lesson's visibility changed"));
         }
         if form.added {
-            d.presence = Some(Difference {
-                base: false,
-                mine: true,
-            });
+            d.presence = Some(Difference { base: false, mine: true });
         }
         if let Edit::Set(when) = &draft.when {
             when.validate()?;
         }
-        apply_edit(
-            &mut d.when,
-            draft.when.clone(),
-            &form.seen.when,
-            &form.previous.when,
-        )?;
+        apply_edit(&mut d.when, draft.when.clone(), &form.seen.when, &form.previous.when)?;
         d.edit_fields(&draft, &form.seen, &form.previous)?;
         d.apply(form.seen.clone()).validate()?;
         d.nearby.get_or_insert(form.nearby);
@@ -324,10 +316,7 @@ impl UserEdits {
         if d.added() {
             return Ok(self.put(target, Delta::default()));
         }
-        d.presence = Some(Difference {
-            base: true,
-            mine: false,
-        });
+        d.presence = Some(Difference { base: true, mine: false });
         d.nearby.get_or_insert(form.nearby);
         Ok(self.put(target, d))
     }
@@ -376,9 +365,7 @@ impl Base {
             || reference.course != self.course
             || previous.hidden()
         {
-            return Err(RuleError::conflict(
-                "An unambiguous live lesson is required",
-            ));
+            return Err(RuleError::conflict("An unambiguous live lesson is required"));
         }
         if key.added {
             if !previous.added() {
@@ -399,9 +386,7 @@ impl Base {
             .keys()
             .any(|k| *k != key && !k.added && self.canonical(k.slot) == to)
         {
-            return Err(RuleError::conflict(
-                "An unambiguous live lesson is required",
-            ));
+            return Err(RuleError::conflict("An unambiguous live lesson is required"));
         }
         let seen = self
             .get(to)
@@ -430,17 +415,12 @@ impl Base {
                     .is_ok_and(|other| overlaps(span, other))
             })
         });
-        let key = Target {
-            slot: at,
-            added: true,
-        };
+        let key = Target { slot: at, added: true };
         if self.availability != Availability::Complete
             || held_here
             || user.changes.contains_key(&key)
         {
-            return Err(RuleError::conflict(
-                "Already present, hidden, or incomplete",
-            ));
+            return Err(RuleError::conflict("Already present, hidden, or incomplete"));
         }
         Ok(Form {
             reference: EditRef {
@@ -587,10 +567,7 @@ impl Base {
                 lesson.validate()?;
                 // The missing lesson becomes one the person added: the
                 // change's records now name it, with its fields as theirs.
-                let mine = Target {
-                    slot: at,
-                    added: true,
-                };
+                let mine = Target { slot: at, added: true };
                 return self.relocate(user, key, mine, Delta::personal(at, lesson));
             }
             Decision::Discard => {
@@ -674,9 +651,7 @@ impl Base {
                 .keys()
                 .any(|k| !k.added && self.canonical(k.slot) == self.canonical(to.slot));
             if taken {
-                return Err(RuleError::conflict(
-                    "Another change already names that lesson",
-                ));
+                return Err(RuleError::conflict("Another change already names that lesson"));
             }
             d.nearby = Some(self.neighbours(to.slot)?);
         }

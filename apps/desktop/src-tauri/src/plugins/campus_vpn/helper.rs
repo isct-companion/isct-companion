@@ -56,9 +56,7 @@ pub(crate) fn converse(
         .map_err(io_error)?;
     // Hanging up without a line is a helper that went away mid-request.
     if reply.trim().is_empty() {
-        return Err(VpnError::HelperUnreachable(
-            "the helper closed the connection".into(),
-        ));
+        return Err(VpnError::HelperUnreachable("the helper closed the connection".into()));
     }
     let reply: Reply = serde_json::from_str(reply.trim())
         .map_err(|error| VpnError::Protocol(error.to_string()))?;
@@ -87,12 +85,7 @@ impl VpnPort for platform::HelperSocket {
     }
 
     fn start(&self, cookie: &SessionCookie) -> Result<HelperReport, VpnError> {
-        self.exchange(
-            &Request::Start {
-                cookie: cookie.clone(),
-            },
-            START,
-        )
+        self.exchange(&Request::Start { cookie: cookie.clone() }, START)
     }
 
     fn stop(&self) -> Result<HelperReport, VpnError> {
@@ -104,13 +97,7 @@ impl VpnPort for platform::HelperSocket {
         v4: &[std::net::Ipv4Addr],
         v6: &[std::net::Ipv6Addr],
     ) -> Result<HelperReport, VpnError> {
-        self.exchange(
-            &Request::Routes {
-                v4: v4.to_vec(),
-                v6: v6.to_vec(),
-            },
-            QUICK,
-        )
+        self.exchange(&Request::Routes { v4: v4.to_vec(), v6: v6.to_vec() }, QUICK)
     }
 }
 
@@ -138,11 +125,7 @@ struct NoticePayload {
 
 impl From<VpnNotice> for NoticePayload {
     fn from(notice: VpnNotice) -> Self {
-        let plain = |kind| Self {
-            kind,
-            minutes: None,
-            code: None,
-        };
+        let plain = |kind| Self { kind, minutes: None, code: None };
         match notice {
             VpnNotice::EndingSoon { minutes } => Self {
                 minutes: Some(minutes),
@@ -222,10 +205,7 @@ pub(crate) fn check(app: &tauri::AppHandle) {
     else {
         return;
     };
-    if !matches!(
-        service.state(),
-        VpnState::Connected { .. } | VpnState::Connecting
-    ) {
+    if !matches!(service.state(), VpnState::Connected { .. } | VpnState::Connecting) {
         return;
     }
     let app = app.clone();

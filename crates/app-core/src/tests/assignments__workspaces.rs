@@ -8,16 +8,11 @@ fn folder_deleted_outside_the_app_is_missing_and_hand_in_falls_back_to_lms() {
     let service = Workspaces::new(fixture.0.clone());
     let created = created(&service, "a");
     fs::write(PathBuf::from(&created.path).join("submit/answer.txt"), "x").unwrap();
-    let open = HandInView::of(
-        service.find(&course(), "a").unwrap(),
-        HandInAvailability::PrepareDraft,
-    );
+    let open =
+        HandInView::of(service.find(&course(), "a").unwrap(), HandInAvailability::PrepareDraft);
     assert_eq!(open.hand_in, HandInAvailability::PrepareDraft);
     // Closed work goes to LMS even while its workspace is still there.
-    let closed = HandInView::of(
-        service.find(&course(), "a").unwrap(),
-        HandInAvailability::OpenLms,
-    );
+    let closed = HandInView::of(service.find(&course(), "a").unwrap(), HandInAvailability::OpenLms);
     assert_eq!(closed.hand_in, HandInAvailability::OpenLms);
     assert!(closed.workspace.is_some());
 
@@ -26,10 +21,7 @@ fn folder_deleted_outside_the_app_is_missing_and_hand_in_falls_back_to_lms() {
         service.prepare_upload(&created.path, "a"),
         Err(HandInError::Workspace(WorkspaceError::Missing))
     ));
-    assert!(matches!(
-        service.workspace_path(&created.path),
-        Err(WorkspaceError::Missing)
-    ));
+    assert!(matches!(service.workspace_path(&created.path), Err(WorkspaceError::Missing)));
     assert!(matches!(
         service.set_submission(&created.path, true, ""),
         Err(WorkspaceError::Missing)
@@ -40,10 +32,8 @@ fn folder_deleted_outside_the_app_is_missing_and_hand_in_falls_back_to_lms() {
         serde_json::to_value(app_school::browser::SubmissionError::WorkspaceMissing).unwrap(),
         serde_json::json!({"kind": "workspaceMissing"})
     );
-    let gone = HandInView::of(
-        service.find(&course(), "a").unwrap(),
-        HandInAvailability::PrepareDraft,
-    );
+    let gone =
+        HandInView::of(service.find(&course(), "a").unwrap(), HandInAvailability::PrepareDraft);
     assert_eq!(gone.hand_in, HandInAvailability::OpenLms);
     assert!(gone.workspace.is_none());
 }

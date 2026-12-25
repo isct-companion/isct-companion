@@ -107,11 +107,7 @@ pub fn session_write(
     let (course, base, at) = locate_in(workspace, school, key, None)?.ok_or_else(no_class)?;
     let user = person_layer(workspace, &course);
     let after = change_lesson(&base, &user, at, change)?;
-    Ok(SessionWrite {
-        course,
-        before: user,
-        after,
-    })
+    Ok(SessionWrite { course, before: user, after })
 }
 
 /// The class-days editor's draft for one course in one write (slotledger
@@ -242,9 +238,7 @@ fn added_day(
         });
         return Ok((base, block));
     }
-    Err(RuleError::InvalidInput(
-        "the date is outside the course's quarters".into(),
-    ))
+    Err(RuleError::InvalidInput("the date is outside the course's quarters".into()))
 }
 
 /// The course, its published lessons and the lesson `key` names, over the
@@ -292,10 +286,7 @@ pub(super) fn change_lesson(
     change: SessionChange,
 ) -> Result<UserEdits, RuleError> {
     let mut form = base.open(user, &reference(base, at))?;
-    if let SessionChange::Room {
-        seen: Some(seen), ..
-    } = &change
-    {
+    if let SessionChange::Room { seen: Some(seen), .. } = &change {
         form = form.seeing_room(seen);
     }
     let shown_mark = shown_mark(base, user, at);
@@ -417,11 +408,7 @@ pub(crate) fn resolved_session(
             .and_then(|d| d.room.as_ref())
             .and_then(|room| room.mine.clone());
         let mark = shown_mark(&lessons.base, &lessons.user, at);
-        return Ok(Some(ResolvedSession {
-            template,
-            own_room,
-            mark,
-        }));
+        return Ok(Some(ResolvedSession { template, own_room, mark }));
     }
     Ok(None)
 }

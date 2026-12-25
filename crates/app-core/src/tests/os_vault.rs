@@ -13,10 +13,7 @@ fn unknown_accounts_and_unusable_secrets_never_reach_the_vault() {
         assert_eq!(refused, Err(SecretError::InvalidAccount));
     }
     for secret in [String::new(), "x".repeat(64 * 1024 + 1)] {
-        assert_eq!(
-            vault.store("school-accounts", &secret),
-            Err(SecretError::InvalidPayload)
-        );
+        assert_eq!(vault.store("school-accounts", &secret), Err(SecretError::InvalidPayload));
     }
 }
 
@@ -26,13 +23,7 @@ fn unknown_accounts_and_unusable_secrets_never_reach_the_vault() {
 #[test]
 fn only_an_entitled_builds_school_logins_go_to_icloud_keychain() {
     let synced = |vault: OsVault, account| vault.synced(account).unwrap().is_some();
-    assert!(synced(
-        OsVault::with_icloud_keychain("test"),
-        "school-accounts"
-    ));
-    assert!(!synced(
-        OsVault::with_icloud_keychain("test"),
-        "school-session-science"
-    ));
+    assert!(synced(OsVault::with_icloud_keychain("test"), "school-accounts"));
+    assert!(!synced(OsVault::with_icloud_keychain("test"), "school-session-science"));
     assert!(!synced(OsVault::local("test"), "school-accounts"));
 }

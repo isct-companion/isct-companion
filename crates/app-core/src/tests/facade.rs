@@ -83,21 +83,15 @@ fn auth() -> Arc<SchoolAuthService> {
 
 /// Offline: the started planner holds every key instead of reading.
 fn start_offline(core: &Core) {
-    core.sync_hint(Hint::Network {
-        network: Network::Offline,
-    });
+    core.sync_hint(Hint::Network { network: Network::Offline });
     core.start(&tokio::runtime::Handle::current()).unwrap();
 }
 
 /// A cloud sync over `store`, and the services a test attaches to it.
 fn cloud(name: &str, store: DataStore) -> (CloudSync, cloud::CloudServices) {
     let root = crate::test_support::made_folder(&format!("app-core-{name}"));
-    let cloud = CloudSync::new(
-        root.join("cloud.sqlite"),
-        &[CloudProvider::GoogleDrive],
-        &[],
-    )
-    .unwrap();
+    let cloud =
+        CloudSync::new(root.join("cloud.sqlite"), &[CloudProvider::GoogleDrive], &[]).unwrap();
     let services = cloud::CloudServices {
         backup: app_local::backup::BackupService::new(store),
         transport: Arc::new(TestCloud::Echo),
@@ -196,11 +190,8 @@ async fn a_followed_dataset_turned_off_leaves_the_plan_at_once() {
 #[tokio::test]
 async fn shutdown_releases_the_native_event_port() {
     let dropped = Arc::new(AtomicBool::new(false));
-    let core = Core::with_events(
-        store("event-release"),
-        auth(),
-        Arc::new(DropEvents(dropped.clone())),
-    );
+    let core =
+        Core::with_events(store("event-release"), auth(), Arc::new(DropEvents(dropped.clone())));
     start_offline(&core);
     assert!(!dropped.load(Ordering::Acquire));
     core.shutdown().await;
@@ -228,10 +219,7 @@ async fn update_checks_offer_a_version_once_per_run() {
         Some(crate::events::update_events(events.clone())),
     ));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    checks.use_fixture(format!(
-        "http://{}/latest.json",
-        server.local_addr().unwrap()
-    ));
+    checks.use_fixture(format!("http://{}/latest.json", server.local_addr().unwrap()));
     // Nothing runs before a shell says which version it is.
     assert_eq!(checks.next_due(), None);
     checks.start("1.0.0".into());
@@ -380,9 +368,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
                 science: session(SchoolSessionState::Normal, None),
                 tokyo_tech: session(
                     SchoolSessionState::Normal,
-                    Some(SchoolMaintenance {
-                        notice: Some("閉局中".into()),
-                    }),
+                    Some(SchoolMaintenance { notice: Some("閉局中".into()) }),
                 ),
             },
         }))
@@ -410,10 +396,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         .find(|payload| payload["revision"] == revision)
         .unwrap();
     assert_eq!(session["profiles"]["science"]["state"], "normal");
-    assert_eq!(
-        session["profiles"]["tokyoTech"]["maintenance"],
-        json!({"notice": "閉局中"})
-    );
+    assert_eq!(session["profiles"]["tokyoTech"]["maintenance"], json!({"notice": "閉局中"}));
     assert_eq!(sent["sources"][0]["source"], "lms");
     assert_eq!(sent["sources"][0]["session"], "normal");
     assert_eq!(sent["sources"][0]["lastUpdated"], "2026-10-19T02:46:13Z");
@@ -465,10 +448,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
 
     // A rejected intent and one that changes no row publish nothing and
     // leave the sequence where it was.
-    assert!(matches!(
-        admission_year(&core, 1999),
-        Err(store::DataError::InvalidInput(_))
-    ));
+    assert!(matches!(admission_year(&core, 1999), Err(store::DataError::InvalidInput(_))));
     admission_year(&core, 2026).unwrap();
     assert_eq!(changes().len(), 1);
     assert_eq!(query_seq(), heard);
@@ -541,10 +521,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     let first = query();
     assert_eq!(ids(&first), ["202600001"]);
     // The first change goes out at once and names the version just read.
-    assert_eq!(
-        catalog_events(1),
-        [json!({"year":2026,"version":first.catalog_version})]
-    );
+    assert_eq!(catalog_events(1), [json!({"year":2026,"version":first.catalog_version})]);
     // The rest of the window arrives merged, one event per year.
     land(2026, &[offering("202600002", 2026, "CSC.T201")]);
     land(2025, &[offering("202500001", 2025, "CSC.T101")]);
@@ -562,10 +539,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     let heard = catalog_events(3);
     assert_eq!(heard[1]["year"], 2026);
     assert!(heard[1]["version"].as_u64() > Some(first.catalog_version));
-    assert_eq!(
-        heard[2],
-        json!({"year":2025,"version":page.catalog_version})
-    );
+    assert_eq!(heard[2], json!({"year":2025,"version":page.catalog_version}));
     // A commit that changed no row of the catalog says nothing, even once
     // the window has passed.
     std::thread::sleep(Duration::from_millis(300));
@@ -638,14 +612,9 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
 
     // An unchanged revalidation renews only its key's freshness.
     store
-        .write(Some(SchoolPull), |transaction| {
-            renew(transaction, "2026-10-19T02:46:13Z")
-        })
+        .write(Some(SchoolPull), |transaction| renew(transaction, "2026-10-19T02:46:13Z"))
         .unwrap();
-    assert_eq!(
-        events.published(),
-        [(SchoolPull, vec![WorkspaceChange::Freshness])]
-    );
+    assert_eq!(events.published(), [(SchoolPull, vec![WorkspaceChange::Freshness])]);
 
     // The next key lands inside the window: held, then merged.
     store
@@ -665,10 +634,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     events.wait("workspace-changed", 2);
     assert_eq!(
         events.published()[1],
-        (
-            SchoolPull,
-            vec![WorkspaceChange::Registrations, WorkspaceChange::Freshness]
-        )
+        (SchoolPull, vec![WorkspaceChange::Registrations, WorkspaceChange::Freshness])
     );
 
     // Every field the commits changed is fed by a change they named, so a
@@ -957,11 +923,7 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         )
         .unwrap();
         let viewed = core.schedule_query(vec![request.clone()]).unwrap();
-        assert_eq!(
-            serde_json::to_value(&viewed.values[0]).unwrap(),
-            whole,
-            "{request:?}"
-        );
+        assert_eq!(serde_json::to_value(&viewed.values[0]).unwrap(), whole, "{request:?}");
     }
     // Widgets read their view through their own `READS`; a view of what
     // every change feeds, freshness records included, must publish the same.
@@ -989,9 +951,7 @@ fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
     core.prepare_finder().unwrap();
     let prepared = core.finder.built().expect("prepared catalog");
     let overview = core
-        .schedule_query(vec![query::WorkspaceQuery::WorkspaceOverview {
-            term: String::new(),
-        }])
+        .schedule_query(vec![query::WorkspaceQuery::WorkspaceOverview { term: String::new() }])
         .unwrap();
     let Some(query::WorkspaceQueryResult::WorkspaceOverview(overview)) =
         overview.values.into_iter().next()
@@ -1067,9 +1027,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             }),
         )
         .unwrap();
-    mutate(WorkspaceIntent::SelectTerm {
-        term_id: "2026-3Q".into(),
-    });
+    mutate(WorkspaceIntent::SelectTerm { term_id: "2026-3Q".into() });
     mutate(WorkspaceIntent::UpdateSettings {
         shown: None,
         edited: json!({"notifications": {
@@ -1110,12 +1068,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     // It cannot end before it starts, as no published exam can.
     let reversed = edit(&first, None, Some(("18:00", "17:00")), None);
     assert!(core.workspace.commit(reversed).is_err());
-    mutate(edit(
-        &first,
-        Some("2026-10-05"),
-        Some(("10:45", "12:25")),
-        Some("New room"),
-    ));
+    mutate(edit(&first, Some("2026-10-05"), Some(("10:45", "12:25")), Some("New room")));
     let exam = first_exam();
     assert_eq!(
         (
@@ -1166,12 +1119,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             key: key.clone(),
             mark: "exam".into(),
         });
-        mutate(edit(
-            key,
-            Some("2026-10-05"),
-            Some((start, end)),
-            Some("New room"),
-        ));
+        mutate(edit(key, Some("2026-10-05"), Some((start, end)), Some("New room")));
     }
     assert!(detail().exams.iter().any(|exam| exam.key == second));
     let answer = core
@@ -1202,17 +1150,12 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             .iter()
             .any(|item| item.key == format!("class:{key}")));
     }
-    mutate(WorkspaceIntent::RemoveExam {
-        exam_key: second.clone(),
-    });
+    mutate(WorkspaceIntent::RemoveExam { exam_key: second.clone() });
     let error = core
         .workspace
         .commit(edit(&second, None, None, None))
         .unwrap_err();
     // A disappeared mark is a specific domain failure.
-    assert_eq!(
-        error::CoreFailure::of(&error).code,
-        error::ErrorCode::ExamUnavailable,
-    );
+    assert_eq!(error::CoreFailure::of(&error).code, error::ErrorCode::ExamUnavailable,);
     drop(core);
 }

@@ -38,10 +38,7 @@ async fn saved_authorization_is_read_and_disconnect_removes_only_drive() {
 
     DriveAuthorization::disconnect(&pkce).unwrap();
     assert!(!pkce.authorized().unwrap());
-    assert_eq!(
-        pkce.vault().load("icloud").unwrap().as_deref(),
-        Some("connected")
-    );
+    assert_eq!(pkce.vault().load("icloud").unwrap().as_deref(), Some("connected"));
     assert!(pkce.access_token(false).await.is_err());
 }
 

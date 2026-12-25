@@ -385,12 +385,7 @@ impl Map {
                 (unit.label.is_some() || unit.room_id.is_some())
                     && geometry::polygon_contains(&unit.polygon, at)
             })
-            .map(|index| {
-                (
-                    index,
-                    geometry::polygon_area(&self.export.units[index].polygon),
-                )
-            })
+            .map(|index| (index, geometry::polygon_area(&self.export.units[index].polygon)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
     }
@@ -560,19 +555,13 @@ impl Map {
                     rooms
                         .iter()
                         .filter_map(|room| self.rooms.get(&self.table.rooms()[*room].id))
-                        .map(|room| Place::Room {
-                            room: *room,
-                            level: None,
-                        }),
+                        .map(|room| Place::Room { room: *room, level: None }),
                 ),
                 Some(Meaning::Building(buildings)) => places.extend(
                     buildings
                         .iter()
                         .filter_map(|index| self.buildings.get(&self.table.buildings()[*index].id))
-                        .map(|building| Place::Building {
-                            building: *building,
-                            room: None,
-                        }),
+                        .map(|building| Place::Building { building: *building, room: None }),
                 ),
                 Some(Meaning::NotRoom) => {}
                 None => {
@@ -587,10 +576,7 @@ impl Map {
                             .iter()
                             .enumerate()
                             .filter(|(_, record)| record.codes.iter().any(|own| key(own) == code))
-                            .map(|(building, _)| Place::Building {
-                                building,
-                                room: room.clone(),
-                            }),
+                            .map(|(building, _)| Place::Building { building, room: room.clone() }),
                     );
                 }
             }
@@ -647,14 +633,10 @@ impl Map {
                 level,
                 CampusMapCardKind::Room,
             ),
-            Place::Building {
-                building,
-                room: Some(text),
-            } => (building, text, None, None, CampusMapCardKind::Room),
-            Place::Building {
-                building,
-                room: None,
-            } => {
+            Place::Building { building, room: Some(text) } => {
+                (building, text, None, None, CampusMapCardKind::Room)
+            }
+            Place::Building { building, room: None } => {
                 let name = self.name(building, language);
                 (building, name, None, None, CampusMapCardKind::Building)
             }
@@ -673,19 +655,9 @@ impl Map {
                     .map(|id| self.units[id])
                     .filter(|u| Some(&self.export.units[*u].level_id) == floor_id)
                     .collect();
-                (
-                    CampusMapPlace::Room {
-                        id: room.id.clone(),
-                    },
-                    units,
-                )
+                (CampusMapPlace::Room { id: room.id.clone() }, units)
             }
-            None => (
-                CampusMapPlace::Building {
-                    id: record.id.clone(),
-                },
-                Vec::new(),
-            ),
+            None => (CampusMapPlace::Building { id: record.id.clone() }, Vec::new()),
         };
         let focus = geometry::bounds(units.iter().flat_map(|u| &self.export.units[*u].polygon))
             .unwrap_or_else(|| self.building_bounds(building));

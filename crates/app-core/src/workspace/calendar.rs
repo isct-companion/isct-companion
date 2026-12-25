@@ -45,10 +45,7 @@ pub(super) fn save_calendar_exception(
         return Err("calendar exception label is required".into());
     }
     let kind = string(&draft, "type")?.to_string();
-    if !matches!(
-        kind.as_str(),
-        "no-class" | "holiday" | "break" | "replacement"
-    ) {
+    if !matches!(kind.as_str(), "no-class" | "holiday" | "break" | "replacement") {
         return Err("calendar exception type is invalid".into());
     }
     if kind == "replacement"
@@ -72,15 +69,9 @@ pub(super) fn save_calendar_exception(
     if kind != "replacement" {
         object.remove("replacementDay");
     }
-    save_simple_record(
-        write,
-        current,
-        "exceptions",
-        "calendar_exceptions",
-        draft,
-        editing,
-        |_| Ok(()),
-    )
+    save_simple_record(write, current, "exceptions", "calendar_exceptions", draft, editing, |_| {
+        Ok(())
+    })
     .map(|_| ())
 }
 
@@ -158,9 +149,7 @@ pub(super) fn save_intensive(
             row["courseId"] == course_id && row.get("deletedAt").is_none_or(Value::is_null)
         })
     {
-        return Err(DataError::conflict(
-            "this course's intensive dates were set elsewhere",
-        ));
+        return Err(DataError::conflict("this course's intensive dates were set elsewhere"));
     }
     save_simple_record(
         write,
@@ -216,10 +205,7 @@ pub(super) fn record_lesson(
 ) -> Result<(), DataError> {
     let mut marks = lesson_marks(current, course_id)?;
     marks.retain(|mark| !lesson_plan::same_class(&mark.occurrence, &occurrence));
-    marks.push(LessonAnchor {
-        occurrence,
-        section_id,
-    });
+    marks.push(LessonAnchor { occurrence, section_id });
     set_lesson_marks(write, current, course_id, marks)
 }
 

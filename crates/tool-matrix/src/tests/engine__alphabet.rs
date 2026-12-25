@@ -91,10 +91,7 @@ fn supplied_camera_frame_geometry() {
         .filter(|reading| !reading.text.is_empty() && reading.confidence >= 0.8)
         .count();
     eprintln!("camera model clear cells: {clear}/70");
-    assert!(
-        clear >= 35,
-        "camera frame must make at least half of the cells readable"
-    );
+    assert!(clear >= 35, "camera frame must make at least half of the cells readable");
 
     let source = image::load_from_memory(&bytes).unwrap().to_rgb8();
     for rotated in [
@@ -102,10 +99,7 @@ fn supplied_camera_frame_geometry() {
         image::imageops::rotate180(&source),
         image::imageops::rotate270(&source),
     ] {
-        assert_eq!(
-            capture_matrix_frame(&jpeg(&rotated)).unwrap().quads.len(),
-            70
-        );
+        assert_eq!(capture_matrix_frame(&jpeg(&rotated)).unwrap().quads.len(), 70);
     }
 }
 
@@ -123,12 +117,7 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
     // contrast changes, so a dim but sharp frame is not taken for blur.
     let acuity = |gray: &GrayImage| {
         let interior = image::imageops::crop_imm(gray, 9, 9, 78, 78).to_image();
-        edge_acuity(&image::imageops::resize(
-            &interior,
-            48,
-            48,
-            FilterType::Triangle,
-        ))
+        edge_acuity(&image::imageops::resize(&interior, 48, 48, FilterType::Triangle))
     };
     let median = |values: &mut Vec<f64>| {
         values.sort_by(f64::total_cmp);
@@ -153,10 +142,7 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
     assert!(levels.windows(2).all(|w| w[1] < w[0]), "{levels:?}");
     assert!(levels[3] < 0.6 * levels[0], "{levels:?}");
     let dim = median(&mut dim);
-    assert!(
-        (dim - levels[0]).abs() < 0.1 * levels[0],
-        "dim {dim} vs {levels:?}"
-    );
+    assert!((dim - levels[0]).abs() < 0.1 * levels[0], "dim {dim} vs {levels:?}");
     // A still photo and a camera keyframe of the same pixels cut the same
     // cells: there is one luma path, not one for each.
     let body = [
@@ -197,14 +183,8 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
         let card = format!("quarter turn {}", turn + 1);
         assert_reads(&model, &rotated.glyphs, alphabet, &card);
     }
-    assert!(matches!(
-        model.recognize(&images[..11]),
-        Err(MatrixOcrError::InvalidImage(_))
-    ));
-    assert!(matches!(
-        model.recognize(&[vec![0; 10]]),
-        Err(MatrixOcrError::InvalidImage(_))
-    ));
+    assert!(matches!(model.recognize(&images[..11]), Err(MatrixOcrError::InvalidImage(_))));
+    assert!(matches!(model.recognize(&[vec![0; 10]]), Err(MatrixOcrError::InvalidImage(_))));
     for size in [96 * 96 - 1, 96 * 96 + 1] {
         assert!(matches!(
             prepare_matrix_alphabet_input(&vec![0; size]),
@@ -218,10 +198,7 @@ fn capture_keeps_gray_texture_and_classifier_preserves_cell_order_and_batch_boun
         (direct[0].confidence - model.recognize(&images[..1]).unwrap()[0].confidence).abs() < 1e-6
     );
     let guard = model.0.lock().unwrap();
-    assert!(matches!(
-        model.clone().recognize(&images[..1]),
-        Err(MatrixOcrError::Busy)
-    ));
+    assert!(matches!(model.clone().recognize(&images[..1]), Err(MatrixOcrError::Busy)));
     drop(guard);
     assert!(capture_matrix_frame(b"invalid image").is_err());
 }

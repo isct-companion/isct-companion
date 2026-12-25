@@ -96,18 +96,12 @@ const KINDS: &[(FileKind, &[&str])] = &[
         ],
     ),
     (FileKind::Video, &["mp4", "m4v", "mov", "webm", "ogv"]),
-    (
-        FileKind::Audio,
-        &["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus"],
-    ),
+    (FileKind::Audio, &["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus"]),
     (FileKind::Doc, &["doc", "docx", "odt", "rtf", "pages"]),
     (FileKind::Slides, &["ppt", "pptx", "odp", "key"]),
     (FileKind::Sheet, &["xls", "xlsx", "xlsm", "ods", "numbers"]),
     (FileKind::Zip, &["zip"]),
-    (
-        FileKind::Archive,
-        &["7z", "rar", "tar", "gz", "tgz", "bz2", "xz"],
-    ),
+    (FileKind::Archive, &["7z", "rar", "tar", "gz", "tgz", "bz2", "xz"]),
 ];
 
 /// The kind a file name says, if any.

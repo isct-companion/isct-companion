@@ -69,12 +69,7 @@ impl Base {
             timeline: BTreeMap::new(),
         };
         let mut rows = Vec::new();
-        for Feed {
-            source,
-            slot,
-            facts,
-        } in rows_in
-        {
+        for Feed { source, slot, facts } in rows_in {
             slot.validate()?;
             rows.push(Row {
                 span: slot.span(clock)?,
@@ -249,10 +244,7 @@ fn spanning(rows: &[&Row], clock: &[TeachingPeriod]) -> Checked<Slot> {
                 .fold(first.span.2, |end, row| end.max(row.span.2)),
         },
     };
-    let slot = Slot {
-        date: first.slot.date,
-        time,
-    };
+    let slot = Slot { date: first.slot.date, time };
     slot.span(clock)?;
     Ok(slot)
 }

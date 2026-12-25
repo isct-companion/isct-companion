@@ -72,10 +72,7 @@ fn an_old_helper_is_updated_only_when_no_tunnel_is_up() {
         revision: HELPER_REVISION - 1,
         ..report(state)
     };
-    assert!(matches!(
-        project(old(HelperState::Connected), None),
-        VpnState::Connected { .. }
-    ));
+    assert!(matches!(project(old(HelperState::Connected), None), VpnState::Connected { .. }));
     assert_eq!(
         project(old(HelperState::Disconnected), None),
         VpnState::Error(VpnError::HelperOutdated)
@@ -106,10 +103,7 @@ fn a_helper_from_another_copy_of_the_app_is_replaced_when_no_tunnel_is_up() {
         Ok(from(HelperState::Disconnected, None)),
     ]))
     .with_own_helper(own.clone());
-    assert_eq!(
-        service.refresh(),
-        VpnState::Error(VpnError::HelperElsewhere(other.into()))
-    );
+    assert_eq!(service.refresh(), VpnState::Error(VpnError::HelperElsewhere(other.into())));
     assert!(matches!(service.refresh(), VpnState::Connected { .. }));
     assert_eq!(service.refresh(), VpnState::Disconnected);
     assert_eq!(service.refresh(), VpnState::Disconnected);
@@ -168,14 +162,8 @@ fn a_tunnel_follows_the_helper_through_connect_refresh_and_disconnect() {
         VpnState::Error(VpnError::Tunnel("openconnect exited".into()))
     );
     assert_eq!(service.refresh(), VpnState::Error(VpnError::Timeout));
-    assert_eq!(
-        service.connect(&cookie()),
-        VpnState::Error(VpnError::HelperNotInstalled)
-    );
-    assert_eq!(
-        service.state(),
-        VpnState::Error(VpnError::HelperNotInstalled)
-    );
+    assert_eq!(service.connect(&cookie()), VpnState::Error(VpnError::HelperNotInstalled));
+    assert_eq!(service.state(), VpnState::Error(VpnError::HelperNotInstalled));
 
     let login = CampusVpnError::NeedsAccount;
     let VpnState::Error(error) = service.failed(VpnError::Login(login.clone())) else {
@@ -262,9 +250,7 @@ fn minutes_after(start: DateTime<Utc>, minutes: i64) -> DateTime<Utc> {
 #[test]
 fn demands_sign_in_with_growing_waits_and_stop_on_what_cannot_work() {
     let start = at(1_793_690_000);
-    let service = VpnService::new(FakePort::answering(vec![Ok(report(
-        HelperState::Connected,
-    ))]));
+    let service = VpnService::new(FakePort::answering(vec![Ok(report(HelperState::Connected))]));
     assert!(!service.demanded(start), "off by default");
     service.set_on_demand(true);
     assert!(service.demanded(start));
@@ -272,34 +258,23 @@ fn demands_sign_in_with_growing_waits_and_stop_on_what_cannot_work() {
     let offline = VpnState::Error(VpnError::Login(CampusVpnError::Unreachable("x".into())));
     let mut at_minute = 0;
     for wait in [1, 2, 5, 5] {
-        assert_eq!(
-            service.demand_finished(&offline, minutes_after(start, at_minute)),
-            None
-        );
+        assert_eq!(service.demand_finished(&offline, minutes_after(start, at_minute)), None);
         assert!(!service.demanded(minutes_after(start, at_minute + wait - 1)));
         at_minute += wait;
         assert!(service.demanded(minutes_after(start, at_minute)));
     }
     for minute in 0..20 {
-        assert_eq!(
-            service.demand_finished(&offline, minutes_after(start, 100 + minute)),
-            None
-        );
+        assert_eq!(service.demand_finished(&offline, minutes_after(start, 100 + minute)), None);
     }
     assert!(service.on_demand(), "offline never gives up");
 
-    assert!(matches!(
-        service.connect(&cookie()),
-        VpnState::Connected { .. }
-    ));
+    assert!(matches!(service.connect(&cookie()), VpnState::Connected { .. }));
     assert!(!service.demanded(minutes_after(start, 300)), "already up");
 
     let refused = VpnState::Error(VpnError::Login(CampusVpnError::Rejected));
     assert_eq!(
         service.demand_finished(&refused, start),
-        Some(VpnNotice::DemandStopped {
-            code: "vpn_login_rejected"
-        })
+        Some(VpnNotice::DemandStopped { code: "vpn_login_rejected" })
     );
     assert!(!service.on_demand());
 
@@ -321,10 +296,7 @@ fn demands_sign_in_with_growing_waits_and_stop_on_what_cannot_work() {
 #[test]
 fn logins_that_never_last_give_up_and_lasting_ones_reset_the_count() {
     let start = at(1_793_690_000);
-    let up = VpnState::Connected {
-        address: None,
-        expires_at: None,
-    };
+    let up = VpnState::Connected { address: None, expires_at: None };
     let never_lasting = VpnService::new(FakePort::answering(vec![]));
     never_lasting.set_on_demand(true);
     for _ in 1..MAX_SPENT {
@@ -332,9 +304,7 @@ fn logins_that_never_last_give_up_and_lasting_ones_reset_the_count() {
     }
     assert_eq!(
         never_lasting.demand_finished(&up, start),
-        Some(VpnNotice::DemandStopped {
-            code: "tunnel_failed"
-        })
+        Some(VpnNotice::DemandStopped { code: "tunnel_failed" })
     );
 
     let service = VpnService::new(FakePort::answering(vec![
@@ -346,10 +316,7 @@ fn logins_that_never_last_give_up_and_lasting_ones_reset_the_count() {
     service.refresh();
     service.set_on_demand(true);
     for minute in 0..i64::from(MAX_SPENT) - 1 {
-        assert_eq!(
-            service.demand_finished(&up, minutes_after(start, minute)),
-            None
-        );
+        assert_eq!(service.demand_finished(&up, minutes_after(start, minute)), None);
     }
     for minute in [0, STABLE_MINUTES] {
         service.watch(minutes_after(start, 10 + minute));
@@ -367,9 +334,7 @@ fn logins_that_never_last_give_up_and_lasting_ones_reset_the_count() {
 #[test]
 fn demands_sign_in_at_most_six_times_an_hour() {
     let start = at(1_793_690_000);
-    let service = VpnService::new(FakePort::answering(vec![Ok(report(
-        HelperState::Connected,
-    ))]));
+    let service = VpnService::new(FakePort::answering(vec![Ok(report(HelperState::Connected))]));
     service.set_on_demand(true);
     let offline = VpnState::Error(VpnError::Login(CampusVpnError::Unreachable("x".into())));
     let mut signed_in = vec![];
@@ -392,10 +357,7 @@ fn demands_sign_in_at_most_six_times_an_hour() {
         Some(minutes_after(start, 61))
     );
     assert!(service.on_demand(), "holding back is not giving up");
-    assert!(matches!(
-        service.connect(&cookie()),
-        VpnState::Connected { .. }
-    ));
+    assert!(matches!(service.connect(&cookie()), VpnState::Connected { .. }));
 }
 
 /// On the campus network campus hosts are reached directly, so automatic
@@ -407,9 +369,7 @@ fn automatic_management_stands_down_on_the_campus_network() {
     let start = at(1_793_690_000);
     let science_tokyo_x: std::net::IpAddr = "2403:4440:40:61::5".parse().unwrap();
     let home: std::net::IpAddr = "192.168.1.20".parse().unwrap();
-    let service = VpnService::new(FakePort::answering(vec![Ok(report(
-        HelperState::Connected,
-    ))]));
+    let service = VpnService::new(FakePort::answering(vec![Ok(report(HelperState::Connected))]));
     service.set_on_demand(true);
     assert!(service.network([science_tokyo_x]));
     assert!(!service.wants_standby());
@@ -442,10 +402,7 @@ fn logins_are_one_at_a_time() {
 #[test]
 fn publishers_are_normalized_and_the_default_list_comes_back() {
     for (input, host) in [
-        (
-            "https://www.Nature.com/articles/s41586?x=1",
-            "www.nature.com",
-        ),
+        ("https://www.Nature.com/articles/s41586?x=1", "www.nature.com"),
         ("  link.springer.com/  ", "link.springer.com"),
         ("http://user@pubs.acs.org:443/doi", "pubs.acs.org"),
         ("ieeexplore.ieee.org.", "ieeexplore.ieee.org"),
@@ -462,14 +419,8 @@ fn publishers_are_normalized_and_the_default_list_comes_back() {
     ] {
         assert_eq!(normalize_publisher(junk), None, "{junk}");
     }
-    assert_eq!(
-        VpnService::publisher_names("nature.com"),
-        ["nature.com", "www.nature.com"]
-    );
-    assert_eq!(
-        VpnService::publisher_names("link.springer.com"),
-        ["link.springer.com"]
-    );
+    assert_eq!(VpnService::publisher_names("nature.com"), ["nature.com", "www.nature.com"]);
+    assert_eq!(VpnService::publisher_names("link.springer.com"), ["link.springer.com"]);
 
     let service = VpnService::new(FakePort::answering(vec![]));
     assert!(service.publishers_are_default());
@@ -502,12 +453,6 @@ fn publisher_routes_carry_every_name_once() {
         })
         .unwrap();
     let (v4, v6) = port.routes.lock().unwrap().clone();
-    assert_eq!(
-        v4,
-        ["162.159.135.42".parse::<std::net::Ipv4Addr>().unwrap()]
-    );
-    assert_eq!(
-        v6,
-        ["2606:4700::6810:1".parse::<std::net::Ipv6Addr>().unwrap()]
-    );
+    assert_eq!(v4, ["162.159.135.42".parse::<std::net::Ipv4Addr>().unwrap()]);
+    assert_eq!(v6, ["2606:4700::6810:1".parse::<std::net::Ipv6Addr>().unwrap()]);
 }

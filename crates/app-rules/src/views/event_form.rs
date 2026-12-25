@@ -61,11 +61,7 @@ pub(crate) fn new_event_draft(
     let day = parse_civil_date(date)?;
     let weekday = match weekday {
         Some(weekday @ 1..=7) => weekday,
-        Some(other) => {
-            return Err(RuleError::InvalidInput(format!(
-                "Weekday {other} is not 1–7."
-            )))
-        }
+        Some(other) => return Err(RuleError::InvalidInput(format!("Weekday {other} is not 1–7."))),
         None => day.weekday().number_from_monday() as u8,
     };
     let table = teaching_periods(workspace)?;

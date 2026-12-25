@@ -35,11 +35,7 @@ fn assert_requirement_tables(data: &Value) {
         let headers = table["headers"].as_array().unwrap().len();
         let mut labels = HashSet::new();
         for row in table["rows"].as_array().unwrap() {
-            assert_eq!(
-                row["values"].as_array().unwrap().len(),
-                headers - 1,
-                "{table}"
-            );
+            assert_eq!(row["values"].as_array().unwrap().len(), headers - 1, "{table}");
             assert!(
                 labels.insert(row["label"].as_str().unwrap()),
                 "labels name one row each: {table}"
@@ -69,10 +65,7 @@ fn captured_student_pages_read_through_the_menu_and_the_trust_boundary() {
             "grades" | "requirements" | "profile" => {
                 assert_eq!(stage, KyomuStage::Ready, "{kind}")
             }
-            _ => assert!(
-                matches!(stage, KyomuStage::Ready | KyomuStage::Unavailable),
-                "{kind}"
-            ),
+            _ => assert!(matches!(stage, KyomuStage::Ready | KyomuStage::Unavailable), "{kind}"),
         }
         if kind == "requirements" {
             assert_requirement_tables(&payload.data);

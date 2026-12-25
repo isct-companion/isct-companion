@@ -34,9 +34,7 @@ impl MacWidgets {
         }
         let mut path = PathBuf::new();
         if !unsafe { isct_widget_container(receive, (&mut path as *mut PathBuf).cast()) } {
-            return Err(WidgetError::Storage(
-                "The app group container is unavailable".into(),
-            ));
+            return Err(WidgetError::Storage("The app group container is unavailable".into()));
         }
         Ok(Self(path.join("Widgets")))
     }

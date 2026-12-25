@@ -68,10 +68,7 @@ fn query_with(
     request: WorkspaceQuery,
 ) -> Result<WorkspaceQueryResult, RuleError> {
     let now = Utc.with_ymd_and_hms(2026, 4, 13, 0, 0, 0).unwrap();
-    let app = RunningApp {
-        platform: "macos",
-        version: None,
-    };
+    let app = RunningApp { platform: "macos", version: None };
     super::query::query(workspace, school, request, now, app)
 }
 
@@ -104,14 +101,8 @@ fn first_lesson(w: &Value, date: &str) -> Occurrence {
 }
 
 fn quarter_ics(w: &Value, term: &str, scope: CalendarExportScope, at: &str) -> String {
-    export_quarter_ics(
-        w,
-        &SchoolReads::fixture(w),
-        term,
-        scope,
-        parse_timestamp(at).unwrap(),
-    )
-    .unwrap()
+    export_quarter_ics(w, &SchoolReads::fixture(w), term, scope, parse_timestamp(at).unwrap())
+        .unwrap()
 }
 
 /// One date's blocks with the published exams, as every agenda draws them.
@@ -126,10 +117,7 @@ fn days_between(data: &Value, from: &str, to: &str) -> Vec<DatedAgenda> {
 }
 
 fn timetable_weeks(data: &Value, monday: &str, reach: u8) -> Vec<TimetablePage> {
-    let request = WorkspaceQuery::TimetableWeeks {
-        monday: monday.into(),
-        reach,
-    };
+    let request = WorkspaceQuery::TimetableWeeks { monday: monday.into(), reach };
     answer!(data, request, TimetableWeeks)
 }
 
@@ -157,11 +145,7 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
         return;
     }
     convert(data);
-    change_session(
-        data,
-        key,
-        occurrence::SessionChange::Mark(mark.parse().unwrap()),
-    );
+    change_session(data, key, occurrence::SessionChange::Mark(mark.parse().unwrap()));
 }
 
 fn change_session(data: &mut Value, key: &str, change: occurrence::SessionChange) {
@@ -300,10 +284,7 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
     assert_eq!(friday.occurrences.len(), 1);
     assert_eq!(friday.occurrences[0].cancelled, Some(true));
     assert!(friday.no_classes);
-    assert_eq!(
-        friday.calendar_notice.as_deref(),
-        Some("No classes due to Campus Festival")
-    );
+    assert_eq!(friday.calendar_notice.as_deref(), Some("No classes due to Campus Festival"));
     let list = lecture_list::lecture_list(
         &data,
         &SchoolReads::fixture(&data),
@@ -317,11 +298,9 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         friday.calendar_state.as_ref().unwrap()["label"],
         "No classes due to Campus Festival"
     );
-    assert!(
-        occurrences_on_date(&data, "2026-3Q", "2026-10-09", AgendaOptions::default())
-            .unwrap()
-            .is_empty()
-    );
+    assert!(occurrences_on_date(&data, "2026-3Q", "2026-10-09", AgendaOptions::default())
+        .unwrap()
+        .is_empty());
 
     // A Saturday event of the quarter adds Saturday to every week of it,
     // and Saturday then opens its own week; Sunday still looks ahead.
@@ -348,18 +327,9 @@ fn school_text_reads_in_the_content_language_and_falls_back_to_the_other() {
     // The setting decides; on automatic a Japanese or Chinese UI reads
     // Japanese and any other UI English.
     for (settings, expected) in [
-        (
-            json!({"contentLanguage":"en","locale":"ja"}),
-            ContentLanguage::En,
-        ),
-        (
-            json!({"contentLanguage":"ja","locale":"en"}),
-            ContentLanguage::Ja,
-        ),
-        (
-            json!({"contentLanguage":"auto","locale":"zh"}),
-            ContentLanguage::Ja,
-        ),
+        (json!({"contentLanguage":"en","locale":"ja"}), ContentLanguage::En),
+        (json!({"contentLanguage":"ja","locale":"en"}), ContentLanguage::Ja),
+        (json!({"contentLanguage":"auto","locale":"zh"}), ContentLanguage::Ja),
         (json!({"locale":"ja"}), ContentLanguage::Ja),
         (json!({"locale":"en"}), ContentLanguage::En),
         (json!({}), ContentLanguage::En),
@@ -379,10 +349,7 @@ fn school_text_reads_in_the_content_language_and_falls_back_to_the_other() {
     assert_eq!(pick(Some(&json!({"ja":""})), ContentLanguage::Ja), None);
     assert_eq!(pick(None, ContentLanguage::Ja), None);
     // A plain string is one language's text and reads as it is.
-    assert_eq!(
-        pick(Some(&json!("Lab trip")), ContentLanguage::Ja),
-        Some("Lab trip")
-    );
+    assert_eq!(pick(Some(&json!("Lab trip")), ContentLanguage::Ja), Some("Lab trip"));
     assert_eq!(pick(Some(&json!("")), ContentLanguage::Ja), None);
 }
 
@@ -479,10 +446,7 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
     data["sessionRecords"] = json!([{"id":"backwards","courseId":"course",
         "target":{"slot":{"date":"2026-04-13","time":{"periods":[12,1]}},"added":false},
         "room":{"base":"M-101","mine":"Mine"}}]);
-    assert_eq!(
-        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].room,
-        "M-101"
-    );
+    assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].room, "M-101");
     // Each bad record is named, a course meeting by its index and a row that
     // cannot be read by its own id.
     let problems = schedule_problems(&data);
@@ -497,10 +461,7 @@ fn one_bad_stored_record_is_reported_without_hiding_the_rest_of_the_day() {
         (ScheduleProblemKind::ScheduleOverride, "wrapped"),
         (ScheduleProblemKind::CourseMeeting, "bad-course:0"),
         (ScheduleProblemKind::Course, "no-course"),
-        (
-            ScheduleProblemKind::IntensiveSchedule,
-            "intensive:2026-04-13",
-        ),
+        (ScheduleProblemKind::IntensiveSchedule, "intensive:2026-04-13"),
         (ScheduleProblemKind::Placement, "no-placement"),
     ] {
         assert!(problems.contains(&expected), "{expected:?}");
@@ -544,10 +505,7 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
 
     // A course the person withdrew from leaves the timetable and the roster
     // alike, and one they still try out stays as a plan.
-    assert_eq!(
-        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
-        None
-    );
+    assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned, None);
     data["memberships"][0]["status"] = json!("withdrawn");
     assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
     assert!(overview(&data, "2026-1Q").enrolled_course_ids.is_empty());
@@ -569,10 +527,7 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
         "planItems",
         json!([{"id":"plan","termId":"2026-1Q","courseId":"course"}]),
     );
-    assert_eq!(
-        resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned,
-        Some(true)
-    );
+    assert_eq!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13")[0].planned, Some(true));
 }
 
 #[test]
@@ -606,10 +561,7 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         "Monday timetable"
     );
     data["settings"]["contentLanguage"] = json!("ja");
-    assert_eq!(
-        calendar::calendar_state(&data, "2026-04-14").unwrap()["label"],
-        "月曜日の授業"
-    );
+    assert_eq!(calendar::calendar_state(&data, "2026-04-14").unwrap()["label"], "月曜日の授業");
     // A weekly event keeps its own weekday; only classes follow the
     // replacement day.
     set_rows(
@@ -638,10 +590,7 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     data["exceptions"] =
         json!([{"id":"manual","date":"2026-04-14","type":"no-class","label":"Override"}]);
     // A personal exception keeps the label the person typed.
-    assert_eq!(
-        calendar::calendar_state(&data, "2026-04-14").unwrap()["label"],
-        "Override"
-    );
+    assert_eq!(calendar::calendar_state(&data, "2026-04-14").unwrap()["label"], "Override");
     assert!(on(&data, "2026-04-14").is_empty());
 
     data["academicCalendar"]
@@ -730,10 +679,7 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         let running = [block(&format!("course-weekly-1330-1510-{date}"), "13:30")];
         assert_eq!(shown(&data, date), running);
     }
-    assert_eq!(
-        shown(&data, "2026-06-03"),
-        [block("intensive-2026-06-03", "10:45")]
-    );
+    assert_eq!(shown(&data, "2026-06-03"), [block("intensive-2026-06-03", "10:45")]);
     // Moving the cancelled weekly class away leaves the date added over it as
     // a class of its own. Moving the added date moves the one session the
     // two make (kgtded), and the cancelled class goes with it.
@@ -881,13 +827,9 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     let mut later = unconverted;
     later["scheduleOverrides"][0]["date"] = json!("2027-04-13");
     convert(&mut later);
-    let next_year = calendar_between(
-        &later,
-        &SchoolReads::fixture(&later),
-        "2027-04-12",
-        "2027-04-18",
-    )
-    .unwrap();
+    let next_year =
+        calendar_between(&later, &SchoolReads::fixture(&later), "2027-04-12", "2027-04-18")
+            .unwrap();
     let shown: Vec<_> = next_year
         .iter()
         .flat_map(|day| {
@@ -943,12 +885,8 @@ fn ics_and_cancelled_context_cover_desktop_boundaries() {
         .as_array_mut()
         .unwrap()
         .push(json!({"id":"off","date":"2026-04-13","type":"holiday","label":{"en":"Off"}}));
-    let standard = quarter_ics(
-        &data,
-        "2026-1Q",
-        CalendarExportScope::Courses,
-        "2026-01-01T00:00:00Z",
-    );
+    let standard =
+        quarter_ics(&data, "2026-1Q", CalendarExportScope::Courses, "2026-01-01T00:00:00Z");
     let expanded = quarter_ics(
         &data,
         "2026-1Q",
@@ -1036,27 +974,15 @@ fn academic_year_credits_and_colors_preserve_source_semantics() {
       {"kind":"declared","offeringId":"202600702","quarters":[3],"effectiveCredits":0.5},
       {"kind":"declared","offeringId":"202602427","quarters":[3],"effectiveCredits":2,"deletedAt":"x"}
     ]);
-    assert_eq!(
-        declared_term_credits(rows.as_array().unwrap(), "2026-3Q").unwrap(),
-        Some(3.5)
-    );
-    assert_eq!(
-        declared_term_credits(rows.as_array().unwrap(), "2025-3Q").unwrap(),
-        None
-    );
+    assert_eq!(declared_term_credits(rows.as_array().unwrap(), "2026-3Q").unwrap(), Some(3.5));
+    assert_eq!(declared_term_credits(rows.as_array().unwrap(), "2025-3Q").unwrap(), None);
     // Declared credits are shared across every quarter the offering names.
     let pair = json!([
       {"kind":"declared","offeringId":"202600001","quarters":[1,2],"effectiveCredits":2.0},
       {"kind":"declared","offeringId":"202600002","quarters":[1],"effectiveCredits":1.5}
     ]);
-    assert_eq!(
-        declared_term_credits(pair.as_array().unwrap(), "2026-1Q").unwrap(),
-        Some(2.5)
-    );
-    assert_eq!(
-        declared_term_credits(pair.as_array().unwrap(), "2026-3Q").unwrap(),
-        None
-    );
+    assert_eq!(declared_term_credits(pair.as_array().unwrap(), "2026-1Q").unwrap(), Some(2.5));
+    assert_eq!(declared_term_credits(pair.as_array().unwrap(), "2026-3Q").unwrap(), None);
     assert_eq!(
         display_color(
             &json!({"id":"c","code":"CSC.T262","color":"#526e91","overrides":{"color":"#806a9d"}})
@@ -1195,10 +1121,7 @@ fn deadline_display_truncates_adjacent_units_and_changes_at_the_projected_instan
                 .unwrap();
             assert!(next > at);
             assert_eq!(
-                parts(&deadline_view(
-                    due,
-                    next - chrono::Duration::milliseconds(1)
-                )),
+                parts(&deadline_view(due, next - chrono::Duration::milliseconds(1))),
                 expected
             );
             assert_ne!(parts(&deadline_view(due, next)), expected);
@@ -1215,23 +1138,11 @@ fn deadline_display_truncates_adjacent_units_and_changes_at_the_projected_instan
         due
     );
     let exact = deadline_view(due, due);
-    assert_eq!(
-        (exact.state, exact.countdown_tone.as_str()),
-        (DeadlineState::Overdue, "past")
-    );
-    assert_eq!(
-        exact.units,
-        [CountdownComponent {
-            unit: Seconds,
-            count: 0
-        }]
-    );
+    assert_eq!((exact.state, exact.countdown_tone.as_str()), (DeadlineState::Overdue, "past"));
+    assert_eq!(exact.units, [CountdownComponent { unit: Seconds, count: 0 }]);
     assert_eq!(
         deadline_view(due, due + chrono::Duration::seconds(1)).units,
-        [CountdownComponent {
-            unit: Seconds,
-            count: 1
-        }]
+        [CountdownComponent { unit: Seconds, count: 1 }]
     );
 }
 
@@ -1319,14 +1230,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert_eq!(view.record.due_today_ids, vec!["soon"]);
     assert_eq!(view.record.due_tomorrow_ids, vec!["done"]);
     assert_eq!(view.record.due_this_week_ids, vec!["lms-done"]);
-    assert_eq!(
-        view.record.undated_ids,
-        vec!["undated-done", "invalid", "undated"]
-    );
-    assert_eq!(
-        view.record.past_recent_ids,
-        vec!["orphan", "past", "past-done", "missed"]
-    );
+    assert_eq!(view.record.undated_ids, vec!["undated-done", "invalid", "undated"]);
+    assert_eq!(view.record.past_recent_ids, vec!["orphan", "past", "past-done", "missed"]);
     assert_eq!(view.record.past_earlier_ids, vec!["old"]);
     assert_eq!(view.record.hidden_ids, vec!["hidden"]);
     assert!(!view.deadlines.contains_key("undated-done"));
@@ -1339,46 +1244,20 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         vec!["done", "lms-done", "old", "past-done", "undated-done"]
     );
     for (id, state, availability) in [
-        (
-            "soon",
-            AssignmentState::Open,
-            HandInAvailability::PrepareDraft,
-        ),
+        ("soon", AssignmentState::Open, HandInAvailability::PrepareDraft),
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
-        (
-            "missed",
-            AssignmentState::Overdue,
-            HandInAvailability::PrepareDraft,
-        ),
-        (
-            "lms-done",
-            AssignmentState::Submitted,
-            HandInAvailability::OpenLms,
-        ),
-        (
-            "past-done",
-            AssignmentState::Graded,
-            HandInAvailability::OpenLms,
-        ),
-        (
-            "undated",
-            AssignmentState::Open,
-            HandInAvailability::Unavailable,
-        ),
+        ("missed", AssignmentState::Overdue, HandInAvailability::PrepareDraft),
+        ("lms-done", AssignmentState::Submitted, HandInAvailability::OpenLms),
+        ("past-done", AssignmentState::Graded, HandInAvailability::OpenLms),
+        ("undated", AssignmentState::Open, HandInAvailability::Unavailable),
     ] {
         let row = rows::shown(&data, id).unwrap();
         let item = deadline_item(&data, &row, now);
         let detail = assignment_detail(&data, id, now).unwrap();
         assert_eq!(view.states[id], state);
         assert_eq!(view.hand_in_availability[id], availability);
-        assert_eq!(
-            (item.state, item.hand_in_availability),
-            (state, availability)
-        );
-        assert_eq!(
-            (detail.state, detail.hand_in_availability),
-            (state, availability)
-        );
+        assert_eq!((item.state, item.hand_in_availability), (state, availability));
+        assert_eq!((detail.state, detail.hand_in_availability), (state, availability));
     }
     // On the phones Today reads the default board even if the selected timetable
     // still points at last quarter. A new quarter cannot dismiss a deadline.
@@ -1405,10 +1284,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert_eq!(assignment_ids(&next.today.due_tomorrow), ["next-report"]);
     assert_eq!(assignment_ids(&next.hand_in.due_tomorrow), ["next-report"]);
     let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
-    assert_eq!(
-        assignment_ids(&current.record.due_tomorrow),
-        ["next-report"]
-    );
+    assert_eq!(assignment_ids(&current.record.due_tomorrow), ["next-report"]);
     let school = SchoolReads::fixture(&data);
     let search = |term, query| lecture_search(&data, &school, term, query).assignment_ids;
     assert_eq!(search(Some("2026-2Q"), "Field report"), ["next-report"]);
@@ -1429,10 +1305,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert!(assignment_ids(&board(&data).today.due_today).contains(&"soon"));
     data["assignments"][report]["pinned"] = json!(true);
     let after = now + chrono::Duration::days(15);
-    assert!(
-        assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
-            .contains(&"soon")
-    );
+    assert!(assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
+        .contains(&"soon"));
     data["assignments"][report]["pinned"] = json!(false);
     let unpinned = assignment_board(&data, after, None).unwrap();
     assert!(!unpinned
@@ -1441,10 +1315,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .any(|row| row.assignment_id == "soon"));
     data["assignments"][report]["pinned"] = json!(true);
     data["assignments"][report]["submission"] = json!("submitted");
-    assert!(
-        !assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
-            .contains(&"soon")
-    );
+    assert!(!assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
+        .contains(&"soon"));
     let original = assignment_board(&data, after, Some("2026-1Q".into())).unwrap();
     assert!(original
         .record
@@ -1574,22 +1446,13 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     assert_eq!(monday[0].course_id.as_deref(), Some("multi"));
 
     // Reminders and calendar export.
-    let reminders = reminders(
-        &data,
-        at("2026-12-07T08:30:00+09:00"),
-        at("2026-12-07T09:00:00+09:00"),
-    )
-    .unwrap();
+    let reminders =
+        reminders(&data, at("2026-12-07T08:30:00+09:00"), at("2026-12-07T09:00:00+09:00")).unwrap();
     assert!(reminders
         .items
         .iter()
         .any(|item| item.key == "class:multi-weekly-0850-1030-2026-12-07"));
-    let ics = quarter_ics(
-        &data,
-        "2026-4Q",
-        CalendarExportScope::Courses,
-        "2026-12-01T00:00:00Z",
-    );
+    let ics = quarter_ics(&data, "2026-4Q", CalendarExportScope::Courses, "2026-12-01T00:00:00Z");
     assert!(ics.contains("UID:multi-weekly-0850-1030-2026-12-07@isctcompanion.local"));
 
     // Work for the course counts in 4Q, and its class times continue into 4Q.
@@ -1679,10 +1542,7 @@ fn today_surfaces_expire_the_same_exam_and_keep_overlapping_classes_running() {
     assert_eq!(desktop.exams[0].key, exam_key);
     assert_eq!(mobile.upcoming_exams[0].key, exam_key);
     assert_eq!(desktop.next_boundary, "2026-04-13T10:00:00+09:00");
-    assert_eq!(
-        mobile.next_boundary.as_deref(),
-        Some(desktop.next_boundary.as_str())
-    );
+    assert_eq!(mobile.next_boundary.as_deref(), Some(desktop.next_boundary.as_str()));
     let row = |desktop: &TodayAgenda| {
         desktop
             .rows
@@ -1729,10 +1589,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
             ("2026-04-20".into(), "course".into()),
         ]
     );
-    assert_eq!(
-        morning.next_boundary.as_deref(),
-        Some("2026-04-13T08:50:00+09:00")
-    );
+    assert_eq!(morning.next_boundary.as_deref(), Some("2026-04-13T08:50:00+09:00"));
 
     // In class: newest material and this course's open work, then today's
     // other deadlines. A label is text on the course page, not a material
@@ -1774,35 +1631,20 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
         .all(|m| m.material_id != "quiz"));
     assert_eq!(assignment_ids(&class.class_assignments), ["soon"]);
     // The class in progress is the hero, never also the stack's first card.
-    assert_eq!(
-        class.hero.as_ref().unwrap().occurrence.course_id.as_deref(),
-        Some("course")
-    );
-    assert_eq!(
-        class.upcoming[0].occurrence.course_id.as_deref(),
-        Some("afternoon")
-    );
-    assert_eq!(
-        class.next_boundary.as_deref(),
-        Some("2026-04-13T10:30:00+09:00")
-    );
+    assert_eq!(class.hero.as_ref().unwrap().occurrence.course_id.as_deref(), Some("course"));
+    assert_eq!(class.upcoming[0].occurrence.course_id.as_deref(), Some("afternoon"));
+    assert_eq!(class.next_boundary.as_deref(), Some("2026-04-13T10:30:00+09:00"));
 
     let between = today("2026-04-13T11:00:00+09:00");
     assert_eq!(between.phase, TodayPhase::BetweenClasses);
     assert!(between.hero.is_none());
-    assert_eq!(
-        between.upcoming[0].occurrence.course_id.as_deref(),
-        Some("afternoon")
-    );
+    assert_eq!(between.upcoming[0].occurrence.course_id.as_deref(), Some("afternoon"));
 
     // After classes: tonight's deadline leads, then the next class day.
     let evening = today("2026-04-13T21:10:00+09:00");
     assert_eq!(evening.phase, TodayPhase::AfterClasses);
     // The deadline shown leaves at its due time, before midnight's boundary.
-    assert_eq!(
-        evening.next_boundary.as_deref(),
-        Some("2026-04-13T23:59:00+09:00")
-    );
+    assert_eq!(evening.next_boundary.as_deref(), Some("2026-04-13T23:59:00+09:00"));
     assert_eq!(evening.deadline_hero.unwrap().assignment_id, "tonight");
     assert_eq!(evening.upcoming[0].occurrence.date, "2026-04-20");
 
@@ -1950,10 +1792,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     assert_eq!(assignment_ids(&board.record.due_tomorrow), ["done"]);
     assert_eq!(assignment_ids(&board.record.due_this_week), ["soon"]);
     assert_eq!(assignment_ids(&board.record.undated), ["undated"]);
-    assert_eq!(
-        assignment_ids(&board.record.past_recent),
-        ["late", "graded"]
-    );
+    assert_eq!(assignment_ids(&board.record.past_recent), ["late", "graded"]);
     assert_eq!(assignment_ids(&board.record.past_earlier), ["ancient"]);
     assert_eq!(assignment_ids(&board.record.hidden), ["gone"]);
     assert_eq!(board.record.past_recent[1].grade.as_deref(), Some("8/10"));
@@ -2044,23 +1883,14 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
     assert_eq!(view.format.unwrap().kinds, ["lecture"]);
     // The course's catalog code finds it too.
     assert_eq!(
-        lecture_search(
-            &data,
-            &SchoolReads::fixture(&data),
-            Some("2026-3Q"),
-            "las.a101"
-        )
-        .course_ids,
+        lecture_search(&data, &SchoolReads::fixture(&data), Some("2026-3Q"), "las.a101").course_ids,
         ["c"]
     );
     assert!(details(&data, "unknown").material_ids.is_empty());
     // Files go where earlier desktop releases put them: every other UTF-16
     // unit is replaced, so an emoji takes two underscores.
     let files = files_of(&shown(&data, "c").unwrap());
-    assert_eq!(
-        (files.term.as_str(), files.course.as_str()),
-        ("2026-3Q", "_csc.t101_")
-    );
+    assert_eq!((files.term.as_str(), files.course.as_str()), ("2026-3Q", "_csc.t101_"));
     assert_eq!(folder_name("線形代数🙂"), "______");
     assert_eq!(folder_name(".."), "course");
     assert_eq!(folder_name(&"a".repeat(130)).len(), 120);
@@ -2109,11 +1939,7 @@ fn course_detail_projects_visible_rows_in_section_and_deadline_order() {
         ("https://example.invalid/courses?jwc=202602431", None),
     ] {
         let manual = json!({"courses":[course(json!({"id":"m","termId":"2026-3Q","url":url}))]});
-        assert_eq!(
-            details(&manual, "m").syllabus_url.as_deref(),
-            expected,
-            "{url}"
-        );
+        assert_eq!(details(&manual, "m").syllabus_url.as_deref(), expected, "{url}");
     }
     // An LMS-sourced course links to itself and has no syllabus without an offering.
     let lms = json!({"courses":[course(json!({"id":"l","termId":"2026-3Q","source":{"provider":"lms","externalId":"9"},"url":"https://lms.s.isct.ac.jp/2026/course/view.php?id=9"}))]});
@@ -2285,28 +2111,16 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
     .unwrap();
     assert!(!ics.contains("UID:course-weekly-0850-1030-2026-12-01@"));
     // A quarter export uses the same range resolver, including an incoming move.
-    let fourth_ics = quarter_ics(
-        &data,
-        "2026-4Q",
-        CalendarExportScope::Courses,
-        "2026-10-16T00:00:00Z",
-    );
+    let fourth_ics =
+        quarter_ics(&data, "2026-4Q", CalendarExportScope::Courses, "2026-10-16T00:00:00Z");
     assert!(fourth_ics.contains("UID:course-weekly-1045-1225-2026-12-02@"));
     assert!(!fourth_ics.contains("UID:course-weekly-0850-1030-2026-11-30@"));
-    assert!(calendar_between(
-        &data,
-        &SchoolReads::fixture(&data),
-        "2026-12-06",
-        "2026-11-30"
-    )
-    .is_err());
-    assert!(calendar_between(
-        &data,
-        &SchoolReads::fixture(&data),
-        "2026-01-01",
-        "2027-01-03"
-    )
-    .is_err());
+    assert!(
+        calendar_between(&data, &SchoolReads::fixture(&data), "2026-12-06", "2026-11-30").is_err()
+    );
+    assert!(
+        calendar_between(&data, &SchoolReads::fixture(&data), "2026-01-01", "2027-01-03").is_err()
+    );
 }
 
 #[test]
@@ -2510,10 +2324,7 @@ fn contained_import_slots_do_not_make_a_course_conflict_with_itself() {
 #[test]
 fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
     let mut data = workspace();
-    set_meetings(
-        &mut data,
-        json!([{"days":[1],"periods":[7,8],"room":"M-156"}]),
-    );
+    set_meetings(&mut data, json!([{"days":[1],"periods":[7,8],"room":"M-156"}]));
     set_rows(
         &mut data,
         "events",
@@ -2529,11 +2340,7 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
     assert_eq!(
         week.conflicts
             .iter()
-            .map(|c| (
-                c.course_id.as_str(),
-                c.with_course_id.as_deref(),
-                c.with_title.as_str()
-            ))
+            .map(|c| (c.course_id.as_str(), c.with_course_id.as_deref(), c.with_title.as_str()))
             .collect::<Vec<_>>(),
         [(course, None, "Lab meeting")]
     );
@@ -2635,13 +2442,9 @@ fn exam_lists_agendas_and_reminders_share_term_class_identity_and_personal_edits
     );
     let key = "course-weekly-0850-1030-2026-06-08";
     mark_session(&mut data, key, "exam");
-    let association = exam_association(
-        &data,
-        &SchoolReads::fixture(&data),
-        "reference:mine",
-        Some("course"),
-    )
-    .unwrap();
+    let association =
+        exam_association(&data, &SchoolReads::fixture(&data), "reference:mine", Some("course"))
+            .unwrap();
     assert!(association.conflicts.iter().any(|exam| exam.key == key));
 }
 
@@ -2678,12 +2481,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
             .collect::<Vec<_>>()
     };
     let session = |key: &str, start: &str, room: &str| {
-        (
-            OccurrenceKind::Course,
-            key.to_string(),
-            start.to_string(),
-            room.to_string(),
-        )
+        (OccurrenceKind::Course, key.to_string(), start.to_string(), room.to_string())
     };
     assert_eq!(
         agenda("2026-04-13"),
@@ -2697,16 +2495,10 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
             ),
         ]
     );
-    assert_eq!(
-        agenda("2026-04-15"),
-        [session("reference:extra", "13:30", "W8E-E207")]
-    );
+    assert_eq!(agenda("2026-04-15"), [session("reference:extra", "13:30", "W8E-E207")]);
     // The person's room on the replaced session does not say it runs: the
     // timetable's state of the day stands until they mark it as running.
-    assert_eq!(
-        agenda("2026-04-20"),
-        [session("reference:kept", "15:25", "W8E-E207")]
-    );
+    assert_eq!(agenda("2026-04-20"), [session("reference:kept", "15:25", "W8E-E207")]);
 
     // An exam replaces the weekly class of its day too, unless the person
     // marked that session as running.
@@ -2717,10 +2509,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
             .collect::<Vec<_>>()
     };
     assert_eq!(kinds("2026-04-27"), [OccurrenceKind::Exam]);
-    assert_eq!(
-        kinds("2026-05-11"),
-        [OccurrenceKind::Course, OccurrenceKind::Exam]
-    );
+    assert_eq!(kinds("2026-05-11"), [OccurrenceKind::Course, OccurrenceKind::Exam]);
 
     // The exam period is not a day without classes when something is on.
     let days = days_between(&data, exam_week_monday, "2026-06-02");
@@ -2803,10 +2592,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
         upcoming_at("2026-04-13T15:09:00+09:00"),
         ["final", "monday-exam", "edited-monday-exam"]
     );
-    assert_eq!(
-        upcoming_at("2026-04-13T15:10:00+09:00"),
-        ["monday-exam", "edited-monday-exam"]
-    );
+    assert_eq!(upcoming_at("2026-04-13T15:10:00+09:00"), ["monday-exam", "edited-monday-exam"]);
     assert!(exam_association(
         &data,
         &SchoolReads::fixture(&data),
@@ -2963,14 +2749,10 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
         "planItems",
         json!([{"id":"fluid-plan","courseId":"fluid","termId":"2026-3Q"}]),
     );
-    let mut link = linked_exam_override(
-        &planned,
-        &SchoolReads::fixture(&planned),
-        fluid_key,
-        Some("fluid"),
-    )
-    .unwrap()
-    .unwrap();
+    let mut link =
+        linked_exam_override(&planned, &SchoolReads::fixture(&planned), fluid_key, Some("fluid"))
+            .unwrap()
+            .unwrap();
     link["id"] = json!(fluid_key);
     set_rows(&mut planned, "scheduleOverrides", json!([link]));
     let fluid = fluid_on(&planned);
@@ -2991,13 +2773,8 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     data["courses"][0]["meetings"][0]["room"] = json!("W2-401");
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401"));
     let meetings = data["courses"][0]["meetings"].as_array_mut().unwrap();
-    meetings.push(meeting(
-        json!({"days":[5],"periods":[5,6,7,8],"room":"M-278"}),
-    ));
-    assert_eq!(
-        fluid_on(&data).usual_room.as_deref(),
-        Some("W2-401 / M-278")
-    );
+    meetings.push(meeting(json!({"days":[5],"periods":[5,6,7,8],"room":"M-278"})));
+    assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401 / M-278"));
 
     data["courses"][0]["meetings"].as_array_mut().unwrap().pop();
     for usual_rooms in ["W2-401／W2-402", "W2-402；W2-401"] {
@@ -3159,10 +2936,7 @@ fn a_user_mark_decides_what_a_session_is() {
     assert_eq!(room(&data), "EXAM-HALL");
     change_session(&mut data, key, occurrence::SessionChange::Unmark);
     let block = &days_between(&data, "2026-04-21", "2026-04-21")[0].occurrences[0];
-    assert_eq!(
-        (block.kind, block.room.as_str()),
-        (Course, class_room.as_str())
-    );
+    assert_eq!((block.kind, block.room.as_str()), (Course, class_room.as_str()));
     mark_session(&mut data, key, "exam");
     // A session marked as an exam before the timetable lists it: the
     // published exam then shows for it; the mark stays and counts again once
@@ -3280,11 +3054,7 @@ fn a_user_mark_decides_what_a_session_is() {
     // A class both moved and cancelled is cancelled on its new day, and a
     // hidden one is on no day.
     let last = "course-weekly-0850-1030-2026-05-25";
-    change(
-        &mut data,
-        last,
-        json!({"date":"2026-05-26","mark":"cancelled"}),
-    );
+    change(&mut data, last, json!({"date":"2026-05-26","mark":"cancelled"}));
     assert!(calendar(&data, "2026-05-25").is_empty());
     assert_eq!(calendar(&data, "2026-05-26"), [(Course, Some(true))]);
     change(&mut data, last, json!({"date":"2026-05-26","hidden":true}));
@@ -3314,17 +3084,10 @@ fn a_user_mark_decides_what_a_session_is() {
     }
     assert!(agenda(&data, "2026-05-20").is_empty());
     assert_eq!(agenda(&data, "2026-05-21"), [(Exam, None)]);
-    change(
-        &mut data,
-        "camp-2026-05-22",
-        json!({"date":"2026-05-23","periods":[5,6]}),
-    );
+    change(&mut data, "camp-2026-05-22", json!({"date":"2026-05-23","periods":[5,6]}));
     assert!(calendar(&data, "2026-05-22").is_empty());
     let moved = first_lesson(&data, "2026-05-23");
-    assert_eq!(
-        (moved.key.as_str(), moved.start_time.as_str()),
-        ("camp-2026-05-22", "13:30")
-    );
+    assert_eq!((moved.key.as_str(), moved.start_time.as_str()), ("camp-2026-05-22", "13:30"));
 }
 
 #[test]
@@ -3380,10 +3143,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     // on the view and on the calendar block.
     data["exams"][0]["date"] = json!("2026-04-27");
     let moved = view(&data);
-    assert_eq!(
-        (moved.date.as_str(), moved.source.date.as_str()),
-        ("2026-04-24", "2026-04-27")
-    );
+    assert_eq!((moved.date.as_str(), moved.source.date.as_str()), ("2026-04-24", "2026-04-27"));
     assert_eq!(moved.conflict.unwrap().base.date, "2026-04-23");
     let block = resolve_day_agenda(&data, "2026-1Q", "2026-04-24");
     assert_eq!(block[0].source_changed, Some(true));
@@ -3400,13 +3160,9 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     assert_eq!(exams_on(&data, "2026-04-24"), ["reference:final"]);
     assert!(exams_on(&data, "2026-04-27").is_empty());
     // Marking the exam keeps the conflict; only editing the schedule decides.
-    let marked = marked_session_override(
-        &data,
-        &SchoolReads::fixture(&data),
-        "reference:final",
-        "quiz",
-    )
-    .unwrap();
+    let marked =
+        marked_session_override(&data, &SchoolReads::fixture(&data), "reference:final", "quiz")
+            .unwrap();
     save(&mut data, "reference:final", marked);
     assert!(view(&data).conflict.is_some());
     // "Keep mine": saving the student's date again records today's source.
@@ -3419,11 +3175,7 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     data["exams"] = json!([row("final-renamed", "2026-05-01")]);
     let renamed = view(&data);
     assert_eq!(
-        (
-            renamed.key.as_str(),
-            renamed.date.as_str(),
-            renamed.kind.as_str()
-        ),
+        (renamed.key.as_str(), renamed.date.as_str(), renamed.kind.as_str()),
         ("reference:final-renamed", "2026-04-24", "quiz")
     );
     assert!(renamed.conflict.is_some_and(|conflict| !conflict.removed));
@@ -3467,12 +3219,9 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
     .exam_keys
     .contains(&"reference:final-renamed".to_string()));
     // A removed exam can still be deleted from the schedule.
-    let deleted = removed_exam_override(
-        &data,
-        &SchoolReads::fixture(&data),
-        "reference:final-renamed",
-    )
-    .unwrap();
+    let deleted =
+        removed_exam_override(&data, &SchoolReads::fixture(&data), "reference:final-renamed")
+            .unwrap();
     save(&mut data, "reference:final-renamed", deleted);
     assert!(exams_in(&data, "2026-1Q")
         .iter()
@@ -3531,10 +3280,7 @@ fn a_course_has_one_session_per_slot_in_one_state() {
         // A date added over a cancelled session marks it as running.
         let running = "course-weekly-1525-1705-2026-05-28";
         assert_eq!(shown(&data, "2026-05-28"), one(running, SessionMark::Class));
-        assert_eq!(
-            classes(&data, "2026-05-28"),
-            class(running, ClassStatus::Class)
-        );
+        assert_eq!(classes(&data, "2026-05-28"), class(running, ClassStatus::Class));
         // Cancelled again, it is the exam weeks' cancelled session: in the
         // calendar to mark as running, and not on the course page, which
         // leaves out what the school's calendar cancels.
@@ -3559,10 +3305,7 @@ fn a_course_has_one_session_per_slot_in_one_state() {
     // it, nor alone where cancelled sessions are left out.
     data["exams"] = json!([timetable_row("final", "exam", "2026-05-25", [7, 8])]);
     mark_session(&mut data, "reference:final", "cancelled");
-    assert_eq!(
-        shown(&data, "2026-05-25"),
-        one("reference:final", SessionMark::Cancelled)
-    );
+    assert_eq!(shown(&data, "2026-05-25"), one("reference:final", SessionMark::Cancelled));
     let school = SchoolReads::fixture(&data);
     let held = timetable::calendar_between_with_options(
         &data,
@@ -3601,12 +3344,7 @@ fn reminders_follow_marks_exam_week_classes_and_timetable_exams() {
     let items: Vec<_> = plan
         .items
         .iter()
-        .map(|item| {
-            (
-                item.at.as_str(),
-                matches!(item.priority, NotificationPriority::Exam),
-            )
-        })
+        .map(|item| (item.at.as_str(), matches!(item.priority, NotificationPriority::Exam)))
         .collect();
     // The quiz reminds as an exam, with the exam lead.
     assert!(items.contains(&("2026-05-11T07:50:00+09:00", true)));
@@ -3686,10 +3424,7 @@ fn timetable_year_labels_every_week_with_its_quarter() {
         .iter()
         .map(|quarter| (quarter.term.as_str(), quarter.first_week.as_str()))
         .collect();
-    assert_eq!(
-        quarters,
-        [("2026-1Q", "2026-04-06"), ("2026-2Q", "2026-06-08")]
-    );
+    assert_eq!(quarters, [("2026-1Q", "2026-04-06"), ("2026-2Q", "2026-06-08")]);
     assert!(calendar::timetable_year(&data, 9999).is_err());
 }
 
@@ -3720,10 +3455,7 @@ fn timetable_axis_gives_every_period_one_row_and_lunch_half_a_row() {
     };
     // A class that ends at its block's end fills the cell: the 15-minute
     // break after it folds into the rule.
-    assert_eq!(
-        (at("08:50"), at("10:30"), at("10:40"), at("10:45")),
-        (0.0, 2.0, 2.0, 2.0)
-    );
+    assert_eq!((at("08:50"), at("10:30"), at("10:40"), at("10:45")), (0.0, 2.0, 2.0, 2.0));
     // Times inside a block, such as an exam, keep their proportion.
     assert_eq!(at("09:40"), 1.0);
     // Lunch maps into its band; the day's edges clamp.
@@ -3846,10 +3578,7 @@ fn a_course_search_finds_sections_items_and_assignments() {
     data["settings"]["lmsBilingualFilter"] = json!(true);
     data["settings"]["contentLanguage"] = json!("ja");
     data["materials"][1]["bodyHtml"] = json!(r#"<p lang="ja">字句解析</p><p lang="en">Lexer</p>"#);
-    assert_eq!(
-        search(&data, "lexer"),
-        (vec![2], strings(&["reading"]), vec![])
-    );
+    assert_eq!(search(&data, "lexer"), (vec![2], strings(&["reading"]), vec![]));
     let request: WorkspaceQuery =
         serde_json::from_value(json!({"kind":"courseSearch","courseId":"gone","query":"x"}))
             .unwrap();
@@ -3920,22 +3649,10 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
     };
     let (start, end) = (today.start_time.as_str(), today.end_time.as_str());
     assert_eq!(check("Club", json!(today.days), start, end), None);
-    assert_eq!(
-        check("  ", json!([4]), start, end),
-        Some(EventProblem::Title)
-    );
-    assert_eq!(
-        check("Club", json!([]), start, end),
-        Some(EventProblem::Days)
-    );
-    assert_eq!(
-        check("Club", json!([4]), end, start),
-        Some(EventProblem::Order)
-    );
-    assert_eq!(
-        check("Club", json!([4]), start, start),
-        Some(EventProblem::Order)
-    );
+    assert_eq!(check("  ", json!([4]), start, end), Some(EventProblem::Title));
+    assert_eq!(check("Club", json!([]), start, end), Some(EventProblem::Days));
+    assert_eq!(check("Club", json!([4]), end, start), Some(EventProblem::Order));
+    assert_eq!(check("Club", json!([4]), start, start), Some(EventProblem::Order));
     let request: WorkspaceQuery = serde_json::from_value(json!({
         "kind":"eventCheck","title":"Club","days":[4],"startTime":start,"endTime":end,"color":"red"
     }))
@@ -3968,17 +3685,7 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
             club.end_time.as_str(),
             club.color.as_str()
         ),
-        (
-            "club",
-            "v7",
-            "2026-3Q",
-            "Club",
-            "W8E",
-            vec![2, 6],
-            "18:00",
-            "19:30",
-            "#2a6f97"
-        )
+        ("club", "v7", "2026-3Q", "Club", "W8E", vec![2, 6], "18:00", "19:30", "#2a6f97")
     );
     // A deleted event has no form to open.
     assert!(stored("gone").is_err());
@@ -4100,21 +3807,14 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     // The editor's changes are Core's: a tap cancels a lesson day, and a tap
     // back drops the change, so nothing is left to save.
     let first = editor.classes[0].occurrence.clone();
-    let toggle = || {
-        Some(ClassDayEdit::Toggle {
-            occurrence: first.clone(),
-        })
-    };
+    let toggle = || Some(ClassDayEdit::Toggle { occurrence: first.clone() });
     let cancelled = preview(&Default::default(), toggle());
     assert_eq!(cancelled.draft.marks.len(), 1);
     assert_eq!(cancelled.classes[0].status, ClassStatus::Cancelled);
     assert!(cancelled.classes[0].edited);
     assert_eq!(cancelled.held, 5);
     assert!(cancelled.unsaved && !editor.unsaved);
-    assert_eq!(
-        preview(&cancelled.draft, toggle()).draft,
-        ClassDayDraft::default()
-    );
+    assert_eq!(preview(&cancelled.draft, toggle()).draft, ClassDayDraft::default());
     // An exam meets without being a lesson.
     let exam = preview(
         &Default::default(),
@@ -4129,24 +3829,12 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     // Add takes a free day inside the quarters only; Remove takes an added
     // day away again.
     let add = |draft: &ClassDayDraft, date: &str| {
-        preview(
-            draft,
-            Some(ClassDayEdit::Add {
-                date: date.to_owned(),
-            }),
-        )
-        .draft
+        preview(draft, Some(ClassDayEdit::Add { date: date.to_owned() })).draft
     };
     let added = add(&Default::default(), "2026-05-13");
     assert_eq!(added.add, ["2026-05-13"]);
-    assert_eq!(
-        add(&Default::default(), "2026-04-13"),
-        ClassDayDraft::default()
-    );
-    assert_eq!(
-        add(&Default::default(), "2027-01-04"),
-        ClassDayDraft::default()
-    );
+    assert_eq!(add(&Default::default(), "2026-04-13"), ClassDayDraft::default());
+    assert_eq!(add(&Default::default(), "2027-01-04"), ClassDayDraft::default());
     let with_added = preview(&added, None);
     let new_day = with_added
         .classes
@@ -4214,10 +3902,7 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
         .unwrap();
     assert_eq!(view.classes[added].status, ClassStatus::Added);
     assert_eq!(view.classes[added].start_time, view.classes[0].start_time);
-    assert_eq!(
-        view.classes[added].keys,
-        ["course-extra-0850-1030-2026-05-13"]
-    );
+    assert_eq!(view.classes[added].keys, ["course-extra-0850-1030-2026-05-13"]);
     assert_eq!(lessons(&view)[added], row("2026-05-13", "6", "counted"));
     assert_eq!(lessons(&view)[added + 2], row("2026-05-25", "7", "counted"));
 }
@@ -4271,10 +3956,7 @@ fn every_query_lists_the_changes_its_result_reads() {
         let kind = raw["kind"].clone();
         let request: WorkspaceQuery = serde_json::from_value(raw).unwrap();
         let full = answer(&data, &request);
-        assert!(
-            full["kind"] == kind && full.get("value").is_some(),
-            "{kind}"
-        );
+        assert!(full["kind"] == kind && full.get("value").is_some(), "{kind}");
         for change in WorkspaceChange::ALL {
             if request.reads().contains(&change) {
                 continue;
@@ -4412,11 +4094,7 @@ fn a_form_opened_before_the_meetings_are_reordered_changes_its_own_lesson() {
     let day = "2026-04-13";
     let old = first_lesson(&w, day);
     prepend_later_meeting(&mut w);
-    change_session(
-        &mut w,
-        &old.key,
-        occurrence::SessionChange::Mark(SessionMark::Quiz),
-    );
+    change_session(&mut w, &old.key, occurrence::SessionChange::Mark(SessionMark::Quiz));
     let view = resolve_day_agenda(&w, "2026-1Q", day);
     assert_eq!(view.len(), 2);
     let quizzes: Vec<_> = view
@@ -4463,11 +4141,7 @@ fn a_lesson_whose_time_shifted_under_a_change_can_still_be_edited() {
         &now.key,
         occurrence::SessionChange::Mark(SessionMark::Quiz),
     );
-    assert!(
-        r.is_ok(),
-        "read kept the room; editing same lesson failed: {:?}",
-        r.err()
-    );
+    assert!(r.is_ok(), "read kept the room; editing same lesson failed: {:?}", r.err());
 }
 
 /// Return the same write so a second device can add from the original snapshot.
@@ -4497,12 +4171,7 @@ fn two_records_of_one_added_lesson_are_one_lesson_to_edit() {
         &view[0].key,
         occurrence::SessionChange::Mark(SessionMark::Quiz),
     );
-    assert!(
-        r.is_ok(),
-        "two UUIDs but one lesson, key={} error={:?}",
-        view[0].key,
-        r.err()
-    );
+    assert!(r.is_ok(), "two UUIDs but one lesson, key={} error={:?}", view[0].key, r.err());
 }
 
 /// Unmarking clears the mark in the record that holds it, even when a later
@@ -4517,10 +4186,7 @@ fn a_mark_another_record_holds_is_cleared_there() {
         occurrence::session_write(&w, &SchoolReads::fixture(&w), &old.key, change).unwrap()
     };
     let a = draft(occurrence::SessionChange::Mark(SessionMark::Quiz));
-    let b = draft(occurrence::SessionChange::Room {
-        room: "mine".into(),
-        seen: None,
-    });
+    let b = draft(occurrence::SessionChange::Room { room: "mine".into(), seen: None });
     let mut merged = w.clone();
     store_session(&mut merged, &a);
     store_session(&mut merged, &b);
@@ -4583,10 +4249,7 @@ fn an_old_change_names_the_meeting_that_meets_that_day() {
                 .unwrap();
         convert(&mut w);
         let shown = first_lesson(&w, date);
-        assert_eq!(
-            (converted.retired, shown.room),
-            (vec!["active".to_owned()], room.to_owned())
-        );
+        assert_eq!((converted.retired, shown.room), (vec!["active".to_owned()], room.to_owned()));
     }
 }
 
@@ -4607,11 +4270,7 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     let store = |w: &mut Value, change, device: &str, at: &str| {
         let (writes, deletes) = edit(w, change).writes().unwrap();
         assert!(deletes.is_empty());
-        assert_eq!(
-            writes.len(),
-            1,
-            "the user's new selection at {at} should produce one write"
-        );
+        assert_eq!(writes.len(), 1, "the user's new selection at {at} should produce one write");
         for (id, mut row) in writes {
             row["id"] = json!(id.unwrap_or_else(|| device.to_owned()));
             let rows = w["sessionRecords"].as_array_mut().unwrap();
@@ -4626,19 +4285,13 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     let mut peer = w.clone();
     store(
         &mut peer,
-        SessionChange::Room {
-            room: "A".into(),
-            seen: None,
-        },
+        SessionChange::Room { room: "A".into(), seen: None },
         "peer",
         "2026-04-02T09:00:00Z",
     );
     store(
         &mut w,
-        SessionChange::Room {
-            room: "B".into(),
-            seen: None,
-        },
+        SessionChange::Room { room: "B".into(), seen: None },
         "local",
         "2026-04-02T10:00:00Z",
     );
@@ -4650,10 +4303,7 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     );
     store(
         &mut w,
-        SessionChange::Room {
-            room: String::new(),
-            seen: None,
-        },
+        SessionChange::Room { room: String::new(), seen: None },
         "local",
         "2026-04-02T12:00:00Z",
     );
@@ -4669,10 +4319,7 @@ fn a_value_chosen_again_after_another_records_clear_is_written() {
     assert_eq!(current_room(&w), "M-101");
     store(
         &mut w,
-        SessionChange::Room {
-            room: "A".into(),
-            seen: None,
-        },
+        SessionChange::Room { room: "A".into(), seen: None },
         "local",
         "2026-04-02T13:00:00Z",
     );
@@ -4696,13 +4343,7 @@ fn try_decision(
     review: &occurrence::SessionReview,
     decision: occurrence::SessionDecision,
 ) -> Result<occurrence::SessionWrite, RuleError> {
-    occurrence::review_write(
-        w,
-        &SchoolReads::fixture(w),
-        &review.id,
-        &review.version,
-        decision,
-    )
+    occurrence::review_write(w, &SchoolReads::fixture(w), &review.id, &review.version, decision)
 }
 
 fn decide(
@@ -4734,18 +4375,12 @@ fn a_room_the_school_changes_while_the_form_is_open_is_the_persons_to_decide() {
     let opened =
         crate::schedule::class_room::class_room(&w, &SchoolReads::fixture(&w).rooms, &old.key)
             .unwrap();
-    assert_eq!(
-        (opened.room.as_str(), opened.seen.as_str()),
-        ("M-101", "M-101")
-    );
+    assert_eq!((opened.room.as_str(), opened.seen.as_str()), ("M-101", "M-101"));
     w["courses"][0]["meetings"][0]["room"] = json!("official after open");
     change_room(&mut w, &old.key, "mine", Some(opened.seen.clone()));
     assert_eq!(w["sessionRecords"][0]["room"]["base"], "M-101");
     let now = first_lesson(&w, date);
-    assert_eq!(
-        (now.room.as_str(), now.source_changed),
-        ("mine", Some(true))
-    );
+    assert_eq!((now.room.as_str(), now.source_changed), ("mine", Some(true)));
     let review = only_review(&w);
     assert_eq!(review.issue, occurrence::SessionIssue::Fields);
     assert_eq!(
@@ -4762,10 +4397,7 @@ fn a_room_the_school_changes_while_the_form_is_open_is_the_persons_to_decide() {
     };
     decide(&mut w, &review, follow.clone());
     let settled = first_lesson(&w, date);
-    assert_eq!(
-        (settled.room.as_str(), settled.source_changed),
-        ("official after open", None)
-    );
+    assert_eq!((settled.room.as_str(), settled.source_changed), ("official after open", None));
     assert!(reviews(&w).is_empty());
     // A decision on what is no longer shown is refused.
     let stale = try_decision(&w, &review, follow);
@@ -4800,10 +4432,7 @@ fn a_mark_whose_lesson_moved_away_waits_until_the_person_attaches_it() {
     decide(&mut w, review, attach(suggested));
     let attached = resolve_day_agenda(&w, "2026-1Q", date);
     assert_eq!(attached.len(), 1);
-    assert_eq!(
-        (attached[0].start_time.as_str(), attached[0].quiz),
-        ("10:45", Some(true))
-    );
+    assert_eq!((attached[0].start_time.as_str(), attached[0].quiz), ("10:45", Some(true)));
     assert!(reviews(&w).is_empty());
 }
 
@@ -4814,14 +4443,7 @@ fn set_room_as_the_form_does(w: &mut Value, key: &str, room: &str) {
 }
 
 fn change_room(w: &mut Value, key: &str, room: &str, seen: Option<String>) {
-    change_session(
-        w,
-        key,
-        occurrence::SessionChange::Room {
-            room: room.into(),
-            seen,
-        },
-    );
+    change_session(w, key, occurrence::SessionChange::Room { room: room.into(), seen });
 }
 
 /// A class moved to another day is found between the lessons either side
@@ -4980,18 +4602,11 @@ fn a_review_of_a_moved_exam_shows_the_exam_as_entered() {
     let from = "2026-04-13";
     let to = "2026-04-20";
     let old = first_lesson(&w, from);
-    assert_ne!(
-        resolve_day_agenda(&w, "2026-1Q", to)[0].cancelled,
-        Some(true)
-    );
+    assert_ne!(resolve_day_agenda(&w, "2026-1Q", to)[0].cancelled, Some(true));
     mark_session(&mut w, &old.key, "exam");
     let moved = |correction| {
         let mut copy = w.clone();
-        change_session(
-            &mut copy,
-            &old.key,
-            occurrence::SessionChange::Exam(correction),
-        );
+        change_session(&mut copy, &old.key, occurrence::SessionChange::Exam(correction));
         let days = [from, to].map(|date| resolve_day_agenda(&copy, "2026-1Q", date));
         assert!(
             days.iter().flatten().any(|b| b.key == old.key),
@@ -5102,12 +4717,7 @@ fn a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere() {
     for change in &waiting {
         for c in &change.candidates {
             let decided = try_decision(&w, change, attach(c));
-            assert!(
-                decided.is_ok(),
-                "{} {} is offered, then refused",
-                c.date,
-                c.start_time
-            );
+            assert!(decided.is_ok(), "{} {} is offered, then refused", c.date, c.start_time);
         }
         let offered = |s: &occurrence::ReviewLesson| change.candidates.contains(s);
         assert!(change.suggested.as_ref().is_none_or(offered));

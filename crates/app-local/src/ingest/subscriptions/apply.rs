@@ -37,10 +37,7 @@ fn apply_row(
         object.insert("rev".into(), rev.into());
         object.insert("updatedAt".into(), timestamp.clone().into());
         object.insert("updatedBy".into(), "subscription".into());
-        object.insert(
-            "source".into(),
-            json!({"provider":"subscription","hash":source_hash}),
-        );
+        object.insert("source".into(), json!({"provider":"subscription","hash":source_hash}));
         object
             .entry("sourceKey")
             .or_insert_with(|| format!("reference:{table}:{id}").into());
@@ -107,13 +104,8 @@ pub fn apply_reference(
                     value["examRanges"] = json!(ranges);
                 }
             }
-            changed += usize::from(apply_row(
-                tx,
-                "academic_calendar",
-                &id,
-                &value,
-                &calendar_hash,
-            )?);
+            changed +=
+                usize::from(apply_row(tx, "academic_calendar", &id, &value, &calendar_hash)?);
         }
     }
     for day in &calendar.days {
@@ -124,21 +116,12 @@ pub fn apply_reference(
         object.insert("id".into(), id.clone().into());
         object.insert("academicYear".into(), calendar.academic_year.into());
         object.insert("provenance".into(), json!({"source":calendar.source}));
-        changed += usize::from(apply_row(
-            tx,
-            "academic_calendar",
-            &id,
-            &value,
-            &calendar_hash,
-        )?);
+        changed += usize::from(apply_row(tx, "academic_calendar", &id, &value, &calendar_hash)?);
     }
     let mut department_ids = HashSet::new();
     let mut recommended_ids = HashSet::new();
     for department in &departments.departments {
-        let id = format!(
-            "cohort:{}:department:{}",
-            departments.admission_year, department.id
-        );
+        let id = format!("cohort:{}:department:{}", departments.admission_year, department.id);
         department_ids.insert(id.clone());
         let mut value = serde_json::to_value(department).map_err(SubscriptionError::from)?;
         let object = object_mut(&mut value, "department")?;
@@ -161,23 +144,14 @@ pub fn apply_reference(
             object.insert("departmentId".into(), department.id.clone().into());
             object.insert(
                 "departmentRowId".into(),
-                format!(
-                    "cohort:{}:department:{}",
-                    departments.admission_year, department.id
-                )
-                .into(),
+                format!("cohort:{}:department:{}", departments.admission_year, department.id)
+                    .into(),
             );
             object.insert(
                 "provenance".into(),
                 json!({"source":departments.source,"guidePdf":department.guide_pdf}),
             );
-            changed += usize::from(apply_row(
-                tx,
-                "recommended_courses",
-                &id,
-                &value,
-                &guide_hash,
-            )?);
+            changed += usize::from(apply_row(tx, "recommended_courses", &id, &value, &guide_hash)?);
         }
     }
     for (table, prefix, live) in [
@@ -214,9 +188,7 @@ fn mark_missing(
     live: &HashSet<String>,
 ) -> Result<usize, SubscriptionError> {
     let mut statement = tx
-        .prepare(&format!(
-            "SELECT id FROM {table} WHERE id LIKE ?1 AND missing_since IS NULL"
-        ))
+        .prepare(&format!("SELECT id FROM {table} WHERE id LIKE ?1 AND missing_since IS NULL"))
         .map_err(SubscriptionError::from)?;
     let old = statement
         .query_map([prefix], |row| row.get::<_, String>(0))
@@ -378,9 +350,7 @@ pub fn apply_courses(
         )
         .map_err(SubscriptionError::from)?;
     let stored = statement
-        .query_map([year], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
+        .query_map([year], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
         .map_err(SubscriptionError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(SubscriptionError::from)?;

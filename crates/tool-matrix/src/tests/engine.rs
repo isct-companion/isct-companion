@@ -8,10 +8,7 @@ fn decoding_limits_alpha_and_preserves_source_resolution() {
     let mut bytes = Cursor::new(vec![]);
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
     // Transparent pixels composite onto white paper.
-    assert_eq!(
-        decode_image(bytes.get_ref()).unwrap().get_pixel(0, 0).0,
-        [255; 3]
-    );
+    assert_eq!(decode_image(bytes.get_ref()).unwrap().get_pixel(0, 0).0, [255; 3]);
     let source = RgbImage::from_pixel(2400, 1200, Rgb([17, 29, 41]));
     let mut png = Cursor::new(vec![]);
     source.write_to(&mut png, image::ImageFormat::Png).unwrap();

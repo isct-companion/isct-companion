@@ -186,10 +186,9 @@ fn finish(
         Err(Fail::Walk(WalkError::RateLimited(after))) => LoginEnd::RateLimited(
             super::hold::retry_after(after.as_deref(), app_infra::clock::now()),
         ),
-        Err(Fail::Walk(WalkError::Http(status))) if status < 500 => LoginEnd::NeedsWeb(
-            Kind::UnknownPage,
-            format!("the school answered HTTP {status}"),
-        ),
+        Err(Fail::Walk(WalkError::Http(status))) if status < 500 => {
+            LoginEnd::NeedsWeb(Kind::UnknownPage, format!("the school answered HTTP {status}"))
+        }
         Err(Fail::Walk(WalkError::Off(what))) => LoginEnd::NeedsWeb(Kind::UnknownPage, what.into()),
         Err(Fail::Walk(error)) => {
             // After the password went out, a missing answer is the school's
@@ -257,10 +256,7 @@ async fn science_flow(
                 maintenance(&page)?;
                 // A script-answered success names no next page; the second
                 // factor's page is fixed.
-                if matches!(
-                    login::science(&page.html, page.url.as_str()),
-                    SciencePage::Other
-                ) {
+                if matches!(login::science(&page.html, page.url.as_str()), SciencePage::Other) {
                     page = walk
                         .get(second_factor(&page.url), Some(page.url.clone()))
                         .await?;
@@ -318,26 +314,17 @@ async fn science_flow(
     let page = arrive(walk, lms).await?;
     maintenance(&page)?;
     if page.url.host_str() != Some(Host::Moodle.name()) {
-        return Err(Fail::NeedsWeb(
-            Kind::UnknownPage,
-            "the sign-in did not end on the LMS",
-        ));
+        return Err(Fail::NeedsWeb(Kind::UnknownPage, "the sign-in did not end on the LMS"));
     }
     // The credentials passed: only the person can agree to the policies, and
     // the attempt is no failure of the credentials (`accepted_credentials`).
     if is_lms_policy(&page.url) {
-        return Err(Fail::NeedsWeb(
-            Kind::LmsPolicy,
-            "the LMS asks to agree to its site policies",
-        ));
+        return Err(Fail::NeedsWeb(Kind::LmsPolicy, "the LMS asks to agree to its site policies"));
     }
     // Moodle shows the log-out action only to a signed-in user; a guest
     // session has a MoodleSession cookie too, so the page decides.
     if !page.html.contains("login/logout.php") {
-        return Err(Fail::NeedsWeb(
-            Kind::UnknownPage,
-            "the LMS answered as a guest",
-        ));
+        return Err(Fail::NeedsWeb(Kind::UnknownPage, "the LMS answered as a guest"));
     }
     Ok(())
 }
@@ -414,14 +401,8 @@ async fn tokyo_flow(
                     challenge.cells.len()
                 );
                 submitted.store(true, Ordering::SeqCst);
-                page = tokyo_step(
-                    walk,
-                    &challenge.form,
-                    &action,
-                    &page.url,
-                    Kind::InvalidMatrix,
-                )
-                .await?;
+                page = tokyo_step(walk, &challenge.form, &action, &page.url, Kind::InvalidMatrix)
+                    .await?;
             }
             // A wrong Matrix answer is a 200 with the one-time password page
             // again, not an error page.
@@ -473,10 +454,9 @@ async fn tokyo_flow(
             Kind::UnknownPage,
             "GetAccess sent the sign-in back to its sign-in page",
         )),
-        ResourceList::Unknown => Err(Fail::NeedsWeb(
-            Kind::UnknownPage,
-            "the sign-in did not end on the portal menu",
-        )),
+        ResourceList::Unknown => {
+            Err(Fail::NeedsWeb(Kind::UnknownPage, "the sign-in did not end on the portal menu"))
+        }
     }
 }
 
@@ -490,17 +470,11 @@ fn maintenance(page: &Page) -> Result<(), Fail> {
 }
 
 fn invalid_otp() -> Fail {
-    Fail::Rejected(
-        Kind::InvalidOtp,
-        "the school did not accept the one-time password",
-    )
+    Fail::Rejected(Kind::InvalidOtp, "the school did not accept the one-time password")
 }
 
 fn invalid_matrix() -> Fail {
-    Fail::Rejected(
-        Kind::InvalidMatrix,
-        "the school did not accept the Matrix answer",
-    )
+    Fail::Rejected(Kind::InvalidMatrix, "the school did not accept the Matrix answer")
 }
 
 /// One GetAccess post: a rejection is a redirect to the portal's own top
@@ -514,10 +488,9 @@ async fn tokyo_step(
 ) -> Result<Page, Fail> {
     match walk.post(action, form.fields(), referer, false).await? {
         Step::Page(page) => Ok(page),
-        Step::Redirect(to) if is_rejection(&to) => Err(Fail::Rejected(
-            refused,
-            "the school turned the sign-in down",
-        )),
+        Step::Redirect(to) if is_rejection(&to) => {
+            Err(Fail::Rejected(refused, "the school turned the sign-in down"))
+        }
         Step::Redirect(to) => Ok(walk.get(to, Some(referer.clone())).await?),
     }
 }
@@ -527,9 +500,7 @@ pub(super) async fn saml(walk: &Walk<'_>, form: &Form, page: &Page) -> Result<Pa
     let action = Url::parse(&form.action)
         .ok()
         .filter(is_lms_acs)
-        .ok_or(WalkError::Off(
-            "a SAML form names an address that is not the LMS",
-        ))?;
+        .ok_or(WalkError::Off("a SAML form names an address that is not the LMS"))?;
     log::info!(target: "app_school::session", "step: SAML hand-off");
     let step = walk.post(&action, form.fields(), &page.url, false).await?;
     walk.follow(step, &page.url).await
@@ -568,12 +539,7 @@ fn extic_action(form: &Form) -> Result<Url, Fail> {
 fn getaccess_action(form: &Form) -> Result<Url, Fail> {
     Url::parse(&form.action)
         .ok()
-        .filter(|action| {
-            matches!(
-                Host::of(action),
-                Some(Host::GetAccess | Host::GetAccessRouter)
-            )
-        })
+        .filter(|action| matches!(Host::of(action), Some(Host::GetAccess | Host::GetAccessRouter)))
         .ok_or(Fail::NeedsWeb(
             Kind::UnknownPage,
             "the sign-in form posts somewhere other than GetAccess",

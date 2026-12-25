@@ -27,9 +27,7 @@ pub(crate) struct HelperSocket {
 
 impl HelperSocket {
     pub(crate) fn installed() -> Self {
-        Self {
-            path: PathBuf::from(SOCKET_PATH),
-        }
+        Self { path: PathBuf::from(SOCKET_PATH) }
     }
 
     pub(crate) fn exchange(
@@ -110,10 +108,7 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
         let (done, completion) = std::sync::mpsc::channel();
         let callback = RcBlock::new(move |error: *mut NSError| {
             if let Some(error) = unsafe { error.as_ref() } {
-                log::warn!(
-                    "[vpn] unregistering the old helper: {}",
-                    error.localizedDescription()
-                );
+                log::warn!("[vpn] unregistering the old helper: {}", error.localizedDescription());
             }
             let _ = done.send(());
         });

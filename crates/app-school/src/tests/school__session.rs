@@ -35,10 +35,7 @@ fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
     assert_eq!(jar.header(&kyomu).as_deref(), Some("AUTH_SESSION_ID=a"));
     // Identity cookies are session cookies: a saved jar must keep them.
     let restored = Jar::load(&jar.save().unwrap()).unwrap();
-    assert_eq!(
-        restored.header(&kyomu).as_deref(),
-        Some("AUTH_SESSION_ID=a")
-    );
+    assert_eq!(restored.header(&kyomu).as_deref(), Some("AUTH_SESSION_ID=a"));
     // Read back from the store of a sign-in by hand, the cookie names its
     // domain and no host: GetAccess's check of the identity needs it too.
     let read = cookies::read_cookie_info(
@@ -101,10 +98,7 @@ async fn the_account_barrier_drains_permits_before_the_next_generation() {
     };
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(permit.is_cancelled(), "the barrier cancels the reads");
-    assert!(
-        owner.permit_of(1).is_none(),
-        "no write begins once it started"
-    );
+    assert!(owner.permit_of(1).is_none(), "no write begins once it started");
     assert!(!closing.is_finished(), "it waits for the permit");
     drop(permit);
     assert!(closing.await.unwrap());
@@ -223,10 +217,7 @@ async fn overlapping_lms_expirations_share_recovery_and_replay_each_read_only_on
                 assert!(
                     matches!(
                         result,
-                        Err(RunError::Blocked(Blocked {
-                            wait: AccountWait::Person,
-                            ..
-                        }))
+                        Err(RunError::Blocked(Blocked { wait: AccountWait::Person, .. }))
                     ),
                     "{result:?}"
                 );
@@ -234,10 +225,7 @@ async fn overlapping_lms_expirations_share_recovery_and_replay_each_read_only_on
         }
         assert_eq!(replacements.len(), usize::from(replacement_available));
         let identity = &sessions.0.account(profile).identity;
-        assert_eq!(
-            identity.sign_ins_started(),
-            u64::from(!replacement_available)
-        );
+        assert_eq!(identity.sign_ins_started(), u64::from(!replacement_available));
     }
 }
 
@@ -293,10 +281,7 @@ async fn signing_out_cancels_active_and_queued_reads_and_isolates_late_cookies()
     while let Some(done) = reads.join_next().await {
         assert!(matches!(done.unwrap(), Err(RunError::Cancelled)));
     }
-    assert!(
-        requests.recv().await.is_none(),
-        "the queued read never started"
-    );
+    assert!(requests.recv().await.is_none(), "the queued read never started");
     assert!(old.write_permit().is_none());
 
     sessions.assume_configured(profile);
@@ -408,11 +393,7 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let account = relaunched.0.account(profile);
     let (snapshot, restored) = account.identity.snapshot().unwrap();
     assert_eq!(*snapshot, long);
-    assert_eq!(
-        relaunched.fresh(profile),
-        None,
-        "unverified after a relaunch"
-    );
+    assert_eq!(relaunched.fresh(profile), None, "unverified after a relaunch");
 
     account.identity.invalidate(restored);
     let generation = relaunched.account_generation(profile);
@@ -425,10 +406,7 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
 
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
-    assert_eq!(
-        app_infra::vault::SecretVault::load(&vault, "school-session-science"),
-        Ok(None)
-    );
+    assert_eq!(app_infra::vault::SecretVault::load(&vault, "school-session-science"), Ok(None));
 }
 
 pub(super) fn saved_credentials() -> crate::session::auth::SchoolCredentials {
@@ -488,10 +466,7 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
             .0
             .sign_in(profile, seen, identity::How::Background)
             .await;
-        assert!(
-            matches!(ended, Err(identity::Ended::Unavailable(_))),
-            "{ended:?}"
-        );
+        assert!(matches!(ended, Err(identity::Ended::Unavailable(_))), "{ended:?}");
     }
     assert_eq!(identity.sign_ins_started(), 1);
     assert!(sessions.0.auth.refusal(profile).is_none());
@@ -515,10 +490,7 @@ async fn the_lms_past_its_policies_lifts_only_that_refusal() {
     let sessions = SchoolSessions::new(None, auth.clone());
     sessions.assume_configured(profile);
     let refused = |kind| {
-        let problem = SchoolSignInProblem {
-            kind,
-            message: String::new(),
-        };
+        let problem = SchoolSignInProblem { kind, message: String::new() };
         auth.record_refusal(profile, &saved_credentials(), &problem)
             .unwrap();
         problem
@@ -529,18 +501,12 @@ async fn the_lms_past_its_policies_lifts_only_that_refusal() {
     refused(SchoolSignInProblemKind::LmsPolicy);
     let shown = sessions.snapshot().profile(profile).clone();
     assert_eq!(shown.state, SchoolSessionState::NeedsWeb);
-    assert_eq!(
-        shown.presentation.recovery,
-        [SignInRecovery::OpenLms, SignInRecovery::Retry]
-    );
+    assert_eq!(shown.presentation.recovery, [SignInRecovery::OpenLms, SignInRecovery::Retry]);
     sessions.passed_on_web(profile, &policies).await;
     assert!(auth.refusal(profile).is_some());
     sessions.passed_on_web(profile, &dashboard).await;
     assert_eq!(auth.refusal(profile), None);
-    assert_eq!(
-        sessions.snapshot().profile(profile).state,
-        SchoolSessionState::Normal
-    );
+    assert_eq!(sessions.snapshot().profile(profile).state, SchoolSessionState::Normal);
     let relaunched = SchoolAuthService::new(vault.clone());
     relaunched.load_refusals().unwrap();
     assert_eq!(relaunched.refusal(profile), None);
@@ -560,12 +526,7 @@ async fn a_reset_finishes_each_account_whose_credentials_went() {
     let dir = app_infra::files::test_support::folder("school-sign-out");
     let status = dir.join("school-credential-status.json");
     let vault = app_infra::vault::test_support::ScriptedVault::default();
-    let auth = || {
-        Arc::new(SchoolAuthService::with_status_cache(
-            vault.clone(),
-            status.clone(),
-        ))
-    };
+    let auth = || Arc::new(SchoolAuthService::with_status_cache(vault.clone(), status.clone()));
     let first = auth();
     first.promote(science, &saved_credentials()).unwrap();
     let matrix = crate::session::auth::SchoolCredentials {

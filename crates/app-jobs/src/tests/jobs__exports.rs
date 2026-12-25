@@ -52,10 +52,7 @@ fn action(name: &str) -> Option<ScheduledAction> {
 }
 
 fn services(store: &DataStore, exporter: Arc<dyn ScheduledExporter>) -> SchedulerServices {
-    SchedulerServices {
-        store: store.clone(),
-        exporter,
-    }
+    SchedulerServices { store: store.clone(), exporter }
 }
 
 fn task(store: &DataStore, id: &str) -> Value {
@@ -73,11 +70,7 @@ fn due_occurrences_respect_claims_launch_and_schedule_boundaries() {
         if let Some(at) = claimed {
             task["lastOccurrenceAt"] = json!(at);
         }
-        assert_eq!(
-            due_occurrence(&task, now, started).unwrap().is_some(),
-            due,
-            "{task}"
-        );
+        assert_eq!(due_occurrence(&task, now, started).unwrap().is_some(), due, "{task}");
     }
 
     let started: chrono::DateTime<chrono::Utc> = "2026-10-13T03:15:00Z".parse().unwrap();
@@ -149,12 +142,7 @@ async fn automatic_run_rechecks_disabled_task_before_claim() {
     let exporter = Arc::new(CountingExporter::default());
     let services = services(&store, exporter.clone());
     let result = Scheduler::default()
-        .run(
-            &services,
-            "stale-auto",
-            Some(app_infra::clock::now().to_rfc3339()),
-            false,
-        )
+        .run(&services, "stale-auto", Some(app_infra::clock::now().to_rfc3339()), false)
         .await
         .unwrap();
     assert_eq!(result, "Skipped: scheduled task is no longer due");
@@ -203,12 +191,7 @@ async fn automatic_runs_defer_while_manual_runs_wait() {
 
     assert_eq!(
         scheduler
-            .run(
-                &services,
-                "running-lock",
-                Some(app_infra::clock::now().to_rfc3339()),
-                false,
-            )
+            .run(&services, "running-lock", Some(app_infra::clock::now().to_rfc3339()), false,)
             .await
             .unwrap(),
         "Deferred: scheduler queue is busy"

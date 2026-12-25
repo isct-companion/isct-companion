@@ -108,9 +108,9 @@ impl RecordedEvents {
             .unwrap()
             .iter()
             .filter_map(|e| match e {
-                CoreEvent::WorkspaceChanged {
-                    source, changes, ..
-                } => Some((*source, changes.clone())),
+                CoreEvent::WorkspaceChanged { source, changes, .. } => {
+                    Some((*source, changes.clone()))
+                }
                 _ => None,
             })
             .collect()

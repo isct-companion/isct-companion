@@ -200,10 +200,7 @@ impl Core {
     }
 }
 
-type View = (
-    Arc<Value>,
-    Arc<app_rules::schedule::school_reads::SchoolReads>,
-);
+type View = (Arc<Value>, Arc<app_rules::schedule::school_reads::SchoolReads>);
 
 /// What a tool runs against: the store, and the view its declared changes
 /// load (tests swap in a view over every field).

@@ -66,9 +66,7 @@ impl BrowserListener<SchoolSite> for Listener {
     fn new_window(&self, request: NewWindowRequest) -> NewWindowDecision {
         self.0
             .upgrade()
-            .map_or(NewWindowDecision::Deny(DenyReason::Closed), |inner| {
-                inner.new_window(request)
-            })
+            .map_or(NewWindowDecision::Deny(DenyReason::Closed), |inner| inner.new_window(request))
     }
     fn became_download(&self, event: BecameDownload) {
         if let Some(inner) = self.0.upgrade() {

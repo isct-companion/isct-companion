@@ -201,10 +201,7 @@ impl Setup {
             reached,
             answer: answered,
         });
-        School {
-            reached: came,
-            answer,
-        }
+        School { reached: came, answer }
     }
 
     /// A sign-in nobody asked the person for, past the identity held now.
@@ -237,10 +234,7 @@ impl Setup {
     fn limits(&self) -> (Option<Kind>, usize) {
         let (hold, failures) = self.identity().limits();
         let counted = serde_json::to_value(failures).unwrap();
-        (
-            hold.map(|hold| hold.problem.kind),
-            counted.as_array().unwrap().len(),
-        )
+        (hold.map(|hold| hold.problem.kind), counted.as_array().unwrap().len())
     }
 
     /// The same account after a relaunch, its saved session read back.
@@ -404,16 +398,10 @@ async fn each_obstacle_stops_who_it_is_for() {
             let until = setup.identity().held_until();
             let admission = match shown {
                 Normal => SignInAdmission::Allowed,
-                Unavailable => SignInAdmission::Paused {
-                    until: until.unwrap(),
-                },
+                Unavailable => SignInAdmission::Paused { until: until.unwrap() },
                 _ => SignInAdmission::Person,
             };
-            assert_eq!(
-                setup.sessions.account_facts(PROFILE).sign_in,
-                admission,
-                "{case}"
-            );
+            assert_eq!(setup.sessions.account_facts(PROFILE).sign_in, admission, "{case}");
 
             let mut school = setup.school(true);
             let says = async {
@@ -568,11 +556,7 @@ async fn each_end_of_a_sign_in_leaves_what_it_says() {
                 },
             };
             let case = format!("{ends:?} submits={submits} {who:?}");
-            assert_eq!(
-                leaves(*who, submits, ends.clone()).await,
-                expected,
-                "{case}"
-            );
+            assert_eq!(leaves(*who, submits, ends.clone()).await, expected, "{case}");
         }
     }
 }

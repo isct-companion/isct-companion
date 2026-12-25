@@ -128,10 +128,7 @@ fn queue_retains_changes_and_restart_recovers_running_delivery() {
         serde_json::from_str(&serde_json::to_string(&journal).unwrap()).unwrap();
     restored.recover();
     assert_eq!(restored.jobs[0].task.id, id);
-    assert_eq!(
-        restored.jobs[0].task.deliveries[0].status,
-        DeliveryStatus::Pending
-    );
+    assert_eq!(restored.jobs[0].task.deliveries[0].status, DeliveryStatus::Pending);
     assert_eq!(restored.jobs[0].document, document(1));
 }
 
@@ -144,10 +141,7 @@ fn pull_deliveries_remain_explicit_and_provider_acknowledgements_independent() {
     journal.state.providers[0].synced_version = Some(version(&document(1)).unwrap());
     journal.enqueue(document(1), Direction::Upload).unwrap();
     assert_eq!(journal.jobs[0].task.deliveries.len(), 1);
-    assert_eq!(
-        journal.jobs[0].task.deliveries[0].provider,
-        CloudProvider::Icloud
-    );
+    assert_eq!(journal.jobs[0].task.deliveries[0].provider, CloudProvider::Icloud);
     journal.enqueue(document(1), Direction::Pull).unwrap();
     assert_eq!(journal.jobs[1].task.deliveries.len(), 2);
     assert!(!journal.state.automatic);
@@ -222,10 +216,7 @@ fn unsupported_provider_deliveries_do_not_replay_and_supported_provider_can_retu
     assert_eq!(state.providers.len(), 1);
     assert!(state.versions.is_empty());
     assert_eq!(state.tasks[0].deliveries.len(), 1);
-    assert_eq!(
-        state.tasks[0].deliveries[0].provider,
-        CloudProvider::GoogleDrive
-    );
+    assert_eq!(state.tasks[0].deliveries[0].provider, CloudProvider::GoogleDrive);
     drop(debug);
     let release = JournalStore::open(journal_file.clone(), &providers, &providers).unwrap();
     let state = release.read(Journal::public_state).unwrap();
@@ -591,11 +582,7 @@ async fn a_new_edit_restarts_the_quiet_period_without_delaying_queued_work() {
     fixture.transport.block_push.store(false, SeqCst);
     fixture.transport.release.notify_one();
     pass.await.unwrap().unwrap();
-    assert_eq!(
-        sync.next_due(),
-        deadline,
-        "delivery must respect the quiet period"
-    );
+    assert_eq!(sync.next_due(), deadline, "delivery must respect the quiet period");
     *sync.0.capture_at.lock().unwrap() = Some(app_infra::clock::now());
     sync.run_due().await.unwrap();
     sync.run_due().await.unwrap();
@@ -626,11 +613,7 @@ async fn automatic_saves_upload_without_waiting_and_coalesce_pending_changes_acr
     }
     fixture.restart().await;
     fixture.resume().await;
-    assert_eq!(
-        fixture.pushes(),
-        4,
-        "a pending burst is one upload after restart"
-    );
+    assert_eq!(fixture.pushes(), 4, "a pending burst is one upload after restart");
     assert_eq!(
         fixture.transport.remote.lock().unwrap().as_ref().unwrap()["tables"]["personal_events"]
             .as_array()
@@ -655,11 +638,7 @@ async fn automatic_saves_upload_without_waiting_and_coalesce_pending_changes_acr
         .await
         .unwrap();
     fixture.resume().await;
-    assert_eq!(
-        fixture.reads(),
-        reads,
-        "disabled providers cannot trigger reconciliation reads"
-    );
+    assert_eq!(fixture.reads(), reads, "disabled providers cannot trigger reconciliation reads");
     fixture
         .sync
         .provider_result(fixture.services(), CloudProvider::GoogleDrive, true, None)
@@ -753,10 +732,7 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     let failed = fixture.sync(Direction::Upload).await;
     assert_eq!(fixture.pushes(), 1);
     assert_eq!(failed.tasks.len(), 1);
-    assert_eq!(
-        failed.tasks[0].deliveries[0].status,
-        DeliveryStatus::Pending
-    );
+    assert_eq!(failed.tasks[0].deliveries[0].status, DeliveryStatus::Pending);
     assert_eq!(
         failed.tasks[0].deliveries[0]
             .failure
@@ -777,11 +753,7 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     let reads = fixture.reads();
     let waiting = fixture.resume().await;
     assert_eq!(fixture.reads(), reads);
-    assert_eq!(
-        fixture.pushes(),
-        1,
-        "new saves must not bypass the provider cooldown"
-    );
+    assert_eq!(fixture.pushes(), 1, "new saves must not bypass the provider cooldown");
     let pending = |direction| {
         waiting
             .tasks
@@ -834,10 +806,7 @@ async fn history_and_observer_failures_do_not_retry_a_completed_delivery() {
 
     let state = fixture.sync(Direction::Upload).await;
     assert_eq!(fixture.pushes(), 1);
-    assert_eq!(
-        state.tasks[0].deliveries[0].status,
-        DeliveryStatus::Completed
-    );
+    assert_eq!(state.tasks[0].deliveries[0].status, DeliveryStatus::Completed);
     assert_eq!(state.providers[0].failure, None);
     assert!(state.providers[0].last_synced_at.is_some());
     fixture.resume().await;
@@ -856,16 +825,10 @@ async fn provider_panic_is_settled_and_the_same_delivery_can_retry() {
         .await
         .unwrap_err();
     assert_eq!(error, CloudSyncError::Task(RuntimeTaskError::Panicked));
-    assert_eq!(
-        error.to_string(),
-        "Cloud sync worker failed; the saved task will retry."
-    );
+    assert_eq!(error.to_string(), "Cloud sync worker failed; the saved task will retry.");
     let pending = fixture.sync.state().unwrap();
     assert!(!pending.syncing);
-    assert_eq!(
-        pending.tasks[0].deliveries[0].status,
-        DeliveryStatus::Pending
-    );
+    assert_eq!(pending.tasks[0].deliveries[0].status, DeliveryStatus::Pending);
     assert_eq!(pending.tasks[0].deliveries[0].retry_at, 0);
     let task = pending.tasks[0].id.clone();
 
@@ -926,10 +889,7 @@ async fn shutdown_interrupts_remote_work_and_leaves_delivery_retryable() {
     tokio::time::timeout(Duration::from_secs(2), fixture.sync.shutdown())
         .await
         .unwrap();
-    assert!(matches!(
-        caller.await.unwrap(),
-        Err(CloudSyncError::Stopped)
-    ));
+    assert!(matches!(caller.await.unwrap(), Err(CloudSyncError::Stopped)));
     let state = fixture.sync.state().unwrap();
     assert!(!state.syncing);
     assert_eq!(state.tasks[0].deliveries[0].status, DeliveryStatus::Pending);
@@ -1016,10 +976,7 @@ async fn nearby_uploads_share_one_history_entry_across_restart_and_restore_can_b
     device.restart().await;
     device.local.add_event("third");
     let state = device.sync(Direction::Upload).await;
-    assert_eq!(
-        clouds.titles(provider),
-        ["base", "first", "second", "third"]
-    );
+    assert_eq!(clouds.titles(provider), ["base", "first", "second", "third"]);
     assert_eq!(state.history.len(), 1);
     assert_eq!(clouds.0.lock().unwrap()[&provider].previous.len(), 1);
     let restored = device
@@ -1089,10 +1046,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             .expect("the previous copy has a restorable version");
 
         device.sync(Direction::Pull).await;
-        assert_eq!(
-            clouds.0.lock().unwrap()[&provider].revision,
-            upgraded.revision
-        );
+        assert_eq!(clouds.0.lock().unwrap()[&provider].revision, upgraded.revision);
 
         device
             .local
@@ -1100,10 +1054,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             .put_workspace_setting("preference.theme", json!("warm"))
             .unwrap();
         device.sync(Direction::Upload).await;
-        assert_eq!(
-            theme(&clouds.0.lock().unwrap()[&provider]),
-            Some(json!("warm"))
-        );
+        assert_eq!(theme(&clouds.0.lock().unwrap()[&provider]), Some(json!("warm")));
         device
             .sync
             .restore(device.services(), old_version.id.clone())
@@ -1112,10 +1063,7 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
         assert_eq!(device.local.events(), ["remote only"]);
         assert_eq!(clouds.titles(provider), ["remote only"]);
         assert_eq!(settings()["theme"], "moss");
-        assert_eq!(
-            theme(&clouds.0.lock().unwrap()[&provider]),
-            Some(json!("moss"))
-        );
+        assert_eq!(theme(&clouds.0.lock().unwrap()[&provider]), Some(json!("moss")));
     }
 }
 
@@ -1150,10 +1098,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
     assert_eq!(device.local.events(), ["on this device"]);
-    assert_eq!(
-        clouds.document(Drive)["schemaVersion"],
-        BACKUP_SCHEMA_VERSION
-    );
+    assert_eq!(clouds.document(Drive)["schemaVersion"], BACKUP_SCHEMA_VERSION);
     assert_eq!(clouds.titles(Drive), ["on this device"]);
     assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
     assert_eq!(state.providers[0].failure, None);
@@ -1186,10 +1131,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.clone())
         .unwrap();
     assert_eq!(queue_due(&journal, app_infra::clock::now()), None);
-    assert_eq!(
-        clouds.document(Drive)["schemaVersion"],
-        BACKUP_SCHEMA_VERSION + 1
-    );
+    assert_eq!(clouds.document(Drive)["schemaVersion"], BACKUP_SCHEMA_VERSION + 1);
 }
 
 #[tokio::test]

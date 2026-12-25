@@ -255,10 +255,7 @@ fn part_files(target: &Path) -> Vec<PathBuf> {
 
 #[tokio::test]
 async fn duplicate_waiter_survives_the_original_callers_drop() {
-    let transport = Arc::new(FakeTransport::new(
-        10,
-        [DownloadStep::Wait(b"complete".to_vec())],
-    ));
+    let transport = Arc::new(FakeTransport::new(10, [DownloadStep::Wait(b"complete".to_vec())]));
     let downloader = downloader(transport.clone());
     let path = target("caller-drop");
     let started = transport.wait_started.notified();
@@ -292,10 +289,7 @@ async fn failed_flight_is_removed_and_a_retry_starts_fresh() {
     );
     assert!(!path.exists());
     assert!(part_files(&path).is_empty());
-    assert_eq!(
-        downloader.fetch(&url(), path.clone(), None, false).await,
-        Ok(Fetched::Saved)
-    );
+    assert_eq!(downloader.fetch(&url(), path.clone(), None, false).await, Ok(Fetched::Saved));
     assert_eq!(transport.downloads.load(SeqCst), 2);
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
@@ -307,10 +301,7 @@ fn download_redirects_recognize_sso_without_sending_cookies_outside_lms() {
         "/2025/login/index.php",
         "https://isct.ex-tic.com/auth/session",
     ] {
-        assert_eq!(
-            download_redirect(Scope::Lms, &source, login),
-            Err(FetchError::Login)
-        );
+        assert_eq!(download_redirect(Scope::Lms, &source, login), Err(FetchError::Login));
     }
     for external in [
         "https://example.com/auth/session",
@@ -318,10 +309,7 @@ fn download_redirects_recognize_sso_without_sending_cookies_outside_lms() {
         "https://student:secret@lms.s.isct.ac.jp/2025/",
         "https://www.isct.ac.jp/file.pdf",
     ] {
-        assert_eq!(
-            download_redirect(Scope::Lms, &source, external),
-            Err(FetchError::Invalid)
-        );
+        assert_eq!(download_redirect(Scope::Lms, &source, external), Err(FetchError::Invalid));
     }
     let target = download_redirect(Scope::Lms, &source, "/2025/pluginfile.php/2/file.pdf").unwrap();
     assert!(is_plugin_file_url(&target));
@@ -360,13 +348,9 @@ fn school_file_redirects_stay_on_school_hosts() {
         );
     }
     assert_eq!(
-        download_redirect(
-            Scope::School,
-            &manual,
-            "https://www.isct.ac.jp/ja/025/manual.pdf"
-        )
-        .unwrap()
-        .as_str(),
+        download_redirect(Scope::School, &manual, "https://www.isct.ac.jp/ja/025/manual.pdf")
+            .unwrap()
+            .as_str(),
         "https://www.isct.ac.jp/ja/025/manual.pdf"
     );
 }
@@ -432,13 +416,7 @@ async fn a_school_file_is_staged_under_the_responses_name() {
     for _ in 0..10 {
         let (first, second) = tokio::join!(save(), save());
         for file in [first.unwrap(), second.unwrap()] {
-            let SchoolFile::Saved {
-                path,
-                name,
-                mime_type,
-                viewer,
-            } = file
-            else {
+            let SchoolFile::Saved { path, name, mime_type, viewer } = file else {
                 panic!("{file:?}");
             };
             assert_eq!(mime_type, "application/pdf");
@@ -449,10 +427,7 @@ async fn a_school_file_is_staged_under_the_responses_name() {
         }
     }
     saved.sort();
-    assert!(
-        saved.contains(&"環境報告書2026.pdf".to_owned()),
-        "{saved:?}"
-    );
+    assert!(saved.contains(&"環境報告書2026.pdf".to_owned()), "{saved:?}");
     assert_eq!(staged(&directory), saved);
     assert_eq!(saved.len(), 20);
     saved.dedup();
@@ -536,10 +511,7 @@ async fn transport_panic_releases_every_waiter_and_allows_retry() {
     assert_eq!(second.await.unwrap(), Err(FetchError::Network));
     assert!(!path.exists());
     assert!(part_files(&path).is_empty());
-    assert_eq!(
-        downloader.fetch(&url(), path.clone(), None, false).await,
-        Ok(Fetched::Saved)
-    );
+    assert_eq!(downloader.fetch(&url(), path.clone(), None, false).await, Ok(Fetched::Saved));
     assert_eq!(transport.downloads.load(SeqCst), 2);
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
@@ -577,10 +549,7 @@ async fn shutdown_cancels_waiters_and_cleans_partial_files() {
     assert_eq!(request.await.unwrap(), Err(FetchError::Cancelled));
     assert!(!path.exists());
     assert!(part_files(&path).is_empty());
-    assert_eq!(
-        downloader.fetch(&url(), path, None, false).await,
-        Err(FetchError::Cancelled)
-    );
+    assert_eq!(downloader.fetch(&url(), path, None, false).await, Err(FetchError::Cancelled));
 }
 
 /// What a rename onto a folder reads as: Windows refuses it as access denied.
@@ -591,10 +560,8 @@ const RENAME_ONTO_FOLDER: FetchError = FetchError::WriteDenied;
 
 #[tokio::test]
 async fn rename_failure_keeps_the_existing_target_and_removes_temp() {
-    let transport = Arc::new(FakeTransport::new(
-        10,
-        [DownloadStep::Complete(b"complete".to_vec())],
-    ));
+    let transport =
+        Arc::new(FakeTransport::new(10, [DownloadStep::Complete(b"complete".to_vec())]));
     let downloader = downloader(transport);
     let path = target("rename-failure");
     std::fs::create_dir(&path).unwrap();
@@ -632,10 +599,7 @@ async fn a_folder_that_refuses_writes_reports_denied_instead_of_a_network_failur
     assert!(!path.exists());
     // Once the user allows the app, a retry saves normally: nothing remembers
     // the refusal.
-    assert_eq!(
-        downloader.fetch(&url(), path.clone(), None, false).await,
-        Ok(Fetched::Saved)
-    );
+    assert_eq!(downloader.fetch(&url(), path.clone(), None, false).await, Ok(Fetched::Saved));
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
 
@@ -677,9 +641,6 @@ async fn resolve_delegates_once_and_rejects_non_lms_urls() {
     assert_eq!(transport.resolves.load(SeqCst), 1);
 
     let outside = Url::parse("https://example.com/resource").unwrap();
-    assert_eq!(
-        downloader.resolve(&outside, 42, "x").await,
-        Err(FetchError::Invalid)
-    );
+    assert_eq!(downloader.resolve(&outside, 42, "x").await, Err(FetchError::Invalid));
     assert_eq!(transport.resolves.load(SeqCst), 1);
 }

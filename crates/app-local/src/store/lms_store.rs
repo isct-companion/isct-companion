@@ -125,11 +125,7 @@ impl DataStore {
 /// The stored record of one LMS course; none when it is not readable JSON.
 pub fn lms_course(connection: &Connection, lms_id: i64) -> Result<Option<Value>, DataError> {
     let raw: Option<String> = connection
-        .query_row(
-            "SELECT value FROM lms_courses WHERE lms_id=?1",
-            [lms_id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM lms_courses WHERE lms_id=?1", [lms_id], |row| row.get(0))
         .optional()
         .map_err(DataError::from)?;
     Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
@@ -144,11 +140,9 @@ pub fn strip_lms_course(
     lms_id: i64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), DataError> {
-    for (id, mut value) in course_rows(
-        connection,
-        "SELECT id,value FROM lms_items WHERE lms_course_id=?1",
-        lms_id,
-    )? {
+    for (id, mut value) in
+        course_rows(connection, "SELECT id,value FROM lms_items WHERE lms_course_id=?1", lms_id)?
+    {
         let mut stripped = value
             .as_object_mut()
             .and_then(|item| item.remove("forumPosts"))
@@ -163,11 +157,9 @@ pub fn strip_lms_course(
             rewrite_stripped(connection, "lms_items", &id, value, now)?;
         }
     }
-    for (id, mut value) in course_rows(
-        connection,
-        "SELECT id,value FROM lms_courses WHERE lms_id=?1",
-        lms_id,
-    )? {
+    for (id, mut value) in
+        course_rows(connection, "SELECT id,value FROM lms_courses WHERE lms_id=?1", lms_id)?
+    {
         let mut stripped = false;
         for section in value
             .get_mut("sections")
@@ -194,9 +186,7 @@ fn course_rows(
 ) -> Result<Vec<(String, Value)>, DataError> {
     let mut statement = connection.prepare(sql).map_err(DataError::from)?;
     let rows = statement
-        .query_map([lms_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
+        .query_map([lms_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
         .map_err(DataError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(DataError::from)?;

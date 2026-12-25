@@ -136,10 +136,7 @@ const ITEM_NOT_FOUND: i32 = -25300;
 
 #[cfg(target_os = "macos")]
 fn icloud(what: &str, error: security_framework::base::Error) -> SecretError {
-    access(format!(
-        "iCloud Keychain {what} failed (OSStatus {}).",
-        error.code()
-    ))
+    access(format!("iCloud Keychain {what} failed (OSStatus {}).", error.code()))
 }
 
 #[cfg(test)]

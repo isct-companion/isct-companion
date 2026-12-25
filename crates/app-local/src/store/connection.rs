@@ -200,15 +200,13 @@ pub(crate) fn commit_then<T, U, E: From<DataError>>(
     let touched: Arc<Mutex<Vec<super::course_merge::Touched>>> = Arc::default();
     let sink = touched.clone();
     connection
-        .update_hook(Some(
-            move |action: Action, _: &str, table: &str, rowid: i64| {
-                sink.lock().unwrap_or_else(PoisonError::into_inner).push((
-                    action,
-                    reported_table(table).to_string(),
-                    rowid,
-                ));
-            },
-        ))
+        .update_hook(Some(move |action: Action, _: &str, table: &str, rowid: i64| {
+            sink.lock().unwrap_or_else(PoisonError::into_inner).push((
+                action,
+                reported_table(table).to_string(),
+                rowid,
+            ));
+        }))
         .map_err(DataError::from)?;
     let result: Result<(U, BTreeSet<String>), E> = (|| {
         let transaction = connection
@@ -254,9 +252,7 @@ fn changed_tables(
                 None
             } else {
                 transaction
-                    .query_row("SELECT key FROM settings WHERE rowid=?1", [rowid], |row| {
-                        row.get(0)
-                    })
+                    .query_row("SELECT key FROM settings WHERE rowid=?1", [rowid], |row| row.get(0))
                     .optional()?
             };
             tables.insert(setting_table(key.as_deref().unwrap_or("*")));

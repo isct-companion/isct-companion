@@ -73,10 +73,7 @@ fn shrinking_and_deleting_leave_no_part_behind() {
     assert_eq!(vault.parts(), 4);
     store(&vault, ACCOUNT, &"b".repeat(2000)).unwrap();
     assert_eq!(vault.parts(), 2);
-    assert_eq!(
-        load(&vault, ACCOUNT).unwrap().as_deref(),
-        Some(&*"b".repeat(2000))
-    );
+    assert_eq!(load(&vault, ACCOUNT).unwrap().as_deref(), Some(&*"b".repeat(2000)));
     store(&vault, ACCOUNT, "short").unwrap();
     assert_eq!(vault.parts(), 0);
     assert_eq!(load(&vault, ACCOUNT).unwrap().as_deref(), Some("short"));
@@ -123,10 +120,6 @@ fn only_a_saved_sessions_parts_have_a_place_in_the_keychain() {
         "school-session-science.part-x",
         "school-session-science.part-",
     ] {
-        assert_eq!(
-            vault_item(refused),
-            Err(SecretError::InvalidAccount),
-            "{refused}"
-        );
+        assert_eq!(vault_item(refused), Err(SecretError::InvalidAccount), "{refused}");
     }
 }

@@ -292,15 +292,9 @@ impl CourseSessions<'_> {
             // An added date revives a cancelled class, creates a lesson in
             // a free slot, or refers to the class already meeting there.
             let (target, made) = if cancelled_here(&base, &moved, at) {
-                (
-                    at,
-                    change_lesson(&base, &none, at, SessionChange::Mark(SessionMark::Class)),
-                )
+                (at, change_lesson(&base, &none, at, SessionChange::Mark(SessionMark::Class)))
             } else if let Some(form) = own(slot) {
-                (
-                    Target { slot, added: true },
-                    none.change(&form, room(&block.room)),
-                )
+                (Target { slot, added: true }, none.change(&form, room(&block.room)))
             } else {
                 targets.insert(block.key, at);
                 continue;
@@ -339,9 +333,7 @@ impl CourseSessions<'_> {
             let over = if running.contains(key) { &none } else { &under };
             so_far = so_far.put(at, mine.changes.get(&at).cloned().unwrap_or_default());
             outcomes.push(Converted {
-                origin: Origin::Change {
-                    key: key.to_owned(),
-                },
+                origin: Origin::Change { key: key.to_owned() },
                 target: at,
                 delta: alone(over, &mine, at),
             });
@@ -386,9 +378,7 @@ impl CourseSessions<'_> {
         let mut delta = alone(&none, &made, at);
         delta.nearby = Some(published.neighbours(slot).ok()?);
         Some(Converted {
-            origin: Origin::Change {
-                key: key.to_owned(),
-            },
+            origin: Origin::Change { key: key.to_owned() },
             target: at,
             delta,
         })

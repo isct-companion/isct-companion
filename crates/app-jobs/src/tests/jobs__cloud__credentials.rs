@@ -18,29 +18,19 @@ fn new_passwords_follow_the_length_policy_and_old_ones_still_unlock() {
             "{invalid:?}"
         );
     }
-    assert_eq!(
-        encrypt("{}", PASSWORD),
-        Err(CredentialEncryptionError::InvalidPassword)
-    );
+    assert_eq!(encrypt("{}", PASSWORD), Err(CredentialEncryptionError::InvalidPassword));
     let old = encrypt_with_parameters("{}", PASSWORD, [1; 16], [2; 12]).unwrap();
     assert_eq!(decrypt(&old, PASSWORD).unwrap(), "{}");
     for unusable in ["", &format!("{longest}a"), "eight88\n"] {
-        assert_eq!(
-            decrypt(&old, unusable),
-            Err(CredentialDecryptionError::InvalidPassword)
-        );
+        assert_eq!(decrypt(&old, unusable), Err(CredentialDecryptionError::InvalidPassword));
     }
 }
 
 #[test]
 fn format_and_crypto_round_trip_match_the_existing_contract() {
-    let encrypted = encrypt_with_parameters(
-        "{\"version\":1}",
-        PASSWORD,
-        [7; SALT_BYTES],
-        [9; NONCE_BYTES],
-    )
-    .unwrap();
+    let encrypted =
+        encrypt_with_parameters("{\"version\":1}", PASSWORD, [7; SALT_BYTES], [9; NONCE_BYTES])
+            .unwrap();
     let file: Value = serde_json::from_slice(&encrypted).unwrap();
     assert_eq!(file["format"], FORMAT);
     assert_eq!(file["formatVersion"], FORMAT_VERSION);
@@ -52,10 +42,7 @@ fn format_and_crypto_round_trip_match_the_existing_contract() {
 
 #[test]
 fn reports_format_and_encoding_errors_precisely() {
-    assert_eq!(
-        decrypt(b"not json", PASSWORD),
-        Err(CredentialDecryptionError::InvalidFile)
-    );
+    assert_eq!(decrypt(b"not json", PASSWORD), Err(CredentialDecryptionError::InvalidFile));
     let encrypted = encrypt_with_parameters("{}", PASSWORD, [1; 16], [2; 12]).unwrap();
     let mut file: Value = serde_json::from_slice(&encrypted).unwrap();
     file["formatVersion"] = 2.into();
@@ -74,10 +61,7 @@ fn reports_format_and_encoding_errors_precisely() {
 #[test]
 fn rejects_wrong_password_tampering_and_oversized_payloads() {
     let encrypted = encrypt_with_parameters("{}", PASSWORD, [3; 16], [4; 12]).unwrap();
-    assert_eq!(
-        decrypt(&encrypted, "wrong999"),
-        Err(CredentialDecryptionError::Authentication)
-    );
+    assert_eq!(decrypt(&encrypted, "wrong999"), Err(CredentialDecryptionError::Authentication));
 
     let mut file: Value = serde_json::from_slice(&encrypted).unwrap();
     file["ciphertext"] = base64::engine::general_purpose::STANDARD
@@ -120,10 +104,7 @@ mod backup {
 
         fn reach(&self) -> Result<MutexGuard<'_, HashMap<String, Vec<u8>>>, DocumentError> {
             if self.offline.load(SeqCst) {
-                return Err(DocumentError::failed(
-                    app_rules::error::ErrorCode::Network,
-                    "offline",
-                ));
+                return Err(DocumentError::failed(app_rules::error::ErrorCode::Network, "offline"));
             }
             Ok(self.files.lock().unwrap())
         }
@@ -178,9 +159,7 @@ mod backup {
     fn wrong_password<T: std::fmt::Debug>(result: Result<T, CredentialBackupError>) -> bool {
         matches!(
             result,
-            Err(CredentialBackupError::Decryption(
-                CredentialDecryptionError::Authentication
-            ))
+            Err(CredentialBackupError::Decryption(CredentialDecryptionError::Authentication))
         )
     }
 
@@ -200,9 +179,7 @@ mod backup {
 
         assert!(matches!(
             first.enable("too short", &first_school).await,
-            Err(CredentialBackupError::Encryption(
-                CredentialEncryptionError::InvalidPassword
-            ))
+            Err(CredentialBackupError::Encryption(CredentialEncryptionError::InvalidPassword))
         ));
         files.offline.store(true, SeqCst);
         assert!(matches!(
@@ -240,11 +217,7 @@ mod backup {
             .is_err());
         assert_eq!(first.state().await.unwrap(), On, "as last known, offline");
         files.offline.store(false, SeqCst);
-        assert_eq!(
-            first.state().await.unwrap(),
-            On,
-            "the password still opens it"
-        );
+        assert_eq!(first.state().await.unwrap(), On, "the password still opens it");
 
         first.disable().unwrap();
         assert_eq!(first.state().await.unwrap(), Locked);
@@ -277,9 +250,7 @@ mod backup {
         ));
         assert!(matches!(
             second.change_password(NEW, "short", &second_school).await,
-            Err(CredentialBackupError::Encryption(
-                CredentialEncryptionError::InvalidPassword
-            ))
+            Err(CredentialBackupError::Encryption(CredentialEncryptionError::InvalidPassword))
         ));
         assert_eq!(files.backup(), uploaded);
         second
@@ -338,11 +309,8 @@ mod backup {
                 .unwrap();
             files
         };
-        let accounts = restored(
-            device(&[(Science, "current"), (TokyoTech, "tech")]),
-            backup().await,
-        )
-        .await;
+        let accounts =
+            restored(device(&[(Science, "current"), (TokyoTech, "tech")]), backup().await).await;
         assert_eq!(accounts.as_object().unwrap().len(), 2, "{accounts}");
         assert!(accounts.to_string().contains("current"));
         assert!(accounts.to_string().contains("tech"));

@@ -27,71 +27,29 @@ pub const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     // Each school site's CSS and script is its own field, the person's text
     // with the app's it was written from (`presets::updated`): an edit
     // of one must not replace another device's edit of the next.
-    (
-        "preference.customization.background",
-        "/customization/background",
-    ),
-    (
-        "preference.siteStyle.lms.css",
-        "/customization/sites/lms/css",
-    ),
+    ("preference.customization.background", "/customization/background"),
+    ("preference.siteStyle.lms.css", "/customization/sites/lms/css"),
     ("preference.siteStyle.lms.js", "/customization/sites/lms/js"),
-    (
-        "preference.siteStyle.kyomu.css",
-        "/customization/sites/kyomu/css",
-    ),
-    (
-        "preference.siteStyle.kyomu.js",
-        "/customization/sites/kyomu/js",
-    ),
+    ("preference.siteStyle.kyomu.css", "/customization/sites/kyomu/css"),
+    ("preference.siteStyle.kyomu.js", "/customization/sites/kyomu/js"),
     (
         "preference.siteStyle.sciencePortal.css",
         "/customization/sites/sciencePortal/css",
     ),
-    (
-        "preference.siteStyle.sciencePortal.js",
-        "/customization/sites/sciencePortal/js",
-    ),
-    (
-        "preference.siteStyle.tokyoPortal.css",
-        "/customization/sites/tokyoPortal/css",
-    ),
-    (
-        "preference.siteStyle.tokyoPortal.js",
-        "/customization/sites/tokyoPortal/js",
-    ),
-    (
-        "preference.siteStyle.tsubame.css",
-        "/customization/sites/tsubame/css",
-    ),
-    (
-        "preference.siteStyle.tsubame.js",
-        "/customization/sites/tsubame/js",
-    ),
-    (
-        "preference.siteStyle.syllabus.css",
-        "/customization/sites/syllabus/css",
-    ),
-    (
-        "preference.siteStyle.syllabus.js",
-        "/customization/sites/syllabus/js",
-    ),
+    ("preference.siteStyle.sciencePortal.js", "/customization/sites/sciencePortal/js"),
+    ("preference.siteStyle.tokyoPortal.css", "/customization/sites/tokyoPortal/css"),
+    ("preference.siteStyle.tokyoPortal.js", "/customization/sites/tokyoPortal/js"),
+    ("preference.siteStyle.tsubame.css", "/customization/sites/tsubame/css"),
+    ("preference.siteStyle.tsubame.js", "/customization/sites/tsubame/js"),
+    ("preference.siteStyle.syllabus.css", "/customization/sites/syllabus/css"),
+    ("preference.siteStyle.syllabus.js", "/customization/sites/syllabus/js"),
     ("preference.customization.hooks", "/customization/hooks"),
     ("preference.notifications.classes", "/notifications/classes"),
-    (
-        "preference.notifications.classLeadMinutes",
-        "/notifications/classLeadMinutes",
-    ),
+    ("preference.notifications.classLeadMinutes", "/notifications/classLeadMinutes"),
     ("preference.notifications.exams", "/notifications/exams"),
-    (
-        "preference.notifications.examLeadMinutes",
-        "/notifications/examLeadMinutes",
-    ),
+    ("preference.notifications.examLeadMinutes", "/notifications/examLeadMinutes"),
     ("preference.notifications.quizzes", "/notifications/quizzes"),
-    (
-        "preference.notifications.assignments",
-        "/notifications/assignments",
-    ),
+    ("preference.notifications.assignments", "/notifications/assignments"),
     (
         "preference.notifications.assignmentLeadMinutes",
         "/notifications/assignmentLeadMinutes",
@@ -187,11 +145,7 @@ pub fn settings_parts(
     let synced = SYNCED_PREFERENCES
         .iter()
         .map(|(key, pointer)| {
-            (
-                *key,
-                *pointer,
-                settings.pointer(pointer).cloned().unwrap_or(Value::Null),
-            )
+            (*key, *pointer, settings.pointer(pointer).cloned().unwrap_or(Value::Null))
         })
         .collect();
     let device = json!({
@@ -252,10 +206,7 @@ const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ("/contentLanguage", &["auto", "ja", "en"]),
     ("/mapsApp", &["apple", "google"]),
     ("/campusMapRoomView", &["flat", "overview"]),
-    (
-        "/notifications/localPermission",
-        &["default", "denied", "granted"],
-    ),
+    ("/notifications/localPermission", &["default", "denied", "granted"]),
     ("/subscriptionRefresh/frequency", &["daily"]),
 ];
 
@@ -429,8 +380,9 @@ pub fn apply_form_edit(
 /// Whether no field `patch` writes was changed to another value since the
 /// form showed it, including a field that was absent.
 fn unchanged_since(stored: &Value, shown: &Value, patch: &Map<String, Value>) -> bool {
-    patch.iter().all(
-        |(key, change)| match (stored.get(key), shown.get(key), change) {
+    patch
+        .iter()
+        .all(|(key, change)| match (stored.get(key), shown.get(key), change) {
             (
                 Some(stored @ Value::Object(_)),
                 Some(shown @ Value::Object(_)),
@@ -440,8 +392,7 @@ fn unchanged_since(stored: &Value, shown: &Value, patch: &Map<String, Value>) ->
                 let mine = Some(change).filter(|change| !change.is_null());
                 three_way(&shown, &mine, &stored) != Changed::Conflict
             }
-        },
-    )
+        })
 }
 
 /// The fields `edited` changed from `shown`, nested: a field it dropped or

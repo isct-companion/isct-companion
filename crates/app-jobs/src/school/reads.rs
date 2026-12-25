@@ -156,9 +156,7 @@ impl KeyEnd {
     /// The engine ended the read itself.
     pub(crate) fn cut(by: Cut) -> Self {
         match by {
-            Cut::Cancelled => Self::Cancelled {
-                source: String::new(),
-            },
+            Cut::Cancelled => Self::Cancelled { source: String::new() },
             Cut::Expired => Self::failed(ReadFailure::Timeout, "", "the lease ran out"),
         }
     }

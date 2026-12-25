@@ -317,17 +317,12 @@ impl Base {
                 ..Agenda::default()
             });
         }
-        let mut agenda = Agenda {
-            ..Agenda::default()
-        };
+        let mut agenda = Agenda { ..Agenda::default() };
         let mut visible: BTreeMap<Target, _> = self
             .lessons
             .iter()
             .map(|(&s, l)| {
-                let key = Target {
-                    slot: s,
-                    added: false,
-                };
+                let key = Target { slot: s, added: false };
                 (
                     key,
                     Session {
@@ -368,10 +363,7 @@ impl Base {
             let Some(lesson) = self.baseline(key, d, user, &mut agenda)? else {
                 continue;
             };
-            let at = Target {
-                slot: target,
-                added: key.added,
-            };
+            let at = Target { slot: target, added: key.added };
             if d.hidden() {
                 visible.remove(&at);
                 continue;
@@ -399,10 +391,7 @@ impl Base {
         // Fields a source disagrees with itself on wait for the person,
         // unless they already gave their own value.
         for (&identity, fields) in &self.unsettled {
-            let key = Target {
-                slot: identity,
-                added: false,
-            };
+            let key = Target { slot: identity, added: false };
             let d = user
                 .changes
                 .iter()

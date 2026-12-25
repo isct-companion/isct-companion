@@ -33,19 +33,13 @@ fn captured_module_pages_resolve_to_lms_files_and_links() {
                 assert!(files.iter().all(|file| lms_file(&file.url)), "{files:?}");
             }
             ("url", ResolvedResource::External { url }) => {
-                assert!(
-                    Url::parse(url).is_ok_and(|url| url.scheme() == "https"),
-                    "{url}"
-                );
+                assert!(Url::parse(url).is_ok_and(|url| url.scheme() == "https"), "{url}");
             }
             ("url", ResolvedResource::File { url }) => assert!(lms_file(url), "{url}"),
             _ => panic!("{module}: {resolved:?}"),
         }
         let mut lookalike = page.clone();
         lookalike.set_host(Some("evil.lms.s.isct.ac.jp")).unwrap();
-        assert_eq!(
-            parse_resource_page(&html, &lookalike, module),
-            ResolvedResource::Unresolved
-        );
+        assert_eq!(parse_resource_page(&html, &lookalike, module), ResolvedResource::Unresolved);
     }
 }

@@ -254,10 +254,7 @@ impl Page {
 
     fn pick_building(&mut self, building: usize, hint: Option<usize>) {
         let level = hint.or_else(|| self.map.street_level(building));
-        self.frame(
-            self.map.building_bounds(building),
-            level.map(|level| (building, level)),
-        );
+        self.frame(self.map.building_bounds(building), level.map(|level| (building, level)));
         self.selection = Selection::Building(building);
     }
 
@@ -304,11 +301,7 @@ impl Page {
                     self.select_target(target, true);
                     return;
                 }
-                let picked = Selection::Unit {
-                    unit,
-                    building,
-                    level,
-                };
+                let picked = Selection::Unit { unit, building, level };
                 if self.selection == picked {
                     return;
                 }

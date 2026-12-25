@@ -156,10 +156,7 @@ fn verify_signer(binary: &Path) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "{} is not signed by the app's developer",
-            binary.display()
-        ))
+        Err(format!("{} is not signed by the app's developer", binary.display()))
     }
 }
 

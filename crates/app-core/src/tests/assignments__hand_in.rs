@@ -26,10 +26,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
     update_availability(false, 1);
     // This selection does not yet exist: the stale target has to fail before
     // Core even looks at a file.
-    assert!(matches!(
-        select(),
-        Err(SubmissionError::AssignmentUnavailable)
-    ));
+    assert!(matches!(select(), Err(SubmissionError::AssignmentUnavailable)));
     std::fs::write(&source, b"my report").unwrap();
     update_availability(true, 2);
     let (page, module, files) = select().unwrap();
@@ -38,13 +35,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
         "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission"
     );
     // The limits read lists the assignment's course.
-    assert_eq!(
-        module,
-        LmsModule {
-            cmid: 100,
-            course: Some(7)
-        }
-    );
+    assert_eq!(module, LmsModule { cmid: 100, course: Some(7) });
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "report.txt");
     assert_eq!(files[0].bytes, 9);

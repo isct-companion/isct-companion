@@ -107,10 +107,9 @@ fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
         assert!(state.fetched_at.is_some(), "{kind}");
         assert_eq!(apply(&payload).unwrap(), 0, "{kind} read again");
         match kind {
-            "grades" => assert_eq!(
-                store.table_rows("grades").unwrap().len(),
-                grade_rows(&payload.data)
-            ),
+            "grades" => {
+                assert_eq!(store.table_rows("grades").unwrap().len(), grade_rows(&payload.data))
+            }
             "declared" => assert_declared_categories_add_up(&payload.data),
             "gpa" => assert!(store
                 .table_rows("gpa_summary")

@@ -50,8 +50,5 @@ fn captured_vpn_pages_are_the_hand_off_the_password_step_and_not_the_portal() {
 
     let portal = capture("getaccess-login.html");
     assert_eq!(vpn(&portal, PORTAL_LOGIN), VpnPage::Other);
-    assert!(matches!(
-        tokyo(&portal, PORTAL_LOGIN),
-        TokyoPage::Credentials(_)
-    ));
+    assert!(matches!(tokyo(&portal, PORTAL_LOGIN), TokyoPage::Credentials(_)));
 }

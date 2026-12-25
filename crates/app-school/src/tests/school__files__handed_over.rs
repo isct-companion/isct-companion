@@ -1,11 +1,7 @@
 use super::*;
 
 fn named(disposition: Option<&str>, url: &str, mime: Option<&str>) -> String {
-    file_name(
-        disposition.map(str::as_bytes),
-        &Url::parse(url).unwrap(),
-        mime,
-    )
+    file_name(disposition.map(str::as_bytes), &Url::parse(url).unwrap(), mime)
 }
 
 // isct.ac.jp serves PDFs `inline; filename="…"` with the name in raw UTF-8;
@@ -18,11 +14,7 @@ fn a_disposition_names_the_file_whatever_its_type() {
     // RFC 6266: filename* wins in either order. Unusable names fall back to the URL.
     let fallback = "component_download_file.pdf";
     for (header, mime, expected) in [
-        (
-            r#"inline; filename="環境報告書2026.pdf""#,
-            pdf,
-            "環境報告書2026.pdf",
-        ),
+        (r#"inline; filename="環境報告書2026.pdf""#, pdf, "環境報告書2026.pdf"),
         (
             r#"attachment; filename="fallback.pdf"; filename*=UTF-8''%E8%AC%9B%E7%BE%A9.pdf"#,
             pdf,
@@ -33,11 +25,7 @@ fn a_disposition_names_the_file_whatever_its_type() {
             pdf,
             "講義.pdf",
         ),
-        (
-            "attachment; filename*=iso-8859-1'en'%E9t%E9.txt",
-            None,
-            "été.txt",
-        ),
+        ("attachment; filename*=iso-8859-1'en'%E9t%E9.txt", None, "été.txt"),
         (r#"attachment; filename="%E8%AC%9B.pdf""#, pdf, "講.pdf"),
         ("attachment; filename=plain.zip", None, "plain.zip"),
         ("inline", pdf, fallback),
@@ -74,24 +62,12 @@ fn without_a_disposition_the_url_and_type_name_the_file() {
             pdf,
             "student_manual_j.pdf",
         ),
-        (
-            "https://www.isct.ac.jp/files/%E8%AC%9B%E7%BE%A9.PDF",
-            pdf,
-            "講義.PDF",
-        ),
+        ("https://www.isct.ac.jp/files/%E8%AC%9B%E7%BE%A9.PDF", pdf, "講義.PDF"),
         ("https://www.isct.ac.jp/files/report", docx, "report.docx"),
-        (
-            "https://www.isct.ac.jp/photo.jpeg",
-            Some("image/jpeg"),
-            "photo.jpeg",
-        ),
+        ("https://www.isct.ac.jp/photo.jpeg", Some("image/jpeg"), "photo.jpeg"),
         ("https://www.isct.ac.jp/", pdf, "download.pdf"),
         ("https://www.isct.ac.jp/data.bin", None, "data.bin"),
-        (
-            "https://www.isct.ac.jp/data.bin",
-            Some("application/octet-stream"),
-            "data.bin",
-        ),
+        ("https://www.isct.ac.jp/data.bin", Some("application/octet-stream"), "data.bin"),
     ] {
         assert_eq!(named(None, url, mime), expected, "{url}");
     }

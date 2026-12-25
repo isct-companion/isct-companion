@@ -10,10 +10,7 @@ fn only_a_student_id_passes_and_comes_out_in_capitals() {
         ("23D00001", "23D00001"),
         ("25R99999", "25R99999"),
     ] {
-        assert_eq!(
-            StudentId::parse(text).map(|s| s.to_string()),
-            Some(id.into())
-        );
+        assert_eq!(StudentId::parse(text).map(|s| s.to_string()), Some(id.into()));
     }
     for text in [
         "",

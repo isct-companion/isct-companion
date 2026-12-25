@@ -150,10 +150,8 @@ fn chrome(root: ElementRef<'_>, base: &Url) -> HashSet<NodeId> {
     for element in root.descendants().skip(1).filter_map(ElementRef::wrap) {
         let value = element.value();
         let name = value.name();
-        if matches!(
-            name,
-            "script" | "style" | "input" | "button" | "label" | "form"
-        ) || value.attr("aria-hidden") == Some("true")
+        if matches!(name, "script" | "style" | "input" | "button" | "label" | "form")
+            || value.attr("aria-hidden") == Some("true")
         {
             skip.insert(element.id());
             continue;
@@ -223,10 +221,7 @@ pub(crate) fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> C
                 }
             }
         }
-        let writer = Writer {
-            base: page_url,
-            skip,
-        };
+        let writer = Writer { base: page_url, skip };
         if writer.meaningful(*node) {
             bodies.modules.push((id, writer.inner(*node)));
         }
@@ -241,10 +236,7 @@ pub(crate) fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> C
             .filter(|anchor| !anchor.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| {
-                format!(
-                    "section-{}",
-                    section.get("number").and_then(Value::as_i64).unwrap_or(0)
-                )
+                format!("section-{}", section.get("number").and_then(Value::as_i64).unwrap_or(0))
             });
         let Some(node) = element_by_id(&page, &anchor) else {
             continue;
@@ -270,18 +262,12 @@ pub(crate) fn course_page_bodies(html: &str, page_url: &Url, state: &Value) -> C
                     .take_while(|ancestor| ancestor.id() != node.id())
                     .filter_map(ElementRef::wrap)
                     .find(|ancestor| {
-                        matches!(
-                            ancestor.value().name(),
-                            "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                        )
+                        matches!(ancestor.value().name(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
                     });
                 skip.insert(heading.map_or(element.id(), |heading| heading.id()));
             }
         }
-        let writer = Writer {
-            base: page_url,
-            skip,
-        };
+        let writer = Writer { base: page_url, skip };
         if writer.meaningful(*node) {
             bodies.sections.push((id, writer.inner(*node)));
         }
@@ -471,10 +457,8 @@ pub(crate) fn page_assign_state(html: &str, cmid: u64, module: &str) -> Option<V
                 r#"[href*="action=editsubmission"], input[name="action"][value="editsubmission"]"#,
             )
             .is_empty();
-            Some(
-                json!({"cmid": cmid, "submission": submission, "grade": grade,
-                "acceptsSubmission": accepts}),
-            )
+            Some(json!({"cmid": cmid, "submission": submission, "grade": grade,
+                "acceptsSubmission": accepts}))
         }
         "quiz" => {
             // The attempt box is always on the quiz view page.

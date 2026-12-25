@@ -5,12 +5,7 @@ use app_rules::workspace::records::string_field;
 /// Keep every id for backup and restore. The schedule reads one winning edit,
 /// including its tombstone, so an older mark cannot come back after deletion.
 pub(super) fn read_effective(connection: &Connection) -> Result<Vec<Value>, DataError> {
-    records::editable_rows(
-        connection,
-        "schedule_overrides",
-        "WHERE target_key IS NOT NULL",
-        [],
-    )
+    records::editable_rows(connection, "schedule_overrides", "WHERE target_key IS NOT NULL", [])
 }
 
 pub(super) fn effective_id(
@@ -18,11 +13,7 @@ pub(super) fn effective_id(
     key: &str,
 ) -> Result<Option<String>, DataError> {
     Ok(connection
-        .query_row(
-            "SELECT id FROM schedule_overrides WHERE target_key=?1",
-            [key],
-            |row| row.get(0),
-        )
+        .query_row("SELECT id FROM schedule_overrides WHERE target_key=?1", [key], |row| row.get(0))
         .optional()?)
 }
 
@@ -76,10 +67,8 @@ pub(super) fn update_lookup(transaction: &Transaction<'_>, key: &str) -> Result<
         params![key, owner],
     )?;
     if let Some(id) = owner {
-        transaction.execute(
-            "UPDATE schedule_overrides SET target_key=?2 WHERE id=?1",
-            params![id, key],
-        )?;
+        transaction
+            .execute("UPDATE schedule_overrides SET target_key=?2 WHERE id=?1", params![id, key])?;
     }
     Ok(())
 }

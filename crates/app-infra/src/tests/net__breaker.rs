@@ -40,10 +40,7 @@ fn one_probe_after_each_pause_with_growing_pauses_until_a_success() {
         // a time still ahead (2026-11-18: told the elapsed pause end, the
         // planner leased the same keys about 400 times in five seconds).
         assert_eq!(breaker.admit(HOST, until), Err(until + PROBE_WAIT_SECS));
-        assert_eq!(
-            breaker.paused_until(HOST, until + 2),
-            Some(until + 2 + PROBE_WAIT_SECS)
-        );
+        assert_eq!(breaker.paused_until(HOST, until + 2), Some(until + 2 + PROBE_WAIT_SECS));
         breaker.record(HOST, Admission::Probe, Outcome::Failure, until);
         assert_eq!(breaker.admit(HOST, until), Err(until + next_pause));
         until += next_pause;

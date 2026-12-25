@@ -108,10 +108,7 @@ pub fn course_check(meetings: &[contracts::Meeting]) -> CourseCheck {
                 meeting: u32::try_from(index).ok(),
             })
         })
-        .unwrap_or(CourseCheck {
-            problem: None,
-            meeting: None,
-        })
+        .unwrap_or(CourseCheck { problem: None, meeting: None })
 }
 
 pub(crate) fn validate_contract<T: DeserializeOwned>(

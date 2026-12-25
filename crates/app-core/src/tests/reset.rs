@@ -133,28 +133,21 @@ fn seed(fixture: &Fixture) {
         .unwrap();
     fixture
         .auth
-        .store_moodle_token(
-            SchoolAuthProfile::Science,
-            &MoodleToken::new("token".into()),
-        )
+        .store_moodle_token(SchoolAuthProfile::Science, &MoodleToken::new("token".into()))
         .unwrap();
 }
 
 fn count(store: &DataStore, table: &str) -> i64 {
     store
         .test_connection()
-        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-            row.get(0)
-        })
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
         .unwrap()
 }
 
 fn setting(store: &DataStore, key: &str) -> Option<String> {
     store
         .test_connection()
-        .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| row.get(0))
         .ok()
 }
 
@@ -252,10 +245,7 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
         delete_downloads: true,
     };
     let generation = core.sync.generation();
-    assert_eq!(
-        core.reset(scope).await,
-        Err(ResetError::Unsupported("Downloaded course files"))
-    );
+    assert_eq!(core.reset(scope).await, Err(ResetError::Unsupported("Downloaded course files")));
     assert_eq!(core.sync.generation(), generation);
     assert_eq!(count(&core.store, "lms_courses"), 1);
 
@@ -289,11 +279,8 @@ async fn concurrent_resets_join_the_running_one() {
     let core = &fixture.core;
     let generation = core.sync.generation();
 
-    let (first, second, other) = tokio::join!(
-        core.reset(CACHES),
-        core.reset(CACHES),
-        core.reset(ResetScope::Everything)
-    );
+    let (first, second, other) =
+        tokio::join!(core.reset(CACHES), core.reset(CACHES), core.reset(ResetScope::Everything));
 
     assert_eq!(first.as_ref().unwrap().removed_rows, 14);
     assert_eq!(first, second);
@@ -331,12 +318,8 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     let fixture = fixture("cloud");
     let core = &fixture.core;
     let drive = [CloudProvider::GoogleDrive];
-    let cloud = CloudSync::new(
-        core.store.directory().join("cloud-sync.sqlite"),
-        &drive,
-        &drive,
-    )
-    .unwrap();
+    let cloud =
+        CloudSync::new(core.store.directory().join("cloud-sync.sqlite"), &drive, &drive).unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     cloud.attach(CloudServices {
         backup: app_local::backup::BackupService::new(core.store.clone()),

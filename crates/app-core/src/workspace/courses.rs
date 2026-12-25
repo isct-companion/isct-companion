@@ -103,10 +103,7 @@ pub(super) fn save_course(
     }
     object.insert("termId".into(), Value::String(term_id.clone()));
     let credits = object.get("credits").and_then(Value::as_f64).unwrap_or(0.0);
-    object.insert(
-        "creditSplit".into(),
-        json!({"lecture":credits,"exercise":0,"lab":0}),
-    );
+    object.insert("creditSplit".into(), json!({"lecture":credits,"exercise":0,"lab":0}));
     let course_id = string(&course, "id")?.to_string();
     write.put("manual_courses", course, None)?;
     let on_timetable = draft
@@ -158,9 +155,7 @@ pub(super) fn remove_course_plans_from_term(
     validate_term(term_id)?;
     let planned = app_rules::schedule::course_scope::planned_courses(current, term_id);
     if course_ids.iter().any(|id| !planned.contains(id.as_str())) {
-        return Err(DataError::conflict(
-            "This course has no draft in the displayed quarter.",
-        ));
+        return Err(DataError::conflict("This course has no draft in the displayed quarter."));
     }
     remove_course_plans(write, current, course_ids)
 }
@@ -243,10 +238,7 @@ pub(super) fn save_weekly_room(
         visible_row(current, "courses", id).ok_or_else(|| "course was not found".to_string())
     };
     match weekly_room(current, &school.rooms, key, room, scope)? {
-        WeeklyRoom::Own {
-            course_id,
-            meetings,
-        } => {
+        WeeklyRoom::Own { course_id, meetings } => {
             let mut row = course(&course_id)?.clone();
             row["meetings"] = meetings;
             write.put("manual_courses", row, None).map(|_| ())
@@ -302,11 +294,7 @@ pub(super) fn set_course_on_timetable(
                     .iter()
                     .filter(|choice| restores_lms_timetable(choice, prior_hide))
                 {
-                    write.delete(
-                        "manual_memberships",
-                        string(legacy, "id")?,
-                        revision(legacy),
-                    )?;
+                    write.delete("manual_memberships", string(legacy, "id")?, revision(legacy))?;
                 }
             }
             // LMS supplies the live row. Save the preference under the same

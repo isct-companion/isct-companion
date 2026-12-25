@@ -27,10 +27,7 @@ pub(crate) fn grid() -> Vec<[MatrixPoint; 4]> {
             [
                 MatrixPoint { x, y },
                 MatrixPoint { x: x + 0.09, y },
-                MatrixPoint {
-                    x: x + 0.09,
-                    y: y + 0.13,
-                },
+                MatrixPoint { x: x + 0.09, y: y + 0.13 },
                 MatrixPoint { x, y: y + 0.13 },
             ]
         })

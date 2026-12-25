@@ -279,10 +279,7 @@ impl Session {
         let data = PathBuf::from(&config.data_directory);
         let files = PathBuf::from(&config.files_directory);
         if !data.is_absolute() || !files.is_absolute() {
-            return Err(SdkError::new(
-                ErrorCode::InvalidInput,
-                "SDK directories must be absolute",
-            ));
+            return Err(SdkError::new(ErrorCode::InvalidInput, "SDK directories must be absolute"));
         }
         let owner = RuntimeOwner(Some(
             tokio::runtime::Builder::new_multi_thread()
@@ -340,9 +337,7 @@ impl Session {
     pub fn commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             let commit = i.core.workspace.commit(project_input(intent)?)?;
-            Ok(OperationResult::Committed {
-                commit: project(commit)?,
-            })
+            Ok(OperationResult::Committed { commit: project(commit)? })
         })
     }
     /// Current version of an answer's declared dependencies, including commits
@@ -417,9 +412,7 @@ impl Session {
                 .core
                 .connect_school(project_input(profile)?, project_input(credentials)?)
                 .await?;
-            Ok(OperationResult::SchoolConnect {
-                outcome: project(outcome)?,
-            })
+            Ok(OperationResult::SchoolConnect { outcome: project(outcome)? })
         })
     }
     /// Read the saved account's current App OTP for the settings dialog.
@@ -458,9 +451,7 @@ impl Session {
     pub fn retry_school(&self, profile: SchoolAuthProfile) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             let snapshot = i.core.retry_school(project_input(profile)?).await;
-            Ok(OperationResult::SchoolSession {
-                snapshot: project(snapshot)?,
-            })
+            Ok(OperationResult::SchoolSession { snapshot: project(snapshot)? })
         })
     }
     /// Dispatch the UI intent in arrival order. Network and WebView work
@@ -523,9 +514,7 @@ impl Session {
     ) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             let commit = i.core.set_school_page_styles(project_input(site)?, on)?;
-            Ok(OperationResult::Committed {
-                commit: project(commit)?,
-            })
+            Ok(OperationResult::Committed { commit: project(commit)? })
         })
     }
     /// The OS is about to suspend the process: Core stops leasing new keys
@@ -598,11 +587,7 @@ impl Session {
         Ok(())
     }
     pub fn export_backup(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            Ok(OperationResult::Text {
-                value: i.backup.export()?,
-            })
-        })
+        self.blocking(|i| Ok(OperationResult::Text { value: i.backup.export()? }))
     }
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
@@ -617,9 +602,7 @@ impl Session {
     pub fn cloud_state(&self) -> Result<Arc<Operation>, SdkError> {
         self.blocking(|i| {
             let (sync, _) = i.cloud()?;
-            Ok(OperationResult::Cloud {
-                state: project(sync.state()?)?,
-            })
+            Ok(OperationResult::Cloud { state: project(sync.state()?)? })
         })
     }
     pub fn sync_cloud(&self, direction: Direction) -> Result<Arc<Operation>, SdkError> {
@@ -648,13 +631,8 @@ impl Session {
             let sign_in = DriveSignIn(i.drive.as_ref(), &i.closed);
             Ok(OperationResult::Cloud {
                 state: project(
-                    sync.set_enabled(
-                        services.clone(),
-                        project_input(provider)?,
-                        enabled,
-                        &sign_in,
-                    )
-                    .await?,
+                    sync.set_enabled(services.clone(), project_input(provider)?, enabled, &sign_in)
+                        .await?,
                 )?,
             })
         })
@@ -837,11 +815,7 @@ async fn initialize(
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::ports::CloudTransport> =
         if native_cloud.is_some() || drive.is_some() {
-            Arc::new(cloud_stores(
-                native_cloud,
-                drive.clone(),
-                config.device_name.clone(),
-            )?)
+            Arc::new(cloud_stores(native_cloud, drive.clone(), config.device_name.clone())?)
         } else {
             Arc::new(NoCloud)
         };
@@ -874,9 +848,7 @@ async fn initialize(
         capabilities,
         browser_shutdown_error,
         #[cfg(feature = "ocr")]
-        matrix: Arc::new(tool_matrix::MatrixCameraDriver::new(
-            tool_matrix::matrix_vision(),
-        )),
+        matrix: Arc::new(tool_matrix::MatrixCameraDriver::new(tool_matrix::matrix_vision())),
     });
     // Before the runtime starts syncing: the scene is in place by the first
     // read.
@@ -892,10 +864,7 @@ async fn initialize(
     }
     // Core's deadline duties use these ports from now on.
     inner.core.attach_ports(app_core::ports::PlatformPorts {
-        exporter: Some(Arc::new(Exporter(
-            inner.backup.clone(),
-            inner.backup_directory.clone(),
-        ))),
+        exporter: Some(Arc::new(Exporter(inner.backup.clone(), inner.backup_directory.clone()))),
         notifications: None,
         cloud: inner
             .capabilities
@@ -906,9 +875,9 @@ async fn initialize(
     if start_suspended {
         inner.core.prepare_background_start();
     }
-    inner.core.sync_hint(app_core::sync::Hint::Network {
-        network: initial_network,
-    });
+    inner
+        .core
+        .sync_hint(app_core::sync::Hint::Network { network: initial_network });
     inner.core.start(&Handle::current())?;
     Ok(inner)
 }

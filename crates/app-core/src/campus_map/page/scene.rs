@@ -72,10 +72,8 @@ impl Page {
                     });
                 }
             } else {
-                let mut outline = Self::layer(
-                    format!("outline/{}", record.id),
-                    CampusMapLayerRole::LevelOutline,
-                );
+                let mut outline =
+                    Self::layer(format!("outline/{}", record.id), CampusMapLayerRole::LevelOutline);
                 outline.polygons = record.outline.iter().map(polygon).collect();
                 layers.push(outline);
                 layers.extend(interior);
@@ -132,10 +130,8 @@ impl Page {
         let emphasized = self.entrance_building();
         let focus_id =
             emphasized.map_or("none", |index| self.map.export.buildings[index].id.as_str());
-        let mut plain = Self::layer(
-            format!("footprints/{focus_id}"),
-            CampusMapLayerRole::Footprint,
-        );
+        let mut plain =
+            Self::layer(format!("footprints/{focus_id}"), CampusMapLayerRole::Footprint);
         let mut focused = Self::layer(
             format!("focused-footprint/{focus_id}"),
             CampusMapLayerRole::FocusedFootprint,
@@ -177,10 +173,8 @@ impl Page {
         // Every classroom, lit or not: the highlight is drawn over it, so a
         // new selection replaces the highlight alone and the floor's
         // classrooms stay drawn.
-        let mut classrooms = Self::layer(
-            format!("classrooms/{}", level_id),
-            CampusMapLayerRole::Classroom,
-        );
+        let mut classrooms =
+            Self::layer(format!("classrooms/{}", level_id), CampusMapLayerRole::Classroom);
         let mut highlight = Self::layer(
             format!("highlight/{}/{}", level_id, highlighted_id),
             CampusMapLayerRole::Highlight,
@@ -241,10 +235,8 @@ impl Page {
                 .iter()
                 .any(|layer| layer.role == CampusMapLayerRole::WallLine)
         {
-            let mut boundaries = Self::layer(
-                format!("unit-boundaries/{level_id}"),
-                CampusMapLayerRole::WallLine,
-            );
+            let mut boundaries =
+                Self::layer(format!("unit-boundaries/{level_id}"), CampusMapLayerRole::WallLine);
             boundaries.lines = units
                 .iter()
                 .flat_map(|&unit| &map.export.units[unit].polygon)
@@ -339,10 +331,7 @@ impl Page {
                             .and_then(|name| name.pick(self.preferences.language))
                             .map(str::to_owned),
                         selected: self.selection
-                            == Selection::Entrance {
-                                building,
-                                entrance: index,
-                            },
+                            == Selection::Entrance { building, entrance: index },
                     },
                 });
             }
@@ -457,9 +446,8 @@ impl Page {
             None if record.entrances.is_empty() => maps_url(maps, record.center, &place),
             None => pin(order[0]),
         };
-        let parent = (kind != CampusMapCardKind::Building).then(|| CampusMapPlace::Building {
-            id: record.id.clone(),
-        });
+        let parent = (kind != CampusMapCardKind::Building)
+            .then(|| CampusMapPlace::Building { id: record.id.clone() });
         let entrances = if kind == CampusMapCardKind::Building {
             order
                 .iter()
@@ -506,9 +494,7 @@ pub(in crate::campus_map) fn search(
                 let record = &map.export.buildings[building];
                 let name = map.name(building, language);
                 CampusMapSearchResult {
-                    place: CampusMapPlace::Building {
-                        id: record.id.clone(),
-                    },
+                    place: CampusMapPlace::Building { id: record.id.clone() },
                     title: name.clone(),
                     building_name: name,
                     campus_name: map.campus_name(building, language),
@@ -521,9 +507,7 @@ pub(in crate::campus_map) fn search(
                 let building = map.room_building(room);
                 let floor = map.room_level(room, None);
                 CampusMapSearchResult {
-                    place: CampusMapPlace::Room {
-                        id: record.id.clone(),
-                    },
+                    place: CampusMapPlace::Room { id: record.id.clone() },
                     title: map.room_label(room, language),
                     building_name: map.name(building, language),
                     campus_name: map.campus_name(building, language),

@@ -150,10 +150,7 @@ pub fn declared_credits(data: &Value) -> Vec<Value> {
             object.insert("id".into(), format!("kyomu-declared:{offering}").into());
             object.insert("kind".into(), "declared".into());
             // Two decimals: halves and quarters stay exact, float noise does not.
-            object.insert(
-                "effectiveCredits".into(),
-                ((effective * 100.0).round() / 100.0).into(),
-            );
+            object.insert("effectiveCredits".into(), ((effective * 100.0).round() / 100.0).into());
             Some(row)
         })
         .collect()

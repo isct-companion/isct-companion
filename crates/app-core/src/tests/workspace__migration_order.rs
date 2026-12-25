@@ -224,10 +224,8 @@ fn an_ambiguous_added_date_offers_its_own_times() {
     let early = branch(&old, Device::A, &[Earlier]);
     let a = replica_of(&early);
     let b = replica_of(&old);
-    let merged = cloud::merge(
-        &a.store.export_document().unwrap(),
-        &b.store.export_document().unwrap(),
-    );
+    let merged =
+        cloud::merge(&a.store.export_document().unwrap(), &b.store.export_document().unwrap());
     for start in ["07:00", "08:50"] {
         let device = replica_of(&merged);
         let view = device.read_back().unwrap();
@@ -242,10 +240,7 @@ fn an_ambiguous_added_date_offers_its_own_times() {
         attach_waiting_change(&device, start);
         device.store.merge_cloud_data(&merged, CloudSync).unwrap();
         let result = merged_on_a_third_device(&device, &a);
-        assert_eq!(
-            extra(&result, &id),
-            (vec![(start.into(), ClassStatus::Quiz)], 0)
-        );
+        assert_eq!(extra(&result, &id), (vec![(start.into(), ClassStatus::Quiz)], 0));
     }
 }
 
@@ -300,9 +295,8 @@ fn check_pairs<T: PartialEq + std::fmt::Debug>(
             let b = branch(base, Device::B, right);
             let [expected, got] = conversions(&a, &b).each_ref().map(&read);
             if got != expected {
-                differ.push(format!(
-                    "{left:?} / {right:?}: separate {got:?}, together {expected:?}"
-                ));
+                differ
+                    .push(format!("{left:?} / {right:?}: separate {got:?}, together {expected:?}"));
             }
         }
     }
@@ -326,10 +320,7 @@ fn every_pair_of_old_edits_to_a_change_converts_alike_in_any_order() {
         |view| {
             let shown = day(view, &key);
             // Identical missing marks on both replicas are still invalid.
-            assert!(
-                shown.lessons.iter().all(|lesson| lesson.mark.is_some()),
-                "{shown:?}"
-            );
+            assert!(shown.lessons.iter().all(|lesson| lesson.mark.is_some()), "{shown:?}");
             shown
         },
     );
@@ -437,10 +428,7 @@ mod random {
             app_rules::schedule::session_diff::record_from_row(row).unwrap();
         }
         let waiting = reviews(view);
-        (
-            Day::read(week_lessons(view, "2026-04-13"), waiting.len()),
-            waiting,
-        )
+        (Day::read(week_lessons(view, "2026-04-13"), waiting.len()), waiting)
     }
 
     /// One edit of the new version, on what the device shows; a refused
@@ -515,11 +503,7 @@ fn assert_day(day: &Day, mark: SessionMark, room: &str) {
     assert_eq!((day.lessons.len(), day.waiting), (1, 0), "{day:?}");
     let lesson = &day.lessons[0];
     assert_eq!(
-        (
-            lesson.start_time.as_str(),
-            lesson.mark,
-            lesson.room.as_str()
-        ),
+        (lesson.start_time.as_str(), lesson.mark, lesson.room.as_str()),
         ("08:50", Some(mark), room)
     );
 }
@@ -594,11 +578,7 @@ fn a_later_conversion_keeps_the_newer_mark() {
             .iter()
             .map(|view| shown_on(view, &key)[0].mark)
             .collect();
-        assert_eq!(
-            marks,
-            vec![expected; 3],
-            "a later conversion overrode the newer {new_mark:?}"
-        );
+        assert_eq!(marks, vec![expected; 3], "a later conversion overrode the newer {new_mark:?}");
     }
 }
 
@@ -618,10 +598,7 @@ fn a_class_marked_running_on_a_replacement_day_stays_after_conversion() {
     );
     let key = format!("{id}-weekly-0-{date}");
     assert!(shown_on(&a.read_back().unwrap(), &key).is_empty());
-    old_change(
-        &a,
-        json!({"targetKey":key,"targetKind":"course","mark":"class","hidden":false}),
-    );
+    old_change(&a, json!({"targetKey":key,"targetKind":"course","mark":"class","hidden":false}));
     convert(&a);
     let read = a.read_back().unwrap();
     let after = shown_on(&read, &key);
@@ -664,14 +641,8 @@ fn an_added_date_a_moved_class_also_holds_waits_for_the_person() {
             is_live(r) && r["target"]["added"] == true && r["target"]["slot"]["date"] == date
         })
         .collect();
-    assert!(
-        added.iter().any(|r| r["presence"]["mine"] == true),
-        "the added date was lost"
-    );
-    assert!(
-        added.iter().any(|r| r["mark"]["mine"] == "quiz"),
-        "its quiz was lost"
-    );
+    assert!(added.iter().any(|r| r["presence"]["mine"] == true), "the added date was lost");
+    assert!(added.iter().any(|r| r["mark"]["mine"] == "quiz"), "its quiz was lost");
     assert!(!rows(&current.workspace, "scheduleOverrides")
         .unwrap()
         .any(is_live));
@@ -785,11 +756,8 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
     let old = a.store.export_document().unwrap();
     let now = a.read_back().unwrap();
     let id = id_where(&now, "title", "Seminar");
-    let saved = timetable(
-        &a,
-        Some(&id),
-        &[("07:00", "08:40", "Studio"), ("08:50", "10:30", "Studio")],
-    );
+    let saved =
+        timetable(&a, Some(&id), &[("07:00", "08:40", "Studio"), ("08:50", "10:30", "Studio")]);
     let day = lesson_plan::course_classes(&saved.workspace, &saved.school, &id)
         .unwrap()
         .into_iter()

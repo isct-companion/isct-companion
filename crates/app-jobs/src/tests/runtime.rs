@@ -79,11 +79,9 @@ async fn cancelling_the_caller_does_not_detach_runtime_work() {
         let runtime = runtime.clone();
         tokio::spawn(async move { runtime.shutdown().await })
     };
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(10), &mut shutdown)
-            .await
-            .is_err()
-    );
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(10), &mut shutdown)
+        .await
+        .is_err());
 
     release.notify_one();
     shutdown.await.unwrap();
@@ -101,10 +99,7 @@ async fn shutdown_is_final_and_idempotent() {
     runtime.shutdown().await;
     runtime.resume().await;
 
-    assert_eq!(
-        runtime.run(async { 42 }).await,
-        Err(RuntimeTaskError::Stopped)
-    );
+    assert_eq!(runtime.run(async { 42 }).await, Err(RuntimeTaskError::Stopped));
     assert!(
         matches!(
             runtime.run_scheduled(&store, "first".into()).await,

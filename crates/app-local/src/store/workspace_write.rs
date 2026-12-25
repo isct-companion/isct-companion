@@ -68,11 +68,9 @@ fn put_rewriting(
         course_keys::resolve_or(transaction, &[course_ids::manual_key(&id)], Some(&id))?;
     }
     let stored: Option<(String, u64)> = transaction
-        .query_row(
-            &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-            [&id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [&id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()?;
     let (previous, actual) = match stored {
         Some((raw, rev)) => (Some(serde_json::from_str::<Value>(&raw)?), rev),
@@ -146,11 +144,9 @@ pub(super) fn delete_user_record_in_transaction(
         return Err("table is not user-owned".into());
     }
     let raw: Option<(String, i64)> = transaction
-        .query_row(
-            &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()
         .map_err(DataError::from)?;
     let Some((raw, revision)) = raw else {
@@ -175,14 +171,7 @@ pub(super) fn delete_user_record_in_transaction(
         .ok_or_else(|| DataError::storage(format!("{table} contains a non-object record")))?
         .insert("deletedAt".into(), Value::String(timestamp.clone()));
     let device = device_id(transaction, actor)?;
-    local_edit::edit(
-        table,
-        Some(&previous),
-        &mut value,
-        revision as u64 + 1,
-        &timestamp,
-        &device,
-    )?;
+    local_edit::edit(table, Some(&previous), &mut value, revision as u64 + 1, &timestamp, &device)?;
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
@@ -236,13 +225,7 @@ impl WorkspaceWrite<'_, '_> {
         expected_rev: Option<u64>,
         rewritten: &std::collections::BTreeSet<String>,
     ) -> Result<Value, DataError> {
-        put_rewriting(
-            self.transaction,
-            table,
-            value,
-            (self.actor, expected_rev),
-            rewritten,
-        )
+        put_rewriting(self.transaction, table, value, (self.actor, expected_rev), rewritten)
     }
 
     pub fn delete(
@@ -269,11 +252,9 @@ impl WorkspaceWrite<'_, '_> {
         let id = string_field(&row, "id")?.to_owned();
         let held: Option<Value> = self
             .transaction
-            .query_row(
-                &format!("SELECT value FROM {table} WHERE id=?1"),
-                [&id],
-                |stored| stored.get::<_, String>(0),
-            )
+            .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [&id], |stored| {
+                stored.get::<_, String>(0)
+            })
             .optional()?
             .map(|raw| serde_json::from_str(&raw))
             .transpose()?;

@@ -111,15 +111,9 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         // Without a published schedule the shared block stays weekly.
         assert!(!alternation(shared).scheduled && alternation(shared).turn.is_none());
         let pair = alternation(shared).pair.as_ref().unwrap();
-        assert_eq!(
-            (pair[0].course_id.as_str(), pair[1].course_id.as_str()),
-            ("ex", "lab")
-        );
+        assert_eq!((pair[0].course_id.as_str(), pair[1].course_id.as_str()), ("ex", "lab"));
         // The pair is not a clash, but another course in the slot still is.
-        assert_eq!(
-            shared.conflict_with.as_deref(),
-            Some(&["Seminar".to_owned()][..])
-        );
+        assert_eq!(shared.conflict_with.as_deref(), Some(&["Seminar".to_owned()][..]));
     };
     check(&resolve_day_agenda(&data, "2026-3Q", "2026-10-30"));
     let week = planning_week(&data, &Default::default(), "2026-3Q").unwrap();

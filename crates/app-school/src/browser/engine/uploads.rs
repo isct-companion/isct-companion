@@ -50,9 +50,8 @@ impl State {
     pub(super) fn leave_submission(&mut self) -> Option<(BrowserId, String)> {
         if let Some(pending) = self.submission.as_mut().filter(|pending| pending.opened) {
             pending.left = true;
-            pending.report(Err(SubmissionError::Browser(
-                "The person left the upload's page.".into(),
-            )));
+            pending
+                .report(Err(SubmissionError::Browser("The person left the upload's page.".into())));
         }
         self.end_submission(|_| true)
     }
@@ -70,9 +69,7 @@ impl SchoolBrowserEngine {
     ) -> Result<DraftUpload, SubmissionError> {
         let (pending, upload) = PendingSubmission::new(page, module, files, messages)?;
         if self.0.tasks.is_closed() {
-            return Err(SubmissionError::Browser(
-                "School browser has stopped".into(),
-            ));
+            return Err(SubmissionError::Browser("School browser has stopped".into()));
         }
         self.0.state.guard().submission = Some(pending);
         Ok(upload)
@@ -162,19 +159,14 @@ impl Inner {
             .dispatch(BrowserCommand {
                 browser: page.browser,
                 action,
-                command: BrowserAction::EvalOnPage {
-                    page,
-                    script: PageScript(script),
-                },
+                command: BrowserAction::EvalOnPage { page, script: PageScript(script) },
             })
             .is_err()
         {
             if let Some((pending, _, _)) = self.take_probe(page, action) {
                 self.finish_submission(
                     &pending,
-                    Err(SubmissionError::Browser(
-                        "School browser has stopped".into(),
-                    )),
+                    Err(SubmissionError::Browser("School browser has stopped".into())),
                 );
             }
         }
@@ -296,9 +288,7 @@ impl Inner {
         let result = if stays {
             result
         } else {
-            Err(SubmissionError::Browser(
-                "Another page was on its way.".into(),
-            ))
+            Err(SubmissionError::Browser("Another page was on its way.".into()))
         };
         let _ = self.dispatch_eval(page.browser, pending.finish_script(&result));
         pending.report(result.map(|said| said.is_none()));

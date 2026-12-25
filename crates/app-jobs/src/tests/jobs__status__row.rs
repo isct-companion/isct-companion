@@ -78,16 +78,12 @@ fn every_row_of_the_table_wins_over_the_rows_below_it() {
             DataState::NeedsYear,
             DataState::Resetting,
             DataState::Checking,
-            DataState::Maintenance {
-                note: Some("Until 18:00".into())
-            },
+            DataState::Maintenance { note: Some("Until 18:00".into()) },
             DataState::NotConnected,
             DataState::NeedsYou,
             DataState::Offline,
             DataState::Failed { failure: timeout() },
-            DataState::Waiting {
-                held: Held::Cellular
-            },
+            DataState::Waiting { held: Held::Cellular },
             DataState::Current,
             DataState::NeverChecked,
         ]
@@ -116,18 +112,8 @@ fn the_other_ways_into_a_row() {
     // A maintenance notice still counts when its text is empty.
     for (held, session, maintenance, expected) in [
         (Some(&Held::Resetting), None, None, DataState::Resetting),
-        (
-            Some(&person),
-            Some(SchoolSessionState::Normal),
-            None,
-            DataState::NeedsYou,
-        ),
-        (
-            None,
-            Some(SchoolSessionState::NeedsWeb),
-            None,
-            DataState::NeedsYou,
-        ),
+        (Some(&person), Some(SchoolSessionState::Normal), None, DataState::NeedsYou),
+        (None, Some(SchoolSessionState::NeedsWeb), None, DataState::NeedsYou),
         (None, None, Some(""), DataState::Maintenance { note: None }),
     ] {
         assert_eq!(
@@ -210,20 +196,10 @@ fn the_snapshot_decides_each_dataset_and_source() {
     let checked = now() - Duration::hours(1);
     let changed = now() - Duration::days(9);
     let retry_at = now() + Duration::minutes(10);
-    let subscription = |kind, year, enabled| Subscription {
-        kind,
-        year,
-        enabled,
-    };
+    let subscription = |kind, year, enabled| Subscription { kind, year, enabled };
     let inputs = Inputs {
         states: [
-            stored(
-                Dataset::Reference,
-                "calendar/2026",
-                Some(checked),
-                Some(changed),
-                None,
-            ),
+            stored(Dataset::Reference, "calendar/2026", Some(checked), Some(changed), None),
             // Another year's file is not this year's row.
             stored(Dataset::Reference, "exams/2025", Some(checked), None, None),
             stored(
@@ -300,10 +276,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
         ]
     );
     let calendar = &snapshot.references[0].status;
-    assert_eq!(
-        (calendar.checked_at, calendar.changed_at),
-        (Some(checked), Some(changed))
-    );
+    assert_eq!((calendar.checked_at, calendar.changed_at), (Some(checked), Some(changed)));
     // A failed row still shows when it last succeeded.
     assert_eq!(snapshot.references[2].status.checked_at, Some(changed));
     // A never-read file being read has no check time yet.
@@ -321,9 +294,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
     assert_eq!(source("references").checked_at, Some(checked));
     assert_eq!(
         source("kyomu").state,
-        DataState::Maintenance {
-            note: Some("Until 18:00".into())
-        }
+        DataState::Maintenance { note: Some("Until 18:00".into()) }
     );
     assert_eq!(source("kyomu").checked_at, Some(checked));
     assert_eq!(source("lms").state, DataState::NotConnected);

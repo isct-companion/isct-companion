@@ -137,9 +137,7 @@ fn credentials() -> Credentials {
         version: 1,
         science: account(&[Site::Lms]),
         tokyo_tech: account(&[Site::Kyomu, Site::KyomuEnglish]),
-        token: TokenFact::Held {
-            unavailable: HashSet::new(),
-        },
+        token: TokenFact::Held { unavailable: HashSet::new() },
     }
 }
 
@@ -155,15 +153,7 @@ fn plan_with(
     manual: &[Key],
 ) -> Vec<Candidate> {
     let manual = manual.iter().map(|key| (key.clone(), None)).collect();
-    planner::plan(
-        inputs,
-        facts,
-        credentials,
-        opens,
-        &manual,
-        &HashSet::new(),
-        now(),
-    )
+    planner::plan(inputs, facts, credentials, opens, &manual, &HashSet::new(), now())
 }
 
 /// Commits `key` the way a read that landed complete does.
@@ -243,12 +233,7 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
         stored(Dataset::LmsDeadlines, "all", hours(3), None),
         stored(Dataset::LmsAssign, "101", hours(1), None),
         stored(Dataset::LmsCourse, "102", hours(40 * 24), None),
-        stored(
-            Dataset::LmsAssign,
-            "102",
-            hours(40 * 24),
-            Some(now() + Duration::minutes(10)),
-        ),
+        stored(Dataset::LmsAssign, "102", hours(40 * 24), Some(now() + Duration::minutes(10))),
         stored(Dataset::LmsCourse, "103", hours(400 * 24), None),
         // Never read: missing.
         stored(Dataset::KyomuPage, "gpa", None, None),
@@ -257,17 +242,11 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
     let at = |dataset, name| position(&plan, &key(dataset, name));
 
     // Current-term and 教務 keys are Visible, missing before stale.
-    assert_eq!(
-        find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().rank,
-        0
-    );
+    assert_eq!(find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().rank, 0);
     assert!(at(Dataset::LmsCourse, "101") < at(Dataset::LmsDeadlines, "all"));
     assert!(at(Dataset::KyomuPage, "gpa") < at(Dataset::LmsDeadlines, "all"));
     // A key's first read takes its full form; a stale one the light form.
-    assert_eq!(
-        find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().depth,
-        Depth::Full
-    );
+    assert_eq!(find(&plan, &key(Dataset::LmsCourse, "101")).unwrap().depth, Depth::Full);
     assert_eq!(
         find(&plan, &key(Dataset::LmsDeadlines, "all"))
             .unwrap()
@@ -296,32 +275,19 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
         (Dataset::LmsCourse, "103"),
         (Dataset::KyomuPage, "grades"),
     ] {
-        assert!(
-            find(&plan, &key(dataset, name)).is_none(),
-            "{dataset:?}/{name}"
-        );
+        assert!(find(&plan, &key(dataset, name)).is_none(), "{dataset:?}/{name}");
     }
     // A course whose outline was never stored is read first; its assignment
     // states wait, since they land on the rows the outline creates.
-    assert_eq!(
-        find(&plan, &key(Dataset::LmsCourse, "104")).unwrap().held,
-        None
-    );
+    assert_eq!(find(&plan, &key(Dataset::LmsCourse, "104")).unwrap().held, None);
     assert_eq!(
         find(&plan, &key(Dataset::LmsAssign, "104")).unwrap().held,
         Some(Held::Prerequisite)
     );
     // The leased key is single-flight: never planned twice.
     let leased = HashSet::from([key(Dataset::LmsCourse, "101")]);
-    let again = planner::plan(
-        &inputs,
-        &facts(),
-        &credentials(),
-        &[],
-        &HashMap::new(),
-        &leased,
-        now(),
-    );
+    let again =
+        planner::plan(&inputs, &facts(), &credentials(), &[], &HashMap::new(), &leased, now());
     assert!(find(&again, &key(Dataset::LmsCourse, "101")).is_none());
 }
 
@@ -335,14 +301,8 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
 #[cfg(not(feature = "demo"))]
 #[test]
 fn a_visible_page_leases_its_own_keys_first_in_its_order() {
-    let week_old = |page: &str| {
-        stored(
-            Dataset::KyomuPage,
-            page,
-            Some(now() - Duration::days(8)),
-            None,
-        )
-    };
+    let week_old =
+        |page: &str| stored(Dataset::KyomuPage, page, Some(now() - Duration::days(8)), None);
     let inputs = inputs(
         [
             "profile",
@@ -372,12 +332,7 @@ fn a_visible_page_leases_its_own_keys_first_in_its_order() {
     let mut interrupted = inputs.clone();
     interrupted.states.remove(&declared);
     for inputs in [inputs, interrupted] {
-        let pressed = plan(
-            &inputs,
-            &facts(),
-            &[],
-            &[declared.clone(), registrations.clone()],
-        );
+        let pressed = plan(&inputs, &facts(), &[], &[declared.clone(), registrations.clone()]);
         assert!(find(&pressed, &registrations).is_none());
         assert_eq!(
             find(&pressed, &declared).map(|read| (read.priority, read.depth)),
@@ -395,19 +350,9 @@ fn an_open_page_renews_after_fifteen_minutes_and_a_refresh_ignores_ttl_and_backo
         stored(Dataset::LmsAssign, "101", minutes(5), None),
         stored(Dataset::LmsCourse, "103", minutes(400 * 24 * 60), None),
         stored(Dataset::LmsAssign, "103", minutes(400 * 24 * 60), None),
-        stored(
-            Dataset::LmsCourse,
-            "104",
-            minutes(30),
-            Some(now() + Duration::minutes(10)),
-        ),
+        stored(Dataset::LmsCourse, "104", minutes(30), Some(now() + Duration::minutes(10))),
         stored(Dataset::LmsCourse, "102", minutes(60), None),
-        stored(
-            Dataset::LmsAssign,
-            "102",
-            minutes(60),
-            Some(now() + Duration::minutes(10)),
-        ),
+        stored(Dataset::LmsAssign, "102", minutes(60), Some(now() + Duration::minutes(10))),
         stored(Dataset::LmsEnrolment, "all", minutes(1), None),
         stored(Dataset::LmsDeadlines, "all", minutes(1), None),
     ]);
@@ -496,10 +441,7 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
     }
     // The finder's run is the year's, so its progress and retry are too.
     let plan_now = plan(&inputs, &facts(), &finder, &[]);
-    assert_eq!(
-        find(&plan_now, &courses).unwrap().group.scope.as_deref(),
-        Some("2026")
-    );
+    assert_eq!(find(&plan_now, &courses).unwrap().group.scope.as_deref(), Some("2026"));
     // A previewed year no followed file lists is the finder's all the same.
     let next_year = reference_key(COURSES_KIND, FileScope::AcademicYear(2027));
     let previewed = plan(&inputs, &facts(), &[View::Finder { year: 2027 }], &[]);
@@ -507,12 +449,8 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
     assert_eq!(read_next.priority, Priority::Interactive);
     assert!(find(&plan(&inputs, &facts(), &[], &[]), &next_year).is_none());
     // A day-old catalog is renewed in the background.
-    let (state_key, state) = stored(
-        Dataset::Reference,
-        &courses.key,
-        Some(now() - Duration::days(2)),
-        None,
-    );
+    let (state_key, state) =
+        stored(Dataset::Reference, &courses.key, Some(now() - Duration::days(2)), None);
     inputs.states.insert(state_key, state);
     inputs.references[0] = watch(&courses, Due::Stale);
     assert_eq!(
@@ -529,9 +467,7 @@ fn the_finder_reads_a_catalog_it_never_stored_first() {
 #[cfg(not(feature = "demo"))]
 #[tokio::test]
 async fn a_course_page_opened_before_the_enrolment_list_waits_for_it() {
-    let opens = [View::Course {
-        lms_course_id: 12470,
-    }];
+    let opens = [View::Course { lms_course_id: 12470 }];
     let outline = key(Dataset::LmsCourse, "12470");
     let assign = key(Dataset::LmsAssign, "12470");
     let enrolment = key(Dataset::LmsEnrolment, "all");
@@ -548,15 +484,9 @@ async fn a_course_page_opened_before_the_enrolment_list_waits_for_it() {
         find(plan, wanted).map(|candidate| (candidate.priority, candidate.held.clone()))
     };
     for waiting in [&outline, &assign] {
-        assert_eq!(
-            held(&before, waiting),
-            Some((Priority::Interactive, Some(Held::Prerequisite)))
-        );
+        assert_eq!(held(&before, waiting), Some((Priority::Interactive, Some(Held::Prerequisite))));
     }
-    assert_eq!(
-        held(&before, &enrolment),
-        Some((Priority::Interactive, None))
-    );
+    assert_eq!(held(&before, &enrolment), Some((Priority::Interactive, None)));
     let first = before
         .iter()
         .find(|candidate| candidate.lane == Lane::Moodle && candidate.held.is_none())
@@ -572,10 +502,7 @@ async fn a_course_page_opened_before_the_enrolment_list_waits_for_it() {
     listed.courses.push(course(12470, 2026, 3));
     let after = plan(&listed, &cellular, &opens, &[]);
     assert_eq!(held(&after, &outline), Some((Priority::Interactive, None)));
-    assert_eq!(
-        held(&after, &assign),
-        Some((Priority::Interactive, Some(Held::Prerequisite)))
-    );
+    assert_eq!(held(&after, &assign), Some((Priority::Interactive, Some(Held::Prerequisite))));
     assert!(find(&after, &enrolment).is_none());
     // A list without the course: nothing can read it, so nothing waits.
     listed.courses.clear();
@@ -587,28 +514,18 @@ async fn a_course_page_opened_before_the_enrolment_list_waits_for_it() {
     engine
         .settle_for_test(
             Lease::detached(&store, outline.clone()),
-            KeyEnd::NotEnrolled {
-                source: String::new(),
-            },
+            KeyEnd::NotEnrolled { source: String::new() },
         )
         .await;
     assert_eq!(failures(&store, &outline), 0);
-    assert_eq!(
-        last_run(&store),
-        ("waiting".to_string(), Some("not-enrolled".to_string()))
-    );
+    assert_eq!(last_run(&store), ("waiting".to_string(), Some("not-enrolled".to_string())));
     assert!(engine.snapshot().sources[0].failure.is_none());
 }
 
 #[cfg(not(feature = "demo"))]
 #[test]
 fn held_reasons_follow_the_shell_facts() {
-    let mut inputs = inputs(vec![stored(
-        Dataset::LmsDeadlines,
-        "all",
-        Some(now()),
-        None,
-    )]);
+    let mut inputs = inputs(vec![stored(Dataset::LmsDeadlines, "all", Some(now()), None)]);
     // 教務 grades were never read.
     inputs.states.remove(&key(Dataset::KyomuPage, "grades"));
     inputs.references = vec![ReferenceWatch {
@@ -645,11 +562,7 @@ fn held_reasons_follow_the_shell_facts() {
             Some(Held::Resetting),
         ),
         (cellular.clone(), None, Some(Held::Cellular)),
-        (
-            with(&|f| f.power_saver = true),
-            None,
-            Some(Held::PowerSaver),
-        ),
+        (with(&|f| f.power_saver = true), None, Some(Held::PowerSaver)),
         (with(&|f| f.presence.foreground = false), None, None),
         (
             with(&|f| f.presence.suspended = true),
@@ -657,17 +570,9 @@ fn held_reasons_follow_the_shell_facts() {
             Some(Held::Background),
         ),
     ] {
-        assert_eq!(
-            held(&inputs, &facts, &deadlines),
-            Some(manual),
-            "manual deadlines"
-        );
+        assert_eq!(held(&inputs, &facts, &deadlines), Some(manual), "manual deadlines");
         for key in [&grades, &calendar] {
-            assert_eq!(
-                held(&inputs, &facts, key),
-                Some(automatic.clone()),
-                "{key:?}"
-            );
+            assert_eq!(held(&inputs, &facts, key), Some(automatic.clone()), "{key:?}");
         }
     }
     let mut allowed = inputs.clone();
@@ -708,21 +613,10 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
     ]);
     inputs.states.remove(&grades);
     let held = |credentials: &Credentials, wanted: &Key| {
-        let plan = plan_with(
-            &inputs,
-            &facts(),
-            credentials,
-            &[],
-            std::slice::from_ref(&enrolment),
-        );
+        let plan = plan_with(&inputs, &facts(), credentials, &[], std::slice::from_ref(&enrolment));
         find(&plan, wanted).map(|candidate| candidate.held.clone())
     };
-    let science = |wait| {
-        Some(Some(Held::Account {
-            profile: Science,
-            wait,
-        }))
-    };
+    let science = |wait| Some(Some(Held::Account { profile: Science, wait }));
     for wanted in [&deadlines, &enrolment, &grades] {
         assert_eq!(held(&credentials(), wanted), Some(None), "{wanted}");
     }
@@ -771,10 +665,7 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
         ..credentials()
     };
     assert_eq!(held(&paused, &deadlines), Some(None));
-    assert_eq!(
-        held(&paused, &enrolment),
-        science(AccountWait::Paused { until })
-    );
+    assert_eq!(held(&paused, &enrolment), science(AccountWait::Paused { until }));
     let over = Credentials {
         science: gone(SignInAdmission::Paused {
             until: now() - Duration::seconds(1),
@@ -822,10 +713,7 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
     let waited = |until| Facts {
         waited: HashMap::from([(
             (enrolment.clone(), Depth::Light),
-            Waited {
-                version: 1,
-                held: wait(until),
-            },
+            Waited { version: 1, held: wait(until) },
         )]),
         ..facts()
     };
@@ -842,19 +730,11 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
         Some((Depth::Light, None))
     );
     assert_eq!(
-        held(
-            &waited(until),
-            &credentials(),
-            std::slice::from_ref(&enrolment),
-            &enrolment
-        ),
+        held(&waited(until), &credentials(), std::slice::from_ref(&enrolment), &enrolment),
         Some((Depth::Full, None))
     );
     let ran_out = waited(now() - Duration::seconds(1));
-    assert_eq!(
-        held(&ran_out, &credentials(), &[], &enrolment),
-        Some((Depth::Light, None))
-    );
+    assert_eq!(held(&ran_out, &credentials(), &[], &enrolment), Some((Depth::Light, None)));
 }
 
 /// A REST function the token cannot serve moves only the keys that call it
@@ -874,24 +754,13 @@ fn a_function_the_token_cannot_serve_moves_only_its_keys_to_the_cookie() {
     // The full enrolment reads on the session whatever the token knows; a
     // token the LMS offers none of is not launched for again.
     let enrolment = key(Dataset::LmsEnrolment, "all");
+    assert_eq!(school::via(&enrolment, Depth::Full, &TokenFact::Unchecked), Via::Cookie);
     assert_eq!(
-        school::via(&enrolment, Depth::Full, &TokenFact::Unchecked),
-        Via::Cookie
-    );
-    assert_eq!(
-        school::via(
-            &deadlines,
-            Depth::Light,
-            &TokenFact::Absent { launchable: true }
-        ),
+        school::via(&deadlines, Depth::Light, &TokenFact::Absent { launchable: true }),
         Via::Token
     );
     assert_eq!(
-        school::via(
-            &deadlines,
-            Depth::Light,
-            &TokenFact::Absent { launchable: false }
-        ),
+        school::via(&deadlines, Depth::Light, &TokenFact::Absent { launchable: false }),
         Via::Cookie
     );
     // The session gone and unrecoverable: the course waits, the deadlines
@@ -906,10 +775,7 @@ fn a_function_the_token_cannot_serve_moves_only_its_keys_to_the_cookie() {
         ..credentials()
     };
     let plan = plan_with(&inputs, &facts(), &refused, &[], &[]);
-    assert!(matches!(
-        find(&plan, &course).unwrap().held,
-        Some(Held::Account { .. })
-    ));
+    assert!(matches!(find(&plan, &course).unwrap().held, Some(Held::Account { .. })));
     assert_eq!(find(&plan, &deadlines).unwrap().held, None);
 }
 
@@ -1010,10 +876,7 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
 
     let leased = first.key.clone();
     engine
-        .settle_for_test(
-            first,
-            KeyEnd::failed(ReadFailure::Network, "", "unreachable"),
-        )
+        .settle_for_test(first, KeyEnd::failed(ReadFailure::Network, "", "unreachable"))
         .await;
     let snapshot = engine.snapshot();
     let run = reference_runs(&snapshot)[0];
@@ -1024,10 +887,7 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
     assert_eq!(snapshot.sources[2].failure.as_ref().unwrap().keys_failed, 1);
     // The failure backed the key off and left one run row.
     let state = app_local::test_support::key_state(&store, &leased).unwrap();
-    assert_eq!(
-        (state.failures, state.last_error.as_ref()),
-        (1, Some(&ReadFailure::Network))
-    );
+    assert_eq!((state.failures, state.last_error.as_ref()), (1, Some(&ReadFailure::Network)));
 
     // A second press within 30 s joins the first, though the read failed.
     engine.refresh_for_test(Scope::References);
@@ -1050,10 +910,7 @@ async fn the_plan_follows_the_stored_subscriptions() {
         use app_rules::freshness::reference::{parse_key, FileScope, Validator, PUBLIC_INDEX};
         // These keys were already persisted before the rules moved crates.
         let map = key(Dataset::Reference, "campus-map/v3");
-        assert_eq!(
-            parse_key(&map.key),
-            Some(("campus-map".into(), FileScope::Campus))
-        );
+        assert_eq!(parse_key(&map.key), Some(("campus-map".into(), FileScope::Campus)));
         assert!(parse_key("campus-map/v1").is_none());
         assert!(find(&plan, &map).is_some());
         assert!(find(&plan, &key(Dataset::Reference, "rooms/v1")).is_some());
@@ -1167,10 +1024,7 @@ async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
     engine.settle_for_test(earlier, KeyEnd::Stale).await;
     let plan = engine.evaluate_now().await;
     assert!(find(&plan, &registrations).is_none());
-    assert_eq!(
-        find(&plan, &declared).map(|read| read.priority),
-        Some(Priority::Interactive)
-    );
+    assert_eq!(find(&plan, &declared).map(|read| read.priority), Some(Priority::Interactive));
     let confirmation = engine.lease_for_test(Lane::Kyomu).unwrap();
     assert_eq!(confirmation.key, declared);
     land(&confirmation, &[&registrations, &declared]).unwrap();
@@ -1178,10 +1032,7 @@ async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
         .settle_for_test(confirmation, KeyEnd::Done { changed: 0 })
         .await;
     let plan = engine.evaluate_now().await;
-    assert!(
-        find(&plan, &registrations).is_none(),
-        "answered beside declared"
-    );
+    assert!(find(&plan, &registrations).is_none(), "answered beside declared");
     assert!(find(&plan, &declared).is_none());
 
     // A second visit can make another change inside the button's join
@@ -1239,17 +1090,13 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
     let report = |hint| {
         std::thread::scope(|threads| threads.spawn(|| engine.hint(hint)).join().unwrap());
     };
-    report(Hint::Network {
-        network: Network::Offline,
-    });
+    report(Hint::Network { network: Network::Offline });
     let plan = engine.evaluate_now().await;
     assert_eq!(find(&plan, &page).unwrap().held, Some(Held::Offline));
     assert!(engine.lease_for_test(Lane::Kyomu).is_none());
     assert!(http.paused_until(Host::Kyomu).is_some());
     report(Hint::Suspend);
-    report(Hint::Network {
-        network: Network::Wifi,
-    });
+    report(Hint::Network { network: Network::Wifi });
     let plan = engine.evaluate_now().await;
     assert_eq!(find(&plan, &page).unwrap().held, Some(Held::Background));
     assert!(http.paused_until(Host::Kyomu).is_none());
@@ -1308,31 +1155,18 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
 
     // A sign-in that found the shell offline sent nothing: no failure, and
     // the refresh button's press stays for when the network is back.
-    engine.refresh_for_test(Scope::Site {
-        site: SchoolSite::Kyomu,
-    });
+    engine.refresh_for_test(Scope::Site { site: SchoolSite::Kyomu });
     engine.evaluate_now().await;
     let offline = engine.lease_for_test(Lane::Kyomu).unwrap();
     let pressed = offline.key.clone();
     engine
-        .settle_for_test(
-            offline,
-            KeyEnd::Offline {
-                source: String::new(),
-            },
-        )
+        .settle_for_test(offline, KeyEnd::Offline { source: String::new() })
         .await;
     assert_eq!(failures(&store, &pressed), 0);
-    assert_eq!(
-        last_run(&store),
-        ("waiting".to_string(), Some("offline".to_string()))
-    );
+    assert_eq!(last_run(&store), ("waiting".to_string(), Some("offline".to_string())));
     let plan = engine.evaluate_now().await;
     let again = find(&plan, &pressed).unwrap();
-    assert_eq!(
-        (again.priority, again.held.clone()),
-        (Priority::Interactive, None)
-    );
+    assert_eq!((again.priority, again.held.clone()), (Priority::Interactive, None));
 }
 
 #[tokio::test]
@@ -1398,31 +1232,21 @@ fn hints_read_the_shapes_the_desktop_sends() {
         (
             json!({"kind":"open","view":course}),
             Hint::Open {
-                view: View::Course {
-                    lms_course_id: 12345,
-                },
+                view: View::Course { lms_course_id: 12345 },
             },
         ),
         (
             json!({"kind":"refresh","scope":course}),
             Hint::Refresh {
-                scope: Scope::Course {
-                    lms_course_id: 12345,
-                },
+                scope: Scope::Course { lms_course_id: 12345 },
             },
         ),
         (
             json!({"kind":"refresh","scope":{"kind":"timetable"}}),
-            Hint::Refresh {
-                scope: Scope::Timetable,
-            },
+            Hint::Refresh { scope: Scope::Timetable },
         ),
     ] {
-        assert_eq!(
-            serde_json::from_value::<Hint>(input.clone()).unwrap(),
-            expected,
-            "{input}"
-        );
+        assert_eq!(serde_json::from_value::<Hint>(input.clone()).unwrap(), expected, "{input}");
     }
 }
 
@@ -1444,14 +1268,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     ]);
     let next = |opens: &[View], facts: &Facts| {
         let plan = plan(&inputs, facts, opens, &[]);
-        planner::next_due(
-            &inputs,
-            facts.presence.foreground,
-            &plan,
-            opens,
-            &HashMap::new(),
-            now(),
-        )
+        planner::next_due(&inputs, facts.presence.foreground, &plan, opens, &HashMap::new(), now())
     };
     // The deadlines key goes stale at its two-hour TTL; the enrolment list
     // backs off for twenty minutes, sooner.
@@ -1488,12 +1305,7 @@ fn announcements_poll_on_cellular_only_while_in_the_foreground() {
     facts.presence.foreground = false;
     assert!(find(&plan(&inputs, &facts, &[], &[]), &announcements).is_none());
 
-    let (key, state) = stored(
-        Dataset::Announcements,
-        &announcements.key,
-        Some(now()),
-        None,
-    );
+    let (key, state) = stored(Dataset::Announcements, &announcements.key, Some(now()), None);
     inputs.states.insert(key, state);
     let next =
         |foreground| planner::next_due(&inputs, foreground, &[], &[], &HashMap::new(), now());
@@ -1516,17 +1328,13 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
         account: None,
         deadline: std::time::Duration::from_secs(5),
     };
-    engine.hint(Hint::Network {
-        network: Network::Offline,
-    });
+    engine.hint(Hint::Network { network: Network::Offline });
     let held = engine
         .read_submission(request("a"), || Box::pin(std::future::pending()))
         .await;
     assert!(matches!(held, Err(ReadRefused::Held(Held::Offline))));
 
-    engine.hint(Hint::Network {
-        network: Network::Wifi,
-    });
+    engine.hint(Hint::Network { network: Network::Wifi });
     let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let release = Arc::new(tokio::sync::Notify::new());
     let read = |engine: PlanEngine| {
@@ -1548,14 +1356,8 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
     let second = tokio::spawn(read(engine.clone()));
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     release.notify_one();
-    assert!(matches!(
-        first.await.unwrap(),
-        Ok(Err(TransportError::SignInRequired))
-    ));
-    assert!(matches!(
-        second.await.unwrap(),
-        Ok(Err(TransportError::SignInRequired))
-    ));
+    assert!(matches!(first.await.unwrap(), Ok(Err(TransportError::SignInRequired))));
+    assert!(matches!(second.await.unwrap(), Ok(Err(TransportError::SignInRequired))));
     assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
 
     let _admission = engine.close_admission().await;
@@ -1683,10 +1485,7 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
     entered.await.unwrap();
     assert!(!engine.wait_quiet(Elapsed::from_secs(25)).await);
     assert!(engine.end_opportunity("mobile", OpportunityEnd::Finished));
-    assert!(matches!(
-        running.await.unwrap(),
-        Err(ReadRefused::Cancelled)
-    ));
+    assert!(matches!(running.await.unwrap(), Err(ReadRefused::Cancelled)));
     assert!(matches!(
         engine
             .read_submission(request(), || Box::pin(std::future::pending()))
@@ -1759,9 +1558,7 @@ async fn a_suspended_engine_runs_only_what_its_opportunity_allows() {
     engine.prepare_background_start();
     // This exercises opportunity admission. Keep the real reference refresh
     // out of its quiet window by reporting an offline connection.
-    engine.hint(Hint::Network {
-        network: Network::Offline,
-    });
+    engine.hint(Hint::Network { network: Network::Offline });
     let local = Once::new(BackgroundWork::Local, DateTime::UNIX_EPOCH);
     let network = Once::new(BackgroundWork::Network, DateTime::UNIX_EPOCH);
     engine.register(local.clone());
@@ -1851,10 +1648,8 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
         String::new(),
     ));
     assert_eq!(kind, ReadFailure::Parse);
-    let (kind, gpa) = reason(school::net_end(
-        app_school::hosts::NetError::Http(500),
-        String::new(),
-    ));
+    let (kind, gpa) =
+        reason(school::net_end(app_school::hosts::NetError::Http(500), String::new()));
     assert_eq!(kind, ReadFailure::Http(500));
     assert!(matches!(
         school::net_end(
@@ -1920,18 +1715,8 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
             .unwrap()
             .scopes
     };
-    assert_eq!(
-        scopes_for("kyomu"),
-        &[Scope::Site {
-            site: SchoolSite::Kyomu,
-        }]
-    );
-    assert_eq!(
-        scopes_for("lms"),
-        &[Scope::Site {
-            site: SchoolSite::ScienceLms,
-        }]
-    );
+    assert_eq!(scopes_for("kyomu"), &[Scope::Site { site: SchoolSite::Kyomu }]);
+    assert_eq!(scopes_for("lms"), &[Scope::Site { site: SchoolSite::ScienceLms }]);
 
     let run = |target: Key, scope: Option<&str>| {
         let failed = FailedKey {
@@ -1955,10 +1740,7 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
     assert!(run(key(Dataset::LmsCourse, "42"), Some("wrong")).is_none());
     // The finder's catalog run retries as that year's catalog, and a
     // malformed year names none.
-    assert_eq!(
-        run(current.clone(), Some("2026")),
-        Some(vec![Scope::Catalog { year: 2026 }])
-    );
+    assert_eq!(run(current.clone(), Some("2026")), Some(vec![Scope::Catalog { year: 2026 }]));
     let queued: HashSet<_> = keys::scope_keys(&Scope::Catalog { year: 2026 }, &inputs, now())
         .into_iter()
         .map(|(key, _)| key)
@@ -1967,16 +1749,11 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
     assert!(run(current, Some("26")).is_none());
     assert_eq!(
         run(Key::lms_deadlines(), None),
-        Some(vec![Scope::Site {
-            site: SchoolSite::ScienceLms
-        }])
+        Some(vec![Scope::Site { site: SchoolSite::ScienceLms }])
     );
     assert_eq!(
         run(key(Dataset::LmsHistory, "2025-08"), None),
-        Some(vec![Scope::LmsHistory {
-            year: 2025,
-            month: 8
-        }])
+        Some(vec![Scope::LmsHistory { year: 2025, month: 8 }])
     );
     assert_eq!(
         run(key(Dataset::Reference, "calendar/2026"), None),
@@ -2005,10 +1782,7 @@ fn every_visible_dataset_has_its_sync_labels_in_every_catalog() {
         // Each 教務Web page has a name in the catalogs, so a page in
         // progress never shows its identifier.
         for page in app_rules::school::kyomu::PAGES.map(|page| page.kind) {
-            assert!(
-                catalog[format!("syncStatus.kyomuPage.{page}")].is_string(),
-                "{page}"
-            );
+            assert!(catalog[format!("syncStatus.kyomuPage.{page}")].is_string(), "{page}");
         }
     }
 }
@@ -2044,27 +1818,16 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         snapshot_of(batches, resetting, &HashMap::new(), &inputs).attention
     };
     let primary = build(&batches, false);
-    assert_eq!(
-        primary.primary,
-        Some(SyncWork::Active {
-            run: "visible".into(),
-        })
-    );
+    assert_eq!(primary.primary, Some(SyncWork::Active { run: "visible".into() }));
     assert!(primary.busy);
-    assert!(matches!(
-        primary.problem,
-        Some(SyncAttentionProblem::Account { .. })
-    ));
+    assert!(matches!(primary.problem, Some(SyncAttentionProblem::Account { .. })));
 
     let primary = build(&batches[..2], false);
     assert_eq!(primary.primary, Some(SyncWork::Problem));
     assert!(!primary.busy);
     assert!(matches!(
         primary.problem,
-        Some(SyncAttentionProblem::Account {
-            profile: Science,
-            ..
-        })
+        Some(SyncAttentionProblem::Account { profile: Science, .. })
     ));
     assert_eq!(
         build(&batches, true),
@@ -2081,18 +1844,11 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
         Some(Held::Cellular),
     )];
     let attention = build(&waiting, false);
-    assert_eq!(
-        attention.primary,
-        Some(SyncWork::Held {
-            run: "waiting".into(),
-        })
-    );
+    assert_eq!(attention.primary, Some(SyncWork::Held { run: "waiting".into() }));
     assert!(!attention.busy);
-    assert!(
-        matches!(attention.problem, Some(SyncAttentionProblem::SourceFailed {
+    assert!(matches!(attention.problem, Some(SyncAttentionProblem::SourceFailed {
             retry: Some(RetryPlan { scopes }), ..
-        }) if scopes == [Scope::Site { site: SchoolSite::Kyomu }])
-    );
+        }) if scopes == [Scope::Site { site: SchoolSite::Kyomu }]));
 
     // The school closed the site the page failed on: the failure waits with
     // the rest, and the maintenance is what shows once nothing runs. What
@@ -2124,12 +1880,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     for batches in [&[][..], &paused] {
         let attention = closed(batches);
         assert_eq!(attention.problem, None);
-        assert_eq!(
-            attention.primary,
-            Some(SyncWork::Maintenance {
-                source: "kyomu".into()
-            })
-        );
+        assert_eq!(attention.primary, Some(SyncWork::Maintenance { source: "kyomu".into() }));
     }
     assert_eq!(closed(&batches[1..2]).primary, Some(SyncWork::Problem));
 }
@@ -2141,12 +1892,8 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
 fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
     let catalogs = catalogs();
     let reason = |kind: &str| {
-        let mut state = stored(
-            Dataset::Reference,
-            "calendar/2026",
-            None,
-            Some(now() + Duration::minutes(5)),
-        );
+        let mut state =
+            stored(Dataset::Reference, "calendar/2026", None, Some(now() + Duration::minutes(5)));
         state.1.last_error = Some(ReadFailure::from_stored(kind));
         let inputs = inputs(vec![state]);
         snapshot_of(&[], false, &HashMap::new(), &inputs)

@@ -72,21 +72,14 @@ pub(super) fn decide(facts: &StatusFacts<'_>) -> DataStatus {
     } else if matches!(
         facts.session,
         Some(SchoolSessionState::Refused | SchoolSessionState::NeedsWeb)
-    ) || matches!(
-        held,
-        Some(Held::Account {
-            wait: AccountWait::Person,
-            ..
-        })
-    ) {
+    ) || matches!(held, Some(Held::Account { wait: AccountWait::Person, .. }))
+    {
         DataState::NeedsYou
     } else if held == Some(&Held::Offline) {
         // Offline explains a failed read; its retry waits for the network.
         DataState::Offline
     } else if let Some(failure) = facts.failure {
-        DataState::Failed {
-            failure: failure.clone(),
-        }
+        DataState::Failed { failure: failure.clone() }
     } else if let Some(held) = held {
         DataState::Waiting { held: held.clone() }
     } else if facts.checked_at.is_none() {

@@ -137,10 +137,7 @@ impl Fixture {
                 device_name: Some("Test device".into()),
                 ..config(&root)
             },
-            Ports {
-                cloud,
-                ..Default::default()
-            },
+            Ports { cloud, ..Default::default() },
         )
         .await
         .unwrap();
@@ -260,10 +257,7 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
         study_enrollments: Vec::new(),
     };
     let committed = f.commit(mutation.clone()).await.unwrap();
-    assert_eq!(
-        f.records(&[]).await["academicProfile"]["admissionYear"],
-        2026
-    );
+    assert_eq!(f.records(&[]).await["academicProfile"]["admissionYear"], 2026);
     // Sync snapshots stream on the same channel; the mutation's own event is
     // the workspace change.
     let event = next_event(&events, "workspace-changed", 5).await;
@@ -278,26 +272,21 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
         event.payload.0
     );
     // The commit answers the changes its event names.
-    assert_eq!(
-        serde_json::to_value(&committed.changes).unwrap(),
-        event.payload.0["changes"]
-    );
+    assert_eq!(serde_json::to_value(&committed.changes).unwrap(), event.payload.0["changes"]);
     // The same intent again changes no row. Independent sync progress may
     // arrive after the mutation's event; a write that changed nothing must
     // emit no additional workspace change.
     assert!(f.commit(mutation).await.unwrap().changes.is_empty());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(20), async {
-            loop {
-                let StreamUpdate::Event { event } = events.next().await.unwrap() else {
-                    panic!("event stream ended")
-                };
-                assert_ne!(event.name, "workspace-changed");
-            }
-        })
-        .await
-        .is_err()
-    );
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), async {
+        loop {
+            let StreamUpdate::Event { event } = events.next().await.unwrap() else {
+                panic!("event stream ended")
+            };
+            assert_ne!(event.name, "workspace-changed");
+        }
+    })
+    .await
+    .is_err());
     let result = f
         .query(vec![
             WorkspaceQuery::Today {
@@ -390,14 +379,8 @@ async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
     while rx.borrow_and_update().is_none() {
         rx.changed().await.unwrap();
     }
-    assert!(matches!(
-        op.status().unwrap(),
-        OperationStatus::Completed { .. }
-    ));
-    assert_eq!(
-        f.records(&[]).await["academicProfile"]["admissionYear"],
-        2025
-    );
+    assert!(matches!(op.status().unwrap(), OperationStatus::Completed { .. }));
+    assert_eq!(f.records(&[]).await["academicProfile"]["admissionYear"], 2025);
     f.finish().await;
 }
 #[tokio::test]
@@ -411,10 +394,7 @@ async fn stream_lag_and_disposal_are_recoverable() {
             .publish("fixture", json!({"n":n}))
             .unwrap();
     }
-    assert!(matches!(
-        stream.next().await.unwrap(),
-        StreamUpdate::SnapshotRequired { .. }
-    ));
+    assert!(matches!(stream.next().await.unwrap(), StreamUpdate::SnapshotRequired { .. }));
     assert!(f.records(&[]).await.is_object());
     stream.unsubscribe().unwrap();
     assert!(refused(&stream.next().await, ErrorCode::Stopped));
@@ -439,16 +419,10 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
             .await,
         ErrorCode::Timeout
     ));
-    assert!(refused(
-        &cancellable.await_result().await,
-        ErrorCode::Cancelled
-    ));
+    assert!(refused(&cancellable.await_result().await, ErrorCode::Cancelled));
     gate.notify_one();
     f.session.shutdown().await.unwrap();
-    assert!(matches!(
-        write.await_result().await.unwrap(),
-        OperationResult::Committed { .. }
-    ));
+    assert!(matches!(write.await_result().await.unwrap(), OperationResult::Committed { .. }));
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
     assert!(refused(
@@ -463,9 +437,7 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
     let f = Fixture::new().await;
     let bad = f
         .session
-        .start(false, |_, _| async move {
-            panic!("test-only owned worker panic")
-        })
+        .start(false, |_, _| async move { panic!("test-only owned worker panic") })
         .unwrap();
     assert!(refused(&bad.await_result().await, ErrorCode::Internal));
     // Core still answers after the worker's panic.
@@ -505,10 +477,7 @@ fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
         ErrorCode::InvalidInput
     ));
     // The same mismatch on the way out is Core's fault, not the caller's.
-    assert!(refused(
-        &crate::json::project::<_, [u8; 2]>(vec![1]),
-        ErrorCode::Internal
-    ));
+    assert!(refused(&crate::json::project::<_, [u8; 2]>(vec![1]), ErrorCode::Internal));
 }
 
 #[test]
@@ -573,9 +542,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
         generation: 3,
         resetting: false,
         attention: sync::SyncAttention {
-            primary: Some(sync::SyncWork::Held {
-                run: "run-1".into(),
-            }),
+            primary: Some(sync::SyncWork::Held { run: "run-1".into() }),
             problem: Some(sync::SyncAttentionProblem::Account {
                 profile: app_core::school::SchoolAuthProfile::TokyoTech,
                 presentation: None,
@@ -614,9 +581,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             kind: "calendar".into(),
             year: Some(2026),
             status: sync::DataStatus {
-                state: sync::DataState::Waiting {
-                    held: sync::Held::Cellular,
-                },
+                state: sync::DataState::Waiting { held: sync::Held::Cellular },
                 checked_at: Some(retry),
                 changed_at: None,
             },
@@ -636,16 +601,9 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             view: sync::View::Course { lms_course_id: 123 }
         }
     );
-    let network: sync::Hint = crate::json::project_input(Hint::Network {
-        network: SyncNetwork::Cellular,
-    })
-    .unwrap();
-    assert_eq!(
-        network,
-        sync::Hint::Network {
-            network: sync::Network::Cellular
-        }
-    );
+    let network: sync::Hint =
+        crate::json::project_input(Hint::Network { network: SyncNetwork::Cellular }).unwrap();
+    assert_eq!(network, sync::Hint::Network { network: sync::Network::Cellular });
 }
 
 #[test]
@@ -807,10 +765,7 @@ async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks(
         site: SchoolSite::ScienceLms,
         generation: 1,
     };
-    assert!(refused(
-        &events.history_changed(browser_id, true, false),
-        ErrorCode::Stopped
-    ));
+    assert!(refused(&events.history_changed(browser_id, true, false), ErrorCode::Stopped));
     drop(session);
     drop(events);
     drop(browser);
@@ -822,10 +777,7 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
     let operation = f.session.scan_matrix(vec![1, 2, 3]).unwrap();
-    assert!(refused(
-        &operation.await_result().await,
-        ErrorCode::MatrixUnreadable
-    ));
+    assert!(refused(&operation.await_result().await, ErrorCode::MatrixUnreadable));
     // Core's own events, such as a sync snapshot, may arrive first.
     let event = next_event(&events, "ocr-progress", 5).await;
     assert_eq!(event.payload.0["operationId"], operation.id());
@@ -887,10 +839,7 @@ async fn transfer(session: &Session, direction: Direction) {
     let mut state = cloud_op(session.sync_cloud(direction.clone()).unwrap()).await;
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            assert!(
-                state.providers.iter().all(|p| p.failure.is_none()),
-                "{state:?}"
-            );
+            assert!(state.providers.iter().all(|p| p.failure.is_none()), "{state:?}");
             let pending = state.tasks.iter().any(|task| {
                 std::mem::discriminant(&task.direction) == std::mem::discriminant(&direction)
                     && task
@@ -963,10 +912,7 @@ impl crate::ports::NativeDriveTokens for AccountTokens {
             return Err(SdkError::new(ErrorCode::Cancelled, "closed"));
         }
         if self.decline.load(Ordering::SeqCst) {
-            return Err(SdkError::new(
-                ErrorCode::DriveSignInRequired,
-                "consent declined",
-            ));
+            return Err(SdkError::new(ErrorCode::DriveSignInRequired, "consent declined"));
         }
         Ok("token".into())
     }
@@ -1010,10 +956,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     };
     let session = restart().await.unwrap();
     assert!(session.capabilities().unwrap().cloud);
-    assert_eq!(
-        drive(&cloud_op(session.cloud_state().unwrap()).await),
-        (false, None)
-    );
+    assert_eq!(drive(&cloud_op(session.cloud_state().unwrap()).await), (false, None));
 
     tokens.decline.store(true, Ordering::SeqCst);
     let declined = set_drive(&session, true).await;

@@ -102,8 +102,8 @@ pub(crate) fn route(
                 }
                 Some(row) if row.kind == occurrence::OccurrenceKind::Course => row
                     .course_id
-                    .map_or(WidgetRoute::UnavailableCourse, |course_id| {
-                        WidgetRoute::Course { course_id }
+                    .map_or(WidgetRoute::UnavailableCourse, |course_id| WidgetRoute::Course {
+                        course_id,
                     }),
                 _ => WidgetRoute::UnavailableCourse,
             }

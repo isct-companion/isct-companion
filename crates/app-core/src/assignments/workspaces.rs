@@ -119,10 +119,7 @@ impl AssignmentWorkspaces {
         let cmid = row.lms_cmid.ok_or_else(|| {
             WorkspaceError::Input("This assignment is not an LMS assignment.".into())
         })?;
-        Ok(submission::LmsModule {
-            cmid,
-            course: row.lms_course_id,
-        })
+        Ok(submission::LmsModule { cmid, course: row.lms_course_id })
     }
 
     /// The folder of an assignment's course (`course_folder`). An assignment
@@ -159,10 +156,7 @@ impl AssignmentWorkspaces {
     /// The workspace and main action for one assignment.
     pub fn hand_in(&self, assignment: &str) -> Result<HandInView, WorkspaceError> {
         let (detail, _) = self.detail(assignment)?;
-        Ok(HandInView::of(
-            self.find(assignment)?,
-            detail.hand_in_availability,
-        ))
+        Ok(HandInView::of(self.find(assignment)?, detail.hand_in_availability))
     }
 
     /// Resolve eligibility and the LMS destination from the current store before
@@ -194,23 +188,14 @@ impl AssignmentWorkspaces {
         let (detail, course_title) = self.detail(assignment)?;
         let course = self.known_folder(assignment)?;
         if let Some(workspace) = workspaces.find(&course, assignment)? {
-            return Ok(CreatedWorkspace {
-                workspace,
-                missing: Vec::new(),
-            });
+            return Ok(CreatedWorkspace { workspace, missing: Vec::new() });
         }
         let materials = self.files.materials_at(workspaces.root().to_owned());
         let mut saved = Vec::new();
         let mut missing = Vec::new();
         for attachment in &detail.attachments {
             let reason = match materials
-                .open(
-                    detail.course_id.clone(),
-                    attachment.url.clone(),
-                    true,
-                    false,
-                    None,
-                )
+                .open(detail.course_id.clone(), attachment.url.clone(), true, false, None)
                 .await
             {
                 // A ZIP opens as `Archive` so readers can browse it; the
@@ -305,11 +290,7 @@ pub(crate) fn brief(
                 .find(|missing| missing.name == attachment.name)
             {
                 Some(missing) => {
-                    format!(
-                        "- {} (not downloaded: {})",
-                        attachment.name,
-                        missing.reason.name()
-                    )
+                    format!("- {} (not downloaded: {})", attachment.name, missing.reason.name())
                 }
                 None => format!("- {}", attachment.name),
             }

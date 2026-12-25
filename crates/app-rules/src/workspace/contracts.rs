@@ -468,9 +468,7 @@ impl ScheduleChange {
                 .ok()
                 .is_none_or(|value| value.format("%H:%M").to_string() != *clock)
             {
-                return Err(RuleError::InvalidInput(
-                    "Choose a valid time in HH:MM format.".into(),
-                ));
+                return Err(RuleError::InvalidInput("Choose a valid time in HH:MM format.".into()));
             }
         }
         if start
@@ -673,16 +671,8 @@ contract!(CourseFilePolicy { pub auto_download_limit_mb: IntegerPolicy, pub rete
 
 pub fn course_file_policy() -> CourseFilePolicy {
     CourseFilePolicy {
-        auto_download_limit_mb: IntegerPolicy {
-            default: 20,
-            min: 1,
-            max: 1024,
-        },
-        retention_days: IntegerPolicy {
-            default: 30,
-            min: 1,
-            max: 3650,
-        },
+        auto_download_limit_mb: IntegerPolicy { default: 20, min: 1, max: 1024 },
+        retention_days: IntegerPolicy { default: 30, min: 1, max: 3650 },
     }
 }
 

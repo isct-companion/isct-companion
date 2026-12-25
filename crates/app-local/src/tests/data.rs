@@ -110,10 +110,7 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
     let workspace = store.load_workspace().unwrap();
     assert_eq!(workspace["settings"]["cloud"]["provider"], "none");
     store.put_workspace_setting("cloud", cloud).unwrap();
-    assert_eq!(
-        store.load_workspace().unwrap()["settings"]["cloud"]["provider"],
-        "none"
-    );
+    assert_eq!(store.load_workspace().unwrap()["settings"]["cloud"]["provider"], "none");
 }
 
 #[test]
@@ -146,18 +143,9 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
             .count(),
         1
     );
-    assert_eq!(
-        a.user_rows("personal_events").unwrap(),
-        b.user_rows("personal_events").unwrap()
-    );
-    assert_eq!(
-        a.load_workspace().unwrap()["settings"]["density"],
-        "compact"
-    );
-    assert_eq!(
-        b.load_workspace().unwrap()["settings"]["density"],
-        "comfortable"
-    );
+    assert_eq!(a.user_rows("personal_events").unwrap(), b.user_rows("personal_events").unwrap());
+    assert_eq!(a.load_workspace().unwrap()["settings"]["density"], "compact");
+    assert_eq!(b.load_workspace().unwrap()["settings"]["density"], "comfortable");
     assert_eq!(
         latest["tables"]["personal_events"]
             .as_array()
@@ -282,10 +270,7 @@ fn checked_record_mutations_reject_stale_writers() {
     let next = save(same, 2).unwrap();
     assert_eq!(next["rev"], 3);
     let stored = store.user_rows("personal_events").unwrap();
-    assert_eq!(
-        crate::test_support::row(&stored, id)["title"],
-        "Edited again"
-    );
+    assert_eq!(crate::test_support::row(&stored, id)["title"], "Edited again");
 }
 
 /// One internal id per course (`course_keys`). A source first seen without
@@ -301,10 +286,7 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     let transaction = connection.transaction().unwrap();
     let early = resolve_course_id(&transaction, "lms", "42", 2026, None, None).unwrap();
     // No offering: a temporary id, marked so no formal id is one.
-    assert!(
-        early.starts_with('u') && !course_ids::is_formal(&early),
-        "{early}"
-    );
+    assert!(early.starts_with('u') && !course_ids::is_formal(&early), "{early}");
     let record = |table: &str, id: &str, value: Value| {
         upsert_row(
             &transaction,
@@ -331,20 +313,10 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
         "mark",
         json!({"targetKey": format!("{early}-weekly-0-2026-10-05"), "targetKind": "course", "mark": "exam", "hidden": false}),
     );
-    record(
-        "assignments",
-        "work",
-        json!({"courseId": early, "title": "Work"}),
-    );
-    let official = resolve_course_id(
-        &transaction,
-        "kyomu",
-        "202602440",
-        2026,
-        Some("202602440"),
-        None,
-    )
-    .unwrap();
+    record("assignments", "work", json!({"courseId": early, "title": "Work"}));
+    let official =
+        resolve_course_id(&transaction, "kyomu", "202602440", 2026, Some("202602440"), None)
+            .unwrap();
     assert_ne!(official, early);
     let session = format!("{official}-weekly-0-2026-10-05");
     record(
@@ -376,16 +348,9 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     );
     let value = |table: &str, id: &str| -> (Value, i64) {
         transaction
-            .query_row(
-                &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-                [id],
-                |row| {
-                    Ok((
-                        serde_json::from_str(&row.get::<_, String>(0)?).unwrap(),
-                        row.get(1)?,
-                    ))
-                },
-            )
+            .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [id], |row| {
+                Ok((serde_json::from_str(&row.get::<_, String>(0)?).unwrap(), row.get(1)?))
+            })
             .unwrap()
     };
     let (plan, revision) = value("plan_items", "plan");
@@ -408,15 +373,8 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
 
     // Resolving known keys again changes nothing and keeps the id.
     assert_eq!(
-        resolve_course_id(
-            &transaction,
-            "kyomu",
-            "202602440",
-            2026,
-            Some("202602440"),
-            None
-        )
-        .unwrap(),
+        resolve_course_id(&transaction, "kyomu", "202602440", 2026, Some("202602440"), None)
+            .unwrap(),
         official
     );
     transaction.commit().unwrap();
@@ -514,10 +472,7 @@ fn synced_copies_name_courses_by_external_key() {
         |rows: &[Value], id: &Value| rows.iter().find(|row| &row["id"] == id).unwrap().clone();
     let sent_overrides = sent["tables"]["schedule_overrides"].as_array().unwrap();
     let synced_mark = override_for(sent_overrides, &mark["id"]);
-    assert_eq!(
-        synced_mark["targetKey"],
-        "offering:2026:202602440-weekly-0-2026-10-05"
-    );
+    assert_eq!(synced_mark["targetKey"], "offering:2026:202602440-weekly-0-2026-10-05");
     let synced_exam = override_for(sent_overrides, &exam["id"]);
     assert_eq!(synced_exam["targetKey"], exam["targetKey"]);
     assert_eq!(synced_exam["base"]["courseId"], "offering:2026:202602440");
@@ -542,10 +497,7 @@ fn synced_copies_name_courses_by_external_key() {
     drop(connection);
     let stored = b.user_rows("schedule_overrides").unwrap();
     let stored_mark = override_for(&stored, &mark["id"]);
-    assert_eq!(
-        stored_mark["targetKey"],
-        format!("{placeholder}-weekly-0-2026-10-05")
-    );
+    assert_eq!(stored_mark["targetKey"], format!("{placeholder}-weekly-0-2026-10-05"));
     let stored_exam = override_for(&stored, &exam["id"]);
     assert_eq!(stored_exam["base"]["courseId"], placeholder);
     assert!(b
@@ -653,10 +605,7 @@ fn assignment_pin_round_trips_as_a_syncable_overlay() {
             json!({"sourceKey":"lms:default:assignment:42","hidden":false,"pinned":true}),
         )
         .unwrap();
-    assert_eq!(
-        store.load_workspace().unwrap()["assignments"][0]["pinned"],
-        true
-    );
+    assert_eq!(store.load_workspace().unwrap()["assignments"][0]["pinned"], true);
     let exported: Value = store.export_document().unwrap();
     assert_eq!(exported["tables"]["assignment_marks"][0]["pinned"], true);
     store
@@ -665,10 +614,7 @@ fn assignment_pin_round_trips_as_a_syncable_overlay() {
             json!({"id":pinned["id"],"sourceKey":"lms:default:assignment:42","hidden":false,"pinned":false}),
         )
         .unwrap();
-    assert_eq!(
-        store.load_workspace().unwrap()["assignments"][0]["pinned"],
-        false
-    );
+    assert_eq!(store.load_workspace().unwrap()["assignments"][0]["pinned"], false);
 }
 
 #[test]
@@ -683,10 +629,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
             }),
         )
         .unwrap();
-    assert_eq!(
-        store.load_workspace().unwrap()["assignments"][0]["hidden"],
-        true
-    );
+    assert_eq!(store.load_workspace().unwrap()["assignments"][0]["hidden"], true);
 
     let commit = |sql: &str| {
         store
@@ -704,10 +647,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
     assert_eq!(store.user_rows("assignment_marks").unwrap().len(), 1);
 
     commit("UPDATE assignments SET missing_since=NULL,value=json_remove(value,'$.missingSince') WHERE id='assignment-1'");
-    assert_eq!(
-        store.load_workspace().unwrap()["assignments"][0]["hidden"],
-        true
-    );
+    assert_eq!(store.load_workspace().unwrap()["assignments"][0]["hidden"], true);
 }
 
 #[test]
@@ -824,10 +764,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     document["localNotes"] = json!({ "notes": [] });
     for version in 6..=10 {
         document["schemaVersion"] = json!(version);
-        assert!(
-            parse_import(&document.to_string()).is_ok(),
-            "schema {version}"
-        );
+        assert!(parse_import(&document.to_string()).is_ok(), "schema {version}");
     }
     // Before schema 10 a copy has no session records to require.
     document["tables"]
@@ -841,10 +778,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     for version in [5, 11] {
         document["schemaVersion"] = json!(version);
         let rejected = parse_import(&document.to_string());
-        assert!(
-            matches!(rejected, Err(RuleError::Compatibility(_))),
-            "schema {version}"
-        );
+        assert!(matches!(rejected, Err(RuleError::Compatibility(_))), "schema {version}");
     }
 }
 
@@ -957,13 +891,7 @@ fn publish_registry_and_catalog(store: &DataStore) {
     store
         .write(None, |transaction| -> Result<(), SubscriptionError> {
             apply_subjects(transaction, &registry)?;
-            apply_courses(
-                transaction,
-                &CourseManifest {
-                    academic_year: 2026,
-                    files,
-                },
-            )?;
+            apply_courses(transaction, &CourseManifest { academic_year: 2026, files })?;
             Ok(())
         })
         .unwrap();
@@ -996,10 +924,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
             .unwrap()
     };
     let early = resolve("lms", "7", 2026, Some("202601691"), None);
-    assert!(
-        early.starts_with('u') && !course_ids::is_formal(&early),
-        "{early}"
-    );
+    assert!(early.starts_with('u') && !course_ids::is_formal(&early), "{early}");
     store
         .put_user_record(
             "plan_items",
@@ -1026,10 +951,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
     assert_eq!(row("plan_items", "plan")["courseId"], PHY_M204_2026);
     let moved = row("schedule_overrides", "moved");
     assert_eq!(moved["courseId"], PHY_M204_2026);
-    assert_eq!(
-        moved["targetKey"],
-        format!("{PHY_M204_2026}-weekly-0-2026-04-13")
-    );
+    assert_eq!(moved["targetKey"], format!("{PHY_M204_2026}-weekly-0-2026-04-13"));
     let lookup = |key: &str| {
         store
             .write(None, |transaction| course_keys::lookup(transaction, key))
@@ -1066,10 +988,7 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
     let other_course = resolve("kyomu", &other.id, 2026, Some(&other.id), None);
     assert!(course_ids::is_formal(&other_course));
     assert_ne!(other_course, PHY_M204_2026);
-    assert_eq!(
-        resolve("lms", "7", 2026, Some(&other.id), None),
-        other_course
-    );
+    assert_eq!(resolve("lms", "7", 2026, Some(&other.id), None), other_course);
     assert_eq!(lookup("lms:7").as_deref(), Some(PHY_M204_2026));
     drop(store);
 }
@@ -1202,14 +1121,8 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
             .write(None, |transaction| course_keys::lookup(transaction, key))
             .unwrap()
     };
-    assert_eq!(
-        store.user_rows("plan_items").unwrap()[0]["courseId"],
-        PHY_M204_2026
-    );
-    assert_eq!(
-        lookup(&format!("internal:{edited}")).as_deref(),
-        Some(PHY_M204_2026)
-    );
+    assert_eq!(store.user_rows("plan_items").unwrap()[0]["courseId"], PHY_M204_2026);
+    assert_eq!(lookup(&format!("internal:{edited}")).as_deref(), Some(PHY_M204_2026));
     let copies = store.user_rows("manual_courses").unwrap();
     let copy = |id: &str| crate::test_support::row(&copies, id);
     assert_eq!(copy(PHY_M204_2026)["color"], "#aa3355");
@@ -1236,21 +1149,9 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                 .map_err(DataError::from)
         })
         .unwrap();
-    assert_eq!(
-        columns,
-        (
-            Some("lms:default:course:8433".into()),
-            Some(PHY_M204_2026.into())
-        )
-    );
-    assert_eq!(
-        lookup("lms:8001").as_deref(),
-        Some("8892d064.2025.202501234")
-    );
-    assert_eq!(
-        lookup("lms:8002").as_deref(),
-        Some("1257a844.2025.202509876")
-    );
+    assert_eq!(columns, (Some("lms:default:course:8433".into()), Some(PHY_M204_2026.into())));
+    assert_eq!(lookup("lms:8001").as_deref(), Some("8892d064.2025.202501234"));
+    assert_eq!(lookup("lms:8002").as_deref(), Some("1257a844.2025.202509876"));
     let described = lookup("offering:2026:202600572").unwrap();
     assert!(course_ids::is_formal(&described), "{described}");
     // A saved catalog description keeps its own record id
@@ -1308,10 +1209,8 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
     assert_eq!(course(PHY_M204_2026)["overrides"]["color"], "#aa3355");
     assert_eq!(course(retake)["overrides"]["color"], "#aa3355");
     assert!(course(retake)["overrides"].get("lessonLog").is_none());
-    assert!(
-        app_rules::schedule::course_scope::planned_courses(&workspace, "2026-1Q")
-            .contains(PHY_M204_2026)
-    );
+    assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2026-1Q")
+        .contains(PHY_M204_2026));
     assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2027-1Q").is_empty());
 }
 
@@ -1337,10 +1236,7 @@ fn isct_data_synced_copies_name_registry_courses_by_formal_id() {
         )
         .unwrap();
     let document = sender.export_document().unwrap();
-    assert_eq!(
-        document["tables"]["plan_items"][0]["courseId"],
-        PHY_M204_2026
-    );
+    assert_eq!(document["tables"]["plan_items"][0]["courseId"], PHY_M204_2026);
 
     let receiver = store("formal-receiver");
     let temporary = receiver
@@ -1352,17 +1248,11 @@ fn isct_data_synced_copies_name_registry_courses_by_formal_id() {
     receiver
         .merge_cloud_data(&document, WorkspaceChangeSource::CloudSync)
         .unwrap();
-    assert_eq!(
-        receiver.user_rows("plan_items").unwrap()[0]["courseId"],
-        PHY_M204_2026
-    );
+    assert_eq!(receiver.user_rows("plan_items").unwrap()[0]["courseId"], PHY_M204_2026);
     // Its school data later finds the same course by the offering.
     assert_eq!(
         receiver
-            .write(None, |transaction| course_keys::lookup(
-                transaction,
-                "offering:2026:202601691"
-            ))
+            .write(None, |transaction| course_keys::lookup(transaction, "offering:2026:202601691"))
             .unwrap()
             .as_deref(),
         Some(PHY_M204_2026)

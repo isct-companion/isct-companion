@@ -33,9 +33,7 @@ pub(crate) fn answer(
     queries: Vec<WorkspaceQuery>,
 ) -> Result<ScheduleQuerySnapshot, ReadModelError> {
     if queries.len() > 64 {
-        return Err(ReadModelError::InvalidInput(
-            "Too many schedule queries.".into(),
-        ));
+        return Err(ReadModelError::InvalidInput("Too many schedule queries.".into()));
     }
     // Read before the data, so it is never newer than what was read.
     let seq = store.commit_seq();

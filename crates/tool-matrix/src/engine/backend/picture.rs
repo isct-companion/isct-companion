@@ -123,9 +123,7 @@ impl<'a> Yuv<'a> {
             || !chroma_end(frame.u)
             || !chroma_end(frame.v)
         {
-            return Err(MatrixOcrError::InvalidImage(
-                "Invalid camera frame planes.".into(),
-            ));
+            return Err(MatrixOcrError::InvalidImage("Invalid camera frame planes.".into()));
         }
         let (kr, kgu, kgv, kb) = match frame.matrix {
             MatrixYuvMatrix::Bt601 => (1.402, 0.344136, 0.714136, 1.772),
@@ -139,10 +137,8 @@ impl<'a> Yuv<'a> {
         let table =
             |f: &dyn Fn(f64) -> f64| -> [f64; 256] { std::array::from_fn(|code| f(code as f64)) };
         let luma = table(&|y| (y - y_offset) * y_scale);
-        let (red, blue) = (
-            table(&|v| kr * ((v - 128.) * c_scale)),
-            table(&|u| kb * ((u - 128.) * c_scale)),
-        );
+        let (red, blue) =
+            (table(&|v| kr * ((v - 128.) * c_scale)), table(&|u| kb * ((u - 128.) * c_scale)));
         let pairs = |term: &[f64; 256]| -> Vec<u8> {
             (0..65536)
                 .map(|i| clamp(luma[i >> 8] + term[i & 255]))
@@ -169,11 +165,8 @@ impl<'a> Yuv<'a> {
     /// Calls `pixel` with every converted pixel in row order.
     fn each(&self, mut pixel: impl FnMut([u8; 3])) {
         let f = self.frame;
-        let (ys, uvs, ps) = (
-            f.y_row_stride as usize,
-            f.uv_row_stride as usize,
-            f.uv_pixel_stride as usize,
-        );
+        let (ys, uvs, ps) =
+            (f.y_row_stride as usize, f.uv_row_stride as usize, f.uv_pixel_stride as usize);
         for y in 0..f.height as usize {
             let row = &f.y[y * ys..y * ys + f.width as usize];
             let chroma = (y / 2) * uvs;

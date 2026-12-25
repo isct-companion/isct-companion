@@ -292,19 +292,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let child = module.ident.to_string();
                 if matches!(
                     (name, child.as_str()),
-                    (
-                        "../../app-rules/src/schedule/occurrence/mod.rs",
-                        "contracts" | "planning"
-                    ) | (
-                        "../../app-rules/src/finder/mod.rs",
-                        "catalog" | "clash" | "conditions"
-                    ) | (
-                        "../../app-school/src/session/auth/mod.rs",
-                        "credentials" | "matrix" | "status" | "totp"
-                    ) | (
-                        "../../app-school/src/session/mod.rs",
-                        "presentation" | "snapshot"
-                    )
+                    ("../../app-rules/src/schedule/occurrence/mod.rs", "contracts" | "planning")
+                        | ("../../app-rules/src/finder/mod.rs", "catalog" | "clash" | "conditions")
+                        | (
+                            "../../app-school/src/session/auth/mod.rs",
+                            "credentials" | "matrix" | "status" | "totp"
+                        )
+                        | ("../../app-school/src/session/mod.rs", "presentation" | "snapshot")
                 ) {
                     items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
                     continue;
@@ -417,9 +411,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             !*value
         }
     ));
-    fs::write(
-        PathBuf::from(env::var("OUT_DIR")?).join("contracts.rs"),
-        output.to_string(),
-    )?;
+    fs::write(PathBuf::from(env::var("OUT_DIR")?).join("contracts.rs"), output.to_string())?;
     Ok(())
 }

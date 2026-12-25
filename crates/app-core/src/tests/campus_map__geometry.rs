@@ -46,10 +46,7 @@ fn a_view_measures_along_its_own_sides_however_the_map_is_turned() {
     for turns in 0..4 {
         let upright = view(100.0, 200.0, turns);
         // 50 m of a 100 m wide view, whichever way north points.
-        assert!(
-            (upright.share(&building) - 0.5).abs() < 1e-6,
-            "turns {turns}"
-        );
+        assert!((upright.share(&building) - 0.5).abs() < 1e-6, "turns {turns}");
         assert!(upright.meets(&building));
         assert!(!upright.meets(&square(500.0, 0.0, 50.0)));
     }
@@ -57,12 +54,7 @@ fn a_view_measures_along_its_own_sides_however_the_map_is_turned() {
     // lies in the other's edges.
     assert!(view(20.0, 20.0, 1).meets(&square(0.0, 0.0, 300.0)));
     // Collinear edges on separated boxes do not touch.
-    assert!(!segments_meet(
-        at(0.0, 0.0),
-        at(1.0, 0.0),
-        at(2.0, 0.0),
-        at(3.0, 0.0)
-    ));
+    assert!(!segments_meet(at(0.0, 0.0), at(1.0, 0.0), at(2.0, 0.0), at(3.0, 0.0)));
     // A box with no width is no view.
     assert!(Viewport::new([ORIGIN; 4], ORIGIN).is_none());
 }

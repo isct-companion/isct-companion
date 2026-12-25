@@ -53,14 +53,12 @@ pub(crate) fn notices(
                 == Some("zh");
             let (label, body) = match (chinese, language) {
                 (true, _) => ("教室变更", format!("学校公布：{rooms}。你设置的教室不变。")),
-                (_, ContentLanguage::Ja) => (
-                    "教室変更",
-                    format!("学校の発表：{rooms}。自分で設定した教室はそのままです。"),
-                ),
-                (_, ContentLanguage::En) => (
-                    "Room changed",
-                    format!("School: {rooms}. The room you set is kept."),
-                ),
+                (_, ContentLanguage::Ja) => {
+                    ("教室変更", format!("学校の発表：{rooms}。自分で設定した教室はそのままです。"))
+                }
+                (_, ContentLanguage::En) => {
+                    ("Room changed", format!("School: {rooms}. The room you set is kept."))
+                }
             };
             Some(NotificationItem {
                 key: format!(

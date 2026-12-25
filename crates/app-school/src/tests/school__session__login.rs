@@ -131,10 +131,7 @@ async fn connect_and_read(
         .connect(profile, credentials.clone())
         .await
         .unwrap();
-    assert!(matches!(
-        outcome,
-        crate::session::SchoolConnectOutcome::Connected { .. }
-    ));
+    assert!(matches!(outcome, crate::session::SchoolConnectOutcome::Connected { .. }));
     assert_eq!(
         auth.load(profile).unwrap(),
         Some(credentials),
@@ -151,17 +148,10 @@ async fn connect_and_read(
 #[tokio::test]
 #[ignore = "needs a real Science Tokyo account in ISCT_SCIENCE_*"]
 async fn science_signs_in_over_http_and_its_lms_session_reads_the_dashboard() {
-    let html = connect_and_read(
-        SchoolAuthProfile::Science,
-        science_credentials(),
-        Site::Lms,
-        LMS_HOME,
-    )
-    .await;
-    assert!(
-        html.contains("login/logout.php"),
-        "the LMS answered as a guest"
-    );
+    let html =
+        connect_and_read(SchoolAuthProfile::Science, science_credentials(), Site::Lms, LMS_HOME)
+            .await;
+    assert!(html.contains("login/logout.php"), "the LMS answered as a guest");
 }
 
 #[tokio::test]
@@ -174,10 +164,7 @@ async fn tokyo_tech_signs_in_over_http_and_its_kyomu_session_reads_the_student_t
         "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/",
     )
     .await;
-    assert!(
-        !html.contains("Template=userpass_key"),
-        "教務Web showed the agreement"
-    );
+    assert!(!html.contains("Template=userpass_key"), "教務Web showed the agreement");
 }
 
 #[tokio::test]
@@ -189,10 +176,7 @@ async fn science_refuses_a_wrong_password_without_a_second_attempt() {
     let submitted = std::sync::atomic::AtomicBool::new(false);
     let used = std::sync::atomic::AtomicU64::new(0);
     let end = science(&Http::new().unwrap(), &credentials, &submitted, &used).await;
-    assert!(
-        matches!(end, LoginEnd::Rejected(Kind::InvalidCredentials, _)),
-        "{end:?}"
-    );
+    assert!(matches!(end, LoginEnd::Rejected(Kind::InvalidCredentials, _)), "{end:?}");
 }
 
 #[tokio::test]
@@ -208,8 +192,5 @@ async fn tokyo_tech_refuses_a_wrong_matrix_without_a_second_attempt() {
         .collect();
     let submitted = std::sync::atomic::AtomicBool::new(false);
     let end = tokyo(&Http::new().unwrap(), &credentials, &submitted).await;
-    assert!(
-        matches!(end, LoginEnd::Rejected(Kind::InvalidMatrix, _)),
-        "{end:?}"
-    );
+    assert!(matches!(end, LoginEnd::Rejected(Kind::InvalidMatrix, _)), "{end:?}");
 }

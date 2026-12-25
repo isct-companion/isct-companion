@@ -308,9 +308,7 @@ impl StoreRoot {
             let directory = self.paths.generation(StoreKind::Store, &active.id);
             let path = directory.join(migrations::STORE_FILE);
             if !path.is_file() {
-                return Err(StoreOpenError::RecoveryRequired {
-                    store: StoreKind::Store,
-                });
+                return Err(StoreOpenError::RecoveryRequired { store: StoreKind::Store });
             }
             self.created = make_school_current(&path)?;
             self.paths.store = directory;
@@ -337,11 +335,7 @@ impl StoreRoot {
     pub fn maintenance_due(&self, key: &str) -> Result<Option<i64>, DataError> {
         Ok(self
             .index()
-            .query_row(
-                "SELECT next_due FROM maintenance WHERE key=?1",
-                [key],
-                |row| row.get(0),
-            )
+            .query_row("SELECT next_due FROM maintenance WHERE key=?1", [key], |row| row.get(0))
             .optional()?)
     }
 

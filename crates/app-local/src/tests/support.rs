@@ -147,17 +147,14 @@ pub fn enrolled(store: &DataStore) -> (String, app_rules::views::course_detail::
     }))
     .unwrap();
     store
-        .write(
-            Some(crate::store::WorkspaceChangeSource::SchoolPull),
-            |transaction| {
-                crate::ingest::lms::apply_lms_enrolment(
-                    transaction,
-                    &enrolment,
-                    app_infra::clock::now(),
-                )
-                .map_err(|error| crate::store::DataError::from(error.to_string()))
-            },
-        )
+        .write(Some(crate::store::WorkspaceChangeSource::SchoolPull), |transaction| {
+            crate::ingest::lms::apply_lms_enrolment(
+                transaction,
+                &enrolment,
+                app_infra::clock::now(),
+            )
+            .map_err(|error| crate::store::DataError::from(error.to_string()))
+        })
         .unwrap();
     let workspace = store.load_fields(&["courses"]).unwrap();
     let row = &workspace["courses"][0];
@@ -190,13 +187,7 @@ pub mod workspace {
     /// A workspace of `assignment`, without a brief or handouts.
     pub fn created(service: &Workspaces, assignment: &str) -> WorkspaceInfo {
         service
-            .create(
-                &course(),
-                assignment.into(),
-                "Report".into(),
-                String::new(),
-                Vec::new(),
-            )
+            .create(&course(), assignment.into(), "Report".into(), String::new(), Vec::new())
             .unwrap()
     }
 }
@@ -214,11 +205,7 @@ pub mod backup {
             let root = crate::test_support::made_folder("core-backup");
             let store = DataStore::initialize_dir(root.clone()).unwrap().0;
             let backup = BackupService::new(store.clone());
-            Self {
-                root,
-                backup,
-                store,
-            }
+            Self { root, backup, store }
         }
     }
     impl Fixture {

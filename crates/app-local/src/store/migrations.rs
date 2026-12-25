@@ -393,9 +393,7 @@ pub(super) fn create(path: &Path) -> Result<(), DataError> {
     transaction.commit()?;
     let check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check != "ok" {
-        return Err(DataError::storage(format!(
-            "The new store failed its check: {check}"
-        )));
+        return Err(DataError::storage(format!("The new store failed its check: {check}")));
     }
     Ok(())
 }
@@ -442,9 +440,8 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
     };
     for column in ["changed_at", "due_marks"] {
         if !columns.iter().any(|known| known == column) {
-            transaction.execute_batch(&format!(
-                "ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"
-            ))?;
+            transaction
+                .execute_batch(&format!("ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"))?;
         }
     }
     transaction.execute_batch(
@@ -491,11 +488,7 @@ pub(super) fn upgrade_user(
         return Ok(false);
     }
     transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
-    transaction.pragma_update(
-        None,
-        "user_version",
-        store_version(USER_SCHEMA_VERSION, school),
-    )?;
+    transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }
 
