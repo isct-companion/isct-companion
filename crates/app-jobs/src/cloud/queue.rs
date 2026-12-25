@@ -3,7 +3,7 @@
 use super::{
     journal::{delivery_mut, version, Job, Journal},
     snapshot, CloudProvider, CloudServices, CloudSync, CloudSyncError, Delivery, DeliveryStatus,
-    Direction,
+    Direction, ProviderState,
 };
 use app_rules::merge::cloud;
 
@@ -125,25 +125,26 @@ impl CloudSync {
                 self.0
                     .journal
                     .change(|journal| journal.enqueue(convergence, Direction::Upload))?;
-                if self.state()?.automatic {
-                    let latest = snapshot(&services.backup).await?;
-                    self.0
-                        .journal
-                        .change(|journal| journal.enqueue(latest, Direction::Upload))?;
-                }
             }
-            // An automatic pull that finds this device ahead of a cloud copy
-            // (edits from a build that could not reach it) queues the upload;
-            // the hourly limit still applies. An explicit Pull never uploads.
+            // Capture edits made in flight and relay automatic pulls to other
+            // providers. An explicit Pull never queues an upload.
             if delivered
-                && job.task.direction == Direction::Pull
-                && !job.manual
+                && (job.task.direction == Direction::Upload || !job.manual)
                 && self.state()?.automatic
             {
                 let latest = snapshot(&services.backup).await?;
-                self.0
-                    .journal
-                    .change(|journal| journal.enqueue(latest, Direction::Upload))?;
+                self.0.journal.change(|journal| {
+                    if self
+                        .capture_at()
+                        .is_some_and(|at| at > app_infra::clock::now())
+                    {
+                        // Applying the reply observed the in-flight edits too.
+                        // Let the scheduled capture reconsider them after quiet.
+                        journal.observed.clear();
+                        return Ok(());
+                    }
+                    journal.enqueue(latest, Direction::Upload)
+                })?;
             }
         }
         self.0.journal.change(|journal| {
@@ -193,61 +194,51 @@ impl CloudSync {
             else {
                 return false;
             };
-            // A newer build's copy waits for an update; only a sync the
-            // person starts reads it again.
-            if provider.blocked.is_some() {
-                return job.manual;
-            }
-            job.task.direction == Direction::Pull
-                || job.manual
-                || delivery.attempts > 0
-                || (provider.synced_version.as_ref() != Some(&job.task.version)
-                    && journal.upload_due(delivery.provider, app_infra::clock::now()))
+            wants_delivery(job, delivery, provider)
         })
     }
 }
 
-/// When the queue next has a delivery to run: now for one due, else the
-/// earliest retry or hourly upload a pending delivery waits for.
+// Scheduling and delivery must agree on which pending jobs can run.
+fn wants_delivery(job: &Job, delivery: &Delivery, provider: &ProviderState) -> bool {
+    job.manual
+        || (provider.blocked.is_none()
+            && (job.task.direction == Direction::Pull
+                || delivery.attempts > 0
+                || provider.synced_version.as_ref() != Some(&job.task.version)))
+}
+
+/// A failed request delays all automatic deliveries to that provider, including
+/// a pull queued while an upload waits to retry. Other providers run normally.
 pub(super) fn queue_due(
     journal: &Journal,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<chrono::DateTime<chrono::Utc>> {
-    let mut next: Option<chrono::DateTime<chrono::Utc>> = None;
-    let mut consider = |at: chrono::DateTime<chrono::Utc>| {
-        next = Some(next.map_or(at, |next| next.min(at)));
-    };
-    for job in &journal.jobs {
-        for delivery in &job.task.deliveries {
-            if delivery.status == DeliveryStatus::Completed {
-                continue;
-            }
-            let Some(provider) = journal
-                .state
-                .providers
-                .iter()
-                .find(|row| row.provider == delivery.provider && row.enabled)
-            else {
-                continue;
-            };
-            if provider.blocked.is_some() && !job.manual {
-                continue;
-            }
-            if delivery.retry_at > now.timestamp() {
-                if let Some(at) = chrono::DateTime::from_timestamp(delivery.retry_at, 0) {
-                    consider(at);
+    journal
+        .state
+        .providers
+        .iter()
+        .filter(|row| row.enabled)
+        .filter_map(|row| {
+            let mut next = None;
+            let mut retry = now;
+            for job in &journal.jobs {
+                for delivery in &job.task.deliveries {
+                    if delivery.provider != row.provider
+                        || delivery.status == DeliveryStatus::Completed
+                    {
+                        continue;
+                    }
+                    let at = chrono::DateTime::from_timestamp(delivery.retry_at, 0).unwrap_or(now);
+                    if delivery.status == DeliveryStatus::Pending && delivery.failure.is_some() {
+                        retry = retry.max(at);
+                    }
+                    if wants_delivery(job, delivery, row) {
+                        next = Some(next.map_or(at, |earliest| at.min(earliest)));
+                    }
                 }
-            } else if job.task.direction == Direction::Pull || job.manual || delivery.attempts > 0 {
-                consider(now);
-            } else if provider.synced_version.as_ref() != Some(&job.task.version) {
-                consider(
-                    journal
-                        .upload_due_at(delivery.provider)
-                        .unwrap_or(now)
-                        .max(now),
-                );
             }
-        }
-    }
-    next
+            next.map(|at| at.max(retry))
+        })
+        .min()
 }

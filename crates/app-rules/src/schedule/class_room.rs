@@ -9,8 +9,7 @@
 //! session's other changes (`scheduleOverrides`).
 use crate::error::RuleError;
 use crate::rooms::{RoomTable, Rooms};
-use crate::schedule::exams::existing_override;
-use crate::schedule::occurrence::{session_with, weekly_meeting};
+use crate::schedule::occurrence::{exam_room, keeps_own_room, resolved_session, weekly_meeting};
 use crate::text::merge::{three_way, Changed};
 use crate::workspace::contracts::{Course, Meeting};
 use crate::workspace::records::{array, text, visible_by_id};
@@ -67,6 +66,10 @@ pub struct ClassRoom {
     pub school_room: Option<String>,
     /// Set while the weekly room waits for the person's decision.
     pub conflict: Option<RoomConflict>,
+    /// The class's room as published when the form opened. Saving this
+    /// class alone sends it back (`SetClassRoom::seen`), so a room the school
+    /// changes meanwhile is the person's to decide, not silently theirs.
+    pub seen: String,
 }
 
 /// The school changed a room after the person set their own. Their room stays
@@ -137,11 +140,18 @@ pub(crate) fn class_room(
     rooms: &Rooms,
     key: &str,
 ) -> Result<ClassRoom, RuleError> {
-    let change = existing_override(workspace, key)?;
-    let session = session_with(workspace, rooms, key, change.as_ref())?.ok_or_else(no_class)?;
+    // The class as the agenda finds it, and the room set for it alone, the
+    // person's session record's (slotledger `ftq4h5`).
+    let resolved = resolved_session(workspace, rooms, key)?.ok_or_else(no_class)?;
+    // The agenda offers no room form for an exam or a quiz either
+    // (`Occurrence::room_editable`).
+    if keeps_own_room(resolved.mark) {
+        return Err(exam_room());
+    }
+    let (session, own) = (resolved.template, resolved.own_room);
     let weekly = weekly_meeting(workspace, rooms, key)?
         .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
-    let once = weekly.is_none() || change.is_some_and(|change| change.room.is_some());
+    let once = weekly.is_none() || own.is_some();
     let school = weekly.as_ref().filter(|(course, _)| !course.is_own());
     let mut scopes = Vec::new();
     if let Some((course, _)) = &weekly {
@@ -165,7 +175,8 @@ pub(crate) fn class_room(
     });
     Ok(ClassRoom {
         slot,
-        room: session.room,
+        seen: session.room.clone(),
+        room: own.unwrap_or(session.room),
         scopes,
         scope: if once {
             RoomScope::Once

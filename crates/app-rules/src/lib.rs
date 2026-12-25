@@ -22,6 +22,8 @@ pub mod text;
 
 pub mod error;
 
+pub mod layered;
+
 pub mod files;
 
 pub mod school;

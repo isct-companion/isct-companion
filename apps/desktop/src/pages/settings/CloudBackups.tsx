@@ -12,8 +12,7 @@ import { providerName } from "./BackupSettings";
 import { RestoreDiff } from "./RestoreDiff";
 import { useCloudSync } from "./useCloudSync";
 
-/** The versions the clouds keep, newest first, to restore one. Core merges the
- * clouds' copies and thins them (cloud_sync::history). */
+/** Core lists each restorable version once across all clouds, newest first. */
 export function CloudBackups({
   data,
   caps,
@@ -66,9 +65,7 @@ export function CloudBackups({
         ‹ {t("settings.main.backup")}
       </UiButton>
       <SettingsHeader title="settings.backup.cloudBackups" />
-      <SettingsGroup
-        footer={t("settings.backup.historyKeepsRecentDailyWeekly")}
-      >
+      <SettingsGroup footer={t("settings.backup.historyRetention")}>
         {(sync?.history ?? []).map((version) => (
           <Row
             key={version.id}

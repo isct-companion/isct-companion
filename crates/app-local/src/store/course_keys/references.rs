@@ -11,6 +11,7 @@ const SYNCED_TABLES: &[&str] = &[
     "intensive_schedules",
     "schedule_overrides",
     "course_overrides",
+    "session_records",
 ];
 const CACHE_TABLES: &[&str] = &["assignments", "lms_items", "exams"];
 

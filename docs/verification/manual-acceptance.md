@@ -8798,17 +8798,16 @@ the other copies like any edit.
 2. Pull on the iPhone and on the Android phone.
    - *Why:* Each must show all three weekly events. A phone that loses its own weekly event means
      the merged copy replaced its data instead of merging record by record.
-3. Turn on Sync automatically on the Mac and leave it open. Add a weekly event
-   on the iPhone and Upload; do nothing on the Mac for an hour, then
-   Pull on the Android phone.
-   - *Why:* The Mac must relay iCloud's change to Drive from its hourly remote
-     check, with no local edit. The weekly event missing on Android after the hour
-     means the relay still waits for an edit or a relaunch.
+3. Turn on Sync automatically on the Mac and the iPhone. Leave the Mac open.
+   Add a weekly event on the iPhone. Once it automatically uploads, add
+   another and check that it also uploads. After the Mac's next hourly
+   check, download on the Android phone.
+   - *Why:* Both saves must reach iCloud within the same hour. The Mac must
+     relay both to Drive on its next check without a local edit or a relaunch.
 4. On the Mac turn Drive off, add a weekly event, Upload, then turn Drive on
    again.
-   - *Why:* Turning a provider back on must merge its old copy and upload the
-     merged data at once, not wait out the hourly limit or report a
-     conflict.
+   - *Why:* Turning a provider back on must merge its old copy and upload
+     the merged data immediately.
 
 **Where to look**
 
@@ -8817,9 +8816,9 @@ errors) and the version lists of both providers.
 
 **Expected**
 
-No device reports a workspace error; every device ends with every weekly event;
-the iPhone's weekly event reaches Android through the Mac within about two hours
-without touching the Mac; re-enabling Drive brings it up to date at once.
+All devices show every weekly event without a workspace error.
+Both iPhone edits reach Android through the Mac within about an hour
+without touching the Mac. Re-enabling Drive brings it up to date at once.
 
 **Why this is manual**
 

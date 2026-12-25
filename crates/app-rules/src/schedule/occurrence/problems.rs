@@ -25,6 +25,8 @@ pub enum ScheduleProblemKind {
     /// A membership or plan item no rule can read.
     Placement,
     ScheduleOverride,
+    /// A session record of the person's no rule can read.
+    SessionRecord,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -83,6 +85,19 @@ pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
                 kind: Kind::ScheduleOverride,
                 id: meta.id,
                 title: change.title.unwrap_or_default(),
+                message: error.to_string(),
+            });
+        }
+    }
+    for row in array(workspace, "sessionRecords")
+        .iter()
+        .filter(|row| visible(row))
+    {
+        if let Err(error) = crate::schedule::session_diff::record_from_row(row) {
+            problems.push(ScheduleProblem {
+                kind: Kind::SessionRecord,
+                id: text_or_empty(row, "id").into(),
+                title: text_or_empty(row, "courseId").into(),
                 message: error.to_string(),
             });
         }

@@ -75,6 +75,7 @@ impl CloudTransport for NoopCloud {
         _provider: CloudProvider,
         document: &'a serde_json::Value,
         _device: &'a str,
+        _kind: app_jobs::cloud::UploadKind,
     ) -> CloudFuture<'a, serde_json::Value> {
         Box::pin(async move { Ok(document.clone()) })
     }
@@ -121,6 +122,7 @@ impl CloudTransport for SilentCloud {
         _provider: CloudProvider,
         _document: &'a serde_json::Value,
         _device: &'a str,
+        _kind: app_jobs::cloud::UploadKind,
     ) -> CloudFuture<'a, serde_json::Value> {
         self.asked()
     }
@@ -1269,8 +1271,8 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             "assignments": false
         }}),
     });
-    let first = format!("{course}-weekly-0-2026-04-20");
-    let second = format!("{course}-weekly-0-2026-06-08");
+    let first = format!("{course}-weekly-0850-1030-2026-04-20");
+    let second = format!("{course}-weekly-0850-1030-2026-06-08");
     let detail_at = |now: &str| {
         let answer = core
             .schedule_query(vec![WorkspaceQuery::CourseDetail {

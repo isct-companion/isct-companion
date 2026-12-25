@@ -92,7 +92,11 @@ fn own_room(
         own.course_id.as_ref() == Some(&course.meta.id)
             && own.room.as_ref().is_some_and(|room| !room.is_empty())
             && own.session_date().is_some_and(|date| date >= today)
-    });
+    }) || crate::schedule::occurrence::recorded_lessons(workspace)
+        .iter()
+        .any(|own| {
+            own.course == course.meta.id && own.room && own.shown.to_string().as_str() >= today
+        });
     let mut shown = course
         .meetings
         .iter()

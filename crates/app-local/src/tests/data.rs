@@ -860,14 +860,23 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     let mut document: Value = store.export_document().unwrap();
     // Older backups also carried localNotes in a different shape.
     document["localNotes"] = json!({ "notes": [] });
-    for version in 6..=9 {
+    for version in 6..=10 {
         document["schemaVersion"] = json!(version);
         assert!(
             parse_import(&document.to_string()).is_ok(),
             "schema {version}"
         );
     }
-    for version in [5, 10] {
+    // Before schema 10 a copy has no session records to require.
+    document["tables"]
+        .as_object_mut()
+        .unwrap()
+        .remove("session_records");
+    document["schemaVersion"] = json!(9);
+    assert!(parse_import(&document.to_string()).is_ok());
+    document["schemaVersion"] = json!(10);
+    assert!(parse_import(&document.to_string()).is_err());
+    for version in [5, 11] {
         document["schemaVersion"] = json!(version);
         let rejected = parse_import(&document.to_string());
         assert!(
@@ -1443,4 +1452,78 @@ fn isct_data_an_edited_course_in_an_older_copy_joins_its_formal_course() {
     assert_eq!(row(PHY_M204_2026)["color"], "#aa3355");
     assert!(row("2026-202601691")["deletedAt"].is_string());
     assert!(row("2026-202601691")["rev"].as_u64() > Some(4));
+}
+
+/// A field cleared in a later record of a lesson stays cleared in the
+/// workspace the rules read, over an older record's value.
+#[test]
+fn a_clear_in_a_later_record_reaches_the_workspace() {
+    use app_rules::schedule::session_diff::{
+        layers, Availability, Base, Feed, Input, Published, Slot, Source,
+    };
+    let store = store("review-history");
+    let slot = json!({"date":"2026-04-13","time":{"periods":[1,2]}});
+    let target = json!({"slot":slot,"added":false});
+    let mut one =
+        json!({"courseId":"manual-course","target":target,"room":{"base":"original","mine":"A"}});
+    let r1 = store
+        .put_user_record("session_records", one.clone())
+        .unwrap();
+    one["room"]["mine"] = json!("B");
+    one["mark"] = json!({"base":"class","mine":"quiz"});
+    let r2 = store
+        .put_user_record("session_records", one.clone())
+        .unwrap();
+    assert_ne!(r1["id"], r2["id"]);
+    one["id"] = r2["id"].clone();
+    one.as_object_mut().unwrap().remove("room");
+    store.put_user_record("session_records", one).unwrap();
+    let raw = store.user_rows("session_records").unwrap();
+    let public = store.load_workspace().unwrap();
+    let visible = public["sessionRecords"].as_array().unwrap();
+    let s: Slot = serde_json::from_value(slot).unwrap();
+    let b = Base::fold(
+        "manual-course",
+        &app_rules::workspace::periods::default_teaching_periods(),
+        Availability::Complete,
+        [Feed {
+            source: Source::Derived,
+            slot: s,
+            facts: Some(Published {
+                room: Input::Value(Some("original".to_owned())),
+                ..Published::default()
+            }),
+        }],
+    )
+    .unwrap();
+    let show = |rows: &[Value]| {
+        let u = layers(rows.iter());
+        let a = b.resolve(&u["manual-course"]).unwrap();
+        a.sessions[0].shown.room.clone()
+    };
+    eprintln!(
+        "stored {:?} visible {:?} history visible? {}",
+        show(&raw),
+        show(visible),
+        visible.iter().any(|v| v.get("history").is_some())
+    );
+    assert_eq!(show(&raw).as_deref(), Some("original"));
+    assert_eq!(show(&raw), show(visible));
+}
+
+/// A session record the rules could not read is refused at the write.
+#[test]
+fn a_session_record_the_rules_cannot_read_is_refused() {
+    let store = store("review-invalid-target");
+    let result=store.put_user_record("session_records",json!({"courseId":"manual-course","target":{"slot":{"date":"2026-04-13","time":{"periods":[12,1]}},"added":false},"room":{"base":"original","mine":"mine"}}));
+    if result.is_ok() {
+        let workspace = store.load_workspace().unwrap();
+        let visible = workspace["sessionRecords"].as_array().unwrap();
+        let parsed = app_rules::schedule::session_diff::layers(visible.iter());
+        panic!(
+            "accepted invalid reversed periods, stored={} rendered={}",
+            visible.len(),
+            parsed.len()
+        );
+    }
 }

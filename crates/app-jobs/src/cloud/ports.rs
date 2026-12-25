@@ -5,6 +5,7 @@ use super::{
     state::{CloudProvider, CloudVersion, SyncState},
 };
 use app_local::backup::BackupService;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -15,6 +16,14 @@ pub struct CloudServices {
     pub events: Arc<dyn Fn(SyncState) + Send + Sync>,
 }
 
+/// A restore must keep the copy it replaces so the person can undo it.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UploadKind {
+    #[default]
+    Sync,
+    Restore,
+}
+
 pub trait CloudTransport: Send + Sync {
     fn disconnect(&self, provider: CloudProvider) -> Result<(), CloudSyncError>;
     fn read_workspace<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Option<Value>>;
@@ -23,6 +32,7 @@ pub trait CloudTransport: Send + Sync {
         provider: CloudProvider,
         document: &'a Value,
         device: &'a str,
+        kind: UploadKind,
     ) -> CloudFuture<'a, Value>;
     fn versions<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>>;
     /// The selected version and current records from the same provider read.

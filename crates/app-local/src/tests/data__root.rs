@@ -224,6 +224,23 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     assert!(!changed, "the format is current now");
     drop(store);
 
+    // A store of user format 3 gains the session records in place and keeps
+    // the person's rows (slotledger `7crxyp`).
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE session_records;")
+        .unwrap();
+    set_version(user - 1, school);
+    let (store, _) = DataStore::initialize_dir(directory.clone()).unwrap();
+    assert_eq!(store.paths().store_db(), path);
+    assert!(store.user_rows("session_records").unwrap().is_empty());
+    assert_eq!(store.user_rows("personal_events").unwrap().len(), 1);
+    drop(store);
+    assert_eq!(
+        count("PRAGMA user_version"),
+        migrations::store_version(user, school)
+    );
+
     set_version(user + 1, school);
     assert!(matches!(
         DataStore::initialize_dir(directory.clone()),

@@ -19,3 +19,5 @@ pub mod lesson_plan;
 pub mod occurrence;
 
 pub mod reminders;
+
+pub mod session_diff;

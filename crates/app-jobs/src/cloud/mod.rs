@@ -16,7 +16,7 @@ mod state;
 
 pub use duty::{Cloud, CloudSlot};
 pub use error::CloudSyncError;
-pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport};
+pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport, UploadKind};
 pub use state::{
     CloudHistoryEntry, CloudProvider, CloudVersion, Delivery, DeliveryStatus, Direction,
     FormatMismatch, ProviderState, RestorePreview, SyncState, Task,
@@ -171,7 +171,7 @@ impl CloudSync {
                             delivery.retry_at = 0;
                         }
                     }
-                    journal.request(document, direction)
+                    journal.request(document, direction, UploadKind::Sync)
                 })?;
                 service.publish(&services)?;
                 service.resume_inner(&services).await
@@ -293,11 +293,6 @@ impl CloudSync {
                 .find(|row| row.provider == provider)
                 .ok_or(CloudSyncError::UnsupportedProvider)?;
             if enabled && !row.enabled {
-                // Turning a provider on is its first copy from this device:
-                // the merged data goes up without waiting out the hour.
-                journal
-                    .uploaded_at
-                    .insert(provider, chrono::DateTime::UNIX_EPOCH.to_rfc3339());
                 // Someone who turns a cloud on expects it to sync. iCloud
                 // starts enabled on its own, so it alone starts nothing.
                 journal.state.automatic = true;

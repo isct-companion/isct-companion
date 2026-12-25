@@ -22,6 +22,7 @@ pub const USER_BACKUP_TABLES: &[&str] = &[
     "intensive_schedules",
     "schedule_overrides",
     "subscriptions",
+    "session_records",
 ];
 
 /// The settings a backup and cloud sync carry: the synced preferences, one
@@ -32,9 +33,14 @@ pub fn is_backup_setting(key: &str) -> bool {
 
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
 
+/// Schema 10 carries the person's class-session changes as
+/// `session_records` (slotledger `8g36vg`); the session rows of
+/// `schedule_overrides` in an older copy are converted after it is merged.
 /// Schema 9 records a published course by its formal id; schemas 6 through
 /// 8 used external keys, which are resolved while importing.
-pub const BACKUP_SCHEMA_VERSION: u64 = 9;
+pub const BACKUP_SCHEMA_VERSION: u64 = 10;
+/// The first schema with `session_records`.
+const SESSION_RECORDS_FROM: u64 = 10;
 
 pub const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
 
@@ -77,9 +83,11 @@ pub fn parse_import(document: &str) -> Result<Value, RuleError> {
         .get("tables")
         .and_then(Value::as_object)
         .ok_or_else(|| "import tables must be an object".to_string())?;
+    let schema = parsed["schemaVersion"].as_u64().unwrap_or_default();
     let required: HashSet<_> = USER_BACKUP_TABLES
         .iter()
         .copied()
+        .filter(|table| *table != "session_records" || schema >= SESSION_RECORDS_FROM)
         .chain(["settings"])
         .collect();
     for table in &required {

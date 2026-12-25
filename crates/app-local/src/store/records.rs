@@ -42,6 +42,11 @@ pub(super) fn read_visible_rows(
     if table == "schedule_overrides" {
         return schedule_overrides::read_effective(connection);
     }
+    // A session record's fields are merged by when each was written, a
+    // clear included: the rules read its history (slotledger `ftq4h5`).
+    if table == "session_records" {
+        return read_rows(connection, table);
+    }
     if matches!(
         table,
         "calendar_exceptions" | "personal_events" | "intensive_schedules"

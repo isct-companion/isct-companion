@@ -98,6 +98,9 @@ app-jobs = { path = "../app-jobs", features = ["test-support"] }
 app-local = { path = "../app-local", features = ["test-support"] }
 app-school = { path = "../app-school", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
+# Random sequences of edits, syncs and conversions, shrunk to the shortest
+# that fails (the conversion's order tests).
+proptest = { version = "1", default-features = false, features = ["std"] }
 regex = "1"
 # Tests look into the files the store keeps.
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }

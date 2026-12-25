@@ -21,7 +21,13 @@ fn stamped(rev: u64, at: &str, by: &str, content: Value) -> Value {
 /// `previous` edited on `by`, as a local write stores it.
 fn edit(kind: &str, previous: Option<&Value>, at: &str, by: &str, content: Value) -> Value {
     let mut next = stamped(previous.map_or(0, revision) + 1, at, by, content);
-    record(kind, previous, &mut next, &Restored::default());
+    record(
+        kind,
+        previous,
+        &mut next,
+        &Restored::default(),
+        &BTreeSet::new(),
+    );
     next
 }
 

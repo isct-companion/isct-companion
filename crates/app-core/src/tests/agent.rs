@@ -700,7 +700,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         .call("plan_add", json!({"offeringId":"202634954"}))
         .unwrap();
     let course_id = planned["courseId"].as_str().unwrap();
-    let key = |date: &str| format!("{course_id}-weekly-0-{date}");
+    let key = |date: &str| format!("{course_id}-weekly-0850-1030-{date}");
     fixture.intent(MarkSession {
         key: key("2026-10-19"),
         mark: "quiz".into(),
@@ -763,6 +763,11 @@ fn seed_personal_schedule(fixture: &Fixture) {
             Ok::<_, DataError>(())
         })
         .unwrap();
+    // The store converts what a copy brings in the old format as it arrives.
+    fixture
+        .store
+        .convert_legacy_sessions(app_local::store::WorkspaceChangeSource::CloudSync)
+        .unwrap();
 }
 
 // The person's changes reach agents as they reach the app: `today` and
@@ -801,12 +806,18 @@ fn schedule_today_and_exams_carry_the_persons_changes() {
         (&moved["overridden"], &moved["termId"]),
         (&json!(true), &json!("2026-3Q"))
     );
-    // The corrected published exam is on the calendar with the person's room.
-    let exam = &day("2026-11-26")[0];
-    assert_eq!(
-        (&exam["kind"], &exam["room"]),
-        (&json!("exam"), &json!("W2"))
-    );
+    // The corrected published exam is on the calendar with the person's room,
+    // and the weekly class it replaces stays there cancelled.
+    let exam_day = day("2026-11-26");
+    let exam = exam_day
+        .iter()
+        .find(|block| block["kind"] == "exam")
+        .unwrap();
+    assert_eq!(exam["room"], json!("W2"));
+    assert!(exam_day
+        .iter()
+        .filter(|block| block["kind"] == "course")
+        .all(|block| block["cancelled"] == json!(true)));
     // A record Core skipped leaves the class as scheduled and is reported.
     assert_eq!(day("2026-11-09")[0]["overridden"], json!(null));
     assert_eq!(schedule["problems"][0]["id"], "broken");

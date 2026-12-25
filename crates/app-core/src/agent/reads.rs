@@ -298,6 +298,38 @@ impl Tool for Exams {
     }
 }
 
+pub(super) struct SessionReviews;
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct SessionReviewsAnswer {
+    reviews: Vec<app_rules::schedule::occurrence::SessionReview>,
+}
+
+impl Tool for SessionReviews {
+    const NAME: &'static str = "session_reviews";
+    const DESCRIPTION: &'static str = "The person's changes to class sessions that wait for their decision: the published lesson a change was made on is gone or ambiguous, a move lands on a class that takes place, or the school changed a field the person had set. Each shows the change, the lesson there now, its neighbours and the lessons it may belong to. Nothing is moved for the person until a decision is made with `decide_session`.";
+    const EFFECT: Effect = Effect::Read;
+    const READS: &'static [W] = &[
+        W::Courses,
+        W::Registrations,
+        W::Finder,
+        W::Calendar,
+        W::Exams,
+        W::Plans,
+        W::Subscriptions,
+        W::Settings,
+    ];
+    type Args = NoArgs;
+    type Output = SessionReviewsAnswer;
+
+    fn run(cx: &Context<'_>, _: NoArgs) -> Result<SessionReviewsAnswer, AgentError> {
+        let (workspace, school) = cx.view()?;
+        Ok(SessionReviewsAnswer {
+            reviews: app_rules::schedule::occurrence::session_reviews(&workspace, &school)?,
+        })
+    }
+}
+
 pub(super) struct Course;
 
 #[derive(Deserialize, JsonSchema)]

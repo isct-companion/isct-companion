@@ -4,6 +4,7 @@ use super::queue::queue_due;
 use super::*;
 use app_infra::tasks::RuntimeTaskError;
 use app_local::store::{DataStore, WorkspaceChangeSource};
+use app_rules::workspace::backup::BACKUP_SCHEMA_VERSION;
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -50,27 +51,15 @@ fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
     assert_eq!(journal.jobs.len(), 2);
     assert_eq!(journal.state.local_version, version(&document(4)).unwrap());
     let now = app_infra::clock::now();
-    journal.state.providers[0].last_synced_at =
-        Some((now - chrono::Duration::seconds(3599)).to_rfc3339());
-    assert!(!journal.upload_due(CloudProvider::GoogleDrive, now));
-    journal.state.providers[0].last_synced_at =
-        Some((now - chrono::Duration::hours(1)).to_rfc3339());
-    assert!(journal.upload_due(CloudProvider::GoogleDrive, now));
-    // A pull a minute ago must not postpone an upload that is an hour old.
-    journal.state.providers[0].last_synced_at =
-        Some((now - chrono::Duration::seconds(60)).to_rfc3339());
-    journal.uploaded_at.insert(
-        CloudProvider::GoogleDrive,
-        (now - chrono::Duration::hours(1)).to_rfc3339(),
-    );
-    assert!(journal.upload_due(CloudProvider::GoogleDrive, now));
+    // An upload in the last minute no longer holds this edit back.
+    journal.state.providers[0].last_synced_at = Some(now.to_rfc3339());
+    assert_eq!(queue_due(&journal, now), Some(now));
 }
 
 /// The restore list shows one row per version however many clouds hold it,
-/// names the device in words, and already leaves out what retention drops.
+/// names the device and exposes every recovery point the providers kept.
 #[test]
 fn history_lists_each_version_once_with_its_device_newest_first() {
-    let now: chrono::DateTime<chrono::Utc> = "2026-10-30T12:00:00Z".parse().unwrap();
     let (drive, icloud) = (CloudProvider::GoogleDrive, CloudProvider::Icloud);
     let (mac, pixel, ipad) = ("macos · d1cb098e", "Pixel 8", "Study iPad");
     let versions = [
@@ -78,7 +67,6 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
         ("icloud:7", icloud, "2026-10-30T11:00:00Z", mac, "a"),
         ("drive:4", drive, "2026-10-30T11:00:00Z", mac, "a"),
         ("icloud:6", icloud, "2026-10-29T20:00:00Z", ipad, "c"),
-        // Same day as "c" and past the newest three: retention drops it.
         ("icloud:5", icloud, "2026-10-29T07:00:00Z", ipad, "d"),
         // Older than four weeks.
         ("icloud:1", icloud, "2026-09-01T00:00:00Z", ipad, "e"),
@@ -90,7 +78,7 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
         device: device.into(),
         version: version.into(),
     });
-    let rows = history(&versions, now)
+    let rows = history(&versions)
         .into_iter()
         .map(|entry| (entry.id, entry.device, entry.providers))
         .collect::<Vec<_>>();
@@ -100,8 +88,30 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
             ("icloud:7".into(), "Mac".into(), vec![icloud, drive]),
             ("icloud:6".into(), ipad.into(), vec![icloud]),
             ("drive:3".into(), pixel.into(), vec![drive]),
+            ("icloud:5".into(), ipad.into(), vec![icloud]),
+            ("icloud:1".into(), ipad.into(), vec![icloud]),
         ]
     );
+    // Each provider retains independently. Their union can exceed twenty.
+    let mut many = versions.to_vec();
+    for n in 0..20 {
+        let (key, provider) = if n % 2 == 0 {
+            ("drive", drive)
+        } else {
+            ("icloud", icloud)
+        };
+        many.push(CloudVersion {
+            id: format!("{key}:{}", n + 10),
+            provider,
+            version: format!("v{n}"),
+            saved_at: format!("2026-10-30T10:{n:02}:00Z"),
+            ..versions[0].clone()
+        });
+    }
+    let recent = history(&many);
+    assert_eq!(recent.len(), 25);
+    assert_eq!(recent[0].providers, [icloud, drive]);
+    assert_eq!(recent.last().unwrap().id, "icloud:1");
 }
 
 #[test]
@@ -303,6 +313,7 @@ impl CloudTransport for FakeTransport {
         _provider: CloudProvider,
         document: &'a Value,
         _device: &'a str,
+        _kind: UploadKind,
     ) -> CloudFuture<'a, Value> {
         Box::pin(async move {
             self.pushes.fetch_add(1, Ordering::SeqCst);
@@ -551,20 +562,9 @@ impl Fixture {
         self.journal(|journal| journal.state.automatic = true);
     }
 
-    /// Records the last upload to `provider` as `ago` in the past.
-    fn uploaded(&self, provider: CloudProvider, ago: chrono::Duration) {
-        let at = (app_infra::clock::now() - ago).to_rfc3339();
-        self.journal(|journal| drop(journal.uploaded_at.insert(provider, at)));
-    }
-
-    /// Moves this process's last remote check and each provider's last
-    /// upload back by `hours`, as if the app had stayed open that long.
-    fn age(&self, check_hours: i64, upload_hours: i64) {
+    fn age_remote_check(&self, hours: i64) {
         self.sync.0.remote_check.lock().unwrap().last =
-            Some(app_infra::clock::now() - chrono::Duration::hours(check_hours));
-        for row in self.sync.state().unwrap().providers {
-            self.uploaded(row.provider, chrono::Duration::hours(upload_hours));
-        }
+            Some(app_infra::clock::now() - chrono::Duration::hours(hours));
     }
 }
 
@@ -598,8 +598,68 @@ fn temporary(name: &str) -> PathBuf {
 }
 
 #[tokio::test]
-async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_unchanged_content() {
-    let mut fixture = Fixture::new("hourly-auto");
+async fn a_new_edit_restarts_the_quiet_period_without_delaying_queued_work() {
+    let fixture = Fixture::new("quiet-period");
+    let sync = &fixture.sync;
+    sync.attach(fixture.services());
+    sync.run_due().await.unwrap();
+    sync.set_automatic(fixture.services(), true).await.unwrap();
+    fixture.resume().await;
+    assert_eq!(fixture.pushes(), 1);
+
+    // One second left on the first save. The second gets a full quiet period.
+    fixture.add_event("first");
+    let now = app_infra::clock::now();
+    *sync.0.capture_at.lock().unwrap() = Some(now + chrono::Duration::seconds(1));
+    fixture.add_event("second");
+    sync.request_capture();
+    let due = sync.next_due().unwrap();
+    assert!(due >= now + chrono::Duration::seconds(5));
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 1, "no partial save");
+
+    // The capture queues the whole burst for immediate delivery.
+    *sync.0.capture_at.lock().unwrap() = Some(app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    assert!(sync.next_due().unwrap() <= app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 2);
+    let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        titles(remote["tables"]["personal_events"].as_array().unwrap()),
+        ["first", "second"]
+    );
+
+    fixture.add_event("queued");
+    fixture.changed().await;
+    // Consume the previous upload's notification before waiting for the next.
+    fixture.transport.started.notified().await;
+    fixture.transport.block_push.store(true, Ordering::SeqCst);
+    let worker = sync.clone();
+    let pass = tokio::spawn(async move { worker.run_due().await });
+    fixture.transport.started.notified().await;
+    fixture.add_event("during upload");
+    sync.request_capture();
+    let deadline = *sync.0.capture_at.lock().unwrap();
+    fixture.transport.block_push.store(false, Ordering::SeqCst);
+    fixture.transport.release.notify_one();
+    pass.await.unwrap().unwrap();
+    assert_eq!(
+        sync.next_due(),
+        deadline,
+        "delivery must respect the quiet period"
+    );
+    *sync.0.capture_at.lock().unwrap() = Some(app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 4);
+    assert!(sync.state().unwrap().uploaded);
+    sync.shutdown().await;
+}
+
+#[tokio::test]
+async fn automatic_saves_upload_without_waiting_and_coalesce_pending_changes_across_restart() {
+    let mut fixture = Fixture::new("auto-saves");
     fixture
         .sync
         .set_automatic(fixture.services(), true)
@@ -607,39 +667,33 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
         .unwrap();
     fixture.resume().await;
     assert_eq!(fixture.pushes(), 1);
-    let reads = fixture.reads();
-    for title in ["first", "second"] {
+    for (number, title) in ["first", "second"].into_iter().enumerate() {
+        fixture.add_event(title);
+        fixture.changed().await;
+        fixture.resume().await;
+        assert_eq!(fixture.pushes(), number + 2);
+    }
+    for title in ["third", "fourth"] {
         fixture.add_event(title);
         fixture.changed().await;
     }
-    let waiting = fixture.resume().await;
-    assert_eq!(
-        fixture.reads(),
-        reads,
-        "waiting for the hour must not poll the cloud"
-    );
-    assert_eq!(fixture.pushes(), 1);
-    assert_eq!(
-        waiting
-            .tasks
-            .iter()
-            .filter(|task| task
-                .deliveries
-                .iter()
-                .any(|delivery| delivery.status == DeliveryStatus::Pending))
-            .count(),
-        1
-    );
     fixture.restart().await;
     fixture.resume().await;
     assert_eq!(
         fixture.pushes(),
-        1,
-        "restart must preserve the hour limit, even after its launch pull"
+        4,
+        "a pending burst is one upload after restart"
     );
-    assert_eq!(fixture.reads(), reads + 1);
-    let reads = reads + 1;
-    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::hours(2));
+    assert_eq!(
+        fixture.transport.remote.lock().unwrap().as_ref().unwrap()["tables"]["personal_events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    let reads = fixture.reads();
+    fixture.add_event("fifth");
+    fixture.changed().await;
     fixture
         .sync
         .provider_result(
@@ -665,29 +719,24 @@ async fn hourly_automatic_snapshots_coalesce_changes_survive_restart_and_skip_un
         .await
         .unwrap();
     fixture.resume().await;
-    assert_eq!(fixture.pushes(), 2);
+    assert_eq!(fixture.pushes(), 5);
     let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
     assert_eq!(
         remote["tables"]["personal_events"]
             .as_array()
             .unwrap()
             .len(),
-        2
+        5
     );
     fixture.changed().await;
-    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::hours(2));
+    let idle_reads = fixture.reads();
     fixture.resume().await;
-    assert_eq!(
-        fixture.pushes(),
-        2,
-        "an elapsed hour alone must not upload unchanged content"
-    );
-    // A deliberate manual upload need not wait for another hour.
-    fixture.uploaded(CloudProvider::GoogleDrive, chrono::Duration::zero());
+    assert_eq!(fixture.reads(), idle_reads);
+    assert_eq!(fixture.pushes(), 5, "unchanged content stays local");
     fixture.add_event("manual");
     fixture.changed().await;
     fixture.sync(Direction::Upload).await;
-    assert_eq!(fixture.pushes(), 3);
+    assert_eq!(fixture.pushes(), 6);
     fixture.sync.shutdown().await;
 }
 
@@ -787,6 +836,18 @@ async fn failed_delivery_is_durable_and_manual_retry_reuses_it() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].attempts, 1);
     assert_eq!(pending[0].retry_at, failed.tasks[0].deliveries[0].retry_at);
+    let wake = fixture
+        .sync
+        .0
+        .journal
+        .read(|journal| queue_due(journal, app_infra::clock::now()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        wake.timestamp(),
+        pending[0].retry_at,
+        "a queued pull must not wake the worker continuously"
+    );
     let changes = || fixture.observer.workspaces.lock().unwrap().clone();
     assert_eq!(changes(), [WorkspaceChangeSource::UserIntent; 3]);
 
@@ -957,6 +1018,43 @@ async fn pending_apply_survives_journal_failure_and_replays() {
         .unwrap());
 }
 
+/// Overwrites in one window share the pre-edit recovery point. Restoring
+/// during the same window still leaves a way back to the latest edit.
+#[tokio::test]
+async fn nearby_uploads_share_one_history_entry_across_restart_and_restore_can_be_undone() {
+    let provider = CloudProvider::GoogleDrive;
+    let clouds = Arc::new(MemoryClouds::default());
+    let mut device = Fixture::on("nearby-uploads", &[provider], &clouds);
+    device.automatic();
+    for title in ["base", "first", "second"] {
+        device.add_event(title);
+        device.changed().await;
+        device.resume().await;
+    }
+    device.restart().await;
+    device.add_event("third");
+    let state = device.sync(Direction::Upload).await;
+    assert_eq!(
+        clouds.titles(provider),
+        ["base", "first", "second", "third"]
+    );
+    assert_eq!(state.history.len(), 1);
+    assert_eq!(clouds.0.lock().unwrap()[&provider].previous.len(), 1);
+    let restored = device
+        .sync
+        .restore(device.services(), state.history[0].id.clone())
+        .await
+        .unwrap();
+    assert_eq!(device.titles(), ["base"]);
+    assert_eq!(restored.history.len(), 2);
+    device
+        .sync
+        .restore(device.services(), restored.history[0].id.clone())
+        .await
+        .unwrap();
+    assert_eq!(device.titles(), ["base", "first", "second", "third"]);
+}
+
 /// A pull upgrades a readable envelope once, preserving remote-only data
 /// and giving Restore the exact prior document on either provider.
 #[tokio::test]
@@ -1069,20 +1167,23 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
     assert_eq!(device.titles(), ["on this device"]);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
+    assert_eq!(
+        clouds.document(Drive)["schemaVersion"],
+        BACKUP_SCHEMA_VERSION
+    );
     assert_eq!(clouds.titles(Drive), ["on this device"]);
     assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
     assert_eq!(state.providers[0].failure, None);
     assert_eq!(state.providers[0].blocked, None);
 
-    at_format(10);
+    at_format(BACKUP_SCHEMA_VERSION + 1);
     device.add_event("edited here");
     let state = device.sync(Direction::Upload).await;
     assert_eq!(
         state.providers[0].blocked,
         Some(FormatMismatch {
-            found: 10,
-            supported: 9
+            found: BACKUP_SCHEMA_VERSION + 1,
+            supported: BACKUP_SCHEMA_VERSION
         })
     );
     // Answered, not cooling down: nothing is due until an update, and the
@@ -1102,7 +1203,10 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.clone())
         .unwrap();
     assert_eq!(queue_due(&journal, app_infra::clock::now()), None);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 10);
+    assert_eq!(
+        clouds.document(Drive)["schemaVersion"],
+        BACKUP_SCHEMA_VERSION + 1
+    );
 }
 
 #[tokio::test]
@@ -1223,7 +1327,7 @@ async fn turning_a_cloud_on_starts_automatic_sync() {
 
 /// A Mac with both providers stays open while the iPhone writes to iCloud.
 /// Without a local edit on the Mac, its hourly remote check must still bring
-/// the change to the Drive-only Android phone, within the hourly upload limit.
+/// the change to the Drive-only Android phone.
 #[tokio::test]
 async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit() {
     use CloudProvider::{GoogleDrive as Drive, Icloud};
@@ -1242,10 +1346,8 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
     mac.resume().await;
     assert_eq!(mac.titles(), ["mac"]);
 
-    // An hour on, the check pulls iCloud's change. Drive took an upload ten
-    // minutes ago, so the relay waits for the hour instead of skipping it.
-    mac.age(2, 0);
-    mac.uploaded(Drive, chrono::Duration::minutes(10));
+    // A scheduled check sees iCloud's new version.
+    mac.age_remote_check(2);
     // The pass a periodic `tick` runs, without the shell's front signal.
     mac.sync.resume_inner(&mac.services()).await.unwrap();
     assert_eq!(mac.titles(), ["iphone", "mac"]);
@@ -1257,7 +1359,7 @@ async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_loca
             })
     }));
 
-    mac.age(0, 2);
+    // The next pass sends it without advancing the clock.
     mac.resume().await;
     assert_eq!(clouds.titles(Drive), ["iphone", "mac"]);
     let android = Fixture::on("relay-android", &[Drive], &clouds);

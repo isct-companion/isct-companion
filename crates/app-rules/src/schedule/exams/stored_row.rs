@@ -1,7 +1,7 @@
 //! Where every change to an exam starts and ends: the exam as published, the
 //! row that keeps what the person already stored, and whether anything
 //! personal is left to store. Nothing here writes the row.
-use super::adoption::{effective_change, existing_override, StoredChange};
+use super::adoption::{effective_change, existing_override};
 use super::correction::{base_record, base_schedule, removed_view};
 use super::published::{published_row, source_view_with, TermCourses};
 use super::view::ExamView;
@@ -9,7 +9,7 @@ use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
 use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::periods::teaching_periods;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 pub(super) const EXAM_SCHEDULE_FIELDS: [&str; 5] =
     ["date", "startTime", "endTime", "periods", "room"];
@@ -89,54 +89,4 @@ pub(super) fn finish_override(row: Map<String, Value>) -> Result<Option<Value>, 
     }
     // The record write applies `ScheduleChange::validate`.
     Ok(Some(Value::Object(row)))
-}
-
-/// A class session's override without its mark: identity and the
-/// corrections the user made to it.
-pub(super) fn session_override_base(
-    stored: Option<&StoredChange>,
-    key: &str,
-) -> Map<String, Value> {
-    let mut row = Map::new();
-    if let Some(existing) = stored.and_then(|stored| stored.row.as_object()) {
-        // Before exams kept their own fields, the exam form wrote its date,
-        // time and room onto the session itself. On a marked session with no
-        // `exam` yet those fields are the exam's: they are left behind here,
-        // and the exam form writes them anew.
-        let legacy_exam = matches!(
-            existing.get("mark").and_then(Value::as_str),
-            Some("exam" | "quiz")
-        ) && !existing.contains_key("exam");
-        for field in [
-            "courseId",
-            "date",
-            "periods",
-            "startTime",
-            "endTime",
-            "room",
-            "title",
-            "hidden",
-        ] {
-            if legacy_exam && EXAM_SCHEDULE_FIELDS.contains(&field) {
-                continue;
-            }
-            if let Some(value) = existing.get(field).filter(|value| !value.is_null()) {
-                row.insert(field.into(), value.clone());
-            }
-        }
-    }
-    row.insert("targetKey".into(), key.into());
-    row.insert("targetKind".into(), "course".into());
-    row.entry("hidden").or_insert(json!(false));
-    row
-}
-
-/// A class session's override without a mark, kept only while it still
-/// moves or hides the session.
-pub(super) fn unmarked(row: Map<String, Value>) -> Option<Value> {
-    let moved = ["date", "periods", "startTime", "endTime", "room", "title"]
-        .iter()
-        .any(|field| row.contains_key(*field));
-    (moved || row.get("hidden").and_then(Value::as_bool) == Some(true))
-        .then_some(Value::Object(row))
 }
