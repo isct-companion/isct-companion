@@ -16,9 +16,12 @@
 {"id":"t6","title":"桌面界面、设置与关于","kind":"design","desc":"桌面端的质感与外壳，以及设置、工具、关于和反馈入口","members":["approach/desktop-about-page","approach/desktop-close-window","approach/desktop-tools-page","approach/feedback-google-form","approach/settings-layering","d/0n9dsj","d/15zzt8","d/bt8c1x","goal/desktop-polish-direction"],"names":[
  {"kind":"cond","name":"桌面系统","def":"桌面 App 运行的操作系统"},
  {"kind":"cond","name":"运行端","def":"界面所在的平台，取值为桌面或移动"},
+ {"kind":"object","name":"今日页右栏","def":"桌面今日页右侧的一栏"},
+ {"kind":"object","name":"今日页左栏","def":"桌面今日页左侧可收起的一栏"},
  {"kind":"object","name":"关于页","def":"桌面「关于」页"},
  {"kind":"object","name":"工具页","def":"桌面主导航中放校园工具卡片的页面"},
- {"kind":"object","name":"校园工具入口","def":"校园 Wi-Fi、校园 VPN 和校内打印机的入口"}]},
+ {"kind":"object","name":"校园工具入口","def":"校园 Wi-Fi、校园 VPN 和校内打印机的入口"},
+ {"kind":"object","name":"桌面今日页","def":"桌面主导航「今天」页面"}]},
 {"id":"t7","members":["approach/desktop-no-plugin-scripts-in-school-views","approach/desktop-ui-primitives","approach/frontend-query-cache","approach/page-overlay-layer","d/depnhq"],"title":"桌面端前端结构","kind":"structure","desc":"桌面端前端的组件库、依赖选型与页面结构","names":[
  {"kind":"cond","name":"拆分理由","def":"一个模块想单独成为 crate 时给出的理由"},
  {"kind":"object","name":"feature","def":"桌面前端 features 目录下的一个功能模块"},
@@ -204,7 +207,6 @@
 {"id":"t45","title":"学校登录、会话与账号状态","kind":"behavior","desc":"Core 持有的登录与会话、凭据提交限制、暂停、账号状态、退出与重置","members":["approach/getaccess-cert-page-redirect","approach/school-account-state-fencing","approach/school-identity-derived-state","approach/school-mobile-background-sign-in","approach/school-password-submission-limit","approach/school-session-core-owned","assum/school-identity-only-sso","d/wkdrtx"],"names":[
  {"kind":"object","name":"网页 cookie 写入","def":"向网页写身份 cookie"}]},
 {"id":"t47","members":["approach/campus-vpn-layout","approach/printer-availability-probe","approach/printer-delivery-recovery","approach/printer-macos-cups-queue","approach/printer-student-id-from-verified-portal","approach/printer-windows-direct-lpd","d/402cn8","d/a6r1vm","d/axcgvd","d/ffkx4q"],"title":"校园工具","kind":"behavior","desc":"桌面校园 VPN 与学校打印机的结构、启用条件与运行规则","names":[
- {"kind":"cond","name":"作业阶段","def":"打印作业尚未发送、已开始发送，或已失败"},
  {"kind":"cond","name":"平台","def":"运行或编译的目标平台"},
  {"kind":"cond","name":"打印作业阶段","def":"打印作业所处的阶段，取值为发送前、发送中或失败"},
  {"kind":"cond","name":"用户确认打印","def":"用户是否在打印页上确认发送"},
@@ -214,14 +216,8 @@
  {"kind":"object","name":"Windows 打印队列","def":"App 在 Windows 上安装的学校打印机系统队列"},
  {"kind":"object","name":"iOS 校园打印交接","def":"分享扩展把要打印的文件交给主 App 的过程"},
  {"kind":"object","name":"macOS 打印队列","def":"App 在 macOS 上建立的 CUPS 队列 InstitutePrinter"},
- {"kind":"object","name":"分享来的打印文件","def":"从 iOS 分享菜单交给校园打印的单个 PDF 或图片"},
- {"kind":"object","name":"学校打印","def":"用学校 Kyocera 打印机打印"},
  {"kind":"object","name":"手机打印页","def":"主 App 里显示打印设置并发送的页面"},
  {"kind":"object","name":"打印作业","def":"一次打印请求要发给打印机的内容"},
- {"kind":"object","name":"打印发送代码","def":"把作业直接发给学校打印机的代码"},
- {"kind":"object","name":"打印的共用定义","def":"结果文案、能力、选项和 64 MB 上限"},
- {"kind":"object","name":"打印语义","def":"页码解释、纸张能力和作业结果的含义"},
- {"kind":"object","name":"打印进度","def":"打印作业发送到哪一步的记录"},
  {"kind":"object","name":"打印进度记录","def":"打印作业发送到哪一步的保存状态"},
  {"kind":"object","name":"校园打印作业","def":"由 App 发送到学校打印机的一个打印任务"},
  {"kind":"object","name":"队列安装状态","def":"系统里是否已有 App 的学校打印机队列"}]},
