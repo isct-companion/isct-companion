@@ -146,8 +146,20 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
     let fetched = read_guide(INDEX).await;
     assert_eq!(due_at(fetched), Due::Stale);
     let fetched = read_guide(PUBLIC_INDEX).await;
-    assert_eq!(due_at(fetched + chrono::Duration::days(364)), Due::Fresh);
-    assert_eq!(due_at(fetched + chrono::Duration::days(365)), Due::Stale);
+    let days = chrono::Duration::days;
+    assert_eq!(due_at(fetched + days(364)), Due::Fresh);
+    assert_eq!(due_at(fetched + days(365)), Due::Stale);
+    // One whose rows are gone is read again at once.
+    store
+        .write(None, |transaction| {
+            for table in ["departments", "recommended_courses"] {
+                let sql = format!("DELETE FROM {table} WHERE id LIKE 'cohort:2025:%'");
+                transaction.execute(&sql, [])?;
+            }
+            Ok::<_, DataError>(())
+        })
+        .unwrap();
+    assert_eq!(due_at(fetched + days(1)), Due::Stale);
 }
 
 #[test]

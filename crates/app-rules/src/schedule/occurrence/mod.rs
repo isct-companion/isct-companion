@@ -24,13 +24,13 @@ mod planning;
 #[cfg(any(test, feature = "agent"))]
 pub mod problems;
 
-pub(crate) use conflicts::{mark_conflicts, overlap};
+pub(crate) use conflicts::{clash, mark_conflicts, overlap};
 pub use contracts::{
     FieldReview, GridSlot, Occurrence, OccurrenceKind, ReviewLesson, ScheduleIntensiveDay,
     SessionDecision, SessionField, SessionIssue, SessionMark, SessionReview,
 };
 pub(crate) use courses::covering_meetings;
-pub use courses::scheduled_courses;
+pub use courses::{registration_courses, scheduled_courses};
 #[cfg(test)]
 pub(crate) use day::occurrences_on_date;
 pub(crate) use day::AgendaOptions;

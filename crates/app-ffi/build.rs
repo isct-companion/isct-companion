@@ -209,6 +209,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let core = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../app-core/src");
     let files = [
         "workspace/mod.rs",
+        "workspace/plan.rs",
         "exam_share/model.rs",
         "../../app-rules/src/workspace/changes.rs",
         "../../app-rules/src/announcements/mod.rs",
@@ -323,6 +324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 {
                     if name == "../../app-rules/src/finder/contracts.rs"
                         && item.ident != "FinderRowView"
+                        && item.ident != "StandingCount"
                     {
                         continue;
                     }
@@ -376,6 +378,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                     if name == "../../app-rules/src/finder/contracts.rs"
                         && item.ident != "Suggestion"
+                        && item.ident != "RowStanding"
+                        && item.ident != "FinderLevels"
                     {
                         continue;
                     }

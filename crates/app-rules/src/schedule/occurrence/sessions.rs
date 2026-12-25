@@ -14,7 +14,7 @@ use crate::rooms::{RoomText, Rooms};
 use crate::schedule::alternation::{self, Alternation, Resolution};
 use crate::schedule::calendar::{calendar_state, quarter_range, QuarterRange};
 use crate::schedule::class_room;
-use crate::schedule::course_scope::{enrolments, placement_terms};
+use crate::schedule::course_scope::{enrolments, placement_terms, plan_states, PlanState};
 use crate::schedule::exams::ExamView;
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::session_diff::{self, UserEdits};
@@ -48,6 +48,8 @@ pub(crate) struct CourseSessions<'a> {
     pub(super) layers: BTreeMap<String, UserEdits>,
     intensive: Vec<IntensiveSchedule>,
     pub(super) enrolled: HashSet<String>,
+    /// The term's drafts, each in its state (`plan_states`).
+    pub(super) states: HashMap<String, PlanState>,
     /// The term's rows of the exam timetable, with the person's corrections
     /// (`published_exam_views`): a lesson moved to another day meets that
     /// day's exams too.
@@ -96,6 +98,10 @@ impl<'a> CourseSessions<'a> {
             enrolled: enrolments(workspace)
                 .filter(|row| row.term_id == term)
                 .map(|row| row.course_id)
+                .collect(),
+            states: plan_states(workspace, term)
+                .into_iter()
+                .map(|(id, state)| (id.to_owned(), state))
                 .collect(),
             published: Vec::new(),
             days: RefCell::default(),

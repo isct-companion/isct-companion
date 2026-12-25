@@ -10,7 +10,13 @@ import { invoke } from "./native-error";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   CoreFailure,
+  YearChoices,
+  YearPlan,
+  YearPlanRequest,
   FinderPage,
+  PlanHistoryState,
+  RequiredCourses,
+  RequiredCoursesRequest,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
@@ -276,6 +282,14 @@ export interface DesktopBridge
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** A department's required courses against the plan of a year. */
+  requiredCourses(request: RequiredCoursesRequest): Promise<RequiredCourses>;
+  /** What a year's quarters add up to, and how its trial drafts stand. */
+  yearPlan(request: YearPlanRequest): Promise<YearPlan>;
+  /** The clashes of a year with the ways out of each. */
+  yearChoices(request: YearPlanRequest): Promise<YearChoices>;
+  /** What the planner's Undo and Redo would act on now. */
+  planHistory(): Promise<PlanHistoryState>;
   /** Builds the finder's catalog ahead of the first search. */
   prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
@@ -385,6 +399,10 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("commit", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
+    requiredCourses: (request) => result("required_courses", { request }),
+    yearPlan: (request) => result("year_plan", { request }),
+    yearChoices: (request) => result("year_choices", { request }),
+    planHistory: () => result("plan_history"),
     prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),

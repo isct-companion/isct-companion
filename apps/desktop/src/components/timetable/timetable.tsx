@@ -14,7 +14,9 @@ import type {
   GridSlot,
   SessionMark,
   TimetableAxis,
+  TrialDraft,
 } from "../../generated/persistence";
+import { trialText } from "../../lib/trial";
 
 export const dayNames: MessageKey[] = [
   "common.weekdayLong.monday",
@@ -44,12 +46,16 @@ const SLOT_DAYS = 6;
 export type Block = {
   key: string;
   id: string;
+  /** The course a class or exam belongs to; an event has none. */
+  courseId?: string | null;
   kind: "course" | "event" | "exam";
   date?: string;
   termId?: string;
   title: string;
   subtitle?: string;
   roomLabel: string;
+  /** The person's note on the course, under the room. */
+  note?: string | null;
   startTime: string;
   endTime: string;
   color: string;
@@ -69,6 +75,14 @@ export type Block = {
   usualRoom?: string | null;
   /** A course only planned for the block's quarter: drawn as an outline. */
   planned?: boolean | null;
+  /** A planned course kept as a candidate: a dashed, fainter outline and a
+   * tag before its title. */
+  candidate?: boolean | null;
+  /** A class attended without registering: held like any other, tagged. */
+  attending?: boolean | null;
+  /** A draft planned from an earlier year's syllabus: tagged, and marked
+   * when its quarter's own syllabus disagrees. */
+  trial?: TrialDraft | null;
   /** Core's place for the block on the period grid (`GridSlot`). */
   grid?: GridSlot | null;
   /** Core's current mark for the session menu; absent when it takes none. */
@@ -102,9 +116,11 @@ function blockHalves(
       ...block,
       key: `${block.key}:${course.courseId}`,
       id: course.courseId,
+      courseId: course.courseId,
       title: course.title,
       subtitle: course.code,
       roomLabel: course.roomLabel,
+      note: course.note,
       color: course.color,
       startTime: course.startTime,
       endTime: course.endTime,
@@ -156,6 +172,7 @@ export function WeekTimetable({
           ({ block }) =>
             CLOCK.test(block.startTime) &&
             CLOCK.test(block.endTime) &&
+            block.mark &&
             actionsFor(block).length > 0,
         )?.block.key
     : undefined;
@@ -318,12 +335,19 @@ export function WeekTimetable({
                 ? t("timetable.notTheUsualRoom", { room: block.usualRoom })
                 : undefined;
               const times = `${block.startTime}–${block.endTime}`;
+              const mismatch = block.trial?.needsChange;
+              const trial = block.trial?.fromEarlierYear;
               const summary = [
                 block.title,
+                trial && t("timetable.trial"),
+                block.candidate && t("timetable.candidate"),
+                block.attending && t("timetable.attending"),
+                block.trial && trialText(block.trial),
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.roomLabel,
                 roomNotice,
+                block.note,
                 block.sourceChanged &&
                   t("exam.thePublishedTimetableChangedAfter"),
               ]
@@ -331,8 +355,28 @@ export function WeekTimetable({
                 .join(" · ");
               // The block's own title explains the mark: one hint per block,
               // none nested inside it.
-              const sourceChanged = block.sourceChanged && (
+              const sourceChanged = (block.sourceChanged || mismatch) && (
                 <span className="ttSourceChanged">!</span>
+              );
+              // What a draft is says so before its title, as an exam does: a
+              // trial first, then its state.
+              const state = (
+                <>
+                  {trial && (
+                    <span className="ttExamTag ttStateTag">
+                      {t("timetable.trial")}
+                    </span>
+                  )}
+                  {(block.candidate || block.attending) && (
+                    <span className="ttExamTag ttStateTag">
+                      {t(
+                        block.candidate
+                          ? "timetable.candidate"
+                          : "timetable.attending",
+                      )}
+                    </span>
+                  )}
+                </>
               );
               const button = (
                 <UiButton
@@ -342,9 +386,11 @@ export function WeekTimetable({
                     block.kind,
                     block.dim ? "dim" : "",
                     block.planned ? "planned" : "",
+                    block.candidate ? "candidate" : "",
                     cancelled ? "cancelled" : "",
                     block.quiz ? "quiz" : "",
                     block.sourceChanged ? "sourceChanged" : "",
+                    mismatch ? "trialMismatch" : "",
                     compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",
                   ]
@@ -399,6 +445,7 @@ export function WeekTimetable({
                   ) : (
                     <b>
                       {sourceChanged}
+                      {state}
                       {block.title}
                     </b>
                   )}
@@ -418,6 +465,7 @@ export function WeekTimetable({
                       {block.roomLabel}
                     </Tag>
                   )}
+                  {block.note && <small className="ttNote">{block.note}</small>}
                   {block.alternation && (
                     <small className="ttAlternation">
                       {alternationLabel(block.alternation)}

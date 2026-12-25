@@ -422,10 +422,7 @@ impl DataStore {
                         !Self::collection(field) || fields.contains(field.as_str())
                     });
                 }
-                let write = WorkspaceWrite {
-                    transaction,
-                    actor: source.actor(),
-                };
+                let write = WorkspaceWrite::new(transaction, source.actor());
                 Ok::<_, DataError>((operation(&write, &current, &school)?, shared))
             },
             |transaction, value, tables| {

@@ -1,4 +1,5 @@
 import { editedRow } from "../../lib/workspace-intents";
+import { termYear } from "../../lib/academic";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
@@ -7,13 +8,25 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import type { NewEventDraft } from "../../generated/persistence";
+import type { Course } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
 import { courseEditors, useCourseEditors } from "../../store/course-editors";
+import { editPlan } from "../../store/plan-edits";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseEditor, EventEditor, TermDialog } from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
+
+/** Deletes a course the person made, with its notice. Its editor and the
+ * timetable's right-click menu share it; each asks first. */
+export async function deleteOwnedCourse(
+  mutate: typeof workspaceActions.mutate,
+  course: Course,
+) {
+  await mutate({ kind: "deleteCourseBatch", courses: [editedRow(course)] });
+  notify.info(t("app.courseDeleted"));
+}
 
 /** The course, event, intensive-dates and new-term editors. The shell mounts
  * this once; pages open an editor through `courseEditors`. */
@@ -40,7 +53,7 @@ export function CourseEditors({
     ? workspaceView.placements[editorCourse.id]
     : undefined;
   const canRemovePlan =
-    workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
+    workspaceView.term === courseEditor?.term && placement?.planState != null;
   const owned = !editorCourse || Boolean(placement?.owned);
   const currentTerm = workspaceView.currentTerm;
   // A new event starts as Core lays it out: the cell's day and periods when
@@ -122,26 +135,22 @@ export function CourseEditors({
           onDelete={
             editorCourse && (placement?.owned || canRemovePlan)
               ? async () => {
-                  await academicIntentOrThrow(
-                    placement?.owned
-                      ? {
-                          kind: "deleteCourseBatch",
-                          courses: [editedRow(editorCourse)],
-                        }
-                      : {
-                          kind: "removeCatalogPlans",
-                          courseIds: [editorCourse.id],
-                          termId: courseEditor.term,
-                        },
-                  );
+                  if (placement?.owned)
+                    await deleteOwnedCourse(
+                      academicIntentOrThrow,
+                      editorCourse,
+                    );
+                  else
+                    await editPlan(
+                      academicIntentOrThrow,
+                      {
+                        kind: "remove",
+                        courseIds: [editorCourse.id],
+                        termId: courseEditor.term,
+                      },
+                      t("courses.coursePlanRemoved"),
+                    );
                   courseEditors.editCourse(null);
-                  notify.info(
-                    t(
-                      placement?.owned
-                        ? "app.courseDeleted"
-                        : "courses.coursePlanRemoved",
-                    ),
-                  );
                 }
               : undefined
           }
@@ -184,7 +193,7 @@ export function CourseEditors({
       {addingTerm && (
         <TermDialog
           existing={workspaceView.allTerms}
-          defaultYear={Number(currentTerm.slice(0, 4))}
+          defaultYear={termYear(currentTerm)}
           onClose={() => courseEditors.addTerm(false)}
           onAdd={async (term) => {
             try {

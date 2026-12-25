@@ -32,6 +32,10 @@ type ShortcutKey = Pick<
   "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
 >;
 
+/** The platform's primary modifier is held: Ctrl on Windows, ⌘ on macOS. */
+const primaryHeld = (event: ShortcutKey, os: NativeOs | undefined) =>
+  os === "windows" ? event.ctrlKey : event.metaKey;
+
 /** The page a key press opens, or `undefined` when it is not a page
  * shortcut or names a page this build does not show. */
 export const shortcutPage = (
@@ -39,10 +43,37 @@ export const shortcutPage = (
   os: NativeOs | undefined,
   available: readonly Page[],
 ): Page | undefined => {
-  const primary = os === "windows" ? event.ctrlKey : event.metaKey;
-  if (!primary || event.altKey || event.shiftKey) return undefined;
+  if (!primaryHeld(event, os) || event.altKey || event.shiftKey)
+    return undefined;
   if (event.key === ",") return "settings";
   const index = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
   const page = railPageOrder[index];
   return page && available.includes(page) ? page : undefined;
 };
+
+/** Undo or Redo for a key press, by the platform's own keys: the primary
+ * modifier with Z, with Shift for Redo, and Ctrl+Y on Windows. */
+export const historyShortcut = (
+  event: ShortcutKey,
+  os: NativeOs | undefined,
+): "undo" | "redo" | undefined => {
+  if (!primaryHeld(event, os) || event.altKey) return undefined;
+  const key = event.key.toLowerCase();
+  if (key === "z") return event.shiftKey ? "redo" : "undo";
+  if (key === "y" && os === "windows" && !event.shiftKey) return "redo";
+  return undefined;
+};
+
+/** The keys `historyShortcut` takes for Undo or Redo, as a hint shows them. */
+export const historyKeys = (
+  action: "undo" | "redo",
+  os: NativeOs | undefined,
+) =>
+  `${primaryModifierLabel(os)}${
+    action === "undo" ? "Z" : os === "windows" ? "Y" : "⇧Z"
+  }`;
+
+/** A text field, which keeps its own keys and menu. */
+export const inTextField = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest("input, textarea, [contenteditable]") !== null;

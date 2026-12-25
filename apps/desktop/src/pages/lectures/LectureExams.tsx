@@ -11,6 +11,7 @@ import { t } from "../../i18n";
 import { shownDate } from "../../lib/civil-date";
 import { type LectureList } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
+import { termLabel } from "../../lib/academic";
 
 export function LectureExamList({
   schedule,
@@ -160,7 +161,7 @@ export function LectureExamDetails({
           <>
             <h1>{selectedExam.title || selectedExam.code}</h1>
             <small>
-              {selectedExam.code} · {selectedExam.term.replace("-", " ")} ·{" "}
+              {selectedExam.code} · {termLabel(selectedExam.term)} ·{" "}
               {examKindLabel(selectedExam)}
             </small>
           </>

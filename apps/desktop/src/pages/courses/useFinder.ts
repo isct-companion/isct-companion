@@ -17,10 +17,12 @@ const MOST = 1000;
 
 /**
  * The finder's one owner, shared by the timetable (slot highlight, placed
- * codes) and the search panel. One state of (keys, input, unavailable shown)
- * is one Core request: typing is latest-wins, actions (commit, time toggle,
- * paste) run in order so each starts from the keys Core returned for the
- * previous one, and a key replacement drops the actions still in flight.
+ * codes) and the search panel. One state of (quarter, keys, input,
+ * unavailable shown) is one Core request: typing is latest-wins, actions
+ * (commit, time toggle, paste) run in order so each starts from the keys
+ * Core returned for the previous one, and a key replacement drops the
+ * actions still in flight. Another quarter searches the same conditions
+ * there: Core's "curr" is whichever quarter is on screen.
  */
 export type Finder = {
   /** Core's keys for the current conditions. */
@@ -30,8 +32,15 @@ export type Finder = {
   input: string;
   /** The latest page for the current conditions. */
   page?: FinderPage;
+  /** The shown page was searched for another quarter; the new one's is on
+   * its way. */
+  stale: boolean;
   /** Its rows and the pages loaded after it. */
   rows: FinderRowView[];
+  /** Core's answer for the class open in the syllabus panel, with every
+   * page of this quarter: its row as it stands now, in the results or not,
+   * or none when the year's timetable has no such class. */
+  opened?: { id: string; row: FinderRowView | null };
   error?: string;
   /** Timetable slots of the time conditions, with local toggles applied. */
   slots: Set<string>;
@@ -52,12 +61,18 @@ export type Finder = {
 
 type State = {
   identity: string;
-  term: string;
+  /** Core has named the keys a search starts from (`keys` holds them, or
+   * what the person made of them since). */
+  known: boolean;
   keys: string[];
   pending: string[];
   input: string;
   includeIneligible: boolean;
   page?: FinderPage;
+  /** The quarter the shown page was searched for. */
+  pageTerm?: string;
+  /** The class the shown page was asked about (`opened`). */
+  pageOpened?: string;
   rows: FinderRowView[];
   shown: number;
   /** Requests sent; a response that is not the latest is dropped. */
@@ -68,6 +83,8 @@ type State = {
   tail: Promise<unknown>;
   /** A search waiting for the actions in flight. */
   searchAfter: boolean;
+  /** A search asked for while the finder was off, sent once it is on. */
+  searchWhenEnabled: boolean;
   /** The input of the last search sent, so a repeat is not sent again. */
   searched?: string;
   loadingMore: boolean;
@@ -81,18 +98,22 @@ export function useFinder({
   session,
   enabled,
   defaultKeys,
+  opened,
 }: {
   year: number;
   term: string;
-  /** A new session (a route visit, a term) starts with no input or page. */
+  /** The class open in the syllabus panel, which Core answers for. */
+  opened?: string;
+  /** A new session (a route visit) starts with no input or page. */
   session: string;
   enabled: boolean;
-  /** The conditions a newly opened term starts with. */
-  defaultKeys: string[];
+  /** The keys Core starts a search from; none while its view is still
+   * being read. */
+  defaultKeys: string[] | undefined;
 }): Finder {
   const [, render] = useReducer((count: number) => count + 1, 0);
-  const live = useRef({ year, term, enabled });
-  live.current = { year, term, enabled };
+  const live = useRef({ year, term, enabled, opened });
+  live.current = { year, term, enabled, opened };
   const state = useRef<State>(undefined as unknown as State);
   if (!state.current || state.current.identity !== session) {
     const previous = state.current;
@@ -102,9 +123,9 @@ export function useFinder({
     if (previous) previous.generation += 1;
     state.current = {
       identity: session,
-      term,
-      keys:
-        previous && previous.term === term ? previous.keys : [...defaultKeys],
+      // A new session keeps the conditions of the one before.
+      known: previous ? previous.known : defaultKeys !== undefined,
+      keys: previous ? previous.keys : [...(defaultKeys ?? [])],
       pending: [],
       input: "",
       includeIneligible: false,
@@ -115,6 +136,7 @@ export function useFinder({
       actions: 0,
       tail: Promise.resolve(),
       searchAfter: false,
+      searchWhenEnabled: false,
       loadingMore: false,
       slots: null,
     };
@@ -128,11 +150,19 @@ export function useFinder({
     keys: s.keys,
     input: s.input,
     includeIneligible: s.includeIneligible,
+    opened: live.current.opened,
     offset: 0,
     limit,
   });
-  const show = (page: FinderPage, sent: number, input: string) => {
+  const show = (
+    page: FinderPage,
+    sent: number,
+    input: string,
+    asked: { term: string; opened?: string },
+  ) => {
     s.page = page;
+    s.pageTerm = asked.term;
+    s.pageOpened = asked.opened;
     s.rows = page.rows;
     s.shown = sent;
     s.error = undefined;
@@ -147,7 +177,8 @@ export function useFinder({
     render();
   };
   function search(limit = PAGE) {
-    if (!live.current.enabled) return;
+    s.searchWhenEnabled = !live.current.enabled;
+    if (s.searchWhenEnabled) return;
     if (s.actions) {
       s.searchAfter = true;
       return;
@@ -157,10 +188,11 @@ export function useFinder({
     const input = s.input;
     s.searched = input;
     render();
-    finderQuery(request(limit)).then(
+    const asked = request(limit);
+    finderQuery(asked).then(
       (page) => {
         if (sent === s.sent && generation === s.generation)
-          show(page, sent, input);
+          show(page, sent, input, asked);
       },
       (reason) => {
         if (sent === s.sent && generation === s.generation) fail(reason);
@@ -176,10 +208,11 @@ export function useFinder({
       const sent = ++s.sent;
       const input = s.input;
       s.searched = input;
-      const page = await finderQuery({ ...request(), action });
+      const asked = request();
+      const page = await finderQuery({ ...asked, action });
       if (generation !== s.generation) return undefined;
       s.keys = page.keys;
-      if (sent === s.sent) show(page, sent, input);
+      if (sent === s.sent) show(page, sent, input, asked);
       return page;
     });
     s.tail = run.catch(() => undefined);
@@ -201,18 +234,50 @@ export function useFinder({
       });
     return run;
   }
+  /** New keys, with the actions in flight dropped. */
+  function replace(update: string[] | ((current: string[]) => string[])) {
+    s.keys = typeof update === "function" ? update(s.keys) : update;
+    s.generation += 1;
+    s.actions = 0;
+    s.tail = Promise.resolve();
+    s.pending = [];
+    s.slots = null;
+    s.searchAfter = false;
+    search();
+    render();
+  }
   function commit(key: string) {
     s.input = "";
     s.pending = [...s.pending, key];
     act({ kind: "commit", key }).catch(() => undefined);
   }
 
-  // A new session searches once it is enabled; an action may have started it.
+  // The first session starts from Core's keys once its view names them;
+  // after that the keys are the person's.
   useEffect(() => {
-    if (!enabled || started.current === session) return;
-    started.current = session;
-    if (s.sent === s.shown && !s.actions) search();
-  }, [enabled, session]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!defaultKeys || s.known) return;
+    s.known = true;
+    s.keys = [...defaultKeys];
+    render();
+  }, [defaultKeys]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Another quarter on screen searches the same conditions there; the text
+  // typed and the page shown stay until the new one answers.
+  useEffect(() => {
+    if (started.current === session) search();
+  }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new session searches once it is enabled and its keys are known; an
+  // action may have started it. A search asked for while the finder was off
+  // (another quarter's view being read) is sent once it is on again.
+  const ready = s.known;
+  useEffect(() => {
+    if (!enabled || !ready) return;
+    if (started.current !== session) {
+      started.current = session;
+      if (s.sent === s.shown && !s.actions) search();
+    } else if (s.searchWhenEnabled) search();
+  }, [enabled, ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Committed records the finder reads, or a change to the shown year's
   // catalog, refresh the current page with as many rows as are loaded.
@@ -237,21 +302,33 @@ export function useFinder({
     if (last.readsKey === readsKey && last.revision !== revision)
       refresh.current();
   }, [readsKey, revision]);
+  // A class opened in the syllabus panel is asked about with the page.
+  useEffect(() => {
+    if (opened) refresh.current();
+  }, [opened]);
   useEffect(
     () =>
       desktopBridge?.onCatalogChanged?.((changed) => {
-        if (changed.year === live.current.year) refresh.current();
+        // A quarter not published yet is planned from an earlier year's
+        // catalog, which Core picks from what is stored.
+        if (changed.year <= live.current.year) refresh.current();
       }),
     [],
   );
 
   const slots = s.slots ?? new Set(s.page?.activeSlots ?? []);
+  const stale = s.page !== undefined && s.pageTerm !== term;
   return {
     keys: s.keys,
     pending: s.pending,
     input: s.input,
     page: s.page,
+    stale,
     rows: s.rows,
+    opened:
+      s.page && s.pageOpened && !stale
+        ? { id: s.pageOpened, row: s.page.opened }
+        : undefined,
     error: s.error,
     slots,
     placedOfferingIds: new Set(s.page?.placedOfferingIds ?? []),
@@ -277,17 +354,7 @@ export function useFinder({
       // A failure is shown as the finder's error.
       act({ kind: "toggleTime", key, append }).catch(() => undefined);
     },
-    replace(update) {
-      s.keys = typeof update === "function" ? update(s.keys) : update;
-      s.generation += 1;
-      s.actions = 0;
-      s.tail = Promise.resolve();
-      s.pending = [];
-      s.slots = null;
-      s.searchAfter = false;
-      search();
-      render();
-    },
+    replace,
     paste: (text) => act({ kind: "paste", text }),
     showIneligible(show) {
       s.includeIneligible = show;

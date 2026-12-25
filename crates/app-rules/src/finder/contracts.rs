@@ -71,7 +71,7 @@ pub struct FinderRowView {
     pub course: Arc<Value>,
     /// The labels of the either-or conditions this row met.
     pub matched: Vec<String>,
-    /// Its code is on the term's timetable.
+    /// It is on the timetable an add would put it on.
     pub placed: bool,
     /// What adding it would put it beside.
     pub clashes: Vec<FinderClash>,
@@ -82,6 +82,81 @@ pub struct FinderRowView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub recommended: Option<Recommendation>,
+    pub standing: RowStanding,
+    /// The quarters a planned or awaiting `standing` names.
+    pub terms: Vec<String>,
+    /// The subjects of which one class is planned, so picking this class
+    /// drops a pick of another (`SubjectIndex::one_class_of`); none for a
+    /// wellness practical's class, which counts in pairs and stays open
+    /// whatever another class of it is.
+    pub one_class_of: Vec<String>,
+}
+
+/// Which course levels a search lists, as this device's
+/// `settings.finderLevels` says: 100 to 300, 400 and up, or both.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum FinderLevels {
+    #[default]
+    All,
+    Lower,
+    Upper,
+}
+impl FinderLevels {
+    pub(crate) fn stored(workspace: &Value) -> Self {
+        match workspace
+            .pointer("/settings/finderLevels")
+            .and_then(Value::as_str)
+        {
+            Some("lower") => Self::Lower,
+            Some("upper") => Self::Upper,
+            _ => Self::All,
+        }
+    }
+    /// Whether a course of `level` is listed; one whose level cannot be read
+    /// always is.
+    pub(crate) fn keeps(self, level: Option<u64>) -> bool {
+        match (self, level) {
+            (Self::Lower, Some(level)) => level < 400,
+            (Self::Upper, Some(level)) => level >= 400,
+            _ => true,
+        }
+    }
+}
+
+/// Where a result stands for the plan. Results are listed in this order,
+/// so what can go on the timetable as it is comes first.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum RowStanding {
+    /// Fits the timetable, or meets only an event of one's own or a
+    /// candidate.
+    Open,
+    /// Meets a chosen course (`FinderRowView::clashes` names it).
+    Clash,
+    /// On the timetable an add would put it on already.
+    Placed,
+    /// Its subject is planned already, in another quarter or class
+    /// (`FinderRowView::terms`): not added again.
+    Planned,
+    /// Its subject was taken in a quarter that is over and awaits that grade
+    /// (`FinderRowView::terms`): not added again unless failed.
+    Awaiting,
+    /// Passed already: shown, never suggested or added again.
+    Passed,
+    /// This study profile cannot newly plan it.
+    Ineligible,
+}
+
+/// How many results stand each way, of all that match.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StandingCount {
+    pub standing: RowStanding,
+    pub count: usize,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -100,7 +175,7 @@ pub enum Suggestion {
     Course {
         row: FinderRowView,
         /// The course misses a condition already chosen: a typed name finds
-        /// a course of the term in any department, listed after the ones that
+        /// a course in any quarter or department, listed after the ones that
         /// fit and shown as outside the filters.
         outside: bool,
     },

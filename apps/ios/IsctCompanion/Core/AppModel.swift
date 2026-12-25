@@ -1092,7 +1092,7 @@ extension AppModel {
         guard let session, let term = today?.term, let year = UInt16(term.prefix(4)),
             case let .finder(page)? = try? await session.finderQuery(request: FinderRequest(
                 year: year, term: term, includeIneligible: false, keys: [], input: "", action: nil,
-                offset: 0, limit: 0
+                offset: 0, limit: 0, opened: nil
             )).value()
         else { return [] }
         return page.context.departments

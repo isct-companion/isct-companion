@@ -1,5 +1,30 @@
 //! Isct-Data's subject registry: which subject a printed code belongs to.
+use serde_json::Value;
 use std::collections::HashMap;
+
+/// A code without the class it names: `LAS.P106` of `LAS.P106-01`.
+pub fn without_class(code: &str) -> &str {
+    match code.rsplit_once('-') {
+        Some((code, class)) if class.bytes().all(|byte| byte.is_ascii_digit()) => code,
+        _ => code,
+    }
+}
+
+/// Whether a class is half of a ウェルネス科目 practical (ウェルネス実習,
+/// 生涯ウェルネス実習, 生涯スポーツ実習, トータル・ウェルネス実習): 0-0-1 on
+/// paper, but a quarter of one class a week is half a credit, which the
+/// school does not grant alone. The credit takes two classes: two quarters,
+/// best consecutive, or two periods in one quarter (学修案内（学士課程）
+/// 2026, Ⅵ ウェルネス科目). The group's lecture and exercise, 健康科学概論
+/// and 健康科学演習, are whole credits.
+pub fn half_credit_class(code: &str, lecture: f64, exercise: f64, lab: f64) -> bool {
+    printed_codes(without_class(code.trim()))
+        .iter()
+        .any(|code| code.to_ascii_uppercase().starts_with("LAW.W"))
+        && lab > 0.0
+        && lecture <= 0.0
+        && exercise <= 0.0
+}
 
 /// The subject codes an offering's printed code names: one, or two for a
 /// code the syllabus prints as `ENT.A635(LAC.A635)`.
@@ -64,6 +89,34 @@ impl SubjectIndex {
     /// The subject a printed code (`PHY.M204`) belongs to.
     pub fn subject(&self, code: &str) -> Option<&str> {
         self.subject_of.get(code).map(String::as_str)
+    }
+
+    /// The subjects a printed code names, whatever class it is of, each
+    /// once: a dual code (`ENT.G311(LAW.X301)`) of one subject names it
+    /// once. A code the registry does not list stands for itself.
+    pub fn subjects_of<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
+        let mut subjects = Vec::new();
+        for code in printed_codes(without_class(code)) {
+            let subject = self.subject(code).unwrap_or(code);
+            if !subjects.contains(&subject) {
+                subjects.push(subject);
+            }
+        }
+        subjects
+    }
+
+    /// The subjects of which a person plans one class, so another class of
+    /// them replaces it: those `code` names, or none for a half-credit class
+    /// (`half_credit_class`), two of which make the credit. `split` holds its
+    /// lecture, exercise and lab credits: an offering's `credits`, a planned
+    /// course's `creditSplit`.
+    pub fn one_class_of<'a>(&'a self, code: &'a str, split: &Value) -> Vec<&'a str> {
+        let credit = |kind: &str| split[kind].as_f64().unwrap_or(0.0);
+        if half_credit_class(code, credit("lecture"), credit("exercise"), credit("lab")) {
+            Vec::new()
+        } else {
+            self.subjects_of(code)
+        }
     }
 
     /// Every code of the subject `code` belongs to, `code` included; just

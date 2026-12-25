@@ -118,6 +118,12 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "a{border-radius:17px}\n",
     );
     style("lms", "js", "a();\nb();", "");
+    // A draft sat in on, which is only weighed later.
+    let draft = |state: &str| json!({"id": "draft", "kind": "plan-item", "termId": "2026-3Q", "offeringId": "202600001", "state": state});
+    laptop
+        .store
+        .put_user_record("plan_items", draft("attending"))
+        .unwrap();
     let old = laptop.backup.snapshot().unwrap();
     laptop
         .store
@@ -146,6 +152,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
     put("schedule_overrides", exam("Calculus retake"));
+    put("plan_items", draft("candidate"));
     style("lms", "css", "a{border-radius:17px}", "a{border-radius:17px}");
     style("syllabus", "css", "a{border-radius:17px}\n", "a{border-radius:17px}\n");
     style("lms", "js", "a();\r\nb();", "");
@@ -182,6 +189,16 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                     {"name": label("restorePreview.field.color"), "before": [{"kind": "color", "color": "#123456"}], "after": []},
                     {"name": label("restorePreview.field.title"), "before": [text("Mine")], "after": []},
                 ],
+            },
+            {
+                "category": label("restorePreview.kind.plans"),
+                "name": text("202600001"),
+                "detail": text("2026-3Q"),
+                "fields": [{
+                    "name": null,
+                    "before": [label("restorePreview.candidate")],
+                    "after": [label("restorePreview.attending")],
+                }],
             },
             {
                 "category": label("restorePreview.kind.events"),

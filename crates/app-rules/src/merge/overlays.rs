@@ -152,6 +152,7 @@ pub fn edit_courses(workspace: &mut Value, overrides: &[Value]) -> Result<(), Ru
                             "title": overlay.get("title"),
                             "instructor": overlay.get("instructor"),
                             "color": overlay.get("color"),
+                            "note": overlay.get("note"),
                             "lessonLog": overlay.get("lessonLog"),
                             "extraClasses": overlay.get("extraClasses"),
                             "rooms": overlay.get("rooms")

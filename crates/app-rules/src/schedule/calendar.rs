@@ -2,7 +2,7 @@
 //! the school's published days and the person's own.
 use crate::error::RuleError;
 use crate::text::locale::{pick, ContentLanguage};
-use crate::workspace::dates::{add_days, parse_civil_date, Term};
+use crate::workspace::dates::{add_days, parse_civil_date, Term, QUARTERS};
 use crate::workspace::records::{array, text, visible};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -13,7 +13,6 @@ use ts_rs::TS;
 
 use chrono::{Datelike, Duration, NaiveDate};
 
-const QUARTERS: [&str; 4] = ["1Q", "2Q", "3Q", "4Q"];
 const DAY_TYPES: [&str; 4] = ["holiday", "no-class", "replacement", "break"];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -510,7 +509,7 @@ pub(crate) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Op
             let Some(academic_year) = year.get("academicYear").and_then(Value::as_i64) else {
                 continue;
             };
-            for quarter in ["1Q", "2Q", "3Q", "4Q"] {
+            for quarter in QUARTERS {
                 if let Some(start) = year
                     .pointer(&format!("/quarterStarts/{quarter}"))
                     .and_then(Value::as_str)

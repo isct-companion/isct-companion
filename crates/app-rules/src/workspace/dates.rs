@@ -73,6 +73,21 @@ impl FromStr for Term {
     }
 }
 
+/// The quarters of a year, as offerings and terms name them.
+pub const QUARTERS: [&str; 4] = ["1Q", "2Q", "3Q", "4Q"];
+
+/// Where a quarter's name ("1Q" … "4Q") stands in [`QUARTERS`].
+pub fn quarter_index(name: &str) -> Option<usize> {
+    QUARTERS.iter().position(|quarter| *quarter == name)
+}
+
+impl Term {
+    /// The terms of `year`'s four quarters, in order.
+    pub fn year_terms(year: i32) -> impl Iterator<Item = String> {
+        (1..=4).map(move |quarter| Self { year, quarter }.to_string())
+    }
+}
+
 impl fmt::Display for Term {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}-{}Q", self.year, self.quarter)

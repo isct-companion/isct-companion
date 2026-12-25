@@ -163,6 +163,7 @@ pub fn settings_parts(
         "restoreSchoolPage": settings.get("restoreSchoolPage"),
         "closeWindow": settings.get("closeWindow"),
         "showGrades": settings.get("showGrades"),
+        "finderLevels": settings.get("finderLevels"),
         "campusVpnOnDemand": settings.get("campusVpnOnDemand"),
         "campusVpnPublishers": settings.get("campusVpnPublishers"),
         "siteConsents": settings.get("siteConsents"),
@@ -206,6 +207,7 @@ const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ("/contentLanguage", &["auto", "ja", "en"]),
     ("/mapsApp", &["apple", "google"]),
     ("/campusMapRoomView", &["flat", "overview"]),
+    ("/finderLevels", &["lower", "upper"]),
     ("/notifications/localPermission", &["default", "denied", "granted"]),
     ("/subscriptionRefresh/frequency", &["daily"]),
 ];

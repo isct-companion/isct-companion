@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, DisclosureChevron, Menu } from "../../components/ui";
+import { CalendarArrowDown } from "lucide-react";
+import { Button, DisclosureChevron, Menu, Tooltip } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -7,6 +8,8 @@ import type { TermId } from "../../lib/model";
 import { scheduleQuery } from "../../platform/core-query";
 import { saveExportFile } from "../../platform/save-export";
 import { wallNow } from "../../platform/use-clock";
+import { BarLabel } from "./TimetableBar";
+import { termLabel } from "../../lib/academic";
 
 export function TimetableExportButton({
   term,
@@ -43,19 +46,25 @@ export function TimetableExportButton({
   return (
     <Menu position="bottom-end">
       <Menu.Target>
-        <Button
-          size="xs"
-          variant="default"
-          disabled={!available}
-          aria-busy={exporting}
-        >
-          {title}
-          <DisclosureChevron />
-        </Button>
+        <Tooltip label={title}>
+          {/* Its words fold into the icon first on a narrow course page
+              (`.timetableBar`). */}
+          <Button
+            size="xs"
+            variant="default"
+            className="foldEarly"
+            aria-label={title}
+            disabled={!available}
+            aria-busy={exporting}
+          >
+            <BarLabel icon={CalendarArrowDown} text={title} />
+            <DisclosureChevron />
+          </Button>
+        </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Label>
-          {title} · {term.replace("-", " ")}
+          {title} · {termLabel(term)}
         </Menu.Label>
         <Menu.Item
           disabled={!canExport}

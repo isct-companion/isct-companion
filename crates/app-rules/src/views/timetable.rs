@@ -6,7 +6,9 @@ use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
 use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
 use crate::schedule::exams::{exam_terms, years_reaching};
-use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
+use crate::schedule::occurrence::{
+    personal_occurrences, week_length, AgendaOptions, CourseSessions, Occurrence,
+};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
 use crate::workspace::contracts::PersonalEvent;
@@ -126,7 +128,17 @@ pub(crate) fn calendar_between_with_personal(
     to: &str,
     include_personal: bool,
 ) -> Result<Vec<DatedAgenda>, RuleError> {
-    calendar_between_with_options(workspace, school, from, to, include_personal, true)
+    calendar_between_with_options(
+        workspace,
+        school,
+        from,
+        to,
+        AgendaOptions {
+            include_personal,
+            include_cancelled_courses: true,
+            include_candidates: true,
+        },
+    )
 }
 
 pub(crate) fn calendar_between_with_options(
@@ -134,8 +146,7 @@ pub(crate) fn calendar_between_with_options(
     school: &SchoolReads,
     from: &str,
     to: &str,
-    include_personal: bool,
-    include_cancelled: bool,
+    options: AgendaOptions,
 ) -> Result<Vec<DatedAgenda>, RuleError> {
     let start = parse_civil_date(from)?;
     let end = parse_civil_date(to)?;
@@ -188,9 +199,9 @@ pub(crate) fn calendar_between_with_options(
             outside_teaching || matches!(state_kind, Some("holiday" | "no-class" | "break"));
         let mut blocks = Vec::new();
         for sessions in &sources {
-            blocks.extend(sessions.blocks_on(&date, include_cancelled)?);
+            blocks.extend(sessions.blocks_on(&date, options)?);
         }
-        if include_personal {
+        if options.include_personal {
             let events = events.iter().filter(|event| {
                 sources.iter().any(|sessions| {
                     let range = sessions.range.as_ref();
