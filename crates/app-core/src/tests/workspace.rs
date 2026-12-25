@@ -665,9 +665,6 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             .write(None, |tx| apply_exam_feed(tx, &published))
             .unwrap();
     };
-    publish(include_str!(
-        "../../tests/fixtures/schedule/earlier-exams.json"
-    ));
     let first = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-CSC.T261-final";
     let second = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
     let view = |snapshot: &ReadBack, key: &str| {
@@ -702,6 +699,15 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         key: second.into(),
         mark: mark.into(),
     };
+    // A stale exam action must never create a class override.
+    assert!(matches!(
+        service.apply(mark("quiz")),
+        Err(DataError::ExamUnavailable)
+    ));
+    assert!(stored(&service.read_back().unwrap()).is_empty());
+    publish(include_str!(
+        "../../tests/fixtures/schedule/earlier-exams.json"
+    ));
     let before = mutate(&service, link(first, Some(&course_id)));
     // Linking reports the course's other exam but no longer blocks.
     let preview = app_rules::schedule::exams::exam_association(
@@ -2626,8 +2632,15 @@ fn merged_on_a_third_device(a: &WorkspaceService, b: &WorkspaceService, label: &
 }
 
 fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
-    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
     let date = occurrence::key_date(key).unwrap();
+    week_lessons(c, date)
+        .into_iter()
+        .filter(|b| b.date == date)
+        .collect()
+}
+
+fn week_lessons(c: &ReadBack, date: &str) -> Vec<occurrence::Occurrence> {
+    use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
     let week = WorkspaceQuery::TimetableWeeks {
         monday: date.into(),
         reach: 0,
@@ -2637,12 +2650,13 @@ fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
     else {
         panic!("expected a timetable")
     };
-    weeks[0]
+    weeks
+        .into_iter()
+        .next()
+        .unwrap()
         .agendas
-        .iter()
-        .flat_map(|d| &d.occurrences)
-        .filter(|b| b.date == date)
-        .cloned()
+        .into_iter()
+        .flat_map(|day| day.occurrences)
         .collect()
 }
 
@@ -3190,6 +3204,7 @@ mod migration_order {
     use occurrence::SessionMark::{self, Class};
     use store::WorkspaceChangeSource::CloudSync;
 
+    #[derive(Clone, Copy)]
     enum Device {
         A,
         B,
@@ -3288,25 +3303,14 @@ mod migration_order {
     }
 
     fn extra(view: &ReadBack, id: &str) -> (Vec<(String, ClassStatus)>, usize) {
-        use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
-        let query = WorkspaceQuery::TimetableWeeks {
-            monday: "2026-04-13".into(),
-            reach: 0,
-        };
-        let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
-            crate::read_models::schedule::query(&view.workspace, &view.school, query)
-        else {
-            panic!("expected a timetable")
-        };
+        let lessons = week_lessons(view, "2026-04-13");
         let shown = lesson_plan::course_classes(&view.workspace, &view.school, id)
             .unwrap()
             .into_iter()
             .filter(|c| c.date == EXTRA)
             .map(|c| {
-                let block = weeks[0]
-                    .agendas
+                let block = lessons
                     .iter()
-                    .flat_map(|d| &d.occurrences)
                     .find(|b| b.date == EXTRA && c.keys.contains(&b.key))
                     .unwrap();
                 (block.start_time.clone(), c.status)
@@ -3380,7 +3384,7 @@ mod migration_order {
         a: &Value,
         b: &Value,
         read: impl Fn(&ReadBack) -> T,
-    ) -> Vec<String> {
+    ) -> Option<String> {
         let control = read(
             &replica_of(&format!("{label}-m"), &cloud::merge(a, b))
                 .read_back()
@@ -3390,22 +3394,12 @@ mod migration_order {
             replica_of(&format!("{label}-a"), a),
             replica_of(&format!("{label}-b"), b),
         );
-        let seen = vec![(
-            "each converted, then merged",
-            read(&merged_on_a_third_device(
-                &left,
-                &right,
-                &format!("{label}-c"),
-            )),
-        )];
-        seen.into_iter()
-            .filter(|(_, got)| *got != control)
-            .map(|(order, got)| {
-                format!(
-                    "{label}: {order} shows {got:?}, the merged copy converted shows {control:?}"
-                )
-            })
-            .collect()
+        let got = read(&merged_on_a_third_device(
+            &left,
+            &right,
+            &format!("{label}-c"),
+        ));
+        (got != control).then(||format!("{label}: independently converted copies show {got:?}, the merged copy converted shows {control:?}"))
     }
 
     fn row_edit(device: Device, base: &Value, edit: fn(&mut Value, &str)) -> Value {
@@ -3466,10 +3460,6 @@ mod migration_order {
         assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
-    fn quiz_edit(device: Device, base: &Value, edit: fn(&mut Value, &str)) -> Value {
-        branch(base, device, "schedule_overrides", edit)
-    }
-
     /// Every pair of old-version edits two devices can make to a class date
     /// the person added with a quiz on it, converted in every order: each
     /// order shows what converting the merged copy shows.
@@ -3478,17 +3468,14 @@ mod migration_order {
         let edits: [OldEdit; 5] = [
             ("nothing", |base, _| base.clone()),
             ("cancel", |base, d| {
-                quiz_edit(d, base, |r, _| r["mark"] = json!("cancelled"))
+                row_edit(d, base, |r, _| r["mark"] = json!("cancelled"))
             }),
             ("again", |base, d| {
-                let cancelled = match d {
-                    Device::A => quiz_edit(Device::A, base, |r, _| r["mark"] = json!("cancelled")),
-                    Device::B => quiz_edit(Device::B, base, |r, _| r["mark"] = json!("cancelled")),
-                };
-                quiz_edit(d, &cancelled, |r, _| r["mark"] = json!("quiz"))
+                let cancelled = row_edit(d, base, |r, _| r["mark"] = json!("cancelled"));
+                row_edit(d, &cancelled, |r, _| r["mark"] = json!("quiz"))
             }),
             ("unmark", |base, d| {
-                quiz_edit(d, base, |r, at| r["deletedAt"] = json!(at))
+                row_edit(d, base, |r, at| r["deletedAt"] = json!(at))
             }),
             ("drop-date", |base, d| {
                 branch(base, d, "course_overrides", |r, _| {
@@ -3514,7 +3501,7 @@ mod migration_order {
     /// Monday's class, and a date added on Tuesday with a quiz), then edit on
     /// the old version, upgrade, edit on the new version, sync and reopen in
     /// a random order. Then every device upgrades and they sync until done,
-    /// in two different orders. A failing history shrinks to the shortest one.
+    /// in two different orders. Failures are shrunk for diagnosis.
     mod random {
         use super::*;
         use proptest::prelude::*;
@@ -3557,6 +3544,15 @@ mod migration_order {
 
         const DEVICES: usize = 3;
 
+        fn new_kind() -> impl Strategy<Value = NewKind> {
+            let mark = prop_oneof![Just("quiz"), Just("class"), Just("cancelled"), Just("exam")];
+            prop_oneof![
+                (mark, any::<bool>(), 0..2usize).prop_map(|(m, t, n)| NewKind::Mark(m, t, n)),
+                (any::<bool>(), 0..2usize).prop_map(|(t, n)| NewKind::Room(t, n)),
+                (0..3u8).prop_map(NewKind::Decide),
+            ]
+        }
+
         fn op() -> impl Strategy<Value = Op> {
             let device = 0..DEVICES;
             let old = prop_oneof![
@@ -3572,16 +3568,10 @@ mod migration_order {
                 Just(OldKind::QuizOff),
                 Just(OldKind::DropDate),
             ];
-            let mark = prop_oneof![Just("quiz"), Just("class"), Just("cancelled"), Just("exam")];
-            let new = prop_oneof![
-                (mark, any::<bool>(), 0..2usize).prop_map(|(m, t, n)| NewKind::Mark(m, t, n)),
-                (any::<bool>(), 0..2usize).prop_map(|(t, n)| NewKind::Room(t, n)),
-                (0..3u8).prop_map(NewKind::Decide),
-            ];
             prop_oneof![
                 3 => (device.clone(), old).prop_map(|(d, k)| Op::Old(d, k)),
                 2 => device.clone().prop_map(Op::Upgrade),
-                3 => (device.clone(), new).prop_map(|(d, k)| Op::New(d, k)),
+                3 => (device.clone(), new_kind()).prop_map(|(d, k)| Op::New(d, k)),
                 3 => (device.clone(), device.clone()).prop_map(|(a, b)| Op::Sync(a, b)),
                 1 => device.prop_map(Op::Reopen),
             ]
@@ -3726,8 +3716,14 @@ mod migration_order {
                     Op::Sync(..) => {}
                     Op::Reopen(i) => {
                         if let Copy::New(store) = &self.copies[i] {
-                            let doc = store.store.export_document().unwrap();
-                            self.copies[i] = Copy::New(self.replica(&doc));
+                            let dir = store.store.directory().to_path_buf();
+                            let before = look(&store.read_back().unwrap());
+                            drop(self.copies.remove(i));
+                            let (store, created) = DataStore::initialize_dir(dir).unwrap();
+                            assert!(!created);
+                            let reopened = WorkspaceService::new(store);
+                            assert_eq!(before, look(&reopened.read_back().unwrap()));
+                            self.copies.insert(i, Copy::New(reopened));
                         }
                     }
                 }
@@ -3751,21 +3747,15 @@ mod migration_order {
             /// What each device shows, and one more reading the first one's
             /// copy afresh.
             fn shown(&mut self) -> Vec<Seen> {
-                let all: Vec<usize> = (0..DEVICES).collect();
-                self.shown_by(&all)
-            }
-
-            /// What the devices `devices` show, and one more reading the
-            /// first one's copy afresh.
-            fn shown_by(&mut self, devices: &[usize]) -> Vec<Seen> {
-                let mut seen: Vec<Seen> = devices
+                let mut seen: Vec<_> = self
+                    .copies
                     .iter()
-                    .map(|&i| match &self.copies[i] {
+                    .map(|copy| match copy {
                         Copy::New(store) => look(&store.read_back().unwrap()),
                         Copy::Old(_) => panic!("every device left has upgraded"),
                     })
                     .collect();
-                let doc = self.doc(devices[0]);
+                let doc = self.doc(0);
                 let fresh = self.replica(&doc);
                 seen.push(look(&fresh.read_back().unwrap()));
                 seen
@@ -3781,41 +3771,33 @@ mod migration_order {
             }
         }
 
-        /// The week's lessons of the seminar (day, start, mark, room), what
-        /// waits, and what no rule can read.
         type Seen = (
-            Vec<(String, String, Option<occurrence::SessionMark>, String)>,
-            usize,
-            usize,
+            Vec<(
+                String,
+                String,
+                String,
+                Option<occurrence::SessionMark>,
+                String,
+            )>,
+            Vec<occurrence::SessionReview>,
         );
 
         fn look(view: &ReadBack) -> Seen {
-            use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
-            let week = WorkspaceQuery::TimetableWeeks {
-                monday: "2026-04-13".into(),
-                reach: 0,
-            };
-            let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
-                crate::read_models::schedule::query(&view.workspace, &view.school, week)
-            else {
-                panic!("expected a timetable")
-            };
-            let mut lessons: Vec<_> = weeks[0]
-                .agendas
+            use app_rules::workspace::records::{array, visible};
+            for row in array(&view.workspace, "sessionRecords")
                 .iter()
-                .flat_map(|d| &d.occurrences)
-                .map(|o| (o.date.clone(), o.start_time.clone(), o.mark, o.room.clone()))
+                .filter(|row| visible(row))
+            {
+                app_rules::schedule::session_diff::record_from_row(row).unwrap();
+            }
+            let lessons = week_lessons(view, "2026-04-13")
+                .into_iter()
+                .map(|o| (o.date, o.start_time, o.end_time, o.mark, o.room))
                 .collect();
-            lessons.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
-            let problems =
-                app_rules::schedule::occurrence::problems::schedule_problems(&view.workspace)
-                    .into_iter()
-                    .filter(|p| {
-                        p.kind
-                    == app_rules::schedule::occurrence::problems::ScheduleProblemKind::SessionRecord
-                    })
-                    .count();
-            (lessons, waiting(view), problems)
+            (
+                lessons,
+                occurrence::session_reviews(&view.workspace, &view.school).unwrap(),
+            )
         }
 
         /// One edit of the old version to its copy `doc`, stamped as its own
@@ -3848,7 +3830,11 @@ mod migration_order {
                 return;
             };
             let prior = row.clone();
-            let deleted = !row["deletedAt"].is_null();
+            if !row["deletedAt"].is_null()
+                && matches!(kind, OldKind::DeleteChange | OldKind::QuizOff)
+            {
+                return;
+            }
             if let Some(object) = row.as_object_mut() {
                 object.remove("deletedAt");
             }
@@ -3859,9 +3845,6 @@ mod migration_order {
                     row.as_object_mut().unwrap().remove("mark");
                 }
                 OldKind::DeleteChange | OldKind::QuizOff => {
-                    if deleted {
-                        return;
-                    }
                     row["deletedAt"] = json!(at);
                 }
                 OldKind::Earlier => {
@@ -3894,18 +3877,13 @@ mod migration_order {
             let view = device.read_back().unwrap();
             let lesson = |tuesday: bool, n: usize| {
                 let date = if tuesday { EXTRA } else { "2026-04-13" };
-                let shown = shown_on(&view, "x-2026-04-13")
+                let shown = week_lessons(&view, "2026-04-13")
                     .into_iter()
-                    .chain(if tuesday {
-                        extra_lessons(&view)
-                    } else {
-                        Vec::new()
-                    })
                     .filter(|o| o.date == date)
                     .collect::<Vec<_>>();
                 (!shown.is_empty()).then(|| shown[n % shown.len()].key.clone())
             };
-            let _ = match kind {
+            let result = match kind {
                 NewKind::Mark(mark, tuesday, n) => lesson(tuesday, n).map(|key| {
                     device.apply(WorkspaceIntent::MarkSession {
                         key,
@@ -3935,25 +3913,18 @@ mod migration_order {
                     })
                 }
             };
-        }
-
-        /// The lessons on the added date, from the week of its Monday.
-        fn extra_lessons(view: &ReadBack) -> Vec<occurrence::Occurrence> {
-            use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
-            let week = WorkspaceQuery::TimetableWeeks {
-                monday: "2026-04-13".into(),
-                reach: 0,
-            };
-            let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
-                crate::read_models::schedule::query(&view.workspace, &view.school, week)
-            else {
-                return Vec::new();
-            };
-            weeks[0]
-                .agendas
-                .iter()
-                .flat_map(|d| d.occurrences.clone())
-                .collect()
+            if let Some(Err(err)) = result {
+                assert!(
+                    matches!(
+                        err,
+                        DataError::Conflict(_)
+                            | DataError::InvalidInput(_)
+                            | DataError::ExamUnavailable
+                    ),
+                    "{err:?}"
+                );
+                assert_eq!(look(&view), look(&device.read_back().unwrap()));
+            }
         }
 
         fn cases() -> u32 {
@@ -3979,7 +3950,7 @@ mod migration_order {
             #[test]
             fn any_history_converges_on_one_timetable(
                 history in proptest::collection::vec(op(), 0..10),
-                next in (0..DEVICES, op()),
+                (i, kind) in (0..DEVICES, new_kind()),
             ) {
                 let run = format!("random-{:x}", rand_label(&history));
                 let mut one = World::new(&run);
@@ -3994,17 +3965,18 @@ mod migration_order {
                 prop_assert!(first.iter().all(|seen| *seen == first[0]), "devices differ: {first:?}");
                 prop_assert!(second.iter().all(|seen| *seen == second[0]), "devices differ: {second:?}");
                 prop_assert_eq!(&first[0], &second[0], "the settling order changed the timetable");
-                prop_assert_eq!(first[0].2, 0, "a record no rule can read");
                 one.settle(&[0, 1, 2]);
-                prop_assert_eq!(&one.shown()[0], &first[0], "another round changed the timetable");
-                if let Op::New(_, kind) = next.1 {
-                    let i = next.0;
-                    one.apply(Op::New(i, kind));
-                    two.apply(Op::New(i, kind));
-                    one.settle(&[0, 1, 2]);
-                    two.settle(&[0, 1, 2]);
-                    prop_assert_eq!(&one.shown()[0], &two.shown()[0], "the same next edit gave two timetables");
+                one.apply(Op::Reopen(i));
+                prop_assert_eq!(one.shown(), first, "another round changed the timetable");
+                for world in [&mut one, &mut two] {
+                    world.apply(Op::New(i, kind));
+                    world.settle(&[0, 1, 2]);
                 }
+                let after = one.shown();
+                prop_assert!(
+                    after.iter().chain(two.shown().iter()).all(|seen| *seen == after[0]),
+                    "the same next edit gave two timetables"
+                );
             }
         }
 
