@@ -3594,6 +3594,258 @@ mod migration_order {
         let merged = merged_on_a_third_device(&a, &b, "late-f-c");
         assert_eq!(day(&merged, &key), expected);
     }
+
+    /// An edit made on the old version, by one device, to a copy of the old
+    /// format: what it changes and how.
+    type OldEdit = (&'static str, fn(&Value, Device) -> Value);
+
+    /// The four orders two devices' old copies can be converted and merged
+    /// in: the merged copy converted (what every other order must show),
+    /// each converted then merged on a third device, and each converted
+    /// first then taking the other's old copy.
+    fn orders<T: PartialEq + std::fmt::Debug>(
+        label: &str,
+        a: &Value,
+        b: &Value,
+        read: impl Fn(&ReadBack) -> T,
+    ) -> Vec<String> {
+        let control = read(
+            &replica_of(&format!("{label}-m"), &cloud::merge(a, b))
+                .read_back()
+                .unwrap(),
+        );
+        let (left, right) = (
+            replica_of(&format!("{label}-a"), a),
+            replica_of(&format!("{label}-b"), b),
+        );
+        let mut seen = vec![(
+            "each converted, then merged",
+            read(&merged_on_a_third_device(
+                &left,
+                &right,
+                &format!("{label}-c"),
+            )),
+        )];
+        for (name, first, then) in [
+            ("A converted first", &left, b),
+            ("B converted first", &right, a),
+        ] {
+            first.store.merge_cloud_data(then, CloudSync).unwrap();
+            seen.push((name, read(&first.read_back().unwrap())));
+        }
+        seen.into_iter()
+            .filter(|(_, got)| *got != control)
+            .map(|(order, got)| {
+                format!(
+                    "{label}: {order} shows {got:?}, the merged copy converted shows {control:?}"
+                )
+            })
+            .collect()
+    }
+
+    fn row_edit(device: Device, base: &Value, edit: fn(&mut Value, &str)) -> Value {
+        branch(base, device, "schedule_overrides", edit)
+    }
+
+    fn meetings_edit(device: Device, base: &Value, edit: fn(&mut Value)) -> Value {
+        branch(base, device, "manual_courses", |row, _| {
+            edit(&mut row["meetings"])
+        })
+    }
+
+    /// Every pair of old-version edits two devices can make to one old
+    /// change, a cancellation with a room on a Monday class, converted in
+    /// every order: each order shows what converting the merged copy shows.
+    #[test]
+    fn every_pair_of_old_edits_to_a_change_converts_alike_in_any_order() {
+        let edits: [OldEdit; 8] = [
+            ("nothing", |base, _| base.clone()),
+            ("room", |base, d| {
+                row_edit(d, base, |r, _| r["room"] = json!("Studio 3"))
+            }),
+            ("quiz", |base, d| {
+                row_edit(d, base, |r, _| r["mark"] = json!("quiz"))
+            }),
+            ("uncancel", |base, d| {
+                row_edit(d, base, |r, _| {
+                    r.as_object_mut().unwrap().remove("mark");
+                })
+            }),
+            ("delete", |base, d| {
+                row_edit(d, base, |r, at| r["deletedAt"] = json!(at))
+            }),
+            ("earlier", |base, d| {
+                meetings_edit(d, base, |m| {
+                    let mut early = m[0].clone();
+                    early["startTime"] = json!("07:00");
+                    early["endTime"] = json!("08:40");
+                    m.as_array_mut().unwrap().insert(0, early);
+                })
+            }),
+            ("wednesday", |base, d| {
+                meetings_edit(d, base, |m| {
+                    let mut other = m[0].clone();
+                    other["days"] = json!([3]);
+                    m.as_array_mut().unwrap().push(other);
+                })
+            }),
+            ("longer", |base, d| {
+                meetings_edit(d, base, |m| m[0]["endTime"] = json!("12:25"))
+            }),
+        ];
+        let (source, key, _) = device_with_old_change(
+            "matrix-change",
+            json!({"mark": "cancelled", "room": "Studio 2"}),
+        );
+        let base = source.store.export_document().unwrap();
+        let mut differ = Vec::new();
+        for (a_name, a_edit) in edits {
+            for (b_name, b_edit) in edits {
+                let (a, b) = (a_edit(&base, Device::A), b_edit(&base, Device::B));
+                let label = format!("change-{a_name}-{b_name}");
+                differ.extend(orders(&label, &a, &b, |view| day(view, &key)));
+            }
+        }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
+    }
+
+    fn quiz_edit(device: Device, base: &Value, edit: fn(&mut Value, &str)) -> Value {
+        branch(base, device, "schedule_overrides", edit)
+    }
+
+    /// Every pair of old-version edits two devices can make to a class date
+    /// the person added with a quiz on it, converted in every order: each
+    /// order shows what converting the merged copy shows.
+    #[test]
+    fn every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order() {
+        let edits: [OldEdit; 6] = [
+            ("nothing", |base, _| base.clone()),
+            ("cancel", |base, d| {
+                quiz_edit(d, base, |r, _| r["mark"] = json!("cancelled"))
+            }),
+            ("again", |base, d| {
+                let cancelled = match d {
+                    Device::A => quiz_edit(Device::A, base, |r, _| r["mark"] = json!("cancelled")),
+                    Device::B => quiz_edit(Device::B, base, |r, _| r["mark"] = json!("cancelled")),
+                };
+                quiz_edit(d, &cancelled, |r, _| r["mark"] = json!("quiz"))
+            }),
+            ("unmark", |base, d| {
+                quiz_edit(d, base, |r, at| r["deletedAt"] = json!(at))
+            }),
+            ("drop-date", |base, d| {
+                branch(base, d, "course_overrides", |r, _| {
+                    r["extraClasses"] = json!([])
+                })
+            }),
+            ("earlier", |base, d| {
+                meetings_edit(d, base, |m| {
+                    let mut early = m[0].clone();
+                    early["startTime"] = json!("07:00");
+                    early["endTime"] = json!("08:40");
+                    m.as_array_mut().unwrap().insert(0, early);
+                })
+            }),
+        ];
+        let (source, id) = added_seminar("matrix-added");
+        let base = mark_old_date(&source, &id);
+        let mut differ = Vec::new();
+        for (a_name, a_edit) in edits {
+            for (b_name, b_edit) in edits {
+                let (a, b) = (a_edit(&base, Device::A), b_edit(&base, Device::B));
+                let label = format!("added-{a_name}-{b_name}");
+                differ.extend(orders(&label, &a, &b, |view| extra(view, &id)));
+            }
+        }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
+    }
+
+    /// An edit made on the new version, after converting: what it is.
+    type NewEdit = (&'static str, fn(&WorkspaceService, &str));
+
+    /// One device converts and then edits the lesson on the new version;
+    /// the other edits the old change on the old version, before it, unseen.
+    /// The new edit was made on what the first device showed, so no merged
+    /// copy stands for it; every order shows one and the same timetable.
+    #[test]
+    fn every_old_edit_against_a_later_new_edit_converts_alike_in_any_order() {
+        let old_edits: [OldEdit; 6] = [
+            ("nothing", |base, _| base.clone()),
+            ("room", |base, d| {
+                row_edit(d, base, |r, _| r["room"] = json!("Studio 3"))
+            }),
+            ("quiz", |base, d| {
+                row_edit(d, base, |r, _| r["mark"] = json!("quiz"))
+            }),
+            ("uncancel", |base, d| {
+                row_edit(d, base, |r, _| {
+                    r.as_object_mut().unwrap().remove("mark");
+                })
+            }),
+            ("delete", |base, d| {
+                row_edit(d, base, |r, at| r["deletedAt"] = json!(at))
+            }),
+            ("wednesday", |base, d| {
+                meetings_edit(d, base, |m| {
+                    let mut other = m[0].clone();
+                    other["days"] = json!([3]);
+                    m.as_array_mut().unwrap().push(other);
+                })
+            }),
+        ];
+        let new_edits: [NewEdit; 3] = [
+            ("quiz", |device, key| {
+                let intent = WorkspaceIntent::MarkSession {
+                    key: key.into(),
+                    mark: "exam".into(),
+                };
+                mutate(device, intent);
+            }),
+            ("class", |device, key| {
+                let intent = WorkspaceIntent::MarkSession {
+                    key: key.into(),
+                    mark: "class".into(),
+                };
+                mutate(device, intent);
+            }),
+            ("room", |device, key| {
+                set_room(device, key, "Studio 4", RoomScope::Once).unwrap();
+            }),
+        ];
+        let (source, key, _) = device_with_old_change(
+            "matrix-new",
+            json!({"mark": "cancelled", "room": "Studio 2"}),
+        );
+        let base = source.store.export_document().unwrap();
+        let mut differ = Vec::new();
+        for (a_name, a_edit) in new_edits {
+            for (b_name, b_edit) in old_edits {
+                let label = format!("new-{a_name}-{b_name}");
+                let b = b_edit(&base, Device::B);
+                let a = replica_of(&format!("{label}-a"), &base);
+                a_edit(&a, &key);
+                let a_doc = a.store.export_document().unwrap();
+                let right = replica_of(&format!("{label}-b"), &b);
+                let merged = day(
+                    &merged_on_a_third_device(&a, &right, &format!("{label}-c")),
+                    &key,
+                );
+                right.store.merge_cloud_data(&a_doc, CloudSync).unwrap();
+                let b_first = day(&right.read_back().unwrap(), &key);
+                a.store.merge_cloud_data(&b, CloudSync).unwrap();
+                let a_first = day(&a.read_back().unwrap(), &key);
+                for (order, got) in [
+                    ("B converted first", b_first),
+                    ("A converted and edited first", a_first),
+                ] {
+                    if got != merged {
+                        differ.push(format!("{label}: {order} shows {got:?}, each converted then merged shows {merged:?}"));
+                    }
+                }
+            }
+        }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
+    }
 }
 
 /// The seminar's second lesson with an old-format change `change` stored,

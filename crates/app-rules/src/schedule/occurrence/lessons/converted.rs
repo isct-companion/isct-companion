@@ -52,6 +52,7 @@ enum Known {
     Live {
         edited: Stamp,
         placed: Option<Stamp>,
+        fields: BTreeMap<String, Stamp>,
     },
     /// Removed, at the time the store kept, if any.
     Removed(Option<Stamp>),
@@ -108,7 +109,13 @@ impl<'a> Stored<'a> {
                 let edits = history.fields.values().filter(|at| !by_conversion(at));
                 let edited = edits.max().cloned().unwrap_or_default();
                 let placed = history.fields.get("target").cloned();
-                Some((id, Known::Live { edited, placed }))
+                let fields = history.fields.clone();
+                let live = Known::Live {
+                    edited,
+                    placed,
+                    fields,
+                };
+                Some((id, live))
             })
             .collect();
         Self {
@@ -276,12 +283,28 @@ impl<'a> Stored<'a> {
         })
     }
 
-    /// The old session rows and added dates the conversion retired whose
-    /// lesson it worked out over meetings the course has changed since: the
-    /// record is still theirs (live, its lesson never chosen by the person),
-    /// so they are placed again over the meetings now, as converting the
-    /// merged copy would. Converting only these again writes nothing else.
+    /// The old session rows and added dates the conversion retired that it
+    /// must read again, as converting the merged copy would: those whose
+    /// lesson it worked out over meetings the course has changed since, the
+    /// record still theirs (live, its lesson never chosen by the person); and
+    /// rows that carry an edit their record has not taken, another device's
+    /// edit of another field made before the conversion's own last one.
+    /// Converting these again writes nothing else.
     pub(super) fn replaced(&self) -> (Vec<Value>, BTreeMap<String, Vec<String>>) {
+        let behind = |source: &str, history: &StoredHistory| {
+            let Ok(id) = record_id(source) else {
+                return false;
+            };
+            let Some(Known::Live { fields, .. }) = self.known.get(&id) else {
+                return false;
+            };
+            Delta::units().any(|unit| {
+                let edit = old_field(unit).and_then(|field| history.fields.get(field));
+                edit.is_some_and(|at| {
+                    !by_conversion(at) && fields.get(unit).is_none_or(|taken| taken < at)
+                })
+            })
+        };
         let stale = |source: &str, course: &str| {
             let Some(meetings) = self.stored.meetings.get(course) else {
                 return false;
@@ -304,7 +327,7 @@ impl<'a> Stored<'a> {
             let (Some(id), Some(course)) = (row["id"].as_str(), self.course_of(key)) else {
                 continue;
             };
-            if retired && stale(&changed(id), &course) {
+            if retired && (stale(&changed(id), &course) || behind(&changed(id), history)) {
                 let mut live = row.clone();
                 if let Some(object) = live.as_object_mut() {
                     object.remove("deletedAt");

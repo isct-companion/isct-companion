@@ -93,6 +93,21 @@ to another lesson.
 | Only the meetings changed on the old version, a copy converted first | Placed again over the newer meetings | `a_copy_converted_first_places_the_change_over_newer_meetings` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
+**The conversion's states, enumerated.** The rows above are cases; these
+tests run every combination of the states two devices can leave one old input
+in, in every order of converting and merging, and require one timetable:
+
+| What is enumerated | States | Test |
+| --- | --- | --- |
+| Two old-version edits of an old change (a cancellation with a room) | nothing, room, quiz, cancellation cleared, change deleted, first meeting moved earlier, a meeting added on another day, the meeting made longer | `every_pair_of_old_edits_to_a_change_converts_alike_in_any_order` |
+| Two old-version edits of an added date with a quiz | nothing, cancelled, cancelled then quiz again, quiz deleted, date taken out, first meeting moved earlier | `every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order` |
+| A new-version edit after converting, against an old-version edit unseen | exam, class, room; against nothing, room, quiz, cancellation cleared, deleted, a meeting added | `every_old_edit_against_a_later_new_edit_converts_alike_in_any_order` |
+
+The orders: the merged old copies converted (the reference for old-version
+edits), each converted then merged on a third device, and each device
+converting first and then taking the other's copy. A new-version edit was made
+on what its device showed, so for those the orders must agree with each other.
+
 ### Finding a lesson again: keys, reads and writes
 
 Decision: `ftq4h5`. Code: `src/schedule/occurrence/lessons/mod.rs`.
@@ -290,7 +305,8 @@ meetings' own, apart from every field: two devices placing one old change over
 different meetings agree on the newer meetings' lesson. A lesson the person
 chose outranks any the conversion worked out, whatever their times. Where the
 meetings change after a change was converted and its lesson was never chosen,
-the old change is placed again over them. Nothing written at the conversion's
+the old change is placed again over them; and an old row the conversion
+retired is read again where it carries an edit its record has not taken. Nothing written at the conversion's
 time brings a removed record back. Each course is read
 over its whole term, so a converted change knows the lessons either side of
 it, as one made now does.
