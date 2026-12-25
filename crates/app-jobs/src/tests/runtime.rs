@@ -1,52 +1,18 @@
 use super::*;
 use crate::engine::Duty;
-use crate::exports::ScheduledExporter;
 use crate::sync::PlanHints;
-use app_local::backup::BackupError;
-use app_local::store::DataStore;
-use serde_json::json;
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc,
 };
 use tokio::sync::Notify;
 
-#[derive(Default)]
-struct CountingExporter(AtomicUsize);
-
-impl ScheduledExporter for CountingExporter {
-    fn export(&self) -> Result<(), BackupError> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-}
-
-fn test_store(name: &str) -> DataStore {
-    app_local::test_support::data(&format!("isct-runtime-{name}"))
-}
+use crate::support::{add_task, store, CountingExporter};
 
 /// A runtime with no engine behind its hints, so nothing reads the
 /// network.
 fn runtime() -> Arc<CoreRuntime> {
     Arc::new(CoreRuntime::new(PlanHints::detached()))
-}
-
-fn add_launch_task(store: &DataStore, id: &str) {
-    store
-        .put_user_record(
-            "scheduled_tasks",
-            json!({
-                "id": id,
-                "rev": 0,
-                "updatedAt": "2026-10-13T00:00:00Z",
-                "updatedBy": "test",
-                "name": "Runtime lifecycle test",
-                "action": "export",
-                "schedule": "launch",
-                "enabled": true
-            }),
-        )
-        .unwrap();
 }
 
 /// The person's tasks are a duty of the engine: due at once until a pass
@@ -55,9 +21,9 @@ fn add_launch_task(store: &DataStore, id: &str) {
 /// runs what is new; without a shell's export port nothing is due.
 #[tokio::test]
 async fn scheduled_tasks_are_due_at_their_occurrence_and_after_a_change() {
-    let store = test_store("scheduled");
+    let store = store("scheduled");
     let runtime = runtime();
-    add_launch_task(&store, "first");
+    add_task(&store, "first", "export", true);
     let duty = Arc::new(crate::exports::Scheduled {
         scheduler: runtime.scheduler(),
         store: store.clone(),
@@ -74,7 +40,7 @@ async fn scheduled_tasks_are_due_at_their_occurrence_and_after_a_change() {
     duty.clone().run().await;
     assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
 
-    add_launch_task(&store, "second");
+    add_task(&store, "second", "export", true);
     runtime.scheduled_tasks_changed();
     assert!(duty
         .next_due()
@@ -126,9 +92,9 @@ async fn cancelling_the_caller_does_not_detach_runtime_work() {
 
 #[tokio::test]
 async fn shutdown_is_final_and_idempotent() {
-    let store = test_store("final-shutdown");
+    let store = store("final-shutdown");
     let runtime = runtime();
-    add_launch_task(&store, "first");
+    add_task(&store, "first", "export", true);
     runtime.attach_exporter(Arc::new(CountingExporter::default()));
 
     runtime.shutdown().await;

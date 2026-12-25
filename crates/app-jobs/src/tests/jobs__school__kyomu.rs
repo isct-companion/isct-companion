@@ -19,8 +19,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 fn page_state(store: &DataStore, kind: &str) -> Option<KeyState> {
-    let connection = store.test_connection();
-    sync_state::get(&connection, &Key::new(Dataset::KyomuPage, kind)).unwrap()
+    app_local::test_support::key_state(store, &Key::new(Dataset::KyomuPage, kind))
 }
 
 fn capture(name: &str) -> String {

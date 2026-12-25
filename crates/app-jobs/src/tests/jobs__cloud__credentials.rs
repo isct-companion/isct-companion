@@ -100,7 +100,7 @@ mod backup {
     use app_infra::vault::test_support::MemoryVault;
     use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     use std::sync::{Arc, Mutex, MutexGuard};
 
     const NEW: &str = "correct horse battery staple";
@@ -119,7 +119,7 @@ mod backup {
         }
 
         fn reach(&self) -> Result<MutexGuard<'_, HashMap<String, Vec<u8>>>, DocumentError> {
-            if self.offline.load(Ordering::SeqCst) {
+            if self.offline.load(SeqCst) {
                 return Err(DocumentError::failed(
                     app_rules::error::ErrorCode::Network,
                     "offline",
@@ -204,13 +204,13 @@ mod backup {
                 CredentialEncryptionError::InvalidPassword
             ))
         ));
-        files.offline.store(true, Ordering::SeqCst);
+        files.offline.store(true, SeqCst);
         assert!(matches!(
             first.enable(NEW, &first_school).await,
             Err(CredentialBackupError::Cloud(_))
         ));
         assert!(first.state().await.is_err(), "nothing known yet");
-        files.offline.store(false, Ordering::SeqCst);
+        files.offline.store(false, SeqCst);
         assert_eq!(first.state().await.unwrap(), Off);
         first.enable(NEW, &first_school).await.unwrap();
         assert_eq!(first.state().await.unwrap(), On);
@@ -233,13 +233,13 @@ mod backup {
         assert!(second_auth.status().unwrap().science.has_otp);
         assert_eq!(files.backup(), uploaded, "a restore only reads");
 
-        files.offline.store(true, Ordering::SeqCst);
+        files.offline.store(true, SeqCst);
         assert!(first
             .change_password(NEW, "another long passphrase", &first_school)
             .await
             .is_err());
         assert_eq!(first.state().await.unwrap(), On, "as last known, offline");
-        files.offline.store(false, Ordering::SeqCst);
+        files.offline.store(false, SeqCst);
         assert_eq!(
             first.state().await.unwrap(),
             On,
@@ -298,10 +298,10 @@ mod backup {
         assert!(wrong_password(first.enable(NEW, &first_school).await));
         first.enable(NEXT, &first_school).await.unwrap();
 
-        files.offline.store(true, Ordering::SeqCst);
+        files.offline.store(true, SeqCst);
         assert!(second.delete().await.is_err());
         assert_eq!(second.state().await.unwrap(), On, "kept until it is gone");
-        files.offline.store(false, Ordering::SeqCst);
+        files.offline.store(false, SeqCst);
         second.delete().await.unwrap();
         assert_eq!(second_vault.load(PASSWORD_ACCOUNT).unwrap(), None);
         assert_eq!(first.state().await.unwrap(), Off);

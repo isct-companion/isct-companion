@@ -1,3 +1,5 @@
+use crate::support::now;
+use crate::support::read_ago;
 // Demo builds have no school keys (`school::planner`), so cases that
 // lease them or check their ordering run in the live build only.
 use super::super::{
@@ -26,12 +28,9 @@ use super::{ReadRefused, ReadRequest};
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
 use app_infra::vault::test_support::NoVault;
-use app_local::store::{
-    sync_state::{self, Commit},
-    DataStore,
-};
+use app_local::store::DataStore;
 use app_rules::{
-    freshness::{failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState, Outcome},
+    freshness::{failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState},
     school::site::SchoolSite,
 };
 use app_school::hosts::Host;
@@ -54,11 +53,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-
-/// 12:00 in Japan on a weekday of the third quarter.
-fn now() -> DateTime<Utc> {
-    "2026-10-20T03:00:00Z".parse().unwrap()
-}
+use SchoolAuthProfile::{Science, TokyoTech};
 
 fn key(dataset: Dataset, key: &str) -> Key {
     Key::new(dataset, key)
@@ -70,23 +65,7 @@ fn stored(
     fetched: Option<DateTime<Utc>>,
     next_eligible: Option<DateTime<Utc>>,
 ) -> (Key, KeyState) {
-    (
-        key(dataset, name),
-        KeyState {
-            dataset: dataset.name().into(),
-            key: name.into(),
-            fetched_at: fetched,
-            validator: None,
-            outcome: fetched.map(|_| Outcome::Complete),
-            message: None,
-            failures: u32::from(next_eligible.is_some()),
-            next_eligible,
-            last_error: next_eligible.map(|_| ReadFailure::Timeout),
-            last_used: None,
-            changed_at: None,
-            due_marks: Vec::new(),
-        },
-    )
+    crate::support::stored(dataset, name, fetched, None, next_eligible)
 }
 
 fn course(id: u64, year: i32, quarter: u8) -> StoredLmsCourse {
@@ -103,14 +82,7 @@ fn course(id: u64, year: i32, quarter: u8) -> StoredLmsCourse {
 fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
     let mut all: HashMap<Key, KeyState> = keys::kyomu_keys()
         .into_iter()
-        .map(|page| {
-            stored(
-                Dataset::KyomuPage,
-                &page.key,
-                Some(now() - Duration::days(1)),
-                None,
-            )
-        })
+        .map(|page| read_ago(Dataset::KyomuPage, &page.key, Duration::days(1)))
         .collect();
     let (key, state) = stored(Dataset::Announcements, "v1", Some(now()), None);
     all.insert(key, state);
@@ -199,16 +171,7 @@ fn complete(
     transaction: &rusqlite::Transaction<'_>,
     key: &Key,
 ) -> Result<(), app_local::store::DataError> {
-    sync_state::commit(
-        transaction,
-        key,
-        Commit {
-            validator: None,
-            outcome: Outcome::Complete,
-            message: None,
-        },
-        app_infra::clock::now(),
-    )
+    app_local::test_support::completed(transaction, key, None, app_infra::clock::now())
 }
 
 /// A run over `dataset` that has read nothing yet.
@@ -667,46 +630,49 @@ fn held_reasons_follow_the_shell_facts() {
         change(&mut facts);
         facts
     };
-    for wanted in [&deadlines, &grades, &calendar] {
-        assert_eq!(held(&inputs, &facts(), wanted), Some(None));
-        let offline = with(&|facts| facts.network = Network::Offline);
-        assert_eq!(held(&inputs, &offline, wanted), Some(Some(Held::Offline)));
-        let resetting = with(&|facts| facts.presence.resetting = true);
-        assert_eq!(
-            held(&inputs, &resetting, wanted),
-            Some(Some(Held::Resetting))
-        );
-    }
-    // Cellular and power saver hold background work alike, reference data
-    // included; what the person asked for still runs.
     let cellular = with(&|facts| facts.network = Network::Cellular);
-    assert_eq!(held(&inputs, &cellular, &deadlines), Some(None));
-    assert_eq!(
-        held(&inputs, &cellular, &grades),
-        Some(Some(Held::Cellular))
-    );
-    assert_eq!(
-        held(&inputs, &cellular, &calendar),
-        Some(Some(Held::Cellular))
-    );
+    // Background work waits on cellular and power saver. Manual refresh still runs.
+    for (facts, manual, automatic) in [
+        (facts(), None, None),
+        (
+            with(&|f| f.network = Network::Offline),
+            Some(Held::Offline),
+            Some(Held::Offline),
+        ),
+        (
+            with(&|f| f.presence.resetting = true),
+            Some(Held::Resetting),
+            Some(Held::Resetting),
+        ),
+        (cellular.clone(), None, Some(Held::Cellular)),
+        (
+            with(&|f| f.power_saver = true),
+            None,
+            Some(Held::PowerSaver),
+        ),
+        (with(&|f| f.presence.foreground = false), None, None),
+        (
+            with(&|f| f.presence.suspended = true),
+            Some(Held::Background),
+            Some(Held::Background),
+        ),
+    ] {
+        assert_eq!(
+            held(&inputs, &facts, &deadlines),
+            Some(manual),
+            "manual deadlines"
+        );
+        for key in [&grades, &calendar] {
+            assert_eq!(
+                held(&inputs, &facts, key),
+                Some(automatic.clone()),
+                "{key:?}"
+            );
+        }
+    }
     let mut allowed = inputs.clone();
     allowed.allow_cellular = true;
     assert_eq!(held(&allowed, &cellular, &calendar), Some(None));
-    let saver = with(&|facts| facts.power_saver = true);
-    assert_eq!(held(&inputs, &saver, &deadlines), Some(None));
-    assert_eq!(
-        held(&inputs, &saver, &calendar),
-        Some(Some(Held::PowerSaver))
-    );
-    // In the background every source still reads; only a suspended app
-    // holds its work.
-    let background = with(&|facts| facts.presence.foreground = false);
-    assert_eq!(held(&inputs, &background, &grades), Some(None));
-    let suspended = with(&|facts| facts.presence.suspended = true);
-    assert_eq!(
-        held(&inputs, &suspended, &deadlines),
-        Some(Some(Held::Background))
-    );
     // A paused host holds its keys only.
     let paused = with(&|facts| {
         facts
@@ -737,12 +703,7 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
     // Deadlines stale: a light read. The enrolment list asked for by hand:
     // its full read takes every quarter's grid from the session's dashboard.
     let mut inputs = inputs(vec![
-        stored(
-            Dataset::LmsDeadlines,
-            "all",
-            Some(now() - Duration::hours(3)),
-            None,
-        ),
+        read_ago(Dataset::LmsDeadlines, "all", Duration::hours(3)),
         stored(Dataset::LmsEnrolment, "all", Some(now()), None),
     ]);
     inputs.states.remove(&grades);
@@ -758,7 +719,7 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
     };
     let science = |wait| {
         Some(Some(Held::Account {
-            profile: SchoolAuthProfile::Science,
+            profile: Science,
             wait,
         }))
     };
@@ -850,22 +811,12 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
     let deadlines = key(Dataset::LmsDeadlines, "all");
     let enrolment = key(Dataset::LmsEnrolment, "all");
     let inputs = inputs(vec![
-        stored(
-            Dataset::LmsDeadlines,
-            "all",
-            Some(now() - Duration::hours(3)),
-            None,
-        ),
-        stored(
-            Dataset::LmsEnrolment,
-            "all",
-            Some(now() - Duration::days(2)),
-            None,
-        ),
+        read_ago(Dataset::LmsDeadlines, "all", Duration::hours(3)),
+        read_ago(Dataset::LmsEnrolment, "all", Duration::days(2)),
     ]);
     let until = now() + Duration::minutes(1);
     let wait = |until| Held::Account {
-        profile: SchoolAuthProfile::Science,
+        profile: Science,
         wait: AccountWait::Paused { until },
     };
     let waited = |until| Facts {
@@ -946,18 +897,8 @@ fn a_function_the_token_cannot_serve_moves_only_its_keys_to_the_cookie() {
     // The session gone and unrecoverable: the course waits, the deadlines
     // read over the token.
     let inputs = inputs(vec![
-        stored(
-            Dataset::LmsCourse,
-            "101",
-            Some(now() - Duration::days(2)),
-            None,
-        ),
-        stored(
-            Dataset::LmsDeadlines,
-            "all",
-            Some(now() - Duration::hours(3)),
-            None,
-        ),
+        read_ago(Dataset::LmsCourse, "101", Duration::days(2)),
+        read_ago(Dataset::LmsDeadlines, "all", Duration::hours(3)),
     ]);
     let refused = Credentials {
         science: gone(SignInAdmission::Person),
@@ -991,7 +932,7 @@ fn engine_with(name: &str, auth: Arc<SchoolAuthService>) -> (PlanEngine, DataSto
 fn tokyo_engine(name: &str, http: Option<Http>) -> (PlanEngine, DataStore, SchoolSessions) {
     let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     auth.promote(
-        SchoolAuthProfile::TokyoTech,
+        TokyoTech,
         &app_school::session::auth::SchoolCredentials {
             username: "student".into(),
             password: "secret".into(),
@@ -1082,10 +1023,7 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
     assert!(failure.retry_at.is_some());
     assert_eq!(snapshot.sources[2].failure.as_ref().unwrap().keys_failed, 1);
     // The failure backed the key off and left one run row.
-    let state = store
-        .write(None, |transaction| sync_state::get(transaction, &leased))
-        .unwrap()
-        .unwrap();
+    let state = app_local::test_support::key_state(&store, &leased).unwrap();
     assert_eq!(
         (state.failures, state.last_error.as_ref()),
         (1, Some(&ReadFailure::Network))
@@ -1129,14 +1067,10 @@ async fn the_plan_follows_the_stored_subscriptions() {
         .encode();
         store
             .write(None, |transaction| {
-                sync_state::commit(
+                app_local::test_support::completed(
                     transaction,
                     &map,
-                    Commit {
-                        validator: Some(&validator),
-                        outcome: Outcome::Complete,
-                        message: None,
-                    },
+                    Some(&validator),
                     app_infra::clock::now(),
                 )
             })
@@ -1192,10 +1126,7 @@ fn run_count(store: &DataStore) -> i64 {
 
 #[cfg(not(feature = "demo"))]
 fn failures(store: &DataStore, key: &Key) -> u32 {
-    store
-        .write(None, |transaction| sync_state::get(transaction, key))
-        .unwrap()
-        .map_or(0, |state| state.failures)
+    app_local::test_support::key_state(store, key).map_or(0, |state| state.failures)
 }
 
 /// Leaving 教務Web is a write to the school's data (`d/wdhvm1`): a read
@@ -1231,11 +1162,7 @@ async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
     engine.evaluate_now().await;
     let write = land(&earlier, &[&registrations]);
     assert!(matches!(write, Err(Gated::Stale)), "{write:?}");
-    let committed = store
-        .write(None, |transaction| {
-            sync_state::get(transaction, &registrations)
-        })
-        .unwrap();
+    let committed = app_local::test_support::key_state(&store, &registrations);
     assert!(committed.is_none(), "the stale read committed nothing");
     engine.settle_for_test(earlier, KeyEnd::Stale).await;
     let plan = engine.evaluate_now().await;
@@ -1340,7 +1267,7 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
     let (engine, store, sessions) = tokyo_engine("blocked", None);
     let signal = sessions.credential_signal();
     let refused_at = |version: u64| KeyEnd::Blocked {
-        profile: SchoolAuthProfile::TokyoTech,
+        profile: TokyoTech,
         wait: AccountWait::Person,
         version,
         source: String::new(),
@@ -1348,7 +1275,7 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
     let held_by_person = |plan: &[Candidate], wanted: &Key| {
         find(plan, wanted).unwrap().held
             == Some(Held::Account {
-                profile: SchoolAuthProfile::TokyoTech,
+                profile: TokyoTech,
                 wait: AccountWait::Person,
             })
     };
@@ -1464,41 +1391,39 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
 
 #[test]
 fn hints_read_the_shapes_the_desktop_sends() {
-    // `apps/desktop/src/platform/sync.ts`.
-    let hint: Hint = serde_json::from_value(serde_json::json!({
-        "kind": "open", "view": {"kind": "course", "lmsCourseId": 12345}
-    }))
-    .unwrap();
-    assert_eq!(
-        hint,
-        Hint::Open {
-            view: View::Course {
-                lms_course_id: 12345
-            }
-        }
-    );
-    let hint: Hint = serde_json::from_value(serde_json::json!({
-        "kind": "refresh", "scope": {"kind": "course", "lmsCourseId": 12345}
-    }))
-    .unwrap();
-    assert_eq!(
-        hint,
-        Hint::Refresh {
-            scope: Scope::Course {
-                lms_course_id: 12345
-            }
-        }
-    );
-    let hint: Hint = serde_json::from_value(
-        serde_json::json!({"kind": "refresh", "scope": {"kind": "timetable"}}),
-    )
-    .unwrap();
-    assert_eq!(
-        hint,
-        Hint::Refresh {
-            scope: Scope::Timetable
-        }
-    );
+    use serde_json::json;
+    // apps/desktop/src/platform/sync.ts
+    let course = json!({"kind":"course","lmsCourseId":12345});
+    for (input, expected) in [
+        (
+            json!({"kind":"open","view":course}),
+            Hint::Open {
+                view: View::Course {
+                    lms_course_id: 12345,
+                },
+            },
+        ),
+        (
+            json!({"kind":"refresh","scope":course}),
+            Hint::Refresh {
+                scope: Scope::Course {
+                    lms_course_id: 12345,
+                },
+            },
+        ),
+        (
+            json!({"kind":"refresh","scope":{"kind":"timetable"}}),
+            Hint::Refresh {
+                scope: Scope::Timetable,
+            },
+        ),
+    ] {
+        assert_eq!(
+            serde_json::from_value::<Hint>(input.clone()).unwrap(),
+            expected,
+            "{input}"
+        );
+    }
 }
 
 /// The plan's own deadline includes what is not due yet: a fresh key at the
@@ -1509,12 +1434,7 @@ fn hints_read_the_shapes_the_desktop_sends() {
 fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     let deadlines = key(Dataset::LmsDeadlines, "all");
     let inputs = inputs(vec![
-        stored(
-            Dataset::LmsDeadlines,
-            "all",
-            Some(now() - Duration::minutes(10)),
-            None,
-        ),
+        read_ago(Dataset::LmsDeadlines, "all", Duration::minutes(10)),
         stored(
             Dataset::LmsEnrolment,
             "all",
@@ -2114,7 +2034,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
             Dataset::LmsDeadlines,
             Priority::Visible,
             Some(Held::Account {
-                profile: SchoolAuthProfile::Science,
+                profile: Science,
                 wait: AccountWait::Person,
             }),
         ),
@@ -2142,7 +2062,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     assert!(matches!(
         primary.problem,
         Some(SyncAttentionProblem::Account {
-            profile: SchoolAuthProfile::Science,
+            profile: Science,
             ..
         })
     ));
@@ -2178,7 +2098,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     // the rest, and the maintenance is what shows once nothing runs. What
     // still needs the person comes first.
     let sessions: HashMap<_, _> = [(
-        SchoolAuthProfile::TokyoTech,
+        TokyoTech,
         snapshot::Shown {
             state: SchoolSessionState::Normal,
             presentation: SignInPresentation::for_profile(

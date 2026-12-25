@@ -10,11 +10,7 @@ fn store(name: &str) -> DataStore {
 }
 
 fn state(store: &DataStore, kind: &str, year: i32) -> Option<KeyState> {
-    store
-        .write(None, |transaction| {
-            sync_state::get(transaction, &reference_key(kind, year_scope(kind, year)))
-        })
-        .unwrap()
+    app_local::test_support::key_state(store, &reference_key(kind, year_scope(kind, year)))
 }
 
 fn rows(store: &DataStore, kind: &str, year: i32) -> usize {
