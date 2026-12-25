@@ -9,24 +9,8 @@ impl DataStore {
     /// Read every backup table from one SQLite snapshot.
     pub fn export_document(&self) -> Result<Value, DataError> {
         let mut database = self.open()?;
-        let connection = database.transaction()?;
-        let mut tables = Map::new();
-        for table in USER_BACKUP_TABLES {
-            tables.insert(
-                (*table).into(),
-                Value::Array(synced_rows(&connection, table)?),
-            );
-        }
-        let settings = read_settings_export(&connection)?
-            .into_iter()
-            .filter(|row| {
-                row.get("key")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_backup_setting)
-            })
-            .collect();
-        tables.insert("settings".into(), Value::Array(settings));
-        Ok(backup_document(Value::String(now()), Value::Object(tables)))
+        let transaction = database.transaction()?;
+        document(&transaction)
     }
 
     /// Merge under an IMMEDIATE transaction, including edits committed during
@@ -69,12 +53,42 @@ impl DataStore {
         })
     }
 
-    /// What `restore_records_with_head` would change here: the restore itself
-    /// runs, is compared with what was there, and is rolled back.
+    /// Writes what `edited` changed of `original`, the export it was made
+    /// from, over what is here now (`app_rules::merge::edited`).
+    pub(crate) fn apply_edited(
+        &self,
+        original: &Value,
+        edited: &Value,
+        source: WorkspaceChangeSource,
+    ) -> Result<(), DataError> {
+        self.write(Some(source), |transaction| {
+            edit_rows(transaction, original, edited)
+        })
+    }
+
+    /// What `restore_records_with_head` would change here.
     pub(crate) fn preview_restore(
         &self,
         old: &Value,
         head: Option<&Value>,
+    ) -> Result<RestoreChanges, DataError> {
+        self.preview(|transaction| restore_rows(transaction, old, head))
+    }
+
+    /// What `apply_edited` would change here.
+    pub(crate) fn preview_edited(
+        &self,
+        original: &Value,
+        edited: &Value,
+    ) -> Result<RestoreChanges, DataError> {
+        self.preview(|transaction| edit_rows(transaction, original, edited))
+    }
+
+    /// `change` itself runs, is compared with what was there, and is rolled
+    /// back.
+    fn preview(
+        &self,
+        change: impl FnOnce(&Transaction<'_>) -> Result<(), DataError>,
     ) -> Result<RestoreChanges, DataError> {
         enum DryRun {
             Done(RestoreChanges),
@@ -90,7 +104,7 @@ impl DataStore {
         let mut writer = self.connections.writer();
         let ran = commit_on(&mut writer, |transaction| {
             let before = restore_preview::shown(transaction, &workspace, &school.rooms)?;
-            restore_rows(transaction, old, head)?;
+            change(transaction)?;
             let after = restore_preview::shown(transaction, &workspace, &school.rooms)?;
             // An error is what rolls a write back.
             Err::<(), _>(DryRun::Done(restore_preview::changes(&before, &after)))
@@ -101,6 +115,37 @@ impl DataStore {
             Ok(_) => Err(DataError::storage("a restore preview was committed")),
         }
     }
+}
+
+/// The backup document of what `connection` reads.
+fn document(connection: &Connection) -> Result<Value, DataError> {
+    let mut tables = Map::new();
+    for table in USER_BACKUP_TABLES {
+        tables.insert(
+            (*table).into(),
+            Value::Array(synced_rows(connection, table)?),
+        );
+    }
+    let settings = read_settings_export(connection)?
+        .into_iter()
+        .filter(|row| {
+            row.get("key")
+                .and_then(Value::as_str)
+                .is_some_and(is_backup_setting)
+        })
+        .collect();
+    tables.insert("settings".into(), Value::Array(settings));
+    Ok(backup_document(Value::String(now()), Value::Object(tables)))
+}
+
+fn edit_rows(
+    transaction: &Transaction<'_>,
+    original: &Value,
+    edited: &Value,
+) -> Result<(), DataError> {
+    let current = document(transaction)?;
+    let wanted = app_rules::merge::edited::apply(original, edited, &current)?;
+    restore_rows(transaction, &wanted, None)
 }
 
 fn restore_rows(
@@ -116,8 +161,12 @@ fn restore_rows(
         .and_then(|id| id.as_str().map(str::to_owned))
         .ok_or_else(|| DataError::storage("device id missing"))?;
     for table in USER_BACKUP_TABLES {
+        let incoming_rows = app_rules::merge::cloud::document_rows(old, table);
+        // Written again, a record that is the same as here would count as an
+        // edit where only its stored shape is an earlier version's.
+        let held = synced_rows(transaction, table)?;
         let mut restored = Vec::new();
-        for incoming in app_rules::merge::cloud::document_rows(old, table) {
+        for incoming in incoming_rows {
             validate_user_record(table, incoming)?;
             let mut row = incoming.clone();
             course_keys::from_synced(transaction, table, &mut row)?;
@@ -125,7 +174,10 @@ fn restore_rows(
         }
         // Resolving an incoming offering can upgrade local aliases.
         let local = read_rows(transaction, table)?;
-        for incoming in &restored {
+        for (incoming, synced) in restored.iter().zip(incoming_rows) {
+            if held.contains(synced) {
+                continue;
+            }
             let current = local.iter().find(|row| row["id"] == incoming["id"]);
             let mut stored = incoming.clone();
             let rev = revision(incoming).max(current.map_or(0, revision)) + 1;

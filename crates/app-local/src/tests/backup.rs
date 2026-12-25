@@ -37,7 +37,7 @@ fn subscription_restore_previews_only_the_switch() {
         false,
     );
     let head = snapshot(PUBLIC_INDEX, true);
-    let preview = fixture.backup.preview(&selected, &head).unwrap();
+    let preview = fixture.backup.preview(&selected, Some(&head)).unwrap();
     let fields = &preview.sections[0].items[0].fields;
     assert_eq!(fields.len(), 1);
     assert!(fields[0].name.is_none());

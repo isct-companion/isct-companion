@@ -173,9 +173,25 @@ bundle has none.
 
 `sync refresh` reads the school's data again and returns when it is read.
 Deleting workspaces asks at the terminal first, as deleting an account does.
-So do `backup import`, `reset school-caches` and a `commit update-settings`
-that changes what AI agents may do. A full reset is only in the app, which can
-stop cloud sync first. Handing in is still to come.
+So do `backup import`, `backup apply`, `reset school-caches` and a
+`commit update-settings` that changes what AI agents may do. A full reset is
+only in the app, which can stop cloud sync first. Handing in is still to come.
+
+To let a script or an AI agent correct many records at once, export them, edit
+a copy, and apply the copy with the export beside it:
+
+```sh
+isctcomp backup export > /tmp/original.json
+cp /tmp/original.json /tmp/edited.json   # edit this one
+isctcomp backup preview --original /tmp/original.json --file /tmp/edited.json
+isctcomp backup apply --original /tmp/original.json --file /tmp/edited.json
+```
+
+`apply` makes only the edits and keeps what the app changed since the export;
+when both changed the same field it answers `conflict` and applies nothing.
+`backup import` goes back to the whole file instead, so records made after it
+are deleted. Quit the app while a command runs: they share the data folder's
+lock.
 
 ### The development app
 

@@ -38,7 +38,7 @@ impl CloudSync {
                 let changes = blocking(move || {
                     services
                         .backup
-                        .preview(&old, &head)
+                        .preview(&old, Some(&head))
                         .map_err(backup_compatibility)
                 })
                 .await?;

@@ -51,6 +51,15 @@ impl Data {
             .await
     }
 
+    async fn agreed(&self, words: &[&str]) -> Result<Value, CoreFailure> {
+        let person = Types {
+            text: "",
+            agrees: true,
+        };
+        self.run_as(words, Login::Own, MemoryVault::default(), person)
+            .await
+    }
+
     async fn run_as(
         &self,
         words: &[&str],
@@ -125,15 +134,6 @@ async fn a_backup_comes_back_and_outlives_the_school_caches() {
             .unwrap();
         records["values"][0]["value"]["academicProfile"]["admissionYear"].clone()
     };
-    let agreed = async |words: &[&str]| {
-        let person = Types {
-            text: "",
-            agrees: true,
-        };
-        data.run_as(words, Login::Own, MemoryVault::default(), person)
-            .await
-            .unwrap();
-    };
     year("2024").await;
     let backup = data.run(&["backup", "export"]).await.unwrap();
     let file = data.0.join("backup.json");
@@ -144,10 +144,95 @@ async fn a_backup_comes_back_and_outlives_the_school_caches() {
     let refused = data.run(&import).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::Cancelled);
     assert_eq!(saved().await, 2025);
-    agreed(&import).await;
+    data.agreed(&import).await.unwrap();
     assert_eq!(saved().await, 2024);
-    agreed(&["reset", "school-caches"]).await;
+    data.agreed(&["reset", "school-caches"]).await.unwrap();
     assert_eq!(saved().await, 2024);
+}
+
+// An edited export brings only its edits: what the app did since stays, a
+// preview writes nothing, and an edit of what changed since is refused whole.
+#[tokio::test]
+async fn an_edited_export_keeps_what_the_app_did_since() {
+    let data = Data::new();
+    let add = async |title: &str| {
+        let draft = serde_json::json!({"title": title, "room": "W1", "days": [1],
+            "startTime": "10:00", "endTime": "11:00"});
+        let words = ["commit", "save-event", "--term-id", "2026-3Q", "--draft"];
+        data.run(&[&words[..], &[&draft.to_string()]].concat())
+            .await
+            .unwrap();
+    };
+    let events = async || {
+        let backup = data.run(&["backup", "export"]).await.unwrap();
+        let mut events: Vec<_> = backup["tables"]["personal_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["deletedAt"].is_null())
+            .map(|event| {
+                let shown = |field: &str| event[field].as_str().unwrap().to_owned();
+                (shown("title"), shown("room"))
+            })
+            .collect();
+        events.sort();
+        events
+    };
+    let event = |title: &str, room: &str| (title.to_owned(), room.to_owned());
+    add("Club").await;
+    add("Dropped").await;
+    let export = data.run(&["backup", "export"]).await.unwrap();
+    let original = data.0.join("original.json");
+    std::fs::write(&original, export.to_string()).unwrap();
+    let edited = |name: &str, edit: fn(&mut Vec<Value>)| {
+        let mut copy = export.clone();
+        edit(copy["tables"]["personal_events"].as_array_mut().unwrap());
+        let file = data.0.join(name);
+        std::fs::write(&file, copy.to_string()).unwrap();
+        file.to_str().unwrap().to_owned()
+    };
+    fn club(events: &mut [Value]) -> &mut Value {
+        events
+            .iter_mut()
+            .find(|row| row["title"] == "Club")
+            .unwrap()
+    }
+    let original = original.to_str().unwrap();
+    let room = edited("room.json", |events| club(events)["room"] = "W2".into());
+    let apply = ["backup", "apply", "--original", original, "--file"];
+    data.agreed(&[&apply[..], &[&room]].concat()).await.unwrap();
+    add("Since").await;
+    let since = [
+        event("Club", "W2"),
+        event("Dropped", "W1"),
+        event("Since", "W1"),
+    ];
+    assert_eq!(events().await, since);
+
+    let title = edited("title.json", |events| {
+        club(events)["title"] = "Circle".into();
+        events.retain(|row| row["title"] != "Dropped");
+    });
+    let preview = ["backup", "preview", "--original", original, "--file"];
+    let shown = data.run(&[&preview[..], &[&title]].concat()).await.unwrap();
+    assert_eq!(shown["sections"].as_array().unwrap().len(), 2);
+    let title = [&apply[..], &[&title]].concat();
+    let refused = data.run(&title).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Cancelled);
+    assert_eq!(events().await, since);
+    data.agreed(&title).await.unwrap();
+    let applied = [event("Circle", "W2"), event("Since", "W1")];
+    assert_eq!(events().await, applied);
+
+    // The start time alone would fit; the room was changed since.
+    let late = edited("late.json", |events| {
+        club(events)["room"] = "W3".into();
+        club(events)["startTime"] = "09:00".into();
+    });
+    let late = [&apply[..], &[&late]].concat();
+    let conflict = data.agreed(&late).await.unwrap_err();
+    assert_eq!(conflict.code, ErrorCode::Conflict);
+    assert_eq!(events().await, applied);
 }
 
 // A program at a shell cannot let AI agents in; other settings need no yes.

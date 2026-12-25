@@ -1,5 +1,5 @@
 //! Exports and restores the store's user records, leaving cloud transport to callers.
-use crate::store::{DataError, DataStore, WorkspaceChangeSource};
+use crate::store::{DataError, DataStore, RestoreChanges, WorkspaceChangeSource};
 use app_rules::error::{Coded, ErrorCode as C};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -79,15 +79,42 @@ impl BackupService {
             .restore_records_with_head(selected, Some(head), source)?)
     }
 
-    /// What `restore_from_head` would change on this device.
+    /// What `restore`, or `restore_from_head` with a head, would change on this
+    /// device.
     pub fn preview(
         &self,
         selected: &Value,
-        head: &Value,
-    ) -> Result<crate::store::RestoreChanges, BackupError> {
+        head: Option<&Value>,
+    ) -> Result<RestoreChanges, BackupError> {
         Self::validate(selected)?;
-        Self::validate(head)?;
-        Ok(self.store.preview_restore(selected, Some(head))?)
+        if let Some(head) = head {
+            Self::validate(head)?;
+        }
+        Ok(self.store.preview_restore(selected, head)?)
+    }
+
+    /// Makes only what `edited` changed of `original`, the export it was made
+    /// from. Nothing is written when this device changed the same since.
+    pub fn apply_edited(
+        &self,
+        original: &Value,
+        edited: &Value,
+        source: WorkspaceChangeSource,
+    ) -> Result<(), BackupError> {
+        Self::validate(original)?;
+        Self::validate(edited)?;
+        Ok(self.store.apply_edited(original, edited, source)?)
+    }
+
+    /// What `apply_edited` would change on this device.
+    pub fn preview_edited(
+        &self,
+        original: &Value,
+        edited: &Value,
+    ) -> Result<RestoreChanges, BackupError> {
+        Self::validate(original)?;
+        Self::validate(edited)?;
+        Ok(self.store.preview_edited(original, edited)?)
     }
 
     pub fn device_id(&self) -> Result<String, BackupError> {

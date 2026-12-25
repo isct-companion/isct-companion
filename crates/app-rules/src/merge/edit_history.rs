@@ -17,6 +17,7 @@
 //! nothing: absence is not deletion, so it never clears the other copy's
 //! field, list item or setting key. Only a stamp clears.
 use crate::merge::order::compare;
+use crate::text::merge::{three_way, Changed};
 use crate::workspace::course_ids::is_formal;
 use crate::workspace::fields::{GROUPS, HISTORY, LISTS, SWITCHES};
 use crate::workspace::versions::content_hash;
@@ -352,6 +353,53 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     }
     row.insert(HISTORY.into(), json!(history));
     Value::Object(row)
+}
+
+pub(super) fn same_units(kind: &str, a: &Value, b: &Value) -> bool {
+    split(kind, a) == split(kind, b)
+}
+
+/// `current` with the units `edited` changed of `original`, or the ones that
+/// `current` changed otherwise. The stamps stay `current`'s: the local write
+/// that stores the record stamps what differs.
+pub(super) fn take_edit(
+    kind: &str,
+    original: &Value,
+    edited: &Value,
+    current: &Value,
+) -> Result<Value, Vec<String>> {
+    let [before, after, now] = [original, edited, current].map(|row| split(kind, row));
+    let mut units = now.clone();
+    let mut history = history_of(kind, current);
+    let mut conflicts = Vec::new();
+    for unit in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
+        match three_way(&before.get(unit), &after.get(unit), &now.get(unit)) {
+            Changed::Alike | Changed::Theirs => {}
+            Changed::Conflict => conflicts.push(unit.clone()),
+            Changed::Mine => {
+                match after.get(unit) {
+                    Some(value) => units.insert(unit.clone(), value.clone()),
+                    None => units.remove(unit),
+                };
+                // A list has its latest item last.
+                let last = Stamp(i64::MAX, 0, String::new());
+                history.fields.insert(unit.clone(), last);
+            }
+        }
+    }
+    if !conflicts.is_empty() {
+        return Err(conflicts);
+    }
+    if units == now {
+        return Ok(current.clone());
+    }
+    let mut row = unite(kind, &units, &history);
+    for stamp in STAMPS {
+        if let Some(value) = current.get(*stamp) {
+            row.insert((*stamp).into(), value.clone());
+        }
+    }
+    Ok(Value::Object(row))
 }
 
 /// What a restored copy says of its fields, read before the restore

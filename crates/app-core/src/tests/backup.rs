@@ -186,7 +186,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00"}),
     );
     let head = laptop.backup.snapshot().unwrap();
-    let preview = || laptop.backup.preview(&old, &head).unwrap();
+    let preview = || laptop.backup.preview(&old, Some(&head)).unwrap();
     let text = |text: &str| json!({"kind": "text", "text": text});
     let label = |key: &str| json!({"kind": "label", "key": key});
     let sections = serde_json::to_value(preview()).unwrap()["sections"].clone();

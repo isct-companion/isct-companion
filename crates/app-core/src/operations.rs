@@ -10,6 +10,8 @@
 //! from the type.
 pub(crate) mod schema;
 
+mod backup;
+
 use schema::input_schema;
 
 use crate::{
@@ -24,20 +26,15 @@ use app_jobs::{
     school::{Hint, Scope},
     status::SyncSnapshot,
 };
-use app_local::{
-    backup::BackupService,
-    files::{
-        notes::{section_folder, CourseFolder},
-        workspaces::WorkspaceInfo,
-    },
-    store::WorkspaceChangeSource,
+use app_local::files::{
+    notes::{section_folder, CourseFolder},
+    workspaces::WorkspaceInfo,
 };
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     finder::{FinderPage, FinderRequest},
     school::site::SchoolSite,
     views::query::WorkspaceQuery,
-    workspace::backup::parse_import,
 };
 #[cfg(feature = "campus-printer")]
 use app_school::printer::CampusPrinterStatus;
@@ -66,7 +63,8 @@ pub enum Level {
     /// have yet.
     Network,
     /// Cannot be taken back: the person is told what it does and agrees each
-    /// time (`Operation::call`). No argument answers for them.
+    /// time (`Operation::call`, or the operation itself where it shows them
+    /// more). No argument answers for them.
     Confirmed,
 }
 
@@ -148,6 +146,9 @@ pub struct Operation {
     /// The variant of the domain's type this operation is.
     #[serde(skip)]
     kind: Option<String>,
+    /// Whether `run` asks for the person's yes, having something to show.
+    #[serde(skip)]
+    asks_itself: bool,
     #[serde(skip)]
     run: Runs,
 }
@@ -168,7 +169,7 @@ impl Operation {
         arguments: Map<String, Value>,
     ) -> Answer {
         let arguments = self.taken(arguments)?;
-        if self.level == Level::Confirmed {
+        if self.level == Level::Confirmed && !self.asks_itself {
             let given = Value::Object(arguments.clone());
             if !person.confirm(&format!("{} {given}\n{}.", self.name(), self.about))? {
                 return Err(disagreed());
@@ -205,6 +206,13 @@ impl Operation {
         arguments: Map<String, Value>,
     ) -> Result<WorkspaceIntent, CoreFailure> {
         drafted(parse(self.taken(arguments)?)?)
+    }
+
+    fn asking_itself(self) -> Self {
+        Self {
+            asks_itself: true,
+            ..self
+        }
     }
 
     fn taken(&self, mut arguments: Map<String, Value>) -> Result<Map<String, Value>, CoreFailure> {
@@ -257,39 +265,7 @@ pub fn operations() -> Vec<Operation> {
         Level::Read,
         |core, _, request| async move { core.finder_query(request).map_err(coded) }.boxed(),
     ));
-    list.push(single::<NoArguments, Value>(
-        "backup",
-        "export",
-        "The person's own records as a backup file holds them",
-        Level::Read,
-        |core, _, _| {
-            async move {
-                BackupService::new(core.store.clone())
-                    .snapshot()
-                    .map_err(coded)
-            }
-            .boxed()
-        },
-    ));
-    list.push(single::<BackupFile, ()>(
-        "backup",
-        "import",
-        "Puts the records of a backup file back as this device's newest edits; clouds that are on get them the next time the app syncs",
-        Level::Confirmed,
-        |core, _, BackupFile { file }| {
-            async move {
-                let document = std::fs::read_to_string(&file)
-                    .map_err(|error| invalid(format!("{}: {error}", file.display())))?;
-                BackupService::new(core.store.clone())
-                    .restore(
-                        &parse_import(&document).map_err(coded)?,
-                        WorkspaceChangeSource::CloudRestore,
-                    )
-                    .map_err(coded)
-            }
-            .boxed()
-        },
-    ));
+    list.extend(backup::operations());
     list.push(single::<CachesReset, ResetReport>(
         "reset",
         "school-caches",
@@ -639,12 +615,6 @@ struct Refreshed {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct BackupFile {
-    /// The backup file's whole path.
-    file: PathBuf,
-}
-
-#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct CachesReset {
     /// Also removes the course files that were downloaded.
@@ -925,6 +895,7 @@ fn described(domain: &'static str, level: Level, schema: &Value, run: Runs) -> O
             .map(str::to_owned)
             .collect(),
         kind: None,
+        asks_itself: false,
         run,
     }
 }
