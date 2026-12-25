@@ -248,7 +248,15 @@ fn convert(data: &mut Value) {
     if !data["sessionRecords"].is_array() {
         data["sessionRecords"] = json!([]);
     }
+    // A record of an id held already takes its place, as the newer copy of
+    // it the store merges in would.
     let rows = data["sessionRecords"].as_array_mut().unwrap();
+    rows.retain(|row| {
+        !conversion
+            .records
+            .iter()
+            .any(|record| record["id"] == row["id"])
+    });
     rows.extend(conversion.records);
     data["scheduleOverrides"]
         .as_array_mut()
@@ -746,8 +754,12 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         .as_array_mut()
         .unwrap()
         .push(json!({"date":"2026-06-03","periods":[3,4]}));
+    // Each read converts what the old format holds then, as the store does
+    // when such a copy arrives.
     let shown = |data: &Value, date: &str| {
-        on(data, date)
+        let mut data = data.clone();
+        convert(&mut data);
+        on(&data, date)
             .into_iter()
             .map(|row| (row.key, row.start_time))
             .collect::<Vec<_>>()
@@ -790,7 +802,9 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
             shown(&data, "2026-04-16"),
             [block("course-weekly-1330-1510-2026-04-14", "13:30")]
         );
-        let left: Vec<_> = days_between(&data, "2026-04-14", "2026-04-14")[0]
+        let mut converted = data.clone();
+        convert(&mut converted);
+        let left: Vec<_> = days_between(&converted, "2026-04-14", "2026-04-14")[0]
             .occurrences
             .iter()
             .map(|row| row.key.clone())
@@ -900,6 +914,8 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
         "scheduleOverrides",
         json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]),
     );
+    let unconverted = data.clone();
+    convert(&mut data);
     assert!(resolve_day_agenda(&data, "2026-1Q", "2026-04-13").is_empty());
     let moved = resolve_day_agenda(&data, "2026-1Q", "2026-04-14");
     assert_eq!(moved[0].room, "Moved");
@@ -908,10 +924,12 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 
     // A range reads only the years it reaches, yet a class moved into it
     // from an earlier year still shows there.
-    data["scheduleOverrides"][0]["date"] = json!("2027-04-13");
+    let mut later = unconverted;
+    later["scheduleOverrides"][0]["date"] = json!("2027-04-13");
+    convert(&mut later);
     let next_year = calendar_between(
-        &data,
-        &SchoolReads::fixture(&data),
+        &later,
+        &SchoolReads::fixture(&later),
         "2027-04-12",
         "2027-04-18",
     )
@@ -942,6 +960,8 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     moves.reverse();
     data["courses"][0]["meetings"] = meetings(json!(rows));
     data["scheduleOverrides"] = stored_rows("scheduleOverrides", json!(moves));
+    data["sessionRecords"] = json!([]);
+    convert(&mut data);
     data["events"] = stored_rows(
         "events",
         json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[2],"room":"Online","startTime":"08:50","endTime":"10:30"}]),
@@ -2711,6 +2731,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
             {"id":"mine-too","targetKey":"course-weekly-0-2026-05-11","targetKind":"course","room":"My room","mark":"class","hidden":false}
         ]),
     );
+    convert(&mut data);
     let agenda = |date| {
         resolve_day_agenda(&data, "2026-1Q", date)
             .into_iter()
@@ -2888,6 +2909,7 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_unless_marked_as
             "days":[{"date":"2026-04-15","periods":[3,4]}]
         }]),
     );
+    convert(&mut data);
     assert_eq!(
         keys(&data, "2026-04-15"),
         [
@@ -3159,11 +3181,12 @@ fn a_user_mark_decides_what_a_session_is() {
         [(OccurrenceKind::Course, None)]
     );
     // A marked session moved to another day keeps its mark there; the move
-    // is an old-format record, read as the conversion writes it.
+    // is an old-format record, converted.
     data["scheduleOverrides"]
         .as_array_mut()
         .unwrap()
         .push(stored("scheduleOverrides", json!({"id":"moved","targetKey":"course-weekly-0-2026-04-20","targetKind":"course","date":"2026-04-21","hidden":false})));
+    convert(&mut data);
     assert_eq!(agenda(&data, "2026-04-21"), [(OccurrenceKind::Exam, None)]);
     assert!(exam_views(&data, &SchoolReads::fixture(&data), "2026-1Q")
         .iter()
@@ -3275,6 +3298,7 @@ fn a_user_mark_decides_what_a_session_is() {
     );
     // Moved to another day, the session takes place there.
     data["scheduleOverrides"].as_array_mut().unwrap().push(stored("scheduleOverrides", json!({"id":"moved-out","targetKey":"course-weekly-0-2026-06-08","targetKind":"course","date":"2026-06-09","hidden":false})));
+    convert(&mut data);
     assert!(calendar(&data, "2026-06-08").is_empty());
     assert_eq!(
         calendar(&data, "2026-06-09"),
@@ -3325,6 +3349,7 @@ fn a_user_mark_decides_what_a_session_is() {
         fields["id"] = json!(key);
         fields["targetKey"] = json!(key);
         rows.push(stored("scheduleOverrides", fields));
+        convert(data);
     };
     let holiday = "course-weekly-0850-1030-2026-05-04";
     mark_session(&mut data, holiday, "exam");
@@ -3559,8 +3584,8 @@ fn a_correction_survives_timetable_changes_and_flags_the_ones_it_hides() {
 /// sources put one there (slotledger `kgtded`), as the exam weeks of real
 /// data had it: dates added over the weekly sessions those weeks cancel, two
 /// of them cancelled again, and the exam marked on one and moved onto
-/// another. The calendar and the course page show the same one, before the
-/// old records are converted and after.
+/// another. The calendar and the course page show the same one once the old
+/// records are converted.
 #[test]
 fn a_course_has_one_session_per_slot_in_one_state() {
     let mut data = workspace();
@@ -3597,11 +3622,9 @@ fn a_course_has_one_session_per_slot_in_one_state() {
     };
     let one = |key: &str, mark: SessionMark| vec![(key.to_owned(), Some(mark))];
     let class = |key: &str, status: ClassStatus| vec![(vec![key.to_owned()], status)];
-    for converted in [false, true] {
-        if converted {
-            convert(&mut data);
-            assert!(data["scheduleOverrides"].as_array().unwrap().is_empty());
-        }
+    convert(&mut data);
+    assert!(data["scheduleOverrides"].as_array().unwrap().is_empty());
+    {
         // A date added over a cancelled session marks it as running.
         let running = "course-weekly-1525-1705-2026-05-28";
         assert_eq!(shown(&data, "2026-05-28"), one(running, SessionMark::Class));
@@ -4298,6 +4321,7 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     // mark is left, so lessons count from the quarter's start): the classes
     // after it count on by one. It meets at the course's usual time.
     data["courses"][0]["overrides"] = json!({"extraClasses":["2026-05-13"]});
+    convert(&mut data);
     let view = read(&data);
     let added = view
         .classes
@@ -4469,8 +4493,6 @@ fn an_old_change_stays_where_the_old_format_shows_it() {
             .map(|o| (o.start_time, o.room))
             .collect::<Vec<_>>()
     };
-    let before = rooms(&w);
-    assert!(before.contains(&("10:45".into(), "my room".into())));
     convert(&mut w);
     let left: Vec<_> = w["scheduleOverrides"]
         .as_array()
@@ -4480,7 +4502,13 @@ fn an_old_change_stays_where_the_old_format_shows_it() {
         .collect();
     assert_eq!(left, ["nowhere", "timetable"]);
     assert_eq!(w["sessionRecords"].as_array().unwrap().len(), 1);
-    assert_eq!(rooms(&w), before);
+    assert_eq!(
+        rooms(&w),
+        [
+            ("08:50".into(), "M-101".into()),
+            ("10:45".into(), "my room".into())
+        ]
+    );
     let again =
         occurrence::convert_legacy_sessions(&w, &SchoolReads::fixture(&w), &Default::default())
             .unwrap();

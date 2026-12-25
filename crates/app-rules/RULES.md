@@ -250,15 +250,16 @@ putting an exam into a week the school has cleared for exams.
 
 Decisions: `j3nsh5`, `7crxyp`. Code: `src/schedule/occurrence/lessons/legacy.rs`.
 
-The store converts the old format to records once; until it has (a copy
-merged a moment ago), a read lays the old records under the records. The old
+The old format enters in three places only: opening an old store, merging an
+old cloud copy and restoring an old backup. Each converts it to records there
+and then; no other read knows the old format. The conversion reads the old
 session changes (`scheduleOverrides`) and added class dates (`extraClasses`)
-are read into the person's layer, and the weekly timetable, intensive days and exam timetable
-into the published layers. What a day shows is what the layers give when they
-are stacked; no rule is added to reproduce how the agenda drew these records
-before.
+into the person's layer, and the weekly timetable, intensive days and exam
+timetable into the published layers. What a day shows is what the layers give
+when they are stacked; no rule is added to reproduce how the agenda drew these
+records before.
 
-| Stored records | Read as |
+| Stored records | Converted as |
 | --- | --- |
 | A date added on a day the calendar cancelled the class | That session marked as running |
 | A session moved to another day | It takes place there: a cancellation by the calendar or the exam timetable belongs to its own day |

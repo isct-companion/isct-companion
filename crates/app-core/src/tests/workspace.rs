@@ -1603,8 +1603,6 @@ fn old_session_changes_become_records_once() {
             json!({"targetKey":first.keys[0],"targetKind":"course","mark":"cancelled","hidden":false}),
         )
         .unwrap();
-    let before = service.read_back().unwrap();
-    assert_eq!(status(&before, &first.date), Some(ClassStatus::Cancelled));
     service
         .store
         .convert_legacy_sessions(app_local::store::WorkspaceChangeSource::Scheduler)
@@ -2996,16 +2994,14 @@ fn a_class_marked_running_on_a_replacement_day_stays_after_conversion() {
             json!({"targetKey":key,"targetKind":"course","mark":"class","hidden":false}),
         )
         .unwrap();
-    let before = shown_on(&a.read_back().unwrap(), &key);
-    assert_eq!(before.len(), 1);
     a.store
         .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
         .unwrap();
     let read = a.read_back().unwrap();
     let after = shown_on(&read, &key);
     assert_eq!(after.len(), 1, "a class vanished during conversion");
-    assert_eq!(after[0].mark, before[0].mark);
-    assert_eq!(after[0].start_time, before[0].start_time);
+    assert_eq!(after[0].mark, Some(occurrence::SessionMark::Class));
+    assert_eq!(after[0].start_time, "08:50");
     assert!(!rows(&read.workspace, "scheduleOverrides")
         .unwrap()
         .any(is_live));

@@ -763,6 +763,11 @@ fn seed_personal_schedule(fixture: &Fixture) {
             Ok::<_, DataError>(())
         })
         .unwrap();
+    // The store converts what a copy brings in the old format as it arrives.
+    fixture
+        .store
+        .convert_legacy_sessions(app_local::store::WorkspaceChangeSource::CloudSync)
+        .unwrap();
 }
 
 // The person's changes reach agents as they reach the app: `today` and

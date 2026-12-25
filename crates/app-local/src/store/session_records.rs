@@ -16,10 +16,16 @@ impl DataStore {
     /// Converts what the workspace still holds in the old session format.
     /// Nothing is written when nothing is left to convert.
     pub fn convert_legacy_sessions(&self, source: WorkspaceChangeSource) -> Result<(), DataError> {
+        // Everything the agenda reads to place a course's lessons: its
+        // placements in plans and registrations, and the terms' dates in
+        // the settings, besides the calendar, courses and exams.
         let reads = [
             WorkspaceChange::Calendar,
             WorkspaceChange::Courses,
             WorkspaceChange::Exams,
+            WorkspaceChange::Plans,
+            WorkspaceChange::Registrations,
+            WorkspaceChange::Settings,
         ];
         self.workspace_write(source, &reads, |write, current, school| {
             let stored = LegacyRows {

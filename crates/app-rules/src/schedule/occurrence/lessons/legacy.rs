@@ -1,7 +1,8 @@
 //! The old session format (slotledger `j3nsh5`, `7crxyp`): single-session
 //! changes in `scheduleOverrides` and added dates in a course's
-//! `extraClasses`. The store converts them to session records once; until it
-//! has, a read lays them under the records as the conversion will write them.
+//! `extraClasses`. The store converts them to session records where they
+//! enter (opening an old store, an old cloud copy, an old backup); nothing
+//! else reads them.
 //!
 //! An old change names its session by the position of the course's meeting,
 //! and does not say when the session was published. It is placed where the
@@ -117,7 +118,7 @@ pub fn convert_legacy_sessions(
     let mut retire = BTreeSet::<String>::new();
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
-        for (course, (_, outcomes)) in sessions.legacy_layers(&mut handled)? {
+        for (course, outcomes) in sessions.legacy_layers(&mut handled)? {
             for outcome in outcomes {
                 retire.extend(outcome.key().map(str::to_owned));
                 let row = match &outcome {
@@ -179,15 +180,14 @@ pub(super) fn old_field(unit: &str) -> Option<&'static str> {
 }
 
 impl CourseSessions<'_> {
-    /// The old format's changes and added dates as the person's layer, by
-    /// course, and the record each makes on its own (the one-time
-    /// conversion).
+    /// What the conversion makes of the old format's changes and added
+    /// dates, by course.
     /// Each course is read over the whole term, as a write reads it, so a
     /// converted change records the lessons either side of it in the term.
     fn legacy_layers(
         &self,
         handled: &mut Handled,
-    ) -> Result<BTreeMap<String, (UserEdits, Vec<Outcome>)>, RuleError> {
+    ) -> Result<BTreeMap<String, Vec<Outcome>>, RuleError> {
         let mut days = BTreeSet::new();
         for (key, change) in &self.changes {
             days.extend(key_date(key).and_then(|date| parse_civil_date(date).ok()));
@@ -202,7 +202,8 @@ impl CourseSessions<'_> {
             days.extend(added.filter_map(|date| parse_civil_date(date).ok()));
         }
         let mut courses = BTreeSet::new();
-        for date in joined(&self.legacy_links(), days) {
+        let links = self.legacy_links();
+        for date in joined(&links, days) {
             courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
         }
         // A course whose lesson an old change names is read, whether or not
@@ -220,7 +221,8 @@ impl CourseSessions<'_> {
         }));
         let mut layers = BTreeMap::new();
         for course in courses {
-            let dates = self.term_reach(&course, Some(&UserEdits::empty(&course)));
+            let term = self.term_reach(&course, Some(&UserEdits::empty(&course)));
+            let dates = joined(&links, term);
             let found = self.course_day(&course, &dates)?;
             let layer = self.legacy_user(&course, found, &dates, handled)?;
             layers.insert(course, layer);
@@ -228,50 +230,33 @@ impl CourseSessions<'_> {
         Ok(layers)
     }
 
-    /// The person's `records` of `course` over `dates`, with the old changes
-    /// not yet converted (a copy merged a moment ago) under them: field by
-    /// field, what a record says wins and the rest of the old change stands.
-    pub(super) fn with_legacy(
-        &self,
-        course: &str,
-        day: &CourseDay,
-        dates: &BTreeSet<NaiveDate>,
-        records: UserEdits,
-    ) -> Result<UserEdits, RuleError> {
-        let pending = !day.added.is_empty()
-            || self.changes.keys().any(|key| {
-                key_date(key)
-                    .and_then(|date| parse_civil_date(date).ok())
-                    .is_some_and(|date| dates.contains(&date))
-            });
-        if !pending {
-            return Ok(records);
-        }
-        let (mut user, _) =
-            self.legacy_user(course, day.clone(), dates, &mut Handled::default())?;
-        for (target, delta) in &records.changes {
-            let mut merged = user.changes.get(target).cloned().unwrap_or_default();
-            for unit in Delta::units() {
-                if delta.has_unit(unit) {
-                    merged.copy_unit(unit, delta);
-                }
-            }
-            user = user.put(*target, merged);
-        }
-        Ok(user)
+    /// The dates each of the old format's changes joins: its session's own,
+    /// and those it moves the session or its exam to. Its course is not
+    /// read from its key; joining a date too many costs only a read.
+    fn legacy_links(&self) -> Vec<Vec<NaiveDate>> {
+        self.changes
+            .iter()
+            .map(|(key, change)| {
+                let exam = change.exam.as_ref().and_then(|exam| exam.date.as_deref());
+                [key_date(key), change.session_date(), exam]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|date| parse_civil_date(date).ok())
+                    .collect()
+            })
+            .collect()
     }
 
-    /// The person's layer the stored changes and added dates of the old
-    /// format make for the course (slotledger `j3nsh5`), as a read shows them
-    /// before the conversion; and the record each of them makes on its own,
-    /// which the conversion writes.
+    /// What the conversion makes of the stored changes and added dates of the
+    /// old format for the course (slotledger `j3nsh5`): the record each makes
+    /// on its own.
     fn legacy_user(
         &self,
         course: &str,
         day: CourseDay,
         dates: &BTreeSet<NaiveDate>,
         handled: &mut Handled,
-    ) -> Result<(UserEdits, Vec<Outcome>), RuleError> {
+    ) -> Result<Vec<Outcome>, RuleError> {
         use crate::schedule::session_diff::Availability;
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
         let published = |slot: Slot| Target {
@@ -319,7 +304,6 @@ impl CourseSessions<'_> {
             room: Edit::Set(Some(room.to_owned())),
             ..Draft::default()
         };
-        let mut user = UserEdits::empty(course);
         let mut outcomes = Vec::new();
         // What the records made so far say of each lesson: what the next old
         // change of it is read over, as it was saved over them.
@@ -346,7 +330,6 @@ impl CourseSessions<'_> {
                 continue;
             };
             so_far = so_far.put(at, made.changes.get(&at).cloned().unwrap_or_default());
-            user = user.change(&form, room(&block.room)).unwrap_or(user);
             targets.insert((*key).clone(), at);
             running.insert((*key).clone());
         }
@@ -371,7 +354,6 @@ impl CourseSessions<'_> {
                 // marks that session as running.
                 targets.insert(block.key.clone(), at);
                 let running = mark_draft(SessionMark::Class);
-                user = edit(&base, &user, at, running.clone()).unwrap_or(user);
                 if let Ok(made) = edit(&base, &none, at, running) {
                     so_far = so_far.put(at, made.changes.get(&at).cloned().unwrap_or_default());
                     outcomes.push(Outcome::Record(Box::new(Converted {
@@ -386,7 +368,6 @@ impl CourseSessions<'_> {
                 Some(form) => {
                     let mine = Target { slot, added: true };
                     targets.insert(block.key.clone(), mine);
-                    user = user.change(&form, room(&block.room)).unwrap_or(user);
                     if let Ok(made) = none.change(&form, room(&block.room)) {
                         let delta = alone(&none, &made, mine);
                         so_far = so_far.put(mine, delta.clone());
@@ -415,7 +396,6 @@ impl CourseSessions<'_> {
                 outcomes.extend(self.unplaced(&base, course, key, change));
                 continue;
             };
-            user = apply_change(&base, &user, at, change).unwrap_or(user);
             let over = if running.contains(key) { &none } else { &under };
             so_far = so_far.put(at, mine.changes.get(&at).cloned().unwrap_or_default());
             outcomes.push(Outcome::Record(Box::new(Converted {
@@ -424,7 +404,7 @@ impl CourseSessions<'_> {
                 delta: alone(over, &mine, at),
             })));
         }
-        Ok((user, outcomes))
+        Ok(outcomes)
     }
 
     /// What becomes of an old change of `course` no lesson takes. One of a

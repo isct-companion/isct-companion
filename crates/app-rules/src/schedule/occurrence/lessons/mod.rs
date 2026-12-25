@@ -117,23 +117,16 @@ impl CourseSessions<'_> {
     /// The courses with a lesson that may show on `day`: those published on
     /// a date the person's changes join to it, and those with a change there.
     fn courses_reaching(&self, day: NaiveDate) -> Result<BTreeSet<String>, RuleError> {
-        let mut links = self.legacy_links();
-        for user in self.layers.values() {
-            links.extend(user.changes.iter().map(|(target, d)| ends(target, d)));
-        }
+        let links: Vec<Vec<NaiveDate>> = self
+            .layers
+            .values()
+            .flat_map(|user| user.changes.iter().map(|(target, d)| ends(target, d)))
+            .collect();
         let dates = joined(&links, BTreeSet::from([day]));
         let mut courses = BTreeSet::new();
         for date in &dates {
             courses.extend(self.day_feeds(&date.to_string())?.keys().cloned());
         }
-        // A session only an old change draws, on a day teaching another
-        // weekday's timetable (`legacy_running`).
-        let running = self.changes.keys().filter(|key| {
-            key_date(key)
-                .and_then(|date| parse_civil_date(date).ok())
-                .is_some_and(|date| dates.contains(&date))
-        });
-        courses.extend(running.filter_map(|key| self.legacy_running(key)?.course_id));
         for (course, user) in &self.layers {
             let touches = user
                 .changes
@@ -155,11 +148,7 @@ impl CourseSessions<'_> {
         layer: Option<&UserEdits>,
         day: NaiveDate,
     ) -> BTreeSet<NaiveDate> {
-        let mut links = self.legacy_links();
-        if let Some(user) = layer.or_else(|| self.layers.get(course)) {
-            links.extend(user.changes.iter().map(|(target, d)| ends(target, d)));
-        }
-        joined(&links, BTreeSet::from([day]))
+        joined(&self.links(course, layer), BTreeSet::from([day]))
     }
 
     /// Every date of the term and those the course's changes join to it:
@@ -178,28 +167,15 @@ impl CourseSessions<'_> {
                 dates.extend(from.iter_days().take_while(|day| *day <= to));
             }
         }
-        let mut links = self.legacy_links();
-        if let Some(user) = layer.or_else(|| self.layers.get(course)) {
-            links.extend(user.changes.iter().map(|(target, d)| ends(target, d)));
-        }
-        joined(&links, dates)
+        joined(&self.links(course, layer), dates)
     }
 
-    /// The dates each of the old format's changes joins: its session's own,
-    /// and those it moves the session or its exam to. Its course is not
-    /// read from its key; joining a date too many costs only a read.
-    fn legacy_links(&self) -> Vec<Vec<NaiveDate>> {
-        self.changes
-            .iter()
-            .map(|(key, change)| {
-                let exam = change.exam.as_ref().and_then(|exam| exam.date.as_deref());
-                [key_date(key), change.session_date(), exam]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|date| parse_civil_date(date).ok())
-                    .collect()
-            })
-            .collect()
+    /// The dates each of the course's changes in `layer` (theirs as stored
+    /// when none) joins.
+    fn links(&self, course: &str, layer: Option<&UserEdits>) -> Vec<Vec<NaiveDate>> {
+        let user = layer.or_else(|| self.layers.get(course));
+        let changes = user.into_iter().flat_map(|user| &user.changes);
+        changes.map(|(target, d)| ends(target, d)).collect()
     }
 
     /// What each course publishes on `date`, read once.
@@ -338,8 +314,7 @@ impl CourseSessions<'_> {
         let day = self.course_day(course, dates)?;
         let none = UserEdits::empty(course);
         let stored = layer.or_else(|| self.layers.get(course)).unwrap_or(&none);
-        let records = stored.within(|target| dates.contains(&target.slot.date));
-        let user = self.with_legacy(course, &day, dates, records)?;
+        let user = stored.within(|target| dates.contains(&target.slot.date));
         let base = Base::fold(course, &self.periods, Availability::Complete, day.feeds)?;
         let mut drawn = BTreeMap::<Target, (bool, Occurrence)>::new();
         for (slot, block) in day.drawn {
