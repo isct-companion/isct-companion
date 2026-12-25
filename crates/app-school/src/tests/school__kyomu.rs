@@ -28,8 +28,7 @@ fn offline_attempt(transport: Arc<dyn Transport>) -> (SchoolSessions, Attempt) {
 
 #[cfg(kyomu_captures)]
 fn capture(name: &str) -> String {
-    let path = std::path::Path::new(env!("KYOMU_CAPTURES")).join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::text(env!("KYOMU_CAPTURES"), name)
 }
 
 /// GetAccess's sign-in and 教務Web's own entry both mean the session is

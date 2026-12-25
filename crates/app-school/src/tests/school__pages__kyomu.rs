@@ -22,8 +22,7 @@ use std::collections::HashSet;
 use url::Url;
 
 fn capture(name: &str) -> String {
-    let path = std::path::Path::new(env!("KYOMU_CAPTURES")).join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::text(env!("KYOMU_CAPTURES"), name)
 }
 
 /// Each table keeps one value per measure column, a blank one in place

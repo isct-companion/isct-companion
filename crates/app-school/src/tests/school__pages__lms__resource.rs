@@ -13,8 +13,7 @@
 use super::*;
 
 fn capture(name: &str) -> String {
-    let path = std::path::Path::new(env!("LMS_MODULE_CAPTURES")).join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::text(env!("LMS_MODULE_CAPTURES"), name)
 }
 
 /// Each module page resolves to what a download fetches: the resource to

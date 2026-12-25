@@ -555,9 +555,7 @@ async fn write_surface_survey() {
 
 #[cfg(moodle_envelope_captures)]
 fn envelope_capture(name: &str) -> &'static str {
-    let path = std::path::Path::new(env!("MOODLE_ENVELOPE_CAPTURES")).join(name);
-    let body = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let body = crate::support::text(env!("MOODLE_ENVELOPE_CAPTURES"), name);
     // `OneAnswer` serves a body that lives as long as the test.
     Box::leak(body.into_boxed_str())
 }

@@ -34,6 +34,7 @@ use tokio::{
     sync::{oneshot, Notify},
     task::JoinHandle,
 };
+use Ordering::SeqCst;
 
 const PROFILE: SchoolAuthProfile = SchoolAuthProfile::Science;
 
@@ -64,7 +65,7 @@ impl Login {
         credentials: &SchoolCredentials,
         submitted: &AtomicBool,
     ) -> LoginEnd {
-        submitted.store(self.submits, Ordering::SeqCst);
+        submitted.store(self.submits, SeqCst);
         let _ = self.reached.send(credentials.clone());
         match self.answer.await {
             Ok(end) => end,
@@ -109,32 +110,32 @@ struct HeldVaultState {
 
 impl HeldVault {
     fn hold(&self, held: bool) {
-        self.0.reading.store(false, Ordering::SeqCst);
+        self.0.reading.store(false, SeqCst);
         *self.0.held.lock().unwrap() = held;
         self.0.released.notify_all();
     }
 
     /// Until somebody reads the saved credentials.
     async fn read(&self) {
-        until(|| self.0.reading.load(Ordering::SeqCst)).await;
+        until(|| self.0.reading.load(SeqCst)).await;
     }
 }
 
 impl SecretVault for HeldVault {
     fn store(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        if account == "school-accounts" && self.0.full.load(Ordering::SeqCst) {
+        if account == "school-accounts" && self.0.full.load(SeqCst) {
             return Err(SecretError::Access("denied".into()));
         }
         self.0.items.store(account, secret)
     }
     fn load(&self, account: &str) -> Result<Option<String>, SecretError> {
         if account == "school-accounts" {
-            self.0.reading.store(true, Ordering::SeqCst);
+            self.0.reading.store(true, SeqCst);
             let mut held = self.0.held.lock().unwrap();
             while *held {
                 held = self.0.released.wait(held).unwrap();
             }
-            if self.0.denied.load(Ordering::SeqCst) {
+            if self.0.denied.load(SeqCst) {
                 return Err(SecretError::Access("denied".into()));
             }
         }
@@ -183,7 +184,7 @@ impl Setup {
 
     fn empty() -> Self {
         let vault = HeldVault::default();
-        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+        let sessions = crate::support::sessions_over(vault.clone());
         Self { sessions, vault }
     }
 
@@ -772,7 +773,7 @@ async fn a_sign_in_overtaken_before_its_commit_applies_nothing() {
 #[tokio::test]
 async fn a_connect_not_saved_still_signs_its_joiners_in() {
     let setup = Setup::saved();
-    setup.vault.0.full.store(true, Ordering::SeqCst);
+    setup.vault.0.full.store(true, SeqCst);
     let mut school = setup.school(true);
     let connect = setup.connect(OTHER);
     school.reached().await;
@@ -933,7 +934,7 @@ impl Transport for SignInPage {
             let status = if request.host == Host::ScienceAccount.name() {
                 200
             } else {
-                self.asked.store(true, Ordering::SeqCst);
+                self.asked.store(true, SeqCst);
                 self.answer.notified().await;
                 let extic = reqwest::header::HeaderValue::from_static(EXTIC_SESSION);
                 headers.insert(reqwest::header::LOCATION, extic);
@@ -973,7 +974,7 @@ async fn a_verification_decides_about_its_own_identity_only() {
             let sessions = setup.sessions.clone();
             tokio::spawn(async move { sessions.0.verify(PROFILE).await })
         });
-        until(|| school.asked.load(Ordering::SeqCst)).await;
+        until(|| school.asked.load(SeqCst)).await;
         idle().await;
         if newer {
             let mut login = setup.school(true);
@@ -1022,7 +1023,7 @@ async fn a_retry_the_vault_refuses_says_why() {
     sessions.assume_configured(profile);
     let before = sessions.snapshot();
 
-    vault.0.denied.store(true, Ordering::SeqCst);
+    vault.0.denied.store(true, SeqCst);
     let after = sessions.retry(profile).await;
     assert!(after.revision > before.revision);
     let session = after.profile(profile);

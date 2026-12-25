@@ -17,6 +17,7 @@ use tokio::{
     io::AsyncWriteExt,
     sync::{Notify, Semaphore as AsyncSemaphore},
 };
+use Ordering::SeqCst;
 
 /// A downloader over `transport` whose site sessions are already ready.
 fn downloader(transport: Arc<FakeTransport>) -> Downloader {
@@ -87,8 +88,8 @@ impl FakeTransport {
     }
 
     fn enter(&self) -> ActiveDownload<'_> {
-        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-        self.max_active.fetch_max(active, Ordering::SeqCst);
+        let active = self.active.fetch_add(1, SeqCst) + 1;
+        self.max_active.fetch_max(active, SeqCst);
         ActiveDownload(self)
     }
 }
@@ -97,7 +98,7 @@ struct ActiveDownload<'a>(&'a FakeTransport);
 
 impl Drop for ActiveDownload<'_> {
     fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::SeqCst);
+        self.0.active.fetch_sub(1, SeqCst);
     }
 }
 
@@ -109,7 +110,7 @@ impl DownloadTransport for FakeTransport {
         _tasks: RuntimeTasks,
     ) -> FetchFuture<'a, u64> {
         Box::pin(async move {
-            let call = self.probes.fetch_add(1, Ordering::SeqCst);
+            let call = self.probes.fetch_add(1, SeqCst);
             if self.gate_first_probe && call == 0 {
                 self.probe_started.notify_waiters();
                 self.probe_release
@@ -131,7 +132,7 @@ impl DownloadTransport for FakeTransport {
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched> {
         Box::pin(async move {
-            self.downloads.fetch_add(1, Ordering::SeqCst);
+            self.downloads.fetch_add(1, SeqCst);
             let _active = self.enter();
             let step = self
                 .steps
@@ -190,7 +191,7 @@ impl DownloadTransport for FakeTransport {
         _tasks: RuntimeTasks,
     ) -> FetchFuture<'a, ResolvedResource> {
         Box::pin(async move {
-            self.resolves.fetch_add(1, Ordering::SeqCst);
+            self.resolves.fetch_add(1, SeqCst);
             Ok(ResolvedResource::Unresolved)
         })
     }
@@ -204,7 +205,7 @@ impl DownloadTransport for FakeTransport {
         _tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse> {
         Box::pin(async move {
-            self.school_files.fetch_add(1, Ordering::SeqCst);
+            self.school_files.fetch_add(1, SeqCst);
             let answer = self
                 .school
                 .lock()
@@ -270,7 +271,7 @@ async fn duplicate_waiter_survives_the_original_callers_drop() {
     tokio::task::yield_now().await;
     transport.wait_release.add_permits(1);
     assert_eq!(second.await.unwrap(), Ok(Fetched::Saved));
-    assert_eq!(transport.downloads.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.downloads.load(SeqCst), 1);
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
 
@@ -295,7 +296,7 @@ async fn failed_flight_is_removed_and_a_retry_starts_fresh() {
         downloader.fetch(&url(), path.clone(), None, false).await,
         Ok(Fetched::Saved)
     );
-    assert_eq!(transport.downloads.load(Ordering::SeqCst), 2);
+    assert_eq!(transport.downloads.load(SeqCst), 2);
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
 
@@ -490,13 +491,13 @@ async fn school_files_off_school_hosts_or_answered_by_a_page_are_not_saved() {
     ] {
         assert_eq!(save(refused).await, Err(FetchError::Invalid), "{refused}");
     }
-    assert_eq!(transport.school_files.load(Ordering::SeqCst), 0);
+    assert_eq!(transport.school_files.load(SeqCst), 0);
     // An HTML page where the engine saw a PDF: nothing is published or left behind.
     assert_eq!(
         save("https://kyomu0.gakumu.titech.ac.jp/Titech/Common/x.pdf").await,
         Err(FetchError::Invalid)
     );
-    assert_eq!(transport.school_files.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.school_files.load(SeqCst), 1);
     assert!(staged(&directory).is_empty());
     downloader.shutdown().await;
 }
@@ -539,7 +540,7 @@ async fn transport_panic_releases_every_waiter_and_allows_retry() {
         downloader.fetch(&url(), path.clone(), None, false).await,
         Ok(Fetched::Saved)
     );
-    assert_eq!(transport.downloads.load(Ordering::SeqCst), 2);
+    assert_eq!(transport.downloads.load(SeqCst), 2);
     assert_eq!(std::fs::read(path).unwrap(), b"complete");
 }
 
@@ -559,7 +560,7 @@ async fn a_small_limit_never_poisoned_a_larger_concurrent_request() {
     transport.probe_release.add_permits(1);
     assert_eq!(small.await.unwrap(), Ok(Fetched::TooLarge(100)));
     assert_eq!(large.await.unwrap(), Ok(Fetched::Saved));
-    assert_eq!(transport.downloads.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.downloads.load(SeqCst), 1);
     assert_eq!(std::fs::metadata(path).unwrap().len(), 100);
 }
 
@@ -569,7 +570,7 @@ async fn shutdown_cancels_waiters_and_cleans_partial_files() {
     let downloader = downloader(transport.clone());
     let path = target("shutdown");
     let request = fetching(&downloader, &path, None, false);
-    while transport.downloads.load(Ordering::SeqCst) == 0 {
+    while transport.downloads.load(SeqCst) == 0 {
         tokio::task::yield_now().await;
     }
     downloader.shutdown().await;
@@ -657,11 +658,11 @@ async fn unknown_sizes_use_one_serial_lane() {
     started.await;
     let second = fetching(&downloader, &second_path, None, false);
     tokio::task::yield_now().await;
-    assert_eq!(transport.max_active.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.max_active.load(SeqCst), 1);
     transport.wait_release.add_permits(1);
     assert_eq!(first.await.unwrap(), Ok(Fetched::Saved));
     assert_eq!(second.await.unwrap(), Ok(Fetched::Saved));
-    assert_eq!(transport.max_active.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.max_active.load(SeqCst), 1);
 }
 
 #[tokio::test]
@@ -673,12 +674,12 @@ async fn resolve_delegates_once_and_rejects_non_lms_urls() {
         downloader.resolve(&resource, 42, "lecture.pdf").await,
         Ok(ResolvedResource::Unresolved)
     );
-    assert_eq!(transport.resolves.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.resolves.load(SeqCst), 1);
 
     let outside = Url::parse("https://example.com/resource").unwrap();
     assert_eq!(
         downloader.resolve(&outside, 42, "x").await,
         Err(FetchError::Invalid)
     );
-    assert_eq!(transport.resolves.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.resolves.load(SeqCst), 1);
 }
