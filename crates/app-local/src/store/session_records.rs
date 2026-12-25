@@ -1,11 +1,15 @@
 //! The one-time conversion of the old session format (slotledger `7crxyp`):
 //! the class-session rows of `schedule_overrides` and the added dates of
 //! `course_overrides.extraClasses` become `session_records` that sync. A
-//! converted record keeps the person's write times, so converting is no edit. It runs after the store opens and after a copy
-//! is merged or restored, so rows an older copy brings are converted too; a
-//! change it cannot place stays as it was and is tried again next time.
+//! converted record keeps the person's write times, so converting is no
+//! edit. It runs after the store opens and after a copy is merged or
+//! restored, so rows an older copy brings are converted too; a change it
+//! cannot place stays as it was and is tried again next time.
 use super::*;
-use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
+use app_rules::schedule::occurrence::{
+    convert_legacy_sessions, LegacyRows, StoredHistory, StoredRow, CONVERTED,
+};
+use app_rules::schedule::session_diff::Stamp;
 use app_rules::workspace::changes::WorkspaceChange;
 
 impl DataStore {
@@ -18,19 +22,9 @@ impl DataStore {
             WorkspaceChange::Exams,
         ];
         self.workspace_write(source, &reads, |write, current, school| {
-            let stored_rows = |table: &str| -> Result<Vec<_>, DataError> {
-                Ok(write
-                    .rows(table)?
-                    .into_iter()
-                    .map(|row| {
-                        let written = app_rules::merge::edit_history::written(table, &row);
-                        (row, written)
-                    })
-                    .collect())
-            };
             let stored = LegacyRows {
-                schedule_overrides: stored_rows("schedule_overrides")?,
-                course_overrides: stored_rows("course_overrides")?,
+                schedule_overrides: stored_rows(write, "schedule_overrides")?,
+                course_overrides: stored_rows(write, "course_overrides")?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {
@@ -43,7 +37,7 @@ impl DataStore {
                 write.adopt("session_records", record)?;
             }
             for id in &conversion.retired {
-                write.delete("schedule_overrides", id, None)?;
+                retire(write, &stored, id)?;
             }
             for (course_id, dates) in &conversion.converted_dates {
                 leave_extra_classes(write, current, course_id, dates)?;
@@ -58,6 +52,45 @@ impl DataStore {
         })
         .map(|_| ())
     }
+}
+
+/// The rows of an old-format table, deleted ones included, with what each
+/// says of its writes as a merge reads it.
+fn stored_rows(write: &WorkspaceWrite<'_, '_>, table: &str) -> Result<Vec<StoredRow>, DataError> {
+    let stamp = |(ms, rev, device)| Stamp(ms, rev, device);
+    Ok(write
+        .rows(table)?
+        .into_iter()
+        .map(|row| {
+            let written = app_rules::merge::edit_history::written(table, &row);
+            let history = StoredHistory {
+                fields: written
+                    .fields
+                    .into_iter()
+                    .map(|(unit, at)| (unit, stamp(at)))
+                    .collect(),
+                deleted: written.deleted.map(stamp),
+            };
+            (row, history)
+        })
+        .collect())
+}
+
+/// Deletes an old session row the conversion holds now, marked as converted
+/// (`CONVERTED`): a removal the person made stays told apart from it.
+fn retire(write: &WorkspaceWrite<'_, '_>, stored: &LegacyRows, id: &str) -> Result<(), DataError> {
+    let Some((row, _)) = stored
+        .schedule_overrides
+        .iter()
+        .find(|(row, _)| row["id"].as_str() == Some(id))
+    else {
+        return Ok(());
+    };
+    let mut marked = row.clone();
+    marked[CONVERTED] = true.into();
+    let marked = write.put("schedule_overrides", marked, row["rev"].as_u64())?;
+    write.delete("schedule_overrides", id, marked["rev"].as_u64())?;
+    Ok(())
 }
 
 /// Takes the converted dates out of the course's `extraClasses`, in the

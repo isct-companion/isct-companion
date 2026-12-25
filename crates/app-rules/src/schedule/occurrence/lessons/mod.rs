@@ -9,12 +9,14 @@
 //! same input, whichever of the two days is read. Every reader and every
 //! write finds a lesson through the same reading: the key a block is drawn
 //! under names the lesson as the person's layer names it (`CourseLessons`).
+mod converted;
 mod legacy;
 mod recorded;
 mod review;
 mod write;
 
-pub use legacy::{convert_legacy_sessions, LegacyRows, SessionConversion, StoredRow};
+pub use converted::{LegacyRows, StoredHistory, StoredRow, CONVERTED};
+pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};
 pub(crate) use write::resolved_session;

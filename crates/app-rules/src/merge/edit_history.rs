@@ -354,15 +354,35 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
-/// When each unit of a stored `row` was written, as a merge reads it: its own
-/// history, or the edit time of a row an earlier version wrote. Each time is
-/// the history's own stored form.
-pub fn written(kind: &str, row: &Value) -> BTreeMap<String, Value> {
-    history_of(kind, row)
-        .fields
-        .into_iter()
-        .map(|(unit, at)| (unit, json!(at)))
-        .collect()
+/// When a write happened, as a merge orders it: milliseconds, the record
+/// revision of a write by a version without the clock, and the device.
+pub type WriteTime = (i64, u64, String);
+
+/// What a stored row says of its writes, as a merge reads it: when each
+/// unit was last written, a cleared one (named here, absent from the row)
+/// included, and when the row was deleted, if it stands deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    pub fields: BTreeMap<String, WriteTime>,
+    pub deleted: Option<WriteTime>,
+}
+
+/// [`Written`] of a stored `row`: its own history, or the edit time of a row
+/// an earlier version wrote.
+pub fn written(kind: &str, row: &Value) -> Written {
+    let history = history_of(kind, row);
+    let time = |at: &Stamp| (at.0, at.1, at.2.clone());
+    Written {
+        deleted: history
+            .deleted_at()
+            .and(history.deletion.as_ref())
+            .map(|deletion| time(&deletion.at)),
+        fields: history
+            .fields
+            .iter()
+            .map(|(unit, at)| (unit.clone(), time(at)))
+            .collect(),
+    }
 }
 
 /// What a restored copy says of its fields, read before the restore

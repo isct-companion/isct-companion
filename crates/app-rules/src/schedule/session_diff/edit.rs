@@ -215,7 +215,17 @@ impl UserEdits {
             if wanted == was && !decided.contains(unit) {
                 continue;
             }
-            let writers: Vec<String> = if delta.has_unit(unit) {
+            // Whether the lesson is the person's own decides whether each
+            // of its records can be read with its target: a choice writes it
+            // to every record it moves, so no record is left holding the
+            // other choice's.
+            let writers: Vec<String> = if unit == "presence" && decided.contains(unit) {
+                if mine.is_empty() {
+                    vec![home.clone()]
+                } else {
+                    mine.clone()
+                }
+            } else if delta.has_unit(unit) {
                 let showing = winner(mine.iter().map(|id| (id, &self.records[id])), unit)
                     .map(|(id, _)| id.clone());
                 vec![showing.unwrap_or_else(|| home.clone())]
@@ -544,17 +554,7 @@ impl Base {
             Decision::Follow(field) | Decision::Keep(field) => {
                 d = fresh.field_decision(observed, field, matches!(decision, Decision::Keep(_)))?;
             }
-            Decision::Attach(slot) => {
-                if d != *old || fresh.issue != observed.issue {
-                    return Err(stale());
-                }
-                let chosen = fresh.choice(observed, slot)?;
-                let to = Target {
-                    slot: chosen.when,
-                    added: false,
-                };
-                return self.relocate(user, key, to, d.attached(chosen));
-            }
+            Decision::Attach(slot) => return self.attach(user, &fresh, observed, slot),
             Decision::Personal(lesson) => {
                 if d != *old
                     || !matches!(fresh.issue, Issue::Missing)
@@ -586,7 +586,9 @@ impl Base {
     /// of them: a review offers what `decide` accepts, read from the same
     /// layer.
     pub fn offer(&self, user: &UserEdits, conflict: &mut Conflict) {
-        let fits = |slot: Slot| self.decide(user, conflict, Decision::Attach(slot)).is_ok();
+        // The conflict was read from `user` a moment ago: it is the fresh
+        // one `decide` would find.
+        let fits = |slot: Slot| self.attach(user, conflict, conflict, slot).is_ok();
         let kept: Vec<Lesson> = conflict
             .candidates
             .iter()
@@ -597,6 +599,27 @@ impl Base {
             .suggested
             .filter(|slot| kept.iter().any(|lesson| lesson.when == *slot));
         conflict.candidates = kept;
+    }
+
+    /// Attaching the change `fresh` reads, as `observed` showed it, to the
+    /// candidate at `slot`.
+    fn attach(
+        &self,
+        user: &UserEdits,
+        fresh: &Conflict,
+        observed: &Conflict,
+        slot: Slot,
+    ) -> Checked<UserEdits> {
+        let d = fresh.prior.clone();
+        if d != observed.prior || fresh.issue != observed.issue {
+            return Err(stale());
+        }
+        let chosen = fresh.choice(observed, slot)?;
+        let to = Target {
+            slot: chosen.when,
+            added: false,
+        };
+        self.relocate(user, fresh.reference.target(), to, d.attached(chosen))
     }
 
     /// The person's change to `from` moved to the lesson `to`, by their own

@@ -76,8 +76,10 @@ puts the quiz on the 10:45 class, and the list is empty again.
   held or now holds, rebased on the lesson chosen. Each of these is written
   with the choice even where its value stays, so two devices choosing
   differently for one change merge into the choice made last, whole: never
-  its lesson with a room the other choice rebased or cleared. A field the
-  change never held stays with whoever wrote it.
+  its lesson with a room the other choice rebased or cleared. Whether the
+  lesson is the person's own goes to every record of the change, so each
+  stays readable with its new target. A field the change never held stays
+  with whoever wrote it.
 - A review offers only the lessons its decision accepts, read from the same
   layer, and suggests one only among them: a class two changes both name is
   offered to neither.
@@ -187,9 +189,20 @@ conversion keeps it there rather than guess another; it moves nothing the
 person sees. A change no session takes stays as it is and is tried again.
 
 Converting is no edit of the person's. A converted record's id comes from the
-old rows it holds, and each of its fields keeps the time the person wrote it
-in its old row (the row's edit time where it kept none), so every device and
-every copy that converts the same old change makes the same record: an edit
-another device made to it since, or its removal, stays the later. Each course
-is read over its whole term, so a converted change knows the lessons either
-side of it, as one made now does.
+old rows it holds alone (a lesson the person added from its added date), never
+from the timetable a device converts it with, and each of its fields keeps the
+time the person wrote it in its old row (the row's edit time where it kept
+none), so every device and every copy that converts the same old change makes
+the same record: an edit another device made to it since, or its removal,
+stays the later. A field the person cleared in the old row keeps when they
+cleared it, and an old change they deleted, or an added date they took out,
+before converting becomes a removed record of the same id, so another device's
+older copy does not bring it back. An old row the conversion retires is marked
+`converted`, so its removal is not taken for the person's. Each course is read
+over its whole term, so a converted change knows the lessons either side of
+it, as one made now does.
+
+Example: two devices hold an old cancellation of Monday's class. On one, still
+on the old version, the person takes it back and later updates; the other
+updates after. The second device's cancellation converts to the record the
+first already holds as removed, and the class runs on both.

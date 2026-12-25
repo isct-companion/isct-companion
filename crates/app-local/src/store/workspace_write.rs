@@ -262,13 +262,21 @@ impl WorkspaceWrite<'_, '_> {
             return Err("table is not user-owned".into());
         }
         validate_user_record(table, &row)?;
-        if table == "session_records" {
+        // A removed record names no lesson the rules need to read.
+        if table == "session_records" && !row["deletedAt"].is_string() {
             app_rules::schedule::session_diff::check_record(&row)?;
         }
         let id = string_field(&row, "id")?.to_owned();
-        let held = read_rows(self.transaction, table)?
-            .into_iter()
-            .find(|stored| stored["id"].as_str() == Some(id.as_str()));
+        let held: Option<Value> = self
+            .transaction
+            .query_row(
+                &format!("SELECT value FROM {table} WHERE id=?1"),
+                [&id],
+                |stored| stored.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()?;
         let merged = held.as_ref().map_or_else(
             || row.clone(),
             |held| app_rules::merge::edit_history::merge(table, held, &row),
