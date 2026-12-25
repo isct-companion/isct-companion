@@ -236,8 +236,6 @@ summary,
 }
 
 /* ---------- school status ---------- */
-/* Floating at the bottom right: one summary line and Refresh. It floats over
-   the page, so it takes the overlay shadow. */
 /* The school status at the very foot of the rail: a dot alone. Its menu is
    the system's, so it floats over the native school view. */
 .schoolStatusDot {
@@ -1278,20 +1276,6 @@ summary,
   display: grid;
   gap: var(--space-5);
 }
-.logList > div {
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--line);
-}
-.logList b,
-.logList span {
-  display: block;
-  font-size: calc(var(--type-note-size) * var(--text));
-}
-.logList span {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  margin-top: var(--space-1);
-}
 .editor {
   display: grid;
   gap: var(--space-3);
@@ -1395,15 +1379,13 @@ summary,
     transition-delay: 0s !important;
   }
   /* Looping indicators would flicker at that length: they hold still. */
-  .schoolStatusAccount[data-state="checking"] > i,
-  .schoolStatusAccount[data-state="signing-in"] > i,
+  .examSpin,
   .skeleton,
   .otpGuideTap::after,
   .otpGuideShot > img.otpGuideThumb,
   .otpGuideShot[data-action="screenshot"]::after {
     animation: none !important;
   }
-  .lmsRailIndicator,
   .uiProgressIndicator,
   .moreOptions > summary::before {
     transition-property: opacity !important;
@@ -1614,26 +1596,6 @@ fieldset.sheetCol {
 }
 .dueRow time.overdue {
   color: var(--danger);
-}
-.scheduleControls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.scheduleControls button {
-  min-height: 32px;
-  padding: 5px var(--space-5);
-  white-space: nowrap;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  font-weight: 600;
-}
-.scheduleControls button:hover {
-  background: var(--surface-3);
-  color: var(--ink);
 }
 
 /* ---------- school services ---------- */
@@ -2612,23 +2574,6 @@ fieldset.sheetCol {
   border-color: var(--line-strong);
 }
 
-/* One schedule workspace: dated week for viewing, quarter pattern for editing. */
-.scheduleTitleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-}
-.scheduleTitleRow h1 {
-  font-size: calc(20px * var(--text));
-  margin: 0;
-}
-.scheduleTitleRow span {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-}
 /* Under the timetable's title row: the quarter shown, its credits and what
    to add to it. */
 .timetableBar {
@@ -3280,8 +3225,7 @@ textarea.codeArea {
   overflow: hidden;
   white-space: nowrap;
 }
-.titleRow > h1,
-.titleRow > .titleRowTitle {
+.titleRow > h1 {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
