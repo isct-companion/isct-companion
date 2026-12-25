@@ -22,6 +22,13 @@ import {
   type FakeCoreOptions,
   type MountedApp,
   FINDER_READS,
+  emit,
+  syncSnapshot,
+  sent,
+  press,
+  find,
+  findButton,
+  deferred,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
 import type {
@@ -33,7 +40,6 @@ import type {
   FinderRowView,
 } from "@app/generated/persistence";
 import type { Course, TermId } from "@app/lib/model";
-import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 
 /**
  * The course planner over the real shell and a scripted Core.
@@ -175,12 +181,7 @@ const finderHandler =
  * Shell helpers.
  * ------------------------------------------------------------------ */
 
-/**
- * Waits for the shell to settle. The default `until` timeout is 5 s, which is
- * too tight for a full-shell mount on a loaded machine.
- */
-const settled = <T,>(check: () => T): Promise<T> =>
-  vi.waitFor(check, { timeout: 15_000 });
+const settled = <T,>(check: () => T) => until(check, { timeout: 15_000 });
 
 function timetableTitles(host: HTMLElement): string[] {
   return [
@@ -197,10 +198,7 @@ async function enablePlanning(
   app: MountedApp,
   focus = true,
 ): Promise<HTMLInputElement> {
-  const input = await required(
-    () => app.host.querySelector<HTMLInputElement>("#course-finder-input"),
-    "the course search input",
-  );
+  const input = await find<HTMLInputElement>(app.host, "#course-finder-input");
   if (focus) await act(async () => input.focus());
   return input;
 }
@@ -223,15 +221,6 @@ function pills(host: HTMLElement): string[] {
 }
 
 /** The intent the scripted host accepted, narrowed to the kind asked for. */
-function recordedIntent<K extends WorkspaceIntent["kind"]>(
-  core: FakeCore,
-  kind: K,
-): Extract<WorkspaceIntent, { kind: K }> {
-  const intent = core.intents.find((candidate) => candidate.kind === kind);
-  if (!intent) throw new Error(`no ${kind} intent was recorded`);
-  return intent as Extract<WorkspaceIntent, { kind: K }>;
-}
-
 /* ------------------------------------------------------------------ *
  * Fixtures.
  * ------------------------------------------------------------------ */
@@ -325,16 +314,8 @@ describe("the course planner", () => {
     await settled(() =>
       expect(app!.host.querySelectorAll('[role="option"]')).toHaveLength(2),
     );
-    const key = async (value: string, composing = false) =>
-      act(async () => {
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: value,
-            bubbles: true,
-            isComposing: composing,
-          }),
-        );
-      });
+    const key = (value: string, isComposing = false) =>
+      press(input, value, { isComposing });
     await key("Enter", true);
     expect(
       app.core
@@ -386,10 +367,7 @@ describe("the course planner", () => {
   });
 
   it("commits at once, shows the condition until Core answers, and searches a composition only when it ends", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = deferred();
     const options: FinderOptions = {
       courses: [eligible],
       suggestions: [{ kind: "text", key: "graph", count: -1 }],
@@ -408,11 +386,7 @@ describe("the course planner", () => {
     await settled(() =>
       expect(host.querySelectorAll('[role="option"]')).toHaveLength(1),
     );
-    await act(async () => {
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      );
-    });
+    await press(input, "Enter");
     // Before Core answers: the field is empty, the list is closed and the
     // condition waits as a pill.
     expect(input.value).toBe("");
@@ -453,7 +427,7 @@ describe("the course planner", () => {
     expect(searches()).toBe(before + 1);
     await typeInto(input, "物理");
     expect(searches()).toBe(before + 1);
-  }, 60_000);
+  });
 
   it("searches only the stored catalog and renders a large result in batches of mounted rows", async () => {
     const courses = Array.from({ length: 1000 }, (_, index) =>
@@ -535,19 +509,10 @@ describe("the course planner", () => {
       }),
     );
     const snapshot = (runs: unknown[]) =>
-      act(async () =>
-        app!.core.emit("sync-snapshot", {
-          generation: runs.length + 1,
-          resetting: false,
-          attention: {
-            primary: runs.length ? { kind: "active", run: "catalog" } : null,
-            problem: null,
-            busy: runs.length > 0,
-          },
-          runs,
-          sources: [],
-          references: [],
-        }),
+      emit(
+        app!.core,
+        "sync-snapshot",
+        syncSnapshot(runs.length + 1, runs, "catalog"),
       );
     await snapshot([
       {
@@ -587,112 +552,85 @@ describe("the course planner", () => {
     });
   });
 
-  it("shows course search results on the right and places an eligible course when its row Add is clicked", async () => {
-    app = await mountPlanner({
-      handle: finderHandler({
-        courses: [eligible],
-        recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
-      }),
-      apply: (intent, core) => {
-        if (intent.kind === "addCatalogCourses") {
-          const rows = [eligibleCourse];
-          core.publish(
-            workspaceFixture({
-              courses: rows,
-              planItems: rows.map((course) => planItemFor(course)),
-            }),
-          );
-        }
-      },
-    });
-    const { host, core } = app;
-    const input = await enablePlanning(app);
-    await typeInto(input, "graph");
+  it.each([
+    { status: "eligible", reason: "" },
+    { status: "unknown", reason: "graduateCourseApprovalRequired" },
+  ])(
+    "shows an added course as saving until Core commits it ($status)",
+    async ({ status, reason }) => {
+      const gate = deferred();
+      app = await mountPlanner({
+        handle: finderHandler({
+          courses: [eligible],
+          recommended: { [eligible.code]: { group: "B", mark: "recommended" } },
+          eligibility:
+            status === "unknown"
+              ? { [eligible.id]: { status, reason } }
+              : undefined,
+        }),
+        commands: {
+          commit: async (_, core) => {
+            await gate.promise;
+            core.publish(
+              workspaceFixture({
+                courses: [eligibleCourse],
+                planItems: [planItemFor(eligibleCourse)],
+              }),
+            );
+            return core.commit();
+          },
+        },
+      });
+      const { host, core } = app;
+      await typeInto(await enablePlanning(app), "graph");
+      // The search and its results sit on the right of the timetable.
+      const side = await find(host, ".coursesSide .courseFinder");
+      await settled(() =>
+        expect(side.textContent).toContain("Graph Algorithms"),
+      );
+      // The mark Core found in the study guide: ◎ required, ○ recommended.
+      expect(side.querySelector(".finderBadges .rec")?.textContent).toBe("B ○");
+      expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
+      // The panel is the whole search: no separate search field or add button.
+      expect(side.querySelector('input[type="search"]')).toBeNull();
+      expect(side.textContent).not.toMatch(/＋ Course|Filters/);
 
-    // The search and its results sit on the right of the timetable.
-    const side = await required(
-      () => host.querySelector(".coursesSide .courseFinder"),
-      "the search panel",
-    );
-    await settled(() => expect(side.textContent).toContain("Graph Algorithms"));
-    // The mark Core found in the study guide: ◎ required, ○ recommended.
-    expect(side.querySelector(".finderBadges")?.textContent).toBe("B ○");
-    expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
-    // The panel is the whole search: no separate search field or add button.
-    expect(side.querySelector('input[type="search"]')).toBeNull();
-    expect(side.textContent).not.toMatch(/＋ Course|Filters/);
-
-    const add = await required(
-      () =>
-        [...host.querySelectorAll<HTMLButtonElement>(".finderAdd")].find(
-          (button) => button.textContent === "Add",
-        ),
-      "the row Add action",
-    );
-    await click(add);
-
-    await settled(() =>
-      expect(timetableTitles(host)).toEqual(["Graph Algorithms"]),
-    );
-    const intent = recordedIntent(core, "addCatalogCourses");
-    expect(intent.offeringIds).toEqual([eligible.id]);
-    await settled(() =>
-      expect(host.querySelector(".finderRow")?.textContent).toContain("Added"),
-    );
-  }, 60_000);
-
-  it("shows an added course as saving until Core commits it", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    app = await mountPlanner({
-      handle: finderHandler({ courses: [eligible] }, (command, _args, core) =>
-        command === "commit"
-          ? gate.then(() => {
-              const rows = [eligibleCourse];
-              core.publish(
-                workspaceFixture({
-                  courses: rows,
-                  planItems: rows.map((course) => planItemFor(course)),
-                }),
-              );
-              return core.commit();
-            })
-          : undefined,
-      ),
-    });
-    const { host } = app;
-    const input = await enablePlanning(app);
-    await typeInto(input, "graph");
-    await click(
-      await required(
-        () => host.querySelector<HTMLButtonElement>(".finderAdd"),
+      const add = await required(
+        () =>
+          [...host.querySelectorAll<HTMLButtonElement>(".finderAdd")].find(
+            (button) => button.textContent === "Add",
+          ),
         "the row Add action",
-      ),
-    );
-    expect(host.querySelector(".finderRow .finderPlaced")?.textContent).toBe(
-      "Added · saving",
-    );
-    await act(async () => {
-      release();
-      await gate;
-    });
-    await settled(() =>
-      expect(host.querySelector(".finderRow .finderPlaced")?.textContent).toBe(
-        "Added",
-      ),
-    );
-    await settled(() =>
-      expect(timetableTitles(host)).toEqual(["Graph Algorithms"]),
-    );
-  }, 60_000);
+      );
+
+      expect(add.disabled).toBe(false);
+      if (status === "unknown")
+        await settled(() =>
+          expect(host.textContent).toContain(
+            "Course approval after the research proposal presentation must be confirmed",
+          ),
+        );
+      await click(add);
+      expect(sent(core, "commit").intent).toMatchObject({
+        kind: "addCatalogCourses",
+        offeringIds: [eligible.id],
+      });
+      const placed = () =>
+        host.querySelector(".finderRow .finderPlaced")?.textContent;
+      expect(placed()).toBe("Added · saving");
+      await act(async () => {
+        gate.resolve();
+        await gate.promise;
+      });
+      await settled(() => expect(placed()).toBe("Added"));
+      await settled(() =>
+        expect(timetableTitles(host)).toEqual(["Graph Algorithms"]),
+      );
+    },
+  );
 
   it("replaces the time condition on a plain slot click and appends with the meta key", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = deferred();
     const answer = finderHandler({ courses: [eligible] });
     app = await mountPlanner({
       handle: (command, args, core) =>
@@ -708,12 +646,7 @@ describe("the course planner", () => {
     // Weekdays only until the weekend is asked for, and Sunday never has a
     // pickable slot because classes run Monday to Saturday.
     expect(host.querySelectorAll(".ttCol")).toHaveLength(5);
-    await click(
-      await required(
-        () => host.querySelector(".weekLength"),
-        "the week-length toggle",
-      ),
-    );
+    await click(await find(host, ".weekLength"));
     const columns = host.querySelectorAll(".ttCol");
     expect(columns).toHaveLength(7);
     expect(columns[6].querySelector(".ttSlot")).toBeNull();
@@ -737,7 +670,7 @@ describe("the course planner", () => {
     await settled(() =>
       expect(pills(host)).toEqual(["Time火1-2", "Time月1-2"]),
     );
-  }, 60_000);
+  });
 
   it("opens a search result's details over the timetable", async () => {
     app = await mountPlanner();
@@ -745,15 +678,12 @@ describe("the course planner", () => {
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const row = await required(
-      () => host.querySelector<HTMLButtonElement>(".finderMain"),
-      "the search result row",
-    );
+    const row = await find<HTMLButtonElement>(host, ".finderMain");
     await click(row);
 
-    const panel = await required(
-      () => host.querySelector(".coursesLeft .coursesSidePanel .coursePanel"),
-      "the result details panel",
+    const panel = await find(
+      host,
+      ".coursesLeft .coursesSidePanel .coursePanel",
     );
     expect(panel.textContent).toContain("Graph Algorithms");
     // The school's syllabus page is shown inside the panel.
@@ -762,7 +692,7 @@ describe("the course planner", () => {
     ).not.toBeNull();
     // It covers the timetable rather than replacing it.
     expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
-  }, 60_000);
+  });
 
   it("opens a placed course's details over the search panel", async () => {
     const course = courseFor(eligible, {
@@ -780,17 +710,14 @@ describe("the course planner", () => {
     const { host } = app;
     await enablePlanning(app);
 
-    const block = await required(
-      () => host.querySelector<HTMLButtonElement>(".ttBlock.course"),
-      "the placed course block",
-    );
+    const block = await find<HTMLButtonElement>(host, ".ttBlock.course");
     expect(block.title).toContain("W9-323");
     expect(block.title).toContain("15:25–17:05");
     await click(block);
 
-    const panel = await required(
-      () => host.querySelector(".coursesSide .coursesSidePanel .coursePanel"),
-      "the course details panel",
+    const panel = await find(
+      host,
+      ".coursesSide .coursesSidePanel .coursePanel",
     );
     expect(panel.textContent).toContain("Graph Algorithms");
     // Planning only: materials and assignments are read in Lectures.
@@ -805,7 +732,7 @@ describe("the course planner", () => {
     await until(() =>
       expect(window.location.hash).toBe(`#${paths.lectures(course.id)}`),
     );
-  }, 60_000);
+  });
 });
 
 /* ------------------------------------------------------------------ *
@@ -828,14 +755,14 @@ describe("course eligibility", () => {
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const selected = await required(
-      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
-      "the row checkbox",
+    const selected = await find<HTMLButtonElement>(
+      host,
+      `#finder-${eligible.id}`,
     );
     await click(selected);
-    const addSelected = await required(
-      () => host.querySelector<HTMLButtonElement>(".finderFoot .primary"),
-      "the footer Add",
+    const addSelected = await find<HTMLButtonElement>(
+      host,
+      ".finderFoot .primary",
     );
     await click(addSelected);
 
@@ -857,7 +784,7 @@ describe("course eligibility", () => {
     expect(
       host.querySelector<HTMLButtonElement>(".finderFoot .primary")?.disabled,
     ).toBe(false);
-  }, 60_000);
+  });
 
   it("shows a first-year upper-level course but disables every way of adding it", async () => {
     const eligibility = {
@@ -877,14 +804,11 @@ describe("course eligibility", () => {
     const input = await enablePlanning(app);
     await typeInto(input, "graph");
 
-    const checkbox = await required(
-      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
-      "the row checkbox",
+    const checkbox = await find<HTMLButtonElement>(
+      host,
+      `#finder-${eligible.id}`,
     );
-    const add = await required(
-      () => host.querySelector<HTMLButtonElement>(".finderAdd"),
-      "the row Add action",
-    );
+    const add = await find<HTMLButtonElement>(host, ".finderAdd");
     expect(checkbox.disabled).toBe(true);
     expect(add.disabled).toBe(true);
     expect(host.textContent).toContain(
@@ -896,43 +820,14 @@ describe("course eligibility", () => {
 
     // Asking for unavailable courses widens the query — a course Core would
     // otherwise leave out appears — but adds nothing to the timetable.
-    const show = await required(
-      () => buttonByText(host, "Show unavailable courses"),
-      "the Show unavailable button",
-    );
+    const show = await findButton(host, "Show unavailable courses");
     await click(show);
     await settled(() =>
       expect(buttonByText(host, "Hide unavailable courses")).toBeDefined(),
     );
     await settled(() => expect(host.textContent).toContain("Only When Shown"));
     expect(add.disabled).toBe(true);
-  }, 60_000);
-
-  it("keeps an unknown approval rule actionable and says what must be confirmed", async () => {
-    const eligibility = {
-      [eligible.id]: {
-        status: "unknown",
-        reason: "graduateCourseApprovalRequired",
-      },
-    };
-    app = await mountPlanner({
-      handle: finderHandler({ courses: [eligible], eligibility }),
-    });
-    const { host } = app;
-    const input = await enablePlanning(app);
-    await typeInto(input, "graph");
-
-    const add = await required(
-      () => host.querySelector<HTMLButtonElement>(".finderAdd"),
-      "the row Add action",
-    );
-    expect(add.disabled).toBe(false);
-    await settled(() =>
-      expect(host.textContent).toContain(
-        "Course approval after the research proposal presentation must be confirmed",
-      ),
-    );
-  }, 60_000);
+  });
 });
 
 /* ------------------------------------------------------------------ *
@@ -982,12 +877,7 @@ describe("a clashing course", () => {
       );
 
     // The header count is a way in, not just a number.
-    await click(
-      await required(
-        () => host.querySelector<HTMLButtonElement>(".conflictBadge"),
-        "the conflict count",
-      ),
-    );
+    await click(await find<HTMLButtonElement>(host, ".conflictBadge"));
     await settled(() =>
       expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
         "Graph Algorithms",
@@ -997,7 +887,7 @@ describe("a clashing course", () => {
     expect(notice()?.textContent).toContain("10:45–12:25");
 
     await click(button("Remove")!);
-    expect(recordedIntent(core, "removeCatalogPlans")).toMatchObject({
+    expect(core.intentsOf("removeCatalogPlans")[0]).toMatchObject({
       courseIds: [sectioned.id],
     });
     expect(panel()?.querySelector(".finderTitle b")?.textContent).toBe(
@@ -1021,7 +911,7 @@ describe("a clashing course", () => {
         keys: ["CSC.T999"],
       }),
     );
-  }, 60_000);
+  });
 });
 
 /* ------------------------------------------------------------------ *
@@ -1076,20 +966,10 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
       },
     }),
   });
-  await click(
-    await required(
-      () => mounted.host.querySelector<HTMLButtonElement>(".ttBlock.course"),
-      "the placed course block",
-    ),
-  );
-  const panelEdit = await required(
-    () =>
-      [
-        ...mounted.host.querySelectorAll<HTMLButtonElement>(
-          ".coursePanelFoot button",
-        ),
-      ].find((button) => (button.textContent ?? "").trim() === "Edit"),
-    "the panel Edit action",
+  await click(await find<HTMLButtonElement>(mounted.host, ".ttBlock.course"));
+  const panelEdit = await findButton(
+    await find(mounted.host, ".coursePanelFoot"),
+    "Edit",
   );
   // Activated from the keyboard: jsdom has no layout, so a synthetic
   // pointerdown lands on the panel separator and takes focus first.
@@ -1109,86 +989,40 @@ async function saveEditor(core: FakeCore, selectValue?: string) {
   if (selectValue) {
     await chooseOption(periodField()!, selectValue);
   }
-  const save = [
-    ...document.querySelectorAll<HTMLButtonElement>(".sheetActions button"),
-  ].find((button) => (button.textContent ?? "").trim() === "Save");
-  if (!save) throw new Error("the Save action is not ready");
-  await click(save);
+  await click(await findButton(await find(document, ".sheetActions"), "Save"));
   return settled(() => {
-    const intent = recordedIntent(core, "saveCourse") as {
+    const intent = core.intentsOf("saveCourse")[0] as {
       draft: {
         title: string;
         meetings: { periods: number[]; startTime: string; endTime: string }[];
       };
     };
+    expect(intent).toBeDefined();
     return intent;
   });
 }
 
 describe("the course editor", () => {
-  it("keeps a cross-block period range when only the course details change", async () => {
-    app = await openEditorFor(
-      meetingCourse({
-        periods: [1, 2, 3, 4],
-        startTime: "08:50",
-        endTime: "12:25",
-      }),
-    );
-
-    expect(periodText()).toContain("1-4 · 08:50–12:25");
-
-    const intent = await saveEditor(app.core);
-    expect(intent.draft.title).toBe("Renamed course");
-    expect(intent.draft.meetings[0].periods).toEqual([1, 2, 3, 4]);
-  }, 60_000);
-
-  it("keeps an explicit custom time as a custom meeting", async () => {
-    app = await openEditorFor(
-      meetingCourse({
-        periods: [],
-        startTime: "09:10",
-        endTime: "10:20",
-      }),
-    );
-
-    expect(periodText()).toBe("Custom time");
-
-    const intent = await saveEditor(app.core);
-    expect(intent.draft.meetings[0]).toMatchObject({
-      periods: [],
-      startTime: "09:10",
-      endTime: "10:20",
-    });
-  }, 60_000);
-
-  it("keeps a normal paired teaching slot period-backed", async () => {
-    app = await openEditorFor(
-      meetingCourse({
-        periods: [1, 2],
-        startTime: "08:50",
-        endTime: "10:30",
-      }),
-    );
-
-    expect(periodText()).toContain("1-2");
-
-    const intent = await saveEditor(app.core);
-    expect(intent.draft.meetings[0].periods).toEqual([1, 2]);
-  }, 60_000);
-
-  it("clears the periods only when Custom time is chosen", async () => {
-    app = await openEditorFor(
-      meetingCourse({
-        periods: [1, 2, 3, 4],
-        startTime: "08:50",
-        endTime: "12:25",
-      }),
-    );
-
-    const intent = await saveEditor(app.core, "custom");
-    expect(intent.draft.meetings[0].periods).toEqual([]);
-    expect(intent.draft.meetings[0].startTime).toBe("08:50");
-  }, 60_000);
+  it.each([
+    [[1, 2, 3, 4], "08:50", "12:25", "1-4 · 08:50–12:25", undefined],
+    [[], "09:10", "10:20", "Custom time", undefined],
+    [[1, 2], "08:50", "10:30", "1-2", undefined],
+    [[1, 2, 3, 4], "08:50", "12:25", "1-4 · 08:50–12:25", "custom"],
+  ] satisfies [number[], string, string, string, string | undefined][])(
+    "saves the meeting %j from %s to %s (%s, selection %s)",
+    async (periods, startTime, endTime, label, selection) => {
+      app = await openEditorFor(meetingCourse({ periods, startTime, endTime }));
+      if (periods.length) expect(periodText()).toContain(label);
+      else expect(periodText()).toBe(label);
+      const { draft } = await saveEditor(app.core, selection);
+      expect(draft.title).toBe("Renamed course");
+      expect(draft.meetings[0]).toMatchObject({
+        periods: selection ? [] : periods,
+        startTime,
+        endTime,
+      });
+    },
+  );
 
   it("returns focus to Edit when the editor is dismissed", async () => {
     // The Title field autofocuses as the drawer commits, before Radix's focus
@@ -1208,16 +1042,12 @@ describe("the course editor", () => {
     const drawer = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(drawer.contains(document.activeElement)).toBe(true);
 
-    await act(async () =>
-      drawer.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
-    );
+    await press(drawer, "Escape");
     await until(() =>
       expect(document.querySelector('[role="dialog"]')).toBeNull(),
     );
     await until(() => expect(document.activeElement).toBe(edit));
-  }, 60_000);
+  });
 });
 
 /* ------------------------------------------------------------------ *
@@ -1269,9 +1099,9 @@ describe("the year and quarter picker", () => {
     });
     const { host, core } = app;
 
-    const expanded = await required(
-      () => host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear"),
-      "the expanded year",
+    const expanded = await find(
+      host,
+      ".yearQuarterGroup.expanded .yearQuarterYear",
     );
     expect(expanded.textContent).toBe("2026");
 
@@ -1301,9 +1131,9 @@ describe("the year and quarter picker", () => {
       core.intents.filter((candidate) => candidate.kind === "selectTerm"),
     ).toHaveLength(0);
 
-    const quarter = await required(
-      () => host.querySelector<HTMLButtonElement>('[aria-label="2025 2Q"]'),
-      "the 2025 2Q quarter",
+    const quarter = await find<HTMLButtonElement>(
+      host,
+      '[aria-label="2025 2Q"]',
     );
     // Pin only this gesture's clock so a busy native build cannot turn the
     // assertion about the first click into an assertion after the quiet window.
@@ -1372,5 +1202,5 @@ describe("the year and quarter picker", () => {
       ).toBe("true"),
     );
     expect(timetableTitles(host)).toContain("Cached 2025-2Q");
-  }, 60_000);
+  });
 });
