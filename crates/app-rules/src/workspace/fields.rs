@@ -50,12 +50,30 @@ pub fn group(kind: &str, field: &str) -> Option<&'static str> {
 /// never carry it.
 pub const HISTORY: &str = "history";
 
-/// What a device's name gains in a write time the one-time conversion of an
-/// old format wrote (slotledger `7crxyp`). Such a write is no one's edit: it
-/// never brings a removed record back.
-pub const CONVERSION_MARK: &str = "~converted";
+/// The stored hybrid clock, ordered by milliseconds, revision (for old
+/// writers) and device. Its tuple representation is the sync format.
+#[derive(
+    Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq, PartialOrd, Ord,
+)]
+pub struct Stamp(pub i64, pub u64, pub String);
 
-/// Whether the device of a write time is one the conversion wrote.
-pub fn by_conversion(device: &str) -> bool {
-    device.ends_with(CONVERSION_MARK)
+/// A conversion is ordered just after the input it replaces. The suffix
+/// distinguishes an inferred choice or retirement from a user's edit.
+const CONVERSION_MARK: &str = "~converted";
+
+impl Stamp {
+    pub fn conversion_time(&self) -> Self {
+        Self(self.0, self.1, format!("{}{CONVERSION_MARK}", self.2))
+    }
+
+    pub(crate) fn by_conversion(&self) -> bool {
+        self.2.ends_with(CONVERSION_MARK)
+    }
+}
+
+/// Per-field writes (including clears) and the deletion, if still in effect.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    pub fields: std::collections::BTreeMap<String, Stamp>,
+    pub deleted: Option<Stamp>,
 }

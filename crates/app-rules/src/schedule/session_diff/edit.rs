@@ -4,12 +4,6 @@ use super::*;
 
 use crate::layered::{against, apply_edit, rebase, stale};
 
-/// When a record's field was last written: the hybrid logical clock of
-/// `merge::edit_history` (milliseconds, the revision a version without the
-/// clock wrote, the device). Later is greater.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Ord, PartialOrd)]
-pub struct Stamp(pub i64, pub u64, pub String);
-
 /// One record of the person's changes (slotledger `ftq4h5`): its own id, the
 /// lesson it changes, and its values with the time each was written. A unit
 /// the record names in `written` but holds no value for was cleared then; a
@@ -142,7 +136,7 @@ impl UserEdits {
             let worked_out = record
                 .written
                 .get("target")
-                .is_some_and(|at| crate::workspace::fields::by_conversion(&at.2));
+                .is_some_and(Stamp::by_conversion);
             if worked_out && record.placed.len() > 1 && self.changes.contains_key(&record.target) {
                 let held = self.placed.entry(record.target).or_default();
                 held.extend(record.placed.iter().copied());

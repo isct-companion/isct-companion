@@ -18,7 +18,7 @@
 //! field, list item or setting key. Only a stamp clears.
 use crate::merge::order::compare;
 use crate::workspace::course_ids::is_formal;
-use crate::workspace::fields::{GROUPS, HISTORY, LISTS, SWITCHES};
+use crate::workspace::fields::{Stamp, Written, GROUPS, HISTORY, LISTS, SWITCHES};
 use crate::workspace::versions::content_hash;
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
@@ -39,11 +39,6 @@ const STAMPS: &[&str] = &[
     HISTORY,
     "hash",
 ];
-
-/// When a write happened: the clock in milliseconds, the record revision of a
-/// write by a version without this clock (0 otherwise), and the device.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-struct Stamp(i64, u64, String);
 
 /// The app's own value, older than any write.
 static UNWRITTEN: Stamp = Stamp(0, 0, String::new());
@@ -282,14 +277,10 @@ fn preferred(a: Option<&Value>, b: Option<&Value>) -> Ordering {
 /// Which of two writes of one unit of a record of `kind` holds: the later.
 /// In a session record (slotledger `7crxyp`), what the person wrote, a lesson
 /// they chose included, holds over what the conversion of the old format
-/// worked out (`fields::by_conversion`), whatever their times; two of the
+/// worked out (`Stamp::by_conversion`), whatever their times; two of the
 /// person's, or two of the conversion's, go by time.
 fn outranks(kind: &str, a: &Stamp, b: &Stamp) -> Ordering {
-    let written = |at: &Stamp| {
-        kind == "session_records"
-            && *at != UNWRITTEN
-            && !crate::workspace::fields::by_conversion(&at.2)
-    };
+    let written = |at: &Stamp| kind == "session_records" && *at != UNWRITTEN && !at.by_conversion();
     written(a).cmp(&written(b)).then_with(|| a.cmp(b))
 }
 
@@ -368,35 +359,25 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
-/// When a write happened, as a merge orders it: milliseconds, the record
-/// revision of a write by a version without the clock, and the device.
-pub type WriteTime = (i64, u64, String);
-
-/// What a stored row says of its writes, as a merge reads it: when each
-/// unit was last written, a cleared one (named here, absent from the row)
-/// included, and when the row was deleted, if it stands deleted.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Written {
-    pub fields: BTreeMap<String, WriteTime>,
-    pub deleted: Option<WriteTime>,
-}
-
-/// [`Written`] of a stored `row`: its own history, or the edit time of a row
-/// an earlier version wrote.
-pub fn written(kind: &str, row: &Value) -> Written {
-    let history = history_of(kind, row);
-    let time = |at: &Stamp| (at.0, at.1, at.2.clone());
-    Written {
-        deleted: history
-            .deleted_at()
-            .and(history.deletion.as_ref())
-            .map(|deletion| time(&deletion.at)),
-        fields: history
-            .fields
-            .iter()
-            .map(|(unit, at)| (unit.clone(), time(at)))
-            .collect(),
-    }
+/// Read the old rows exactly as a merge does, including rows written
+/// before field history and removals superseded by a later edit.
+pub fn with_history(kind: &str, rows: impl IntoIterator<Item = Value>) -> Vec<(Value, Written)> {
+    rows.into_iter()
+        .map(|row| {
+            let history = history_of(kind, &row);
+            let deleted = history
+                .deleted_at()
+                .and(history.deletion.as_ref())
+                .map(|d| d.at.clone());
+            (
+                row,
+                Written {
+                    fields: history.fields,
+                    deleted,
+                },
+            )
+        })
+        .collect()
 }
 
 /// What a restored copy says of its fields, read before the restore

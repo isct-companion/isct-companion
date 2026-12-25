@@ -6,10 +6,8 @@
 //! restored, so rows an older copy brings are converted too; a change it
 //! cannot place stays as it was and is tried again next time.
 use super::*;
-use app_rules::schedule::occurrence::{
-    conversion_time, convert_legacy_sessions, stamps, LegacyRows, StoredHistory, StoredRow,
-};
-use app_rules::schedule::session_diff::Stamp;
+use app_rules::merge::edit_history::with_history;
+use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
 use app_rules::workspace::changes::WorkspaceChange;
 
 impl DataStore {
@@ -28,9 +26,10 @@ impl DataStore {
             WorkspaceChange::Settings,
         ];
         self.workspace_write(source, &reads, |write, current, school| {
+            let rows = |table| write.rows(table).map(|rows| with_history(table, rows));
             let stored = LegacyRows {
-                schedule_overrides: stored_rows(write, "schedule_overrides")?,
-                course_overrides: stored_rows(write, "course_overrides")?,
+                schedule_overrides: rows("schedule_overrides")?,
+                course_overrides: rows("course_overrides")?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {
@@ -60,28 +59,6 @@ impl DataStore {
     }
 }
 
-/// The rows of an old-format table, deleted ones included, with what each
-/// says of its writes as a merge reads it.
-fn stored_rows(write: &WorkspaceWrite<'_, '_>, table: &str) -> Result<Vec<StoredRow>, DataError> {
-    let stamp = |(ms, rev, device)| Stamp(ms, rev, device);
-    Ok(write
-        .rows(table)?
-        .into_iter()
-        .map(|row| {
-            let written = app_rules::merge::edit_history::written(table, &row);
-            let history = StoredHistory {
-                fields: written
-                    .fields
-                    .into_iter()
-                    .map(|(unit, at)| (unit, stamp(at)))
-                    .collect(),
-                deleted: written.deleted.map(stamp),
-            };
-            (row, history)
-        })
-        .collect())
-}
-
 /// Deletes an old session row the conversion holds now, at the time just
 /// after its own last write (`conversion_time`): an edit of it made since on
 /// another device, still on the old version, outranks the removal and is
@@ -95,15 +72,15 @@ fn retire(write: &WorkspaceWrite<'_, '_>, stored: &LegacyRows, id: &str) -> Resu
         return Ok(());
     };
     let after = history.fields.values().max().cloned().unwrap_or_default();
-    let at = conversion_time(&after);
+    let at = after.conversion_time();
     let rev = row["rev"].as_u64().unwrap_or_default() + 1;
     let mut retired = row.clone();
     retired["rev"] = rev.into();
     retired["deletedAt"] = row["updatedAt"].clone();
     retired["history"] = json!({
         "rev": rev,
-        "fields": stamps(&history.fields),
-        "deletion": {"at": [at.0, at.1, at.2], "deleted": row["updatedAt"]},
+        "fields": history.fields,
+        "deletion": {"at": at, "deleted": row["updatedAt"]},
     });
     write.adopt("schedule_overrides", retired)
 }
@@ -117,38 +94,20 @@ fn leave_extra_classes(
     course_id: &str,
     dates: &std::collections::BTreeSet<String>,
 ) -> Result<(), DataError> {
-    let Some(course) = current["courses"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let Some(course) = app_rules::workspace::records::array(current, "courses")
+        .iter()
         .find(|course| course["id"].as_str() == Some(course_id))
     else {
         return Ok(());
     };
-    let mut overlay = course
-        .get("overrides")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let Some(Value::Array(listed)) = overlay.get("extraClasses") else {
+    let Some(mut listed) = course["overrides"]["extraClasses"].as_array().cloned() else {
         return Ok(());
     };
-    let left: Vec<Value> = listed
-        .iter()
-        .filter(|date| date.as_str().is_none_or(|date| !dates.contains(date)))
-        .cloned()
-        .collect();
-    if left.len() == listed.len() {
+    let count = listed.len();
+    listed.retain(|date| date.as_str().is_none_or(|date| !dates.contains(date)));
+    if listed.len() == count {
         return Ok(());
     }
-    overlay.insert("extraClasses".into(), Value::Array(left));
-    let source_key = course
-        .get("sourceKey")
-        .and_then(Value::as_str)
-        .unwrap_or(course_id)
-        .to_owned();
-    overlay.insert("sourceKey".into(), source_key.into());
-    overlay.insert("courseId".into(), course_id.into());
     let target = write.overlay_id("course_overrides", course)?;
     // Each date leaves at the time just after it was added: an edit of the
     // list made since elsewhere outranks it, and taking a date out stays the
@@ -160,18 +119,21 @@ fn leave_extra_classes(
     {
         let mut fields = history.fields.clone();
         for date in dates {
-            let unit = format!("extraClasses/{date}");
-            let after = fields.get(&unit).cloned().unwrap_or_default();
-            fields.insert(unit, conversion_time(&after));
+            let at = fields.entry(format!("extraClasses/{date}")).or_default();
+            *at = at.conversion_time();
         }
         let rev = row["rev"].as_u64().unwrap_or_default() + 1;
         let mut kept = row.clone();
-        kept["extraClasses"] = overlay["extraClasses"].clone();
+        kept["extraClasses"] = listed.into();
         kept["rev"] = rev.into();
-        kept["history"] = json!({"rev": rev, "fields": stamps(&fields)});
+        kept["history"] = json!({"rev": rev, "fields": fields});
         return write.adopt("course_overrides", kept);
     }
-    overlay.insert("id".into(), target.into());
-    write.put("course_overrides", Value::Object(overlay), None)?;
+    let mut overlay = course["overrides"].clone();
+    overlay["extraClasses"] = listed.into();
+    overlay["id"] = target.into();
+    overlay["sourceKey"] = course["sourceKey"].as_str().unwrap_or(course_id).into();
+    overlay["courseId"] = course_id.into();
+    write.put("course_overrides", overlay, None)?;
     Ok(())
 }

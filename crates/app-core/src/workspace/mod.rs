@@ -740,7 +740,7 @@ fn apply_intent(
                     current,
                     school,
                     &key,
-                    occurrence::SessionChange::Mark(session_mark(&mark)?),
+                    occurrence::SessionChange::Mark(mark.parse()?),
                 )?;
                 save_session(write, current, &done)?;
                 MarkUndo::Session(Box::new(done))
@@ -941,21 +941,6 @@ fn session_record(
             }
             Value::Object(draft)
         }))
-}
-
-/// The mark a session takes, as `MarkSession` names it.
-fn session_mark(mark: &str) -> Result<occurrence::SessionMark, DataError> {
-    Ok(match mark {
-        "class" => occurrence::SessionMark::Class,
-        "exam" => occurrence::SessionMark::Exam,
-        "quiz" => occurrence::SessionMark::Quiz,
-        "cancelled" => occurrence::SessionMark::Cancelled,
-        _ => {
-            return Err(DataError::InvalidInput(
-                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-            ))
-        }
-    })
 }
 
 /// Stores what a session write changed (slotledger `ftq4h5`): each changed

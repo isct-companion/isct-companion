@@ -2799,6 +2799,13 @@ fn clearing_the_last_field_follows_the_published_lesson() {
     set_room(&a, &key, "", RoomScope::Once).unwrap();
     let quiz = mutate(&a, mark_intent(&key, SessionMark::Quiz));
     assert_eq!(shown_on(&quiz, &key)[0].quiz, Some(true));
+    // A malformed mark must not count as a request to clear the quiz.
+    let invalid = WorkspaceIntent::MarkSession {
+        key: key.clone(),
+        mark: "Class".into(),
+    };
+    assert!(matches!(a.apply(invalid), Err(DataError::InvalidInput(_))));
+    assert_eq!(a.read_back().unwrap().seq, quiz.seq);
     let older = a.store.export_document().unwrap();
     let cleared = mutate(&a, mark_intent(&key, SessionMark::Class));
     assert!(occurrence::person_layer(&cleared.workspace, &id).is_empty());

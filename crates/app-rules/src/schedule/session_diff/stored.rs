@@ -158,18 +158,12 @@ pub fn record_content(course: &str, record: &Record) -> Checked<Value> {
     Ok(row)
 }
 
-/// A record as a stored row would hold it, write times included, for a
-/// workspace that previews a write without storing it.
+/// A session row with its id, revision and field clocks. The migration
+/// adds sync metadata to the same representation used by previews.
 pub fn record_row(course: &str, id: &str, record: &Record) -> Checked<Value> {
     let mut row = record_content(course, record)?;
     row["id"] = id.into();
-    let stamp = |at: &Stamp| serde_json::json!([at.0, at.1, at.2]);
-    let fields: Map<String, Value> = record
-        .written
-        .iter()
-        .map(|(unit, at)| (unit.clone(), stamp(at)))
-        .collect();
-    row["history"] = serde_json::json!({ "fields": fields });
+    row["history"] = serde_json::json!({ "fields": record.written });
     row["rev"] = record.at.1.max(1).into();
     Ok(row)
 }

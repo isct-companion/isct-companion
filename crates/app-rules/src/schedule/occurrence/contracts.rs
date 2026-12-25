@@ -27,6 +27,19 @@ pub enum SessionMark {
     Cancelled,
 }
 
+impl std::str::FromStr for SessionMark {
+    type Err = crate::error::RuleError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        use serde::de::value::{Error, StrDeserializer};
+        Self::deserialize(StrDeserializer::<Error>::new(value)).map_err(|_| {
+            crate::error::RuleError::InvalidInput(
+                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
+            )
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]

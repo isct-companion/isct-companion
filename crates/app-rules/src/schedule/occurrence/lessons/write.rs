@@ -1,13 +1,14 @@
 //! The person's changes to class sessions (slotledger `ftq4h5`): each finds
 //! its lesson through the agenda's own reading (`CourseSessions::locate`), so
 //! the lesson a form was opened on is the lesson the write changes.
-use super::legacy::{mark_draft, reference};
 use super::{block_slot, clock_time, spans_meet, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::{Occurrence, SessionMark};
 use crate::schedule::occurrence::sessions::records;
 use crate::schedule::school_reads::SchoolReads;
-use crate::schedule::session_diff::{Availability, Base, Draft, Edit, Exam, Target, UserEdits};
+use crate::schedule::session_diff::{
+    Availability, Base, Draft, Edit, EditRef, Exam, Target, UserEdits,
+};
 use crate::workspace::dates::parse_civil_date;
 use serde_json::Value;
 
@@ -148,10 +149,7 @@ pub fn class_days_write(
             slot: base.canonical(slot),
             added: false,
         };
-        let cancelled_here = base
-            .standing(at.slot, &user)
-            .is_some_and(|(shown, held)| !held && spans_meet(shown.when, at.slot, base.clock()));
-        user = if cancelled_here {
+        user = if cancelled_here(&base, &user, at) {
             change_lesson(&base, &user, at, SessionChange::Mark(SessionMark::Class))?
         } else {
             let form = base.extra(&user, slot)?;
@@ -272,8 +270,22 @@ fn locate_in(
     Ok(None)
 }
 
+/// Adding a date over a cancelled lesson restores that lesson.
+pub(super) fn cancelled_here(base: &Base, user: &UserEdits, at: Target) -> bool {
+    base.standing(at.slot, user)
+        .is_some_and(|(shown, held)| !held && spans_meet(shown.when, at.slot, base.clock()))
+}
+
+pub(super) fn reference(base: &Base, at: Target) -> EditRef {
+    EditRef {
+        course: base.course().into(),
+        original: at.slot,
+        added: at.added,
+    }
+}
+
 /// One change to the lesson `at` of the person's layer.
-fn change_lesson(
+pub(super) fn change_lesson(
     base: &Base,
     user: &UserEdits,
     at: Target,
@@ -288,7 +300,10 @@ fn change_lesson(
     }
     let shown_mark = shown_mark(base, user, at);
     let draft = match change {
-        SessionChange::Mark(mark) => mark_draft(mark),
+        SessionChange::Mark(mark) => Draft {
+            mark: Edit::Set(mark),
+            ..Draft::default()
+        },
         SessionChange::Unmark => Draft {
             mark: Edit::Follow,
             exam: Edit::Follow,
