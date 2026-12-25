@@ -137,7 +137,7 @@ impl<View: Debug + PartialEq> Replicas<View> {
     }
 
     fn import(&mut self, doc: &Value) -> WorkspaceService {
-        let service = replica_of("migration", doc);
+        let service = replica_of(doc);
         self.folders.push(service.store.directory().to_owned());
         service
     }

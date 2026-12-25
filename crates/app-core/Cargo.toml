@@ -94,6 +94,7 @@ capture-gate = { path = "../capture-gate" }
 serde_json = "1"
 
 [dev-dependencies]
+app-rules = { path = "../app-rules", features = ["test-support"] }
 app-jobs = { path = "../app-jobs", features = ["test-support"] }
 app-local = { path = "../app-local", features = ["test-support"] }
 app-school = { path = "../app-school", features = ["test-support"] }
