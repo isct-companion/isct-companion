@@ -28,11 +28,13 @@ function formatLimits(limits: HandInLimits): string {
       t("handIn.limitMaxSize", { size: fileSize(limits.maxFileBytes) }),
     );
   }
+  // A line may break between limits, not inside "250 MB".
+  const whole = parts.map((part) => part.replaceAll(" ", "\u00a0"));
   const types = limits.fileTypes.filter((entry) => entry && entry !== "*");
   if (types.length > 0) {
-    parts.push(types.join(", "));
+    whole.push(types.join(", "));
   }
-  return parts.join(" · ");
+  return whole.join("\u00a0· ");
 }
 
 /**
