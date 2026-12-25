@@ -87,7 +87,10 @@ to another lesson.
 | One change placed over older meetings on one device, newer on another | The lesson over the newer meetings | `a_change_converted_over_older_meetings_follows_the_newer_ones` |
 | A change taken back on one device, a meeting added on the other | Stays taken back | `a_meeting_added_after_a_removal_does_not_bring_the_change_back` |
 | The meetings moved on one device, the change's room edited on the other | On the newer meetings' lesson, with the new room | `a_room_changed_after_the_meetings_moved_does_not_move_the_change` |
-| A change of an added date the conversion already made a lesson of | On that lesson | `a_quiz_marked_on_an_added_date_after_it_was_converted_holds` |
+| A change of an added date the conversion already made a lesson of | On that lesson, found by the id the date gave it | `a_quiz_marked_on_an_added_date_after_it_was_converted_holds`, `a_quiz_written_again_on_a_converted_date_stays_a_quiz` |
+| A change of a converted added lesson the person removed since | Goes with that lesson, never to another added that day | `a_quiz_on_a_removed_added_lesson_does_not_move_to_a_new_one` |
+| A lesson the person chose, and one a later conversion works out | The person's choice | `a_lesson_kept_as_ones_own_holds_over_a_later_conversion` |
+| Only the meetings changed on the old version, a copy converted first | Placed again over the newer meetings | `a_copy_converted_first_places_the_change_over_newer_meetings` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
 ### Finding a lesson again: keys, reads and writes
@@ -284,9 +287,11 @@ edit when it arrives, and that time tells the conversion's removal from the
 person's. The lesson a converted record names is where the course's meetings
 place its old change, written at the conversion's time just after the
 meetings' own, apart from every field: two devices placing one old change over
-different meetings agree on the newer meetings' lesson, and a lesson the
-person chooses later outranks it. Nothing written at the conversion's time
-brings a removed record back. Each course is read
+different meetings agree on the newer meetings' lesson. A lesson the person
+chose outranks any the conversion worked out, whatever their times. Where the
+meetings change after a change was converted and its lesson was never chosen,
+the old change is placed again over them. Nothing written at the conversion's
+time brings a removed record back. Each course is read
 over its whole term, so a converted change knows the lessons either side of
 it, as one made now does.
 

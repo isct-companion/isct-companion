@@ -303,6 +303,12 @@ fn legacy_rows(data: &Value) -> occurrence::LegacyRows {
             })
             .collect(),
         meetings: Default::default(),
+        session_records: data["sessionRecords"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| (row.clone(), history("session_records", row)))
+            .collect(),
     }
 }
 
@@ -5411,6 +5417,10 @@ fn a_change_of_two_classes_merged_into_one_can_be_attached_elsewhere() {
 fn a_converted_change_of_a_class_gone_since_waits_for_the_person() {
     let mut w = workspace();
     w["courses"][0]["meetings"][0]["validTo"] = json!("2026-04-19");
+    // The person added the 21st and took it out again.
+    w["courses"][0]["overrides"] = json!({"extraClasses": [], "history": {
+        "rev": 1, "fields": {"extraClasses/2026-04-21": [1_775_520_000_000_i64, 0, "test"]}
+    }});
     w["scheduleOverrides"] = stored_rows(
         "scheduleOverrides",
         json!([

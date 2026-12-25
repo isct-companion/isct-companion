@@ -32,6 +32,7 @@ impl DataStore {
                         Some((id, history.fields.get("meetings")?.clone()))
                     })
                     .collect(),
+                session_records: stored_rows(write, "session_records")?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {

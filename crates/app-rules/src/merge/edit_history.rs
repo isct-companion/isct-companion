@@ -286,6 +286,20 @@ fn preferred(a: Option<&Value>, b: Option<&Value>) -> Ordering {
         .then_with(|| canonical(a).cmp(&canonical(b)))
 }
 
+/// Which of two writes of one unit of a record of `kind` holds: the later.
+/// In a session record (slotledger `7crxyp`), what the person wrote, a lesson
+/// they chose included, holds over what the conversion of the old format
+/// worked out (`fields::by_conversion`), whatever their times; two of the
+/// person's, or two of the conversion's, go by time.
+fn outranks(kind: &str, a: &Stamp, b: &Stamp) -> Ordering {
+    let written = |at: &Stamp| {
+        kind == "session_records"
+            && *at != UNWRITTEN
+            && !crate::workspace::fields::by_conversion(&at.2)
+    };
+    written(a).cmp(&written(b)).then_with(|| a.cmp(b))
+}
+
 /// Merges two copies of one record: the later write of every field.
 pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     if a == b {
@@ -304,7 +318,7 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     for unit in named {
         let here = (mine.at(unit), my_units.get(unit));
         let there = (theirs.at(unit), their_units.get(unit));
-        let later = here.0.cmp(there.0).then_with(|| preferred(here.1, there.1));
+        let later = outranks(kind, here.0, there.0).then_with(|| preferred(here.1, there.1));
         let (at, value) = if later.is_ge() { here } else { there };
         if let Some(value) = value {
             units.insert(unit.clone(), value.clone());

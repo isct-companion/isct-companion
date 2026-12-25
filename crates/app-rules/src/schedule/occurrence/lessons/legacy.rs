@@ -6,7 +6,7 @@
 //! An old change names its session by the position of the course's meeting,
 //! and does not say when the session was published. It is placed where the
 //! old format shows it: the meeting at that position now.
-use super::converted::{LegacyRows, Stored};
+use super::converted::{added, record_id, LegacyRows, Stored, Withdrawal};
 use super::{block_slot, clock_time, joined, spans_meet, CourseDay, CourseSessions};
 use crate::error::RuleError;
 use crate::schedule::occurrence::contracts::SessionMark;
@@ -113,19 +113,35 @@ pub fn convert_legacy_sessions(
     use crate::workspace::rows;
     let mut handled = Handled::default();
     let old = Stored::new(workspace, stored);
+    // What the conversion retired already and placed over meetings the course
+    // has changed since is read again, as converting the merged copy would.
+    let (again, dates) = old.replaced();
+    let reread;
+    let workspace = if again.is_empty() && dates.is_empty() {
+        workspace
+    } else {
+        reread = with_inputs(workspace, again, &dates);
+        &reread
+    };
     let mut records = BTreeMap::<String, Value>::new();
     let mut retire = BTreeSet::<String>::new();
     for term in placement_terms(workspace) {
         let sessions = CourseSessions::for_term(workspace, school, &term)?;
         for (course, (_, outcomes)) in sessions.legacy_layers(&mut handled)? {
             for outcome in outcomes {
-                retire.extend(outcome.key().map(str::to_owned));
-                let row = match &outcome {
-                    Outcome::Record(one) => Some(old.record(&course, one)?),
+                let (row, done) = match &outcome {
+                    Outcome::Record(one) => (Some(old.record(&course, one)?), true),
                     Outcome::Withdrawn { key, course, date } => {
-                        old.withdrawal(key, course, date)?
+                        match old.withdrawal(key, course, date)? {
+                            Withdrawal::Remove(row) => (Some(row), true),
+                            Withdrawal::Retire => (None, true),
+                            Withdrawal::Keep => (None, false),
+                        }
                     }
                 };
+                if done {
+                    retire.extend(outcome.key().map(str::to_owned));
+                }
                 if let Some(row) = row {
                     let id = row["id"].as_str().unwrap_or_default().to_owned();
                     records.insert(id, row);
@@ -145,6 +161,35 @@ pub fn convert_legacy_sessions(
             .map(|row| row.meta.id)
             .collect(),
     })
+}
+
+/// `workspace` with the old inputs `rows` and `dates` (`Stored::replaced`)
+/// in it again, to convert.
+fn with_inputs(
+    workspace: &Value,
+    rows: Vec<Value>,
+    dates: &BTreeMap<String, Vec<String>>,
+) -> Value {
+    let mut again = workspace.clone();
+    if let Some(changes) = again["scheduleOverrides"].as_array_mut() {
+        changes.extend(rows);
+    }
+    for course in again["courses"].as_array_mut().into_iter().flatten() {
+        let Some(added) = course["id"].as_str().and_then(|id| dates.get(id)).cloned() else {
+            continue;
+        };
+        if !course["overrides"].is_object() {
+            course["overrides"] = serde_json::json!({});
+        }
+        let listed = &mut course["overrides"]["extraClasses"];
+        if !listed.is_array() {
+            *listed = serde_json::json!([]);
+        }
+        if let Some(listed) = listed.as_array_mut() {
+            listed.extend(added.into_iter().map(Value::from));
+        }
+    }
+    again
 }
 
 /// What `after` says of the lesson `at` that `under` does not: the units of
@@ -403,27 +448,16 @@ impl CourseSessions<'_> {
                 }
             }
         }
-        // An old change of a date the conversion has made a lesson of the
-        // person's already, the date gone from `extraClasses` since: that
-        // lesson, as its records say.
-        let theirs = self.layers.get(course);
+        // An old change of a date the conversion made a lesson of already
+        // (the date gone from `extraClasses` since): the record that date
+        // made, found by the id it was given, and read over that record alone.
         for (key, _) in &saved {
-            let Some(date) = key_date(key) else {
-                continue;
-            };
-            if targets.contains_key(*key) || **key != format!("{course}-extra-{date}") {
+            if targets.contains_key(*key) {
                 continue;
             }
-            let Ok(day) = parse_civil_date(date) else {
-                continue;
-            };
-            let mut own = theirs
-                .into_iter()
-                .flat_map(|layer| &layer.changes)
-                .filter(|(target, _)| target.added && target.slot.date == day);
-            if let Some((&at, d)) = own.next() {
-                targets.insert((*key).clone(), at);
-                so_far = so_far.put(at, d.clone());
+            if let Some(record) = self.converted_date(course, key) {
+                targets.insert((*key).clone(), record.target);
+                so_far = so_far.put(record.target, record.delta.clone());
             }
         }
         for (key, change) in saved {
@@ -448,6 +482,27 @@ impl CourseSessions<'_> {
             })));
         }
         Ok((user, outcomes))
+    }
+
+    /// The live record the conversion made of the date an old change of
+    /// `course` names, by the id the date gave it (`converted`): none for
+    /// another change, or where that record is gone.
+    fn converted_date(
+        &self,
+        course: &str,
+        key: &str,
+    ) -> Option<&crate::schedule::session_diff::Record> {
+        let date = key_date(key)?;
+        if key != format!("{course}-extra-{date}") {
+            return None;
+        }
+        let courses = self.workspace["courses"].as_array()?;
+        let row = courses
+            .iter()
+            .find(|row| row["id"].as_str() == Some(course))?;
+        let overlay = row["overlayId"].as_str().unwrap_or(course);
+        let id = record_id(&added(overlay, date)).ok()?;
+        self.layers.get(course)?.records().get(&id)
     }
 
     /// What becomes of an old change of `course` no lesson takes. One of a

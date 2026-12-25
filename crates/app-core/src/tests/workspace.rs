@@ -2624,32 +2624,7 @@ fn merged_on_a_third_device(a: &WorkspaceService, b: &WorkspaceService, label: &
         merged["tables"]["session_records"],
         app_rules::merge::cloud::merge(&right, &left)["tables"]["session_records"]
     );
-    let replica = replica_of(label, &merged);
-    let view = replica.read_back().unwrap();
-    let outstanding = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
-    let rows = merged["tables"]["session_records"].as_array().unwrap();
-    let live = rows.iter().filter(|r| r["deletedAt"].is_null()).count();
-    eprintln!(
-        "active={}, deleted={}, reviews={}",
-        live,
-        rows.len() - live,
-        outstanding.len()
-    );
-    for r in rows {
-        eprintln!(
-            "deleted={} present_on_b={} target={} room={} mark={}",
-            !r["deletedAt"].is_null(),
-            right["tables"]["session_records"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|o| o["id"] == r["id"]),
-            r["target"]["slot"]["time"],
-            r["room"]["mine"],
-            r["mark"]["mine"]
-        );
-    }
-    view
+    replica_of(label, &merged).read_back().unwrap()
 }
 
 fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
@@ -2664,21 +2639,13 @@ fn shown_on(c: &ReadBack, key: &str) -> Vec<occurrence::Occurrence> {
     else {
         panic!("expected a timetable")
     };
-    let shown: Vec<_> = weeks[0]
+    weeks[0]
         .agendas
         .iter()
         .flat_map(|d| &d.occurrences)
         .filter(|b| b.date == date)
         .cloned()
-        .collect();
-    eprintln!(
-        "shown={:?}",
-        shown
-            .iter()
-            .map(|b| (&b.start_time, &b.room, b.mark))
-            .collect::<Vec<_>>()
-    );
-    shown
+        .collect()
 }
 
 fn quiz_offline_while_the_change_is_attached(label: &str, destination: Option<&str>) {
@@ -3404,6 +3371,228 @@ mod migration_order {
             &stale.store.export_document().unwrap(),
         ));
         assert_eq!([late, fresh], [expected.clone(), expected]);
+    }
+
+    /// One device, on the old version, moves only the meetings; the other
+    /// converts its copy first and reads the first one's after. The old
+    /// change is placed again over the newer meetings, as converting the
+    /// merged copy places it.
+    #[test]
+    fn a_copy_converted_first_places_the_change_over_newer_meetings() {
+        let (source, key, _) = device_with_old_change("late-m", json!({"mark":"cancelled"}));
+        let base = source.store.export_document().unwrap();
+        let a = branch(&base, Device::A, "manual_courses", |row, _| {
+            let mut early = row["meetings"][0].clone();
+            early["startTime"] = json!("07:00");
+            early["endTime"] = json!("08:40");
+            row["meetings"].as_array_mut().unwrap().insert(0, early);
+        });
+        let current = replica_of("late-m-a", &a);
+        let stale = replica_of("late-m-b", &base);
+        let expected = day(&current.read_back().unwrap(), &key);
+        assert_eq!(expected.0[0].0, "07:00");
+        assert_eq!(expected.0[0].1, SessionMark::Cancelled);
+        assert_eq!(expected.0[1].1, Class);
+        assert_eq!(expected.1, 0);
+        assert_eq!(
+            day(
+                &merged_on_a_third_device(&current, &stale, "late-m-split"),
+                &key
+            ),
+            expected
+        );
+        stale.store.merge_cloud_data(&a, CloudSync).unwrap();
+        let late = day(&stale.read_back().unwrap(), &key);
+        let fresh = replica_of("late-m-c", &stale.store.export_document().unwrap());
+        assert_eq!(
+            [late, day(&fresh.read_back().unwrap(), &key)],
+            [expected.clone(), expected]
+        );
+    }
+
+    const EXTRA: &str = "2026-04-14";
+
+    fn added_seminar(label: &str) -> (WorkspaceService, String) {
+        let (source, id, _) = device_with_seminar(label);
+        source
+            .store
+            .put_user_record(
+                "course_overrides",
+                json!({"courseId":id,"sourceKey":id,"extraClasses":[EXTRA]}),
+            )
+            .unwrap();
+        (source, id)
+    }
+
+    fn mark_old_date(source: &WorkspaceService, id: &str) -> Value {
+        source.store.put_user_record(
+                "schedule_overrides",
+                json!({"targetKey":format!("{id}-extra-{EXTRA}"),"targetKind":"course","hidden":false,"mark":"quiz"}),
+            ).unwrap();
+        source.store.export_document().unwrap()
+    }
+
+    fn extra(view: &ReadBack, id: &str) -> (Vec<(String, ClassStatus)>, usize) {
+        use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+        let query = WorkspaceQuery::TimetableWeeks {
+            monday: "2026-04-13".into(),
+            reach: 0,
+        };
+        let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
+            crate::read_models::schedule::query(&view.workspace, &view.school, query)
+        else {
+            panic!("expected a timetable")
+        };
+        let shown = lesson_plan::course_classes(&view.workspace, &view.school, id)
+            .unwrap()
+            .into_iter()
+            .filter(|c| c.date == EXTRA)
+            .map(|c| {
+                let block = weeks[0]
+                    .agendas
+                    .iter()
+                    .flat_map(|d| &d.occurrences)
+                    .find(|b| b.date == EXTRA && c.keys.contains(&b.key))
+                    .unwrap();
+                (block.start_time.clone(), c.status)
+            })
+            .collect();
+        (shown, waiting(view))
+    }
+
+    /// Both devices have a quiz on an added date; one, on the old version,
+    /// cancels and marks the quiz again. Converting the other's copy first,
+    /// then the first's, keeps the quiz.
+    #[test]
+    fn a_quiz_written_again_on_a_converted_date_stays_a_quiz() {
+        let (source, id) = added_seminar("late-q");
+        let base = mark_old_date(&source, &id);
+        let temp = branch(&base, Device::A, "schedule_overrides", |r, _| {
+            r["mark"] = json!("cancelled")
+        });
+        let a = branch(&temp, Device::A, "schedule_overrides", |r, _| {
+            r["mark"] = json!("quiz")
+        });
+        let current = replica_of("late-q-a", &a);
+        let stale = replica_of("late-q-b", &base);
+        let expected = extra(&current.read_back().unwrap(), &id);
+        assert_eq!(expected, (vec![("08:50".into(), ClassStatus::Quiz)], 0));
+        assert_eq!(extra(&stale.read_back().unwrap(), &id), expected);
+        assert_eq!(
+            extra(
+                &merged_on_a_third_device(&current, &stale, "late-q-split"),
+                &id
+            ),
+            expected
+        );
+        stale.store.merge_cloud_data(&a, CloudSync).unwrap();
+        let late = extra(&stale.read_back().unwrap(), &id);
+        let fresh = replica_of("late-q-c", &stale.store.export_document().unwrap());
+        assert_eq!(
+            [late, extra(&fresh.read_back().unwrap(), &id)],
+            [expected.clone(), expected]
+        );
+    }
+
+    fn replace_added(stale: &WorkspaceService, id: &str) -> (Vec<(String, ClassStatus)>, usize) {
+        let edit_days = |draft| WorkspaceIntent::EditClassDays {
+            course_id: id.to_owned(),
+            draft,
+        };
+        let gone = mutate(
+            stale,
+            edit_days(lesson_plan::ClassDayDraft {
+                remove: vec![EXTRA.into()],
+                ..Default::default()
+            }),
+        );
+        assert_eq!(extra(&gone, id), (vec![], 0));
+        move_class_and_set_room(stale, id, "Lab");
+        let replacement = mutate(
+            stale,
+            edit_days(lesson_plan::ClassDayDraft {
+                add: vec![EXTRA.into()],
+                ..Default::default()
+            }),
+        );
+        let expected = extra(&replacement, id);
+        assert_eq!(expected, (vec![("10:45".into(), ClassStatus::Added)], 0));
+        expected
+    }
+
+    /// One device, on the old version, marks a quiz on an added 08:50 lesson;
+    /// the other converts first, removes that lesson and adds one at 10:45.
+    /// The quiz goes with the removed lesson, not the new one.
+    #[test]
+    fn a_quiz_on_a_removed_added_lesson_does_not_move_to_a_new_one() {
+        let (source, id) = added_seminar("late-r");
+        let base = source.store.export_document().unwrap();
+        let a = mark_old_date(&source, &id);
+        let current = replica_of("late-r-a", &a);
+        let stale = replica_of("late-r-b", &base);
+        let expected = replace_added(&stale, &id);
+        let split = extra(
+            &merged_on_a_third_device(&current, &stale, "late-r-split"),
+            &id,
+        );
+        assert_eq!(split, expected);
+        stale.store.merge_cloud_data(&a, CloudSync).unwrap();
+        let late = extra(&stale.read_back().unwrap(), &id);
+        let fresh = replica_of("late-r-c", &stale.store.export_document().unwrap());
+        assert_eq!(
+            [late, extra(&fresh.read_back().unwrap(), &id)],
+            [expected.clone(), expected]
+        );
+    }
+
+    fn keep_monday(a: &WorkspaceService, key: &str) -> Day {
+        let before = a.read_back().unwrap();
+        assert_eq!(waiting(&before), 1);
+        let reviews = occurrence::session_reviews(&before.workspace, &before.school).unwrap();
+        mutate(
+            a,
+            WorkspaceIntent::DecideSession {
+                review: reviews[0].id.clone(),
+                version: reviews[0].version.clone(),
+                decision: SessionDecision::Personal,
+            },
+        );
+        let expected = day(&a.read_back().unwrap(), key);
+        assert_eq!(
+            expected,
+            (vec![("08:50".into(), Class, "Studio 2".into())], 0)
+        );
+        expected
+    }
+
+    /// One device keeps a waiting old change as the person's own lesson;
+    /// the other, on the old version, adds a Friday meeting, then converts.
+    /// The person's choice holds over the lesson the conversion works out.
+    #[test]
+    fn a_lesson_kept_as_ones_own_holds_over_a_later_conversion() {
+        let (source, key, _) = device_with_old_change("late-f", json!({"room":"Studio 2"}));
+        let mut row = source.store.user_rows("manual_courses").unwrap()[0].clone();
+        row["meetings"][0]["days"] = json!([3]);
+        let mut row = source.store.put_user_record("manual_courses", row).unwrap();
+        let base = source.store.export_document().unwrap();
+        let a = replica_of("late-f-a", &base);
+        let expected = keep_monday(&a, &key);
+        let control = replica_of("late-f-control", &base);
+        assert_eq!(
+            day(
+                &merged_on_a_third_device(&a, &control, "late-f-before"),
+                &key
+            ),
+            expected
+        );
+
+        let mut friday = row["meetings"][0].clone();
+        friday["days"] = json!([5]);
+        row["meetings"].as_array_mut().unwrap().push(friday);
+        source.store.put_user_record("manual_courses", row).unwrap();
+        let b = replica_of("late-f-b", &source.store.export_document().unwrap());
+        let merged = merged_on_a_third_device(&a, &b, "late-f-c");
+        assert_eq!(day(&merged, &key), expected);
     }
 }
 
