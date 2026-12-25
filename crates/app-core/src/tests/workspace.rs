@@ -3658,7 +3658,7 @@ mod migration_order {
     /// every order: each order shows what converting the merged copy shows.
     #[test]
     fn every_pair_of_old_edits_to_a_change_converts_alike_in_any_order() {
-        let edits: [OldEdit; 8] = [
+        let edits: [OldEdit; 9] = [
             ("nothing", |base, _| base.clone()),
             ("room", |base, d| {
                 row_edit(d, base, |r, _| r["room"] = json!("Studio 3"))
@@ -3691,6 +3691,9 @@ mod migration_order {
             }),
             ("longer", |base, d| {
                 meetings_edit(d, base, |m| m[0]["endTime"] = json!("12:25"))
+            }),
+            ("to-wednesday", |base, d| {
+                meetings_edit(d, base, |m| m[0]["days"] = json!([3]))
             }),
         ];
         let (source, key, _) = device_with_old_change(
@@ -3845,6 +3848,568 @@ mod migration_order {
             }
         }
         assert!(differ.is_empty(), "{}", differ.join("\n"));
+    }
+
+    /// Random histories of the conversion (slotledger `7crxyp`, `h2k8tb`):
+    /// three devices start from one old copy (a cancellation with a room on
+    /// Monday's class, and a date added on Tuesday with a quiz), then edit on
+    /// the old version, upgrade, edit on the new version, sync and reopen in
+    /// a random order. Then every device upgrades and they sync until done,
+    /// in two different orders. A failing history shrinks to the shortest one.
+    mod random {
+        use super::*;
+        use proptest::prelude::*;
+
+        #[derive(Clone, Copy, Debug)]
+        enum OldKind {
+            Room,
+            Quiz,
+            Uncancel,
+            DeleteChange,
+            Earlier,
+            Wednesday,
+            Longer,
+            /// The Monday meeting moved to Wednesday: Monday's class is gone.
+            ToWednesday,
+            Friday,
+            QuizOff,
+            DropDate,
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        enum NewKind {
+            /// A mark on the Monday lesson `0` or on Tuesday's `1`, the n-th
+            /// lesson that day.
+            Mark(&'static str, bool, usize),
+            Room(bool, usize),
+            /// Settles the first waiting change: attach to its suggestion,
+            /// keep it as one's own, or discard it.
+            Decide(u8),
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Old(usize, OldKind),
+            Upgrade(usize),
+            New(usize, NewKind),
+            Sync(usize, usize),
+            Reopen(usize),
+        }
+
+        const DEVICES: usize = 3;
+
+        fn op() -> impl Strategy<Value = Op> {
+            let device = 0..DEVICES;
+            let old = prop_oneof![
+                Just(OldKind::Room),
+                Just(OldKind::Quiz),
+                Just(OldKind::Uncancel),
+                Just(OldKind::DeleteChange),
+                Just(OldKind::Earlier),
+                Just(OldKind::Wednesday),
+                Just(OldKind::Longer),
+                Just(OldKind::ToWednesday),
+                Just(OldKind::Friday),
+                Just(OldKind::QuizOff),
+                Just(OldKind::DropDate),
+            ];
+            let mark = prop_oneof![Just("quiz"), Just("class"), Just("cancelled"), Just("exam")];
+            let new = prop_oneof![
+                (mark, any::<bool>(), 0..2usize).prop_map(|(m, t, n)| NewKind::Mark(m, t, n)),
+                (any::<bool>(), 0..2usize).prop_map(|(t, n)| NewKind::Room(t, n)),
+                (0..3u8).prop_map(NewKind::Decide),
+            ];
+            prop_oneof![
+                3 => (device.clone(), old).prop_map(|(d, k)| Op::Old(d, k)),
+                2 => device.clone().prop_map(Op::Upgrade),
+                3 => (device.clone(), new).prop_map(|(d, k)| Op::New(d, k)),
+                3 => (device.clone(), device.clone()).prop_map(|(a, b)| Op::Sync(a, b)),
+                1 => device.prop_map(Op::Reopen),
+            ]
+        }
+
+        /// One device: still on the old version, holding its old copy, or
+        /// upgraded, with its store.
+        enum Copy {
+            Old(Value),
+            New(WorkspaceService),
+        }
+
+        struct World {
+            label: String,
+            copies: Vec<Copy>,
+            /// The folders of the stores this world opened, removed with it:
+            /// a run opens thousands.
+            folders: Vec<std::path::PathBuf>,
+            /// Milliseconds past the first copy's export: when the next edit
+            /// on the old version is made.
+            tick: i64,
+            made: usize,
+            t0: chrono::DateTime<chrono::FixedOffset>,
+        }
+
+        fn base() -> &'static Value {
+            static BASE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+            BASE.get_or_init(|| {
+                let (source, _, _) = device_with_old_change(
+                    "random-base",
+                    json!({"mark": "cancelled", "room": "Studio 2"}),
+                );
+                let id = id_where(&source.read_back().unwrap(), "title", "Seminar");
+                source
+                    .store
+                    .put_user_record(
+                        "course_overrides",
+                        json!({"courseId":id,"sourceKey":id,"extraClasses":[EXTRA]}),
+                    )
+                    .unwrap();
+                mark_old_date(&source, &id)
+            })
+        }
+
+        impl World {
+            fn new(label: &str) -> Self {
+                let base = base().clone();
+                let t0 = chrono::DateTime::parse_from_rfc3339(base["exportedAt"].as_str().unwrap())
+                    .unwrap();
+                Self {
+                    label: label.to_owned(),
+                    copies: (0..DEVICES).map(|_| Copy::Old(base.clone())).collect(),
+                    folders: Vec::new(),
+                    tick: 0,
+                    made: 0,
+                    t0,
+                }
+            }
+
+            fn replica(&mut self, doc: &Value) -> WorkspaceService {
+                self.made += 1;
+                let name = format!("isct-workspace-{}-{}", self.label, self.made);
+                let path = crate::test_support::folder(&name);
+                let store = DataStore::initialize_dir(path.clone()).unwrap().0;
+                self.folders.push(path);
+                let replica = WorkspaceService::new(store);
+                replica.store.merge_cloud_data(doc, CloudSync).unwrap();
+                replica
+            }
+
+            fn doc(&self, i: usize) -> Value {
+                match &self.copies[i] {
+                    Copy::Old(doc) => doc.clone(),
+                    Copy::New(store) => store.store.export_document().unwrap(),
+                }
+            }
+
+            /// A copy of this world: each store read back from its own copy.
+            fn fork(&mut self, label: &str) -> World {
+                let docs: Vec<(bool, Value)> = (0..DEVICES)
+                    .map(|i| (matches!(self.copies[i], Copy::New(_)), self.doc(i)))
+                    .collect();
+                let mut other = World {
+                    label: label.to_owned(),
+                    copies: Vec::new(),
+                    folders: Vec::new(),
+                    tick: self.tick,
+                    made: 0,
+                    t0: self.t0,
+                };
+                for (upgraded, doc) in docs {
+                    let copy = if upgraded {
+                        Copy::New(other.replica(&doc))
+                    } else {
+                        Copy::Old(doc)
+                    };
+                    other.copies.push(copy);
+                }
+                other
+            }
+
+            fn apply(&mut self, op: Op) {
+                match op {
+                    Op::Old(i, kind) => {
+                        self.tick += 1;
+                        let at =
+                            (self.t0 + chrono::TimeDelta::milliseconds(self.tick)).to_rfc3339();
+                        if let Copy::Old(doc) = &mut self.copies[i] {
+                            old_edit(doc, kind, &at, &format!("device-{i}"));
+                        }
+                    }
+                    Op::Upgrade(i) => {
+                        if let Copy::Old(doc) = &self.copies[i] {
+                            let doc = doc.clone();
+                            self.copies[i] = Copy::New(self.replica(&doc));
+                        }
+                    }
+                    Op::New(i, kind) => {
+                        if let Copy::New(store) = &self.copies[i] {
+                            new_edit(store, kind);
+                        }
+                    }
+                    Op::Sync(from, to) if from != to => {
+                        let doc = self.doc(from);
+                        let upgraded = matches!(self.copies[from], Copy::New(_));
+                        match &mut self.copies[to] {
+                            // An old version cannot read the new format.
+                            Copy::Old(_) if upgraded => {}
+                            Copy::Old(held) => {
+                                *held = app_rules::merge::cloud::merge(held, &doc);
+                            }
+                            Copy::New(store) => {
+                                store.store.merge_cloud_data(&doc, CloudSync).unwrap();
+                            }
+                        }
+                    }
+                    Op::Sync(..) => {}
+                    Op::Reopen(i) => {
+                        if let Copy::New(store) = &self.copies[i] {
+                            let doc = store.store.export_document().unwrap();
+                            self.copies[i] = Copy::New(self.replica(&doc));
+                        }
+                    }
+                }
+            }
+
+            /// Every device upgrades, then all sync with all until nothing is
+            /// left to carry, in `order`.
+            fn settle(&mut self, order: &[usize]) {
+                for &i in order {
+                    self.apply(Op::Upgrade(i));
+                }
+                for _ in 0..2 {
+                    for &a in order {
+                        for &b in order {
+                            self.apply(Op::Sync(a, b));
+                        }
+                    }
+                }
+            }
+
+            /// Every old copy first reaches every device, as the formats
+            /// allow, so each device still on the old version converts the
+            /// merged old copies; then [`Self::settle`].
+            fn settle_old_first(&mut self) {
+                for _ in 0..2 {
+                    for a in 0..DEVICES {
+                        if matches!(self.copies[a], Copy::Old(_)) {
+                            for b in 0..DEVICES {
+                                self.apply(Op::Sync(a, b));
+                            }
+                        }
+                    }
+                }
+                self.settle(&[0, 1, 2]);
+            }
+
+            /// Device `gone` leaves its copy behind and is never used again,
+            /// never upgrading: the others upgrade, converting their own
+            /// copies first, then take that copy, as from the cloud, and
+            /// settle.
+            fn settle_without(&mut self, gone: usize) {
+                let rest: Vec<usize> = (0..DEVICES).filter(|i| *i != gone).collect();
+                for &i in &rest {
+                    self.apply(Op::Upgrade(i));
+                    self.apply(Op::Sync(gone, i));
+                }
+                self.settle(&rest);
+            }
+
+            /// What each device shows, and one more reading the first one's
+            /// copy afresh.
+            fn shown(&mut self) -> Vec<Seen> {
+                let all: Vec<usize> = (0..DEVICES).collect();
+                self.shown_by(&all)
+            }
+
+            /// What the devices `devices` show, and one more reading the
+            /// first one's copy afresh.
+            fn shown_by(&mut self, devices: &[usize]) -> Vec<Seen> {
+                let mut seen: Vec<Seen> = devices
+                    .iter()
+                    .map(|&i| match &self.copies[i] {
+                        Copy::New(store) => look(&store.read_back().unwrap()),
+                        Copy::Old(_) => panic!("every device left has upgraded"),
+                    })
+                    .collect();
+                let doc = self.doc(devices[0]);
+                let fresh = self.replica(&doc);
+                seen.push(look(&fresh.read_back().unwrap()));
+                seen
+            }
+        }
+
+        impl Drop for World {
+            fn drop(&mut self) {
+                self.copies.clear();
+                for folder in &self.folders {
+                    let _ = std::fs::remove_dir_all(folder);
+                }
+            }
+        }
+
+        /// The week's lessons of the seminar (day, start, mark, room), what
+        /// waits, and what no rule can read.
+        type Seen = (
+            Vec<(String, String, Option<occurrence::SessionMark>, String)>,
+            usize,
+            usize,
+        );
+
+        fn look(view: &ReadBack) -> Seen {
+            use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+            let week = WorkspaceQuery::TimetableWeeks {
+                monday: "2026-04-13".into(),
+                reach: 0,
+            };
+            let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
+                crate::read_models::schedule::query(&view.workspace, &view.school, week)
+            else {
+                panic!("expected a timetable")
+            };
+            let mut lessons: Vec<_> = weeks[0]
+                .agendas
+                .iter()
+                .flat_map(|d| &d.occurrences)
+                .map(|o| (o.date.clone(), o.start_time.clone(), o.mark, o.room.clone()))
+                .collect();
+            lessons.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            let problems =
+                app_rules::schedule::occurrence::problems::schedule_problems(&view.workspace)
+                    .into_iter()
+                    .filter(|p| {
+                        p.kind
+                    == app_rules::schedule::occurrence::problems::ScheduleProblemKind::SessionRecord
+                    })
+                    .count();
+            (lessons, waiting(view), problems)
+        }
+
+        /// One edit of the old version to its copy `doc`, stamped as its own
+        /// writer stamps it.
+        fn old_edit(doc: &mut Value, kind: OldKind, at: &str, device: &str) {
+            let (table, find): (&str, fn(&Value) -> bool) = match kind {
+                OldKind::Room | OldKind::Quiz | OldKind::Uncancel | OldKind::DeleteChange => {
+                    ("schedule_overrides", |r| {
+                        r["targetKey"]
+                            .as_str()
+                            .is_some_and(|k| k.contains("-weekly-"))
+                    })
+                }
+                OldKind::QuizOff => ("schedule_overrides", |r| {
+                    r["targetKey"]
+                        .as_str()
+                        .is_some_and(|k| k.contains("-extra-"))
+                }),
+                OldKind::Earlier
+                | OldKind::Wednesday
+                | OldKind::Longer
+                | OldKind::ToWednesday
+                | OldKind::Friday => ("manual_courses", |_| true),
+                OldKind::DropDate => ("course_overrides", |_| true),
+            };
+            let Some(row) = doc["tables"][table]
+                .as_array_mut()
+                .and_then(|rows| rows.iter_mut().find(|r| find(r)))
+            else {
+                return;
+            };
+            let prior = row.clone();
+            let deleted = !row["deletedAt"].is_null();
+            if let Some(object) = row.as_object_mut() {
+                object.remove("deletedAt");
+            }
+            match kind {
+                OldKind::Room => row["room"] = json!("Studio 3"),
+                OldKind::Quiz => row["mark"] = json!("quiz"),
+                OldKind::Uncancel => {
+                    row.as_object_mut().unwrap().remove("mark");
+                }
+                OldKind::DeleteChange | OldKind::QuizOff => {
+                    if deleted {
+                        return;
+                    }
+                    row["deletedAt"] = json!(at);
+                }
+                OldKind::Earlier => {
+                    let mut early = row["meetings"][0].clone();
+                    early["startTime"] = json!("07:00");
+                    early["endTime"] = json!("08:40");
+                    row["meetings"].as_array_mut().unwrap().insert(0, early);
+                }
+                OldKind::Wednesday => {
+                    let mut other = row["meetings"][0].clone();
+                    other["days"] = json!([3]);
+                    row["meetings"].as_array_mut().unwrap().push(other);
+                }
+                OldKind::Longer => row["meetings"][0]["endTime"] = json!("12:25"),
+                OldKind::ToWednesday => row["meetings"][0]["days"] = json!([3]),
+                OldKind::Friday => {
+                    let mut other = row["meetings"][0].clone();
+                    other["days"] = json!([5]);
+                    row["meetings"].as_array_mut().unwrap().push(other);
+                }
+                OldKind::DropDate => row["extraClasses"] = json!([]),
+            }
+            let rev = prior["rev"].as_u64().unwrap_or_default() + 1;
+            app_rules::merge::local_edit::edit(table, Some(&prior), row, rev, at, device).unwrap();
+        }
+
+        /// One edit of the new version, on what the device shows; a refused
+        /// one changes nothing.
+        fn new_edit(device: &WorkspaceService, kind: NewKind) {
+            let view = device.read_back().unwrap();
+            let lesson = |tuesday: bool, n: usize| {
+                let date = if tuesday { EXTRA } else { "2026-04-13" };
+                let shown = shown_on(&view, "x-2026-04-13")
+                    .into_iter()
+                    .chain(if tuesday {
+                        extra_lessons(&view)
+                    } else {
+                        Vec::new()
+                    })
+                    .filter(|o| o.date == date)
+                    .collect::<Vec<_>>();
+                (!shown.is_empty()).then(|| shown[n % shown.len()].key.clone())
+            };
+            let _ = match kind {
+                NewKind::Mark(mark, tuesday, n) => lesson(tuesday, n).map(|key| {
+                    device.apply(WorkspaceIntent::MarkSession {
+                        key,
+                        mark: mark.into(),
+                    })
+                }),
+                NewKind::Room(tuesday, n) => lesson(tuesday, n)
+                    .map(|key| set_room(device, &key, "Studio 4", RoomScope::Once)),
+                NewKind::Decide(how) => {
+                    let waiting =
+                        occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+                    waiting.first().map(|review| {
+                        let decision = match (how, &review.suggested) {
+                            (0, Some(to)) => SessionDecision::Attach {
+                                date: to.date.clone(),
+                                start_time: to.start_time.clone(),
+                                end_time: to.end_time.clone(),
+                            },
+                            (1, _) => SessionDecision::Personal,
+                            _ => SessionDecision::Discard,
+                        };
+                        device.apply(WorkspaceIntent::DecideSession {
+                            review: review.id.clone(),
+                            version: review.version.clone(),
+                            decision,
+                        })
+                    })
+                }
+            };
+        }
+
+        /// The lessons on the added date, from the week of its Monday.
+        fn extra_lessons(view: &ReadBack) -> Vec<occurrence::Occurrence> {
+            use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
+            let week = WorkspaceQuery::TimetableWeeks {
+                monday: "2026-04-13".into(),
+                reach: 0,
+            };
+            let Ok(WorkspaceQueryResult::TimetableWeeks(weeks)) =
+                crate::read_models::schedule::query(&view.workspace, &view.school, week)
+            else {
+                return Vec::new();
+            };
+            weeks[0]
+                .agendas
+                .iter()
+                .flat_map(|d| d.occurrences.clone())
+                .collect()
+        }
+
+        fn cases() -> u32 {
+            std::env::var("PROPTEST_CASES")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(12)
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig {
+                cases: cases(),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            })]
+
+            /// However the devices' histories interleave: once all have
+            /// upgraded and synced, they show one timetable, the same in
+            /// either order of settling, after another round, after a
+            /// reopen and on a new device; every record stays readable; and
+            /// the same next edit on two such worlds leaves them alike.
+            #[test]
+            fn any_history_converges_on_one_timetable(
+                history in proptest::collection::vec(op(), 0..10),
+                next in (0..DEVICES, op()),
+            ) {
+                let run = format!("random-{:x}", rand_label(&history));
+                let mut one = World::new(&run);
+                for &step in &history {
+                    one.apply(step);
+                }
+                let mut two = one.fork(&format!("{run}-fork"));
+                let mut merged = one.fork(&format!("{run}-merged"));
+                let mut left = one.fork(&format!("{run}-left"));
+                one.settle(&[0, 1, 2]);
+                two.settle(&[2, 1, 0]);
+                merged.settle_old_first();
+                let first = one.shown();
+                let second = two.shown();
+                let third = merged.shown();
+                prop_assert!(first.iter().all(|seen| *seen == first[0]), "devices differ: {first:?}");
+                prop_assert!(second.iter().all(|seen| *seen == second[0]), "devices differ: {second:?}");
+                prop_assert_eq!(&first[0], &second[0], "the settling order changed the timetable");
+                prop_assert_eq!(&first[0], &third[0], "converting each copy differs from converting the merged old copies");
+                left.settle_without(0);
+                let without = left.shown_by(&[1, 2]);
+                prop_assert!(without.iter().all(|seen| *seen == without[0]), "devices differ: {without:?}");
+                prop_assert_eq!(&first[0], &without[0], "a device that never came back after handing its copy over changed the timetable");
+                // With only old-version edits, the same history with no device
+                // upgrading until the end converts the merged old copies: the
+                // upgrades made along the way change nothing.
+                if history.iter().all(|step| !matches!(step, Op::New(..))) {
+                    let mut late = World::new(&format!("{run}-late"));
+                    let mut upgraded = [false; DEVICES];
+                    for &step in &history {
+                        match step {
+                            Op::Upgrade(i) => upgraded[i] = true,
+                            Op::New(..) | Op::Reopen(_) => {}
+                            Op::Old(i, _) if upgraded[i] => {}
+                            Op::Sync(from, to) if upgraded[from] && !upgraded[to] => {}
+                            other => late.apply(other),
+                        }
+                    }
+                    late.settle_old_first();
+                    prop_assert_eq!(&first[0], &late.shown()[0], "upgrading along the way changed the timetable");
+                }
+                prop_assert_eq!(first[0].2, 0, "a record no rule can read");
+                one.settle(&[0, 1, 2]);
+                prop_assert_eq!(&one.shown()[0], &first[0], "another round changed the timetable");
+                if let Op::New(_, kind) = next.1 {
+                    let i = next.0;
+                    one.apply(Op::New(i, kind));
+                    two.apply(Op::New(i, kind));
+                    one.settle(&[0, 1, 2]);
+                    two.settle(&[0, 1, 2]);
+                    prop_assert_eq!(&one.shown()[0], &two.shown()[0], "the same next edit gave two timetables");
+                }
+            }
+        }
+
+        /// A label from the history, so each case's stores have their own
+        /// folders.
+        fn rand_label(history: &[Op]) -> u64 {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            format!("{history:?}").hash(&mut hasher);
+            static RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .hash(&mut hasher);
+            hasher.finish()
+        }
     }
 }
 

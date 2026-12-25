@@ -99,7 +99,7 @@ in, in every order of converting and merging, and require one timetable:
 
 | What is enumerated | States | Test |
 | --- | --- | --- |
-| Two old-version edits of an old change (a cancellation with a room) | nothing, room, quiz, cancellation cleared, change deleted, first meeting moved earlier, a meeting added on another day, the meeting made longer | `every_pair_of_old_edits_to_a_change_converts_alike_in_any_order` |
+| Two old-version edits of an old change (a cancellation with a room) | nothing, room, quiz, cancellation cleared, change deleted, first meeting moved earlier, a meeting added on another day, the meeting made longer, the meeting moved to another day | `every_pair_of_old_edits_to_a_change_converts_alike_in_any_order` |
 | Two old-version edits of an added date with a quiz | nothing, cancelled, cancelled then quiz again, quiz deleted, date taken out, first meeting moved earlier | `every_pair_of_old_edits_to_an_added_date_converts_alike_in_any_order` |
 | A new-version edit after converting, against an old-version edit unseen | exam, class, room; against nothing, room, quiz, cancellation cleared, deleted, a meeting added | `every_old_edit_against_a_later_new_edit_converts_alike_in_any_order` |
 
@@ -107,6 +107,28 @@ The orders: the merged old copies converted (the reference for old-version
 edits), each converted then merged on a third device, and each device
 converting first and then taking the other's copy. A new-version edit was made
 on what its device showed, so for those the orders must agree with each other.
+
+Beyond these, `any_history_converges_on_one_timetable` draws random histories
+of three devices: edits on the old version, upgrades, edits on the new version
+(marks, rooms, settling a waiting change), syncs in any direction the formats
+allow, and reopening. It holds every history to what must be true of any of
+them, so no second copy of the rules decides what each should show:
+
+- once every device has upgraded and synced, all show one timetable, a new
+  device reading the copy too;
+- settling in another order of upgrades and syncs shows the same one, and so
+  does letting every old copy reach every device before the rest upgrade
+  (converting the merged old copies);
+- a device that hands its copy over once and never comes back, never
+  upgrading, leaves the others showing the same;
+- with only old-version edits, the same history with no device upgrading
+  until the end shows the same: upgrading along the way changes nothing;
+- another round of syncs, and a reopen, change nothing;
+- no record is left that the rules cannot read;
+- the same next edit on two worlds that show the same leaves them alike.
+
+A failing history shrinks to the shortest one that still fails. It runs 12
+histories by default; `PROPTEST_CASES` runs more.
 
 ### Finding a lesson again: keys, reads and writes
 

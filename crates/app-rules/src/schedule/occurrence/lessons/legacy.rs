@@ -540,10 +540,25 @@ impl CourseSessions<'_> {
         if published.get(published.canonical(slot)).is_some() {
             return None;
         }
+        // The lesson as it was published, its meeting's room included, so the
+        // record holds what the person changed it from, as a device that
+        // still has the lesson converts it.
+        let gone_block = super::super::courses::meeting_occurrence(
+            row,
+            meeting,
+            key.to_owned(),
+            date,
+            self.rooms,
+            &self.periods,
+        )?;
         let feed = Feed {
             source: Source::Derived,
             slot,
-            facts: Some(Published::default()),
+            facts: Some(Published {
+                room: crate::schedule::session_diff::Input::Value(Some(gone_block.room)),
+                mark: crate::schedule::session_diff::Input::Value(SessionMark::Class),
+                ..Published::default()
+            }),
         };
         let gone = Base::fold(course, &self.periods, Availability::Complete, vec![feed]).ok()?;
         let at = Target { slot, added: false };
