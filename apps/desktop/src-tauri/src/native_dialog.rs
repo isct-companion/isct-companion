@@ -44,13 +44,15 @@ pub(crate) async fn save_file(
 pub(crate) async fn pick_files(
     window: &Window,
     title: String,
-    extensions: &'static [&'static str],
+    extensions: Option<&'static [&'static str]>,
 ) -> Result<Option<Vec<PathBuf>>, CommandError> {
     show(window, move |dialog| {
-        let pending = dialog
-            .set_title(&title)
-            .add_filter(&title, extensions)
-            .pick_files();
+        let dialog = dialog.set_title(&title);
+        let dialog = match extensions {
+            Some(extensions) => dialog.add_filter(&title, extensions),
+            None => dialog,
+        };
+        let pending = dialog.pick_files();
         async move {
             pending.await.map(|files| {
                 files

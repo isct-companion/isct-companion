@@ -31,6 +31,7 @@ mod command_error;
 mod downloads;
 mod exam_files;
 mod exam_share;
+mod hand_in;
 pub(crate) use command_error::{failed, CommandError};
 mod commands;
 mod desktop_updates;
@@ -321,6 +322,7 @@ pub fn run() {
         .manage(commands::matrix_camera::MatrixScan::default())
         .manage(exam_share::UploadSelection::default())
         .manage(exam_files::ExamFiles::default())
+        .manage(hand_in::HandInCopies::default())
         .manage(downloads::Downloads::default())
         .manage(desktop_updates::DesktopUpdates::default())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -387,6 +389,13 @@ pub fn run() {
             workspaces::prepare_workspace_submission,
             workspaces::delete_workspace,
             workspaces::clean_workspaces,
+            hand_in::hand_in_limits,
+            hand_in::pick_hand_in_files,
+            hand_in::begin_hand_in,
+            hand_in::append_hand_in,
+            hand_in::finish_hand_in,
+            hand_in::discard_hand_in,
+            hand_in::cancel_hand_in,
             commands::platform::recognize_matrix_image,
             commands::matrix_camera::begin_matrix_camera,
             commands::matrix_camera::track_matrix_camera_frame,
@@ -611,6 +620,7 @@ pub fn run() {
             // delivery both refer to it.
             core_ports::DesktopRuntime::start(app.handle());
             desktop_updates::load_last_install(app.handle());
+            hand_in::sweep_leftovers(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
