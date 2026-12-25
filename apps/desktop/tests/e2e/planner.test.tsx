@@ -220,7 +220,6 @@ function pills(host: HTMLElement): string[] {
   return textOf(host, ".finderPill").map((text) => text.replace(/×$/, ""));
 }
 
-/** The intent the scripted host accepted, narrowed to the kind asked for. */
 /* ------------------------------------------------------------------ *
  * Fixtures.
  * ------------------------------------------------------------------ */
@@ -590,6 +589,8 @@ describe("the course planner", () => {
       );
       // The mark Core found in the study guide: ◎ required, ○ recommended.
       expect(side.querySelector(".finderBadges .rec")?.textContent).toBe("B ○");
+      if (status === "eligible")
+        expect(side.querySelector(".finderBadges")?.textContent).toBe("B ○");
       expect(host.querySelector(".coursesLeft .ttCard")).not.toBeNull();
       // The panel is the whole search: no separate search field or add button.
       expect(side.querySelector('input[type="search"]')).toBeNull();

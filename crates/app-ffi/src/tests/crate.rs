@@ -76,8 +76,8 @@ async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkEr
     .await
 }
 
-async fn next_event(stream: &Subscription, name: &str) -> Event {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+async fn next_event(stream: &Subscription, name: &str, seconds: u64) -> Event {
+    tokio::time::timeout(std::time::Duration::from_secs(seconds), async {
         loop {
             let StreamUpdate::Event { event } = stream.next().await.unwrap() else {
                 panic!("missing {name} event")
@@ -266,7 +266,7 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     );
     // Sync snapshots stream on the same channel; the mutation's own event is
     // the workspace change.
-    let event = next_event(&events, "workspace-changed").await;
+    let event = next_event(&events, "workspace-changed", 5).await;
     assert_eq!(event.payload.0["source"], "user-intent");
     assert_eq!(event.payload.0["seq"], json!(committed.seq));
     assert!(
@@ -332,6 +332,7 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
     f.commit(admitted(2026, "2026-3Q")).await.unwrap();
     let mut periods: Vec<TeachingPeriod> =
         crate::json::project(app_core::views::default_teaching_periods()).unwrap();
+    assert_eq!(periods[5].periods, [11, 12]);
     periods[5].start_time = "20:00".into();
     periods[5].end_time = "21:40".into();
     let shown = f.records(&[]).await["academicProfile"].clone();
@@ -343,7 +344,9 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
     })
     .await
     .unwrap();
-    let saved_records = f.records(&[]).await;
+    let saved_records = f.records(&["exceptions"]).await;
+    assert!(saved_records["exceptions"].is_array());
+    assert_eq!(profile["admissionYear"], 2026);
     assert_eq!(saved_records["academicProfile"], profile);
     assert_eq!(
         profile["studyEnrollments"],
@@ -364,7 +367,7 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
     assert!(refused(&invalid, ErrorCode::InvalidInput));
     let invalid = f.commit(admitted(2027, "2027-spring")).await;
     assert!(refused(&invalid, ErrorCode::StudyAdmissionTerm));
-    assert_eq!(f.records(&[]).await, saved_records);
+    assert_eq!(f.records(&["exceptions"]).await, saved_records);
     let queried = f.query(vec![WorkspaceQuery::TeachingPeriods]).await;
     let WorkspaceQueryResult::TeachingPeriods(resolved) = &queried.values[0] else {
         panic!("wrong query result")
@@ -676,7 +679,7 @@ async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
     f.import_event("restored-event", "other-device").await;
     // The journal publishes its own state around the restore; the import
     // itself is the workspace change.
-    let event = next_event(&events, "workspace-changed").await;
+    let event = next_event(&events, "workspace-changed", 2).await;
     assert_eq!(event.payload.0["source"], "cloud-restore");
     assert!(
         event.payload.0["changes"]
@@ -824,7 +827,7 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
         ErrorCode::MatrixUnreadable
     ));
     // Core's own events, such as a sync snapshot, may arrive first.
-    let event = next_event(&events, "ocr-progress").await;
+    let event = next_event(&events, "ocr-progress", 5).await;
     assert_eq!(event.payload.0["operationId"], operation.id());
     f.finish().await;
 }

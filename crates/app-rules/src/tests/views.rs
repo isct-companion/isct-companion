@@ -4549,7 +4549,11 @@ fn a_mark_another_record_holds_is_cleared_there() {
 /// has at that position, not one at the same time whose dates have ended.
 #[test]
 fn an_old_change_names_the_meeting_that_meets_that_day() {
-    for previous in ["expired", "M-101"] {
+    let inactive = json!({"id":"inactive","targetKey":"course-weekly-0-2026-04-20","room":"wrong"});
+    for (previous, room, other) in [
+        ("expired", "right", Some(inactive)),
+        ("M-101", "Studio 2", None),
+    ] {
         let mut w = workspace();
         let date = "2026-04-20";
         let mut earlier = w["courses"][0]["meetings"][0].clone();
@@ -4566,13 +4570,13 @@ fn an_old_change_names_the_meeting_that_meets_that_day() {
         let before = resolve_day_agenda(&w, "2026-1Q", date);
         assert_eq!(before.len(), 1);
         assert_eq!(before[0].room, "M-101");
-        set_rows(
+        if let Some(row) = other {
+            add_row(&mut w, "scheduleOverrides", row);
+        }
+        add_row(
             &mut w,
             "scheduleOverrides",
-            json!([
-                {"id":"inactive","targetKey":"course-weekly-0-2026-04-20","room":"wrong"},
-                {"id":"active","targetKey":"course-weekly-1-2026-04-20","room":"right"}
-            ]),
+            json!({"id":"active","targetKey":"course-weekly-1-2026-04-20","room":room}),
         );
         let converted =
             occurrence::convert_legacy_sessions(&w, &SchoolReads::fixture(&w), &Default::default())
@@ -4581,7 +4585,7 @@ fn an_old_change_names_the_meeting_that_meets_that_day() {
         let shown = first_lesson(&w, date);
         assert_eq!(
             (converted.retired, shown.room),
-            (vec!["active".to_owned()], "right".to_owned())
+            (vec!["active".to_owned()], room.to_owned())
         );
     }
 }
@@ -4981,24 +4985,31 @@ fn a_review_of_a_moved_exam_shows_the_exam_as_entered() {
         Some(true)
     );
     mark_session(&mut w, &old.key, "exam");
-    let correction = exams::ExamCorrection {
+    let moved = |correction| {
+        let mut copy = w.clone();
+        change_session(
+            &mut copy,
+            &old.key,
+            occurrence::SessionChange::Exam(correction),
+        );
+        let days = [from, to].map(|date| resolve_day_agenda(&copy, "2026-1Q", date));
+        assert!(
+            days.iter().flatten().any(|b| b.key == old.key),
+            "the source disappeared from both days"
+        );
+        copy
+    };
+    // A date-only edit inherits the class time and room.
+    moved(exams::ExamCorrection {
+        date: Some(to.into()),
+        ..Default::default()
+    });
+    let w = moved(exams::ExamCorrection {
         date: Some(to.into()),
         room: Some("Exam hall".into()),
         start_time: Some("09:00".into()),
         end_time: Some("10:00".into()),
-    };
-    change_session(
-        &mut w,
-        &old.key,
-        occurrence::SessionChange::Exam(correction),
-    );
-    assert!(
-        [from, to]
-            .into_iter()
-            .flat_map(|date| resolve_day_agenda(&w, "2026-1Q", date))
-            .any(|b| b.key == old.key),
-        "the source disappeared from both days"
-    );
+    });
     let item = &only_review(&w);
     assert_eq!(item.issue, occurrence::SessionIssue::Occupied);
     let mine = &item.changed;

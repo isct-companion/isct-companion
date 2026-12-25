@@ -273,15 +273,17 @@ fn checked_record_mutations_reject_stale_writers() {
     assert_eq!(by_id(&untouched)["title"], "Two");
     assert_eq!(by_id(&edited)["title"], "First writer");
 
+    let id = edited["id"].as_str().unwrap();
     let mut same = save(edited.clone(), 2).unwrap();
-    assert_eq!(same, *by_id(&edited));
+    let stored = store.user_rows("personal_events").unwrap();
+    assert_eq!(&same, crate::test_support::row(&stored, id));
     assert_eq!(same["rev"], 2);
     same["title"] = json!("Edited again");
     let next = save(same, 2).unwrap();
     assert_eq!(next["rev"], 3);
     let stored = store.user_rows("personal_events").unwrap();
     assert_eq!(
-        crate::test_support::row(&stored, next["id"].as_str().unwrap())["title"],
+        crate::test_support::row(&stored, id)["title"],
         "Edited again"
     );
 }

@@ -2408,7 +2408,8 @@ fn a_room_set_on_a_class_published_twice_keeps_it_one() {
 fn a_session_change_that_waits_is_settled_by_the_persons_decision() {
     use app_rules::schedule::occurrence::SessionReview;
     use app_rules::views::query::{WorkspaceQuery, WorkspaceQueryResult};
-    let (service, id, key) = device_with_seminar();
+    // The first class has no earlier neighbour to guide the suggestion.
+    let (service, id, key) = seminar_lesson(0);
     let marked = mutate(&service, mark_intent(&key, SessionMark::Quiz));
     let reviews = |snapshot: &ReadBack| -> Vec<SessionReview> {
         let query = WorkspaceQuery::SessionReviews;
@@ -2442,6 +2443,10 @@ fn replica_of(doc: &Value) -> WorkspaceService {
 /// A device with a Monday seminar at 08:50 in Studio, its course id, and
 /// the key of its second lesson.
 fn device_with_seminar() -> (WorkspaceService, String, String) {
+    seminar_lesson(1)
+}
+
+fn seminar_lesson(index: usize) -> (WorkspaceService, String, String) {
     let device = service("seminar");
     let mut profile = device.read_back().unwrap().workspace["academicProfile"].clone();
     profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
@@ -2453,8 +2458,8 @@ fn device_with_seminar() -> (WorkspaceService, String, String) {
         .unwrap();
     let saved = timetable(&device, None, &[("08:50", "10:30", "Studio")]);
     let id = id_where(&saved, "title", "Seminar");
-    let day = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
-    let key = day.keys[0].clone();
+    let classes = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap();
+    let key = classes[index].keys[0].clone();
     (device, id, key)
 }
 

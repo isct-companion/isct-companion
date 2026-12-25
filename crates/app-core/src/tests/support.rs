@@ -83,6 +83,15 @@ pub(crate) struct RecordedEvents {
 }
 
 impl RecordedEvents {
+    pub(crate) fn all(&self) -> Vec<(&'static str, Value)> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|event| (event.name(), event.payload()))
+            .collect()
+    }
+
     pub(crate) fn named(&self, name: &str) -> Vec<Value> {
         self.events
             .lock()

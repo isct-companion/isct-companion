@@ -323,7 +323,15 @@ fn every_pair_of_old_edits_to_a_change_converts_alike_in_any_order() {
             &[Wednesday],
             &[Longer],
         ],
-        |view| day(view, &key),
+        |view| {
+            let shown = day(view, &key);
+            // Identical missing marks on both replicas are still invalid.
+            assert!(
+                shown.lessons.iter().all(|lesson| lesson.mark.is_some()),
+                "{shown:?}"
+            );
+            shown
+        },
     );
 }
 

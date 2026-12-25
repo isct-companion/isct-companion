@@ -268,7 +268,7 @@ async fn update_checks_offer_a_version_once_per_run() {
     const CURRENT: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.0.0\"}";
     // Android's listing appears only once the signed APK is attached.
     const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-    let published = || events.named("app-update").len();
+    let published = || events.all().len();
 
     let before = clock::now();
     let (found, ()) = tokio::join!(checks.check(false), serve(NEWER));
@@ -286,8 +286,12 @@ async fn update_checks_offer_a_version_once_per_run() {
     assert_eq!(aside.release, offered.release);
     assert!(!aside.prompt);
     assert_eq!(
-        events.named("app-update"),
-        vec![json!(offered), json!(aside), json!(aside),]
+        events.all(),
+        [
+            ("app-update", json!(offered)),
+            ("app-update", json!(aside)),
+            ("app-update", json!(aside))
+        ]
     );
 
     // A missing listing keeps the release found before, tells the person
