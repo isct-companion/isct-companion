@@ -60,7 +60,7 @@ export function AssignmentWorkspaceFooter({
     else if (shown.current) setLost(shown.current.name);
     shown.current = next.workspace;
     setView(next);
-  }, [assignment.id, state]);
+  }, [assignment.id, state, availability]);
   useEffect(() => {
     void load();
     return () => {
