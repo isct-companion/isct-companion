@@ -57,7 +57,7 @@ fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
 }
 
 /// The restore list shows one row per version however many clouds hold it,
-/// names the device and keeps old copies until displaced by new ones.
+/// names the device and exposes every recovery point the providers kept.
 #[test]
 fn history_lists_each_version_once_with_its_device_newest_first() {
     let (drive, icloud) = (CloudProvider::GoogleDrive, CloudProvider::Icloud);
@@ -92,19 +92,26 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
             ("icloud:1".into(), ipad.into(), vec![icloud]),
         ]
     );
+    // Each provider retains independently. Their union can exceed twenty.
     let mut many = versions.to_vec();
     for n in 0..20 {
+        let (key, provider) = if n % 2 == 0 {
+            ("drive", drive)
+        } else {
+            ("icloud", icloud)
+        };
         many.push(CloudVersion {
-            id: format!("drive:{}", n + 10),
+            id: format!("{key}:{}", n + 10),
+            provider,
             version: format!("v{n}"),
             saved_at: format!("2026-10-30T10:{n:02}:00Z"),
             ..versions[0].clone()
         });
     }
     let recent = history(&many);
-    assert_eq!(recent.len(), 20);
+    assert_eq!(recent.len(), 25);
     assert_eq!(recent[0].providers, [icloud, drive]);
-    assert_eq!(recent[19].id, "drive:11");
+    assert_eq!(recent.last().unwrap().id, "icloud:1");
 }
 
 #[test]

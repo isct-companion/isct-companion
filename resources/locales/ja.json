@@ -1022,7 +1022,7 @@
   "settings.backup.encryptionPassword": "暗号化パスワード",
   "settings.backup.enterThePasswordSetOn": "他の端末で設定したパスワードを入力",
   "settings.backup.export": "書き出す…",
-  "settings.backup.historyRetention": "5分以内の連続した変更は、最初の変更前の状態を1件のバックアップとして残します。各クラウドに最大20件保存します。",
+  "settings.backup.historyRetention": "5分以内の変更は、最初の変更前の状態を1件のバックアップとして残します。各クラウドには直近3件に加え、過去7日間は各日の最後の1件、過去4週間は各週の最後の1件を残します。25 MiBを超えると古い順に削除します。",
   "settings.backup.loginCredentialsAreDeleted": "Google Drive からアカウントとパスワードを削除しました。",
   "settings.backup.passwordChanged": "パスワードを変更しました。ほかのデバイスでは新しいパスワードの入力が必要です。",
   "settings.backup.icloudKeychain": "iCloud キーチェーン",

@@ -33,9 +33,5 @@ pub(super) fn history(versions: &[CloudVersion]) -> Vec<CloudHistoryEntry> {
             )),
         }
     }
-    entries
-        .into_iter()
-        .take(document::HISTORY_LIMIT)
-        .map(|(_, entry)| entry)
-        .collect()
+    entries.into_iter().map(|(_, entry)| entry).collect()
 }

@@ -14,8 +14,8 @@ pub struct SyncState {
     pub local_version: String,
     pub providers: Vec<ProviderState>,
     pub versions: Vec<CloudVersion>,
-    /// The restore list, newest first: `versions` merged across clouds and
-    /// limited to the newest versions. Derived for readers only.
+    /// The restore list, newest first, deduplicated across clouds.
+    /// Each provider applies retention when writing its own history.
     #[serde(default)]
     pub history: Vec<CloudHistoryEntry>,
     #[serde(default)]

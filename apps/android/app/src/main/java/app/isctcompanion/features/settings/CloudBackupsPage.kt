@@ -28,8 +28,7 @@ import kotlinx.coroutines.launch
 
 private class Offer(val id: String, val title: String, val preview: RestorePreview)
 
-/** 云端备份: the versions the clouds keep, newest first, to restore one. Core
- * merges the clouds' copies and thins them (cloud_sync::history). */
+/** Core lists each restorable version once across all clouds, newest first. */
 @Composable
 internal fun CloudBackupsPage() {
     val model = LocalModel.current

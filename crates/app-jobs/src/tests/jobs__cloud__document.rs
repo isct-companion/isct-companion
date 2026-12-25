@@ -81,19 +81,11 @@ fn the_history_window_runs_from_the_first_overwrite_across_devices() {
 }
 
 #[test]
-fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
+fn rapid_saves_keep_three_prior_revisions_and_the_older_weekly_copy() {
+    let start = "2026-10-30T06:00:00Z".parse::<DateTime<Utc>>().unwrap();
     let mut file = save(json!({"edit":0}), "Phone", Some("Phone"), None).unwrap();
-    days_ago(&mut file, 60);
-    let start = app_infra::clock::now();
+    file.updated_at = (start - chrono::Duration::days(26)).to_rfc3339();
     for edit in 1..=45 {
-        if edit >= 39 {
-            file.updated_at = match edit {
-                40 => "unknown",
-                41 => "2099-01-01T12:00:00Z",
-                _ => "2026-01-01T12:00:00Z",
-            }
-            .to_string();
-        }
         file = make_workspace_file(
             json!({"edit":edit}),
             "Phone",
@@ -105,11 +97,15 @@ fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
         .unwrap();
         assert_eq!(
             saved_edits(&file),
-            ((edit - 20).max(0)..edit).rev().collect::<Vec<_>>()
+            ((edit - 3).max(1)..edit)
+                .rev()
+                .chain([0])
+                .collect::<Vec<_>>()
         );
     }
-    assert_eq!(file.version_document(26).unwrap()["edit"], 25);
-    assert!(file.version_document(25).is_none());
+    assert_eq!(file.version_document(1).unwrap()["edit"], 0);
+    assert_eq!(file.version_document(43).unwrap()["edit"], 42);
+    assert!(file.version_document(42).is_none());
     assert!(file
         .previous
         .iter()

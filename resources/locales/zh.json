@@ -1022,7 +1022,7 @@
   "settings.backup.encryptionPassword": "加密密码",
   "settings.backup.enterThePasswordSetOn": "输入在其他设备上设置的密码",
   "settings.backup.export": "导出…",
-  "settings.backup.historyRetention": "5 分钟内的连续修改共用一份修改前的备份。每个云端最多保留 20 份历史备份。",
+  "settings.backup.historyRetention": "5 分钟内的修改共用一份修改前的备份。每个云端保留最近 3 份、近 7 天每天最新的一份和近 4 周每周最新的一份。超过 25 MiB 时先删除最旧的备份。",
   "settings.backup.loginCredentialsAreDeleted": "已从 Google Drive 删除账号和密码。",
   "settings.backup.passwordChanged": "密码已修改。其他设备需要输入新密码。",
   "settings.backup.icloudKeychain": "iCloud 钥匙串",

@@ -4,7 +4,10 @@ use super::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVer
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     merge::cloud,
-    workspace::backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
+    workspace::{
+        backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
+        retention,
+    },
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -20,8 +23,6 @@ const CLOUD_FORMAT: &str = "IsctCompanion";
 const CLOUD_FORMAT_VERSION: u64 = 3;
 /// Every provider stores the workspace envelope under this one name.
 pub const CLOUD_FILE_NAME: &str = "IsctCompanion.json";
-/// Previous revisions per provider, in addition to the current copy.
-pub(super) const HISTORY_LIMIT: usize = 20;
 const HISTORY_WINDOW: chrono::Duration = chrono::Duration::minutes(5);
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
 /// Where Apple devices keep the workspace: one record in this container's
@@ -646,12 +647,16 @@ impl CloudWorkspaceFile {
         } else {
             ordinary.then_some(now)
         };
-        self.previous = (!continuing)
-            .then_some(current)
+        if !continuing {
+            history.insert(0, current);
+        }
+        // Apply retention only to recovery points, after grouping writes.
+        let expired = retention::expired(history.iter().map(|old| old.updated_at.as_str()), now);
+        self.previous = history
             .into_iter()
-            .chain(history)
-            .take(HISTORY_LIMIT)
-            .map(flatten_history)
+            .enumerate()
+            .filter(|(index, _)| expired.binary_search(index).is_err())
+            .map(|(_, old)| flatten_history(old))
             .collect();
     }
 }
