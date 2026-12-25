@@ -248,6 +248,225 @@ describe("an assignment's workspace folder", () => {
     await click(await answer("Delete"));
     await waitFor(() => expect(folder).toBeNull());
   }, 30_000);
+
+  it("drops files straight to the LMS draft, refuses folders, and cancels on cancel or hide", async () => {
+    const draft =
+      "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission";
+    let nextId = 0;
+    let releaseAppend: (() => void) | null = null;
+    let appendPending = false;
+    let releaseFinish: (() => void) | null = null;
+    let finishPending = false;
+    const sequence: string[] = [];
+    const discarded: string[] = [];
+    const cancelled: string[] = [];
+
+    const core = await installComponentHost({
+      workspace: workspaceFixture(),
+      handle: (command, args) => {
+        switch (command) {
+          case "assignment_workspace":
+            return { workspace: null, handIn: "openLms" };
+          case "hand_in_limits":
+            return {
+              maxFiles: 2,
+              maxFileBytes: 10 * 1024 * 1024,
+              fileTypes: [".pdf"],
+            };
+          case "begin_hand_in":
+            sequence.push("begin");
+            return `copy-${++nextId}`;
+          case "append_hand_in":
+            sequence.push("append");
+            if (appendPending) {
+              appendPending = false;
+              return new Promise<null>((resolve) => {
+                releaseAppend = () => resolve(null);
+              });
+            }
+            return null;
+          case "finish_hand_in":
+            sequence.push("finish");
+            if (finishPending) {
+              finishPending = false;
+              return new Promise<{ id: string; url: string }>((resolve) => {
+                releaseFinish = () => resolve({ id: "upload-4", url: draft });
+              });
+            }
+            return { id: `upload-${nextId}`, url: draft };
+          case "discard_hand_in":
+            sequence.push("discard");
+            discarded.push(String(args.id));
+            return null;
+          case "cancel_hand_in":
+            sequence.push("cancel");
+            cancelled.push(String(args.id));
+            return null;
+        }
+        return undefined;
+      },
+    });
+    const { AssignmentWorkspaceFooter } =
+      await import("@app/features/lms/AssignmentWorkspaceCard");
+    const lms: (string | undefined)[] = [];
+    let setVisible: (visible: boolean) => void = () => undefined;
+    function Shell() {
+      const [visible, update] = useState(true);
+      setVisible = update;
+      return (
+        <Activity mode={visible ? "visible" : "hidden"}>
+          <AssignmentWorkspaceFooter
+            assignment={{ id: "a1" }}
+            state={undefined}
+            availability="prepareDraft"
+            submit={(url) => lms.push(url)}
+          />
+        </Activity>
+      );
+    }
+    const { host } = await view(<Shell />);
+    const drop = async (
+      items: Array<{
+        kind: "file";
+        getAsFile: () => File | null;
+        webkitGetAsEntry?: () => { isDirectory: boolean };
+      }>,
+    ) => {
+      const target = await waitFor(() =>
+        required(buttonByText(host, "Choose files"), "the drop area"),
+      );
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: {
+          types: ["Files"],
+          items,
+          files: items
+            .map((item) => item.getAsFile())
+            .filter((file): file is File => file !== null),
+        },
+      });
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+    };
+
+    const fileOf = (name: string, bytes: Uint8Array<ArrayBuffer>) =>
+      new File([bytes], name, { type: "application/pdf" });
+
+    // A dropped folder starts nothing.
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => null,
+        webkitGetAsEntry: () => ({ isDirectory: true }),
+      },
+    ]);
+    await waitFor(() =>
+      expect(host.querySelector('[role="alert"]')).not.toBeNull(),
+    );
+    expect(core.commands("begin_hand_in")).toHaveLength(0);
+    expect(lms).toEqual([]);
+
+    // Valid files begin, append, finish in order, and open the returned URL.
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => fileOf("report.pdf", new Uint8Array([1, 2, 3, 4])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+    ]);
+    await waitFor(() => expect(lms).toEqual([draft]));
+    expect(sequence).toEqual(["begin", "append", "finish"]);
+    expect(core.commands("append_hand_in")[0]?.options?.headers).toEqual({
+      "x-hand-in-id": "copy-1",
+      "x-hand-in-index": "0",
+      "x-hand-in-offset": "0",
+    });
+
+    // Cancel waits for the chunk in flight, stops the rest, and discards.
+    sequence.length = 0;
+    appendPending = true;
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => fileOf("one.pdf", new Uint8Array([1, 2])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+      {
+        kind: "file",
+        getAsFile: () => fileOf("two.pdf", new Uint8Array([3, 4])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+    ]);
+    const cancel = await waitFor(() =>
+      required(buttonByText(host, "Cancel"), "the cancel button"),
+    );
+    await waitFor(() => expect(releaseAppend).not.toBeNull());
+    await click(cancel);
+    await act(async () => {
+      releaseAppend?.();
+      releaseAppend = null;
+    });
+    await waitFor(() => expect(discarded).toEqual(["copy-2"]));
+    expect(sequence).toEqual(["begin", "append", "discard"]);
+    expect(lms).toEqual([draft]);
+
+    // Hiding the page under <Activity> during a copy discards it, and showing
+    // it again leaves the area usable.
+    sequence.length = 0;
+    appendPending = true;
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => fileOf("hidden.pdf", new Uint8Array([5, 6])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+    ]);
+    await waitFor(() => expect(releaseAppend).not.toBeNull());
+    await act(async () => setVisible(false));
+    await act(async () => {
+      releaseAppend?.();
+      releaseAppend = null;
+    });
+    await waitFor(() => expect(discarded).toEqual(["copy-2", "copy-3"]));
+    expect(sequence).toEqual(["begin", "append", "discard"]);
+    expect(lms).toEqual([draft]);
+
+    sequence.length = 0;
+    await act(async () => setVisible(true));
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => fileOf("again.pdf", new Uint8Array([7, 8])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+    ]);
+    await waitFor(() => expect(lms).toEqual([draft, draft]));
+    expect(sequence).toEqual(["begin", "append", "finish"]);
+
+    // Aborting while finish is in flight cancels the queued upload and opens nothing.
+    sequence.length = 0;
+    finishPending = true;
+    await drop([
+      {
+        kind: "file",
+        getAsFile: () => fileOf("late.pdf", new Uint8Array([9, 10])),
+        webkitGetAsEntry: () => ({ isDirectory: false }),
+      },
+    ]);
+    const cancelFinish = await waitFor(() =>
+      required(buttonByText(host, "Cancel"), "the cancel button"),
+    );
+    await waitFor(() => expect(releaseFinish).not.toBeNull());
+    await click(cancelFinish);
+    await act(async () => {
+      releaseFinish?.();
+      releaseFinish = null;
+    });
+    await waitFor(() => expect(cancelled).toEqual(["upload-4"]));
+    expect(sequence).toEqual(["begin", "append", "finish", "cancel"]);
+    expect(lms).toEqual([draft, draft]);
+  }, 30_000);
 });
 
 describe("a course file", () => {

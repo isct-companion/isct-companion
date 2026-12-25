@@ -18,6 +18,24 @@ if (!import.meta.env.DEV)
     if (!editable && window.getSelection()?.isCollapsed !== false)
       event.preventDefault();
   });
+// Ignore files dropped outside our own drop areas and real file inputs so
+// they never navigate the main webview.
+const dragCarriesFiles = (event: DragEvent) =>
+  Boolean(event.dataTransfer?.types.includes("Files"));
+const isFileInput = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement && target.type === "file";
+for (const kind of ["dragover", "drop"] as const)
+  window.addEventListener(kind, (event) => {
+    if (
+      event.defaultPrevented ||
+      !dragCarriesFiles(event) ||
+      isFileInput(event.target)
+    )
+      return;
+    event.preventDefault();
+    if (kind === "dragover" && event.dataTransfer)
+      event.dataTransfer.dropEffect = "none";
+  });
 const root = createRoot(document.getElementById("root")!);
 void Promise.all([import("./app/App"), import("./app/WindowControls")]).then(
   ([{ default: App }, { WindowControls }]) =>
