@@ -9,3 +9,4 @@ pub use crate::assignments::workspaces::{CreatedWorkspace, HandInView};
 #[cfg(feature = "desktop-workspaces")]
 pub use app_local::files::workspaces::{WorkspaceError, WorkspaceInfo, Workspaces};
 pub use app_school::browser::{DraftUpload, SubmissionError, SubmissionMessages};
+pub use app_school::moodle::submission::HandInLimits;

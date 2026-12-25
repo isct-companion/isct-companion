@@ -29,7 +29,7 @@ pub use contract::{
 #[cfg(feature = "agent")]
 pub use contract::{SubmissionTransport, WriteGrant};
 pub use hand_in::HandInUploads;
-pub use limits::{excess, Excess};
+pub use limits::{excess, Excess, HandInLimits};
 #[cfg(feature = "agent")]
 pub use limits::{within_limits, Breach, Limit};
 
