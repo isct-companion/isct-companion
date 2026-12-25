@@ -46,3 +46,7 @@ pub mod merge;
 pub mod views;
 
 pub mod finder;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/support.rs"]
+pub mod test_support;

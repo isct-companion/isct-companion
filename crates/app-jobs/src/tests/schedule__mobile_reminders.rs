@@ -335,20 +335,7 @@ fn moved_reminder_catches_up_only_after_timely_confirmed_cancellation() {
 
 /// A term with one class on Mondays and class reminders on.
 fn term() -> Value {
-    json!({
-        "currentTerm":"2026-1Q", "selectedTerm":"2026-1Q", "terms":[],
-        "settings":{"contentLanguage":"en","notifications":{"classes":true,"assignments":true,"classLeadMinutes":10}},
-        "academicProfile":{"years":[]},
-        "courses":[{"id":"course","kind":"course","rev":1,"updatedAt":"2026-04-01T00:00:00Z","updatedBy":"test","termId":"2026-1Q","title":"授業, A; B","code":"CSC.T241","color":"#526e91",
-          "instructor":"","credits":0,"creditSplit":{"lecture":0,"exercise":0,"lab":0},"instructionLanguage":"ja","source":{"provider":"school"},
-          "meetings":[{"days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"M-101"}]}],
-        "memberships":[{"id":"member","kind":"membership","rev":1,"updatedAt":"2026-04-01T00:00:00Z","updatedBy":"test","termId":"2026-1Q","courseId":"course","status":"registered","evidence":{"provider":"school"}}],
-        "planItems":[], "events":[], "intensiveSchedules":[], "exceptions":[], "scheduleOverrides":[], "exams":[], "assignments":[], "registrations":[], "importantDates":[],
-        "academicCalendar":[
-          {"id":"calendar:2026:quarter-start:1Q","academicYear":2026,"quarter":"1Q","date":"2026-04-07","type":"quarter-start","label":{"en":"start"},"teachingRanges":[{"start":"2026-04-07","end":"2026-05-27"}]},
-          {"id":"calendar:2026:quarter-end:1Q","academicYear":2026,"quarter":"1Q","date":"2026-06-09","type":"quarter-end","label":{"en":"end"}}
-        ]
-    })
+    app_rules::test_support::workspace()
 }
 
 #[test]

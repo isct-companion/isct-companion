@@ -47,7 +47,7 @@ app-local = { path = "../app-local", features = ["test-support"] }
 app-school = { path = "../app-school", features = ["test-support"] }
 app-infra = { path = "../app-infra", features = ["test-support"] }
 # The phones' reminder passes are tested on every build.
-app-rules = { path = "../app-rules", features = ["mobile-reminders"] }
+app-rules = { path = "../app-rules", features = ["mobile-reminders", "test-support"] }
 # Tests look into the files the store keeps.
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
