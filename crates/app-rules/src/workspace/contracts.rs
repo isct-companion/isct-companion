@@ -168,6 +168,8 @@ contract!(Assignment {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub graded_at: Option<String>,
     /// Whether the LMS still takes work after the deadline, once it said so.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub accepts_submission: Option<bool>,
+    /// Whether the assignment is handed in as files, once its settings said so.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub takes_files: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"unknown\" | \"draft\" | \"submitted\" | \"late\" | \"not-submitted\""))] pub submission_status: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub hidden: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub pinned: Option<bool>,

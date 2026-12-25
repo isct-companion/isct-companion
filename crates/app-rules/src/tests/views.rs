@@ -1204,6 +1204,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             {"id":"hidden","courseId":"course","title":"Hidden","dueAt":null,"hidden":true},
             {"id":"invalid","courseId":"course","title":"Invalid","dueAt":"yesterday"},
             {"id":"undated","courseId":"course","title":"Undated","dueAt":null},
+            {"id":"online-text","courseId":"course","title":"Online text","dueAt":null,"takesFiles":false},
             {"id":"lms-done","courseId":"course","title":"LMS done","dueAt":"2026-04-15T10:00:00+09:00","submissionStatus":"submitted"},
             {"id":"graded","courseId":"course","title":"Graded","dueAt":"2026-04-01T10:00:00+09:00","submission":"graded","deletedAt":"2026-04-02T00:00:00Z"}
         ]),
@@ -1239,7 +1240,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     assert_eq!(view.record.due_this_week_ids, vec!["lms-done"]);
     assert_eq!(
         view.record.undated_ids,
-        vec!["undated-done", "invalid", "undated"]
+        vec!["undated-done", "invalid", "undated", "online-text"]
     );
     assert_eq!(
         view.record.past_recent_ids,
@@ -1263,6 +1264,11 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             HandInAvailability::PrepareDraft,
         ),
         ("later", AssignmentState::Open, HandInAvailability::OpenLms),
+        (
+            "online-text",
+            AssignmentState::Open,
+            HandInAvailability::OpenLms,
+        ),
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
         (
             "missed",

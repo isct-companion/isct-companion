@@ -51,6 +51,9 @@ pub struct AssignState {
     /// Whether the page still offers to add or edit a submission. Absent for
     /// quizzes.
     pub accepts_submission: Option<bool>,
+    /// Whether the assignment is handed in as files. Only its settings say
+    /// so, so a state read from the page leaves it absent.
+    pub takes_files: Option<bool>,
 }
 
 /// `lms.enrolment/all`: every enrolled course and the timetable grids, the

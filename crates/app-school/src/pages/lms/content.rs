@@ -438,7 +438,8 @@ pub(crate) fn forum_posts(html: &str, page_url: &Url) -> Vec<ForumPost> {
 }
 
 /// One's own work as an assignment or quiz page shows it, in the raw
-/// `assignStatus` row shape: `{cmid, submission, grade, acceptsSubmission}`.
+/// `assignStatus` row shape: `{cmid, submission, grade, acceptsSubmission}`; the
+/// page does not say whether files are how it is handed in (`takesFiles`).
 pub(crate) fn page_assign_state(html: &str, cmid: u64, module: &str) -> Option<Value> {
     if !module_page_matches(html, cmid) {
         return None;

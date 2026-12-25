@@ -170,7 +170,11 @@ pub(crate) fn hand_in_availability(row: &Assignment, state: AssignmentState) -> 
         return HandInAvailability::Unavailable;
     };
     let open = matches!(state, AssignmentState::Open | AssignmentState::Overdue);
-    if open && Url::parse(url).is_ok_and(|url| is_assignment_page(&url)) {
+    // Until its settings are read, an assignment counts as taking files, as
+    // almost all do; the upload itself reads them again.
+    let takes_files =
+        row.takes_files != Some(false) && Url::parse(url).is_ok_and(|url| is_assignment_page(&url));
+    if open && takes_files {
         HandInAvailability::PrepareDraft
     } else {
         HandInAvailability::OpenLms
