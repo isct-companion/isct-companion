@@ -48,6 +48,14 @@ jobs:
       pull-requests: read
     # One output per job below; each job and the result gate read only these.
     outputs:
+      # An admin can opt in one internal PR head with "<number>:<full SHA>".
+      # Each job gets a separate one-use label. All other runs stay hosted.
+      apple-runner: >-
+        ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            !github.event.pull_request.draft && !startsWith(github.head_ref, 'release/') &&
+            vars.APPLE_RUNNER_PR_HEAD == format('{0}:{1}', github.event.number, github.event.pull_request.head.sha) &&
+            format('apple-{0}', github.run_id) || '' }}
       full: ${{ inputs.full || steps.route.outputs.release == 'true' }}
       release: ${{ steps.route.outputs.release || 'false' }}
       frontend: ${{ steps.route.outputs.frontend }}
@@ -283,17 +291,20 @@ jobs:
     name: Desktop / macOS Rust (${{ matrix.target }})
     needs: route
     if: needs.route.outputs.apple == 'true'
-    runs-on: macos-15
+    runs-on: ${{ needs.route.outputs.apple-runner && format('{0}-desktop', needs.route.outputs.apple-runner) || 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.route.outputs.full == 'true' && '["aarch64-apple-darwin","x86_64-apple-darwin"]' || '["aarch64-apple-darwin"]') }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: ${{ matrix.target }}
       - uses: ./.github/actions/rust-caches
+        if: runner.environment == 'github-hosted'
         with:
           key: ${{ matrix.target }}${{ needs.route.outputs.full == 'true' && '-full' || '' }}
           cache-on-failure: true
@@ -378,24 +389,28 @@ jobs:
     name: iOS / Swift type-check
     needs: route
     if: needs.route.outputs.ios-types == 'true'
-    runs-on: macos-15
+    runs-on: ${{ needs.route.outputs.apple-runner && format('{0}-ios', needs.route.outputs.apple-runner) || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           package-manager-cache: false
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: ./.github/actions/rust-caches
+        if: runner.environment == 'github-hosted'
         with:
           key: ios-types
           compiler-cache: true
       # A parse alone let the app stop compiling when Core renamed an error. The
       # app adopts iOS 26 APIs, so it needs the iOS 26 SDK.
+      - name: Select the latest hosted Xcode
+        if: runner.environment == 'github-hosted'
+        run: sudo xcode-select -s "$(printf '%s\n' /Applications/Xcode_*.app | sort -V | tail -1)"
       - name: Type-check the app against Core's bindings
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-          node scripts/bindings/check-ios.mjs ${{ inputs.warm && '--build-only' || '' }}
+        run: node scripts/bindings/check-ios.mjs ${{ inputs.warm && '--build-only' || '' }}
 
   android-config:
     name: Android / Gradle config
