@@ -54,6 +54,7 @@ jobs:
       apple: ${{ steps.route.outputs.apple }}
       windows: ${{ steps.route.outputs.windows }}
       app-store-tools: ${{ steps.route.outputs.app-store-tools }}
+      fmt: ${{ steps.route.outputs.fmt }}
       rust: ${{ steps.route.outputs.rust }}
       core-contracts: ${{ steps.route.outputs.core-contracts }}
       ios-types: ${{ steps.route.outputs.ios-types }}
@@ -331,6 +332,18 @@ jobs:
         if: needs.route.outputs.full == 'true' && matrix.target == 'aarch64-apple-darwin'
         run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
+  fmt:
+    name: Rust / Formatting
+    needs: route
+    if: needs.route.outputs.fmt == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
   rust:
     name: Core / Rust & FFI
     needs: route
@@ -437,6 +450,7 @@ jobs:
         frontend,
         windows,
         apple,
+        fmt,
         rust,
         ios-types,
         android-config,
