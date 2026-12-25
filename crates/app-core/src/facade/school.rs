@@ -22,6 +22,19 @@ use app_school::{
 use std::sync::Arc;
 
 impl Core {
+    /// Reads an assignment's live LMS file limits through the plan engine so
+    /// holds refuse it at once and equal requests share one read.
+    #[cfg(feature = "agent")]
+    pub async fn hand_in_limits(
+        &self,
+        browser: &SchoolBrowserEngine,
+        assignment: &str,
+    ) -> Result<app_school::moodle::submission::HandInLimits, app_school::browser::SubmissionError>
+    {
+        crate::assignments::hand_in::hand_in_limits(browser, &self.store, &self.sync, assignment)
+            .await
+    }
+
     /// Attaches the shell's school web view: the pages the person opens.
     pub fn attach_school_browser(
         &self,

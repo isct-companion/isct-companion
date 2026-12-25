@@ -5,7 +5,7 @@ use super::{
     lms_url,
     mapping::{
         assign_state, attachment_links, folder_tree, forum_post, plain_html, quiz_state,
-        structure_from_contents, BodyBudget, ModuleInfo, DETAIL_MODULES,
+        structure_from_contents, takes_files, BodyBudget, ModuleInfo, DETAIL_MODULES,
     },
     reader::{remove_detail, set_detail, MAX_STATES, WORKERS},
     KeyError, MoodleClient, MoodleError, MoodleFunction,
@@ -407,8 +407,16 @@ fn intro(record: &Value) -> String {
 
 /// One assignment or quiz whose own state `lms.assign` reads.
 enum Work {
-    Assign { cmid: u64, id: u64 },
-    Quiz { cmid: u64, id: u64, quiz: Value },
+    Assign {
+        cmid: u64,
+        id: u64,
+        takes_files: Option<bool>,
+    },
+    Quiz {
+        cmid: u64,
+        id: u64,
+        quiz: Value,
+    },
 }
 
 /// `lms.assign/{id}` over REST: every assignment and quiz of the course, from
@@ -440,7 +448,11 @@ pub(super) async fn read_assign(
             if let (Some(cmid), Some(id)) =
                 (id_of(assignment.get("cmid")), id_of(assignment.get("id")))
             {
-                work.push(Work::Assign { cmid, id });
+                work.push(Work::Assign {
+                    cmid,
+                    id,
+                    takes_files: takes_files(assignment),
+                });
             }
         }
     }
@@ -462,13 +474,20 @@ pub(super) async fn read_assign(
     let rows: Vec<Result<Option<Value>, KeyError>> = stream::iter(work)
         .map(move |work| async move {
             match work {
-                Work::Assign { cmid, id } => {
+                Work::Assign {
+                    cmid,
+                    id,
+                    takes_files,
+                } => {
                     let function = MoodleFunction::AssignGetSubmissionStatus;
                     let status = transport
                         .call(attempt, function, &json!({"assignid": id}))
                         .await
                         .map_err(KeyError::at(function.name()))?;
-                    Ok::<_, KeyError>(assign_state(cmid, &status))
+                    Ok::<_, KeyError>(assign_state(cmid, &status).map(|mut row| {
+                        row["takesFiles"] = json!(takes_files);
+                        row
+                    }))
                 }
                 Work::Quiz { cmid, id, quiz } => {
                     let function = MoodleFunction::QuizGetUserAttempts;

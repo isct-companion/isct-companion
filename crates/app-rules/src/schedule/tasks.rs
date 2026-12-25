@@ -2,6 +2,7 @@
 //! which group it belongs to.
 use crate::error::RuleError;
 use crate::schedule::course_scope::course_ids_by_term;
+use crate::school::lms::is_assignment_page;
 use crate::workspace::contracts::Assignment;
 use crate::workspace::dates::{jst, parse_timestamp};
 use crate::workspace::records::text;
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
+use url::Url;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -164,13 +166,18 @@ pub(crate) fn assignment_state(row: &Assignment, now: DateTime<FixedOffset>) -> 
 }
 
 pub(crate) fn hand_in_availability(row: &Assignment, state: AssignmentState) -> HandInAvailability {
-    let url = row.source_url.as_ref().filter(|url| !url.is_empty());
-    match (url, state) {
-        (None, _) => HandInAvailability::Unavailable,
-        (Some(_), AssignmentState::Open | AssignmentState::Overdue) => {
-            HandInAvailability::PrepareDraft
-        }
-        (Some(_), _) => HandInAvailability::OpenLms,
+    let Some(url) = row.source_url.as_ref().filter(|url| !url.is_empty()) else {
+        return HandInAvailability::Unavailable;
+    };
+    let open = matches!(state, AssignmentState::Open | AssignmentState::Overdue);
+    // Until its settings are read, an assignment counts as taking files, as
+    // almost all do; the upload itself reads them again.
+    let takes_files =
+        row.takes_files != Some(false) && Url::parse(url).is_ok_and(|url| is_assignment_page(&url));
+    if open && takes_files {
+        HandInAvailability::PrepareDraft
+    } else {
+        HandInAvailability::OpenLms
     }
 }
 

@@ -232,7 +232,7 @@ fn enrolled_course(tx: &Transaction<'_>, lms_course: u64) -> Result<Option<Value
 /// One assignment row. Three keys share it, and each writes only what it
 /// owns, merged with the stored row: `lms.course` its existence, title and
 /// link; `lms.deadlines` (and `lms.history`) the due date and the open-work
-/// hint; `lms.assign` submission, grade and `acceptsSubmission`.
+/// hint; `lms.assign` submission, grade, `acceptsSubmission` and `takesFiles`.
 #[derive(Clone, Debug)]
 struct Assignment {
     cmid: u64,
@@ -250,6 +250,7 @@ struct Assignment {
     /// later read compares grades against.
     state_read: bool,
     accepts_submission: Option<bool>,
+    takes_files: Option<bool>,
 }
 
 impl Assignment {
@@ -266,6 +267,7 @@ impl Assignment {
             graded_at: None,
             state_read: false,
             accepts_submission: None,
+            takes_files: None,
         }
     }
 
@@ -295,6 +297,7 @@ impl Assignment {
             graded_at: text("gradedAt"),
             state_read: value.get("stateRead").and_then(Value::as_bool) == Some(true),
             accepts_submission: value.get("acceptsSubmission").and_then(Value::as_bool),
+            takes_files: value.get("takesFiles").and_then(Value::as_bool),
         }))
     }
 
@@ -327,6 +330,9 @@ impl Assignment {
         }
         if let Some(accepts) = self.accepts_submission {
             assignment["acceptsSubmission"] = accepts.into();
+        }
+        if let Some(files) = self.takes_files {
+            assignment["takesFiles"] = files.into();
         }
         upsert_versioned(
             tx,
@@ -731,6 +737,8 @@ pub fn apply_lms_assign(
         row.submission = state.submission.clone();
         row.grade = state.grade.clone();
         row.accepts_submission = state.accepts_submission;
+        // A read without the settings keeps what they last said.
+        row.takes_files = state.takes_files.or(row.takes_files);
         changed += usize::from(row.write(tx)?);
     }
     commit_key(tx, Key::lms_assignments(states.course_id), now)?;

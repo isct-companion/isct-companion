@@ -62,7 +62,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Planned("workspaces.set-submission"), &["set_workspace_submission"], &[]),
     // From the assignment's folder on the desktop, from shared files on a phone.
     (Planned("workspaces.prepare"), &["prepare_workspace_submission"], &[]),
-    (Planned("hand-in.prepare"), &[], &["prepare_hand_in"]),
+    (Planned("hand-in.prepare"), &["hand_in_limits", "pick_hand_in_files", "begin_hand_in", "append_hand_in", "finish_hand_in", "discard_hand_in"], &["prepare_hand_in"]),
     (Planned("workspaces.delete"), &["delete_workspace"], &[]),
     (Planned("workspaces.clean"), &["clean_workspaces"], &[]),
     (Planned("past-exams"), &["exam_share", "exam_retain_file"], &["exam_share"]),
@@ -85,7 +85,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
 
     (Shell("the app's own life: windows, timers and the system's wake-ups"), &["widget_frontend_ready", "prepare_finder", "cloud_lifecycle", "install_app_update", "download_app_update"], &["open", "shutdown", "suspend", "resume", "wake_directive", "deadline_reached", "begin_background_opportunity", "end_background_opportunity", "wake_delay_ms", "clock_offset_ms", "start_app_updates"]),
     (Shell("hands Core a port of the platform"), &[], &["attach_reminder_port", "refresh_reminder_port", "attach_owner_check", "attach_widgets", "refresh_widgets", "widget_route", "vault_item", "cloudkit_record", "read_cookie_info", "identity_pages"]),
-    (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
+    (Shell("opens, shares or copies with the system"), &["open_external", "open_feedback_form", "open_project_link", "copy_application_logs", "open_workspace", "open_course_file", "copy_course_file", "share_course_file", "reveal_download", "exam_open_file", "exam_save_copy", "save_file", "exam_upload_pick_files", "exam_upload_clear_files", "cancel_hand_in"], &["save_school_file", "cancel_hand_in", "feedback_form_url", "project_link_url"]),
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
     (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
     (Shell("cuts an answer's text for the platform's text view"), &[], &["lms_blocks"]),

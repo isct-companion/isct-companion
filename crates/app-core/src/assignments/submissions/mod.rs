@@ -40,10 +40,7 @@ pub(crate) use preparation::{Preparation, SubmissionSummary};
 
 use super::workspaces::AssignmentWorkspaces;
 use app_infra::tasks::RuntimeTasks;
-use app_jobs::{
-    school::{Credential, Held, Lane},
-    sync::{PlanHints, ReadRefused, ReadRequest},
-};
+use app_jobs::sync::{PlanHints, ReadRefused};
 use app_local::{
     files::workspaces::{HandInError, WorkspaceError},
     store::{
@@ -56,12 +53,9 @@ use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     freshness::{backoff, Key},
 };
-use app_school::{
-    moodle::submission::{
-        Limit, LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission,
-        SubmissionTransport, TransportError, WriteGrant, WritePermit,
-    },
-    session::auth::SchoolAuthProfile,
+use app_school::moodle::submission::{
+    Limit, LmsIdentity, LmsModule, RemoteState, RemoteStatus, RemoteSubmission,
+    SubmissionTransport, TransportError, WriteGrant, WritePermit,
 };
 use ledger::{Claim, Ledger};
 use preparation::{
@@ -85,10 +79,6 @@ const CHECK_MAX: i64 = 6 * 60 * 60;
 const REFRESH_RETRY: i64 = 5 * 60;
 /// How long a refresh after a settled write may wait for its read.
 const REFRESH_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-/// A read of the submission, sign-in and content downloads included.
-const READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-/// The LMS reads a submission over the token REST service only.
-const TOKEN_PATH: &[Credential] = &[Credential::Token];
 /// Settled writes stay as receipts only while their preparation could still
 /// be executed, so a repeated execute finds the write it repeats; the ledger
 /// keeps no history beyond that.
@@ -745,29 +735,16 @@ impl SubmissionService {
         let Some(plan) = self.plan.engine() else {
             return Err(TransportError::NotSent("Core has stopped".into()));
         };
-        let read = plan
-            .read_submission(
-                ReadRequest {
-                    key: format!(
-                        "submission:{}:{}:{fence}",
-                        module.cmid,
-                        module.course.unwrap_or(0)
-                    ),
-                    lane: Lane::Moodle,
-                    account: Some((SchoolAuthProfile::Science, TOKEN_PATH)),
-                    deadline: READ_DEADLINE,
-                },
-                move || transport.read(permit, module, content),
-            )
-            .await;
-        let mut remote = match read {
-            Ok(read) => read?,
-            Err(ReadRefused::Held(Held::Account {
-                wait: app_school::session::AccountWait::Person,
-                ..
-            })) => return Err(TransportError::SignInRequired),
-            Err(refused) => return Err(TransportError::NotSent(refused.to_string())),
-        };
+        let key = format!(
+            "submission:{}:{}:{fence}",
+            module.cmid,
+            module.course.unwrap_or(0)
+        );
+        let mut remote =
+            crate::assignments::hand_in::read_submission_through_plan(&plan, key, move || {
+                transport.read(permit, module, content)
+            })
+            .await?;
         remote.state.files.sort();
         if let Some(content) = &mut remote.content {
             content.sort();

@@ -6,6 +6,7 @@ import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { SegmentedControl, Tooltip, UiInput } from "../../components/ui";
 import { wallNow } from "../../platform/use-clock";
+import { HandInDrop } from "./HandInDrop";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
   createWorkspace,
@@ -18,6 +19,7 @@ import {
   type AssignmentWorkspace,
   type HandInView,
 } from "./assignment-workspace";
+import type { HandInAvailability } from "../../generated/persistence";
 
 /**
  * Desktop assignment footer: the assignment workspace and a handoff to the official draft upload area.
@@ -25,11 +27,13 @@ import {
 export function AssignmentWorkspaceFooter({
   assignment,
   state,
+  availability,
   dueAt,
   submit,
 }: {
   assignment: { id: string };
   state: AssignmentState | undefined;
+  availability?: HandInAvailability;
   dueAt?: string;
   /** Opens the assignment in the LMS; undefined when it has no LMS page. */
   submit?: (preparedUrl?: string) => void;
@@ -56,7 +60,7 @@ export function AssignmentWorkspaceFooter({
     else if (shown.current) setLost(shown.current.name);
     shown.current = next.workspace;
     setView(next);
-  }, [assignment.id, state]);
+  }, [assignment.id, state, availability]);
   useEffect(() => {
     void load();
     return () => {
@@ -108,6 +112,7 @@ export function AssignmentWorkspaceFooter({
     );
   };
   const draft = view?.handIn === "prepareDraft";
+  const showDrop = Boolean(submit && availability === "prepareDraft");
 
   return (
     <>
@@ -200,7 +205,8 @@ export function AssignmentWorkspaceFooter({
           </div>
         </section>
       )}
-      {draft && (
+      {showDrop && <HandInDrop assignmentId={assignment.id} submit={submit!} />}
+      {(showDrop || draft) && (
         <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
       )}
       {lost && !workspace && (

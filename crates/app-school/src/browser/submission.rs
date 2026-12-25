@@ -13,7 +13,7 @@ use url::Url;
 use crate::moodle::submission::{
     excess, Excess, LmsModule, RemoteSubmission, TransportError, UploadFile,
 };
-use app_rules::school::lms::is_lms_origin;
+use app_rules::school::lms::{is_assignment_page, is_lms_origin};
 
 /// Reads the draft area of an assignment's page, then shows how the upload
 /// went and lists the files.
@@ -339,7 +339,7 @@ pub fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
         )
     };
     let mut url = Url::parse(raw).map_err(|_| invalid())?;
-    if !is_lms_origin(&url) || !url.path().ends_with("/mod/assign/view.php") {
+    if !is_assignment_page(&url) {
         return Err(invalid());
     }
     if url.query_pairs().filter(|(key, _)| key == "id").count() != 1 {
