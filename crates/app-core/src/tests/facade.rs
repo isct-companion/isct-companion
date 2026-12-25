@@ -2,14 +2,12 @@ use super::*;
 use crate::{
     events::CoreEvent,
     events::EventError,
-    test_support::MemoryVault,
+    test_support::{MemoryVault, RecordedEvents, TestCloud},
     workspace::{tests::ReadBack, WorkspaceIntent},
 };
 use app_infra::clock;
 use app_jobs::{
-    cloud::{
-        self, CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
-    },
+    cloud::{self, CloudFuture, CloudProvider, CloudSync, CloudSyncError},
     exports::ScheduledExporter,
     reminders::NotificationSinkError,
     school::Hint,
@@ -17,7 +15,7 @@ use app_jobs::{
 use app_local::{
     backup::BackupError,
     ingest::lms,
-    store::{self, sync_state, WorkspaceChangeSource},
+    store::{self, WorkspaceChangeSource},
 };
 use app_rules::{
     error,
@@ -32,13 +30,6 @@ use app_school::session::{
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-
-struct NoopEvents;
-impl EventSink for NoopEvents {
-    fn emit(&self, _event: crate::events::CoreEvent) -> Result<(), EventError> {
-        Ok(())
-    }
-}
 
 struct NoopExporter;
 impl ScheduledExporter for NoopExporter {
@@ -56,85 +47,6 @@ impl NotificationSink for NoopNotifications {
         Box<dyn std::future::Future<Output = Result<(), NotificationSinkError>> + Send + 'a>,
     > {
         Box::pin(async { Ok(()) })
-    }
-}
-
-struct NoopCloud;
-impl CloudTransport for NoopCloud {
-    fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
-        Ok(())
-    }
-    fn read_workspace<'a>(
-        &'a self,
-        _provider: CloudProvider,
-    ) -> CloudFuture<'a, Option<serde_json::Value>> {
-        Box::pin(async { Ok(None) })
-    }
-    fn merge_and_push<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        document: &'a serde_json::Value,
-        _device: &'a str,
-        _kind: app_jobs::cloud::UploadKind,
-    ) -> CloudFuture<'a, serde_json::Value> {
-        Box::pin(async move { Ok(document.clone()) })
-    }
-    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-    fn restore_documents<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        _revision: u64,
-    ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
-        Box::pin(async {
-            Err(CloudSyncError::Document(
-                app_jobs::cloud::document::DocumentError::failed(
-                    error::ErrorCode::Network,
-                    "version missing",
-                ),
-            ))
-        })
-    }
-}
-
-/// A cloud that takes every request and answers none.
-#[derive(Default)]
-struct SilentCloud(tokio::sync::Notify);
-impl SilentCloud {
-    fn asked<T: Send + 'static>(&self) -> CloudFuture<'_, T> {
-        self.0.notify_one();
-        Box::pin(std::future::pending())
-    }
-}
-impl CloudTransport for SilentCloud {
-    fn disconnect(&self, _provider: CloudProvider) -> Result<(), CloudSyncError> {
-        Ok(())
-    }
-    fn read_workspace<'a>(
-        &'a self,
-        _provider: CloudProvider,
-    ) -> CloudFuture<'a, Option<serde_json::Value>> {
-        self.asked()
-    }
-    fn merge_and_push<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        _document: &'a serde_json::Value,
-        _device: &'a str,
-        _kind: app_jobs::cloud::UploadKind,
-    ) -> CloudFuture<'a, serde_json::Value> {
-        self.asked()
-    }
-    fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
-        self.asked()
-    }
-    fn restore_documents<'a>(
-        &'a self,
-        _provider: CloudProvider,
-        _revision: u64,
-    ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
-        self.asked()
     }
 }
 
@@ -188,8 +100,8 @@ fn cloud(name: &str, store: DataStore) -> (CloudSync, cloud::CloudServices) {
     .unwrap();
     let services = cloud::CloudServices {
         backup: app_local::backup::BackupService::new(store),
-        transport: Arc::new(NoopCloud),
-        events: crate::events::cloud_events(Arc::new(NoopEvents)),
+        transport: Arc::new(TestCloud::Echo),
+        events: crate::events::cloud_events(Arc::new(RecordedEvents::default())),
     };
     (cloud, services)
 }
@@ -295,18 +207,6 @@ async fn shutdown_releases_the_native_event_port() {
     assert!(dropped.load(Ordering::Acquire));
 }
 
-#[derive(Default)]
-struct RecordedEvents(Mutex<Vec<(&'static str, serde_json::Value)>>);
-impl EventSink for RecordedEvents {
-    fn emit(&self, event: crate::events::CoreEvent) -> Result<(), EventError> {
-        self.0
-            .lock()
-            .map_err(|_| EventError::Delivery("recorder unavailable".into()))?
-            .push((event.name(), event.payload()));
-        Ok(())
-    }
-}
-
 /// Every launch checks at once and again 12 hours after an answer. A version
 /// the person set aside is not offered again by later checks in the same run,
 /// and a check they start while one is reading shares its single answer. A
@@ -368,7 +268,7 @@ async fn update_checks_offer_a_version_once_per_run() {
     const CURRENT: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.0.0\"}";
     // Android's listing appears only once the signed APK is attached.
     const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-    let published = || events.0.lock().unwrap().len();
+    let published = || events.named("app-update").len();
 
     let before = clock::now();
     let (found, ()) = tokio::join!(checks.check(false), serve(NEWER));
@@ -386,12 +286,8 @@ async fn update_checks_offer_a_version_once_per_run() {
     assert_eq!(aside.release, offered.release);
     assert!(!aside.prompt);
     assert_eq!(
-        *events.0.lock().unwrap(),
-        vec![
-            ("app-update", json!(offered)),
-            ("app-update", json!(aside)),
-            ("app-update", json!(aside)),
-        ]
+        events.named("app-update"),
+        vec![json!(offered), json!(aside), json!(aside),]
     );
 
     // A missing listing keeps the release found before, tells the person
@@ -429,55 +325,9 @@ async fn update_checks_offer_a_version_once_per_run() {
     );
 }
 
-type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);
-
-#[derive(Default)]
-struct WorkspaceEvents {
-    changes: Mutex<Vec<Published>>,
-    /// The `seq` of each published event, in order.
-    seqs: Mutex<Vec<u64>>,
-    fail: AtomicBool,
-}
-
-impl WorkspaceEvents {
-    fn published(&self) -> Vec<Published> {
-        self.changes.lock().unwrap().clone()
-    }
-
-    /// Waits for a held background change; the window is 250 ms.
-    fn wait_for(&self, count: usize) -> Vec<Published> {
-        for _ in 0..200 {
-            if self.published().len() >= count {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        self.published()
-    }
-}
-
-impl EventSink for WorkspaceEvents {
-    fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
-        if let CoreEvent::WorkspaceChanged {
-            source,
-            changes,
-            seq,
-        } = event
-        {
-            self.seqs.lock().unwrap().push(seq);
-            self.changes.lock().unwrap().push((source, changes));
-        }
-        if self.fail.load(Ordering::Relaxed) {
-            return Err(EventError::Delivery("event channel closed".into()));
-        }
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
-    use app_local::store::sync_state::Commit;
-    use app_rules::freshness::{Key, Outcome};
+    use app_rules::freshness::Key;
     use app_school::session::{
         SchoolMaintenance, SchoolProfileSession, SchoolSessionProfiles, SchoolSessionSnapshot,
         SchoolSessionState,
@@ -485,14 +335,10 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     let store = store("sync-sources");
     store
         .write(None, |transaction| {
-            sync_state::commit(
+            app_local::test_support::completed(
                 transaction,
                 &Key::lms_deadlines(),
-                Commit {
-                    validator: None,
-                    outcome: Outcome::Complete,
-                    message: None,
-                },
+                None,
                 "2026-10-19T02:46:13Z".parse().unwrap(),
             )
         })
@@ -542,14 +388,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     let sent = tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             let current = serde_json::to_value(core.sync_snapshot().await).unwrap();
-            let last = recorded
-                .0
-                .lock()
-                .unwrap()
-                .iter()
-                .rev()
-                .find(|(name, _)| *name == "sync-snapshot")
-                .map(|(_, payload)| payload.clone());
+            let last = recorded.named("sync-snapshot").pop();
             if last.as_ref() == Some(&current)
                 && current["sources"][1]["maintenance"].is_string()
                 && current["sources"][0]["lastUpdated"].is_string()
@@ -562,13 +401,9 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     .await
     .unwrap();
     let session = recorded
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .find_map(|(name, payload)| {
-            (*name == "school-session" && payload["revision"] == revision).then(|| payload.clone())
-        })
+        .named("school-session")
+        .into_iter()
+        .find(|payload| payload["revision"] == revision)
         .unwrap();
     assert_eq!(session["profiles"]["science"]["state"], "normal");
     assert_eq!(
@@ -600,7 +435,7 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     store
         .put_workspace_setting("devicePreferences", json!({"agentAccess":{"enabled":true}}))
         .unwrap();
-    let events = Arc::new(WorkspaceEvents::default());
+    let events = Arc::new(RecordedEvents::default());
     let core = Core::with_events(store, auth(), events.clone());
     let changes = || events.published();
     let query_seq = || {
@@ -618,7 +453,9 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     assert!(names.contains(&WorkspaceChange::Settings), "{names:?}");
     // The event names the commit's sequence: an answer read before it is
     // older, one read after it is not.
-    let heard = events.seqs.lock().unwrap()[0];
+    let heard = events.named("workspace-changed")[0]["seq"]
+        .as_u64()
+        .unwrap();
     assert!(before < heard, "{before} < {heard}");
     assert_eq!(query_seq(), heard);
 
@@ -692,26 +529,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
             .map(|row| row.course["id"].as_str().unwrap_or_default().to_string())
             .collect::<Vec<_>>()
     };
-    let catalog_events = |count: usize| {
-        let heard = || {
-            events
-                .0
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(name, _)| *name == "catalog-changed")
-                .map(|(_, payload)| payload.clone())
-                .collect::<Vec<_>>()
-        };
-        // A held change is delivered when its 250 ms window ends.
-        for _ in 0..200 {
-            if heard().len() >= count {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        heard()
-    };
+    let catalog_events = |count| events.wait("catalog-changed", count);
 
     // The window opens with the first change, after this instant.
     let window = std::time::Instant::now();
@@ -786,11 +604,10 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
 /// names feed every field the commits changed.
 #[test]
 fn background_commits_reach_shells_merged_with_the_records_they_changed() {
-    use app_local::store::sync_state::Commit;
-    use app_rules::freshness::{Key, Outcome};
+    use app_rules::freshness::Key;
     use WorkspaceChangeSource::SchoolPull;
     let store = store("background-writes");
-    let events = Arc::new(WorkspaceEvents::default());
+    let events = Arc::new(RecordedEvents::default());
     // Held so the store's commits reach `events`.
     let _core = Core::with_events(store.clone(), auth(), events.clone());
     // Every workspace field with the sync records, as one view reads them.
@@ -807,14 +624,10 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     };
     let before = whole();
     let renew = |transaction: &rusqlite::Transaction<'_>, at: &str| {
-        sync_state::commit(
+        app_local::test_support::completed(
             transaction,
             &Key::lms_deadlines(),
-            Commit {
-                validator: None,
-                outcome: Outcome::Complete,
-                message: None,
-            },
+            None,
             at.parse().unwrap(),
         )
     };
@@ -833,24 +646,21 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     // The next key lands inside the window: held, then merged.
     store
         .write(Some(SchoolPull), |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO registrations
-                       (id, value, hash, updated_at, updated_by, rev, source)
-                     VALUES ('kyomu:CSC.T251', ?1, 'h', '2026-10-19T02:47:00Z', 'school', 1, ?2)",
-                    rusqlite::params![
-                        json!({"id":"kyomu:CSC.T251","offeringId":"","code":"CSC.T251","title":"Test"})
-                            .to_string(),
-                        json!({"provider":"kyomu"}).to_string(),
-                    ],
-                )
-                .map_err(store::DataError::from)?;
+            app_local::test_support::seed_row(
+                transaction,
+                "registrations",
+                &json!({
+                    "id":"kyomu:CSC.T251","offeringId":"","code":"CSC.T251","title":"Test",
+                    "updatedAt":"2026-10-19T02:47:00Z","source":{"provider":"kyomu"}
+                }),
+            )?;
             renew(transaction, "2026-10-19T02:47:00Z")
         })
         .unwrap();
     assert_eq!(events.published().len(), 1, "held until the window ends");
+    events.wait("workspace-changed", 2);
     assert_eq!(
-        events.wait_for(2)[1],
+        events.published()[1],
         (
             SchoolPull,
             vec![WorkspaceChange::Registrations, WorkspaceChange::Freshness]
@@ -947,8 +757,8 @@ async fn a_cloud_that_does_not_answer_does_not_hold_shutdown_up() {
     let store = store("silent-cloud");
     let core = Core::new(store.clone(), auth());
     let (cloud, mut services) = cloud("silent-cloud", store);
-    let silent = Arc::new(SilentCloud::default());
-    services.transport = silent.clone();
+    let asked = Arc::new(tokio::sync::Notify::new());
+    services.transport = Arc::new(TestCloud::Pending(asked.clone()));
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     cloud.attach(services.clone());
     start_offline(&core);
@@ -956,7 +766,7 @@ async fn a_cloud_that_does_not_answer_does_not_hold_shutdown_up() {
         .set_enabled(services, CloudProvider::GoogleDrive, true, &SignedIn)
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), silent.0.notified())
+    tokio::time::timeout(Duration::from_secs(5), asked.notified())
         .await
         .expect("the pass asks the cloud");
 
@@ -1024,12 +834,7 @@ fn seeded_store(name: &str) -> DataStore {
             ] {
                 let value = json!({"id":id,"academicYear":2026,"quarter":"3Q","date":date,"type":kind,
                     "label":{"en":kind},"rev":1,"updatedAt":"2026-09-01T00:00:00Z","updatedBy":"reference"});
-                tx.execute(
-                    "INSERT INTO academic_calendar(id,value,hash,updated_at,updated_by,rev)
-                     VALUES (?1,?2,'seed','2026-09-01T00:00:00Z','reference',1)",
-                    rusqlite::params![id, value.to_string()],
-                )
-                .map_err(store::DataError::from)?;
+                app_local::test_support::seed_row(tx,"academic_calendar",&value)?;
             }
             Ok::<_, lms::IngestError>(())
         })

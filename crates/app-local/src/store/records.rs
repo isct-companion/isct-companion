@@ -145,7 +145,7 @@ pub(super) fn read_stored_row(
         .map_err(DataError::from)
 }
 
-pub(super) fn upsert_row(
+pub(crate) fn upsert_row(
     transaction: &Transaction<'_>,
     table: &str,
     value: &Value,

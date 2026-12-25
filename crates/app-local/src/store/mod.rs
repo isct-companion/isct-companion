@@ -57,6 +57,8 @@ pub use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
 use defaults::*;
 pub use lms_store::{lms_course, strip_lms_course};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use records::upsert_row;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};

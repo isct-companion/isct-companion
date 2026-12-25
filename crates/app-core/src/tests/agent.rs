@@ -81,24 +81,6 @@ impl Fixture {
             .unwrap();
     }
 
-    /// A row of `table` as LMS ingest stores it.
-    fn seed_lms(&self, table: &str, value: &serde_json::Value) {
-        self.store
-            .write(None, |transaction| {
-                transaction
-                    .execute(
-                        &format!(
-                            "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
-                             VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','lms',1)"
-                        ),
-                        rusqlite::params![value["id"].as_str().unwrap(), value.to_string()],
-                    )
-                    .map_err(DataError::from)
-            })
-            .unwrap();
-    }
-
-    /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
         service.commit(intent).unwrap();
@@ -111,33 +93,6 @@ fn monday_morning() -> chrono::DateTime<chrono::Utc> {
 }
 
 #[test]
-fn trace_keeps_validation_write_and_read_shape_together() {
-    let fixture = Fixture::new();
-    let service = fixture.service();
-    let created = service
-        .call(
-            "weekly_event_create",
-            json!({"term":"2026-3Q","title":"Review","days":[1],"startTime":"09:00","endTime":"09:45"}))
-        .unwrap();
-    let id = created["id"].as_str().unwrap();
-    assert!(created.get("rev").is_none());
-
-    let updated = service
-        .call(
-            "weekly_event_update",
-            json!({"id":id,"room":"W9","endTime":"10:00"}),
-        )
-        .unwrap();
-    assert_eq!(updated, json!({"id":id}));
-    let templates = service
-        .call("courses", json!({"year":2026,"quarter":"3Q"}))
-        .unwrap();
-    assert_eq!(templates["events"][0]["room"], "W9");
-    assert_eq!(templates["events"][0]["endTime"], "10:00");
-    assert!(templates["events"][0].get("rev").is_none());
-}
-
-#[test]
 fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     let fixture = Fixture::new();
     let service = fixture.service();
@@ -146,6 +101,23 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
             "weekly_event_create",
             json!({"term":"2026-3Q","title":"Lab","days":[2],"startTime":"13:30","endTime":"15:10"}))
         .unwrap();
+    let id = lab["id"].as_str().unwrap();
+    assert!(lab.get("rev").is_none());
+
+    let updated = service
+        .call(
+            "weekly_event_update",
+            json!({"id":id,"room":"W9","endTime":"16:00"}),
+        )
+        .unwrap();
+    assert_eq!(updated, json!({"id":id}));
+    let templates = service
+        .call("courses", json!({"year":2026,"quarter":"3Q"}))
+        .unwrap();
+    assert_eq!(templates["events"][0]["room"], "W9");
+    assert_eq!(templates["events"][0]["endTime"], "16:00");
+    assert!(templates["events"][0].get("rev").is_none());
+
     let before = fixture.store.user_rows("personal_events").unwrap();
     for (tool, args) in [
         (
@@ -321,63 +293,35 @@ fn school_tools_keep_credentials_and_sign_in_out_of_reach() {
     let fixture = Fixture::new();
     let service = fixture.service();
     let lms = |path: &str| format!("https://lms.s.isct.ac.jp{path}");
-    for (tool, args) in [
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": "https://isct.ex-tic.com/auth/session"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "kyomu", "url": lms("/2025/my/")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": "http://lms.s.isct.ac.jp/2025/my/"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "headers": {"Cookie": "MoodleSession=x"}}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "headers": {"authorization": "Bearer x"}}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/user/managetoken.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025//user/%6Danagetoken.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/admin/tool/mobile/launch.php?service=moodle_mobile_app")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/login/logout.php")}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "kyomu", "url": "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "saveAs": "../escape"}),
-        ),
-        (
-            "school_fetch",
-            json!({"site": "lms", "url": lms("/2025/my/"), "method": "POST"}),
-        ),
-        (
-            "school_send",
-            json!({"site": "lms", "url": lms("/2025/my/"), "method": "GET"}),
-        ),
+    let refused = |tool: &str, args: serde_json::Value| {
+        let error = service.call(tool, args.clone()).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::InvalidInput, "{tool} {args}");
+    };
+    for path in [
+        "/2025/user/managetoken.php",
+        "/2025//user/%6Danagetoken.php",
+        "/2025/admin/tool/mobile/launch.php?service=moodle_mobile_app",
+        "/2025/login/logout.php",
     ] {
-        let refused = service.call(tool, args.clone()).unwrap_err();
-        assert_eq!(refused.code(), ErrorCode::InvalidInput, "{args}");
+        refused("school_fetch", json!({"site":"lms","url":lms(path)}));
     }
+    let home = lms("/2025/my/");
+    for args in [
+        json!({"site":"lms","url":"https://isct.ex-tic.com/auth/session"}),
+        json!({"site":"kyomu","url":home}),
+        json!({"site":"lms","url":"http://lms.s.isct.ac.jp/2025/my/"}),
+        json!({"site":"lms","url":home,"headers":{"Cookie":"MoodleSession=x"}}),
+        json!({"site":"lms","url":home,"headers":{"authorization":"Bearer x"}}),
+        json!({"site":"kyomu","url":"https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx"}),
+        json!({"site":"lms","url":home,"saveAs":"../escape"}),
+        json!({"site":"lms","url":home,"method":"POST"}),
+    ] {
+        refused("school_fetch", args);
+    }
+    refused(
+        "school_send",
+        json!({"site":"lms","url":home,"method":"GET"}),
+    );
     // A request that passes the checks goes to Core's sessions, which
     // send nothing for an account never set up. Tools run on a blocking
     // thread of the shell's runtime, as here.
@@ -559,7 +503,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         "folderFiles":null, "resourceUrl":null,
         "visible":true, "source":{"provider":"lms"}
     });
-    fixture.seed_lms("lms_items", &item);
+    app_local::test_support::seed(&fixture.store, "lms_items", &item);
     let detail = service.call("course", json!({"id": course})).unwrap();
     assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
@@ -616,7 +560,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
-    fixture.seed_lms("assignments", &assignment);
+    app_local::test_support::seed(&fixture.store, "assignments", &assignment);
     // From its own instant a deadline is over, to agents as on the app's pages.
     fn at_the_deadline() -> chrono::DateTime<chrono::Utc> {
         "2026-10-20T14:59:00Z".parse().unwrap()
@@ -738,7 +682,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         row.as_object_mut()
             .unwrap()
             .extend(change.as_object().unwrap().clone());
-        (id.to_owned(), key(date), row.to_string())
+        row
     };
     let rows = [
         row("moved", "2026-11-16", json!({"date":"2026-12-10"})),
@@ -752,13 +696,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         .store
         .write(None, |transaction| {
             for row in &rows {
-                transaction
-                    .execute(
-                        "INSERT INTO schedule_overrides (id,target_key,value,hash,updated_at,updated_by,rev)
-                         VALUES (?1,?2,?3,'seed','2026-10-01T00:00:00Z','sync',1)",
-                        rusqlite::params![row.0, row.1, row.2],
-                    )
-                    .map_err(DataError::from)?;
+                app_local::test_support::seed_row(transaction, "schedule_overrides", row)?;
             }
             Ok::<_, DataError>(())
         })

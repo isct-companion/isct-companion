@@ -94,18 +94,14 @@ async fn cached_hit_missing_and_pages_do_not_reach_the_school() {
         (140011, forms, Material::External { url: forms.into() }),
     ] {
         let source = format!("https://lms.s.isct.ac.jp/2025/mod/url/view.php?id={cmid}");
-        store
-            .test_connection()
-            .execute(
-                "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev,source)
-                     VALUES (?1,?2,'h','2026-10-01T00:00:00Z','lms',1,'lms')",
-                [
-                    format!("m{cmid}"),
-                    json!({"id":format!("m{cmid}"),"cmid":cmid,"module":"url","url":source,"resourceUrl":resolved})
-                        .to_string(),
-                ],
-            )
-            .unwrap();
+        app_local::test_support::seed(
+            &store,
+            "lms_items",
+            &json!({
+                "id":format!("m{cmid}"),"cmid":cmid,"module":"url","url":source,"resourceUrl":resolved,
+                "source":{"provider":"lms"},"updatedBy":"lms"
+            }),
+        );
         assert_eq!(open(&source).await, expected);
     }
     // A course that is gone has no folder for the file, and the item still

@@ -250,20 +250,8 @@ impl Fixture {
         });
         store
             .write(None, |transaction| {
-                for (table, id, value) in [
-                    ("manual_courses", "2026-c1", &course),
-                    ("assignments", ASSIGNMENT, &assignment),
-                ] {
-                    transaction
-                        .execute(
-                            &format!(
-                                "INSERT INTO {table} (id,value,hash,updated_at,updated_by,rev)
-                                 VALUES (?1,?2,'seed','2026-10-01T00:00:00Z','seed',1)"
-                            ),
-                            rusqlite::params![id, value.to_string()],
-                        )
-                        .map_err(DataError::from)?;
-                }
+                app_local::test_support::seed_row(transaction, "manual_courses", &course)?;
+                app_local::test_support::seed_row(transaction, "assignments", &assignment)?;
                 Ok::<_, DataError>(())
             })
             .unwrap();
@@ -397,6 +385,14 @@ impl Fixture {
     }
 
     /// What the client sends back after showing the summary.
+    async fn execute(
+        &self,
+        service: &SubmissionService,
+        preparation: &Preparation,
+    ) -> SubmissionOperation {
+        service.execute(self.confirm(preparation)).await.unwrap()
+    }
+
     fn confirm(&self, preparation: &Preparation) -> ExecuteRequest {
         ExecuteRequest {
             preparation_id: preparation.id.clone(),
@@ -459,7 +455,7 @@ async fn files_changed_after_prepare_are_never_sent() {
     // preparation.
     let again = prepare_save(&service).await;
     assert_eq!(again.id, prepared.id);
-    let done = service.execute(fixture.confirm(&again)).await.unwrap();
+    let done = fixture.execute(&service, &again).await;
     assert_eq!(done.state, OperationState::Succeeded);
     let lms = fixture.lms();
     assert_eq!(
@@ -523,7 +519,7 @@ async fn a_lost_answer_after_the_lms_applied_settles_by_reading() {
     fixture.lms().save = SaveOutcome::LostAfterApplying;
     let service = fixture.service();
     let prepared = prepare_save(&service).await;
-    let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
+    let operation = fixture.execute(&service, &prepared).await;
     assert_eq!(operation.state, OperationState::Succeeded);
     assert!(operation.sent);
     let refreshes = service.ledger.refreshes_due(fixture.now()).unwrap();
@@ -531,14 +527,11 @@ async fn a_lost_answer_after_the_lms_applied_settles_by_reading() {
     assert_eq!(refreshes[0].lms_course_id, 5);
     assert_eq!(refreshes[0].revision, 1, "the write raised the resource");
 
-    let repeated = service.execute(fixture.confirm(&prepared)).await.unwrap();
+    let repeated = fixture.execute(&service, &prepared).await;
     assert_eq!(repeated.id, operation.id);
     let fresh = prepare_save(&service).await;
     assert!(fresh.effect.unchanged);
-    assert_eq!(
-        service.execute(fixture.confirm(&fresh)).await.unwrap().id,
-        operation.id
-    );
+    assert_eq!(fixture.execute(&service, &fresh).await.id, operation.id);
     assert_eq!(fixture.calls(), (1, 1, 0));
 }
 
@@ -556,7 +549,7 @@ async fn content_decides_whether_a_write_applied() {
     }
     let service = fixture.service();
     let prepared = prepare_save(&service).await;
-    let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
+    let operation = fixture.execute(&service, &prepared).await;
     assert_eq!(operation.state, OperationState::OutcomeUnknown);
     // Someone else's file of the same name and size lands meanwhile.
     fixture
@@ -592,7 +585,7 @@ async fn a_lost_save_stays_unknown_until_a_read_shows_what_happened() {
     fixture.lms().save = SaveOutcome::LostBeforeApplying;
     let service = fixture.service();
     let prepared = prepare_save(&service).await;
-    let operation = service.execute(fixture.confirm(&prepared)).await.unwrap();
+    let operation = fixture.execute(&service, &prepared).await;
     assert_eq!(operation.state, OperationState::OutcomeUnknown);
     assert_eq!(
         service
@@ -658,12 +651,9 @@ async fn the_same_content_prepared_and_executed_twice_is_written_once() {
     assert_eq!(first, second);
     assert_eq!(first.effect.added, ["data.csv", "report.pdf"]);
     assert_eq!(first.reversibility, Reversibility::WhileOpen);
-    let operation = service.execute(fixture.confirm(&first)).await.unwrap();
+    let operation = fixture.execute(&service, &first).await;
     assert_eq!(operation.state, OperationState::Succeeded);
-    assert_eq!(
-        service.execute(fixture.confirm(&second)).await.unwrap().id,
-        operation.id
-    );
+    assert_eq!(fixture.execute(&service, &second).await.id, operation.id);
     assert_eq!(fixture.calls(), (1, 1, 0));
 
     {
@@ -694,7 +684,7 @@ async fn the_same_content_prepared_and_executed_twice_is_written_once() {
         .unwrap();
     assert_eq!(removal.effect.removed, ["report.pdf"]);
     assert_eq!(removal.reversibility, Reversibility::Irreversible);
-    let removed = service.execute(fixture.confirm(&removal)).await.unwrap();
+    let removed = fixture.execute(&service, &removal).await;
     assert_eq!(removed.state, OperationState::Succeeded);
     assert!(fixture.lms().remote.files.is_empty());
     assert_eq!(fixture.calls(), (1, 1, 1));
@@ -950,7 +940,7 @@ async fn lms_writes_need_the_persons_switch() {
     assert_eq!(fixture.calls(), (1, 0, 0));
 
     lms_writes(&fixture.store, true);
-    let done = service.execute(fixture.confirm(&prepared)).await.unwrap();
+    let done = fixture.execute(&service, &prepared).await;
     assert_eq!(done.state, OperationState::Succeeded);
     assert_eq!(fixture.calls(), (2, 1, 0));
 }

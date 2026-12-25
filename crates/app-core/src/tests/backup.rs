@@ -315,14 +315,11 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
 fn daily_maintenance_keeps_an_importable_copy_of_the_user_tables() {
     let fixture = Fixture::default();
     fixture.add_event("kept outside the store");
-    fixture
-        .store
-        .test_connection()
-        .execute_batch(
-            "INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-               VALUES('lms-course:42','{}','hash','2026-10-01T00:00:00Z','school',1);",
-        )
-        .unwrap();
+    app_local::test_support::seed(
+        &fixture.store,
+        "lms_courses",
+        &json!({"id":"lms-course:42"}),
+    );
     cleanup::Maintenance::new(fixture.store.clone(), Vec::new())
         .pass(app_infra::clock::now())
         .unwrap();

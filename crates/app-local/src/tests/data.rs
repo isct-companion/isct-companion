@@ -1,5 +1,8 @@
 use super::*;
-use crate::{store::assignments::insert_school_assignment, test_support::school_row};
+use crate::{
+    store::assignments::insert_school_assignment,
+    test_support::{manual_course, row, save_at, school_row},
+};
 use app_rules::{
     error::RuleError,
     merge::cloud,
@@ -251,77 +254,34 @@ fn checked_record_mutations_reject_stale_writers() {
     let untouched = store
         .put_user_record("personal_events", event("Two"))
         .unwrap();
+    let save = |value, rev| save_at(&store, "personal_events", value, rev);
     let mut first = row.clone();
     first["title"] = json!("First writer");
-    store
-        .put_user_record_checked(
-            "personal_events",
-            first,
-            crate::store::WorkspaceChangeSource::UserIntent,
-            Some(1),
-        )
-        .unwrap();
+    let edited = save(first, 1).unwrap();
+    assert_eq!(edited["rev"], 2);
+
     let mut stale = row;
     stale["title"] = json!("Stale writer");
-    let error = store
-        .put_user_record_checked(
-            "personal_events",
-            stale,
-            crate::store::WorkspaceChangeSource::UserIntent,
-            Some(1),
-        )
-        .unwrap_err();
-    assert!(error.to_string().contains("revision conflict"));
-    // Rows are written one at a time: a write never deletes the rows it omits.
+    assert!(save(stale, 1)
+        .unwrap_err()
+        .to_string()
+        .contains("revision conflict"));
+    // A write never deletes the rows it omits.
     let rows = store.user_rows("personal_events").unwrap();
     assert_eq!(rows.len(), 2);
-    assert!(rows
-        .iter()
-        .any(|row| row["id"] == untouched["id"] && row["title"] == "Two"));
-    assert!(rows.iter().any(|row| row["title"] == "First writer"));
-}
+    let by_id = |value: &Value| crate::test_support::row(&rows, value["id"].as_str().unwrap());
+    assert_eq!(by_id(&untouched)["title"], "Two");
+    assert_eq!(by_id(&edited)["title"], "First writer");
 
-#[test]
-fn unchanged_checked_put_returns_the_stored_revision() {
-    let store = store("record-unchanged");
-    let row = store
-        .put_user_record("personal_events", event("One"))
-        .unwrap();
-    let mut edited = row.clone();
-    edited["title"] = json!("Edited");
-    let edited = store
-        .put_user_record_checked(
-            "personal_events",
-            edited,
-            crate::store::WorkspaceChangeSource::UserIntent,
-            Some(1),
-        )
-        .unwrap();
-    assert_eq!(edited["rev"], 2);
-    let same = store
-        .put_user_record_checked(
-            "personal_events",
-            edited.clone(),
-            crate::store::WorkspaceChangeSource::UserIntent,
-            Some(2),
-        )
-        .unwrap();
-    let stored = store.user_rows("personal_events").unwrap()[0].clone();
-    assert_eq!(same, stored);
+    let mut same = save(edited.clone(), 2).unwrap();
+    assert_eq!(same, *by_id(&edited));
     assert_eq!(same["rev"], 2);
-    let mut next = same;
-    next["title"] = json!("Edited again");
-    let next = store
-        .put_user_record_checked(
-            "personal_events",
-            next,
-            crate::store::WorkspaceChangeSource::UserIntent,
-            Some(2),
-        )
-        .unwrap();
+    same["title"] = json!("Edited again");
+    let next = save(same, 2).unwrap();
     assert_eq!(next["rev"], 3);
+    let stored = store.user_rows("personal_events").unwrap();
     assert_eq!(
-        store.user_rows("personal_events").unwrap()[0]["title"],
+        crate::test_support::row(&stored, next["id"].as_str().unwrap())["title"],
         "Edited again"
     );
 }
@@ -1249,7 +1209,7 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
         Some(PHY_M204_2026)
     );
     let copies = store.user_rows("manual_courses").unwrap();
-    let copy = |id: &str| copies.iter().find(|row| row["id"] == id).unwrap();
+    let copy = |id: &str| crate::test_support::row(&copies, id);
     assert_eq!(copy(PHY_M204_2026)["color"], "#aa3355");
     assert_eq!(copy(PHY_M204_2026)["rev"], 3);
     assert!(copy(edited)["deletedAt"].is_string());
@@ -1310,9 +1270,12 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
         store
             .put_user_record(
                 "manual_courses",
-                json!({"id":id,"kind":"course","termId":term,"code":"PHY.M204","title":"物理数学I",
-                "instructor":"","credits":2,"creditSplit":{"lecture":2,"exercise":0,"lab":0},
-                "instructionLanguage":"ja","color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
+                manual_course(
+                    id,
+                    term,
+                    json!({"code":"PHY.M204","title":"物理数学I","credits":2,
+                "creditSplit":{"lecture":2,"exercise":0,"lab":0}}),
+                ),
             )
             .unwrap();
     }
@@ -1448,7 +1411,7 @@ fn isct_data_an_edited_course_in_an_older_copy_joins_its_formal_course() {
         .unwrap();
     let written = upgraded.export_document().unwrap();
     let rows = written["tables"]["manual_courses"].as_array().unwrap();
-    let row = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap();
+    let row = |id: &str| row(rows, id);
     assert_eq!(row(PHY_M204_2026)["color"], "#aa3355");
     assert!(row("2026-202601691")["deletedAt"].is_string());
     assert!(row("2026-202601691")["rev"].as_u64() > Some(4));

@@ -13,6 +13,7 @@ use crate::campus_map::{
     map::{FOCUS_ENTER_SHARE, FOCUS_EXIT_SHARE},
 };
 use app_rules::text::locale::ContentLanguage;
+use ContentLanguage::Ja;
 
 /// 大岡山西9号館.
 const W9: &str = "a10026fc-4e59-55a7-9d89-0193f1749620";
@@ -23,7 +24,7 @@ const SPORTS_CENTER: &str = "3a605ae0-88df-4574-aadf-56da13339a23";
 /// Inside W9's footprint, 6 m from the sports center's.
 const BY_THE_SPORTS_CENTER: [f64; 2] = [139.6821654, 35.6057532];
 const PREFERENCES: Preferences = Preferences {
-    language: ContentLanguage::Ja,
+    language: Ja,
     maps: MapsApp::Apple,
     rooms_in_overview: false,
 };
@@ -109,10 +110,7 @@ fn building(id: &str) -> CampusMapPlace {
 }
 
 fn room(map: &Map, code: &str) -> CampusMapPlace {
-    map.locate(code, ContentLanguage::Ja)
-        .targets
-        .remove(0)
-        .place
+    map.locate(code, Ja).targets.remove(0).place
 }
 
 fn building_of(map: &Map, level_id: Option<&str>) -> Option<usize> {
@@ -164,10 +162,7 @@ fn the_building_holding_a_point_wins_over_a_smaller_one_nearby() {
     // At a scale whose slop reaches the sports center.
     let tapped = tap(&mut page, point, None, 2.0);
     let w9 = map.buildings[W9];
-    assert_eq!(
-        tapped.card.map(|card| card.title),
-        Some(map.name(w9, ContentLanguage::Ja))
-    );
+    assert_eq!(tapped.card.map(|card| card.title), Some(map.name(w9, Ja)));
     let focused = look(&mut page, &view_at(&map, W9, point, 0.8));
     assert_eq!(building_of(&map, focused.level_id.as_deref()), Some(w9));
 }
@@ -289,7 +284,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
         })
         .expect("an unnamed part of W9's footprint");
     let tapped = tap(&mut page, at, room_floor.clone(), 0.1);
-    assert_eq!(title(&tapped), Some(map.name(w9, ContentLanguage::Ja)));
+    assert_eq!(title(&tapped), Some(map.name(w9, Ja)));
     assert_eq!(tapped.level_id, room_floor);
     assert!(!lit(&tapped));
     // Search picks the same place the same way, and frames it again though
@@ -309,10 +304,7 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
         building_of(&map, sports.level_id.as_deref()),
         Some(sports_center)
     );
-    assert_eq!(
-        title(&sports),
-        Some(map.name(sports_center, ContentLanguage::Ja))
-    );
+    assert_eq!(title(&sports), Some(map.name(sports_center, Ja)));
     // The selected building is named by its card, the others on the map,
     // without the campus name the Japanese names start with.
     assert_eq!(named(&sports, SPORTS_CENTER), None);
@@ -482,7 +474,7 @@ fn locate_picks_the_building_the_person_stands_in_or_near() {
     );
     assert_eq!(
         inside.card.as_ref().map(|card| card.title.clone()),
-        Some(map.name(w9, ContentLanguage::Ja))
+        Some(map.name(w9, Ja))
     );
     assert_eq!(building_of(&map, inside.level_id.as_deref()), Some(w9));
     let framed = inside.framing.clone().expect("a framing");

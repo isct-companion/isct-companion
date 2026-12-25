@@ -50,7 +50,6 @@ fn folder_deleted_outside_the_app_is_missing_and_hand_in_falls_back_to_lms() {
 
 #[test]
 fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
-    use app_local::store::DataError;
     use serde_json::json;
 
     let fixture = Fixture::new("draft-eligibility");
@@ -62,29 +61,21 @@ fn draft_upload_rechecks_the_stored_assignment_before_reading_files() {
     fs::write(PathBuf::from(&folder.path).join("submit/answer.txt"), "x").unwrap();
 
     let page = "https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7";
-    let save = |accepts: bool| {
+    let save = |accepts: bool, rev: u64| {
         let row = json!({
-            "id": "a", "kind": "assignment", "rev": 1, "updatedAt": "2026-01-01T00:00:00Z",
+            "id": "a", "kind": "assignment", "rev": rev, "updatedAt": "2026-01-01T00:00:00Z",
             "updatedBy": "seed", "courseId": "", "title": "", "details": "",
             "source": {"provider": "lms"}, "sourceUrl": page, "dueAt": "2026-01-01T00:00:00Z",
             "acceptsSubmission": accepts
         });
-        store.write(None, |transaction| {
-            transaction.execute(
-                "INSERT INTO assignments (id,value,hash,updated_at,updated_by,rev)
-                 VALUES ('a',?1,?2,'2026-01-01T00:00:00Z','seed',1)
-                 ON CONFLICT (id) DO UPDATE SET value=excluded.value, hash=excluded.hash, rev=rev+1",
-                rusqlite::params![row.to_string(), accepts.to_string()],
-            ).map_err(DataError::from)?;
-            Ok::<_, DataError>(())
-        }).unwrap();
+        app_local::test_support::seed(&store, "assignments", &row);
     };
-    save(true);
+    save(true, 1);
     let (destination, prepared) = service.prepare_draft("a", Some(&folder.path)).unwrap();
     assert_eq!(destination, page);
     assert_eq!(prepared.files[0].1, "answer.txt");
 
-    save(false);
+    save(false, 2);
     assert!(matches!(
         service.prepare_draft("a", Some(&folder.path)),
         Err(HandInError::Unavailable)
