@@ -171,6 +171,12 @@ pub fn is_lms_origin(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+/// The page of an assignment, the only LMS activity that can take files. The
+/// LMS lists quizzes as dated work too, but they are answered on their page.
+pub fn is_assignment_page(url: &Url) -> bool {
+    is_lms_origin(url) && url.path().ends_with("/mod/assign/view.php")
+}
+
 pub fn is_plugin_file_url(url: &Url) -> bool {
     is_lms_origin(url)
         && url.path_segments().is_some_and(|segments| {

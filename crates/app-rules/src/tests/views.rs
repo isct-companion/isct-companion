@@ -1210,7 +1210,15 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     for row in data["assignments"].as_array_mut().unwrap() {
         if row["id"] != "undated" {
-            row["sourceUrl"] = json!("https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=7");
+            // "later" is a quiz: dated work too, but nothing to hand files in to.
+            let module = if row["id"] == "later" {
+                "quiz"
+            } else {
+                "assign"
+            };
+            row["sourceUrl"] = json!(format!(
+                "https://lms.s.isct.ac.jp/2026/mod/{module}/view.php?id=7"
+            ));
         }
     }
     let now = DateTime::parse_from_rfc3339("2026-04-13T08:00:00+09:00").unwrap();
@@ -1254,6 +1262,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             AssignmentState::Open,
             HandInAvailability::PrepareDraft,
         ),
+        ("later", AssignmentState::Open, HandInAvailability::OpenLms),
         ("past", AssignmentState::Closed, HandInAvailability::OpenLms),
         (
             "missed",
@@ -1300,7 +1309,8 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         "assignments",
         json!({
             "id": "next-report", "courseId": "next", "title": "Field report",
-            "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
+            "dueAt": "2026-04-14T12:00:00+09:00",
+            "sourceUrl": "https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=8"
         }),
     ));
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
