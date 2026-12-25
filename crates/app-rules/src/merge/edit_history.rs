@@ -80,9 +80,16 @@ impl History {
 
     /// A deletion holds until a field is written after it: the edit of a
     /// device that did not know of it keeps the record when it is the later.
+    /// What a conversion wrote is no one's edit and brings nothing back
+    /// (`fields::by_conversion`).
     fn deleted_at(&self) -> Option<&str> {
         let deletion = self.deletion.as_ref()?;
-        let written = self.fields.values().max().unwrap_or(&UNWRITTEN);
+        let written = self
+            .fields
+            .values()
+            .filter(|at| !crate::workspace::fields::by_conversion(&at.2))
+            .max()
+            .unwrap_or(&UNWRITTEN);
         deletion
             .deleted
             .as_deref()

@@ -403,6 +403,29 @@ impl CourseSessions<'_> {
                 }
             }
         }
+        // An old change of a date the conversion has made a lesson of the
+        // person's already, the date gone from `extraClasses` since: that
+        // lesson, as its records say.
+        let theirs = self.layers.get(course);
+        for (key, _) in &saved {
+            let Some(date) = key_date(key) else {
+                continue;
+            };
+            if targets.contains_key(*key) || **key != format!("{course}-extra-{date}") {
+                continue;
+            }
+            let Ok(day) = parse_civil_date(date) else {
+                continue;
+            };
+            let mut own = theirs
+                .into_iter()
+                .flat_map(|layer| &layer.changes)
+                .filter(|(target, _)| target.added && target.slot.date == day);
+            if let Some((&at, d)) = own.next() {
+                targets.insert((*key).clone(), at);
+                so_far = so_far.put(at, d.clone());
+            }
+        }
         for (key, change) in saved {
             // The change's own record: what it says over the records made so
             // far of its lesson, the lesson the person added included. One

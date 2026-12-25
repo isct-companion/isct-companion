@@ -68,7 +68,12 @@ a removal is a write.
 | A choice, on a change of two records | Another choice | Every record readable, the later choice whole | `a_change_in_two_records_*` |
 
 **The old format, converted.** Every old input becomes the record it says on
-its own, the same on every device.
+its own, the same on every device. Where no two edits contradict each other,
+when and in what order devices convert makes no difference: converting each
+copy and merging them is converting the merged copy. So nothing the
+conversion works out counts as an edit: a lesson it places a change on never
+brings a removed change back, and an edit of a field never moves the change
+to another lesson.
 
 | Old input | Converted | Test |
 | --- | --- | --- |
@@ -80,6 +85,9 @@ its own, the same on every device.
 | A change of an added date taken out since | Goes with the date: a removed record | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
 | A stale copy converted first, then the old version's newer edit arrives | The newer edit holds | `a_stale_copy_converted_first_keeps_*` |
 | One change placed over older meetings on one device, newer on another | The lesson over the newer meetings | `a_change_converted_over_older_meetings_follows_the_newer_ones` |
+| A change taken back on one device, a meeting added on the other | Stays taken back | `a_meeting_added_after_a_removal_does_not_bring_the_change_back` |
+| The meetings moved on one device, the change's room edited on the other | On the newer meetings' lesson, with the new room | `a_room_changed_after_the_meetings_moved_does_not_move_the_change` |
+| A change of an added date the conversion already made a lesson of | On that lesson | `a_quiz_marked_on_an_added_date_after_it_was_converted_holds` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
 ### Finding a lesson again: keys, reads and writes
@@ -273,9 +281,12 @@ with the date. The old rows and dates the conversion retires are cleared at
 the time just after their own last write, which any later edit outranks: a
 device that converts a stale copy first still takes the old version's newer
 edit when it arrives, and that time tells the conversion's removal from the
-person's. The lesson a converted record names is as new as the newer of its
-old change and the course's meetings, so two devices placing one old change
-over different meetings agree on the newer meetings' lesson. Each course is read
+person's. The lesson a converted record names is where the course's meetings
+place its old change, written at the conversion's time just after the
+meetings' own, apart from every field: two devices placing one old change over
+different meetings agree on the newer meetings' lesson, and a lesson the
+person chooses later outranks it. Nothing written at the conversion's time
+brings a removed record back. Each course is read
 over its whole term, so a converted change knows the lessons either side of
 it, as one made now does.
 

@@ -13,6 +13,7 @@ use super::legacy::{old_field, Converted, Origin};
 use crate::error::RuleError;
 use crate::schedule::session_diff::{record_content, record_from_row, Delta, Record, Stamp};
 use crate::workspace::contracts::ScheduleChange;
+use crate::workspace::fields::CONVERSION_MARK;
 use crate::workspace::records::not_deleted;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -40,39 +41,45 @@ pub struct LegacyRows {
     pub meetings: BTreeMap<String, Stamp>,
 }
 
-/// What a device's clock gains to mark a write of the conversion's.
-const CONVERSION: &str = "~converted";
-
-/// The time the conversion clears what it retires at: just after `after`,
-/// the latest write of what it clears, so any later edit outranks it and a
-/// removal of the person's is told apart from it.
+/// The time the conversion writes at, from `after`: just after it, so any
+/// later edit outranks it, marked as no one's edit (`fields::by_conversion`),
+/// so a removal of the person's is told apart from the conversion's and
+/// nothing the conversion writes brings a removed record back.
 pub fn conversion_time(after: &Stamp) -> Stamp {
-    Stamp(after.0, after.1, format!("{}{CONVERSION}", after.2))
+    Stamp(after.0, after.1, format!("{}{CONVERSION_MARK}", after.2))
 }
 
 fn by_conversion(at: &Stamp) -> bool {
-    at.2.ends_with(CONVERSION)
+    crate::workspace::fields::by_conversion(&at.2)
 }
 
 /// The old rows a conversion reads its records' ids and write times from.
 pub(super) struct Stored<'a> {
     workspace: &'a Value,
     stored: &'a LegacyRows,
-    /// The session records the workspace holds: when each was last written,
-    /// none for a removed one.
+    /// The session records the workspace holds: when the person last edited
+    /// each, none for a removed one.
     known: BTreeMap<String, Option<Stamp>>,
 }
 
 impl<'a> Stored<'a> {
     pub(super) fn new(workspace: &'a Value, stored: &'a LegacyRows) -> Self {
         let rows = workspace["sessionRecords"].as_array().into_iter().flatten();
+        // When each was last edited: what the conversion wrote is no edit.
+        let edited = |record: Record| {
+            let times = record.written.into_values();
+            times
+                .filter(|at| !by_conversion(at))
+                .max()
+                .unwrap_or_default()
+        };
         let known = rows
             .filter_map(|row| {
                 let id = row["id"].as_str()?.to_owned();
                 let live = not_deleted(row)
                     .then(|| record_from_row(row).ok())
                     .flatten()
-                    .map(|(_, _, record)| record.at);
+                    .map(|(_, _, record)| edited(record));
                 Some((id, live))
             })
             .collect();
@@ -150,10 +157,12 @@ impl<'a> Stored<'a> {
     /// The record one old input makes (`Converted`). A unit it holds keeps
     /// when the person wrote it; one its old change cleared keeps when they
     /// cleared it, so another device's older copy of the value stays cleared.
-    /// The lesson it names was worked out from the old input over the
-    /// course's meetings, so it is as new as the newer of the two: two devices
-    /// placing one old change over different meetings agree on the newer
-    /// meetings' lesson, and a lesson the person chooses later outranks both.
+    /// The lesson it names is no edit of the person's but where the course's
+    /// meetings place the old input: it is written at the conversion's time
+    /// after the meetings' own, apart from every field, so two devices placing
+    /// one old change over different meetings agree on the newer meetings'
+    /// lesson, an edit of a field never moves it, a lesson the person chooses
+    /// later outranks it, and it never brings a removed record back.
     pub(super) fn record(&self, course: &str, one: &Converted) -> Result<Value, RuleError> {
         let record = Record {
             target: one.target,
@@ -176,16 +185,11 @@ impl<'a> Stored<'a> {
                 }
             }
         }
-        let placed = fields
-            .values()
-            .chain(self.stored.meetings.get(course))
-            .max()
-            .cloned();
-        if let Some(at) = placed {
-            for unit in ["courseId", "target", "nearby"] {
-                if row.get(unit).is_some() {
-                    fields.insert(unit.into(), at.clone());
-                }
+        let meetings = self.stored.meetings.get(course).cloned();
+        let placed = conversion_time(&meetings.unwrap_or_default());
+        for unit in ["courseId", "target", "nearby"] {
+            if row.get(unit).is_some() {
+                fields.insert(unit.into(), placed.clone());
             }
         }
         row["id"] = record_id(&self.identity(&one.origin))?.into();
@@ -273,7 +277,7 @@ impl<'a> Stored<'a> {
     }
 
     /// The removed record of the old input `source`, removed at `at`; none
-    /// where its record is removed already, or was written since.
+    /// where its record is removed already, or the person edited it since.
     fn removal(
         &self,
         source: &str,

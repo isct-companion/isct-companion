@@ -3217,6 +3217,196 @@ fn a_quiz_on_a_lesson_published_again_leaves_a_change_attached_elsewhere() {
         .any(|v| v.start_time == "10:45" && v.room == "Studio 2" && v.quiz != Some(true)));
 }
 
+/// The same edits, converted in a different order, show the same timetable:
+/// converting each device's copy and merging them is converting the merged
+/// copy (slotledger `7crxyp`, `h2k8tb`).
+mod migration_order {
+    use super::*;
+    use app_rules::merge::{cloud, local_edit};
+    use lesson_plan::ClassStatus;
+    use occurrence::SessionMark::{self, Class, Quiz};
+    use store::WorkspaceChangeSource::CloudSync;
+
+    enum Device {
+        A,
+        B,
+    }
+
+    /// One device's copy of `base` after one edit of its one `table` row, as
+    /// the store's own writer stamps it: device A's a moment before B's.
+    fn branch(
+        base: &Value,
+        device: Device,
+        table: &str,
+        edit: impl FnOnce(&mut Value, &str),
+    ) -> Value {
+        let mut doc = base.clone();
+        let t0 =
+            chrono::DateTime::parse_from_rfc3339(base["exportedAt"].as_str().unwrap()).unwrap();
+        let (ms, device) = match device {
+            Device::A => (1, "A"),
+            Device::B => (2, "B"),
+        };
+        let at = (t0 + chrono::TimeDelta::milliseconds(ms)).to_rfc3339();
+        doc["exportedAt"] = json!(at);
+        let [row] = doc["tables"][table].as_array_mut().unwrap().as_mut_slice() else {
+            panic!("expected exactly one {table} row");
+        };
+        let prior = row.clone();
+        edit(row, &at);
+        let rev = prior["rev"].as_u64().unwrap() + 1;
+        assert!(local_edit::edit(table, Some(&prior), row, rev, &at, device).unwrap());
+        doc
+    }
+
+    fn waiting(view: &ReadBack) -> usize {
+        occurrence::session_reviews(&view.workspace, &view.school)
+            .unwrap()
+            .len()
+    }
+
+    type Day = (Vec<(String, SessionMark, String)>, usize);
+
+    fn day(view: &ReadBack, key: &str) -> Day {
+        let shown = shown_on(view, key)
+            .into_iter()
+            .map(|o| (o.start_time, o.mark.unwrap(), o.room))
+            .collect();
+        (shown, waiting(view))
+    }
+
+    /// One device takes the last change of a lesson back; the other then
+    /// adds a meeting on another day. The change stays taken back.
+    #[test]
+    fn a_meeting_added_after_a_removal_does_not_bring_the_change_back() {
+        let (source, key, _) = device_with_old_change("p11", json!({"mark":"cancelled"}));
+        let base = source.store.export_document().unwrap();
+        let a = branch(&base, Device::A, "schedule_overrides", |r, at| {
+            r["deletedAt"] = json!(at)
+        });
+        let b = branch(&base, Device::B, "manual_courses", |c, _| {
+            let mut wednesday = c["meetings"][0].clone();
+            wednesday["days"] = json!([3]);
+            c["meetings"].as_array_mut().unwrap().push(wednesday);
+        });
+        let control = replica_of("p11-first", &cloud::merge(&a, &b));
+        let expected = day(&control.read_back().unwrap(), &key);
+        assert_eq!(
+            expected,
+            (vec![("08:50".into(), Class, "Studio".into())], 0)
+        );
+
+        let left = replica_of("p11-a", &a);
+        let right = replica_of("p11-b", &b);
+        let split = day(&merged_on_a_third_device(&left, &right, "p11-c"), &key);
+        right.store.merge_cloud_data(&a, CloudSync).unwrap();
+        let late = day(&right.read_back().unwrap(), &key);
+        assert_eq!([split, late], [expected.clone(), expected]);
+    }
+
+    /// One device moves the first meeting to 07:00 and adds one at 08:50; the
+    /// other then changes only the room of the old change. The change stays
+    /// on the lesson the newer meetings place it on, the new room with it,
+    /// and a quiz marked there stays there.
+    #[test]
+    fn a_room_changed_after_the_meetings_moved_does_not_move_the_change() {
+        let (source, key, _) = device_with_old_change("p12", json!({"room":"Studio 2"}));
+        let base = source.store.export_document().unwrap();
+        let a = branch(&base, Device::A, "manual_courses", |c, _| {
+            let mut early = c["meetings"][0].clone();
+            early["startTime"] = json!("07:00");
+            early["endTime"] = json!("08:40");
+            c["meetings"].as_array_mut().unwrap().insert(0, early);
+        });
+        let b = branch(&base, Device::B, "schedule_overrides", |r, _| {
+            r["room"] = json!("Studio 3")
+        });
+        let mark_early = |device: &WorkspaceService| {
+            let early = shown_on(&device.read_back().unwrap(), &key)
+                .into_iter()
+                .find(|o| o.start_time == "07:00")
+                .unwrap();
+            mutate(
+                device,
+                WorkspaceIntent::MarkSession {
+                    key: early.key,
+                    mark: "quiz".into(),
+                },
+            )
+        };
+        let control = replica_of("p12-first", &cloud::merge(&a, &b));
+        let plain_expected = day(&control.read_back().unwrap(), &key);
+        let expected = day(&mark_early(&control), &key);
+        assert_eq!(
+            expected,
+            (
+                vec![
+                    ("07:00".into(), Quiz, "Studio 3".into()),
+                    ("08:50".into(), Class, "Studio".into()),
+                ],
+                0
+            )
+        );
+
+        let left = replica_of("p12-a", &a);
+        let right = replica_of("p12-b", &b);
+        let plain = day(&merged_on_a_third_device(&left, &right, "p12-plain"), &key);
+        let before = day(&mark_early(&left), &key);
+        assert!(before
+            .0
+            .iter()
+            .any(|(time, mark, _)| time == "07:00" && *mark == Quiz));
+        let split = day(&merged_on_a_third_device(&left, &right, "p12-c"), &key);
+        assert_eq!([plain, split], [plain_expected, expected]);
+    }
+
+    /// A device converts an added date first; a quiz the old version marked
+    /// on that date arrives after. The quiz is on the converted lesson.
+    #[test]
+    fn a_quiz_marked_on_an_added_date_after_it_was_converted_holds() {
+        let (source, id, _) = device_with_seminar("p13");
+        let date = "2026-04-14";
+        source
+            .store
+            .put_user_record(
+                "course_overrides",
+                json!({"courseId":id,"sourceKey":id,"extraClasses":[date]}),
+            )
+            .unwrap();
+        let stale = replica_of("p13-b", &source.store.export_document().unwrap());
+        let state = |device: &WorkspaceService| {
+            let view = device.read_back().unwrap();
+            let statuses = lesson_plan::course_classes(&view.workspace, &view.school, &id)
+                .unwrap()
+                .into_iter()
+                .filter(|c| c.date == date)
+                .map(|c| c.status)
+                .collect::<Vec<_>>();
+            (statuses, waiting(&view))
+        };
+        assert_eq!(state(&stale), (vec![ClassStatus::Added], 0));
+        let change = json!({
+            "targetKey": format!("{id}-extra-{date}"),
+            "targetKind":"course", "mark":"quiz", "hidden":false
+        });
+        source
+            .store
+            .put_user_record("schedule_overrides", change)
+            .unwrap();
+        let complete = source.store.export_document().unwrap();
+        let expected = state(&replica_of("p13-first", &complete));
+        assert_eq!(expected, (vec![ClassStatus::Quiz], 0));
+
+        stale.store.merge_cloud_data(&complete, CloudSync).unwrap();
+        let late = state(&stale);
+        let fresh = state(&replica_of(
+            "p13-c",
+            &stale.store.export_document().unwrap(),
+        ));
+        assert_eq!([late, fresh], [expected.clone(), expected]);
+    }
+}
+
 /// The seminar's second lesson with an old-format change `change` stored,
 /// as an older version saved it: the device, the lesson's key and the old
 /// change's key.

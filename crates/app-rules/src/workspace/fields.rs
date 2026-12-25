@@ -48,3 +48,13 @@ pub fn group(kind: &str, field: &str) -> Option<&'static str> {
 /// The record field the edit history is kept in (`merge::edit_history`). Views
 /// never carry it.
 pub const HISTORY: &str = "history";
+
+/// What a device's name gains in a write time the one-time conversion of an
+/// old format wrote (slotledger `7crxyp`). Such a write is no one's edit: it
+/// never brings a removed record back.
+pub const CONVERSION_MARK: &str = "~converted";
+
+/// Whether the device of a write time is one the conversion wrote.
+pub fn by_conversion(device: &str) -> bool {
+    device.ends_with(CONVERSION_MARK)
+}
