@@ -83,7 +83,9 @@ once: a converted record is never placed again.
 | A change converted later elsewhere, after a newer edit | The newer edit holds | `a_later_conversion_keeps_*` |
 | A lesson the person chose, and one a later conversion works out | The person's choice | `a_lesson_kept_as_ones_own_holds_over_a_later_conversion` |
 | A change whose lesson is gone that day | Waits (`Missing`), between the lessons either side in the term | `a_converted_change_of_a_class_gone_since_waits_for_the_person`, `a_change_of_a_class_gone_before_converting_finds_its_neighbours` |
-| A change of an added date no longer listed | Goes with the date | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
+| The device converted the date before receiving its pre-upgrade quiz | The quiz follows the exact converted date record | `a_quiz_saved_before_upgrade_finds_its_already_converted_date` |
+| The person took out an added date | Its quiz goes too, even after a fresh addition at the same time | `a_quiz_on_an_added_date_taken_out_goes_with_the_date` |
+| Two devices inferred different times for an addition | The person chooses among its available times. The quiz stays on the addition | `an_ambiguous_added_date_offers_its_own_times` |
 | Several changes of one lesson | A record each, merged by when each was saved | `a_course_has_one_session_per_slot_in_one_state` |
 
 **The conversion's states, enumerated.** These run every combination of the
@@ -305,6 +307,10 @@ took out, before converting becomes a removed record of the same id, so
 another device's older copy does not bring it back. The old rows and dates
 the conversion retires are cleared at the time just after their own last
 write, marked as the conversion's: that tells its removal from the person's.
+An earlier cloud copy can still supply a change to a date already converted
+here. The overlay id and date identify the existing record and its target.
+Taking the date out also removes its dependent change by its own row id,
+even when this device has already retired that row.
 
 The lesson a converted record names is where the converting device's meetings
 place its old change, the old index read that once. It is written at the

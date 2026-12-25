@@ -3319,6 +3319,126 @@ mod migration_order {
         (shown, waiting(view))
     }
 
+    // An older cloud copy contains only the old rows. Apply it after this
+    // device has already converted its own copy, as an upgrade on pull does.
+    fn pull_old(device: &WorkspaceService, mut doc: Value) -> ReadBack {
+        assert_eq!(
+            doc["tables"]
+                .as_object_mut()
+                .unwrap()
+                .remove("session_records"),
+            Some(json!([]))
+        );
+        doc["schemaVersion"] = json!(9);
+        app_rules::workspace::backup::validate_sync_document(&doc).unwrap();
+        device.store.merge_cloud_data(&doc, CloudSync).unwrap();
+        device.read_back().unwrap()
+    }
+
+    #[test]
+    fn a_quiz_saved_before_upgrade_finds_its_already_converted_date() {
+        let (source, id) = added_seminar("cloud-quiz");
+        let local = source.store.export_document().unwrap();
+        let cloud = mark_old_date(&source, &id);
+        let b = replica_of("cloud-quiz-b", &local);
+        let expected = (vec![("08:50".into(), ClassStatus::Quiz)], 0);
+        assert_eq!(extra(&pull_old(&b, cloud.clone()), &id), expected);
+        let synced = b.store.export_document().unwrap();
+        let c = replica_of("cloud-quiz-c", &synced);
+        assert_eq!(extra(&pull_old(&c, cloud), &id), expected);
+    }
+
+    /// Deleting a date removes its quiz both when devices convert separately
+    /// and when a device learns of the deletion from a pre-upgrade backup.
+    #[test]
+    fn a_quiz_on_an_added_date_taken_out_goes_with_the_date() {
+        let (a, id) = added_seminar("taken-out-a");
+        let old = mark_old_date(&a, &id);
+        let overlay = &old["tables"]["course_overrides"][0];
+        a.store
+            .put_user_record(
+                "course_overrides",
+                json!({"id":overlay["id"],"courseId":id,"sourceKey":id,"extraClasses":[]}),
+            )
+            .unwrap();
+        let removed = a.store.export_document().unwrap();
+        a.store
+            .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
+            .unwrap();
+        let b = replica_of("taken-out-b", &old);
+        assert_eq!(extra(&b.read_back().unwrap(), &id).0.len(), 1);
+        let a_doc = a.store.export_document().unwrap();
+        let b_doc = b.store.export_document().unwrap();
+        let mut views = vec![
+            a.read_back().unwrap(),
+            merged_on_a_third_device(&a, &b, "taken-out-c"),
+        ];
+        for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
+            device.store.merge_cloud_data(doc, CloudSync).unwrap();
+            views.push(device.read_back().unwrap());
+        }
+        let late = replica_of("taken-out-late", &old);
+        views.push(pull_old(&late, removed));
+        for view in views {
+            assert_eq!(extra(&view, &id), (vec![], 0));
+        }
+        let add = WorkspaceIntent::EditClassDays {
+            course_id: id.clone(),
+            draft: lesson_plan::ClassDayDraft {
+                add: vec![EXTRA.into()],
+                ..Default::default()
+            },
+        };
+        let expected = (vec![("08:50".into(), ClassStatus::Added)], 0);
+        assert_eq!(extra(&mutate(&late, add), &id), expected);
+        assert_eq!(
+            extra(
+                &merged_on_a_third_device(&late, &a, "taken-out-replay"),
+                &id
+            ),
+            expected
+        );
+    }
+
+    // The same Tuesday addition was inferred from different Monday times.
+    // Each choice has to remain a personal quiz after the other copy returns.
+    #[test]
+    fn an_ambiguous_added_date_offers_its_own_times() {
+        let (source, id) = added_seminar("added-choice");
+        let old = mark_old_date(&source, &id);
+        let early = meetings_edit(Device::A, &old, |m| {
+            let mut first = m[0].clone();
+            first["startTime"] = json!("07:00");
+            first["endTime"] = json!("08:40");
+            m.as_array_mut().unwrap().insert(0, first);
+        });
+        let a = replica_of("added-choice-a", &early);
+        let b = replica_of("added-choice-b", &old);
+        let merged = cloud::merge(
+            &a.store.export_document().unwrap(),
+            &b.store.export_document().unwrap(),
+        );
+        for (i, start) in ["07:00", "08:50"].into_iter().enumerate() {
+            let device = replica_of(&format!("added-choice-{i}"), &merged);
+            let view = device.read_back().unwrap();
+            let reviews = occurrence::session_reviews(&view.workspace, &view.school).unwrap();
+            assert_eq!(reviews.len(), 1);
+            let choices: Vec<_> = reviews[0]
+                .candidates
+                .iter()
+                .map(|c| (c.date.as_str(), c.start_time.as_str()))
+                .collect();
+            assert_eq!(choices, [(EXTRA, "07:00"), (EXTRA, "08:50")]);
+            attach_waiting_change(&device, start);
+            device.store.merge_cloud_data(&merged, CloudSync).unwrap();
+            let result = merged_on_a_third_device(&device, &a, &format!("added-choice-again-{i}"));
+            assert_eq!(
+                extra(&result, &id),
+                (vec![(start.into(), ClassStatus::Quiz)], 0)
+            );
+        }
+    }
+
     fn keep_monday(a: &WorkspaceService, key: &str) -> Day {
         let before = a.read_back().unwrap();
         assert_eq!(waiting(&before), 1);
@@ -4327,64 +4447,6 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
                 ("08:50".to_owned(), Some(occurrence::SessionMark::Class)),
             ]
         );
-        assert!(occurrence::session_reviews(&view.workspace, &view.school)
-            .unwrap()
-            .is_empty());
-    }
-}
-
-/// Two devices hold a class date the person added with a quiz on it. One,
-/// still on the old version, takes the date out; the other converts its old
-/// copy. The quiz goes with the date: no lesson comes back that day.
-#[test]
-fn a_quiz_on_an_added_date_taken_out_goes_with_the_date() {
-    let (a, id, _) = device_with_seminar("taken-out-a");
-    let date = "2026-04-14";
-    let overlay = a
-        .store
-        .put_user_record(
-            "course_overrides",
-            json!({"courseId":id,"sourceKey":id,"extraClasses":[date]}),
-        )
-        .unwrap();
-    a.store
-        .put_user_record(
-            "schedule_overrides",
-            json!({"targetKey":format!("{id}-extra-{date}"),"targetKind":"course","mark":"quiz","hidden":false}),
-        )
-        .unwrap();
-    let old = a.store.export_document().unwrap();
-    a.store
-        .put_user_record(
-            "course_overrides",
-            json!({"id":overlay["id"],"courseId":id,"sourceKey":id,"extraClasses":[]}),
-        )
-        .unwrap();
-    a.store
-        .convert_legacy_sessions(store::WorkspaceChangeSource::Scheduler)
-        .unwrap();
-    let that_day = |view: &ReadBack| {
-        lesson_plan::course_classes(&view.workspace, &view.school, &id)
-            .unwrap()
-            .into_iter()
-            .filter(|class| class.date == date)
-            .count()
-    };
-    assert_eq!(that_day(&a.read_back().unwrap()), 0);
-    let b = replica_of("taken-out-b", &old);
-    assert_eq!(that_day(&b.read_back().unwrap()), 1);
-    let a_doc = a.store.export_document().unwrap();
-    let b_doc = b.store.export_document().unwrap();
-    let mut views = vec![merged_on_a_third_device(&a, &b, "taken-out-c")];
-    for (device, doc) in [(&a, &b_doc), (&b, &a_doc)] {
-        device
-            .store
-            .merge_cloud_data(doc, store::WorkspaceChangeSource::CloudSync)
-            .unwrap();
-        views.push(device.read_back().unwrap());
-    }
-    for view in &views {
-        assert_eq!(that_day(view), 0, "the taken-out date came back");
         assert!(occurrence::session_reviews(&view.workspace, &view.school)
             .unwrap()
             .is_empty());

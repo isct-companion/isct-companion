@@ -17,7 +17,7 @@ use crate::workspace::contracts::ScheduleChange;
 use crate::workspace::fields::CONVERSION_MARK;
 use crate::workspace::records::not_deleted;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a stored row says of its writes, as a merge reads it
 /// (`merge::edit_history::written`): when each unit was last written, a
@@ -206,30 +206,30 @@ impl<'a> Stored<'a> {
         Ok(row)
     }
 
-    /// The removed record of the old change `key` of a date `date` of
-    /// `course` the person took out before converting: removed when they
-    /// took it out. None where the date left the list another way.
-    pub(super) fn withdrawal(
+    /// A pre-upgrade change can reach this device after its date was
+    /// converted. Only the exact record made from that date can place it.
+    pub(super) fn converted_date(
         &self,
-        key: &str,
         course: &str,
-        date: &str,
-    ) -> Result<Option<Value>, RuleError> {
+        key: &str,
+    ) -> Result<Option<String>, RuleError> {
+        let Some(date) = key
+            .strip_prefix(course)
+            .and_then(|s| s.strip_prefix("-extra-"))
+        else {
+            return Ok(None);
+        };
         let Some((row, history)) = self.overlay(course) else {
             return Ok(None);
         };
-        let mut listed = row["extraClasses"].as_array().into_iter().flatten();
-        let taken_out = history
+        if !history
             .fields
             .get(&format!("extraClasses/{date}"))
-            .filter(|at| !by_conversion(at));
-        match taken_out {
-            Some(at) if !listed.any(|item| item.as_str() == Some(date)) => {
-                let source = self.identity(&Origin::Change { key: key.into() });
-                self.removal(&source, course, at, None)
-            }
-            _ => Ok(None),
+            .is_some_and(by_conversion)
+        {
+            return Ok(None);
         }
+        record_id(&added(row["id"].as_str().unwrap_or(course), date)).map(Some)
     }
 
     /// A removed record for each old input the person took back before
@@ -238,27 +238,9 @@ impl<'a> Stored<'a> {
     /// of the input makes a record of the same id, which the removal
     /// outranks where it is the later. A removal the conversion made is no
     /// one's (`conversion_time`).
-    pub(super) fn withdrawn(&self) -> Result<Vec<Value>, RuleError> {
+    pub(super) fn withdrawn(&self, retire: &mut BTreeSet<String>) -> Result<Vec<Value>, RuleError> {
         let mut removed = Vec::new();
-        for (row, history) in &self.stored.schedule_overrides {
-            let (Some(at), Some(id)) = (&history.deleted, row["id"].as_str()) else {
-                continue;
-            };
-            let names_session = serde_json::from_value::<ScheduleChange>(row.clone())
-                .is_ok_and(|change| change.names_session());
-            if by_conversion(at) || !names_session {
-                continue;
-            }
-            let key = row["targetKey"].as_str().unwrap_or_default();
-            let course = row["courseId"]
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| self.course_of(key));
-            if let Some(course) = course {
-                let deleted = row["deletedAt"].as_str().map(str::to_owned);
-                removed.extend(self.removal(&changed(id), &course, at, deleted)?);
-            }
-        }
+        let mut dates = BTreeMap::new();
         for (row, history) in &self.stored.course_overrides {
             let (Some(id), Some(course)) = (row["id"].as_str(), row["courseId"].as_str()) else {
                 continue;
@@ -275,7 +257,40 @@ impl<'a> Stored<'a> {
                 if still || by_conversion(at) {
                     continue;
                 }
+                dates.insert(format!("{course}-extra-{date}"), (course, at));
                 removed.extend(self.removal(&added(id, date), course, at, None)?);
+            }
+        }
+        // A date takes its dependent change with it, even if the conversion
+        // already retired the old row. The row still gives us the exact id.
+        for (row, history) in &self.stored.schedule_overrides {
+            let (Some(id), Some(key)) = (row["id"].as_str(), row["targetKey"].as_str()) else {
+                continue;
+            };
+            let date = dates.get(key).copied();
+            let deleted = history.deleted.as_ref().filter(|at| !by_conversion(at));
+            if date.is_none() && deleted.is_none() {
+                continue;
+            }
+            if !serde_json::from_value::<ScheduleChange>(row.clone())
+                .is_ok_and(|change| change.names_session())
+            {
+                continue;
+            }
+            if let Some((course, at)) = date {
+                retire.insert(key.to_owned());
+                if deleted.is_none_or(|later| later <= at) {
+                    removed.extend(self.removal(&changed(id), course, at, None)?);
+                    continue;
+                }
+            }
+            let course = row["courseId"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| self.course_of(key));
+            if let (Some(course), Some(at)) = (course, deleted) {
+                let when = row["deletedAt"].as_str().map(str::to_owned);
+                removed.extend(self.removal(&changed(id), &course, at, when)?);
             }
         }
         Ok(removed)

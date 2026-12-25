@@ -27,6 +27,14 @@ pub enum Issue {
     Occupied,
 }
 
+impl Issue {
+    /// Only a placement choice for an added lesson stays an addition.
+    /// An occupied lesson may instead be attached to a published one.
+    pub(super) fn chooses_addition(&self, target: Target) -> bool {
+        target.added && *self == Self::Ambiguous
+    }
+}
+
 /// The reader can show the prior base and the person's value even if the
 /// published lesson has gone. Neighbours are context, never part of its key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +99,7 @@ impl Base {
         }
     }
 
-    fn review(&self, key: Target, d: &Delta, issue: Issue) -> Checked<Conflict> {
+    fn review(&self, user: &UserEdits, key: Target, d: &Delta, issue: Issue) -> Checked<Conflict> {
         let target = self.target_of(key);
         let span = target.span(&self.clock)?;
         // Where the change would take the lesson, a marked exam's own date
@@ -110,7 +118,25 @@ impl Base {
                 ranked.push((!overlaps(dest, other), distance, s));
             }
         };
-        if matches!(issue, Issue::Missing | Issue::Occupied | Issue::Ambiguous) {
+        if issue.chooses_addition(key) {
+            // These are alternative times of the person's own class. The
+            // published timetable supplies context but cannot name that class.
+            let mut times = BTreeMap::new();
+            for at in user
+                .placed
+                .get(&key)
+                .into_iter()
+                .flatten()
+                .filter(|at| at.added)
+            {
+                if let Ok(span) = at.slot.span(&self.clock) {
+                    let mut lesson = Lesson::empty(at.slot);
+                    d.apply_fields(&mut lesson);
+                    times.insert(span, lesson);
+                }
+            }
+            candidates.extend(times.into_values());
+        } else if matches!(issue, Issue::Missing | Issue::Occupied | Issue::Ambiguous) {
             // Do not widen a window using the current array positions. Use
             // the fences from when the person actually saw the lesson: one
             // recorded as none was the term's edge; one that is gone since
@@ -274,7 +300,7 @@ impl Base {
             // The school moved the lesson where the person did: they agree.
             None if self.agrees_with_move(d, target)? => {}
             None => {
-                let review = self.review(key, d, Issue::Missing)?;
+                let review = self.review(user, key, d, Issue::Missing)?;
                 if !d.hidden() || !review.candidates.is_empty() {
                     agenda.conflicts.push(review);
                 }
@@ -330,11 +356,13 @@ impl Base {
             if unsure || !key.added && claims.get(&target) != Some(&1) {
                 agenda
                     .conflicts
-                    .push(self.review(key, d, Issue::Ambiguous)?);
+                    .push(self.review(user, key, d, Issue::Ambiguous)?);
                 continue;
             }
             if blocked.contains(&key) {
-                agenda.conflicts.push(self.review(key, d, Issue::Occupied)?);
+                agenda
+                    .conflicts
+                    .push(self.review(user, key, d, Issue::Occupied)?);
                 continue;
             }
             let Some(lesson) = self.baseline(key, d, user, &mut agenda)? else {
@@ -353,7 +381,7 @@ impl Base {
             if !changed.is_empty() {
                 agenda
                     .conflicts
-                    .push(self.review(key, d, Issue::Fields(changed))?);
+                    .push(self.review(user, key, d, Issue::Fields(changed))?);
             }
             visible.insert(
                 at,
@@ -389,7 +417,7 @@ impl Base {
             if !open.is_empty() && visible.contains_key(&key) {
                 agenda
                     .conflicts
-                    .push(self.review(key, &d, Issue::Unsettled(open))?);
+                    .push(self.review(user, key, &d, Issue::Unsettled(open))?);
             }
         }
         let mut sorted = visible

@@ -311,6 +311,11 @@ impl UserEdits {
         d.edit_fields(&draft, &form.seen, &form.previous)?;
         d.apply(form.seen.clone()).validate()?;
         d.nearby.get_or_insert(form.nearby);
+        // A deleted addition can leave dependent records without presence.
+        // A new addition must never adopt their id or revive their fields.
+        if form.added && self.records.values().any(|r| r.target == target) {
+            return Ok(self.within(|at| *at != target).put(target, d));
+        }
         Ok(self.put(target, d))
     }
 
@@ -633,16 +638,24 @@ impl Base {
         observed: &Conflict,
         slot: Slot,
     ) -> Checked<UserEdits> {
-        let d = fresh.prior.clone();
+        let mut d = fresh.prior.clone();
         if d != observed.prior || fresh.issue != observed.issue {
             return Err(stale());
         }
         let chosen = fresh.choice(observed, slot)?;
+        let from = fresh.reference.target();
         let to = Target {
             slot: chosen.when,
-            added: false,
+            added: fresh.issue.chooses_addition(from),
         };
-        self.relocate(user, fresh.reference.target(), to, d.attached(chosen))
+        if to.added {
+            // Only the original time changes. The mark, room and presence
+            // are still the person's own, even when they match the preview.
+            rebase(&mut d.when, &to.slot);
+        } else {
+            d = d.attached(chosen);
+        }
+        self.relocate(user, from, to, d)
     }
 
     /// The person's change to `from` moved to the lesson `to`, by their own

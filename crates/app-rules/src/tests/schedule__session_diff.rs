@@ -465,6 +465,24 @@ fn inverse_drafts_collapse_and_synced_clears_keep_old_edits_out() {
             added: true
         }
     );
+
+    // A sync may leave only a dependent field of the old addition.
+    // Adding a class at the same time starts with a new record.
+    let mut rows = stored(&added, "other");
+    let extra = rows
+        .iter_mut()
+        .find(|row| row["target"]["added"] == true)
+        .unwrap();
+    extra.as_object_mut().unwrap().remove("presence");
+    let partial = synced(&[rows]);
+    assert_eq!(partial, u);
+    let new = partial
+        .change(&b.extra(&partial, at(2)).unwrap(), Draft::default())
+        .unwrap();
+    let (put, deleted) = writes(&partial, &new);
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(put.len(), 1);
+    assert!(put[0].0.is_none() && put[0].1.get("room").is_none());
 }
 
 #[test]
