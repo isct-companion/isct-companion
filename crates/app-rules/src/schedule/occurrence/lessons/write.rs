@@ -178,6 +178,27 @@ fn no_class() -> RuleError {
     RuleError::InvalidInput("Choose a class session.".into())
 }
 
+/// The mark the lesson `at` shows: the person's, else the published one.
+fn shown_mark(base: &Base, user: &UserEdits, at: Target) -> SessionMark {
+    user.changes
+        .get(&at)
+        .and_then(|d| d.mark.as_ref().map(|mark| mark.mine))
+        .or_else(|| base.get(at.slot).filter(|_| !at.added).map(|l| l.mark))
+        .unwrap_or(SessionMark::Class)
+}
+
+/// An exam or a quiz has a room of its own (`SessionChange::Exam`), not a
+/// class room: the room form and its write both refuse it.
+pub(crate) fn keeps_own_room(mark: SessionMark) -> bool {
+    matches!(mark, SessionMark::Exam | SessionMark::Quiz)
+}
+
+pub(crate) fn exam_room() -> RuleError {
+    RuleError::InvalidInput(
+        "An exam or a quiz keeps its own room: change it with the exam's form.".into(),
+    )
+}
+
 /// The course's published lessons over the dates a read of `date` reaches,
 /// and the block of its usual class that weekday (or its first meeting),
 /// where an added date is drawn.
@@ -265,12 +286,7 @@ fn change_lesson(
     {
         form = form.seeing_room(seen);
     }
-    let shown_mark = user
-        .changes
-        .get(&at)
-        .and_then(|d| d.mark.as_ref().map(|mark| mark.mine))
-        .or_else(|| base.get(at.slot).filter(|_| !at.added).map(|l| l.mark))
-        .unwrap_or(SessionMark::Class);
+    let shown_mark = shown_mark(base, user, at);
     let draft = match change {
         SessionChange::Mark(mark) => mark_draft(mark),
         SessionChange::Unmark => Draft {
@@ -279,9 +295,8 @@ fn change_lesson(
             ..Draft::default()
         },
         SessionChange::Room { room, .. } => {
-            // An exam or a quiz has a room of its own (`Exam`).
-            if matches!(shown_mark, SessionMark::Exam | SessionMark::Quiz) {
-                return Err(no_class());
+            if keeps_own_room(shown_mark) {
+                return Err(exam_room());
             }
             let room = room.trim().to_owned();
             Draft {
@@ -361,6 +376,8 @@ pub fn session_undo(workspace: &Value, done: &SessionWrite) -> Result<SessionWri
 pub(crate) struct ResolvedSession {
     pub template: Occurrence,
     pub own_room: Option<String>,
+    /// The mark the lesson shows, the person's included.
+    pub mark: SessionMark,
 }
 
 /// The class session `key` names, read as the agenda reads it.
@@ -384,7 +401,12 @@ pub(crate) fn resolved_session(
             .get(&at)
             .and_then(|d| d.room.as_ref())
             .and_then(|room| room.mine.clone());
-        return Ok(Some(ResolvedSession { template, own_room }));
+        let mark = shown_mark(&lessons.base, &lessons.user, at);
+        return Ok(Some(ResolvedSession {
+            template,
+            own_room,
+            mark,
+        }));
     }
     Ok(None)
 }

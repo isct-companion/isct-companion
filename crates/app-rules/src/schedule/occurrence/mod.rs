@@ -19,7 +19,7 @@ pub use lessons::{
     review_write, session_reviews, session_undo, session_write, stamps, LegacyRows, RecordWrites,
     SessionChange, SessionConversion, SessionWrite, StoredHistory, StoredRow,
 };
-pub(crate) use lessons::{recorded_lessons, resolved_session};
+pub(crate) use lessons::{exam_room, keeps_own_room, recorded_lessons, resolved_session};
 mod planning;
 #[cfg(any(test, feature = "agent"))]
 pub mod problems;

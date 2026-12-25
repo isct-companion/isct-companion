@@ -2221,6 +2221,28 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     assert_eq!(form.school_room.as_deref(), Some("W8E-307"));
     assert_eq!(form.conflict, None);
 
+    // A quiz keeps its own room: neither the class room form nor its write
+    // takes it, and both say why.
+    let mark = |mark: &str| {
+        mac.apply(WorkspaceIntent::MarkSession {
+            key: second.clone(),
+            mark: mark.into(),
+        })
+        .unwrap();
+    };
+    mark("quiz");
+    let query = app_rules::views::query::WorkspaceQuery::ClassRoom {
+        key: second.clone(),
+    };
+    let quiz = mac.read_back().unwrap();
+    let refused = crate::read_models::schedule::query(&quiz.workspace, &quiz.school, query)
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("own room"), "{refused}");
+    let write = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap_err();
+    assert!(write.to_string().contains("own room"), "{write}");
+    mark("class");
+
     // One class alone has its own, also beside a mark, until it is set to the
     // weekly one again.
     let once = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap();

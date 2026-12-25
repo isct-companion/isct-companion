@@ -19,11 +19,11 @@ pub use converted::{conversion_time, stamps, LegacyRows, StoredHistory, StoredRo
 pub use legacy::{convert_legacy_sessions, SessionConversion};
 pub(crate) use recorded::recorded_lessons;
 pub use review::{review_write, session_reviews};
-pub(crate) use write::resolved_session;
 pub use write::{
     class_days_write, own_room, person_layer, session_undo, session_write, RecordWrites,
     SessionChange, SessionWrite,
 };
+pub(crate) use write::{exam_room, keeps_own_room, resolved_session};
 
 use super::contracts::{Occurrence, OccurrenceKind, SessionMark};
 use super::sessions::{key_date, weekly_session, CourseSessions};

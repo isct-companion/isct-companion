@@ -9,7 +9,7 @@
 //! session's other changes (`scheduleOverrides`).
 use crate::error::RuleError;
 use crate::rooms::{RoomTable, Rooms};
-use crate::schedule::occurrence::{resolved_session, weekly_meeting};
+use crate::schedule::occurrence::{exam_room, keeps_own_room, resolved_session, weekly_meeting};
 use crate::text::merge::{three_way, Changed};
 use crate::workspace::contracts::{Course, Meeting};
 use crate::workspace::records::{array, text, visible_by_id};
@@ -143,6 +143,11 @@ pub(crate) fn class_room(
     // The class as the agenda finds it, and the room set for it alone, the
     // person's session record's (slotledger `ftq4h5`).
     let resolved = resolved_session(workspace, rooms, key)?.ok_or_else(no_class)?;
+    // The agenda offers no room form for an exam or a quiz either
+    // (`Occurrence::room_editable`).
+    if keeps_own_room(resolved.mark) {
+        return Err(exam_room());
+    }
     let (session, own) = (resolved.template, resolved.own_room);
     let weekly = weekly_meeting(workspace, rooms, key)?
         .filter(|(course, meeting)| course.is_own() || slot_key(meeting).is_some());
