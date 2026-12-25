@@ -2,21 +2,7 @@ use super::*;
 fn frame(usable: impl Fn(usize) -> bool, marker: u8) -> MatrixCaptureFrame {
     MatrixCaptureFrame {
         frame_id: marker.into(),
-        quads: (0..CELLS)
-            .map(|i| {
-                let x = (i % 10) as f64 / 10.;
-                let y = (i / 10) as f64 / 7.;
-                [
-                    MatrixPoint { x, y },
-                    MatrixPoint { x: x + 0.09, y },
-                    MatrixPoint {
-                        x: x + 0.09,
-                        y: y + 0.13,
-                    },
-                    MatrixPoint { x, y: y + 0.13 },
-                ]
-            })
-            .collect(),
+        quads: crate::test_support::grid(),
         glyphs: (0..CELLS)
             .map(|i| MatrixCaptureGlyph {
                 gray: vec![marker; GRAY_PIXELS],

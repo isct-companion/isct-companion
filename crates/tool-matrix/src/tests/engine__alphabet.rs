@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::alphabet;
 use image::{Rgb, RgbImage};
 
 fn jpeg(picture: &RgbImage) -> Vec<u8> {
@@ -7,11 +8,6 @@ fn jpeg(picture: &RgbImage) -> Vec<u8> {
         .write_to(&mut encoded, image::ImageFormat::Jpeg)
         .unwrap();
     encoded.into_inner()
-}
-
-/// The fixture card prints A to Z over and over.
-fn alphabet(cell: usize) -> char {
-    (b'A' + (cell % 26) as u8) as char
 }
 
 /// Every cell is read, with confidence, as the letter printed there.
