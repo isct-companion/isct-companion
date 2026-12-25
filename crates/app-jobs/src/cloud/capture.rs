@@ -17,13 +17,15 @@ impl CloudSync {
             .await?
     }
 
-    /// Local content changed: a pass a few seconds on captures it, so a
-    /// burst of commits makes one capture.
+    /// PlanEngine owns the timer. Every save restarts the quiet period.
     pub(crate) fn request_capture(&self) {
-        let soon = app_infra::clock::now() + CAPTURE_DELAY;
         if let Ok(mut at) = self.0.capture_at.lock() {
-            *at = Some(at.map_or(soon, |at| at.min(soon)));
+            *at = Some(app_infra::clock::now() + CAPTURE_DELAY);
         }
+    }
+
+    pub(super) fn capture_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.0.capture_at.lock().ok().and_then(|at| *at)
     }
 
     pub(super) async fn capture_inner(

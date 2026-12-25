@@ -22,16 +22,71 @@ fn event_ids(document: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn save(
+    document: Value,
+    device: &str,
+    name: Option<&str>,
+    current: Option<&CloudWorkspaceFile>,
+) -> Result<CloudWorkspaceFile, DocumentError> {
+    make_workspace_file(
+        document,
+        device,
+        name,
+        current,
+        UploadKind::Sync,
+        app_infra::clock::now(),
+    )
+}
+
 fn days_ago(file: &mut CloudWorkspaceFile, days: i64) {
     file.updated_at = (app_infra::clock::now() - chrono::Duration::days(days)).to_rfc3339();
 }
 
+fn saved_edits(file: &CloudWorkspaceFile) -> Vec<i64> {
+    file.previous
+        .iter()
+        .map(|old| old.document["edit"].as_i64().unwrap())
+        .collect()
+}
+
+#[test]
+fn the_history_window_runs_from_the_first_overwrite_across_devices() {
+    use chrono::Duration;
+    let start = app_infra::clock::now();
+    let write = |edit, seconds, device, remote: &CloudWorkspaceFile| {
+        make_workspace_file(
+            json!({"edit":edit}),
+            device,
+            None,
+            Some(remote),
+            UploadKind::Sync,
+            start + Duration::seconds(seconds),
+        )
+        .unwrap()
+    };
+    let mut file = save(json!({"edit":0}), "Phone", None, None).unwrap();
+    days_ago(&mut file, 10);
+    for (edit, seconds, device, expected) in [
+        (1, 0, "Phone", vec![0]),
+        (2, 299, "Mac", vec![0]),
+        (3, 300, "Phone", vec![2, 0]),
+        (4, 301, "Mac", vec![2, 0]),
+        // A writer behind the last one must not discard the newer copy.
+        (5, 300, "Phone", vec![4, 2, 0]),
+    ] {
+        file = write(edit, seconds, device, &file);
+        assert_eq!(saved_edits(&file), expected, "after edit {edit}");
+        assert_eq!(file.document["edit"], edit);
+    }
+}
+
 #[test]
 fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
-    let mut file = make_workspace_file(json!({"edit":0}), "Phone", Some("Phone"), None).unwrap();
+    let mut file = save(json!({"edit":0}), "Phone", Some("Phone"), None).unwrap();
     days_ago(&mut file, 60);
+    let start = app_infra::clock::now();
     for edit in 1..=45 {
-        if edit > 1 {
+        if edit >= 39 {
             file.updated_at = match edit {
                 40 => "unknown",
                 41 => "2099-01-01T12:00:00Z",
@@ -39,14 +94,19 @@ fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
             }
             .to_string();
         }
-        file =
-            make_workspace_file(json!({"edit":edit}), "Phone", Some("Phone"), Some(&file)).unwrap();
-        let kept = file
-            .previous
-            .iter()
-            .map(|old| old.document["edit"].as_i64().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(kept, ((edit - 20).max(0)..edit).rev().collect::<Vec<_>>());
+        file = make_workspace_file(
+            json!({"edit":edit}),
+            "Phone",
+            Some("Phone"),
+            Some(&file),
+            UploadKind::Sync,
+            start + chrono::Duration::minutes(5 * edit),
+        )
+        .unwrap();
+        assert_eq!(
+            saved_edits(&file),
+            ((edit - 20).max(0)..edit).rev().collect::<Vec<_>>()
+        );
     }
     assert_eq!(file.version_document(26).unwrap()["edit"], 25);
     assert!(file.version_document(25).is_none());
@@ -58,18 +118,17 @@ fn keep_the_last_twenty_revisions_even_with_equal_missing_or_skewed_dates() {
 
 #[test]
 fn retained_history_stays_flat_and_restore_rotates_current() {
-    let mut file = make_workspace_file(json!({"value":1}), "Laptop", Some("Laptop"), None).unwrap();
+    let mut file = save(json!({"value":1}), "Laptop", Some("Laptop"), None).unwrap();
     days_ago(&mut file, 6);
     for value in 2..=6 {
-        file = make_workspace_file(json!({"value":value}), "Phone", Some("Phone"), Some(&file))
-            .unwrap();
+        file = save(json!({"value":value}), "Phone", Some("Phone"), Some(&file)).unwrap();
         days_ago(&mut file, 7 - value);
         assert_eq!(file.previous.len(), (value - 1) as usize);
         assert!(file.previous.iter().all(|old| old.previous.is_empty()));
     }
     assert_eq!(file.previous[0].document["value"], 5);
     assert_eq!(file.previous[1].document["value"], 4);
-    let restored = make_workspace_file(
+    let restored = save(
         file.previous[1].document.clone(),
         "Laptop",
         Some("Laptop"),
@@ -81,18 +140,17 @@ fn retained_history_stays_flat_and_restore_rotates_current() {
     assert_eq!(restored.previous.len(), 6);
     let mut skewed = restored.clone();
     days_ago(&mut skewed, 90);
-    let next = make_workspace_file(json!({"value":7}), "Laptop", None, Some(&skewed)).unwrap();
-    assert_eq!(next.previous[0].document, skewed.document); // conditional-write baseline survives clock skew
+    let next = save(json!({"value":7}), "Laptop", None, Some(&skewed)).unwrap();
+    assert_eq!(next.previous[0].document, skewed.document); // a skewed clock starts a fresh group
 }
 
 #[test]
 fn an_envelope_that_would_not_fit_drops_its_oldest_history_first() {
     let large = "x".repeat(MAX_DOCUMENT_BYTES / 3);
-    let mut file =
-        make_workspace_file(json!({"value":0,"pad":large}), "Laptop", None, None).unwrap();
+    let mut file = save(json!({"value":0,"pad":large}), "Laptop", None, None).unwrap();
     for value in 1..=3 {
         days_ago(&mut file, 4 - value);
-        file = make_workspace_file(
+        file = save(
             json!({"value":value,"pad":large}),
             "Laptop",
             None,
@@ -153,14 +211,14 @@ impl WorkspaceTransport for ConflictOnce {
 
 #[tokio::test]
 async fn conflict_retry_merges_the_new_remote_before_writing() {
-    let first = make_workspace_file(
+    let first = save(
         document(json!([event("first-remote")])),
         "remote",
         None,
         None,
     )
     .unwrap();
-    let mut replacement = make_workspace_file(
+    let mut replacement = save(
         document(json!([event("outdated")])),
         "remote",
         None,
@@ -189,6 +247,7 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
         &document(json!([event("local")])),
         "local-device",
         Some("Laptop"),
+        UploadKind::Sync,
     )
     .await
     .unwrap();
@@ -209,7 +268,7 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
 async fn exhausted_remote_revision_returns_before_writing() {
     let original = document(json!([]));
     let normalized = cloud::merge(&original, &original);
-    let mut remote = make_workspace_file(normalized.clone(), "remote", None, None).unwrap();
+    let mut remote = save(normalized.clone(), "remote", None, None).unwrap();
     remote.revision = u64::MAX;
     let transport = ConflictOnce {
         state: Mutex::new(ConflictState {
@@ -226,6 +285,7 @@ async fn exhausted_remote_revision_returns_before_writing() {
         &normalized,
         "local-device",
         Some("Laptop"),
+        UploadKind::Sync,
     )
     .await
     .unwrap();
@@ -238,6 +298,7 @@ async fn exhausted_remote_revision_returns_before_writing() {
         &document(json!([event("local")])),
         "local-device",
         Some("Laptop"),
+        UploadKind::Sync,
     )
     .await
     .unwrap_err();
@@ -293,12 +354,22 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
     // First copy: created only if nothing exists, then a second device's
     // edit is conditional on the tag of the copy it read.
     cloud
-        .merge_and_push(provider, &document(json!([event("mac")])), "mac")
+        .merge_and_push(
+            provider,
+            &document(json!([event("mac")])),
+            "mac",
+            UploadKind::Sync,
+        )
         .await
         .unwrap();
     let stale = cloud.transport().read(provider).await.unwrap().unwrap();
     let merged = cloud
-        .merge_and_push(provider, &document(json!([event("phone")])), "phone")
+        .merge_and_push(
+            provider,
+            &document(json!([event("phone")])),
+            "phone",
+            UploadKind::Sync,
+        )
         .await
         .unwrap();
     assert_eq!(event_ids(&merged), ["mac", "phone"]);
@@ -336,13 +407,17 @@ async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites
             tag: "tag-0".into(),
         })
     };
-    let mut older =
-        make_workspace_file(document(json!([event("old")])), "old-app", None, None).unwrap();
+    let mut older = save(document(json!([event("old")])), "old-app", None, None).unwrap();
     older.format_version = 2;
     let cloud = DocumentCloud::new(TaggedWorkspace::new(Objects::default()), None);
     *cloud.transport().store().stored.lock().unwrap() = stored(&older);
     cloud
-        .merge_and_push(provider, &document(json!([event("new")])), "new-app")
+        .merge_and_push(
+            provider,
+            &document(json!([event("new")])),
+            "new-app",
+            UploadKind::Sync,
+        )
         .await
         .unwrap();
     let written = cloud.transport().read(provider).await.unwrap().unwrap();
@@ -364,6 +439,7 @@ async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites
         &document(json!([event("stale")])),
         "old-app",
         None,
+        UploadKind::Sync,
     )
     .await
     .unwrap_err();

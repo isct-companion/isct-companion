@@ -16,7 +16,7 @@ mod state;
 
 pub use duty::{Cloud, CloudSlot};
 pub use error::CloudSyncError;
-pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport};
+pub use ports::{CloudFuture, CloudServices, CloudSignIn, CloudTransport, UploadKind};
 pub use state::{
     CloudHistoryEntry, CloudProvider, CloudVersion, Delivery, DeliveryStatus, Direction,
     FormatMismatch, ProviderState, RestorePreview, SyncState, Task,
@@ -171,7 +171,7 @@ impl CloudSync {
                             delivery.retry_at = 0;
                         }
                     }
-                    journal.request(document, direction)
+                    journal.request(document, direction, UploadKind::Sync)
                 })?;
                 service.publish(&services)?;
                 service.resume_inner(&services).await

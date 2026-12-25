@@ -2,7 +2,7 @@
 //! kept as one record in a file of its own (`app_local::store::record_file`).
 use super::{
     history::history, CloudProvider, CloudSyncError, CloudVersion, Delivery, DeliveryStatus,
-    Direction, ProviderState, SyncState, Task,
+    Direction, ProviderState, SyncState, Task, UploadKind,
 };
 use app_local::store::record_file;
 use app_rules::merge::cloud;
@@ -16,6 +16,8 @@ pub(super) struct Job {
     pub(super) document: Value,
     #[serde(default)]
     pub(super) manual: bool,
+    #[serde(default)]
+    pub(super) kind: UploadKind,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +92,7 @@ impl Journal {
             self.jobs.push(Job {
                 document,
                 manual: false,
+                kind: UploadKind::Sync,
                 task: Task {
                     id: uuid::Uuid::now_v7().to_string(),
                     direction,
@@ -106,12 +109,16 @@ impl Journal {
         &mut self,
         document: Value,
         direction: Direction,
+        kind: UploadKind,
     ) -> Result<(), CloudSyncError> {
         let requested = version(&document)?;
         self.enqueue(document, direction)?;
         for job in &mut self.jobs {
             if job.task.direction == direction && job.task.version == requested {
                 job.manual = true;
+                if kind == UploadKind::Restore {
+                    job.kind = kind;
+                }
             }
         }
         Ok(())
@@ -152,6 +159,9 @@ impl Journal {
             let job = &self.jobs[*index];
             combined.document = cloud::merge(&combined.document, &job.document);
             combined.manual |= job.manual;
+            if job.kind == UploadKind::Restore {
+                combined.kind = job.kind;
+            }
             for delivery in &job.task.deliveries {
                 if delivery.status != DeliveryStatus::Pending {
                     continue;

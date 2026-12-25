@@ -56,16 +56,13 @@ impl CloudSync {
         }
         self.services()?;
         let now = app_infra::clock::now();
-        if let Some(at) = self.0.capture_at.lock().ok().and_then(|at| *at) {
-            return Some(at);
-        }
-        let queue = self
+        // A burst of local edits must not postpone retries or remote checks.
+        let capture = self.capture_at();
+        let (queue, automatic) = self
             .0
             .journal
-            .read(|journal| queue_due(journal, now))
-            .ok()
-            .flatten();
-        let automatic = self.state().map(|state| state.automatic).unwrap_or(false);
+            .read(|journal| (queue_due(journal, now), journal.state.automatic))
+            .unwrap_or_default();
         let remote = automatic
             .then(|| {
                 self.0
@@ -79,7 +76,7 @@ impl CloudSync {
                     })
             })
             .flatten();
-        [queue, remote].into_iter().flatten().min()
+        [capture, queue, remote].into_iter().flatten().min()
     }
 
     /// One automatic pass: the queue, then a capture when local content

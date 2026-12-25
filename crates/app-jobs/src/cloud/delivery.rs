@@ -60,7 +60,7 @@ impl CloudSync {
             self.remote(
                 services
                     .transport
-                    .merge_and_push(provider, &source, &device),
+                    .merge_and_push(provider, &source, &device, job.kind),
                 CloudSyncError::Interrupted,
             )
             .await?

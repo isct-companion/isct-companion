@@ -75,6 +75,7 @@ impl CloudTransport for NoopCloud {
         _provider: CloudProvider,
         document: &'a serde_json::Value,
         _device: &'a str,
+        _kind: app_jobs::cloud::UploadKind,
     ) -> CloudFuture<'a, serde_json::Value> {
         Box::pin(async move { Ok(document.clone()) })
     }
@@ -121,6 +122,7 @@ impl CloudTransport for SilentCloud {
         _provider: CloudProvider,
         _document: &'a serde_json::Value,
         _device: &'a str,
+        _kind: app_jobs::cloud::UploadKind,
     ) -> CloudFuture<'a, serde_json::Value> {
         self.asked()
     }

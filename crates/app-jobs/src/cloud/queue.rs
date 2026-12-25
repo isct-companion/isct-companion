@@ -133,9 +133,18 @@ impl CloudSync {
                 && self.state()?.automatic
             {
                 let latest = snapshot(&services.backup).await?;
-                self.0
-                    .journal
-                    .change(|journal| journal.enqueue(latest, Direction::Upload))?;
+                self.0.journal.change(|journal| {
+                    if self
+                        .capture_at()
+                        .is_some_and(|at| at > app_infra::clock::now())
+                    {
+                        // Applying the reply observed the in-flight edits too.
+                        // Let the scheduled capture reconsider them after quiet.
+                        journal.observed.clear();
+                        return Ok(());
+                    }
+                    journal.enqueue(latest, Direction::Upload)
+                })?;
             }
         }
         self.0.journal.change(|journal| {

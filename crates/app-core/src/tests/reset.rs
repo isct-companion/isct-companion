@@ -378,6 +378,7 @@ impl app_jobs::cloud::CloudTransport for UntouchedCloud {
         _: CloudProvider,
         _: &'a Value,
         _: &'a str,
+        _: app_jobs::cloud::UploadKind,
     ) -> CloudFuture<'a, Value> {
         unreachable!("a reset writes no cloud")
     }

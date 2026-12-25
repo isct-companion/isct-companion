@@ -1,11 +1,12 @@
 //! Cloud workspace envelope, history, and optimistic merge ownership.
 
-use super::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion};
+use super::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion, UploadKind};
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode},
     merge::cloud,
     workspace::backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ const CLOUD_FORMAT_VERSION: u64 = 3;
 pub const CLOUD_FILE_NAME: &str = "IsctCompanion.json";
 /// Previous revisions per provider, in addition to the current copy.
 pub(super) const HISTORY_LIMIT: usize = 20;
+const HISTORY_WINDOW: chrono::Duration = chrono::Duration::minutes(5);
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
 /// Where Apple devices keep the workspace: one record in this container's
 /// private database, its envelope in an asset field. The Mac and iOS apps must
@@ -125,6 +127,10 @@ pub struct CloudWorkspaceFile {
     #[serde(skip)]
     tag: Option<String>,
     pub document: Value,
+    /// The first overwrite in the current group, shared by all writers.
+    /// Missing on older files and after an explicit restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history_started_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous: Vec<CloudWorkspaceFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -302,6 +308,7 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
         provider: CloudProvider,
         document: &'a Value,
         device: &'a str,
+        kind: UploadKind,
     ) -> CloudFuture<'a, Value> {
         Box::pin(async move {
             // Version lists name the writer; an unnamed device by its kind.
@@ -316,6 +323,7 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
                 document,
                 device,
                 Some(&device_name),
+                kind,
             )
             .await?)
         })
@@ -512,6 +520,7 @@ pub(crate) async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
     document: &Value,
     device: &str,
     device_name: Option<&str>,
+    kind: UploadKind,
 ) -> Result<Value, DocumentError> {
     for _ in 0..3 {
         let remote = transport.read(provider).await?;
@@ -529,7 +538,14 @@ pub(crate) async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
         }) {
             return Ok(merged);
         }
-        let file = make_workspace_file(merged.clone(), device, device_name, remote.as_ref())?;
+        let file = make_workspace_file(
+            merged.clone(),
+            device,
+            device_name,
+            remote.as_ref(),
+            kind,
+            app_infra::clock::now(),
+        )?;
         match transport.write(provider, &file, remote.as_ref()).await {
             Ok(()) => return Ok(merged),
             Err(DocumentError::Conflict) => continue,
@@ -559,6 +575,8 @@ fn make_workspace_file(
     device: &str,
     device_name: Option<&str>,
     remote: Option<&CloudWorkspaceFile>,
+    kind: UploadKind,
+    now: DateTime<Utc>,
 ) -> Result<CloudWorkspaceFile, DocumentError> {
     let revision = remote
         .map(|remote| {
@@ -574,18 +592,21 @@ fn make_workspace_file(
         format_version: CLOUD_FORMAT_VERSION,
         revision,
         version: cloud::version(&document).unwrap_or_default(),
-        updated_at: app_infra::clock::now().to_rfc3339(),
+        updated_at: now.to_rfc3339(),
         updated_by: device.into(),
         device_name: device_name.map(str::to_owned),
         siblings: Vec::new(),
         drive_files: Vec::new(),
         tag: None,
         document,
-        previous: rotate_versions(remote.filter(|file| !file.outdated())),
+        history_started_at: None,
+        previous: Vec::new(),
         checkpoints: Vec::new(),
     };
-    // Oldest history goes first when the envelope would not fit; the copy
-    // just replaced stays, since conditional writers compare against it.
+    if let Some(current) = remote.filter(|file| !file.outdated()) {
+        file.rotate_history(current, kind, now);
+    }
+    // Drop the oldest history first, keeping the latest recovery point.
     while file.previous.len() > 1
         && serde_json::to_vec(&file).map_or(0, |bytes| bytes.len()) > MAX_DOCUMENT_BYTES
     {
@@ -594,29 +615,50 @@ fn make_workspace_file(
     Ok(file)
 }
 
-// History lives in the same object as current, so an upload cannot rotate
-// history independently of the current document.
-fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFile> {
-    let Some(current) = current else {
-        return Vec::new();
-    };
-    // Conditional writes need the previous head first. Provider
-    // revisions also order copies made on devices with skewed clocks.
-    let mut history = current
-        .history()
-        .filter(|old| old.revision != current.revision)
-        .collect::<Vec<_>>();
-    history.sort_by_key(|old| std::cmp::Reverse(old.revision));
-    history.dedup_by_key(|old| old.revision);
-    std::iter::once(current)
-        .chain(history)
-        .take(HISTORY_LIMIT)
-        .map(flatten_history)
-        .collect()
+impl CloudWorkspaceFile {
+    /// Every write updates the head. Within a fixed window the recovery
+    /// point is the state before the first edit, even across devices.
+    fn rotate_history(&mut self, current: &Self, kind: UploadKind, now: DateTime<Utc>) {
+        let mut history = current
+            .history()
+            .filter(|old| old.revision < current.revision)
+            .collect::<Vec<_>>();
+        history.sort_by_key(|old| std::cmp::Reverse(old.revision));
+        history.dedup_by_key(|old| old.revision);
+
+        let ordinary = kind == UploadKind::Sync
+            && current.format_version == self.format_version
+            && current.document["schemaVersion"] == self.document["schemaVersion"]
+            && current.siblings.is_empty();
+        // When clocks disagree or a provider has no recovery point yet,
+        // keep the head we are about to replace.
+        let continuing = ordinary
+            && !history.is_empty()
+            && current.history_started_at.is_some_and(|start| {
+                now - start < HISTORY_WINDOW
+                    && current
+                        .updated_at
+                        .parse::<DateTime<Utc>>()
+                        .is_ok_and(|last| start <= last && last <= now)
+            });
+        self.history_started_at = if continuing {
+            current.history_started_at
+        } else {
+            ordinary.then_some(now)
+        };
+        self.previous = (!continuing)
+            .then_some(current)
+            .into_iter()
+            .chain(history)
+            .take(HISTORY_LIMIT)
+            .map(flatten_history)
+            .collect();
+    }
 }
 
 fn flatten_history(old: &CloudWorkspaceFile) -> CloudWorkspaceFile {
     let mut old = old.clone();
+    old.history_started_at = None;
     old.previous.clear();
     old.checkpoints.clear();
     old

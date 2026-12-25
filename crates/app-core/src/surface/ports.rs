@@ -41,7 +41,7 @@ pub use app_jobs::cloud::{
         WorkspaceTransport,
     },
     google_drive::DriveAuthorization,
-    CloudFuture, CloudServices, CloudSignIn, CloudTransport, CloudVersion,
+    CloudFuture, CloudServices, CloudSignIn, CloudTransport, CloudVersion, UploadKind,
 };
 
 // The system's notifications and, on phones, its reminder schedule.

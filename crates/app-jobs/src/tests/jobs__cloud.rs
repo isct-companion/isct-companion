@@ -306,6 +306,7 @@ impl CloudTransport for FakeTransport {
         _provider: CloudProvider,
         document: &'a Value,
         _device: &'a str,
+        _kind: UploadKind,
     ) -> CloudFuture<'a, Value> {
         Box::pin(async move {
             self.pushes.fetch_add(1, Ordering::SeqCst);
@@ -587,6 +588,66 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
 
 fn temporary(name: &str) -> PathBuf {
     app_local::test_support::folder(&format!("isct-cloud-sync-{name}"))
+}
+
+#[tokio::test]
+async fn a_new_edit_restarts_the_quiet_period_without_delaying_queued_work() {
+    let fixture = Fixture::new("quiet-period");
+    let sync = &fixture.sync;
+    sync.attach(fixture.services());
+    sync.run_due().await.unwrap();
+    sync.set_automatic(fixture.services(), true).await.unwrap();
+    fixture.resume().await;
+    assert_eq!(fixture.pushes(), 1);
+
+    // One second left on the first save. The second gets a full quiet period.
+    fixture.add_event("first");
+    let now = app_infra::clock::now();
+    *sync.0.capture_at.lock().unwrap() = Some(now + chrono::Duration::seconds(1));
+    fixture.add_event("second");
+    sync.request_capture();
+    let due = sync.next_due().unwrap();
+    assert!(due >= now + chrono::Duration::seconds(5));
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 1, "no partial save");
+
+    // The capture queues the whole burst for immediate delivery.
+    *sync.0.capture_at.lock().unwrap() = Some(app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    assert!(sync.next_due().unwrap() <= app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 2);
+    let remote = fixture.transport.remote.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        titles(remote["tables"]["personal_events"].as_array().unwrap()),
+        ["first", "second"]
+    );
+
+    fixture.add_event("queued");
+    fixture.changed().await;
+    // Consume the previous upload's notification before waiting for the next.
+    fixture.transport.started.notified().await;
+    fixture.transport.block_push.store(true, Ordering::SeqCst);
+    let worker = sync.clone();
+    let pass = tokio::spawn(async move { worker.run_due().await });
+    fixture.transport.started.notified().await;
+    fixture.add_event("during upload");
+    sync.request_capture();
+    let deadline = *sync.0.capture_at.lock().unwrap();
+    fixture.transport.block_push.store(false, Ordering::SeqCst);
+    fixture.transport.release.notify_one();
+    pass.await.unwrap().unwrap();
+    assert_eq!(
+        sync.next_due(),
+        deadline,
+        "delivery must respect the quiet period"
+    );
+    *sync.0.capture_at.lock().unwrap() = Some(app_infra::clock::now());
+    sync.run_due().await.unwrap();
+    sync.run_due().await.unwrap();
+    assert_eq!(fixture.pushes(), 4);
+    assert!(sync.state().unwrap().uploaded);
+    sync.shutdown().await;
 }
 
 #[tokio::test]
@@ -948,6 +1009,43 @@ async fn pending_apply_survives_journal_failure_and_replays() {
         .journal
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
+}
+
+/// Overwrites in one window share the pre-edit recovery point. Restoring
+/// during the same window still leaves a way back to the latest edit.
+#[tokio::test]
+async fn nearby_uploads_share_one_history_entry_across_restart_and_restore_can_be_undone() {
+    let provider = CloudProvider::GoogleDrive;
+    let clouds = Arc::new(MemoryClouds::default());
+    let mut device = Fixture::on("nearby-uploads", &[provider], &clouds);
+    device.automatic();
+    for title in ["base", "first", "second"] {
+        device.add_event(title);
+        device.changed().await;
+        device.resume().await;
+    }
+    device.restart().await;
+    device.add_event("third");
+    let state = device.sync(Direction::Upload).await;
+    assert_eq!(
+        clouds.titles(provider),
+        ["base", "first", "second", "third"]
+    );
+    assert_eq!(state.history.len(), 1);
+    assert_eq!(clouds.0.lock().unwrap()[&provider].previous.len(), 1);
+    let restored = device
+        .sync
+        .restore(device.services(), state.history[0].id.clone())
+        .await
+        .unwrap();
+    assert_eq!(device.titles(), ["base"]);
+    assert_eq!(restored.history.len(), 2);
+    device
+        .sync
+        .restore(device.services(), restored.history[0].id.clone())
+        .await
+        .unwrap();
+    assert_eq!(device.titles(), ["base", "first", "second", "third"]);
 }
 
 /// A pull upgrades a readable envelope once, preserving remote-only data
