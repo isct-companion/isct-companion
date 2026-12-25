@@ -50,8 +50,6 @@ pub(crate) struct LeaseControl {
     paused: Box<dyn Fn() + Send + Sync>,
     /// The key read beside the lease's own committed with it.
     beside: AtomicBool,
-    /// A commit is running on a blocking thread.
-    committing: AtomicBool,
 }
 
 /// A read's time budget: running towards a deadline, or stopped with what
@@ -60,6 +58,8 @@ pub(crate) struct LeaseControl {
 enum Clock {
     Running(tokio::time::Instant),
     Paused(std::time::Duration),
+    /// Paused by a commit on a blocking thread, which a cancel waits for.
+    Committing(std::time::Duration),
 }
 
 impl LeaseControl {
@@ -74,7 +74,6 @@ impl LeaseControl {
             resumed: Notify::new(),
             paused: Box::new(paused),
             beside: AtomicBool::new(false),
-            committing: AtomicBool::new(false),
         }
     }
 
@@ -82,7 +81,7 @@ impl LeaseControl {
     fn deadline(&self) -> tokio::time::Instant {
         match *self.clock.guard() {
             Clock::Running(deadline) => deadline,
-            Clock::Paused(left) => tokio::time::Instant::now() + left,
+            Clock::Paused(left) | Clock::Committing(left) => tokio::time::Instant::now() + left,
         }
     }
 
@@ -103,7 +102,7 @@ impl LeaseControl {
                     }
                     () = moved => {}
                 },
-                Clock::Paused(_) => moved.await,
+                Clock::Paused(_) | Clock::Committing(_) => moved.await,
             }
         }
     }
@@ -114,19 +113,18 @@ impl LeaseControl {
             let moved = self.moved.notified();
             tokio::pin!(moved);
             moved.as_mut().enable();
-            if !self.committing.load(Ordering::Acquire) {
+            if !matches!(*self.clock.guard(), Clock::Committing(_)) {
                 return;
             }
             moved.await;
         }
     }
 
-    fn pause(&self) {
+    fn pause(&self, stopped: fn(std::time::Duration) -> Clock) {
         {
             let mut clock = self.clock.guard();
             if let Clock::Running(deadline) = *clock {
-                *clock =
-                    Clock::Paused(deadline.saturating_duration_since(tokio::time::Instant::now()));
+                *clock = stopped(deadline.saturating_duration_since(tokio::time::Instant::now()));
             }
         }
         self.moved.notify_waiters();
@@ -135,7 +133,7 @@ impl LeaseControl {
     fn resume(&self) {
         {
             let mut clock = self.clock.guard();
-            if let Clock::Paused(left) = *clock {
+            if let Clock::Paused(left) | Clock::Committing(left) = *clock {
                 *clock = Clock::Running(tokio::time::Instant::now() + left);
             }
         }
@@ -178,7 +176,7 @@ impl Lease {
         let resumed = control.resumed.notified();
         tokio::pin!(resumed);
         resumed.as_mut().enable();
-        control.pause();
+        control.pause(Clock::Paused);
         (control.paused)();
         tokio::select! {
             () = resumed => {}
@@ -194,10 +192,8 @@ impl Lease {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, tokio::task::JoinError> {
-        self.control.committing.store(true, Ordering::Release);
-        self.control.pause();
+        self.control.pause(Clock::Committing);
         let result = tokio::task::spawn_blocking(work).await;
-        self.control.committing.store(false, Ordering::Release);
         self.control.resume();
         result
     }

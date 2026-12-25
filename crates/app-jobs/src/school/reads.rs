@@ -1,8 +1,9 @@
 //! One leased read of a key: how it writes through the engine's gate, and how
 //! it ends.
 use crate::engine::{Cut, GateGuard, Lease, Pass};
+use app_local::store::sync_state::{self, RunRecord};
 use app_local::store::{DataError, DataStore, Transaction, WorkspaceChangeSource};
-use app_rules::freshness::failure::ReadFailure;
+use app_rules::freshness::{failure::ReadFailure, Key, RunOutcome};
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::AccountWait;
 use chrono::{DateTime, Utc};
@@ -14,6 +15,58 @@ pub(crate) enum Gated<E> {
     /// The lease belongs to an earlier generation (a reset ran).
     Stale,
     Failed(E),
+}
+
+/// Why a finished read did not land.
+#[derive(Debug)]
+pub(crate) enum Unlanded<E> {
+    /// The lease belongs to an earlier generation (a reset ran).
+    Stale,
+    /// The transaction rolled back: nothing of the read landed.
+    Failed(E),
+    /// The blocking worker ended before the transaction did.
+    Stopped(tokio::task::JoinError),
+}
+
+/// What a landing read's transaction is a commit to.
+pub(crate) enum CommitTo {
+    Workspace(Option<WorkspaceChangeSource>),
+    /// One year's course catalog, which shells hear as its own change.
+    Catalog(u16),
+}
+
+/// What one key's read left in the transaction that wrote its rows.
+#[derive(Debug)]
+pub(crate) struct Landed {
+    pub(crate) outcome: RunOutcome,
+    pub(crate) changed: usize,
+    pub(crate) source: String,
+}
+
+/// What names a lease's rows in `sync_runs`. Cloneable into blocking workers.
+#[derive(Clone)]
+pub(crate) struct Run {
+    pub(crate) id: String,
+    pub(crate) key: Key,
+    pub(crate) started: DateTime<Utc>,
+}
+
+impl Run {
+    /// The row of `key`, the run's own or the one read beside it, ending now.
+    pub(crate) fn row<'a>(&'a self, key: &'a Key, landed: &'a Landed) -> RunRecord<'a> {
+        RunRecord {
+            run: &self.id,
+            key,
+            started_at: self.started,
+            finished_at: app_infra::clock::now(),
+            outcome: landed.outcome,
+            changed: landed.changed,
+            requests: None,
+            bytes: None,
+            source: &landed.source,
+            error_kind: None,
+        }
+    }
 }
 
 /// Writes for one lease. Cloneable into blocking workers.
@@ -68,9 +121,48 @@ impl Lease {
         }
     }
 
+    pub(crate) fn run(&self) -> Run {
+        Run {
+            id: self.run.clone(),
+            key: self.key.clone(),
+            started: self.started,
+        }
+    }
+
+    /// Lands a finished read: `work` writes its rows and freshness, and the
+    /// run's row joins them in one gated transaction ([`Lease::commit`]).
+    /// Every executor lands through here.
+    pub(crate) async fn land<E>(
+        &self,
+        target: CommitTo,
+        work: impl FnOnce(&Transaction<'_>, &Run) -> Result<Landed, E> + Send + 'static,
+    ) -> Result<usize, Unlanded<E>>
+    where
+        E: From<DataError> + Send + 'static,
+    {
+        let (writer, run) = (self.writer(), self.run());
+        let land = move || {
+            let write = |transaction: &Transaction<'_>| {
+                let landed = work(transaction, &run)?;
+                sync_state::record_run(transaction, &run.row(&run.key, &landed))?;
+                Ok(landed.changed)
+            };
+            match target {
+                CommitTo::Workspace(source) => writer.write(source, write),
+                CommitTo::Catalog(year) => writer.catalog_write(year, write),
+            }
+        };
+        match self.commit(land).await {
+            Ok(Ok(changed)) => Ok(changed),
+            Ok(Err(Gated::Stale)) => Err(Unlanded::Stale),
+            Ok(Err(Gated::Failed(error))) => Err(Unlanded::Failed(error)),
+            Err(error) => Err(Unlanded::Stopped(error)),
+        }
+    }
+
     /// A lease outside any engine, for executor tests.
     #[cfg(test)]
-    pub(crate) fn detached(store: &DataStore, key: app_rules::freshness::Key) -> Self {
+    pub(crate) fn detached(store: &DataStore, key: Key) -> Self {
         Self::alone(store.clone(), key, app_school::session::KEY_DEADLINE)
     }
 }

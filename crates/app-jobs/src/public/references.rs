@@ -5,14 +5,14 @@
 
 use super::subscriptions::{ReferenceFetch, SubscriptionClient};
 use crate::engine::Lease;
-use crate::school::{Gated, KeyEnd};
+use crate::school::{CommitTo, KeyEnd, Landed, Unlanded};
 use app_local::{
     ingest::subscriptions::{
         self, stored_rows, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
         ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
     },
     store::{
-        sync_state::{self, Commit, RunRecord},
+        sync_state::{self, Commit},
         Connection, DataError, KnownCourseFiles, Transaction, WorkspaceChangeSource,
     },
 };
@@ -394,7 +394,7 @@ async fn read_scope(
     index_url: &str,
     probes: &IndexProbes,
 ) -> Result<usize, ReferenceError> {
-    let store = lease.writer().store().clone();
+    let store = lease.store.clone();
     let key = lease.key.clone();
     let kind_owned = kind.to_string();
     let stored = tokio::task::spawn_blocking(move || {
@@ -412,50 +412,14 @@ async fn read_scope(
     result
 }
 
-/// Runs `work` and records its run in one gated transaction, off the async
-/// threads.
-async fn write_ref(
-    lease: &Lease,
-    catalog_year: Option<u16>,
-    source: Option<WorkspaceChangeSource>,
-    work: impl FnOnce(&Transaction<'_>, &Key) -> Result<(RunOutcome, usize, String), ReferenceError>
-        + Send
-        + 'static,
-) -> Result<usize, ReferenceError> {
-    let writer = lease.writer();
-    let (key, run, started) = (lease.key.clone(), lease.run.clone(), lease.started);
-    lease
-        .commit(move || {
-            let commit = |transaction: &Transaction<'_>| -> Result<usize, ReferenceError> {
-                let (outcome, changed, source) = work(transaction, &key)?;
-                sync_state::record_run(
-                    transaction,
-                    &RunRecord {
-                        run: &run,
-                        key: &key,
-                        started_at: started,
-                        finished_at: app_infra::clock::now(),
-                        outcome,
-                        changed,
-                        requests: None,
-                        bytes: None,
-                        source: &source,
-                        error_kind: None,
-                    },
-                )?;
-                Ok(changed)
-            };
-            match catalog_year {
-                Some(year) => writer.catalog_write(year, commit),
-                None => writer.write(source, commit),
-            }
-            .map_err(|gated| match gated {
-                Gated::Stale => ReferenceError::Superseded,
-                Gated::Failed(error) => error,
-            })
-        })
-        .await
-        .map_err(|error| ReferenceError::Stopped(error.to_string()))?
+impl From<Unlanded<ReferenceError>> for ReferenceError {
+    fn from(unlanded: Unlanded<ReferenceError>) -> Self {
+        match unlanded {
+            Unlanded::Stale => Self::Superseded,
+            Unlanded::Failed(error) => error,
+            Unlanded::Stopped(error) => Self::Stopped(error.to_string()),
+        }
+    }
 }
 
 /// Reads one Isct-Data file. A matching validator only renews freshness
@@ -474,6 +438,7 @@ async fn read_file(
     let catalog_year = (kind == COURSES_KIND)
         .then(|| scope.year().and_then(|year| u16::try_from(year).ok()))
         .flatten();
+    let target = |source| catalog_year.map_or(CommitTo::Workspace(source), CommitTo::Catalog);
     let index_hash = probes.hash(index_url).await?;
     if lease.is_cancelled() {
         return Err(ReferenceError::Cancelled);
@@ -485,13 +450,17 @@ async fn read_file(
     {
         let now = app_infra::clock::now();
         let source_url = index_url.to_string();
-        return write_ref(lease, catalog_year, None, move |transaction, key| {
-            if !sync_state::renew(transaction, key, now)? {
+        let landed = lease.land(target(None), move |transaction, run| {
+            if !sync_state::renew(transaction, &run.key, now)? {
                 return Err(ReferenceError::Superseded);
             }
-            Ok((RunOutcome::Unchanged, 0, source_url))
-        })
-        .await;
+            Ok(Landed {
+                outcome: RunOutcome::Unchanged,
+                changed: 0,
+                source: source_url,
+            })
+        });
+        return Ok(landed.await?);
     }
     let known_hash = validator
         .as_ref()
@@ -544,7 +513,7 @@ async fn read_file(
         }
         let encoded = next.encode();
         let kind_owned = kind.to_string();
-        return write_ref(lease, catalog_year, None, move |transaction, key| {
+        let landed = lease.land(target(None), move |transaction, run| {
             if next.rows > 0 && stored_rows(transaction, &kind_owned, scope)? == 0 {
                 return Err(ReferenceError::Storage(
                     "Stored reference rows disappeared during the refresh.".into(),
@@ -552,7 +521,7 @@ async fn read_file(
             }
             sync_state::commit(
                 transaction,
-                key,
+                &run.key,
                 Commit {
                     validator: Some(&encoded),
                     outcome,
@@ -560,21 +529,23 @@ async fn read_file(
                 },
                 now,
             )?;
-            Ok((RunOutcome::Unchanged, 0, data_url))
-        })
-        .await;
+            Ok(Landed {
+                outcome: RunOutcome::Unchanged,
+                changed: 0,
+                source: data_url,
+            })
+        });
+        return Ok(landed.await?);
     };
     next.rows = payload.rows();
     let encoded = next.encode();
-    write_ref(
-        lease,
-        catalog_year,
-        Some(WorkspaceChangeSource::ReferencePull),
-        move |transaction, key| {
+    let landed = lease.land(
+        target(Some(WorkspaceChangeSource::ReferencePull)),
+        move |transaction, run| {
             let changed = payload.apply(transaction)?;
             sync_state::commit(
                 transaction,
-                key,
+                &run.key,
                 Commit {
                     validator: Some(&encoded),
                     outcome: Outcome::Complete,
@@ -582,10 +553,14 @@ async fn read_file(
                 },
                 now,
             )?;
-            Ok((RunOutcome::Complete, changed, data_url))
+            Ok(Landed {
+                outcome: RunOutcome::Complete,
+                changed,
+                source: data_url,
+            })
         },
-    )
-    .await
+    );
+    Ok(landed.await?)
 }
 
 /// What is stored for one reference key when a read starts.

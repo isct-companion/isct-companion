@@ -1,9 +1,9 @@
 //! The executor of the leased announcements key: which file is asked for,
 //! and what of its answer is stored (`app_local::store::announcements`).
 use crate::engine::Lease;
-use crate::school::{Gated, KeyEnd};
+use crate::school::{CommitTo, KeyEnd, Landed, Unlanded};
 use app_local::store::announcements::{has_stored_file, store};
-use app_local::store::sync_state::{self, Commit, RunRecord};
+use app_local::store::sync_state::{self, Commit};
 use app_local::store::{DataError, WorkspaceChangeSource};
 use app_rules::announcements::feed::{parse, Announcement, Format};
 use app_rules::freshness::failure::ReadFailure;
@@ -121,8 +121,7 @@ async fn fetch_alerts(
 /// Reads the leased announcements key: conditional GETs, then the alerts and
 /// their freshness in one transaction.
 pub(crate) async fn read(lease: &Lease) -> KeyEnd {
-    let writer = lease.writer();
-    let store_handle = writer.store().clone();
+    let store_handle = lease.store.clone();
     let key = lease.key.clone();
     let known = tokio::task::spawn_blocking(move || {
         store_handle.write(None, |transaction| {
@@ -149,53 +148,39 @@ pub(crate) async fn read(lease: &Lease) -> KeyEnd {
         Err(end) => return end,
     };
     let now = app_infra::clock::now();
-    let (key, run, started) = (lease.key.clone(), lease.run.clone(), lease.started);
-    let written = lease
-        .commit(move || {
-            writer.write(
-                Some(WorkspaceChangeSource::ReferencePull),
-                |transaction| -> Result<usize, DataError> {
-                    let (changed, outcome) = match &announcements {
-                        Some(announcements) => {
-                            (store(transaction, announcements)?, RunOutcome::Complete)
-                        }
-                        None => (0, RunOutcome::Unchanged),
-                    };
-                    sync_state::commit(
-                        transaction,
-                        &key,
-                        Commit {
-                            validator: validator.as_deref(),
-                            outcome: Outcome::Complete,
-                            message: None,
-                        },
-                        now,
-                    )?;
-                    sync_state::record_run(
-                        transaction,
-                        &RunRecord {
-                            run: &run,
-                            key: &key,
-                            started_at: started,
-                            finished_at: now,
-                            outcome,
-                            changed,
-                            requests: None,
-                            bytes: None,
-                            source: URL,
-                            error_kind: None,
-                        },
-                    )?;
-                    Ok(changed)
-                },
-            )
-        })
+    let landed = lease
+        .land(
+            CommitTo::Workspace(Some(WorkspaceChangeSource::ReferencePull)),
+            move |transaction, run| -> Result<Landed, DataError> {
+                let (changed, outcome) = match &announcements {
+                    Some(announcements) => {
+                        (store(transaction, announcements)?, RunOutcome::Complete)
+                    }
+                    None => (0, RunOutcome::Unchanged),
+                };
+                sync_state::commit(
+                    transaction,
+                    &run.key,
+                    Commit {
+                        validator: validator.as_deref(),
+                        outcome: Outcome::Complete,
+                        message: None,
+                    },
+                    now,
+                )?;
+                Ok(Landed {
+                    outcome,
+                    changed,
+                    source: URL.into(),
+                })
+            },
+        )
         .await;
-    match written {
-        Ok(Ok(changed)) => KeyEnd::Done { changed },
-        Ok(Err(Gated::Stale)) => KeyEnd::Stale,
-        Ok(Err(Gated::Failed(error))) => KeyEnd::failed(ReadFailure::Storage, URL, error),
-        Err(error) => KeyEnd::failed(ReadFailure::Stopped, URL, error),
+    match landed {
+        Ok(changed) => KeyEnd::Done { changed },
+        Err(Unlanded::Stale) => KeyEnd::Stale,
+        Err(Unlanded::Failed(error)) => KeyEnd::failed(ReadFailure::Storage, URL, error),
+        Err(Unlanded::Stopped(error)) => KeyEnd::failed(ReadFailure::Stopped, URL, error),
     }
 }
 

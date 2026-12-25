@@ -31,7 +31,7 @@ impl Core {
         assignment: &str,
     ) -> Result<app_school::moodle::submission::HandInLimits, app_school::browser::SubmissionError>
     {
-        crate::assignments::hand_in::hand_in_limits(browser, &self.store, &self.sync, assignment)
+        crate::assignments::submission_reads::limits(browser, &self.store, &self.sync, assignment)
             .await
     }
 

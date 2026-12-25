@@ -740,11 +740,10 @@ impl SubmissionService {
             module.cmid,
             module.course.unwrap_or(0)
         );
-        let mut remote =
-            crate::assignments::hand_in::read_submission_through_plan(&plan, key, move || {
-                transport.read(permit, module, content)
-            })
-            .await?;
+        let mut remote = crate::assignments::submission_reads::read(&plan, key, move || {
+            transport.read(permit, module, content)
+        })
+        .await?;
         remote.state.files.sort();
         if let Some(content) = &mut remote.content {
             content.sort();

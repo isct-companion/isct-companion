@@ -98,13 +98,8 @@ impl HandInCopies {
         let created = (|| -> std::io::Result<()> {
             fs::create_dir_all(root.join(&self.session))?;
             fs::create_dir(&path)?;
-            for (index, file) in files.iter().enumerate() {
-                if file.bytes == 0 {
-                    OpenOptions::new()
-                        .create_new(true)
-                        .write(true)
-                        .open(path.join(index.to_string()))?;
-                }
+            for index in 0..files.len() {
+                fs::File::create_new(path.join(index.to_string()))?;
             }
             Ok(())
         })();
@@ -149,16 +144,11 @@ impl HandInCopies {
             .ok_or_else(|| {
                 CommandError::new(ErrorCode::InvalidInput, "Chunk exceeds declared file size.")
             })?;
-        if !bytes.is_empty() {
-            let mut target = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .map_err(failed(ErrorCode::Storage))?;
-            target
-                .write_all(bytes)
-                .map_err(failed(ErrorCode::Storage))?;
-        }
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .and_then(|mut target| target.write_all(bytes))
+            .map_err(failed(ErrorCode::Storage))?;
         file.written = next;
         Ok(())
     }

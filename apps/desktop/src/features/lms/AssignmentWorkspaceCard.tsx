@@ -112,7 +112,6 @@ export function AssignmentWorkspaceFooter({
     );
   };
   const draft = view?.handIn === "prepareDraft";
-  const showDrop = Boolean(submit && availability === "prepareDraft");
 
   return (
     <>
@@ -205,9 +204,11 @@ export function AssignmentWorkspaceFooter({
           </div>
         </section>
       )}
-      {showDrop && <HandInDrop assignmentId={assignment.id} submit={submit!} />}
-      {(showDrop || draft) && (
-        <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
+      {submit && availability === "prepareDraft" && (
+        <>
+          <HandInDrop assignmentId={assignment.id} submit={submit} />
+          <p className="lmsWorkspaceHint">{t("lms.filesUploadToTheLMS")}</p>
+        </>
       )}
       {lost && !workspace && (
         <p className="lmsWorkspaceHint" role="status">

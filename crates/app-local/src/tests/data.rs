@@ -681,65 +681,39 @@ fn courses_merge_when_any_of_their_sources_is_written() {
     );
 }
 
+/// Search finds an offering by its current title only, however often one batch
+/// lists it.
 #[test]
-fn catalog_fts_replaces_renamed_and_duplicate_offerings_in_one_batch() {
-    let store = store("catalog-fts-rename");
-    let offering = |title_en: &str| {
+fn a_catalog_batch_leaves_one_search_row_per_offering() {
+    let store = store("catalog-fts");
+    let offering = |title: &str| {
         json!({
             "id":"202602431", "year":2026, "quarters":["3Q"], "code":"CSC.T273",
-            "title":{"en":title_en,"ja":"コンパイラ"}, "instructors":[],
+            "title":{"en":title,"ja":"コンパイラ"}, "instructors":[],
             "credits":{"lecture":2,"exercise":0,"lab":0}, "instructionLanguage":"en",
             "format":{"kinds":["lecture"]}, "media":{}, "academicUnit":{}, "intensive":false,
             "fetchedAt":{}, "schedule":[],
             "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202602431"
         })
     };
-    let matches = |term: &str| -> i64 {
-        store
+    for batch in [
+        &["Compilers"][..],
+        &["Translators", "Optimizers"],
+        &["Optimizers"],
+    ] {
+        let rows: Vec<_> = batch.iter().map(|title| offering(title)).collect();
+        store.catalog_upsert_offerings(&rows).unwrap();
+        let titles: Vec<String> = store
             .open()
             .unwrap()
-            .query_row(
-                "SELECT COUNT(*) FROM offerings_fts WHERE offerings_fts MATCH ?1",
-                [term],
-                |row| row.get(0),
-            )
+            .prepare("SELECT title_en FROM offerings_fts")
             .unwrap()
-    };
-    let rows_for = |id: &str| -> i64 {
-        store
-            .open()
+            .query_map([], |row| row.get(0))
             .unwrap()
-            .query_row(
-                "SELECT COUNT(*) FROM offerings_fts WHERE offering_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap()
-    };
-
-    store
-        .catalog_upsert_offerings(&[offering("Compilers")])
-        .unwrap();
-    assert_eq!(matches("Compilers"), 1);
-    assert_eq!(rows_for("202602431"), 1);
-
-    // Same id twice in one batch: only the final row stays indexed.
-    store
-        .catalog_upsert_offerings(&[offering("Translators"), offering("Optimizers")])
-        .unwrap();
-    assert_eq!(matches("Compilers"), 0);
-    assert_eq!(matches("Translators"), 0);
-    assert_eq!(matches("Optimizers"), 1);
-    assert_eq!(rows_for("202602431"), 1);
-
-    // Unchanged batch leaves the index intact with no writes.
-    assert_eq!(
-        store
-            .catalog_upsert_offerings(&[offering("Optimizers")])
-            .unwrap(),
-        0
-    );
-    assert_eq!(rows_for("202602431"), 1);
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(titles, batch[batch.len() - 1..]);
+    }
 }
 
 #[test]

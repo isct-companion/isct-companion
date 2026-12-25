@@ -1,7 +1,7 @@
 //! The executor of leased 教務Web pages, each one read operation of the
 //! 教務Web session; it ends and commits as an LMS key does (`super::lms`).
 use super::{
-    reads::{Gated, KeyEnd},
+    reads::{CommitTo, KeyEnd, Landed, Unlanded},
     sessions::{denied_read, ingest_end, net_end, session_end, SchoolReaders},
 };
 use crate::engine::Lease;
@@ -11,14 +11,11 @@ use app_local::{
         kyomu::{apply_kyomu_in_scope, apply_kyomu_payload, record_kyomu_unavailable},
         lms::IngestError,
     },
-    store::{
-        sync_state::{self, RunRecord},
-        WorkspaceChangeSource,
-    },
+    store::{sync_state, Transaction, WorkspaceChangeSource},
 };
 use app_rules::{
     freshness::{self, failure::ReadFailure, Dataset, Key, RunOutcome},
-    school::kyomu::{page_url, registration_scope, KyomuPayload, PAGES},
+    school::kyomu::{page_url, registration_scope, KyomuPayload, RegistrationScope, PAGES},
 };
 use app_school::hosts::NetError;
 use app_school::kyomu;
@@ -51,16 +48,46 @@ impl Operation for KyomuPage<'_> {
     }
 }
 
+/// Canonical source of a 教務Web page.
+fn page_source(page: &str) -> String {
+    page_url(page)
+        .and_then(|url| Url::parse(&url).ok())
+        .map(|url| freshness::source_of_url(&url))
+        .unwrap_or_default()
+}
+
+/// Writes what one page showed. Only a `scope` may drop courses; without one
+/// the page only adds.
+fn store_page(
+    transaction: &Transaction<'_>,
+    page: &KyomuPayload,
+    scope: Option<&RegistrationScope>,
+    source: String,
+) -> Result<Landed, IngestError> {
+    let (outcome, changed) = if page.status == "unavailable" {
+        record_kyomu_unavailable(transaction, page)?;
+        (RunOutcome::Unavailable, 0)
+    } else {
+        let changed = match scope {
+            Some(scope) => apply_kyomu_in_scope(transaction, page, scope)?,
+            None => apply_kyomu_payload(transaction, page)?,
+        };
+        (RunOutcome::Complete, changed)
+    };
+    Ok(Landed {
+        outcome,
+        changed,
+        source,
+    })
+}
+
 /// Reads and commits one leased 教務Web page.
 pub(crate) async fn read_kyomu_page(
     readers: &SchoolReaders,
     emit: &(dyn Fn(IngestState, usize, String) + Sync),
     lease: &Lease,
 ) -> KeyEnd {
-    let source = page_url(&lease.key.key)
-        .and_then(|url| Url::parse(&url).ok())
-        .map(|url| freshness::source_of_url(&url))
-        .unwrap_or_default();
+    let source = page_source(&lease.key.key);
     let Some(kind) = PAGES
         .iter()
         .map(|page| page.kind)
@@ -129,89 +156,30 @@ pub(crate) async fn read_kyomu_page(
     };
     let unavailable = payload.status == "unavailable";
     let message = payload.message.clone();
-    let writer = lease.writer();
-    let (key, run, started, record_source) = (
-        lease.key.clone(),
-        lease.run.clone(),
-        lease.started,
-        source.clone(),
-    );
+    let record_source = source.clone();
     let beside_read = beside.is_some();
-    let applied = lease
-        .commit(move || {
-            writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-                let scope = match &beside {
-                    Some(registered) => {
-                        let scope = registration_scope(registered);
-                        let registered_unavailable = registered.status == "unavailable";
-                        let changed = if registered_unavailable {
-                            record_kyomu_unavailable(transaction, registered).map(|()| 0)?
-                        } else if let Some(scope) = &scope {
-                            apply_kyomu_in_scope(transaction, registered, scope)?
-                        } else {
-                            apply_kyomu_payload(transaction, registered)?
-                        };
-                        let registrations = Key::new(Dataset::KyomuPage, "registrations");
-                        let source = page_url("registrations")
-                            .and_then(|url| Url::parse(&url).ok())
-                            .map(|url| freshness::source_of_url(&url))
-                            .unwrap_or_default();
-                        sync_state::record_run(
-                            transaction,
-                            &RunRecord {
-                                run: &run,
-                                key: &registrations,
-                                started_at: started,
-                                finished_at: app_infra::clock::now(),
-                                outcome: if registered_unavailable {
-                                    RunOutcome::Unavailable
-                                } else {
-                                    RunOutcome::Complete
-                                },
-                                changed,
-                                requests: None,
-                                bytes: None,
-                                source: &source,
-                                error_kind: None,
-                            },
-                        )?;
-                        scope
-                    }
-                    None => None,
-                };
-                let changed = if unavailable {
-                    record_kyomu_unavailable(transaction, &payload).map(|()| 0)?
-                } else if let Some(scope) = &scope {
-                    apply_kyomu_in_scope(transaction, &payload, scope)?
-                } else {
-                    apply_kyomu_payload(transaction, &payload)?
-                };
-                sync_state::record_run(
-                    transaction,
-                    &RunRecord {
-                        run: &run,
-                        key: &key,
-                        started_at: started,
-                        finished_at: app_infra::clock::now(),
-                        outcome: if unavailable {
-                            RunOutcome::Unavailable
-                        } else {
-                            RunOutcome::Complete
-                        },
-                        changed,
-                        requests: None,
-                        bytes: None,
-                        source: &record_source,
-                        error_kind: None,
-                    },
-                )?;
-                Ok::<_, IngestError>(changed)
-            })
-        })
+    let landed = lease
+        .land(
+            CommitTo::Workspace(Some(WorkspaceChangeSource::SchoolPull)),
+            move |transaction, run| {
+                let scope = beside.as_ref().and_then(registration_scope);
+                if let Some(registered) = &beside {
+                    let landed = store_page(
+                        transaction,
+                        registered,
+                        scope.as_ref(),
+                        page_source("registrations"),
+                    )?;
+                    let registrations = Key::new(Dataset::KyomuPage, "registrations");
+                    sync_state::record_run(transaction, &run.row(&registrations, &landed))?;
+                }
+                store_page(transaction, &payload, scope.as_ref(), record_source)
+            },
+        )
         .await;
     drop(permit);
-    match applied {
-        Ok(Ok(changed)) => {
+    match landed {
+        Ok(changed) => {
             if beside_read {
                 lease.landed_beside();
             }
@@ -222,14 +190,14 @@ pub(crate) async fn read_kyomu_page(
             }
             KeyEnd::Done { changed }
         }
-        Ok(Err(Gated::Stale)) => KeyEnd::Stale,
+        Err(Unlanded::Stale) => KeyEnd::Stale,
         // A page projection refused rolled back whole; it backs off like
         // any other failed read.
-        Ok(Err(Gated::Failed(error))) => {
+        Err(Unlanded::Failed(error)) => {
             emit(IngestState::Error, 0, error.to_string());
             ingest_end(error, source)
         }
-        Err(error) => KeyEnd::failed(ReadFailure::Stopped, source, error),
+        Err(Unlanded::Stopped(error)) => KeyEnd::failed(ReadFailure::Stopped, source, error),
     }
 }
 

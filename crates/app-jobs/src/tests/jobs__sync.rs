@@ -31,7 +31,10 @@ use app_local::store::{
     DataStore,
 };
 use app_rules::{
-    freshness::{failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState, Outcome},
+    freshness::{
+        failure::ReadFailure, lms::StoredLmsCourse, Dataset, Due, Key, KeyState, Outcome,
+        RunOutcome,
+    },
     school::site::SchoolSite,
 };
 use app_school::hosts::Host;
@@ -1446,41 +1449,50 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
         .is_ok());
 }
 
+/// A read that runs out of time and is cancelled while it commits still ends
+/// as the one thing that happened: it landed. One whose work fails leaves
+/// nothing, and a cancel outside a commit cuts at once.
+#[cfg(not(feature = "demo"))]
 #[tokio::test]
-async fn lease_commit_pauses_deadline() {
-    let (_engine, store) = engine("lease-commit-deadline");
+async fn a_read_ends_as_what_its_commit_did_whatever_stops_it_meanwhile() {
+    use super::super::school::{CommitTo, Landed, Unlanded};
+    use app_local::store::DataError;
+    let (_engine, store) = engine("landing");
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
     let lease = Lease::alone(
-        store,
+        store.clone(),
         Key::new(Dataset::Reference, "calendar/2026"),
-        std::time::Duration::from_millis(50),
-    );
-    let result = lease
-        .bounded(lease.commit(|| {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            42
-        }))
-        .await;
-    assert_eq!(result.unwrap().unwrap(), 42);
-}
-
-#[tokio::test]
-async fn cancel_during_a_commit_reports_what_landed() {
-    let (_engine, store) = engine("lease-commit-cancel");
-    let lease = Lease::alone(
-        store,
-        Key::new(Dataset::Reference, "calendar/2026"),
-        std::time::Duration::from_secs(60),
+        std::time::Duration::from_millis(30),
     );
     let cancel = lease.cancel.clone();
-    let result = lease
-        .bounded(lease.commit(move || {
-            cancel.cancel();
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            42
-        }))
+    let landing = lease.land(CommitTo::Workspace(None), move |transaction, run| {
+        pause();
+        cancel.cancel();
+        pause();
+        complete(transaction, &run.key)?;
+        Ok::<_, DataError>(Landed {
+            outcome: RunOutcome::Complete,
+            changed: 1,
+            source: "test".into(),
+        })
+    });
+    let changed = lease.bounded(landing).await.unwrap().unwrap();
+    lease.ending(&KeyEnd::Done { changed }).write();
+    assert_eq!(changed, 1);
+    assert_eq!(last_run(&store), ("complete".into(), None));
+    assert_eq!((run_count(&store), failures(&store, &lease.key)), (1, 0));
+
+    let other = Lease::detached(&store, Key::new(Dataset::Reference, "calendar/2025"));
+    let refused = other
+        .land(CommitTo::Workspace(None), |transaction, run| {
+            complete(transaction, &run.key)?;
+            Err::<Landed, _>(DataError::storage("refused"))
+        })
         .await;
-    assert_eq!(result.unwrap().unwrap(), 42);
-    // Outside a commit the cancel cuts the read at once.
+    assert!(matches!(refused, Err(Unlanded::Failed(_))));
+    assert_eq!(run_count(&store), 1);
+    assert_eq!(store.catalog_key_states(&[other.key]).unwrap(), [None]);
+
     assert!(matches!(
         lease.bounded(std::future::pending::<()>()).await,
         Err(crate::engine::Cut::Cancelled)

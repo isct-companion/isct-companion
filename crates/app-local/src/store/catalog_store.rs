@@ -22,7 +22,7 @@ impl DataStore {
             string_field(offering, "id")?;
         }
         let mut changed = 0;
-        let mut fts_rowids = FtsRowIds::new();
+        let mut fts_rowids = FtsRowIds::default();
         for offering in offerings {
             changed += usize::from(upsert_offering_in(transaction, offering, &mut fts_rowids)?);
         }
@@ -104,36 +104,29 @@ fn same_content(incoming: &Value, stored: &Value) -> bool {
     strip(incoming) == strip(stored)
 }
 
-/// Cached `offering_id -> FTS rowid` map for one catalog batch so updates
-/// delete by rowid instead of scanning the unindexed `offering_id` column.
-struct FtsRowIds(Option<std::collections::HashMap<String, Vec<i64>>>);
+/// `offering_id -> FTS rowids` for one catalog batch, read on its first use, so
+/// updates delete by rowid instead of scanning the unindexed `offering_id`.
+#[derive(Default)]
+struct FtsRowIds(Option<HashMap<String, Vec<i64>>>);
 
 impl FtsRowIds {
-    fn new() -> Self {
-        Self(None)
-    }
-
     fn load(
         &mut self,
         transaction: &Transaction<'_>,
-    ) -> Result<&mut std::collections::HashMap<String, Vec<i64>>, DataError> {
-        if self.0.is_none() {
-            let mut statement =
-                transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
-            let mut map: std::collections::HashMap<String, Vec<i64>> =
-                std::collections::HashMap::new();
-            let rows = statement.query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })?;
-            for row in rows {
-                let (rowid, id) = row?;
-                map.entry(id).or_default().push(rowid);
+    ) -> Result<&mut HashMap<String, Vec<i64>>, DataError> {
+        match &mut self.0 {
+            Some(map) => Ok(map),
+            empty => {
+                let mut map: HashMap<String, Vec<i64>> = HashMap::new();
+                let mut statement =
+                    transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
+                let mut rows = statement.query([])?;
+                while let Some(row) = rows.next()? {
+                    map.entry(row.get(1)?).or_default().push(row.get(0)?);
+                }
+                Ok(empty.insert(map))
             }
-            self.0 = Some(map);
         }
-        self.0
-            .as_mut()
-            .ok_or_else(|| DataError::storage("FTS rowid map missing"))
     }
 }
 

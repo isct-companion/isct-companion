@@ -50,7 +50,7 @@ export const setWorkspaceSubmission = (
     zip,
     zipName,
   });
-export const submissionMessages = () => ({
+const submissionMessages = () => ({
   waiting: t("failure.preparingYourLMSUpload"),
   queued: t("failure.filesSentToTheUpload"),
   failed: t("failure.theUploadAreaIsNot"),
@@ -80,10 +80,10 @@ export const pickHandInFiles = (assignment: string, title: string) =>
     messages: submissionMessages(),
   });
 
-export const beginHandIn = (files: { name: string; bytes: number }[]) =>
+const beginHandIn = (files: { name: string; bytes: number }[]) =>
   invoke<string>("begin_hand_in", { files });
 
-export const appendHandIn = (
+const appendHandIn = (
   id: string,
   index: number,
   offset: number,
@@ -97,18 +97,16 @@ export const appendHandIn = (
     },
   });
 
-export const finishHandIn = (id: string, assignment: string) =>
+const finishHandIn = (id: string, assignment: string) =>
   invoke<PreparedHandIn>("finish_hand_in", {
     id,
     assignment,
     messages: submissionMessages(),
   });
 
-export const discardHandIn = (id: string) =>
-  invoke<void>("discard_hand_in", { id });
+const discardHandIn = (id: string) => invoke<void>("discard_hand_in", { id });
 
-export const cancelHandIn = (id: string) =>
-  invoke<void>("cancel_hand_in", { id });
+const cancelHandIn = (id: string) => invoke<void>("cancel_hand_in", { id });
 
 /** Opens a prepared draft upload, or cancels it if the signal aborted meanwhile. */
 export function openPreparedHandIn(

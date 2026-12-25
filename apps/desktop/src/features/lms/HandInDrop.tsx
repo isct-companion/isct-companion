@@ -52,7 +52,7 @@ export function HandInDrop({
   submit: (preparedUrl?: string) => void;
 }) {
   const [limits, setLimits] = useState<HandInLimits | null>(null);
-  const limitsReadRef = useRef<Promise<void> | null>(null);
+  const limitsAskedRef = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const [progress, setProgress] = useState<number | null>(null);
@@ -68,10 +68,12 @@ export function HandInDrop({
   );
 
   const requestLimits = useCallback(() => {
-    if (limitsReadRef.current) return;
-    limitsReadRef.current = readHandInLimits(assignmentId)
+    if (limitsAskedRef.current) return;
+    limitsAskedRef.current = true;
+    // Shown for reference only: a failed read is asked again on the next visit.
+    readHandInLimits(assignmentId)
       .then(setLimits)
-      .catch(() => undefined);
+      .catch(() => (limitsAskedRef.current = false));
   }, [assignmentId]);
 
   const runHandIn = (
@@ -119,7 +121,6 @@ export function HandInDrop({
     event.preventDefault();
     dragDepthRef.current = 0;
     setDragOver(false);
-    if (busy) return;
 
     // Read entries synchronously in the drop handler before any async work.
     const items = Array.from(event.dataTransfer.items ?? []);

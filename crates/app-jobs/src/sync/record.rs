@@ -3,11 +3,10 @@
 use super::super::{
     engine::Lease,
     public::announcements,
-    school::{Gated, KeyEnd, LeaseWriter},
+    school::{Gated, KeyEnd, Landed, LeaseWriter, Run},
 };
 use app_local::store::sync_state::{self, RunRecord};
 use app_rules::freshness::{self, failure::ReadFailure, Dataset, Key, KeyState, RunOutcome};
-use chrono::{DateTime, Utc};
 
 #[derive(Default)]
 pub(crate) struct Written {
@@ -46,9 +45,7 @@ pub(super) async fn record_end(lease: &Lease, end: &KeyEnd) -> Written {
 /// cancel) and its `sync_runs` row, inside the lease's gate.
 pub(crate) struct Ending {
     writer: LeaseWriter,
-    key: Key,
-    run: String,
-    started: DateTime<Utc>,
+    run: Run,
     source: String,
     record: Option<(RunOutcome, ReadFailure, bool)>,
 }
@@ -57,24 +54,20 @@ impl Ending {
     /// Blocking: writes the record and returns the key's state after it.
     pub(crate) fn write(self) -> Option<KeyState> {
         if let Some((outcome, kind, backoff)) = &self.record {
-            let now = app_infra::clock::now();
+            let ended = Landed {
+                outcome: *outcome,
+                changed: 0,
+                source: self.source,
+            };
             let written = self.writer.write(None, |transaction| {
                 if *backoff {
-                    sync_state::fail(transaction, &self.key, kind, now)?;
+                    sync_state::fail(transaction, &self.run.key, kind, app_infra::clock::now())?;
                 }
                 sync_state::record_run(
                     transaction,
                     &RunRecord {
-                        run: &self.run,
-                        key: &self.key,
-                        started_at: self.started,
-                        finished_at: now,
-                        outcome: *outcome,
-                        changed: 0,
-                        requests: None,
-                        bytes: None,
-                        source: &self.source,
                         error_kind: Some(kind),
+                        ..self.run.row(&self.run.key, &ended)
                     },
                 )
             });
@@ -84,7 +77,7 @@ impl Ending {
         }
         self.writer
             .store()
-            .catalog_key_states(std::slice::from_ref(&self.key))
+            .catalog_key_states(std::slice::from_ref(&self.run.key))
             .ok()
             .and_then(|mut states| states.pop().flatten())
     }
@@ -99,7 +92,7 @@ impl Lease {
             | KeyEnd::HostPaused { source, .. }
             | KeyEnd::Cancelled { source }
             | KeyEnd::NotEnrolled { source } => source.clone(),
-            _ => String::new(),
+            KeyEnd::Done { .. } | KeyEnd::Stale => String::new(),
         };
         let source = if source.is_empty() {
             default_source(&self.key)
@@ -127,9 +120,7 @@ impl Lease {
         };
         Ending {
             writer: self.writer(),
-            key: self.key.clone(),
-            run: self.run.clone(),
-            started: self.started,
+            run: self.run(),
             source,
             record,
         }
