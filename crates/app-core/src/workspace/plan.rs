@@ -171,12 +171,11 @@ pub(super) fn edit_plan(
             term_id,
             offering_id,
             to_term_id,
-        } => replace_catalog_plan(
-            write,
-            current,
-            (&course_id, &term_id),
-            (&offering_id, &to_term_id),
-        )?,
+        } => {
+            let (from, to) = ((&*course_id, &*term_id), (&*offering_id, &*to_term_id));
+            check_replacement(write, current, from, to)?;
+            replace_catalog_plan(write, current, from, to)?;
+        }
         PlanEdit::Mark {
             course_id,
             term_id,

@@ -282,6 +282,7 @@
   "courses.plannedFromSyllabus": "按 {{year}} 年度课程大纲试排，时间和教室可能会变。",
   "courses.trial.matches": "与 {{year}} 年课表一致，可以采用本年度课表。",
   "courses.trial.changed": "{{year}} 年课表里这个班的时间变了，需要调整。",
+  "courses.trial.planned": "{{year}} 年课表里的这个班已经在本学年的计划中，请删除这门试排或那个班。",
   "courses.trial.classGone": "{{year}} 年课表里没有这个班了，可以在下方换班。",
   "courses.trial.notOffered": "{{year}} 年课表里没有找到这门课，可以移到其他学年或删除。",
   "courses.trial.adopt": "采用本年度课表",

@@ -6,6 +6,7 @@ const CHECK_TEXT: Record<TrialDraft["check"]["kind"], MessageKey> = {
   unpublished: "courses.plannedFromSyllabus",
   matches: "courses.trial.matches",
   changed: "courses.trial.changed",
+  planned: "courses.trial.planned",
   unclear: "courses.trial.unclear",
   classGone: "courses.trial.classGone",
   notOffered: "courses.trial.notOffered",

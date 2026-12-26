@@ -38,7 +38,7 @@ pub(crate) use matching::{run, suggest, IndexedCourse};
 pub use personal::{chosen_department, FinderPersonal};
 pub use required::{required_courses, RequiredCourses, RequiredCoursesRequest};
 pub use source::{catalog_years, serves, CatalogCounts, CatalogYears};
-pub use subject_plan::{add_refusal, chosen_beside};
+pub use subject_plan::{add_refusal, chosen_beside, move_refusal};
 pub use year_plan::{
     takes_over_trial, year_choices, year_plan, YearChoices, YearPlan, YearPlanRequest,
 };

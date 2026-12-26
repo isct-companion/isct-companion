@@ -120,6 +120,13 @@ pub enum TrialCheck {
         #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
         class: Arc<Value>,
     },
+    /// Its class is on the year's plan already, as a draft of its own: taking
+    /// it would make the two one and give that draft this one's state, so the
+    /// person removes one of them.
+    Planned {
+        #[cfg_attr(feature = "ts", ts(type = "FinderCourse"))]
+        class: Arc<Value>,
+    },
     /// Its class cannot be told for sure: several classes share its code,
     /// it was planned without a weekly time, or the person may not take the
     /// one that matches. The person chooses one (`YearChoices::moves`).
@@ -327,6 +334,9 @@ pub(crate) fn trials(
                 .filter(|class| class["year"].as_i64() == Some(i64::from(year)))
                 .filter(|class| text(class, "code") == code);
             match (own.next(), own.next()) {
+                (Some(class), None) if planned_beside(rows, course_id, year, class) => {
+                    TrialCheck::Planned { class: Arc::clone(class) }
+                }
                 (Some(class), None) if same_class(course, planned, class) => {
                     if takes_over_trial(workspace, course, planned, draft.term_id, class) {
                         TrialCheck::Matches { class: Arc::clone(class) }
@@ -356,7 +366,8 @@ pub(crate) fn trials(
 
 /// Whether `class` takes over a trial draft of `course`, planned in
 /// `quarters` of its year from `draft_term` on: a class of that year, its
-/// own as it was planned (`same_class`), that the person may take in every
+/// own as it was planned (`same_class`), not on the year's plan as a draft
+/// of its own already (`planned_beside`), that the person may take in every
 /// quarter it would be planned in. The year plan offers it by this, and the
 /// adopting edit checks it again by this alone.
 pub fn takes_over_trial(
@@ -366,13 +377,25 @@ pub fn takes_over_trial(
     draft_term: &str,
     class: &Value,
 ) -> bool {
-    let year = Term::parse(draft_term).map(|term| i64::from(term.year));
-    class["year"].as_i64() == year.ok()
+    let Ok(term) = Term::parse(draft_term) else {
+        return false;
+    };
+    let rows = plan_rows(workspace);
+    class["year"].as_i64() == Some(i64::from(term.year))
         && same_class(course, quarters, class)
+        && !planned_beside(&rows, text(course, "id"), term.year, class)
         && catalog_plan_terms(class, draft_term).iter().all(|term| {
             catalog_course_eligibility(workspace, term, class).status
                 != CourseEligibilityStatus::Ineligible
         })
+}
+
+/// Whether `year` plans `class` already, as a draft other than
+/// `course_id`'s.
+fn planned_beside(rows: &PlanRows<'_>, course_id: &str, year: i32, class: &Value) -> bool {
+    rows.of_year(year).any(|draft| {
+        draft.course_id != course_id && draft.offering.is_some_and(|id| class["id"] == id.as_str())
+    })
 }
 
 /// Whether `class` is a trial draft's own class as it was planned: its code,
@@ -559,6 +582,13 @@ fn moves(
         let targets = tables
             .iter()
             .zip(&first_quarters)
+            // A year that plans the class already keeps its own draft
+            // there (`move_refusal`).
+            .filter(|((year, _), _)| {
+                !rows
+                    .of_year(**year)
+                    .any(|other| other.offering == draft.offering)
+            })
             .map(|((year, table), own)| (format!("{year}-{quarter}Q"), table, own))
             // Quarters already over are not planned any more.
             .filter(|(target, _, _)| today.is_empty() || target.as_str() >= today)

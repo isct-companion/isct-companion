@@ -282,6 +282,7 @@
   "courses.plannedFromSyllabus": "Planned from the {{year}} syllabus; the times and rooms may change.",
   "courses.trial.matches": "Matches the {{year}} timetable; you can use this year's class.",
   "courses.trial.changed": "The {{year}} timetable moved this class; it needs changing.",
+  "courses.trial.planned": "The {{year}} timetable's class of it is on this year's plan already; remove this trial course or that class.",
   "courses.trial.classGone": "The {{year}} timetable no longer has this class; change to another below.",
   "courses.trial.notOffered": "This course is not in the {{year}} timetable; move it to another year or remove it.",
   "courses.trial.adopt": "Use this year's timetable",

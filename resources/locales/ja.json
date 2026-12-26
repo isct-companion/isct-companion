@@ -282,6 +282,7 @@
   "courses.plannedFromSyllabus": "{{year}}年度のシラバスによる仮の予定です。時限・教室は変わる場合があります。",
   "courses.trial.matches": "{{year}}年度の時間割と一致しています。今年度の時間割を採用できます。",
   "courses.trial.changed": "{{year}}年度の時間割ではこのクラスの時限が変わりました。変更が必要です。",
+  "courses.trial.planned": "{{year}}年度の時間割のこのクラスは、今年度の計画にすでに入っています。この仮の予定かそのクラスを削除してください。",
   "courses.trial.classGone": "{{year}}年度の時間割にこのクラスはありません。下で別のクラスに変えてください。",
   "courses.trial.notOffered": "{{year}}年度の時間割にこの科目は見つかりません。別の年度に移すか外してください。",
   "courses.trial.adopt": "今年度の時間割を採用",

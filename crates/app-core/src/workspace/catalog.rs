@@ -1,6 +1,6 @@
 use super::*;
 use app_rules::{
-    finder::{add_refusal, serves, takes_over_trial},
+    finder::{add_refusal, move_refusal, serves, takes_over_trial},
     merge::catalog::{catalog_meetings, catalog_plan_terms, planned_catalog_course},
     schedule::{course_scope::PlanState, plan_rows::plan_rows},
     text::locale::ContentLanguage,
@@ -160,8 +160,9 @@ fn offering_course(
 
 /// Refuses what a search does not offer to add (`add_refusal`): a course
 /// passed or awaiting its grade, and a second class of one subject, in one
-/// add or beside one planned. Another class replaces a planned one, which a
-/// Replace or an adopted trial does without coming here.
+/// add or beside one planned. Another class replaces a planned one: a Replace
+/// is held to `check_replacement` instead, and an adopted trial to the year
+/// plan's own rule (`takes_over_trial`).
 pub(crate) fn check_new_classes(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -169,6 +170,26 @@ pub(crate) fn check_new_classes(
     offerings: &[Value],
 ) -> Result<(), DataError> {
     match add_refusal(current, &write.subject_index()?, term_id, offerings)? {
+        Some(message) => Err(DataError::InvalidInput(message)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a Replace the plan cannot take (`move_refusal`) before anything
+/// is taken off: a class the year it goes to plans already, or a second
+/// class of one subject there.
+pub(super) fn check_replacement(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    from: (&str, &str),
+    (offering_id, to_term_id): (&str, &str),
+) -> Result<(), DataError> {
+    let offerings = catalog_offerings(write, [offering_id])?;
+    let offering = offerings
+        .first()
+        .ok_or("the catalog offering was not found")?;
+    let subjects = write.subject_index()?;
+    match move_refusal(current, &subjects, from, (offering, to_term_id))? {
         Some(message) => Err(DataError::InvalidInput(message)),
         None => Ok(()),
     }

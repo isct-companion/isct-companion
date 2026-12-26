@@ -1902,6 +1902,104 @@ fn a_draft_moves_to_another_year_or_class_whole_and_undo_puts_it_back() {
     assert_eq!(by_term(&moved), next_year(&moved, Some(PlanState::Candidate)));
 }
 
+/// A draft moved onto a class its new year plans already would become that
+/// draft and give it its own state: a candidate tried out this year, moved
+/// onto the same class chosen next year, left that one a candidate too. A
+/// move or class change like that, or one beside another chosen class of the
+/// subject there, is refused before anything is taken off, and records no
+/// step for Undo.
+#[test]
+fn a_move_onto_a_class_its_year_plans_already_changes_nothing() {
+    let service = service("catalog-move-onto-planned");
+    service
+        .store
+        .catalog_upsert_offerings(&[
+            offering("202630020", "BBB.B200-01", &["3Q"]),
+            offering("202630021", "BBB.B200-02", &["3Q"]),
+        ])
+        .unwrap();
+    let workspace = || service.read_back().unwrap().workspace;
+    // The course a live draft of `offering` in `term` is planned as.
+    let course = |offering: &str, term: &str| -> String {
+        rows(&workspace(), "planItems")
+            .unwrap()
+            .find(|plan| is_live(plan) && plan["offeringId"] == offering && plan["termId"] == term)
+            .map(|plan| text(plan, "courseId").to_owned())
+            .unwrap()
+    };
+    // Each live draft as "quarter offering state".
+    let plans = || -> Vec<String> {
+        let mut found: Vec<_> = rows(&workspace(), "planItems")
+            .unwrap()
+            .filter(|plan| is_live(plan))
+            .map(|plan| {
+                let field = |name: &str| text(plan, name).to_owned();
+                format!("{} {} {}", field("termId"), field("offeringId"), field("state"))
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let mark = |offering: &str, term: &str, state| mark_plan(term, &course(offering, term), state);
+    let replace =
+        |(moved, from): (&str, &str), (offering, to): (&str, &str)| WorkspaceIntent::EditPlan {
+            edit: PlanEdit::Replace {
+                course_id: course(moved, from),
+                term_id: from.into(),
+                offering_id: offering.into(),
+                to_term_id: to.into(),
+            },
+        };
+    let refused = |intent: WorkspaceIntent, why: &str| {
+        let (before, step) = (plans(), service.plan_history().undo);
+        let Err(DataError::InvalidInput(message)) = service.apply(intent) else {
+            panic!("the move was not refused: {why}")
+        };
+        assert!(message.contains(why), "{message}");
+        assert_eq!((plans(), service.plan_history().undo), (before, step));
+    };
+
+    // Tried out this year as a candidate, the class is chosen next year.
+    mutate(&service, add_ids("2026-3Q", &["202630020"]));
+    mutate(&service, mark("202630020", "2026-3Q", PlanState::Candidate));
+    mutate(&service, add_ids("2027-3Q", &["202630020"]));
+    mutate(&service, mark("202630020", "2027-3Q", PlanState::Planned));
+    let both = ["2026-3Q 202630020 candidate", "2027-3Q 202630020 planned"];
+    assert_eq!(plans(), both);
+    // Moved either way, it would be one draft in the state of the one moved.
+    let this_year = ("202630020", "2026-3Q");
+    let next_year = ("202630020", "2027-3Q");
+    refused(replace(this_year, next_year), "planned in 2027 already");
+    refused(replace(next_year, this_year), "planned in 2026 already");
+
+    // To a year without it, the candidate goes, and Undo and Redo take the
+    // move back and bring it again.
+    mutate(&service, remove_plan("2027-3Q", &course("202630020", "2027-3Q")));
+    mutate(&service, replace(this_year, next_year));
+    assert_eq!(plans(), ["2027-3Q 202630020 candidate"]);
+    mutate(&service, undo_step(&service));
+    assert_eq!(plans(), ["2026-3Q 202630020 candidate"]);
+    mutate(&service, WorkspaceIntent::RedoPlanEdit { step: None });
+    assert_eq!(plans(), ["2027-3Q 202630020 candidate"]);
+    mutate(&service, undo_step(&service));
+
+    // A class change onto a class the year chose already would make that one
+    // a candidate as well.
+    mutate(&service, add_ids("2026-3Q", &["202630021"]));
+    mutate(&service, mark("202630021", "2026-3Q", PlanState::Planned));
+    let other = ("202630021", "2026-3Q");
+    refused(replace(this_year, other), "planned in 2026 already");
+    // Beside another class of the subject chosen in the year it goes to, a
+    // move is held to the add's own rule: that class is changed instead.
+    mutate(&service, replace(other, ("202630021", "2027-3Q")));
+    mutate(&service, mark("202630021", "2027-3Q", PlanState::Planned));
+    refused(
+        replace(this_year, next_year),
+        "BBB.B200-01 is a course planned in 2027-3Q already",
+    );
+    assert_eq!(plans(), ["2026-3Q 202630020 candidate", "2027-3Q 202630021 planned"]);
+}
+
 #[test]
 fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let service = service("catalog-quarters");

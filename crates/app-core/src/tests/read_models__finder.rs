@@ -1397,8 +1397,8 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
     moving.sort();
     let title = offerings[2]["title"]["en"].as_str().unwrap();
     // Each draft can go to its quarter of every other year of study, here up
-    // to two past its own when the admission year is unknown, and none that
-    // is over by today.
+    // to two past its own when the admission year is unknown, none that is
+    // over by today, and none that plans the same class.
     let target = |line: &String| line.split(['→', ' ']).nth(2).unwrap().to_owned();
     assert_eq!(
         moving,
@@ -1406,8 +1406,8 @@ fn a_clash_lists_its_ways_out_and_says_when_no_class_helps() {
             // Monday 1–2 in 2027-1Q holds TSE.A202.
             format!("202600001 2026-1Q→2027-1Q 2027-1Q {title}"),
             "202600001 2026-1Q→2028-1Q ".to_owned(),
-            // Its own draft a year later is no clash.
-            "202600003 2026-1Q→2027-1Q ".to_owned(),
+            // Not to 2027, which plans it already: that draft keeps its own
+            // state (`move_refusal`).
             "202600003 2026-1Q→2028-1Q ".to_owned(),
             "202600004 2026-2Q→2027-2Q ".to_owned(),
             "202600004 2026-2Q→2028-2Q ".to_owned(),
@@ -1601,6 +1601,29 @@ fn a_trial_draft_is_checked_against_its_quarters_own_syllabus_and_adopted() {
                 .collect(),
         })
     };
+    // Its class planned beside it already, as a draft of its own, is no
+    // class to adopt: the two would be one draft, and the chosen class would
+    // become a candidate as the trial is. The trial says so and is left as
+    // it is, until the person removes one of them.
+    mutate(&service, crate::workspace::tests::add_ids("2027-1Q", &["202700001"]));
+    let chosen = PlanEdit::Mark {
+        course_id: course("202700001"),
+        term_id: "2027-1Q".into(),
+        state: PlanState::Planned,
+        sets_aside: None,
+    };
+    mutate(&service, edit(chosen));
+    assert_eq!(checks()[0], "202600001 planned 202700001");
+    mutate(&service, adopt(&[(matched.clone(), "202700001")]));
+    assert_eq!(planned("202600001").unwrap().1, PlanState::Candidate);
+    assert_eq!(planned("202700001").unwrap().1, PlanState::Planned);
+    let removed = PlanEdit::Remove {
+        course_ids: vec![course("202700001")],
+        term_id: "2027-1Q".into(),
+    };
+    mutate(&service, edit(removed));
+    assert_eq!(checks()[0], "202600001 matches 202700001");
+
     // Adopting checks each draft again: one whose class no longer matches,
     // or another year's class, is left for the person, and the rest goes on.
     let adopted = mutate(

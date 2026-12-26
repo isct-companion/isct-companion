@@ -186,7 +186,7 @@ impl FinderPersonal {
             .filter(|(_, clashes)| clashes.iter().any(chosen_course))
             .map(|(id, _)| id);
         let term = Term::parse(term)?;
-        let plans = SubjectPlans::new(workspace, &catalog.subjects, term.year);
+        let plans = SubjectPlans::new(workspace, &catalog.subjects, term.year, None);
         let on_plan = catalog
             .courses
             .iter()

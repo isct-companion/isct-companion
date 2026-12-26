@@ -2252,7 +2252,7 @@ export type UnreadablePlan = { id: string, problem: PlanRowProblem, };
 
 export type PlanRowProblem = "noCourse" | "badTerm" | "badOffering";
 
-export type TrialCheck = { "kind": "unpublished" } | { "kind": "matches", class: FinderCourse, } | { "kind": "changed", class: FinderCourse, } | { "kind": "unclear" } | { "kind": "classGone" } | { "kind": "notOffered" };
+export type TrialCheck = { "kind": "unpublished" } | { "kind": "matches", class: FinderCourse, } | { "kind": "changed", class: FinderCourse, } | { "kind": "planned", class: FinderCourse, } | { "kind": "unclear" } | { "kind": "classGone" } | { "kind": "notOffered" };
 
 export type QuarterPlan = { termId: string, 
 /**

@@ -52,8 +52,15 @@ impl SubjectPlan {
 pub(crate) struct SubjectPlans(HashMap<String, SubjectPlan>);
 
 impl SubjectPlans {
-    /// The record and plan as they stand for planning `year`.
-    pub(crate) fn new(workspace: &Value, subjects: &SubjectIndex, year: i32) -> Self {
+    /// The record and plan as they stand for planning `year`, without the
+    /// drafts `leaving` names when they are about to leave the plan: a
+    /// course's in one year (`move_refusal`).
+    pub(crate) fn new(
+        workspace: &Value,
+        subjects: &SubjectIndex,
+        year: i32,
+        leaving: Option<(&str, i32)>,
+    ) -> Self {
         let mut plans = HashMap::<String, SubjectPlan>::new();
         // Each subject's quarters with a result, so a course failed once and
         // taken again awaits the new quarter's.
@@ -84,8 +91,11 @@ impl SubjectPlans {
         for (term, courses) in course_ids_by_term(workspace) {
             let registered = enrolled_courses(workspace, &term);
             let drafts = plan_states(workspace, &term);
-            for id in courses {
-                let over = term.as_str() < current && registered.contains(&id);
+            let term_year = Term::parse(&term).ok().map(|term| term.year);
+            let left =
+                |id: &str| leaving.is_some_and(|(course, y)| course == id && term_year == Some(y));
+            for id in courses.iter().filter(|id| !left(id)) {
+                let over = term.as_str() < current && registered.contains(id);
                 for &subject in course_subjects.get(id.as_str()).into_iter().flatten() {
                     let plan = plans.entry(subject.to_owned()).or_default();
                     plan.courses.push(id.to_owned());
@@ -151,6 +161,52 @@ pub fn add_refusal(
     term: &str,
     offerings: &[Value],
 ) -> Result<Option<String>, RuleError> {
+    refusal(workspace, subjects, term, offerings, None)
+}
+
+/// Why the draft of `course_id` in the year of `from_term` does not become
+/// `offering` in the year of `to_term`, if it does not. It is checked before
+/// anything is taken off the plan, so a refusal leaves both years as they
+/// are.
+/// - A year that plans the class already keeps that draft and its state:
+///   the move would make the two one and give the moved draft's state to
+///   both.
+/// - Otherwise the class is held to the add's own rule (`add_refusal`), as if
+///   the moved draft were off the plan: a chosen class of the subject there
+///   is changed or moved instead.
+pub fn move_refusal(
+    workspace: &Value,
+    subjects: &SubjectIndex,
+    (course_id, from_term): (&str, &str),
+    (offering, to_term): (&Value, &str),
+) -> Result<Option<String>, RuleError> {
+    let from = Term::parse(from_term)?.year;
+    let to = Term::parse(to_term)?.year;
+    let rows = plan_rows(workspace);
+    let planned_there = rows.of_year(to).any(|draft| {
+        let moved = draft.course_id == course_id && from == to;
+        !moved
+            && draft
+                .offering
+                .is_some_and(|id| offering["id"] == id.as_str())
+    });
+    if planned_there {
+        let code = text(offering, "code");
+        return Ok(Some(format!(
+            "{code} is planned in {to} already: change or remove that draft instead."
+        )));
+    }
+    let offerings = std::slice::from_ref(offering);
+    refusal(workspace, subjects, to_term, offerings, Some((course_id, from)))
+}
+
+fn refusal(
+    workspace: &Value,
+    subjects: &SubjectIndex,
+    term: &str,
+    offerings: &[Value],
+    leaving: Option<(&str, i32)>,
+) -> Result<Option<String>, RuleError> {
     let year = Term::parse(term)?.year;
     let rows = plan_rows(workspace);
     let in_year = |offering: &Value| {
@@ -160,7 +216,7 @@ pub fn add_refusal(
                 .is_some_and(|id| offering["id"] == id.as_str())
         })
     };
-    let plans = SubjectPlans::new(workspace, subjects, year);
+    let plans = SubjectPlans::new(workspace, subjects, year, leaving);
     let mut classes = HashMap::new();
     for offering in offerings.iter().filter(|offering| !in_year(offering)) {
         let code = text(offering, "code");
