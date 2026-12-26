@@ -136,6 +136,10 @@ const fn replace(action: &'static str, source: &'static str) -> Change {
 const CHANGES: &[Change] = &[
     mark("mark-session", "`key` is an occurrence's in `schedule`."),
     replace(
+        "decide-session",
+        "`review` and `version` are a review's `id` and `version` in `session_reviews`; an `attach` names one of its `candidates`. Ask the person first: it settles what their own change meant.",
+    ),
+    replace(
         "set-class-room",
         "`key` is an occurrence's in `schedule`; one class or every week of it, as `scope` says.",
     ),
@@ -200,6 +204,7 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<reads::Schedule>(),
         entry::<reads::Courses>(),
         entry::<reads::Exams>(),
+        entry::<reads::SessionReviews>(),
         entry::<reads::Course>(),
         entry::<content::CourseContent>(),
         entry::<content::LectureSearch>(),

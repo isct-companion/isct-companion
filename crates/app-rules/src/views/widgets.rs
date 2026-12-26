@@ -361,9 +361,7 @@ fn assignment_content(
                     .map(|at| at.to_utc()),
                 overdue,
                 pinned: item.pinned,
-                destination: WidgetDestination::Assignment {
-                    id: item.assignment_id,
-                },
+                destination: WidgetDestination::Assignment { id: item.assignment_id },
             })
         })
         .collect::<Result<Vec<_>, RuleError>>()?;
@@ -376,11 +374,7 @@ fn assignment_content(
             } else {
                 WidgetDestination::Sync
             });
-    Ok(AssignmentContent {
-        freshness,
-        rows,
-        destination,
-    })
+    Ok(AssignmentContent { freshness, rows, destination })
 }
 
 pub fn project(

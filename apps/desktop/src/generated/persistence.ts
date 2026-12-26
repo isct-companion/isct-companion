@@ -194,6 +194,12 @@ base?: ExamBase,
  */
 exam?: SessionExam, };
 
+export type SessionRecord = { courseId: string, target: unknown, 
+/**
+ * Core's opaque form baseline, present on editable views only.
+ */
+editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+
 export type SessionExam = { date?: string, startTime?: string, endTime?: string, room?: string, };
 
 export type ExamBase = { date: string, startTime?: string, endTime?: string, room: string, term: string, code: string, kind: "exam" | "class", title: string, courseId?: string, };
@@ -345,7 +351,7 @@ currentTerm: `${number}-${Quarter}`, terms?: Array<`${number}-${Quarter}`>, cour
  * The red/white group chosen for each semester ("2026-3Q4Q") of
  * alternating 物理学演習・実験 classes.
  */
-classGroups?: Partial<Record<string, ClassGroup>>, scheduleOverrides: Array<ScheduleOverride>, subscriptions: Array<Subscription>, scheduledTasks: Array<ScheduledTask>, settings: Settings, academicProfile: AcademicProfile, logs?: Array<WorkspaceLog>, importStatus: ImportStatus, syncStatus: SyncStatus, };
+classGroups?: Partial<Record<string, ClassGroup>>, scheduleOverrides: Array<ScheduleOverride>, sessionRecords?: Array<SessionRecord>, subscriptions: Array<Subscription>, scheduledTasks: Array<ScheduledTask>, settings: Settings, academicProfile: AcademicProfile, logs?: Array<WorkspaceLog>, importStatus: ImportStatus, syncStatus: SyncStatus, };
 
 export type IntegerPolicy = { default: number, min: number, max: number, };
 
@@ -1503,7 +1509,13 @@ schoolRoom: string | null,
 /**
  * Set while the weekly room waits for the person's decision.
  */
-conflict: RoomConflict | null, };
+conflict: RoomConflict | null, 
+/**
+ * The class's room as published when the form opened. Saving this
+ * class alone sends it back (`SetClassRoom::seen`), so a room the school
+ * changes meanwhile is the person's to decide, not silently theirs.
+ */
+seen: string, };
 
 export type RoomScope = "course" | "slot" | "once";
 
@@ -1750,17 +1762,63 @@ export type AgendaDayKind = "teachingDay" | "weekend" | "examPeriod" | "noClasse
 
 export type ScheduleIntensiveDay = { date: string, periods: [number, number], };
 
+export type SessionIssue = "fields" | "missing" | "ambiguous" | "occupied";
+
+export type SessionField = "when" | "room" | "mark" | "title" | "exam";
+
+export type FieldReview = { field: SessionField, base: string | null, mine: string | null, current: string | null, };
+
+export type ReviewLesson = { date: string, startTime: string, endTime: string, room: string | null, mark: SessionMark, };
+
+export type SessionReview = { 
+/**
+ * Names the change for a decision.
+ */
+id: string, 
+/**
+ * Changes whenever anything shown here does; a decision sends it back
+ * and is refused once it is stale.
+ */
+version: string, courseId: string, title: string, issue: SessionIssue, 
+/**
+ * Each field that waits, for `fields`: its value then, the person's,
+ * and the school's now.
+ */
+fields: Array<FieldReview>, 
+/**
+ * The lesson as the person changed it, where they changed it.
+ */
+changed: ReviewLesson, 
+/**
+ * The published lesson there now, if any.
+ */
+current: ReviewLesson | null, 
+/**
+ * The lessons on either side when the person made the change.
+ */
+before: ReviewLesson | null, after: ReviewLesson | null, 
+/**
+ * The lessons the change may belong to now, for `attach`.
+ */
+candidates: Array<ReviewLesson>, 
+/**
+ * The one of `candidates` nearest to where the change was, when one is.
+ */
+suggested: ReviewLesson | null, };
+
+export type SessionDecision = { "kind": "follow", field: SessionField, } | { "kind": "keep", field: SessionField, } | { "kind": "attach", date: string, startTime: string, endTime: string, } | { "kind": "personal" } | { "kind": "discard" };
+
 export type WorkspaceQuery = { "kind": "announcements" } | { "kind": "teachingPeriods" } | { "kind": "workspaceOverview", term: string, } | { "kind": "subscriptionViews" } | { "kind": "planningWeek", term: string, } | { "kind": "academicYears", date: string, selectedYear: number, } | { "kind": "taskView", now: string, } | { "kind": "today", now: string, } | { "kind": "todayAgenda", date: string | null, now: string, } | { "kind": "timetableWeeks", monday: string, reach: number, } | { "kind": "assignmentBoard", now: string, term: string | null, } | { "kind": "courseDetail", courseId: string, now: string, } | { "kind": "courseContent", courseId: string, now: string, } | { "kind": "classDays", courseId: string, now: string, draft: ClassDayDraft, 
 /**
  * A change to make to `draft` first; the view carries the result.
  */
-edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "eventDraft", id: string, } | { "kind": "classRoom", key: string, } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
+edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: string, } | { "kind": "deadlineDisplay", at: string, now: string, } | { "kind": "assignmentDetail", assignmentId: string, } | { "kind": "examAssociation", examKey: string, courseId: string | null, } | { "kind": "lectureSearch", term: string | null, query: string, } | { "kind": "lectureList", term: string, now: string, } | { "kind": "scheduledCourses", term: string, } | { "kind": "examCourses" } | { "kind": "academicYear", year: number, } | { "kind": "timetableYear", year: number, } | { "kind": "quarterIcs", term: string, scope: CalendarExportScope, generatedAt: string, } | { "kind": "intensiveDays", from: string, to: string, periods: [number, number], } | { "kind": "validateAcademicProfile", profile: AcademicProfile, } | { "kind": "newEventDraft", date: string, weekday: number | null, periods: [number, number] | null, } | { "kind": "eventDraft", id: string, } | { "kind": "classRoom", key: string, } | { "kind": "sessionReviews" } | { "kind": "courseCheck", meetings: Array<Meeting>, } | { "kind": "eventCheck", title: string, days: Array<number>, startTime: string, endTime: string, 
 /**
  * The colour the form picked, when it picks one.
  */
 color?: string, } | { "kind": "classGroups", today: string, } | { "kind": "records", fields: Array<string>, } | { "kind": "preferences" } | { "kind": "siteStyleSource", site: SchoolSite, } | { "kind": "studyProfile" };
 
-export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": Array<Course> } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
+export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "sessionReviews", "value": Array<SessionReview> } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": Array<Course> } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
 
 export type WorkspaceCommit = { 
 /**
@@ -1778,7 +1836,12 @@ export type WorkspaceIntent = { "kind": "setPreferences", changes: Array<Prefere
  * form saved for another reason must not settle a published-timetable
  * conflict as the person's own.
  */
-ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
+ifChanged?: boolean, } | { "kind": "markSession", key: string, mark: "exam" | "quiz" | "cancelled" | "class", } | { "kind": "setClassRoom", key: string, room: string, scope: RoomScope, 
+/**
+ * The form's `ClassRoom::seen`: the published room it showed. A room
+ * the school changed since is then the person's to decide.
+ */
+seen?: string, } | { "kind": "decideSession", review: string, version: string, decision: SessionDecision, } | { "kind": "undoMarkSession", key: string, } | { "kind": "linkExam", examKey: string, courseId?: string, } | { "kind": "removeExam", examKey: string, } | { "kind": "setScheduledTaskEnabled", taskId: string, enabled: boolean, } | { "kind": "saveIntensiveSchedule", courseId: string, draft: unknown, editing?: EditedRow, } | { "kind": "setAssignmentMark", assignmentId: string, hidden?: boolean, pinned?: boolean, completedAt?: string, } | { "kind": "recordLesson", courseId: string, occurrence: string, sectionId: number, } | { "kind": "removeLessonMark", courseId: string, occurrence: string, } | { "kind": "setLessonMarks", courseId: string, marks: Array<LessonAnchor>, } | { "kind": "editClassDays", courseId: string, draft: ClassDayDraft, } | { "kind": "undoClassDays", courseId: string, } | { "kind": "markTimetableReviewed" } | { "kind": "markRecentSeen", list: RecentKind, id: string, } | { "kind": "markAllRecentSeen" } | { "kind": "setClassGroup", semester: string, group: ClassGroup | null, } | { "kind": "dismissAnnouncement", id: string, };
 
 export type EditedRow = { id: string, version: string, };
 
@@ -2246,6 +2309,7 @@ export const EMPTY_WORKSPACE: Workspace = {
   "scheduledTasks": [],
   "schemaVersion": 3,
   "selectedTerm": "2026-1Q",
+  "sessionRecords": [],
   "settings": {
     "agentAccess": {
       "enabled": false,

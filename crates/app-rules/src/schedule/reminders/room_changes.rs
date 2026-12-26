@@ -53,14 +53,12 @@ pub(crate) fn notices(
                 == Some("zh");
             let (label, body) = match (chinese, language) {
                 (true, _) => ("教室变更", format!("学校公布：{rooms}。你设置的教室不变。")),
-                (_, ContentLanguage::Ja) => (
-                    "教室変更",
-                    format!("学校の発表：{rooms}。自分で設定した教室はそのままです。"),
-                ),
-                (_, ContentLanguage::En) => (
-                    "Room changed",
-                    format!("School: {rooms}. The room you set is kept."),
-                ),
+                (_, ContentLanguage::Ja) => {
+                    ("教室変更", format!("学校の発表：{rooms}。自分で設定した教室はそのままです。"))
+                }
+                (_, ContentLanguage::En) => {
+                    ("Room changed", format!("School: {rooms}. The room you set is kept."))
+                }
             };
             Some(NotificationItem {
                 key: format!(
@@ -92,7 +90,11 @@ fn own_room(
         own.course_id.as_ref() == Some(&course.meta.id)
             && own.room.as_ref().is_some_and(|room| !room.is_empty())
             && own.session_date().is_some_and(|date| date >= today)
-    });
+    }) || crate::schedule::occurrence::recorded_lessons(workspace)
+        .iter()
+        .any(|own| {
+            own.course == course.meta.id && own.room && own.shown.to_string().as_str() >= today
+        });
     let mut shown = course
         .meetings
         .iter()

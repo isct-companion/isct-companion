@@ -352,11 +352,7 @@ impl SubscriptionClient {
             return Ok(ReferenceFetch::from_source(url, source, None));
         }
         let bytes = self
-            .get_bytes(
-                url.clone(),
-                app_rules::campus_map::MAX_COMPRESSED_BYTES,
-                "application/gzip",
-            )
+            .get_bytes(url.clone(), app_rules::campus_map::MAX_COMPRESSED_BYTES, "application/gzip")
             .await?;
         let actual = data_encoding::HEXLOWER.encode(&Sha256::digest(&bytes));
         if actual != source.hash.to_ascii_lowercase() {
@@ -440,10 +436,7 @@ impl SubscriptionClient {
                 file,
             });
         }
-        Ok(fetch(Some(CourseManifest {
-            academic_year: year,
-            files,
-        })))
+        Ok(fetch(Some(CourseManifest { academic_year: year, files })))
     }
 
     pub(crate) async fn fetch_exams(

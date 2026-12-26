@@ -145,9 +145,9 @@ pub(crate) fn create_webview(
     let builder = school_profile(app, builder, apart)?
         .on_download(move |_, event| (callbacks.download)(event));
     #[cfg(target_os = "macos")]
-    let builder = look.iter().fold(builder, |builder, script| {
-        builder.initialization_script(script)
-    });
+    let builder = look
+        .iter()
+        .fold(builder, |builder, script| builder.initialization_script(script));
     #[cfg(target_os = "macos")]
     let builder = builder.on_page_load(move |_, payload| {
         if payload.event() == PageLoadEvent::Finished {

@@ -60,10 +60,7 @@ pub(super) fn module_of(store: &DataStore, page: &str) -> Result<LmsModule, Subm
         .lms_course_of(cmid)
         .map_err(|error| SubmissionError::Storage(error.to_string()))?
         .ok_or(SubmissionError::AssignmentUnavailable)?;
-    Ok(LmsModule {
-        cmid,
-        course: Some(course),
-    })
+    Ok(LmsModule { cmid, course: Some(course) })
 }
 
 /// The LMS module of the draft page `page` and the chosen files.
@@ -83,9 +80,7 @@ pub(crate) fn assignment_detail_in(
     assignment: &str,
 ) -> Result<(Arc<serde_json::Value>, Option<AssignmentDetail>), DataError> {
     let fields = app_rules::workspace::changes::loaded_fields(query::reads_of(&[
-        WorkspaceQuery::AssignmentDetail {
-            assignment_id: assignment.into(),
-        },
+        WorkspaceQuery::AssignmentDetail { assignment_id: assignment.into() },
     ]));
     let (workspace, _, _) = store.view(&fields)?;
     let detail = course_detail::assignment_detail(

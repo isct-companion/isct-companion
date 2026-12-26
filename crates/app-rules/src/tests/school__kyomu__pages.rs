@@ -12,9 +12,6 @@ fn only_the_listed_pages_are_approved_in_any_case() {
         }
     }
     let grades = Url::parse(&page_url("grades").unwrap()).unwrap();
-    assert_eq!(
-        expected_kind(&grades.path().replace("PID2_0", "PID2_5")),
-        None
-    );
+    assert_eq!(expected_kind(&grades.path().replace("PID2_0", "PID2_5")), None);
     assert_eq!(expected_kind(Url::parse(STUDENT_TOP).unwrap().path()), None);
 }

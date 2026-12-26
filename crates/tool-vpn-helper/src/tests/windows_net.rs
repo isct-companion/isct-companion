@@ -48,10 +48,7 @@ fn the_tunnel_is_read_from_openconnects_variables() {
 fn addresses_reach_ip_helper_in_network_order() {
     let raw = sockaddr(CAMPUS);
     let bytes = unsafe { raw.Ipv4.sin_addr.S_un.S_un_b };
-    assert_eq!(
-        [bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4],
-        [131, 112, 0, 0]
-    );
+    assert_eq!([bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4], [131, 112, 0, 0]);
     assert_eq!(ipv4(&raw), Some(CAMPUS));
 }
 

@@ -59,13 +59,7 @@ fn creates_once_and_preserves_existing_student_files() {
         Err(HandInError::Workspace(WorkspaceError::Storage(_)))
     ));
     assert!(service
-        .create(
-            &course(),
-            "assignment-1".into(),
-            "new".into(),
-            String::new(),
-            vec![]
-        )
+        .create(&course(), "assignment-1".into(), "new".into(), String::new(), vec![])
         .is_err());
 }
 
@@ -116,10 +110,7 @@ fn archive_paths_cannot_escape_and_junk_is_ignored() {
     let output = fixture.0.join("output");
     fs::create_dir_all(&output).unwrap();
     unpack(&source, &output, "src").unwrap();
-    assert_eq!(
-        fs::read_to_string(output.join("problem/Main.java")).unwrap(),
-        "class Main {}"
-    );
+    assert_eq!(fs::read_to_string(output.join("problem/Main.java")).unwrap(), "class Main {}");
     assert!(!fixture.0.join("evil").exists());
     assert!(!output.join("__MACOSX").exists());
 

@@ -96,21 +96,14 @@ fn a_draft_follows_the_choices_the_service_lists() {
     upload.occasion_number = 3;
     form::normalize(&mut upload, &choices);
     assert_eq!(
-        (
-            upload.occasion,
-            upload.occasion_number,
-            upload.answer_source
-        ),
+        (upload.occasion, upload.occasion_number, upload.answer_source),
         (Some(ExamOccasion::Quiz), 3, Some(ExamAnswerSource::Unknown))
     );
 
     upload.occasion = Some(ExamOccasion::Other);
     upload.occasion_text = "Mock exam".into();
     form::normalize(&mut upload, &choices);
-    assert_eq!(
-        (upload.occasion_number, upload.occasion_text.as_str()),
-        (0, "Mock exam")
-    );
+    assert_eq!((upload.occasion_number, upload.occasion_text.as_str()), (0, "Mock exam"));
 
     upload.role = ExamRole::Other;
     upload.role_text = "Slides".into();
@@ -246,11 +239,7 @@ fn sittings_follow_the_service_pairs_and_the_class() {
     assert_eq!(
         layout(&sets::group(exams(), Some(&class))),
         [
-            row(
-                true,
-                false,
-                &[("q-1", Some(1)), ("q-2", Some(2)), ("a", None)]
-            ),
+            row(true, false, &[("q-1", Some(1)), ("q-2", Some(2)), ("a", None)]),
             row(true, false, &[("unpaired", None)]),
             row(true, true, &[("common", None)]),
             row(
@@ -291,9 +280,7 @@ fn an_unpicked_occasion_is_not_sent() {
 #[test]
 fn files_come_only_from_the_storage_host() {
     let file = |url: &str| client::is_file_url(&url::Url::parse(url).unwrap());
-    assert!(file(
-        "https://bucket.r2.cloudflarestorage.com/exams/u1/key?X-Amz=1"
-    ));
+    assert!(file("https://bucket.r2.cloudflarestorage.com/exams/u1/key?X-Amz=1"));
     for refused in [
         "http://bucket.r2.cloudflarestorage.com/exams/u1/key",
         "https://bucket.r2.cloudflarestorage.com:8443/exams/u1/key",
@@ -322,11 +309,7 @@ fn upload_readiness_checks_the_staged_bytes() {
         assert_eq!(upload_readiness(files, limit).reason_key.as_deref(), reason);
     };
     ready(&[], None, Some("error.exam-share-upload-no-files"));
-    ready(
-        &[photo.clone(), document],
-        None,
-        Some("error.exam-share-upload-mixed"),
-    );
+    ready(&[photo.clone(), document], None, Some("error.exam-share-upload-mixed"));
     ready(&[photo.clone(), photo.clone()], None, None);
     ready(&[photo], Some(8), Some("error.exam-share-upload-size"));
 }

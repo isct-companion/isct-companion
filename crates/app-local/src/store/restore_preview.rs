@@ -144,9 +144,7 @@ fn color(value: &Value) -> Option<RestoreText> {
     value
         .as_str()
         .filter(|color| is_hex_color(color))
-        .map(|color| RestoreText::Color {
-            color: color.into(),
-        })
+        .map(|color| RestoreText::Color { color: color.into() })
 }
 fn switch(on: bool) -> RestoreText {
     label(if on {
@@ -343,6 +341,13 @@ impl Things {
             "intensive_schedules" => {
                 let name = names.course(&course_id);
                 (RestoreKind::Timetable, key, false, name)
+            }
+            // A change to one class, named by its course and the day it was
+            // published on (slotledger `ftq4h5`).
+            "session_records" => {
+                let (name, _) = names.course(&course_id);
+                let day = row["target"]["slot"]["date"].as_str().map(date);
+                (RestoreKind::Timetable, key, false, (name, day))
             }
             _ => {
                 // A change to a class added since or before says nothing on
@@ -757,12 +762,7 @@ fn fields(table: &str, row: &Value) -> Fields {
 fn preference<'a>(
     key: &str,
     value: &Value,
-) -> (
-    &'a str,
-    Option<&'a str>,
-    Option<&'a str>,
-    Option<RestoreText>,
-) {
+) -> (&'a str, Option<&'a str>, Option<&'a str>, Option<RestoreText>) {
     let minutes = |value: &Value| {
         value.as_u64().map(|minutes| match minutes {
             0 => "0 min".to_owned(),

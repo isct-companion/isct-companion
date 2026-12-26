@@ -9,19 +9,14 @@ fn publish(store: &DataStore, gz: Vec<u8>) {
     let hash = data_encoding::HEXLOWER.encode(&Sha256::digest(&gz));
     let file = CampusMapFile::read(gz, hash).unwrap();
     store
-        .write(None, |tx| {
-            store::put_campus_map(tx, &file.hash, &file.gz, file.units)
-        })
+        .write(None, |tx| store::put_campus_map(tx, &file.hash, &file.gz, file.units))
         .unwrap();
 }
 
 fn with_export(run: impl FnOnce(&CampusMapService)) {
     let path = crate::test_support::folder("campus-map");
     let (store, _) = DataStore::initialize_dir(path.clone()).unwrap();
-    publish(
-        &store,
-        std::fs::read(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap(),
-    );
+    publish(&store, std::fs::read(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap());
     run(&CampusMapService::new(store));
 }
 
@@ -61,16 +56,10 @@ fn find(service: &CampusMapService, page: u64, query: &str) -> CampusMapPlace {
 }
 
 fn camera(bounds: CampusMapBounds) -> CampusMapIntent {
-    let at = |longitude, latitude| CampusMapPoint {
-        latitude,
-        longitude,
-    };
+    let at = |longitude, latitude| CampusMapPoint { latitude, longitude };
     CampusMapIntent::Camera {
         camera: CampusMapCamera {
-            center: at(
-                (bounds.west + bounds.east) / 2.0,
-                (bounds.south + bounds.north) / 2.0,
-            ),
+            center: at((bounds.west + bounds.east) / 2.0, (bounds.south + bounds.north) / 2.0),
             top_left: at(bounds.west, bounds.north),
             top_right: at(bounds.east, bounds.north),
             bottom_right: at(bounds.east, bounds.south),
@@ -84,20 +73,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
     with_map(|service| {
         let course = service.open(service.reserve(), Some("W9-324")).unwrap();
         assert!(!course.stacked);
-        assert_eq!(
-            course.card.as_ref().unwrap().level_name.as_deref(),
-            Some("3F")
-        );
+        assert_eq!(course.card.as_ref().unwrap().level_name.as_deref(), Some("3F"));
         let in_w9 = course.framing.as_ref().unwrap().bounds;
         let browse = service.open(service.reserve(), None).unwrap();
         let room = find(service, browse.page, "W9-324");
-        let found = send(
-            service,
-            &browse,
-            CampusMapIntent::Select {
-                place: room.clone(),
-            },
-        );
+        let found = send(service, &browse, CampusMapIntent::Select { place: room.clone() });
         assert_eq!(found.card, course.card);
         assert_eq!(found.level_id, course.level_id);
         // The room picked stays across the switch: its card, and its
@@ -140,10 +120,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .layers
             .iter()
             .all(|layer| layer.role != CampusMapLayerRole::FocusedFootprint));
-        assert_eq!(
-            overview.levels.iter().find(|l| l.street).unwrap().base_m,
-            0.0
-        );
+        assert_eq!(overview.levels.iter().find(|l| l.street).unwrap().base_m, 0.0);
         assert!(overview
             .levels
             .windows(2)
@@ -161,9 +138,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             })
             .unwrap();
         for intent in [
-            CampusMapIntent::Level {
-                id: level_id.clone(),
-            },
+            CampusMapIntent::Level { id: level_id.clone() },
             camera(browse.framing.as_ref().unwrap().bounds),
         ] {
             assert!(service
@@ -171,16 +146,10 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
                 .unwrap()
                 .is_none());
         }
-        let tap = |hit| CampusMapIntent::StackTap {
-            level_id: level_id.clone(),
-            hit,
-        };
+        let tap = |hit| CampusMapIntent::StackTap { level_id: level_id.clone(), hit };
         let floor = |point| CampusMapStackHit::Floor { point };
         let ground = |latitude, longitude| CampusMapStackHit::Ground {
-            point: CampusMapPoint {
-                latitude,
-                longitude,
-            },
+            point: CampusMapPoint { latitude, longitude },
         };
         // The room is still picked in the overview, so a tap on it changes
         // nothing.
@@ -218,10 +187,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         let w2 = ground(35.6046243, 139.6825825);
         let another = send(service, &overview, tap(w2.clone()));
         assert!(another.stacked);
-        assert_eq!(
-            another.card.as_ref().unwrap().kind,
-            CampusMapCardKind::Building
-        );
+        assert_eq!(another.card.as_ref().unwrap().kind, CampusMapCardKind::Building);
         assert_eq!(
             another.level_id.as_ref(),
             another
@@ -258,13 +224,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         let searched = send(service, &searched, CampusMapIntent::Stack { on: true });
         assert!(searched.stacked && searched.card == course.card);
         let street = searched.levels.iter().find(|l| l.street).unwrap();
-        let changed = send(
-            service,
-            &searched,
-            CampusMapIntent::Level {
-                id: street.id.clone(),
-            },
-        );
+        let changed = send(service, &searched, CampusMapIntent::Level { id: street.id.clone() });
         assert!(changed.stacked && changed.card.is_none() && changed.marked_level_id.is_none());
         assert!(service
             .send(changed.page, &changed.data_hash, tap(floor(label.1)))
@@ -290,19 +250,12 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             service,
             &picked,
             CampusMapIntent::Locate {
-                point: CampusMapPoint {
-                    latitude: 35.0,
-                    longitude: 139.0,
-                },
+                point: CampusMapPoint { latitude: 35.0, longitude: 139.0 },
             },
         );
         assert!(left.card.is_none() && left.level_id.is_none());
         assert!(service
-            .send(
-                left.page,
-                &left.data_hash,
-                CampusMapIntent::Choose { index: 1 }
-            )
+            .send(left.page, &left.data_hash, CampusMapIntent::Choose { index: 1 })
             .unwrap()
             .is_none());
 
@@ -312,17 +265,9 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         assert_eq!(chosen(&list), [true, false]);
 
         let course = service.open(service.reserve(), Some("W9-324")).unwrap();
-        let left = send(
-            service,
-            &course,
-            camera(browse.framing.as_ref().unwrap().bounds),
-        );
+        let left = send(service, &course, camera(browse.framing.as_ref().unwrap().bounds));
         assert!(left.level_id.is_none() && !left.stacked);
-        let returned = send(
-            service,
-            &left,
-            camera(course.framing.as_ref().unwrap().bounds),
-        );
+        let returned = send(service, &left, camera(course.framing.as_ref().unwrap().bounds));
         assert_eq!(returned.level_id.as_ref(), Some(&street.id));
         assert!(returned.card.is_none());
         let overview = send(service, &returned, CampusMapIntent::Stack { on: true });
@@ -351,11 +296,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         let w3 = send(service, &w3, CampusMapIntent::Stack { on: true });
         let gap = w3.levels.iter().find(|l| !l.has_plan).unwrap();
         assert!(service
-            .send(
-                w3.page,
-                &w3.data_hash,
-                CampusMapIntent::Level { id: gap.id.clone() }
-            )
+            .send(w3.page, &w3.data_hash, CampusMapIntent::Level { id: gap.id.clone() })
             .unwrap()
             .is_none());
 
@@ -391,11 +332,7 @@ fn a_room_table_arriving_after_the_map_preserves_selection_and_invalidates_old_a
         assert!(new.card.is_some());
         assert_eq!(old.card, new.card);
         assert!(service
-            .send(
-                new.page,
-                &previous.data_hash,
-                CampusMapIntent::Select { place: building }
-            )
+            .send(new.page, &previous.data_hash, CampusMapIntent::Select { place: building })
             .unwrap()
             .is_none());
         let place = find(service, new.page, "W9-720");

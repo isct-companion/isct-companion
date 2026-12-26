@@ -24,10 +24,7 @@ impl CloudSync {
         // An older build's copy is replaced at once by this device's data,
         // which counts as current, whichever way the job was going.
         let (remote, outdated) = match self
-            .remote(
-                services.transport.read_workspace(provider),
-                CloudSyncError::Interrupted,
-            )
+            .remote(services.transport.read_workspace(provider), CloudSyncError::Interrupted)
             .await
         {
             Err(CloudSyncError::OlderFormat) => (None, true),
@@ -60,7 +57,7 @@ impl CloudSync {
             self.remote(
                 services
                     .transport
-                    .merge_and_push(provider, &source, &device),
+                    .merge_and_push(provider, &source, &device, job.kind),
                 CloudSyncError::Interrupted,
             )
             .await?
@@ -77,10 +74,7 @@ impl CloudSync {
         // History is auxiliary metadata. A failed history listing must not
         // turn an already committed cloud write into another upload attempt.
         let versions = match self
-            .remote(
-                services.transport.versions(provider),
-                CloudSyncError::Interrupted,
-            )
+            .remote(services.transport.versions(provider), CloudSyncError::Interrupted)
             .await
         {
             Ok(versions) => versions,
@@ -103,7 +97,6 @@ impl CloudSync {
         provider: CloudProvider,
         result: Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError>,
     ) -> Result<(), CloudSyncError> {
-        let direction = task.direction;
         let task = task.id.as_str();
         match &result {
             Ok(_) => app_infra::diagnostics::info(
@@ -156,9 +149,6 @@ impl CloudSync {
                 Ok(None) => {}
                 Ok(Some((document, versions))) => {
                     let now = app_infra::clock::now().to_rfc3339();
-                    if direction == Direction::Upload {
-                        journal.uploaded_at.insert(provider, now.clone());
-                    }
                     provider_state.failure = None;
                     provider_state.blocked = None;
                     provider_state.last_synced_at = Some(now);

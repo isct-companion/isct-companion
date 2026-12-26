@@ -11,6 +11,7 @@ use crate::schedule::exams::{exam_association, ExamAssociation};
 use crate::schedule::lesson_plan::{ClassDayDraft, ClassDayEdit};
 use crate::schedule::occurrence::{
     intensive_days, planning_week, scheduled_courses, PlanningWeek, ScheduleIntensiveDay,
+    SessionReview,
 };
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
@@ -167,6 +168,9 @@ pub enum WorkspaceQuery {
     /// The form for the room of the class session `key` (`Occurrence::key`)
     /// names, offered where `Occurrence::room_editable` is set.
     ClassRoom { key: String },
+    /// The person's changes to class sessions that wait for them
+    /// (`SessionReview`), settled with `WorkspaceIntent::DecideSession`.
+    SessionReviews,
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
         #[cfg_attr(feature = "operations", schemars(with = "Value"))]
@@ -280,6 +284,7 @@ impl WorkspaceQuery {
             Self::TimetableWeeks { .. }
             | Self::PlanningWeek { .. }
             | Self::ClassRoom { .. }
+            | Self::SessionReviews
             | Self::QuarterIcs { .. } => AGENDA,
             Self::ExamAssociation { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
@@ -393,6 +398,7 @@ pub enum WorkspaceQueryResult {
     NewEventDraft(NewEventDraft),
     EventDraft(EventDraft),
     ClassRoom(ClassRoom),
+    SessionReviews(Vec<SessionReview>),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
@@ -454,31 +460,27 @@ pub fn query(
                 &query,
             )))
         }
-        WorkspaceQuery::ExamAssociation {
-            exam_key,
-            course_id,
-        } => Ok(WorkspaceQueryResult::ExamAssociation(exam_association(
-            workspace,
-            school,
-            &exam_key,
-            course_id.as_deref(),
-        )?)),
-        WorkspaceQuery::TeachingPeriods => Ok(WorkspaceQueryResult::TeachingPeriods(
-            teaching_periods(workspace)?,
-        )),
+        WorkspaceQuery::ExamAssociation { exam_key, course_id } => {
+            Ok(WorkspaceQueryResult::ExamAssociation(exam_association(
+                workspace,
+                school,
+                &exam_key,
+                course_id.as_deref(),
+            )?))
+        }
+        WorkspaceQuery::TeachingPeriods => {
+            Ok(WorkspaceQueryResult::TeachingPeriods(teaching_periods(workspace)?))
+        }
         WorkspaceQuery::WorkspaceOverview { term } => Ok(WorkspaceQueryResult::WorkspaceOverview(
             workspace_overview(workspace, school, &term)?,
         )),
-        WorkspaceQuery::SubscriptionViews => Ok(WorkspaceQueryResult::SubscriptionViews(
-            subscription_views(workspace),
-        )),
+        WorkspaceQuery::SubscriptionViews => {
+            Ok(WorkspaceQueryResult::SubscriptionViews(subscription_views(workspace)))
+        }
         WorkspaceQuery::PlanningWeek { term } => Ok(WorkspaceQueryResult::PlanningWeek(
             planning_week(workspace, &school.rooms, &term)?,
         )),
-        WorkspaceQuery::AcademicYears {
-            date,
-            selected_year,
-        } => {
+        WorkspaceQuery::AcademicYears { date, selected_year } => {
             let current_year = calendar::academic_year_of(&date)?;
             let mut years = vec![current_year, selected_year];
             years.extend(
@@ -499,10 +501,7 @@ pub fn query(
             }));
             years.sort_unstable();
             years.dedup();
-            Ok(WorkspaceQueryResult::AcademicYears(AcademicYearIndex {
-                current_year,
-                years,
-            }))
+            Ok(WorkspaceQueryResult::AcademicYears(AcademicYearIndex { current_year, years }))
         }
         WorkspaceQuery::Announcements => Ok(WorkspaceQueryResult::Announcements(view(
             &school.announcements,
@@ -520,9 +519,9 @@ pub fn query(
             today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
         WorkspaceQuery::TimetableWeeks { monday, reach } => {
-            Ok(WorkspaceQueryResult::TimetableWeeks(
-                timetable::timetable_weeks(workspace, school, &monday, reach)?,
-            ))
+            Ok(WorkspaceQueryResult::TimetableWeeks(timetable::timetable_weeks(
+                workspace, school, &monday, reach,
+            )?))
         }
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
@@ -543,36 +542,34 @@ pub fn query(
                 parse_timestamp(&now)?,
             )?))
         }
-        WorkspaceQuery::ClassDays {
-            course_id,
-            now,
-            draft,
-            edit,
-        } => Ok(WorkspaceQueryResult::ClassDays(course_content::class_days(
-            workspace,
-            school,
-            &course_id,
-            &draft,
-            edit.as_ref(),
-            parse_timestamp(&now)?,
-        )?)),
+        WorkspaceQuery::ClassDays { course_id, now, draft, edit } => {
+            Ok(WorkspaceQueryResult::ClassDays(course_content::class_days(
+                workspace,
+                school,
+                &course_id,
+                &draft,
+                edit.as_ref(),
+                parse_timestamp(&now)?,
+            )?))
+        }
         WorkspaceQuery::CourseSearch { course_id, query } => {
             Ok(WorkspaceQueryResult::CourseSearch(search::course_search(
                 workspace, &course_id, &query,
             )?))
         }
-        WorkspaceQuery::NewEventDraft {
-            date,
-            weekday,
-            periods,
-        } => Ok(WorkspaceQueryResult::NewEventDraft(new_event_draft(
-            workspace, &date, weekday, periods,
-        )?)),
-        WorkspaceQuery::EventDraft { id } => Ok(WorkspaceQueryResult::EventDraft(event_draft(
-            workspace, &id,
-        )?)),
+        WorkspaceQuery::NewEventDraft { date, weekday, periods } => {
+            Ok(WorkspaceQueryResult::NewEventDraft(new_event_draft(
+                workspace, &date, weekday, periods,
+            )?))
+        }
+        WorkspaceQuery::EventDraft { id } => {
+            Ok(WorkspaceQueryResult::EventDraft(event_draft(workspace, &id)?))
+        }
         WorkspaceQuery::ClassRoom { key } => Ok(WorkspaceQueryResult::ClassRoom(
             class_room::class_room(workspace, &school.rooms, &key)?,
+        )),
+        WorkspaceQuery::SessionReviews => Ok(WorkspaceQueryResult::SessionReviews(
+            crate::schedule::occurrence::session_reviews(workspace, school)?,
         )),
         WorkspaceQuery::CourseCheck { meetings } => {
             Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
@@ -596,33 +593,26 @@ pub fn query(
         WorkspaceQuery::DeadlineDisplay { at, now } => Ok(WorkspaceQueryResult::DeadlineDisplay(
             deadline_view(parse_timestamp(&at)?, parse_timestamp(&now)?),
         )),
-        WorkspaceQuery::TaskView { now } => Ok(WorkspaceQueryResult::TaskView(task_view(
-            workspace,
-            parse_timestamp(&now)?,
-        )?)),
+        WorkspaceQuery::TaskView { now } => {
+            Ok(WorkspaceQueryResult::TaskView(task_view(workspace, parse_timestamp(&now)?)?))
+        }
         WorkspaceQuery::LectureList { term, now } => Ok(WorkspaceQueryResult::LectureList(
             lecture_list::lecture_list(workspace, school, &term, parse_timestamp(&now)?)?,
         )),
         WorkspaceQuery::ScheduledCourses { term } => {
             Term::parse(&term)?;
-            Ok(WorkspaceQueryResult::ScheduledCourses(scheduled_courses(
-                workspace, &term,
-            )))
+            Ok(WorkspaceQueryResult::ScheduledCourses(scheduled_courses(workspace, &term)))
         }
-        WorkspaceQuery::ExamCourses => Ok(WorkspaceQueryResult::ExamCourses(
-            exam_courses::current(workspace, school)?,
-        )),
-        WorkspaceQuery::AcademicYear { year } => Ok(WorkspaceQueryResult::AcademicYear(
-            academic_year_calendar(workspace, year)?,
-        )),
-        WorkspaceQuery::TimetableYear { year } => Ok(WorkspaceQueryResult::TimetableYear(
-            calendar::timetable_year(workspace, year)?,
-        )),
-        WorkspaceQuery::QuarterIcs {
-            term,
-            scope,
-            generated_at,
-        } => {
+        WorkspaceQuery::ExamCourses => {
+            Ok(WorkspaceQueryResult::ExamCourses(exam_courses::current(workspace, school)?))
+        }
+        WorkspaceQuery::AcademicYear { year } => {
+            Ok(WorkspaceQueryResult::AcademicYear(academic_year_calendar(workspace, year)?))
+        }
+        WorkspaceQuery::TimetableYear { year } => {
+            Ok(WorkspaceQueryResult::TimetableYear(calendar::timetable_year(workspace, year)?))
+        }
+        WorkspaceQuery::QuarterIcs { term, scope, generated_at } => {
             let now = parse_timestamp(&generated_at)?;
             Ok(WorkspaceQueryResult::QuarterIcs(export_quarter_ics(
                 workspace, school, &term, scope, now,
@@ -638,19 +628,19 @@ pub fn query(
             )?))
         }
         WorkspaceQuery::ValidateAcademicProfile { profile } => {
-            Ok(WorkspaceQueryResult::AcademicProfile(
-                validate_academic_profile(&request_value(profile)?)?,
-            ))
+            Ok(WorkspaceQueryResult::AcademicProfile(validate_academic_profile(
+                &request_value(profile)?,
+            )?))
         }
-        WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
-            preferences::preferences(workspace)?,
-        )),
+        WorkspaceQuery::Preferences => {
+            Ok(WorkspaceQueryResult::Preferences(preferences::preferences(workspace)?))
+        }
         WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
             preferences::site_style_source(workspace, site)?,
         )),
-        WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
-            preferences::study_profile(workspace)?,
-        )),
+        WorkspaceQuery::StudyProfile => {
+            Ok(WorkspaceQueryResult::StudyProfile(preferences::study_profile(workspace)?))
+        }
         WorkspaceQuery::Records { fields } => {
             let mut records = serde_json::Map::new();
             for field in fields.iter().map(String::as_str).chain(ALWAYS_RECORDS) {
@@ -666,17 +656,13 @@ pub fn query(
             }
             records.insert(
                 "reminderLeadOptions".into(),
-                serde_json::json!(reminder_lead_options(
-                    &workspace["settings"]["notifications"]
-                )?),
+                serde_json::json!(reminder_lead_options(&workspace["settings"]["notifications"])?),
             );
             Ok(WorkspaceQueryResult::Records(Value::Object(records)))
         }
         WorkspaceQuery::ClassGroups { today } => {
             parse_civil_date(&today)?;
-            Ok(WorkspaceQueryResult::ClassGroups(class_group_choices(
-                workspace, &today,
-            )))
+            Ok(WorkspaceQueryResult::ClassGroups(class_group_choices(workspace, &today)))
         }
     }
 }

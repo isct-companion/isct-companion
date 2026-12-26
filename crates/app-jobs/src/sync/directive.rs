@@ -127,11 +127,8 @@ impl PlanEngine {
         // skips an instant it already reported so a held duty cannot hide a
         // later deadline from another duty.
         let second = |at: DateTime<Utc>| {
-            DateTime::from_timestamp(
-                at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0),
-                0,
-            )
-            .unwrap_or(at)
+            DateTime::from_timestamp(at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0), 0)
+                .unwrap_or(at)
         };
         let unreported = |at| fired.is_none_or(|fired| at > fired);
         let mut at = [plan, failures]

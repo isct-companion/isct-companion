@@ -315,10 +315,7 @@ impl Inner {
             .dispatch(BrowserCommand {
                 browser: page.browser,
                 action,
-                command: BrowserAction::EvalOnPage {
-                    page,
-                    script: PageScript(script),
-                },
+                command: BrowserAction::EvalOnPage { page, script: PageScript(script) },
             })
             .is_err()
         {
@@ -336,10 +333,7 @@ impl Inner {
             let otp = state.otp.as_mut().filter(|otp| {
                 otp.active() && otp.browser == page.browser && page.sequence > otp.first_page
             })?;
-            if matches!(
-                otp.phase,
-                Phase::CheckOwner | Phase::StageSecret | Phase::Saving
-            ) {
+            if matches!(otp.phase, Phase::CheckOwner | Phase::StageSecret | Phase::Saving) {
                 return None;
             }
             if is_identity_login(&event.url) {
@@ -525,13 +519,9 @@ impl Inner {
                     }
                 });
             }
-            (
-                Phase::Removing,
-                Some(Reply::Settings {
-                    owner: actual,
-                    registered: false,
-                }),
-            ) if owner.as_deref() == Some(&actual) => {
+            (Phase::Removing, Some(Reply::Settings { owner: actual, registered: false }))
+                if owner.as_deref() == Some(&actual) =>
+            {
                 if self.otp_phase(id, page, Phase::ReadSecret, |otp| otp.reset_removed = true) {
                     self.otp_navigate(
                         id,
@@ -540,13 +530,9 @@ impl Inner {
                     );
                 }
             }
-            (
-                Phase::ReadSecret,
-                Some(Reply::Secret {
-                    owner: actual,
-                    secret,
-                }),
-            ) if owner.as_deref() == Some(&actual) => {
+            (Phase::ReadSecret, Some(Reply::Secret { owner: actual, secret }))
+                if owner.as_deref() == Some(&actual) =>
+            {
                 if !self.otp_phase(id, page, Phase::StageSecret, |_| {}) {
                     return;
                 }
@@ -583,13 +569,11 @@ impl Inner {
                     );
                 });
             }
-            (
-                Phase::Submitting,
-                Some(Reply::Settings {
-                    owner: actual,
-                    registered: true,
-                }),
-            ) if owner.as_deref() == Some(&actual) => self.save_otp(id),
+            (Phase::Submitting, Some(Reply::Settings { owner: actual, registered: true }))
+                if owner.as_deref() == Some(&actual) =>
+            {
+                self.save_otp(id)
+            }
             _ => self.fail_otp(id, EnrollmentError::Invalid),
         }
     }

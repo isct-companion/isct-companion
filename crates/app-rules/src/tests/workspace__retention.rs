@@ -38,6 +38,9 @@ fn a_quiet_workspace_keeps_its_last_three_versions() {
         "2026-04-30T00:00:00Z",
     ];
     assert_eq!(expired(old, now), [3, 4]);
+    // The last writer's clock is behind. Revision order still protects its copy.
+    let skewed = [old[4], old[0], old[1], old[2], old[3]];
+    assert_eq!(expired(skewed, now), [3, 4]);
     // Equal dates rank by their given order, so the rest still go.
     let same = ["2026-05-01T00:00:00Z"; 6];
     assert_eq!(expired(same, now), [3, 4, 5]);

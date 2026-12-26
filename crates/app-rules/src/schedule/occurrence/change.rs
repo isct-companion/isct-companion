@@ -107,10 +107,7 @@ impl<'a> Correction<'a> {
             })
             .transpose()
         };
-        Ok((
-            time(self.start_time.or(start))?,
-            time(self.end_time.or(end))?,
-        ))
+        Ok((time(self.start_time.or(start))?, time(self.end_time.or(end))?))
     }
 }
 

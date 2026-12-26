@@ -53,22 +53,14 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
     };
     let state = course_state();
     let content = validate_course(course_id, state).unwrap();
-    assert!(
-        content.modules.len() >= 2,
-        "the captured course lists modules"
-    );
+    assert!(content.modules.len() >= 2, "the captured course lists modules");
 
     let mut connection = migrations::open_in_memory().unwrap();
     let now = app_infra::clock::now();
-    commit_on(&mut connection, |tx| {
-        apply_lms_enrolment(tx, &enrolment(courses.clone()), now)
-    })
-    .unwrap();
+    commit_on(&mut connection, |tx| apply_lms_enrolment(tx, &enrolment(courses.clone()), now))
+        .unwrap();
     commit_on(&mut connection, |tx| apply_lms_course(tx, &content, now)).unwrap();
-    assert_eq!(
-        stored_modules(&connection, course_id).unwrap().len(),
-        content.modules.len()
-    );
+    assert_eq!(stored_modules(&connection, course_id).unwrap().len(), content.modules.len());
 
     let (_, tables) = commit_on(&mut connection, |tx| apply_lms_course(tx, &content, now)).unwrap();
     assert_eq!(changes_for(&tables), [WorkspaceChange::Freshness].into());
@@ -97,16 +89,10 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
         .expect("the captured course shows a module");
     let first = withheld.modules.remove(first);
     let mut later = migrations::open_in_memory().unwrap();
-    commit_on(&mut later, |tx| {
-        apply_lms_enrolment(tx, &enrolment(courses.clone()), now)
-    })
-    .unwrap();
+    commit_on(&mut later, |tx| apply_lms_enrolment(tx, &enrolment(courses.clone()), now)).unwrap();
     commit_on(&mut later, |tx| apply_lms_course(tx, &withheld, now)).unwrap();
     commit_on(&mut later, |tx| apply_lms_course(tx, &content, now)).unwrap();
-    assert_eq!(
-        stamped_new(&later),
-        [format!("lms-item:{}", id_of(first.get("id")).unwrap())]
-    );
+    assert_eq!(stamped_new(&later), [format!("lms-item:{}", id_of(first.get("id")).unwrap())]);
 
     let other = LmsCourseContent {
         course_id: courses
@@ -126,13 +112,6 @@ fn a_captured_course_commits_once_and_marks_what_its_outline_dropped() {
         .into_iter()
         .filter(|course| id_of(course.get("id")) != Some(course_id))
         .collect();
-    commit_on(&mut connection, |tx| {
-        apply_lms_enrolment(tx, &enrolment(without), now)
-    })
-    .unwrap();
-    assert!(missing(
-        &connection,
-        "lms_courses",
-        &format!("lms-course:{course_id}")
-    ));
+    commit_on(&mut connection, |tx| apply_lms_enrolment(tx, &enrolment(without), now)).unwrap();
+    assert!(missing(&connection, "lms_courses", &format!("lms-course:{course_id}")));
 }

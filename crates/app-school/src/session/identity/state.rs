@@ -368,11 +368,7 @@ impl State {
             How::Person(asked) => asked.attempt,
             How::Background | How::Web { .. } => self.number(),
         };
-        let runs = Activity::SignIn {
-            attempt,
-            done,
-            cancel,
-        };
+        let runs = Activity::SignIn { attempt, done, cancel };
         (attempt, std::mem::replace(&mut self.activity, runs))
     }
 

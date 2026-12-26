@@ -266,10 +266,7 @@ impl Stop {
     /// returns the stop itself, whatever the operation made of it.
     fn net(&self) -> NetError {
         match self {
-            Self::Blocked(Blocked {
-                wait: AccountWait::Person,
-                ..
-            }) => NetError::SignInRequired,
+            Self::Blocked(Blocked { wait: AccountWait::Person, .. }) => NetError::SignInRequired,
             Self::Blocked(_) | Self::Offline => NetError::Offline,
             Self::Net(error) => error.clone(),
             Self::Cancelled => NetError::Cancelled,

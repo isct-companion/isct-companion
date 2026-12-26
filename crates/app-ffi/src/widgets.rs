@@ -37,10 +37,7 @@ impl WidgetPort for Widgets {
 
     fn reload(&self, kinds: &[WidgetKind]) -> Result<(), WidgetError> {
         self.0
-            .reload(
-                kinds.contains(&WidgetKind::Courses),
-                kinds.contains(&WidgetKind::Assignments),
-            )
+            .reload(kinds.contains(&WidgetKind::Courses), kinds.contains(&WidgetKind::Assignments))
             .map_err(storage)
     }
 }
@@ -109,10 +106,7 @@ impl Session {
             .as_ref()
             .and_then(WidgetDestination::from_url)
             .ok_or_else(|| {
-                SdkError::new(
-                    crate::types::ErrorCode::InvalidInput,
-                    "Invalid widget destination",
-                )
+                SdkError::new(crate::types::ErrorCode::InvalidInput, "Invalid widget destination")
             })?;
         self.blocking(move |inner| {
             Ok(OperationResult::WidgetRoute {

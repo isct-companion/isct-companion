@@ -382,6 +382,16 @@ contract!(ScheduleOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub(crate) change: ScheduleChange,
 });
+// One record of the person's class-session changes (slotledger `ftq4h5`): its
+// course and the lesson it changes. The change itself is the session rules'
+// (`schedule::session_diff`), which read and validate it; it is kept here as
+// written.
+contract!(SessionRecord {
+    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
+    pub course_id: String,
+    #[cfg_attr(feature = "ts", ts(type = "unknown"))] pub target: serde_json::Value,
+    #[serde(flatten)] #[cfg_attr(feature = "ts", ts(skip))] pub change: serde_json::Map<String, serde_json::Value>,
+});
 // What the person changed about one class session or exam. Rules read this
 // alone, so a change still being drafted reads like a stored one.
 contract!(ScheduleChange {
@@ -460,9 +470,7 @@ impl ScheduleChange {
                 .ok()
                 .is_none_or(|value| value.format("%H:%M").to_string() != *clock)
             {
-                return Err(RuleError::InvalidInput(
-                    "Choose a valid time in HH:MM format.".into(),
-                ));
+                return Err(RuleError::InvalidInput("Choose a valid time in HH:MM format.".into()));
             }
         }
         if start
@@ -653,6 +661,7 @@ contract!(Workspace {
     /// alternating 物理学演習・実験 classes.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "Partial<Record<string, ClassGroup>>"))] pub class_groups: Option<std::collections::BTreeMap<String, ClassGroup>>,
     pub(crate) schedule_overrides: Vec<ScheduleOverride>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub(crate) session_records: Option<Vec<SessionRecord>>,
     pub(crate) subscriptions: Vec<Subscription>, pub scheduled_tasks: Vec<ScheduledTask>,
     pub settings: Settings, pub academic_profile: AcademicProfile,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub logs: Option<Vec<WorkspaceLog>>,
@@ -664,16 +673,8 @@ contract!(CourseFilePolicy { pub auto_download_limit_mb: IntegerPolicy, pub rete
 
 pub fn course_file_policy() -> CourseFilePolicy {
     CourseFilePolicy {
-        auto_download_limit_mb: IntegerPolicy {
-            default: 20,
-            min: 1,
-            max: 1024,
-        },
-        retention_days: IntegerPolicy {
-            default: 30,
-            min: 1,
-            max: 3650,
-        },
+        auto_download_limit_mb: IntegerPolicy { default: 20, min: 1, max: 1024 },
+        retention_days: IntegerPolicy { default: 30, min: 1, max: 3650 },
     }
 }
 
@@ -733,6 +734,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassSession::decl(cfg),
         ClassSchedule::decl(cfg),
         ScheduleOverride::decl(cfg),
+        SessionRecord::decl(cfg),
         SessionExam::decl(cfg),
         ExamBase::decl(cfg),
         Subscription::decl(cfg),

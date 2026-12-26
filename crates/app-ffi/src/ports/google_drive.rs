@@ -95,10 +95,7 @@ impl DriveAuth {
         vault: Arc<dyn NativeVault>,
         tokens: Option<Arc<dyn NativeDriveTokens>>,
     ) -> Option<Self> {
-        tokens.map(|tokens| Self {
-            tokens,
-            vault: Vault(vault),
-        })
+        tokens.map(|tokens| Self { tokens, vault: Vault(vault) })
     }
 
     pub(crate) fn authorized(&self) -> Result<bool, CloudSyncError> {

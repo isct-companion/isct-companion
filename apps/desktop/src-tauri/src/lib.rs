@@ -247,13 +247,7 @@ fn owned_macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<t
     // Cocoa's predefined Quit calls terminate: directly, bypassing ExitRequested.
     // Keep the native menu, but route Quit / Cmd-Q through our owned shutdown.
     app_menu.remove_at(position)?;
-    app_menu.append(&MenuItem::with_id(
-        app,
-        "owned-quit",
-        label,
-        true,
-        Some("CmdOrCtrl+Q"),
-    )?)?;
+    app_menu.append(&MenuItem::with_id(app, "owned-quit", label, true, Some("CmdOrCtrl+Q"))?)?;
     Ok(menu)
 }
 
@@ -285,11 +279,7 @@ pub fn run() {
         .manage(widgets_macos::WidgetLinks::default());
     let builder = builder
         .register_asynchronous_uri_scheme_protocol("lmsfile", |context, request, responder| {
-            log::info!(
-                "[lms-file] protocol {} from {}",
-                request.method(),
-                context.webview_label()
-            );
+            log::info!("[lms-file] protocol {} from {}", request.method(), context.webview_label());
             if context.webview_label() != "main" {
                 responder.respond(
                     tauri::http::Response::builder()

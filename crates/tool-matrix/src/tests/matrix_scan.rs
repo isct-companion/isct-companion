@@ -68,25 +68,13 @@ fn review_levels_split_at_the_shared_thresholds() {
     assert_eq!(matrix_confidence("A", 0.74, true), MatrixConfidence::Low);
     // Without agreeing observations a high score is only worth a check, and a
     // low one stays low.
-    assert_eq!(
-        matrix_confidence("A", 0.99, false),
-        MatrixConfidence::Medium
-    );
-    assert_eq!(
-        matrix_confidence("A", 0.75, false),
-        MatrixConfidence::Medium
-    );
+    assert_eq!(matrix_confidence("A", 0.99, false), MatrixConfidence::Medium);
+    assert_eq!(matrix_confidence("A", 0.75, false), MatrixConfidence::Medium);
     assert_eq!(matrix_confidence("A", 0.74, false), MatrixConfidence::Low);
     // An empty or non-finite reading is never trusted, whatever the score.
     assert_eq!(matrix_confidence("", 1.0, true), MatrixConfidence::Low);
-    assert_eq!(
-        matrix_confidence("A", f64::NAN, true),
-        MatrixConfidence::Low
-    );
-    assert_eq!(
-        matrix_confidence("A", f64::INFINITY, true),
-        MatrixConfidence::Low
-    );
+    assert_eq!(matrix_confidence("A", f64::NAN, true), MatrixConfidence::Low);
+    assert_eq!(matrix_confidence("A", f64::INFINITY, true), MatrixConfidence::Low);
 }
 
 #[test]

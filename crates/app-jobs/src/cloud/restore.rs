@@ -5,6 +5,7 @@ use super::{
     document::DocumentError,
     error::{backup_compatibility, backup_storage},
     snapshot, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
+    UploadKind,
 };
 use app_local::{backup::BackupService, store::WorkspaceChangeSource};
 use app_rules::error::ErrorCode;
@@ -133,7 +134,7 @@ impl CloudSync {
         let restored = snapshot(&services.backup).await?;
         self.0
             .journal
-            .change(|journal| journal.request(restored, Direction::Upload))?;
+            .change(|journal| journal.request(restored, Direction::Upload, UploadKind::Restore))?;
         self.capture_inner(services, false).await?;
         self.publish(services)?;
         drop(_run);

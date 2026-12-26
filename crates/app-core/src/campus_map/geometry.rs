@@ -11,10 +11,7 @@ const METRES_PER_DEGREE_LNG: f64 = 111_320.0;
 /// `point` in metres east and north of `origin`.
 fn metres(origin: Position, point: Position) -> (f64, f64) {
     let scale = origin[1].to_radians().cos() * METRES_PER_DEGREE_LNG;
-    (
-        (point[0] - origin[0]) * scale,
-        (point[1] - origin[1]) * METRES_PER_DEGREE_LAT,
-    )
+    ((point[0] - origin[0]) * scale, (point[1] - origin[1]) * METRES_PER_DEGREE_LAT)
 }
 
 /// Even-odd ray cast; a point on an edge may land either side.

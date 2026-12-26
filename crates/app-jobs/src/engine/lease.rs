@@ -228,10 +228,7 @@ impl Lease {
                 resources: Vec::new(),
             },
             beside: None,
-            control: Arc::new(LeaseControl::new(
-                tokio::time::Instant::now() + deadline,
-                || {},
-            )),
+            control: Arc::new(LeaseControl::new(tokio::time::Instant::now() + deadline, || {})),
         }
     }
 }

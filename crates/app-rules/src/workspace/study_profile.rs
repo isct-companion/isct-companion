@@ -212,9 +212,7 @@ pub fn canonicalize_study_enrollments(
         })
         .find(|(key, _)| !terms.insert(*key))
     {
-        return Err(StudyProfileError::DuplicateAdmissionTerm {
-            term: duplicate.1.to_string(),
-        });
+        return Err(StudyProfileError::DuplicateAdmissionTerm { term: duplicate.1.to_string() });
     }
     Ok(())
 }
@@ -450,9 +448,7 @@ impl PlannedTerm {
             ));
         };
         let Some(admitted_term) = term_key(&enrollment.admitted_term) else {
-            return Err(CourseEligibility::unknown(
-                CourseEligibilityReason::InvalidStudyHistory,
-            ));
+            return Err(CourseEligibility::unknown(CourseEligibilityReason::InvalidStudyHistory));
         };
         Ok(Basis {
             enrollment,

@@ -282,10 +282,6 @@ impl Inner {
                         && snapshot(&sessions, profile, identity).is_some()
                 })
         });
-        Ok(WebWrite(self.web.write(
-            &self.tasks,
-            cookies.cookies.clone(),
-            valid,
-        )))
+        Ok(WebWrite(self.web.write(&self.tasks, cookies.cookies.clone(), valid)))
     }
 }

@@ -6,18 +6,10 @@
 /// part of a restore preview. The names are the merge history's, kept in
 /// stored records: renaming one forgets when its fields were written.
 pub(crate) const GROUPS: &[(&str, &str, &[&str])] = &[
-    (
-        "schedule_overrides",
-        "when",
-        &["date", "periods", "startTime", "endTime"],
-    ),
+    ("schedule_overrides", "when", &["date", "periods", "startTime", "endTime"]),
     ("calendar_exceptions", "day", &["type", "replacementDay"]),
     ("personal_events", "when", &["days", "startTime", "endTime"]),
-    (
-        "intensive_schedules",
-        "when",
-        &["from", "to", "periods", "days"],
-    ),
+    ("intensive_schedules", "when", &["from", "to", "periods", "days"]),
     ("manual_courses", "credits", &["credits", "creditSplit"]),
 ];
 /// Lists merged item by item: the field, and what names an item (the item
@@ -27,6 +19,7 @@ pub(crate) const LISTS: &[(&str, &str, &str)] = &[
     ("course_overrides", "lessonLog", "occurrence"),
     ("course_overrides", "extraClasses", ""),
     ("course_overrides", "rooms", "slot"),
+    ("session_records", "placed", ""),
     ("terms", "value", ""),
 ];
 /// Switches that are off until someone turns them on: a new record writing
@@ -48,3 +41,31 @@ pub fn group(kind: &str, field: &str) -> Option<&'static str> {
 /// The record field the edit history is kept in (`merge::edit_history`). Views
 /// never carry it.
 pub const HISTORY: &str = "history";
+
+/// The stored hybrid clock, ordered by milliseconds, revision (for old
+/// writers) and device. Its tuple representation is the sync format.
+#[derive(
+    Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq, PartialOrd, Ord,
+)]
+pub struct Stamp(pub i64, pub u64, pub String);
+
+/// A conversion is ordered just after the input it replaces. The suffix
+/// distinguishes an inferred choice or retirement from a user's edit.
+const CONVERSION_MARK: &str = "~converted";
+
+impl Stamp {
+    pub fn conversion_time(&self) -> Self {
+        Self(self.0, self.1, format!("{}{CONVERSION_MARK}", self.2))
+    }
+
+    pub(crate) fn by_conversion(&self) -> bool {
+        self.2.ends_with(CONVERSION_MARK)
+    }
+}
+
+/// Per-field writes (including clears) and the deletion, if still in effect.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    pub fields: std::collections::BTreeMap<String, Stamp>,
+    pub deleted: Option<Stamp>,
+}

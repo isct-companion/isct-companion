@@ -143,13 +143,7 @@ impl SchoolDownloads {
             downloads.finish(&app, site, name, written);
         });
         if !spawned {
-            emit_download(
-                &failed_app,
-                site,
-                SchoolDownloadState::Failed,
-                failed_name,
-                None,
-            );
+            emit_download(&failed_app, site, SchoolDownloadState::Failed, failed_name, None);
         }
     }
 
@@ -183,13 +177,7 @@ impl SchoolDownloads {
             state.popups.push(path.clone());
             path
         };
-        emit_download(
-            app,
-            site,
-            SchoolDownloadState::Started,
-            file_name(&path),
-            None,
-        );
+        emit_download(app, site, SchoolDownloadState::Started, file_name(&path), None);
         Some(path)
     }
 

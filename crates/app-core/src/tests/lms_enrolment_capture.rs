@@ -31,10 +31,7 @@ fn odd_records_beside_a_captured_course_list_still_commit() {
     let timeline: Value =
         serde_json::from_slice(&raw).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let courses = timeline["courses"].as_array().unwrap().clone();
-    assert!(
-        courses.len() >= 2,
-        "the captured account is enrolled in two courses"
-    );
+    assert!(courses.len() >= 2, "the captured account is enrolled in two courses");
     let ids: Vec<u64> = courses
         .iter()
         .map(|course| course["id"].as_u64().unwrap())
@@ -51,10 +48,7 @@ fn odd_records_beside_a_captured_course_list_still_commit() {
     odd.push(repeated);
     let read = enrolment(odd).expect("odd records do not fail the key");
     assert_eq!(read.courses.len(), plain.courses.len());
-    assert_eq!(
-        course(&read, ids[0]).fullname,
-        course(&plain, ids[0]).fullname
-    );
+    assert_eq!(course(&read, ids[0]).fullname, course(&plain, ids[0]).fullname);
     let renamed = course(&read, ids[1]);
     assert_eq!(renamed.fullname, decode_entities(&renamed.shortname));
     // An unsafe link falls back to the course's own LMS page, whatever path
@@ -78,9 +72,7 @@ fn odd_records_beside_a_captured_course_list_still_commit() {
     transaction.commit().unwrap();
     let count = |table: &str| -> i64 {
         connection
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
             .unwrap()
     };
     assert_eq!(count("lms_courses"), read.courses.len() as i64);

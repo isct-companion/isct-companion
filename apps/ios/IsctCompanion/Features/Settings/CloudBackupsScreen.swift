@@ -1,8 +1,7 @@
 import IsctCore
 import SwiftUI
 
-/// クラウドバックアップ: the versions the clouds keep, newest first, to restore
-/// one. Core merges the clouds' copies and thins them (cloud_sync::history).
+/// Core lists each restorable version once across all clouds, newest first.
 struct CloudBackupsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var busy = false
@@ -26,7 +25,7 @@ struct CloudBackupsScreen: View {
                     row(version)
                 }
             } footer: {
-                Text(t("settings.backup.historyKeepsRecentDailyWeekly"))
+                Text(t("settings.backup.historyRetention"))
             }
             .themedRows()
         }

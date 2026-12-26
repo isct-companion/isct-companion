@@ -66,16 +66,11 @@ pub(crate) fn cloud_stores(
 ) -> Result<DocumentCloud<Providers>, SdkError> {
     let mut stores = Providers::default();
     if let Some(native) = native {
-        stores = stores.with(
-            app_core::cloud::CloudProvider::Icloud,
-            TaggedWorkspace::new(Cloud(native)),
-        );
+        stores = stores
+            .with(app_core::cloud::CloudProvider::Icloud, TaggedWorkspace::new(Cloud(native)));
     }
     if let Some(drive) = drive {
-        stores = stores.with(
-            app_core::cloud::CloudProvider::GoogleDrive,
-            GoogleDrive::new(drive)?,
-        );
+        stores = stores.with(app_core::cloud::CloudProvider::GoogleDrive, GoogleDrive::new(drive)?);
     }
     Ok(DocumentCloud::new(stores, name))
 }
@@ -101,6 +96,7 @@ impl app_core::ports::CloudTransport for NoCloud {
         _: app_core::cloud::CloudProvider,
         _: &'a serde_json::Value,
         _: &'a str,
+        _: app_core::ports::UploadKind,
     ) -> app_core::ports::CloudFuture<'a, serde_json::Value> {
         Box::pin(async { Err(CloudSyncError::UnsupportedProvider) })
     }

@@ -146,10 +146,7 @@ impl PlanEngine {
             job: SyncJob::new(store, auth),
             state: Mutex::new(State {
                 job: Planning {
-                    facts: Facts {
-                        network,
-                        ..Facts::default()
-                    },
+                    facts: Facts { network, ..Facts::default() },
                     ..Planning::default()
                 },
                 plan: Vec::new(),
@@ -308,9 +305,7 @@ impl PlanEngine {
         }
         self.0.wake.notify_one();
         tokio::task::yield_now().await;
-        AdmissionGuard {
-            engine: self.clone(),
-        }
+        AdmissionGuard { engine: self.clone() }
     }
 
     /// Evaluates once more, then waits until no key is leased, none the

@@ -209,14 +209,9 @@ async fn read_page(
     else {
         return Ok(detail);
     };
-    let response = MoodleClient::cookie_send(
-        attempt,
-        Method::GET,
-        target.clone(),
-        Body::None,
-        Limits::page,
-    )
-    .await?;
+    let response =
+        MoodleClient::cookie_send(attempt, Method::GET, target.clone(), Body::None, Limits::page)
+            .await?;
     if (300..400).contains(&response.status) {
         if let Some(location) = response.location() {
             if sign_in_redirect(&location, &target) {
@@ -382,10 +377,7 @@ pub(super) async fn read_assign(
         })
         .collect();
     if work.len() > MAX_STATES {
-        return Err(KeyError::new(
-            "mod/view.php",
-            MoodleError::Malformed("assignment limit"),
-        ));
+        return Err(KeyError::new("mod/view.php", MoodleError::Malformed("assignment limit")));
     }
     let rows: Vec<Result<Option<Value>, KeyError>> = stream::iter(work)
         .map(move |(cmid, module)| async move {

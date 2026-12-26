@@ -45,18 +45,11 @@ fn lists_only_files_a_person_would_open_and_extracts_one_within_its_limit() {
         Extracted::TooLarge(13)
     );
     assert!(!target.exists());
-    assert_eq!(
-        extract(&zip, "problem/Main.java", &target, Some(13)).unwrap(),
-        Extracted::Saved
-    );
+    assert_eq!(extract(&zip, "problem/Main.java", &target, Some(13)).unwrap(), Extracted::Saved);
     assert_eq!(fs::read_to_string(&target).unwrap(), "class Main {}");
     // What the listing leaves out is never extracted.
     for name in ["../escape.txt", "problem/.DS_Store", "problem/", "gone.txt"] {
-        assert_eq!(
-            extract(&zip, name, &target, None).unwrap(),
-            Extracted::Missing,
-            "{name}"
-        );
+        assert_eq!(extract(&zip, name, &target, None).unwrap(), Extracted::Missing, "{name}");
     }
     assert!(!fixture.0.join("escape.txt").exists());
 }
@@ -83,14 +76,8 @@ fn an_archive_too_big_to_show_as_a_folder_is_not_listed() {
 
 #[test]
 fn entry_names_read_utf8_and_japanese_windows_archives() {
-    assert_eq!(
-        entry_name("講義/第1回.pdf".as_bytes(), Some("x")),
-        "講義/第1回.pdf"
-    );
+    assert_eq!(entry_name("講義/第1回.pdf".as_bytes(), Some("x")), "講義/第1回.pdf");
     let (shift_jis, _, _) = encoding_rs::SHIFT_JIS.encode("講義\\第1回.pdf");
     assert_eq!(entry_name(&shift_jis, Some("x")), "講義/第1回.pdf");
-    assert_eq!(
-        entry_name(&[0xff, 0xfe, 0xfd], Some("fallback")),
-        "fallback"
-    );
+    assert_eq!(entry_name(&[0xff, 0xfe, 0xfd], Some("fallback")), "fallback");
 }

@@ -18,8 +18,7 @@ use serde_json::json;
 
 #[cfg(moodle_envelope_captures)]
 fn capture(name: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("MOODLE_ENVELOPE_CAPTURES")).join(name);
-    std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    crate::support::capture(env!("MOODLE_ENVELOPE_CAPTURES"), name)
 }
 
 /// Moodle's errors arrive as HTTP 200 bodies and are classified before any

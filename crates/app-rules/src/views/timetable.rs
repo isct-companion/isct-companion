@@ -5,7 +5,7 @@ use crate::error::RuleError;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
 use crate::schedule::calendar::{calendar_state, current_term_for, shown_label};
-use crate::schedule::exams::{exam_terms, published_sessions_by_date, years_reaching};
+use crate::schedule::exams::{exam_terms, years_reaching};
 use crate::schedule::occurrence::{personal_occurrences, week_length, CourseSessions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
 use crate::text::locale::ContentLanguage;
@@ -100,12 +100,8 @@ pub(crate) fn class_week_monday(
     if weekday < 5 {
         return Ok(monday);
     }
-    let weekend = calendar_between(
-        workspace,
-        school,
-        &add_days(&monday, 5)?,
-        &add_days(&monday, 6)?,
-    )?;
+    let weekend =
+        calendar_between(workspace, school, &add_days(&monday, 5)?, &add_days(&monday, 6)?)?;
     if weekday < class_week_length(workspace, &monday, &weekend)? {
         Ok(monday)
     } else {
@@ -163,14 +159,7 @@ pub(crate) fn calendar_between_with_options(
     let sources = terms
         .iter()
         .filter(|term| Term::parse(term).is_ok_and(|term| years.contains(&term.year)))
-        .map(|term| {
-            Ok((
-                CourseSessions::new(workspace, &school.rooms, term)?,
-                published_sessions_by_date(workspace, school, term, |exam| {
-                    (from..=to).contains(&exam.date.as_str())
-                }),
-            ))
-        })
+        .map(|term| CourseSessions::for_term(workspace, school, term))
         .collect::<Result<Vec<_>, RuleError>>()?;
     let language = ContentLanguage::of(workspace);
     let mut agendas = Vec::with_capacity((days + 1) as usize);
@@ -180,7 +169,7 @@ pub(crate) fn calendar_between_with_options(
         let state_kind = state.as_ref().and_then(|row| text(row, "type"));
         let active_ranges: Vec<_> = sources
             .iter()
-            .filter_map(|(sessions, _)| sessions.range.as_ref())
+            .filter_map(|sessions| sessions.range.as_ref())
             .filter(|range| range.contains(&date))
             .collect();
         let outside_teaching = !active_ranges.is_empty()
@@ -198,16 +187,12 @@ pub(crate) fn calendar_between_with_options(
         let weekly_classes_stop =
             outside_teaching || matches!(state_kind, Some("holiday" | "no-class" | "break"));
         let mut blocks = Vec::new();
-        for (sessions, exams) in &sources {
-            blocks.extend(sessions.blocks_on(
-                &date,
-                exams.get(&date).map(Vec::as_slice).unwrap_or_default(),
-                include_cancelled,
-            )?);
+        for sessions in &sources {
+            blocks.extend(sessions.blocks_on(&date, include_cancelled)?);
         }
         if include_personal {
             let events = events.iter().filter(|event| {
-                sources.iter().any(|(sessions, _)| {
+                sources.iter().any(|sessions| {
                     let range = sessions.range.as_ref();
                     event.term_id == sessions.term
                         && range.is_some_and(|range| range.contains(&date))

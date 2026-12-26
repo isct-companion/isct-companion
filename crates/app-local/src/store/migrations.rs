@@ -17,7 +17,12 @@ use rusqlite::{Connection, Transaction};
 use std::path::Path;
 
 pub(super) const STORE_FILE: &str = "store.db";
-pub(crate) const USER_SCHEMA_VERSION: i64 = 3;
+/// The user tables' format (slotledger `7crxyp`). Version 4 adds
+/// `session_records`, the person's class-session changes as records; a store
+/// of version 3 gains it in place (`upgrade_user`).
+pub(crate) const USER_SCHEMA_VERSION: i64 = 4;
+/// The user format before `session_records`.
+const USER_BEFORE_SESSION_RECORDS: i64 = 3;
 /// The school tables' format. A build with the campus map (iOS, Android) has one
 /// table more, `campus_map`, so its format is one more; every other build
 /// never creates that table. A store belongs to one build, and a store of
@@ -71,6 +76,7 @@ pub(crate) const USER_TABLES: &[&str] = &[
     "subscriptions",
     "schedule_overrides",
     "scheduled_tasks",
+    "session_records",
 ];
 
 /// The cache tables: school and reference records, the catalog and its
@@ -192,6 +198,17 @@ CREATE TABLE scheduled_tasks (
   enabled INTEGER, last_run_at TEXT, last_result TEXT,
   value TEXT NOT NULL, hash TEXT NOT NULL, updated_at TEXT NOT NULL,
   updated_by TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT, deleted_at TEXT
+);
+"#;
+
+/// The person's class-session changes, one record per change with its own
+/// id (slotledger `ftq4h5`). Part of `USER_SCHEMA`, and what `upgrade_user`
+/// adds to a store of `USER_BEFORE_SESSION_RECORDS`.
+const SESSION_RECORDS_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS session_records (
+  id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+  updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+  source TEXT, deleted_at TEXT
 );
 "#;
 
@@ -370,14 +387,13 @@ pub(super) fn create(path: &Path) -> Result<(), DataError> {
     let mut connection = Connection::open(path)?;
     let transaction = connection.transaction()?;
     transaction.execute_batch(USER_SCHEMA)?;
+    transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
     create_school(&transaction)?;
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
     transaction.commit()?;
     let check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check != "ok" {
-        return Err(DataError::storage(format!(
-            "The new store failed its check: {check}"
-        )));
+        return Err(DataError::storage(format!("The new store failed its check: {check}")));
     }
     Ok(())
 }
@@ -424,9 +440,8 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
     };
     for column in ["changed_at", "due_marks"] {
         if !columns.iter().any(|known| known == column) {
-            transaction.execute_batch(&format!(
-                "ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"
-            ))?;
+            transaction
+                .execute_batch(&format!("ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"))?;
         }
     }
     transaction.execute_batch(
@@ -456,6 +471,24 @@ pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result
         }
     }
     transaction.pragma_update(None, "user_version", STORE_VERSION)?;
+    Ok(true)
+}
+
+/// Brings a store of an older, known user format to this one in place, inside
+/// the caller's transaction (slotledger `7crxyp`): its tables gain what the
+/// newer format has, and the version names the user format reached with the
+/// store's school format unchanged. Contents are converted afterwards, as
+/// ordinary edits that sync. False for a format this build does not know.
+pub(super) fn upgrade_user(
+    transaction: &Transaction<'_>,
+    from: i64,
+    school: i64,
+) -> Result<bool, DataError> {
+    if from != USER_BEFORE_SESSION_RECORDS {
+        return Ok(false);
+    }
+    transaction.execute_batch(SESSION_RECORDS_SCHEMA)?;
+    transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)
 }
 
@@ -489,6 +522,7 @@ pub(super) fn recreate_cache(transaction: &Transaction<'_>) -> Result<(), DataEr
 pub fn open_in_memory() -> Result<Connection, DataError> {
     let mut connection = Connection::open_in_memory()?;
     connection.execute_batch(USER_SCHEMA)?;
+    connection.execute_batch(SESSION_RECORDS_SCHEMA)?;
     create_school(&connection)?;
     connection.pragma_update(None, "user_version", STORE_VERSION)?;
     super::connection::forbid_truncate(&mut connection)?;

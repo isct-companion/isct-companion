@@ -360,11 +360,9 @@ const GC_RUN: &str = "gc";
 /// When the last clearing of unused content finished, as stored.
 pub fn last_gc(connection: &Connection) -> Result<Option<String>, DataError> {
     connection
-        .query_row(
-            "SELECT MAX(finished_at) FROM sync_runs WHERE dataset=?1",
-            [GC_RUN],
-            |row| row.get(0),
-        )
+        .query_row("SELECT MAX(finished_at) FROM sync_runs WHERE dataset=?1", [GC_RUN], |row| {
+            row.get(0)
+        })
         .map_err(DataError::from)
 }
 
@@ -394,10 +392,7 @@ pub fn record_gc(
 /// many went.
 pub fn drop_runs(connection: &Connection, before: DateTime<Utc>) -> Result<usize, DataError> {
     connection
-        .execute(
-            "DELETE FROM sync_runs WHERE finished_at < ?1",
-            [before.to_rfc3339()],
-        )
+        .execute("DELETE FROM sync_runs WHERE finished_at < ?1", [before.to_rfc3339()])
         .map_err(DataError::from)
 }
 

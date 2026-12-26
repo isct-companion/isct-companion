@@ -11,6 +11,7 @@ use crate::workspace::{
     versions::content_hash,
 };
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 pub const VIEW_FIELDS: &[&str] = &["editVersion", "overlayId", HISTORY];
 
@@ -23,7 +24,21 @@ pub fn edit(
     at: &str,
     by: &str,
 ) -> Result<bool, RuleError> {
-    write(kind, previous, next, Restored::default(), rev, at, by)
+    write(kind, previous, next, Restored::default(), &BTreeSet::new(), (rev, at, by))
+}
+
+/// [`edit`] that also writes the units `rewritten` where their value stays:
+/// a choice that decides them along with the rest of the edit.
+pub fn rewrite(
+    kind: &str,
+    previous: Option<&Value>,
+    next: &mut Value,
+    rewritten: &BTreeSet<String>,
+    rev: u64,
+    at: &str,
+    by: &str,
+) -> Result<bool, RuleError> {
+    write(kind, previous, next, Restored::default(), rewritten, (rev, at, by))
 }
 
 /// [`edit`] where `next` is a restored copy: what it cleared stays cleared.
@@ -36,7 +51,7 @@ pub fn restore(
     by: &str,
 ) -> Result<bool, RuleError> {
     let restored = Restored::of(kind, next);
-    write(kind, previous, next, restored, rev, at, by)
+    write(kind, previous, next, restored, &BTreeSet::new(), (rev, at, by))
 }
 
 fn write(
@@ -44,23 +59,15 @@ fn write(
     previous: Option<&Value>,
     next: &mut Value,
     restored: Restored,
-    rev: u64,
-    at: &str,
-    by: &str,
+    rewritten: &BTreeSet<String>,
+    (rev, at, by): (u64, &str, &str),
 ) -> Result<bool, RuleError> {
     *next = current_shape(kind, std::mem::take(next));
     if let Some(previous) = previous {
         if kind == "academicProfile" {
             let known =
                 read_as::<crate::workspace::contracts::AcademicProfile>(kind, &previous["value"]);
-            carry(
-                kind,
-                &previous["value"],
-                known,
-                &mut next["value"],
-                "value/",
-                &restored,
-            );
+            carry(kind, &previous["value"], known, &mut next["value"], "value/", &restored);
         } else if USER_BACKUP_TABLES.contains(&kind) {
             let previous = current_shape(kind, previous.clone());
             let known = contract_shape(kind, &previous);
@@ -75,7 +82,7 @@ fn write(
         next["hash"] = content_hash(&next["value"])?.into();
     }
     let cleared = (USER_BACKUP_TABLES.contains(&kind) || is_backup_setting(kind))
-        && edit_history::record(kind, previous, next, &restored);
+        && edit_history::record(kind, previous, next, &restored, rewritten);
     Ok(cleared
         || match previous {
             None => true,

@@ -235,9 +235,7 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
         Dataset::LmsEnrolment | Dataset::LmsDeadlines
             if run_scope.is_none() && key.key == "all" =>
         {
-            Some(Scope::Site {
-                site: SchoolSite::ScienceLms,
-            })
+            Some(Scope::Site { site: SchoolSite::ScienceLms })
         }
         Dataset::LmsCourse | Dataset::LmsAssign => {
             let id = course_id(&key.key)?;
@@ -261,9 +259,7 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
                     .iter()
                     .any(|page| page.kind == key.key) =>
         {
-            Some(Scope::Site {
-                site: SchoolSite::Kyomu,
-            })
+            Some(Scope::Site { site: SchoolSite::Kyomu })
         }
         Dataset::Reference
             if run_scope.is_none()
@@ -272,9 +268,7 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
             Some(Scope::References)
         }
         // A finder's catalog run (`keys::catalog_keys`) retries as one.
-        Dataset::Reference => Some(Scope::Catalog {
-            year: year(run_scope?)?,
-        }),
+        Dataset::Reference => Some(Scope::Catalog { year: year(run_scope?)? }),
         _ => None,
     }
 }
@@ -455,10 +449,7 @@ fn backing_off(state: &KeyState, now: DateTime<Utc>) -> bool {
 }
 
 fn failed_read(state: &KeyState) -> (&ReadFailure, Option<DateTime<Utc>>) {
-    (
-        state.last_error.as_ref().unwrap_or(&ReadFailure::Unknown),
-        state.next_eligible,
-    )
+    (state.last_error.as_ref().unwrap_or(&ReadFailure::Unknown), state.next_eligible)
 }
 
 /// Each official dataset's row: its own key's freshness and plan.
@@ -569,12 +560,8 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
             })
         });
     let busy = active.is_some_and(|run| run.priority != Priority::Background);
-    let active_work = |run: &RunView| SyncWork::Active {
-        run: run.run.clone(),
-    };
-    let held_work = |run: &RunView| SyncWork::Held {
-        run: run.run.clone(),
-    };
+    let active_work = |run: &RunView| SyncWork::Active { run: run.run.clone() };
+    let held_work = |run: &RunView| SyncWork::Held { run: run.run.clone() };
     let closed = sources.iter().find(|source| source.maintenance.is_some());
     // A host paused by maintenance is said as the maintenance.
     let waits = |run: &RunView| match run.held {
@@ -593,17 +580,9 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
         })
         .or_else(|| active.map(active_work))
         .or_else(|| problem.as_ref().map(|_| SyncWork::Problem))
-        .or_else(|| {
-            closed.map(|source| SyncWork::Maintenance {
-                source: source.source.clone(),
-            })
-        })
+        .or_else(|| closed.map(|source| SyncWork::Maintenance { source: source.source.clone() }))
         .or_else(|| ranked.iter().copied().find(|run| waits(run)).map(held_work));
-    SyncAttention {
-        primary,
-        problem,
-        busy,
-    }
+    SyncAttention { primary, problem, busy }
 }
 
 pub(crate) fn build(parts: Parts<'_>) -> SyncSnapshot {

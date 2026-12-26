@@ -143,10 +143,9 @@ pub(crate) fn is_identity_login(url: &Url) -> bool {
 fn is_login_step(url: &Url) -> bool {
     let path = url.path().trim_end_matches('/');
     match url.host_str() {
-        Some("isct.ex-tic.com") => matches!(
-            path,
-            "/auth" | "/auth/session" | "/auth/session/second_factor"
-        ),
+        Some("isct.ex-tic.com") => {
+            matches!(path, "/auth" | "/auth/session" | "/auth/session/second_factor")
+        }
         Some("portal.nap.gsic.titech.ac.jp" | "portal.titech.ac.jp") => {
             matches!(path, "" | "/portal.pl" | "/GetAccess/Login")
         }

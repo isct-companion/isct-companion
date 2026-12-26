@@ -1,23 +1,17 @@
 use super::*;
-use crate::{events::CoreEvent, test_support::MemoryVault, Core};
+use crate::{
+    test_support::{MemoryVault, RecordedEvents, TestCloud},
+    Core,
+};
 use app_infra::clock;
-use app_jobs::cloud::{CloudFuture, CloudProvider, CloudVersion};
-use app_local::store::sync_state::{self, Commit};
-use app_rules::freshness::{self, Dataset, Due, Key, Outcome};
+use app_jobs::cloud::CloudProvider;
+use app_local::store::sync_state;
+use app_rules::freshness::{self, Dataset, Due, Key};
 use app_school::session::auth::{
     MoodleToken, SchoolAuthProfile, SchoolAuthService, SchoolCredentials,
 };
-use rusqlite::params;
 use serde_json::{json, Value};
 use std::fs;
-
-struct Quiet;
-
-impl crate::events::EventSink for Quiet {
-    fn emit(&self, _: CoreEvent) -> Result<(), crate::events::EventError> {
-        Ok(())
-    }
-}
 
 struct Fixture {
     core: Core,
@@ -64,42 +58,21 @@ const SCHOOL_TABLES: [&str; 9] = [
 fn seed(fixture: &Fixture) {
     let store = &fixture.core.store;
     let connection = store.test_connection();
-    let row = "VALUES(?1,?2,'hash','2026-10-01T00:00:00+00:00','school',1)";
-    for (table, id, value) in [
-        (
-            "lms_courses",
-            "lms-course:7",
-            json!({"id":"lms-course:7","lmsId":7}),
-        ),
-        (
-            "assignments",
-            "lms-assignment:42",
-            json!({"id":"lms-assignment:42"}),
-        ),
-        (
-            "registrations",
-            "kyomu-registration:1",
-            json!({"id":"kyomu-registration:1"}),
-        ),
-        ("grades", "kyomu-grade:1", json!({"id":"kyomu-grade:1"})),
-        (
-            "offerings",
-            "2026-202601234",
-            json!({"id":"2026-202601234"}),
-        ),
-        (
-            "academic_calendar",
-            "calendar:2026-10-13",
-            json!({"id":"calendar:2026-10-13"}),
-        ),
-    ] {
-        connection
-            .execute(
-                &format!("INSERT INTO {table}(id,value,hash,updated_at,updated_by,rev) {row}"),
-                params![id, value.to_string()],
-            )
-            .unwrap();
-    }
+    store
+        .write(None, |tx| {
+            for (table, value) in [
+                ("lms_courses", json!({"id":"lms-course:7","lmsId":7})),
+                ("assignments", json!({"id":"lms-assignment:42"})),
+                ("registrations", json!({"id":"kyomu-registration:1"})),
+                ("grades", json!({"id":"kyomu-grade:1"})),
+                ("offerings", json!({"id":"2026-202601234"})),
+                ("academic_calendar", json!({"id":"calendar:2026-10-13"})),
+            ] {
+                app_local::test_support::seed_row(tx, table, &value)?;
+            }
+            Ok::<_, app_local::store::DataError>(())
+        })
+        .unwrap();
     connection
         .execute_batch(
             "INSERT INTO offerings_fts(offering_id,code,title_ja,title_en,instructors_ja,instructors_en)
@@ -113,14 +86,10 @@ fn seed(fixture: &Fixture) {
         )
         .unwrap();
     for (dataset, key) in KEYS {
-        sync_state::commit(
+        app_local::test_support::completed(
             &connection,
             &Key::new(dataset, key),
-            Commit {
-                validator: Some("etag"),
-                outcome: Outcome::Complete,
-                message: None,
-            },
+            Some("etag"),
             clock::now(),
         )
         .unwrap();
@@ -164,28 +133,21 @@ fn seed(fixture: &Fixture) {
         .unwrap();
     fixture
         .auth
-        .store_moodle_token(
-            SchoolAuthProfile::Science,
-            &MoodleToken::new("token".into()),
-        )
+        .store_moodle_token(SchoolAuthProfile::Science, &MoodleToken::new("token".into()))
         .unwrap();
 }
 
 fn count(store: &DataStore, table: &str) -> i64 {
     store
         .test_connection()
-        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-            row.get(0)
-        })
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
         .unwrap()
 }
 
 fn setting(store: &DataStore, key: &str) -> Option<String> {
     store
         .test_connection()
-        .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| row.get(0))
         .ok()
 }
 
@@ -193,16 +155,7 @@ fn setting(store: &DataStore, key: &str) -> Option<String> {
 /// leased key: `true` when the gate let it write.
 fn commit_leased_at(core: &Core, generation: u64, key: &Key) -> bool {
     core.sync.write_for_test(generation, |transaction| {
-        sync_state::commit(
-            transaction,
-            key,
-            Commit {
-                validator: None,
-                outcome: Outcome::Complete,
-                message: None,
-            },
-            clock::now(),
-        )
+        app_local::test_support::completed(transaction, key, None, clock::now())
     })
 }
 
@@ -292,10 +245,7 @@ async fn school_cache_options_remove_downloads_and_web_session_but_never_notes()
         delete_downloads: true,
     };
     let generation = core.sync.generation();
-    assert_eq!(
-        core.reset(scope).await,
-        Err(ResetError::Unsupported("Downloaded course files"))
-    );
+    assert_eq!(core.reset(scope).await, Err(ResetError::Unsupported("Downloaded course files")));
     assert_eq!(core.sync.generation(), generation);
     assert_eq!(count(&core.store, "lms_courses"), 1);
 
@@ -329,11 +279,8 @@ async fn concurrent_resets_join_the_running_one() {
     let core = &fixture.core;
     let generation = core.sync.generation();
 
-    let (first, second, other) = tokio::join!(
-        core.reset(CACHES),
-        core.reset(CACHES),
-        core.reset(ResetScope::Everything)
-    );
+    let (first, second, other) =
+        tokio::join!(core.reset(CACHES), core.reset(CACHES), core.reset(ResetScope::Everything));
 
     assert_eq!(first.as_ref().unwrap().removed_rows, 14);
     assert_eq!(first, second);
@@ -363,36 +310,6 @@ fn store_events(core: &Core) -> usize {
     core.store.user_rows("personal_events").unwrap().len()
 }
 
-/// A cloud a reset may turn off but never reads or writes.
-struct UntouchedCloud;
-
-impl app_jobs::cloud::CloudTransport for UntouchedCloud {
-    fn disconnect(&self, _: CloudProvider) -> Result<(), CloudSyncError> {
-        Ok(())
-    }
-    fn read_workspace<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Option<Value>> {
-        unreachable!("a reset reads no cloud")
-    }
-    fn merge_and_push<'a>(
-        &'a self,
-        _: CloudProvider,
-        _: &'a Value,
-        _: &'a str,
-    ) -> CloudFuture<'a, Value> {
-        unreachable!("a reset writes no cloud")
-    }
-    fn versions<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
-        unreachable!("a reset reads no cloud")
-    }
-    fn restore_documents<'a>(
-        &'a self,
-        _: CloudProvider,
-        _: u64,
-    ) -> CloudFuture<'a, (Value, Value)> {
-        unreachable!("a reset reads no cloud")
-    }
-}
-
 /// A full reset turns every cloud off itself, so the next pass cannot pull
 /// the cleared data back, whichever entry asked for it; clearing the school's
 /// caches leaves sync on.
@@ -401,17 +318,13 @@ async fn only_a_full_reset_turns_cloud_sync_off() {
     let fixture = fixture("cloud");
     let core = &fixture.core;
     let drive = [CloudProvider::GoogleDrive];
-    let cloud = CloudSync::new(
-        core.store.directory().join("cloud-sync.sqlite"),
-        &drive,
-        &drive,
-    )
-    .unwrap();
+    let cloud =
+        CloudSync::new(core.store.directory().join("cloud-sync.sqlite"), &drive, &drive).unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     cloud.attach(CloudServices {
         backup: app_local::backup::BackupService::new(core.store.clone()),
-        transport: Arc::new(UntouchedCloud),
-        events: crate::events::cloud_events(Arc::new(Quiet)),
+        transport: Arc::new(TestCloud::Forbidden),
+        events: crate::events::cloud_events(Arc::new(RecordedEvents::default())),
     });
     let on = || cloud.state().unwrap().providers[0].enabled;
     assert!(on());

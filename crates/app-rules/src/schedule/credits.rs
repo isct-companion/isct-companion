@@ -78,10 +78,7 @@ pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeM
         let result = text(row, "result").unwrap_or("").trim();
         let numeric = result.parse::<f64>().ok().filter(|v| v.is_finite());
         let passed = numeric.is_some_and(|v| v >= 60.0)
-            || matches!(
-                result,
-                "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S"
-            );
+            || matches!(result, "合格" | "認定" | "P" | "Pass" | "認" | "A" | "B" | "C" | "S");
         // Pending/unknown results do not establish an earned-credit ledger.
         if !passed && numeric.is_none() && !matches!(result, "不合格" | "不可" | "F" | "Fail")
         {

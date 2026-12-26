@@ -169,16 +169,12 @@ pub(crate) fn scope_keys(
             keys.push(app_local::store::announcements::key());
             unscoped(keys)
         }
-        Scope::Site {
-            site: SchoolSite::ScienceLms,
-        } => {
+        Scope::Site { site: SchoolSite::ScienceLms } => {
             let mut keys = lms_all().to_vec();
             keys.extend(current_course_keys(inputs, now));
             unscoped(keys)
         }
-        Scope::Site {
-            site: SchoolSite::Kyomu,
-        } => unscoped(kyomu_keys()),
+        Scope::Site { site: SchoolSite::Kyomu } => unscoped(kyomu_keys()),
         Scope::Site { .. } => Vec::new(),
         Scope::Course { lms_course_id } => course_view_keys(*lms_course_id),
         Scope::Timetable => unscoped(timetable_keys()),
@@ -243,11 +239,9 @@ pub(super) fn view_keys(
             (unscoped(keys), Priority::Visible, Rule::Open)
         }
         View::Timetable => (unscoped(timetable_keys()), Priority::Visible, Rule::Open),
-        View::Course { lms_course_id } => (
-            course_view_keys(*lms_course_id),
-            Priority::Interactive,
-            Rule::Open,
-        ),
+        View::Course { lms_course_id } => {
+            (course_view_keys(*lms_course_id), Priority::Interactive, Rule::Open)
+        }
         // The catalog changes little in a year (`d/8j3ytx`): opening the
         // finder keeps its files in the background, read once their day is
         // up. A year never read is what the finder waits for (`first_read`).

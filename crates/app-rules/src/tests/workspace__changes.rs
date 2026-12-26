@@ -26,10 +26,7 @@ fn records_read_again_on_every_change_that_feeds_their_fields() {
         .collect()
     };
     let set = |changes: &[WorkspaceChange]| changes.iter().copied().collect::<BTreeSet<_>>();
-    assert_eq!(
-        feeding(&["freshness", "pageAvailability"]),
-        set(&[Freshness, Settings])
-    );
+    assert_eq!(feeding(&["freshness", "pageAvailability"]), set(&[Freshness, Settings]));
     // The projection rewrites course ids in the rows that point at courses;
     // the exam timetable stays in Core and feeds no record.
     for field in [

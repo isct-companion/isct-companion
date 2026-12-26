@@ -21,7 +21,7 @@ fn stamped(rev: u64, at: &str, by: &str, content: Value) -> Value {
 /// `previous` edited on `by`, as a local write stores it.
 fn edit(kind: &str, previous: Option<&Value>, at: &str, by: &str, content: Value) -> Value {
     let mut next = stamped(previous.map_or(0, revision) + 1, at, by, content);
-    record(kind, previous, &mut next, &Restored::default());
+    record(kind, previous, &mut next, &Restored::default(), &BTreeSet::new());
     next
 }
 
@@ -98,10 +98,7 @@ fn changes_of_different_fields_and_items_are_both_kept() {
     let both = merged(T, &phone, &laptop);
     assert_eq!(both["color"], "#222222");
     assert_eq!(both["title"], "Mine");
-    assert_eq!(
-        both["lessonLog"],
-        json!([mark("d2", 2), mark("d3", 3), mark("d4", 4)])
-    );
+    assert_eq!(both["lessonLog"], json!([mark("d2", 2), mark("d3", 3), mark("d4", 4)]));
     assert!(both.get("extraClasses").is_none());
     // It outranks either copy where an earlier version compares whole ones.
     assert!(compare(&both, &phone).is_gt() && compare(&both, &laptop).is_gt());
@@ -114,10 +111,7 @@ fn changes_of_different_fields_and_items_are_both_kept() {
     let a = edit(kind, Some(&start), "02", "phone", at("12:00", "13:00"));
     let b = edit(kind, Some(&start), "03", "laptop", at("09:00", "09:30"));
     let joined = merged(kind, &a, &b);
-    assert_eq!(
-        (&joined["startTime"], &joined["endTime"]),
-        (&json!("09:00"), &json!("09:30"))
-    );
+    assert_eq!((&joined["startTime"], &joined["endTime"]), (&json!("09:00"), &json!("09:30")));
     assert_eq!(joined["hidden"], false);
     let marks = "assignment_marks";
     let switches =
@@ -125,10 +119,7 @@ fn changes_of_different_fields_and_items_are_both_kept() {
     let pin = edit(marks, None, "01", "phone", switches(false, true));
     let hide = edit(marks, None, "02", "laptop", switches(true, false));
     let joined = merged(marks, &pin, &hide);
-    assert_eq!(
-        (&joined["hidden"], &joined["pinned"]),
-        (&json!(true), &json!(true))
-    );
+    assert_eq!((&joined["hidden"], &joined["pinned"]), (&json!(true), &json!(true)));
 }
 
 #[test]
@@ -159,13 +150,7 @@ fn a_deletion_holds_until_a_later_edit() {
     assert_eq!(kept["color"], "#222222");
     // Bringing it back is an edit that knew of the deletion, and deleting it
     // again one that knew of that.
-    let back = edit(
-        T,
-        Some(&deleted),
-        "02",
-        "laptop",
-        json!({"color":"#111111"}),
-    );
+    let back = edit(T, Some(&deleted), "02", "laptop", json!({"color":"#111111"}));
     assert_eq!(merged(T, &deleted, &back), back);
     let again = edit(T, Some(&back), "01", "phone", gone);
     assert_eq!(merged(T, &back, &again), again);
@@ -239,13 +224,7 @@ fn the_defaults_a_new_device_starts_with_give_way_to_any_edit() {
     // never touched its own.
     let terms = |list: Value| json!({"key":"terms","value":list});
     let seeded = |by: &str| stamped(1, "01", by, terms(json!(["2026-3Q"])));
-    let removed = edit(
-        "terms",
-        Some(&seeded("phone")),
-        "02",
-        "phone",
-        terms(json!(["2026-4Q"])),
-    );
+    let removed = edit("terms", Some(&seeded("phone")), "02", "phone", terms(json!(["2026-4Q"])));
     let joined = merged("terms", &removed, &seeded("laptop"));
     assert_eq!(joined["value"], json!(["2026-4Q"]));
 }
@@ -265,10 +244,7 @@ fn any_order_of_merges_gives_the_same_valid_record() {
     // What the merge decides; the revision only orders copies for an earlier
     // version, and counts the merges made.
     let decided = |kind: &str, row: &Value| {
-        let history = History {
-            rev: 0,
-            ..history_of(kind, row)
-        };
+        let history = History { rev: 0, ..history_of(kind, row) };
         (split(kind, row), json!(history), row["deletedAt"].clone())
     };
     let base = |kind: &str| match kind {

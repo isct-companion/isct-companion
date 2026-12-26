@@ -32,8 +32,5 @@ fn otp_drafts_are_checked_and_exports_open_in_other_authenticators() {
     assert_eq!(imported.len(), 1);
     assert_eq!(imported[0].issuer, "Science Tokyo");
     assert_eq!(imported[0].label, "Science Tokyo:user@example");
-    assert_eq!(
-        current_otp_at(&uri, 59).unwrap().otp,
-        current_otp_at(draft, 59).unwrap().otp
-    );
+    assert_eq!(current_otp_at(&uri, 59).unwrap().otp, current_otp_at(draft, 59).unwrap().otp);
 }

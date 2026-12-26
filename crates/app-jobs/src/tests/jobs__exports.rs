@@ -1,19 +1,12 @@
 use super::*;
 use serde_json::json;
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Barrier,
 };
+use Ordering::Relaxed;
 
-#[derive(Default)]
-struct CountingExporter(AtomicUsize);
-
-impl ScheduledExporter for CountingExporter {
-    fn export(&self) -> Result<(), BackupError> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-}
+use crate::support::{add_task, store, CountingExporter};
 
 struct InspectingExporter {
     store: DataStore,
@@ -29,7 +22,7 @@ impl ScheduledExporter for InspectingExporter {
             .into_iter()
             .find(|task| task["id"].as_str() == Some(self.id.as_str()))
             .is_some_and(|task| task["lastResult"] == "Running");
-        self.observed_claim.store(claimed, Ordering::Relaxed);
+        self.observed_claim.store(claimed, Relaxed);
         Ok(())
     }
 }
@@ -58,105 +51,67 @@ fn action(name: &str) -> Option<ScheduledAction> {
     ScheduledAction::of(&json!({ "action": name }))
 }
 
-fn store(name: &str) -> DataStore {
-    app_local::test_support::data(&format!("isct-scheduler-{name}"))
-}
-
 fn services(store: &DataStore, exporter: Arc<dyn ScheduledExporter>) -> SchedulerServices {
-    SchedulerServices {
-        store: store.clone(),
-        exporter,
-    }
-}
-
-fn add_task(store: &DataStore, id: &str, action: &str, enabled: bool) -> Value {
-    store
-        .put_user_record(
-            "scheduled_tasks",
-            json!({
-                "id":id,
-                "rev":0,
-                "updatedAt":"2026-10-13T00:00:00Z",
-                "updatedBy":"test",
-                "name":"Test task",
-                "action":action,
-                "schedule":"launch",
-                "enabled":enabled
-            }),
-        )
-        .unwrap()
+    SchedulerServices { store: store.clone(), exporter }
 }
 
 fn task(store: &DataStore, id: &str) -> Value {
-    store
-        .user_rows("scheduled_tasks")
-        .unwrap()
-        .into_iter()
-        .find(|task| task["id"].as_str() == Some(id))
-        .unwrap()
+    app_local::test_support::row(&store.user_rows("scheduled_tasks").unwrap(), id).clone()
 }
 
 #[test]
-fn rrule_claims_only_new_occurrences() {
-    let task = json!({
-        "enabled":true,
-        "updatedAt":"2026-10-08T00:00:00Z",
-        "schedule":"RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0"
-    });
+fn due_occurrences_respect_claims_launch_and_schedule_boundaries() {
     let started = "2026-10-08T07:59:00Z".parse().unwrap();
     let now = "2026-10-08T08:01:00Z".parse().unwrap();
-    assert!(due_occurrence(&task, now, started).unwrap().is_some());
-    let mut claimed = task;
-    claimed["lastOccurrenceAt"] = Value::String("2026-10-08T08:00:00Z".into());
-    assert!(due_occurrence(&claimed, now, started).unwrap().is_none());
-}
+    let hour = "2026-10-08T08:00:00Z";
+    for (claimed, due) in [(None, true), (Some(hour), false)] {
+        let mut task = json!({"enabled":true,"updatedAt":"2026-10-08T00:00:00Z",
+            "schedule":"RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0"});
+        if let Some(at) = claimed {
+            task["lastOccurrenceAt"] = json!(at);
+        }
+        assert_eq!(due_occurrence(&task, now, started).unwrap().is_some(), due, "{task}");
+    }
 
-#[test]
-fn legacy_runtime_boundaries_do_not_catch_up_or_run_disabled_and_subhour_tasks() {
+    let started: chrono::DateTime<chrono::Utc> = "2026-10-13T03:15:00Z".parse().unwrap();
+    let now: chrono::DateTime<chrono::Utc> = "2026-10-13T03:15:01Z".parse().unwrap();
+    let launch = json!({"enabled":true,"schedule":"launch"});
+    let mut claimed = launch.clone();
+    claimed["lastOccurrenceAt"] = json!(started.to_rfc3339());
+    let mut deleted = claimed.clone();
+    deleted["deletedAt"] = json!(now.to_rfc3339());
+    for (task, due) in [
+        (launch, Some(started.to_rfc3339())),
+        (claimed, None),
+        (deleted, None),
+    ] {
+        assert_eq!(due_occurrence(&task, now, started).unwrap(), due, "{task}");
+    }
+
+    let daily = "FREQ=DAILY;BYHOUR=12;BYMINUTE=0";
+    // No catch-up at launch. Disabled tasks stay idle and invalid frequencies are rejected.
     let started = "2026-09-29T12:05:00Z".parse().unwrap();
     let now = "2026-09-29T12:05:01Z".parse().unwrap();
-    let daily = json!({
-        "enabled":true,
-        "updatedAt":"2026-09-29T01:00:00Z",
-        "schedule":"FREQ=DAILY;BYHOUR=12;BYMINUTE=0"
-    });
-    assert!(due_occurrence(&daily, now, started).unwrap().is_none());
-
-    let mut disabled = daily.clone();
-    disabled["enabled"] = json!(false);
-    assert!(due_occurrence(&disabled, now, started).unwrap().is_none());
-
-    for schedule in [
-        "FREQ=MINUTELY;INTERVAL=30",
-        "FREQ=SECONDLY",
-        "FREQ=DAILY;BYHOUR=21;BYSECOND=30",
-        "FREQ=HOURLY;BYMINUTE=0,30",
+    for (schedule, enabled, invalid) in [
+        (daily, true, false),
+        (daily, false, false),
+        ("FREQ=MINUTELY;INTERVAL=30", true, true),
+        ("FREQ=SECONDLY", true, true),
+        ("FREQ=DAILY;BYHOUR=21;BYSECOND=30", true, true),
+        ("FREQ=HOURLY;BYMINUTE=0,30", true, true),
     ] {
-        let task = json!({
-            "enabled":true,
-            "updatedAt":"2026-09-29T01:00:00Z",
-            "schedule":schedule
-        });
-        assert!(matches!(
-            due_occurrence(&task, now, started),
-            Err(SchedulerError::InvalidTask(message)) if message.contains("hour")
-        ));
+        let task =
+            json!({"enabled":enabled,"updatedAt":"2026-09-29T01:00:00Z","schedule":schedule});
+        let due = due_occurrence(&task, now, started);
+        if invalid {
+            assert!(
+                matches!(due,Err(SchedulerError::InvalidTask(message)) if message.contains("hour")),
+                "{schedule}"
+            );
+        } else {
+            assert_eq!(due.unwrap(), None, "{task}");
+        }
     }
-}
-
-#[test]
-fn launch_tasks_are_claimed_only_once_per_process_start() {
-    let started = "2026-10-13T03:15:00Z".parse().unwrap();
-    let now = "2026-10-13T03:15:01Z".parse().unwrap();
-    let mut task = json!({"enabled":true,"schedule":"launch"});
-    assert_eq!(
-        due_occurrence(&task, now, started).unwrap(),
-        Some(started.to_rfc3339())
-    );
-    task["lastOccurrenceAt"] = json!(started.to_rfc3339());
-    assert!(due_occurrence(&task, now, started).unwrap().is_none());
-    task["deletedAt"] = json!(now.to_rfc3339());
-    assert!(due_occurrence(&task, now, started).unwrap().is_none());
 }
 
 #[tokio::test]
@@ -177,7 +132,7 @@ async fn durable_claim_precedes_the_export_side_effect() {
             .unwrap(),
         "Export completed"
     );
-    assert!(exporter.observed_claim.load(Ordering::Relaxed));
+    assert!(exporter.observed_claim.load(Relaxed));
 }
 
 #[tokio::test]
@@ -187,16 +142,11 @@ async fn automatic_run_rechecks_disabled_task_before_claim() {
     let exporter = Arc::new(CountingExporter::default());
     let services = services(&store, exporter.clone());
     let result = Scheduler::default()
-        .run(
-            &services,
-            "stale-auto",
-            Some(app_infra::clock::now().to_rfc3339()),
-            false,
-        )
+        .run(&services, "stale-auto", Some(app_infra::clock::now().to_rfc3339()), false)
         .await
         .unwrap();
     assert_eq!(result, "Skipped: scheduled task is no longer due");
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 0);
+    assert_eq!(exporter.0.load(Relaxed), 0);
     assert!(task(&store, "stale-auto")["lastResult"].is_null());
 }
 
@@ -223,11 +173,11 @@ async fn invalid_subhour_schedule_is_recorded_once_without_blocking_other_tasks(
     let recorded = task(&store, "a-invalid");
     assert_eq!(recorded["lastResult"], "invalid-input");
     let recorded_revision = recorded["rev"].as_u64().unwrap();
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
+    assert_eq!(exporter.0.load(Relaxed), 1);
 
     scheduler.run_due(&services).await.unwrap();
     assert_eq!(task(&store, "a-invalid")["rev"], recorded_revision);
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
+    assert_eq!(exporter.0.load(Relaxed), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -241,12 +191,7 @@ async fn automatic_runs_defer_while_manual_runs_wait() {
 
     assert_eq!(
         scheduler
-            .run(
-                &services,
-                "running-lock",
-                Some(app_infra::clock::now().to_rfc3339()),
-                false,
-            )
+            .run(&services, "running-lock", Some(app_infra::clock::now().to_rfc3339()), false,)
             .await
             .unwrap(),
         "Deferred: scheduler queue is busy"
@@ -257,10 +202,10 @@ async fn automatic_runs_defer_while_manual_runs_wait() {
         tokio::spawn(async move { scheduler.run_now(&services, "running-lock").await })
     };
     tokio::task::yield_now().await;
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 0);
+    assert_eq!(exporter.0.load(Relaxed), 0);
     drop(guard);
     assert_eq!(waiting.await.unwrap().unwrap(), "Export completed");
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
+    assert_eq!(exporter.0.load(Relaxed), 1);
 }
 
 #[tokio::test]
@@ -311,7 +256,7 @@ async fn action_dispatch_preserves_messages_and_skips_retired_refresh_tasks() {
     }
     add_task(&store, "export", "export", true);
     Scheduler::default().run_due(&services).await.unwrap();
-    assert_eq!(exporter.0.load(Ordering::Relaxed), 1);
+    assert_eq!(exporter.0.load(Relaxed), 1);
 }
 
 /// Runs task `name`, commits `change` while its export is in flight, and

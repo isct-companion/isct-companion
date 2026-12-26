@@ -18,7 +18,7 @@
 //! field, list item or setting key. Only a stamp clears.
 use crate::merge::order::compare;
 use crate::workspace::course_ids::is_formal;
-use crate::workspace::fields::{GROUPS, HISTORY, LISTS, SWITCHES};
+use crate::workspace::fields::{Stamp, Written, GROUPS, HISTORY, LISTS, SWITCHES};
 use crate::workspace::versions::content_hash;
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
@@ -39,11 +39,6 @@ const STAMPS: &[&str] = &[
     HISTORY,
     "hash",
 ];
-
-/// When a write happened: the clock in milliseconds, the record revision of a
-/// write by a version without this clock (0 otherwise), and the device.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-struct Stamp(i64, u64, String);
 
 /// The app's own value, older than any write.
 static UNWRITTEN: Stamp = Stamp(0, 0, String::new());
@@ -279,6 +274,16 @@ fn preferred(a: Option<&Value>, b: Option<&Value>) -> Ordering {
         .then_with(|| canonical(a).cmp(&canonical(b)))
 }
 
+/// Which of two writes of one unit of a record of `kind` holds: the later.
+/// In a session record (slotledger `7crxyp`), what the person wrote, a lesson
+/// they chose included, holds over what the conversion of the old format
+/// worked out (`Stamp::by_conversion`), whatever their times; two of the
+/// person's, or two of the conversion's, go by time.
+fn outranks(kind: &str, a: &Stamp, b: &Stamp) -> Ordering {
+    let written = |at: &Stamp| kind == "session_records" && *at != UNWRITTEN && !at.by_conversion();
+    written(a).cmp(&written(b)).then_with(|| a.cmp(b))
+}
+
 /// Merges two copies of one record: the later write of every field.
 pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     if a == b {
@@ -297,7 +302,7 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     for unit in named {
         let here = (mine.at(unit), my_units.get(unit));
         let there = (theirs.at(unit), their_units.get(unit));
-        let later = here.0.cmp(there.0).then_with(|| preferred(here.1, there.1));
+        let later = outranks(kind, here.0, there.0).then_with(|| preferred(here.1, there.1));
         let (at, value) = if later.is_ge() { here } else { there };
         if let Some(value) = value {
             units.insert(unit.clone(), value.clone());
@@ -354,6 +359,21 @@ pub fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     Value::Object(row)
 }
 
+/// Read the old rows exactly as a merge does, including rows written
+/// before field history and removals superseded by a later edit.
+pub fn with_history(kind: &str, rows: impl IntoIterator<Item = Value>) -> Vec<(Value, Written)> {
+    rows.into_iter()
+        .map(|row| {
+            let history = history_of(kind, &row);
+            let deleted = history
+                .deleted_at()
+                .and(history.deletion.as_ref())
+                .map(|d| d.at.clone());
+            (row, Written { fields: history.fields, deleted })
+        })
+        .collect()
+}
+
 /// What a restored copy says of its fields, read before the restore
 /// restamps it and the way a merge reads it: a copy 1.4.2 wrote has no
 /// history, and its `pinned: false` would otherwise lose to an older pin.
@@ -377,12 +397,15 @@ impl Restored {
 /// Records a local edit of `previous` into `next`, which already carries its
 /// new revision, time and device. A restored copy's clears are written again
 /// where this device does not know them: an item it never saw would
-/// otherwise come back from an older copy. Returns whether any was.
+/// otherwise come back from an older copy. The units `rewritten` count as
+/// written whether or not they changed. Returns whether any unit was written
+/// without a change of content.
 pub(super) fn record(
     kind: &str,
     previous: Option<&Value>,
     next: &mut Value,
     restored: &Restored,
+    rewritten: &BTreeSet<String>,
 ) -> bool {
     let seen = restored.0.latest().0;
     let mut history = previous.map_or_else(History::default, |row| history_of(kind, row));
@@ -399,6 +422,12 @@ pub(super) fn record(
         }
     }
     let mut cleared = false;
+    for unit in rewritten {
+        if old.get(unit) == units.get(unit) {
+            history.fields.insert(unit.clone(), at.clone());
+            cleared = true;
+        }
+    }
     for (unit, when) in &restored.0.fields {
         if !units.contains_key(unit) && history.at(unit) < when {
             history.fields.insert(unit.clone(), at.clone());

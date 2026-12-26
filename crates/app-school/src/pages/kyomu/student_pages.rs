@@ -167,10 +167,7 @@ fn schedule(rows: &[String]) -> Vec<Value> {
             "" => from,
             to => to.parse::<u32>().unwrap_or(0),
         };
-        let (first, last) = (
-            group(&found, 4).parse::<u64>(),
-            group(&found, 5).parse::<u64>(),
-        );
+        let (first, last) = (group(&found, 4).parse::<u64>(), group(&found, 5).parse::<u64>());
         // School periods are single digits; an absurd range is kept raw
         // rather than expanded.
         let (Ok(first), Ok(last)) = (first, last) else {
@@ -268,10 +265,7 @@ fn timetable_times(block: ElementRef<'_>) -> Vec<String> {
 }
 
 fn course_tables(document: &Html) -> Vec<ElementRef<'_>> {
-    select(
-        document.root_element(),
-        r#"table[id^="kamokuUnit_"][id$="_gvKamoku"]"#,
-    )
+    select(document.root_element(), r#"table[id^="kamokuUnit_"][id$="_gvKamoku"]"#)
 }
 
 /// Data rows of a GridView: every row after the first that has a cell with
@@ -473,12 +467,9 @@ fn declared(document: &Html, base: Option<&url::Url>) -> Read {
             .strip_suffix("_gvKamoku")
             .unwrap_or("")
             .to_string();
-        let sum_text = by_id(
-            document,
-            &format!("ctl00_ContentPlaceHolder1_{unit}_spanSum"),
-        )
-        .map(clean_text)
-        .unwrap_or_default();
+        let sum_text = by_id(document, &format!("ctl00_ContentPlaceHolder1_{unit}_spanSum"))
+            .map(clean_text)
+            .unwrap_or_default();
         let unit_total = regex!(r"([0-9.]+)")
             .and_then(|pattern| pattern.captures(&sum_text))
             .map_or(Value::Null, |found| js_number(group(&found, 1)));
@@ -516,11 +507,7 @@ fn declared(document: &Html, base: Option<&url::Url>) -> Read {
         return Err("The declared-course list is incomplete.");
     }
     let empty = courses.is_empty();
-    complete(
-        "declared-course-tables",
-        json!({ "courses": courses }),
-        empty,
-    )
+    complete("declared-course-tables", json!({ "courses": courses }), empty)
 }
 
 fn grades(document: &Html) -> Read {
@@ -663,10 +650,7 @@ fn grades(document: &Html) -> Read {
         if rows.is_empty() && !explicit_empty_element(table) {
             return Err("A flat grade table has no explicit rows.");
         }
-        flat_groups.push((
-            section,
-            json!({ "section": section, "category": label, "rows": rows }),
-        ));
+        flat_groups.push((section, json!({ "section": section, "category": label, "rows": rows })));
     }
     let sections: HashSet<&str> = flat_groups.iter().map(|(section, _)| *section).collect();
     if flat_groups.len() == 2 && sections.contains("graduate") && sections.contains("undergraduate")
@@ -800,10 +784,7 @@ fn by_measure(headers: &[String], rows: &[&Vec<String>]) -> RequirementTable {
     let rows = rows
         .iter()
         .map(|row| {
-            (
-                row.first().cloned().unwrap_or_default(),
-                row.iter().skip(1).cloned().collect(),
-            )
+            (row.first().cloned().unwrap_or_default(), row.iter().skip(1).cloned().collect())
         })
         .collect();
     (headers.to_vec(), rows)

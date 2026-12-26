@@ -100,9 +100,7 @@ fn execute(
             SubmissionAction::Save => "submission_save",
             SubmissionAction::Remove => "submission_remove",
         };
-        return Err(AgentError::InvalidInput(format!(
-            "this preparation is executed with {other}"
-        )));
+        return Err(AgentError::InvalidInput(format!("this preparation is executed with {other}")));
     }
     let service = service(cx)?;
     let operation = runtime()?.block_on(service.execute(ExecuteRequest {

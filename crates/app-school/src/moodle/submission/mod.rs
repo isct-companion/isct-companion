@@ -129,11 +129,7 @@ async fn read(
             Site::Lms,
             permit,
             tokio::time::Instant::now() + READ_DEADLINE,
-            &mut ReadSubmission {
-                client,
-                module,
-                content,
-            },
+            &mut ReadSubmission { client, module, content },
         )
         .await
         .map_err(run_error)
@@ -143,11 +139,7 @@ async fn read(
 /// session; only a token launch gets one.
 async fn write_attempt(sessions: &SchoolSessions, permit: &Permit) -> Attempt {
     sessions
-        .write_attempt(
-            Site::Lms,
-            permit,
-            tokio::time::Instant::now() + WRITE_DEADLINE,
-        )
+        .write_attempt(Site::Lms, permit, tokio::time::Instant::now() + WRITE_DEADLINE)
         .await
 }
 
@@ -174,10 +166,9 @@ impl Operation for ReadUser<'_> {
 fn run_error(error: RunError<MoodleError>) -> TransportError {
     match error {
         RunError::Op(error) => read_error(error),
-        RunError::Blocked(Blocked {
-            wait: AccountWait::Person,
-            ..
-        }) => TransportError::SignInRequired,
+        RunError::Blocked(Blocked { wait: AccountWait::Person, .. }) => {
+            TransportError::SignInRequired
+        }
         RunError::Blocked(_) | RunError::Offline => {
             TransportError::NotSent("the school cannot be reached now".into())
         }
@@ -209,11 +200,7 @@ async fn read_submission(
         .trim_end_matches('/')
         .to_string();
     let listed = transport
-        .call_bulk(
-            attempt,
-            MoodleFunction::AssignGetAssignments,
-            &json!({"courseids": [course]}),
-        )
+        .call_bulk(attempt, MoodleFunction::AssignGetAssignments, &json!({"courseids": [course]}))
         .await?;
     if has_warnings(&listed) {
         return Err(MoodleError::Partial);

@@ -171,11 +171,7 @@ mod service {
             Duration::from_secs(10),
         );
         let _ = crate::stop(&cfg, &state);
-        report(
-            ServiceState::Stopped,
-            ServiceControlAccept::empty(),
-            Duration::ZERO,
-        );
+        report(ServiceState::Stopped, ServiceControlAccept::empty(), Duration::ZERO);
     }
 }
 
@@ -228,10 +224,7 @@ fn serve(cfg: Config, state: State) {
             )
         };
         if pipe.is_invalid() {
-            log(
-                &cfg,
-                &format!("create pipe: {}", windows::core::Error::from_thread()),
-            );
+            log(&cfg, &format!("create pipe: {}", windows::core::Error::from_thread()));
             if first {
                 return;
             }
@@ -562,10 +555,7 @@ pub(crate) fn standby_interface(
     use tun::AbstractDevice;
     let name = device.tun_name().map_err(|error| error.to_string())?;
     let index = device.tun_index().map_err(|error| error.to_string())?;
-    Ok(crate::ondemand::StandbyIf {
-        name,
-        index: index as u32,
-    })
+    Ok(crate::ondemand::StandbyIf { name, index: index as u32 })
 }
 
 pub(crate) fn add_standby_route(

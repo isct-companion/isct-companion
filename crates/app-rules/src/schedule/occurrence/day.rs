@@ -2,7 +2,7 @@
 //! them and the person's weekly events.
 use super::contracts::{Occurrence, OccurrenceKind};
 use super::events::personal_occurrences;
-use super::sessions::{weekly_session, CourseSessions};
+use super::sessions::CourseSessions;
 use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
@@ -35,29 +35,28 @@ impl CourseSessions<'_> {
     pub(crate) fn blocks_on(
         &self,
         date: &str,
-        published: &[ExamView],
         include_cancelled: bool,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let exams: Vec<_> = published.iter().filter(|exam| exam.date == date).collect();
-        let mut blocks = self.classes_on(date)?;
-        blocks.retain(|block| !gives_way(block, &exams));
-        let classes = blocks.len();
-        blocks.extend(
-            exams
-                .into_iter()
-                .filter_map(|exam| published_block(exam, include_cancelled)),
-        );
+        let mut blocks = self.resolved_on(date)?.blocks.clone();
         for block in &mut blocks {
             block.term_id = Some(self.term.clone());
             block.planned = self.only_planned(block).then_some(true);
-        }
-        for exam in &mut blocks[classes..] {
-            exam.usual_room = self.usual_room_if_elsewhere(exam);
+            if self.is_published_exam(&block.key) {
+                block.usual_room = self.usual_room_if_elsewhere(block);
+            }
         }
         if !include_cancelled {
             blocks.retain(|block| block.cancelled != Some(true));
         }
         Ok(blocks)
+    }
+
+    /// The keys of the sessions on `date` the person cancelled.
+    pub(crate) fn cancelled_by_person(
+        &self,
+        date: &str,
+    ) -> Result<std::collections::BTreeSet<String>, RuleError> {
+        Ok(self.resolved_on(date)?.cancelled_by_person.clone())
     }
 
     fn only_planned(&self, block: &Occurrence) -> bool {
@@ -107,10 +106,9 @@ impl CourseSessions<'_> {
     pub(crate) fn agenda_on(
         &self,
         date: &str,
-        published: &[ExamView],
         options: AgendaOptions,
     ) -> Result<Vec<Occurrence>, RuleError> {
-        let mut blocks = self.blocks_on(date, published, options.include_cancelled_courses)?;
+        let mut blocks = self.blocks_on(date, options.include_cancelled_courses)?;
         if options.include_personal {
             let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
                 .filter(|event| event.term_id == self.term)
@@ -121,33 +119,12 @@ impl CourseSessions<'_> {
     }
 }
 
-/// `approach/calendar-actual-dates`: the exam timetable states what a course
-/// does that day, so the day's rows replace its weekly sessions; only a
-/// session the person says still runs stays beside them.
-fn gives_way(block: &Occurrence, exams: &[&ExamView]) -> bool {
-    weekly_session(&block.key)
-        && !runs_anyway(block)
-        && exams
-            .iter()
-            .filter_map(|exam| exam.replaced_course())
-            .any(|id| block.course_id.as_deref() == Some(id))
-}
-
-/// A class session the person moved, re-roomed or marked as running. A
-/// session they marked as an exam or a quiz says what the timetable says and
-/// gives way to it.
-fn runs_anyway(block: &Occurrence) -> bool {
-    block.kind == OccurrenceKind::Course
-        && block.overridden == Some(true)
-        && block.cancelled != Some(true)
-}
-
 /// The block of a row of the exam timetable. None for one whose times are not
 /// known, or which does not take place: of those, only the one the person
-/// cancelled can be shown.
-fn published_block(exam: &ExamView, include_cancelled: bool) -> Option<Occurrence> {
+/// cancelled is a block, which holds its slot cancelled.
+pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
     let cancelled = exam.status != "scheduled";
-    if cancelled && !(include_cancelled && exam.mark.as_deref() == Some("cancelled")) {
+    if cancelled && exam.mark.as_deref() != Some("cancelled") {
         return None;
     }
     let id = exam.course_id.as_ref()?;
@@ -202,5 +179,5 @@ pub(crate) fn occurrences_on_date(
 ) -> Result<Vec<Occurrence>, RuleError> {
     let rooms = crate::rooms::Rooms::default();
     let sessions = CourseSessions::new(workspace, &rooms, term)?;
-    sessions.agenda_on(date, &[], options)
+    sessions.agenda_on(date, options)
 }

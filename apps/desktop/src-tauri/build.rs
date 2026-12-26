@@ -127,9 +127,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         for suffix in [".json", ".common.json"] {
             let path = format!("../../../resources/locales/{language}{suffix}");
             println!("cargo::rerun-if-changed={path}");
-            catalog.extend(serde_json::from_slice::<BTreeMap<String, String>>(
-                &fs::read(path)?,
-            )?);
+            catalog.extend(serde_json::from_slice::<BTreeMap<String, String>>(&fs::read(path)?)?);
         }
         writeln!(source, "static {name}: NativeText = NativeText {{")?;
         writeln!(source, "    window: WindowText {{")?;
@@ -194,10 +192,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
         writeln!(source, "}};")?;
     }
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("native_text.rs"),
-        source,
-    )?;
+    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("native_text.rs"), source)?;
     Ok(())
 }
 
@@ -219,10 +214,7 @@ fn main() {
         .iter()
         .map(|(id, _)| format!("\"{id}\""))
         .collect::<Vec<_>>();
-    println!(
-        "cargo::rustc-check-cfg=cfg(tool, values({}))",
-        ids.join(", ")
-    );
+    println!("cargo::rustc-check-cfg=cfg(tool, values({}))", ids.join(", "));
     // The demo app has no campus tools: on launch the VPN plugin would watch
     // the helper the release app installed, and the scene shows no tools.
     let demo_build = std::env::var_os("CARGO_FEATURE_DEMO").is_some();

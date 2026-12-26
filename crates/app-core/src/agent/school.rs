@@ -214,7 +214,7 @@ impl Tool for SchoolFetch {
             Some("HEAD") => Method::HEAD,
             Some(other) => {
                 return Err(
-                    format!("school_fetch sends GET or HEAD; use school_send for {other}").into(),
+                    format!("school_fetch sends GET or HEAD; use school_send for {other}").into()
                 )
             }
         };
@@ -241,7 +241,7 @@ impl Tool for SchoolSend {
             "DELETE" => Method::DELETE,
             other => {
                 return Err(
-                    format!("school_send sends POST, PUT, PATCH or DELETE, not {other}").into(),
+                    format!("school_send sends POST, PUT, PATCH or DELETE, not {other}").into()
                 )
             }
         };
@@ -251,10 +251,9 @@ impl Tool for SchoolSend {
                 Body::Form(fields.into_iter().map(|f| (f.name, f.value)).collect())
             }
             Some(BodyArg::Json { value }) => Body::Json(value),
-            Some(BodyArg::Text { content_type, text }) => Body::Bytes {
-                content_type,
-                bytes: text.into(),
-            },
+            Some(BodyArg::Text { content_type, text }) => {
+                Body::Bytes { content_type, bytes: text.into() }
+            }
         };
         let request = Prepared::new(args.site, &args.url, method, &args.headers, body)?;
         exchange(cx, request, args.follow_redirects, args.save_as.as_deref())
@@ -302,13 +301,7 @@ impl Prepared {
                 Ok((name, value.clone()))
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self {
-            site,
-            method,
-            url,
-            headers,
-            body,
-        })
+        Ok(Self { site, method, url, headers, body })
     }
 }
 
@@ -624,9 +617,7 @@ fn body(response: &Response, save_to: Option<std::path::PathBuf>) -> Result<Body
         }
     }
     if bytes.len() > MAX_INLINE_BINARY {
-        return Ok(BodyOut::TooLarge {
-            bytes: bytes.len() as u64,
-        });
+        return Ok(BodyOut::TooLarge { bytes: bytes.len() as u64 });
     }
     Ok(BodyOut::Base64 {
         data: base64::engine::general_purpose::STANDARD.encode(bytes),

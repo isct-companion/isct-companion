@@ -106,11 +106,9 @@ impl WorkspaceChange {
         }
         match self {
             Courses => fields(true, &["lmsCourses"], &["lmsCourses"]),
-            Registrations => fields(
-                false,
-                &["registrations"],
-                &["registrations", "registrationStates"],
-            ),
+            Registrations => {
+                fields(false, &["registrations"], &["registrations", "registrationStates"])
+            }
             // No read model computes from the department and recommended
             // lists; a `Records` query that names them loads them itself.
             Finder => Some(Fields {
@@ -130,17 +128,16 @@ impl WorkspaceChange {
                     "exceptions",
                     "classSchedules",
                     "scheduleOverrides",
+                    "sessionRecords",
                     "intensiveSchedules",
                 ],
                 &[],
             ),
             Materials => fields(false, &["materials"], &[]),
             Assignments => fields(false, &["assignments"], &[]),
-            Grades => fields(
-                false,
-                &["gpaSummary", "grades"],
-                &["grades", "gpaByTerm", "requirements"],
-            ),
+            Grades => {
+                fields(false, &["gpaSummary", "grades"], &["grades", "gpaByTerm", "requirements"])
+            }
             // The exam timetable stays in Core; its views query again.
             Exams => fields(false, &[], &[]),
             Plans => fields(false, &["planItems"], &[]),

@@ -333,12 +333,8 @@ impl MatrixCameraDriver {
     /// when it returns. A session that ended meanwhile keeps its outcome:
     /// `apply` leaves a finished session frozen and a stopped one is gone.
     fn dispatch(&self, id: &str, batch: MatrixCameraBatch) -> Result<(), MatrixScanError> {
-        let (vision, shared, clock, id) = (
-            self.vision.clone(),
-            self.shared.clone(),
-            self.clock.clone(),
-            id.to_owned(),
-        );
+        let (vision, shared, clock, id) =
+            (self.vision.clone(), self.shared.clone(), self.clock.clone(), id.to_owned());
         std::thread::Builder::new()
             .name("matrix-recognize".into())
             .spawn(move || {
@@ -403,10 +399,7 @@ impl MatrixCameraDriver {
         })?;
         let cut = self.vision.cut(picture.full(), body)?;
         let cells = read_matrix_photo(cut, |images| self.vision.recognize(images), progress)?;
-        Ok(MatrixPhotoScan {
-            cells,
-            bounds: body,
-        })
+        Ok(MatrixPhotoScan { cells, bounds: body })
     }
 }
 #[cfg(test)]

@@ -22,6 +22,8 @@ pub mod text;
 
 pub mod error;
 
+pub mod layered;
+
 pub mod files;
 
 pub mod school;
@@ -44,3 +46,7 @@ pub mod merge;
 pub mod views;
 
 pub mod finder;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/support.rs"]
+pub mod test_support;

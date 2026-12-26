@@ -80,9 +80,7 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, CommandError
             || !url.username().is_empty()
             || url.password().is_some()
         {
-            return Err(refused(
-                "the updater fixture must use a loopback HTTP origin",
-            ));
+            return Err(refused("the updater fixture must use a loopback HTTP origin"));
         }
         return Ok(Some(url));
     }

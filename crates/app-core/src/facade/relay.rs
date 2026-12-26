@@ -99,29 +99,27 @@ impl StoreEvents {
         let sink = events.clone();
         // Delivered after every commit it merges has landed.
         let workspace = Coalescer::new(COALESCE_WINDOW, move |source, changes| {
-            let _ = sink.emit(CoreEvent::WorkspaceChanged {
-                source,
-                changes,
-                seq: seq.get(),
-            });
+            let _ = sink.emit(CoreEvent::WorkspaceChanged { source, changes, seq: seq.get() });
         });
         let sink = events.clone();
         let catalog = Coalescer::new(COALESCE_WINDOW, move |year, versions: Vec<u64>| {
             let version = versions.last().copied().unwrap_or_default();
             let _ = sink.emit(CoreEvent::CatalogChanged { year, version });
         });
-        Self {
-            sink: events,
-            workspace,
-            catalog,
-        }
+        Self { sink: events, workspace, catalog }
     }
 }
 
 impl CommitObserver for StoreChanges {
     fn committed(&self, source: WorkspaceChangeSource, seq: u64, tables: &BTreeSet<String>) {
         if let Some(runtime) = self.runtime.upgrade() {
-            if workspace_changes::touches_user_data(tables) {
+            // Sync and restore capture their own writes. A cloud reply must
+            // not restart the quiet period for a local save.
+            if !matches!(
+                source,
+                WorkspaceChangeSource::CloudSync | WorkspaceChangeSource::CloudRestore
+            ) && workspace_changes::touches_user_data(tables)
+            {
                 runtime.request_cloud_capture();
             }
             if tables.contains("scheduled_tasks") {

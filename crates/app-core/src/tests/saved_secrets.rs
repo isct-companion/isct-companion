@@ -36,12 +36,7 @@ async fn every_saved_secret_waits_for_the_device_check() {
             "JBSWY3DPEHPK3PXP",
             String::new(),
         ),
-        (
-            SchoolAuthProfile::TokyoTech,
-            "tech-password",
-            "",
-            "A".repeat(70),
-        ),
+        (SchoolAuthProfile::TokyoTech, "tech-password", "", "A".repeat(70)),
     ] {
         let credentials = SchoolCredentials {
             username: "student".into(),
@@ -149,10 +144,7 @@ async fn a_prompt_answered_after_locking_opens_nothing() {
             })
         }
     }
-    let prompt = Arc::new(Slow(
-        tokio::sync::Semaphore::new(0),
-        tokio::sync::Notify::new(),
-    ));
+    let prompt = Arc::new(Slow(tokio::sync::Semaphore::new(0), tokio::sync::Notify::new()));
     let gate = Arc::new(OwnerGate::default());
     let _ = gate.check.set(prompt.clone());
     let asking = tokio::spawn({

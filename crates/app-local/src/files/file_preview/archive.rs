@@ -58,10 +58,7 @@ pub fn list(archive: &Path) -> Option<Vec<ArchiveEntry>> {
             continue;
         }
         total = total.saturating_add(entry.size());
-        entries.push(ArchiveEntry {
-            name,
-            bytes: entry.size(),
-        });
+        entries.push(ArchiveEntry { name, bytes: entry.size() });
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     (entries.len() <= MAX_LISTED_FILES && total <= MAX_LISTED_BYTES).then_some(entries)

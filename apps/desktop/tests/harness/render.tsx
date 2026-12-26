@@ -1,4 +1,5 @@
-import { act, type ReactElement } from "react";
+import type { FakeCore } from "./core";
+import { useLayoutEffect, act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { expect, vi } from "vitest";
 
@@ -166,4 +167,42 @@ export function watchConsoleErrors() {
       spy.mockRestore();
     },
   };
+}
+
+/** Expose only committed hook values, including updates after the first render. */
+export async function mountHook<T>(useValue: () => T) {
+  let current: T;
+  function Probe() {
+    const value = useValue();
+    useLayoutEffect(() => {
+      current = value;
+    });
+    return null;
+  }
+  const mounted = await mount(<Probe />);
+  return { ...mounted, read: () => current };
+}
+
+export function find<E extends Element = HTMLElement>(
+  host: ParentNode,
+  selector: string,
+) {
+  return required(() => host.querySelector<E>(selector), selector);
+}
+export function findButton(host: ParentNode, label: string) {
+  return required(() => buttonByText(host, label), label);
+}
+export async function press(
+  target: EventTarget,
+  key: string,
+  options: KeyboardEventInit = {},
+) {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, ...options }),
+    );
+  });
+}
+export async function emit(core: FakeCore, event: string, payload: unknown) {
+  await act(async () => core.emit(event, payload));
 }

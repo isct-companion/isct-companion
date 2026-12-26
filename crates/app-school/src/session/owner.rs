@@ -174,10 +174,7 @@ impl Owner {
             }
             returned.await;
         }
-        Closed {
-            owner: self,
-            _turn: turn,
-        }
+        Closed { owner: self, _turn: turn }
     }
 }
 

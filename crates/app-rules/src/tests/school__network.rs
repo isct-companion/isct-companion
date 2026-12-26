@@ -29,17 +29,11 @@ fn science_tokyo_x_ranges_match_the_noc_guide() {
 #[test]
 fn campus_wifi_and_wired_ports_are_on_campus_but_the_tunnel_is_not() {
     // ScienceTokyoX, IPv6 only with the CLAT address beside it.
-    assert!(on_campus(
-        [ip("192.0.0.2"), ip("2403:4440:40:61:a8:ecdb:2c6a:71bb")],
-        None
-    ));
+    assert!(on_campus([ip("192.0.0.2"), ip("2403:4440:40:61:a8:ecdb:2c6a:71bb")], None));
     assert!(on_campus([ip("10.2.3.4")], None));
     assert!(on_campus([ip("131.112.200.9")], None));
     // At home with the tunnel up.
     let tunnel = ip("131.112.10.19");
-    assert!(!on_campus(
-        [ip("192.168.1.20"), tunnel, ip("192.0.0.8")],
-        Some(tunnel)
-    ));
+    assert!(!on_campus([ip("192.168.1.20"), tunnel, ip("192.0.0.8")], Some(tunnel)));
     assert!(!on_campus([ip("192.168.1.20"), ip("2001:db8::1")], None));
 }

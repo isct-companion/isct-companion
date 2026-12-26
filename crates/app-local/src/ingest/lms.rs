@@ -89,9 +89,7 @@ fn upsert_versioned(
         }
     }
     let old_rev: u64 = tx
-        .query_row(&format!("SELECT rev FROM {table} WHERE id=?1"), [id], |r| {
-            r.get(0)
-        })
+        .query_row(&format!("SELECT rev FROM {table} WHERE id=?1"), [id], |r| r.get(0))
         .optional()
         .map_err(IngestError::from)?
         .unwrap_or(0);
@@ -148,11 +146,9 @@ fn content_of(mut stored: Value) -> Value {
 
 fn stored_value(tx: &Transaction<'_>, table: &str, id: &str) -> Result<Option<Value>, IngestError> {
     Ok(tx
-        .query_row(
-            &format!("SELECT value FROM {table} WHERE id=?1"),
-            [id],
-            |row| row.get::<_, String>(0),
-        )
+        .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [id], |row| {
+            row.get::<_, String>(0)
+        })
         .optional()
         .map_err(IngestError::from)?
         .and_then(|raw| serde_json::from_str(&raw).ok()))
@@ -334,12 +330,7 @@ impl Assignment {
         if let Some(files) = self.takes_files {
             assignment["takesFiles"] = files.into();
         }
-        upsert_versioned(
-            tx,
-            "assignments",
-            &format!("lms-assignment:{cmid}"),
-            &assignment,
-        )
+        upsert_versioned(tx, "assignments", &format!("lms-assignment:{cmid}"), &assignment)
     }
 }
 
@@ -376,10 +367,7 @@ pub fn apply_lms_enrolment(
                 .or_else(|| grid.unscheduled.contains(&course.id).then(Vec::new));
             if year.is_some_and(|year| grid.term.starts_with(&format!("{year}-"))) {
                 if let Some(map) = timetables.as_object_mut() {
-                    map.insert(
-                        grid.term.clone(),
-                        shown.map(Value::Array).unwrap_or(Value::Null),
-                    );
+                    map.insert(grid.term.clone(), shown.map(Value::Array).unwrap_or(Value::Null));
                 }
             }
         }
@@ -464,12 +452,7 @@ pub fn apply_lms_course(
     }
     let mut course = content_of(stored);
     course["sections"] = Value::Array(sections.clone());
-    changed += usize::from(upsert_versioned(
-        tx,
-        "lms_courses",
-        &lms_course_id,
-        &course,
-    )?);
+    changed += usize::from(upsert_versioned(tx, "lms_courses", &lms_course_id, &course)?);
 
     let section_of: HashMap<u64, (&str, i64)> = sections
         .iter()
@@ -599,12 +582,7 @@ pub fn apply_lms_deadlines(
     let dated: HashMap<u64, i64> = deadlines
         .dated_events
         .iter()
-        .filter(|v| {
-            matches!(
-                v.get("eventtype").and_then(Value::as_str),
-                Some("due" | "close")
-            )
-        })
+        .filter(|v| matches!(v.get("eventtype").and_then(Value::as_str), Some("due" | "close")))
         .filter_map(|v| Some((id_of(v.get("instance"))?, v.get("timesort")?.as_i64()?)))
         .collect();
     let mut listed: HashMap<u64, &Value> = HashMap::new();
@@ -755,16 +733,12 @@ pub fn apply_lms_history(
 ) -> Result<usize, IngestError> {
     let mut changed = 0;
     for event in &month.events {
-        if !matches!(
-            event.get("eventtype").and_then(Value::as_str),
-            Some("due" | "close")
-        ) {
+        if !matches!(event.get("eventtype").and_then(Value::as_str), Some("due" | "close")) {
             continue;
         }
-        let (Some(cmid), Some(due)) = (
-            id_of(event.get("instance")),
-            event.get("timesort").and_then(Value::as_i64),
-        ) else {
+        let (Some(cmid), Some(due)) =
+            (id_of(event.get("instance")), event.get("timesort").and_then(Value::as_i64))
+        else {
             continue;
         };
         let Some(mut row) = Assignment::load(tx, cmid)? else {

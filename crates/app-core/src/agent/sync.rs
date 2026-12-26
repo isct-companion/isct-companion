@@ -130,8 +130,6 @@ impl Tool for SyncRefresh {
             Wanted::Kyomu => site(SchoolSite::Kyomu),
         };
         engine(cx)?.hint(Hint::Refresh { scope });
-        Ok(Requested {
-            source: wire_name(&source),
-        })
+        Ok(Requested { source: wire_name(&source) })
     }
 }

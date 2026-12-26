@@ -88,10 +88,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl HandInCopies {
     fn begin(&self, root: &Path, files: Vec<StagedFile>) -> Result<String, CommandError> {
         if files.is_empty() {
-            return Err(CommandError::new(
-                ErrorCode::InvalidInput,
-                "No files selected.",
-            ));
+            return Err(CommandError::new(ErrorCode::InvalidInput, "No files selected."));
         }
         let id = Uuid::new_v4().to_string();
         let path = root.join(&self.session).join(&id);
@@ -107,10 +104,7 @@ impl HandInCopies {
             let _ = fs::remove_dir_all(&path);
             return Err(CommandError::new(ErrorCode::Storage, error));
         }
-        let staging = Arc::new(Mutex::new(Staging {
-            dir: CopyDir(path),
-            files,
-        }));
+        let staging = Arc::new(Mutex::new(Staging { dir: CopyDir(path), files }));
         lock(&self.copies).insert(id.clone(), staging);
         Ok(id)
     }
@@ -232,10 +226,7 @@ fn chunk_request<'a>(
         .parse::<u64>()
         .map_err(failed(ErrorCode::InvalidInput))?;
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err(CommandError::new(
-            ErrorCode::InvalidInput,
-            "Expected raw file bytes.",
-        ));
+        return Err(CommandError::new(ErrorCode::InvalidInput, "Expected raw file bytes."));
     };
     Ok((ChunkHeader { id, index, offset }, body))
 }
@@ -307,10 +298,7 @@ pub(crate) async fn pick_hand_in_files(
         })
         .collect::<Result<Vec<_>, SubmissionError>>()?;
     let upload = queue_submission(&app, &controller, assignment, files, messages).await?;
-    Ok(Some(PreparedHandIn {
-        id: upload.id,
-        url: upload.url,
-    }))
+    Ok(Some(PreparedHandIn { id: upload.id, url: upload.url }))
 }
 
 #[tauri::command]

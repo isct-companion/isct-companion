@@ -8,10 +8,7 @@ use std::sync::Mutex;
 async fn pages_open_one_at_a_time_and_none_holds_the_rest_up() {
     let moves = PageMoves::default();
     let page = |generation| PageId {
-        browser: BrowserId {
-            site: "site",
-            generation,
-        },
+        browser: BrowserId { site: "site", generation },
         sequence: 0,
     };
     let (opened, arrived) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));

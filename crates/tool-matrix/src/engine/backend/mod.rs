@@ -93,9 +93,7 @@ fn decode_image(bytes: &[u8]) -> Result<RgbImage, MatrixOcrError> {
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|error| {
-        MatrixOcrError::InvalidImage(format!(
-            "Cannot read image (use PNG, JPEG or WebP): {error}"
-        ))
+        MatrixOcrError::InvalidImage(format!("Cannot read image (use PNG, JPEG or WebP): {error}"))
     })?;
     let (w, h) = decoder.dimensions();
     if w == 0 || h == 0 || w as u64 * h as u64 > 40_000_000 {

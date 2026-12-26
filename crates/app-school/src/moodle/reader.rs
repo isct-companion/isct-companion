@@ -286,9 +286,7 @@ impl LmsReader {
         attempt: &Attempt,
         via: Via,
     ) -> Result<LmsDeadlines, KeyError> {
-        let raw = over!(self, attempt, via, |transport| read_deadlines(
-            transport, attempt
-        ));
+        let raw = over!(self, attempt, via, |transport| read_deadlines(transport, attempt));
         validate_deadlines(raw?).map_err(KeyError::parse)
     }
 
@@ -301,9 +299,8 @@ impl LmsReader {
         id: u64,
         stored: &HashMap<u64, StoredModule>,
     ) -> Result<LmsCourseContent, KeyError> {
-        let state = over!(self, attempt, via, |transport| read_course(
-            transport, attempt, id, stored
-        ));
+        let state =
+            over!(self, attempt, via, |transport| read_course(transport, attempt, id, stored));
         validate_course(id, state?).map_err(KeyError::parse)
     }
 
@@ -314,9 +311,7 @@ impl LmsReader {
         via: Via,
         id: u64,
     ) -> Result<LmsAssignStates, KeyError> {
-        let rows = over!(self, attempt, via, |transport| read_assign(
-            transport, attempt, id
-        ));
+        let rows = over!(self, attempt, via, |transport| read_assign(transport, attempt, id));
         validate_assign(id, rows?).map_err(KeyError::parse)
     }
 
@@ -330,9 +325,8 @@ impl LmsReader {
         year: i32,
         month: u32,
     ) -> Result<LmsHistoryMonth, KeyError> {
-        let events = over!(self, attempt, via, |transport| read_month(
-            transport, attempt, year, month
-        ));
+        let events =
+            over!(self, attempt, via, |transport| read_month(transport, attempt, year, month));
         validate_history(&format!("{year:04}-{month:02}"), events?).map_err(KeyError::parse)
     }
 }
@@ -348,10 +342,7 @@ async fn token_timetable(transport: &Transport, attempt: &Attempt) -> Result<Val
         return Err(KeyError::new(function.name(), MoodleError::Partial));
     }
     dashboard_timetable(&data).ok_or_else(|| {
-        KeyError::new(
-            function.name(),
-            MoodleError::Malformed("dashboard timetable"),
-        )
+        KeyError::new(function.name(), MoodleError::Malformed("dashboard timetable"))
     })
 }
 
@@ -370,10 +361,7 @@ async fn read_courses(transport: &Transport, attempt: &Attempt) -> Result<Vec<Va
             .map_err(KeyError::at(function.name()))?;
         let batch = required_list(&data, "courses", function)?.to_vec();
         if courses.len() + batch.len() > MAX_COURSES {
-            return Err(KeyError::new(
-                function.name(),
-                MoodleError::Malformed("course limit"),
-            ));
+            return Err(KeyError::new(function.name(), MoodleError::Malformed("course limit")));
         }
         courses.extend(batch.iter().map(course_row));
         match data.get("nextoffset").and_then(Value::as_i64) {
@@ -402,10 +390,7 @@ async fn read_deadlines(
         .take(MAX_EVENTS)
         .map(|event| normalize_event(event, &UPCOMING_EVENT_KEYS))
         .collect();
-    Ok(LmsDeadlines {
-        action_events,
-        dated_events,
-    })
+    Ok(LmsDeadlines { action_events, dated_events })
 }
 
 async fn read_action_events(
@@ -426,10 +411,7 @@ async fn read_action_events(
             .map_err(KeyError::at(function.name()))?;
         let batch = required_list(&data, "events", function)?.to_vec();
         if events.len() + batch.len() > MAX_EVENTS {
-            return Err(KeyError::new(
-                function.name(),
-                MoodleError::Malformed("event limit"),
-            ));
+            return Err(KeyError::new(function.name(), MoodleError::Malformed("event limit")));
         }
         events.extend(
             batch
@@ -447,10 +429,7 @@ async fn read_action_events(
             _ => return Ok(events),
         }
     }
-    Err(KeyError::new(
-        function.name(),
-        MoodleError::Malformed("event list did not end"),
-    ))
+    Err(KeyError::new(function.name(), MoodleError::Malformed("event list did not end")))
 }
 
 async fn read_course(

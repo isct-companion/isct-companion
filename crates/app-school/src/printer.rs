@@ -66,9 +66,7 @@ impl PrinterAccount {
     fn of(verified: Result<String, WebStop>) -> Self {
         match verified {
             Ok(name) => match StudentId::parse(name.trim()) {
-                Some(student) => Self::Ready {
-                    student_id: student.to_string(),
-                },
+                Some(student) => Self::Ready { student_id: student.to_string() },
                 None => Self::NotStudentId,
             },
             Err(WebStop::NotConfigured) => Self::NotConnected,
@@ -227,10 +225,7 @@ pub struct CampusPrintMessage {
 #[cfg(any(windows, target_os = "android", target_os = "ios"))]
 impl CampusPrintMessage {
     fn new(key: &'static str) -> Self {
-        Self {
-            key,
-            args: BTreeMap::new(),
-        }
+        Self { key, args: BTreeMap::new() }
     }
     fn with(key: &'static str, name: &'static str, value: u32) -> Self {
         Self {
@@ -277,11 +272,9 @@ impl CampusPrintOutcome {
             Self::NotPrintable => M::new("campusPrint.result.notAPdf"),
             #[cfg(any(test, target_os = "android", target_os = "ios"))]
             Self::PagesNotSelectable => M::new("campusPrint.result.pagesNotApplied"),
-            Self::InvalidCopies => M::with(
-                "campusPrint.result.copiesRange",
-                "max",
-                CAPABILITIES.max_copies,
-            ),
+            Self::InvalidCopies => {
+                M::with("campusPrint.result.copiesRange", "max", CAPABILITIES.max_copies)
+            }
             Self::TooLarge => M::with(
                 "campusPrint.notice.tooLarge",
                 "megabytes",
@@ -381,10 +374,8 @@ pub async fn account(sessions: &SchoolSessions) -> PrinterAccount {
 
 /// What the printer setting, `campus-printer.status` and the agent show.
 pub async fn status(sessions: &SchoolSessions) -> CampusPrinterStatus {
-    let (account, reach) = tokio::join!(
-        account(sessions),
-        probe_at(tool_printer::ADDRESS, PROBE_TIMEOUT)
-    );
+    let (account, reach) =
+        tokio::join!(account(sessions), probe_at(tool_printer::ADDRESS, PROBE_TIMEOUT));
     let status = CampusPrinterStatus {
         account,
         reach,
@@ -406,10 +397,7 @@ pub fn cups_install(
     use tool_printer::cups;
     let student = account.student().ok_or(CupsRefusal::Account(account))?;
     let args = cups::lpadmin_args(&student, login, ppd_path).ok_or(CupsRefusal::Login)?;
-    Ok(CupsInstall {
-        ppd: cups::queue_ppd(),
-        args,
-    })
+    Ok(CupsInstall { ppd: cups::queue_ppd(), args })
 }
 
 /// The printer cannot select pages itself. Give it a PDF with just the requested pages.
@@ -450,15 +438,7 @@ pub async fn send(
     title: String,
     options: PrintOptions,
 ) -> CampusPrintOutcome {
-    send_in_turn(
-        turn,
-        tool_printer::ADDRESS,
-        student,
-        document,
-        title,
-        options,
-    )
-    .await
+    send_in_turn(turn, tool_printer::ADDRESS, student, document, title, options).await
 }
 
 /// Sends once every earlier send holding `turn` has ended.
@@ -488,10 +468,7 @@ fn map_send_result(
         Ok(Ok(copies)) => CampusPrintOutcome::Printed { copies },
         Ok(Err(PrintError::NotPrintable)) => CampusPrintOutcome::NotPrintable,
         Ok(Err(PrintError::Copies)) => CampusPrintOutcome::InvalidCopies,
-        Ok(Err(PrintError::Lpd {
-            accepted: printed,
-            error,
-        })) => match error {
+        Ok(Err(PrintError::Lpd { accepted: printed, error })) => match error {
             lpd::LpdError::Connect(_) => CampusPrintOutcome::Unreachable { printed },
             error if error.may_have_printed() => CampusPrintOutcome::Uncertain { printed },
             _ => CampusPrintOutcome::NotPrinted { printed },

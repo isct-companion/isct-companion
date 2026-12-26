@@ -36,3 +36,7 @@ pub mod events;
 pub mod sync;
 
 pub mod runtime;
+
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod support;

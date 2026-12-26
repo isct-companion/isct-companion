@@ -261,10 +261,7 @@ fn fit_line(points: &[[f64; 2]], tolerance: f64) -> Option<Line> {
         }
         let angle = 0.5 * (2. * sxy).atan2(sxx - syy);
         let direction = [angle.cos(), angle.sin()];
-        let fitted = Line {
-            point: mean,
-            direction,
-        };
+        let fitted = Line { point: mean, direction };
         for (p, w) in kept.iter().zip(weights.iter_mut()) {
             let r = ((p[0] - mean[0]) * -direction[1] + (p[1] - mean[1]) * direction[0]).abs();
             *w = if r < 1.345 { 1. } else { 1.345 / r };
@@ -451,9 +448,7 @@ fn geometry_reject(planes: &Planes, h: &Homography) -> Option<&'static str> {
     .collect();
     let (lo, hi) = depths
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &d| {
-            (a.min(d), b.max(d))
-        });
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &d| (a.min(d), b.max(d)));
     if lo <= 0. || hi / lo > 2.5 {
         return Some("foreshortened");
     }
@@ -541,9 +536,7 @@ pub(crate) fn fit(
     let rows: Vec<f64> = kept.iter().map(|&i| measured.model[i][1]).collect();
     let (top, bottom) = rows
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
-            (a.min(v), b.max(v))
-        });
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(v), b.max(v)));
     // Inliers must span the grid: both body edges, each from the top rows to
     // the bottom rows, and rows at top and bottom.
     let edge_spans = |edges: &[f64]| {

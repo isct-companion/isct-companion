@@ -796,7 +796,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Sets it for the classes [scope] names. `false` when Core did not
      * take it. */
     suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
-        editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope))
+        editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, null))
 
     private fun sessionMarkedText(mark: String) = when (mark) {
         "exam" -> "app.markedExam"

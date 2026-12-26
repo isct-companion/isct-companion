@@ -16,10 +16,7 @@ fn a_staged_copy_is_exact_survives_cleanup_and_leaves_nothing() {
     let copies = HandInCopies::default();
     let live = root.join(&copies.session);
     let id = copies
-        .begin(
-            &root,
-            vec![spec("a.txt", 10), spec("a.txt", 5), spec("empty", 0)],
-        )
+        .begin(&root, vec![spec("a.txt", 10), spec("a.txt", 5), spec("empty", 0)])
         .unwrap();
 
     copies.append(&id, 0, 0, b"hello ").unwrap();

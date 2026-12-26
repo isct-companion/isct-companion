@@ -30,10 +30,7 @@ const OUTPUT: &str = "logits";
 const BATCH: usize = 10;
 
 fn failed(what: &str, error: &NSError) -> MatrixOcrError {
-    MatrixOcrError::Model(format!(
-        "Core ML {what} failed: {}",
-        error.localizedDescription()
-    ))
+    MatrixOcrError::Model(format!("Core ML {what} failed: {}", error.localizedDescription()))
 }
 
 pub(in crate::engine::backend) struct Letters(Retained<MLModel>);
@@ -96,9 +93,7 @@ impl Letters {
         // Core ML autoreleases its intermediate objects; the camera consumer's
         // threads have no pool of their own to drain them.
         if images.is_empty() || images.len() > BATCH {
-            return Err(MatrixOcrError::InvalidImage(
-                "Invalid grayscale candidate batch.".into(),
-            ));
+            return Err(MatrixOcrError::InvalidImage("Invalid grayscale candidate batch.".into()));
         }
         let mut cells = normalized(images);
         cells.resize(BATCH * SIZE * SIZE, 1.);

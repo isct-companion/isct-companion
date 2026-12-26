@@ -71,9 +71,7 @@ pub(crate) fn placement_actions(
             let id = course.meta.id.as_str();
             let owned = course.is_own();
             let timetable = if owned {
-                Some(CourseTimetableControl::Manual {
-                    visible: manual.contains(id),
-                })
+                Some(CourseTimetableControl::Manual { visible: manual.contains(id) })
             } else {
                 lms.get(id)
                     .map(|&(visible, can_restore)| CourseTimetableControl::Lms {

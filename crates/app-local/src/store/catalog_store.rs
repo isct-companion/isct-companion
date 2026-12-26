@@ -42,15 +42,11 @@ impl DataStore {
         let snapshot = connection.transaction()?;
         let mut statement = snapshot.prepare("SELECT id, merged_into FROM subjects")?;
         let merged = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })?
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         let mut statement = snapshot.prepare("SELECT code, subject_id FROM subject_codes")?;
         let codes = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(SubjectIndex::new(merged, codes))
     }
@@ -76,10 +72,7 @@ pub fn known_course_files(
         .query_map([year], |row| {
             Ok((
                 row.get::<_, String>(0)?,
-                (
-                    row.get::<_, String>(1)?,
-                    usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-                ),
+                (row.get::<_, String>(1)?, usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0)),
             ))
         })?
         .collect::<Result<_, _>>()?;
@@ -136,11 +129,7 @@ fn upsert_offering_in(
 ) -> Result<bool, DataError> {
     let offering_id = string_field(&offering, "id")?.to_string();
     let existing: Option<String> = transaction
-        .query_row(
-            "SELECT value FROM offerings WHERE id=?1",
-            [&offering_id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM offerings WHERE id=?1", [&offering_id], |row| row.get(0))
         .optional()?;
     let existing = existing
         .map(|raw| serde_json::from_str::<Value>(&raw))

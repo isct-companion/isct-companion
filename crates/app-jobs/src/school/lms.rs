@@ -152,9 +152,9 @@ async fn read_key(
         .run(Site::Lms, &permit, lease.deadline(), &mut operation)
         .await;
     match read {
-        Ok(_) if lease.is_cancelled() || permit.is_cancelled() => KeyEnd::Cancelled {
-            source: source.into(),
-        },
+        Ok(_) if lease.is_cancelled() || permit.is_cancelled() => {
+            KeyEnd::Cancelled { source: source.into() }
+        }
         // Committed while the permit holds: a sign-out or reset waits for it.
         Ok(read) => lms_commit(lease, read).await,
         Err(error) => session_end(error, SchoolAuthProfile::Science, source.into(), |error| {
@@ -171,9 +171,7 @@ async fn lms_stored_modules(
 ) -> Result<HashMap<u64, StoredModule>, String> {
     let store = lease.store.clone();
     tokio::task::spawn_blocking(move || {
-        store.write(None, |transaction| {
-            lms_ingest::stored_modules(transaction, course)
-        })
+        store.write(None, |transaction| lms_ingest::stored_modules(transaction, course))
     })
     .await
     .map_err(|_| "stopped".to_string())?

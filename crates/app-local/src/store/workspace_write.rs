@@ -6,9 +6,22 @@ use app_rules::workspace::{course_ids, dates::Term};
 pub(super) fn put_user_record_in_transaction(
     transaction: &rusqlite::Transaction<'_>,
     table: &str,
-    mut value: Value,
+    value: Value,
     actor: &str,
     expected_rev: Option<u64>,
+) -> Result<Value, DataError> {
+    let rewritten = std::collections::BTreeSet::new();
+    put_rewriting(transaction, table, value, (actor, expected_rev), &rewritten)
+}
+
+/// [`put_user_record_in_transaction`], where the units `rewritten` are
+/// written whether or not their value changed (`local_edit::rewrite`).
+fn put_rewriting(
+    transaction: &rusqlite::Transaction<'_>,
+    table: &str,
+    mut value: Value,
+    (actor, expected_rev): (&str, Option<u64>),
+    rewritten: &std::collections::BTreeSet<String>,
 ) -> Result<Value, DataError> {
     if !DataStore::user_table(table) {
         return Err("table is not user-owned".into());
@@ -55,11 +68,9 @@ pub(super) fn put_user_record_in_transaction(
         course_keys::resolve_or(transaction, &[course_ids::manual_key(&id)], Some(&id))?;
     }
     let stored: Option<(String, u64)> = transaction
-        .query_row(
-            &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-            [&id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [&id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()?;
     let (previous, actual) = match stored {
         Some((raw, rev)) => (Some(serde_json::from_str::<Value>(&raw)?), rev),
@@ -91,16 +102,22 @@ pub(super) fn put_user_record_in_transaction(
     }
     normalize_optional_nulls(&mut value);
     let device = device_id(transaction, actor)?;
-    let changed = local_edit::edit(
+    let changed = local_edit::rewrite(
         table,
         previous.as_ref(),
         &mut value,
+        rewritten,
         actual + 1,
         &updated_at,
         &device,
     )?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
+    // A session record the person's layer could not read is refused here
+    // rather than dropped by every read (slotledger `ftq4h5`).
+    if table == "session_records" {
+        app_rules::schedule::session_diff::check_record(&value)?;
+    }
     match previous {
         Some(old) if !changed => Ok(old),
         _ => {
@@ -127,11 +144,9 @@ pub(super) fn delete_user_record_in_transaction(
         return Err("table is not user-owned".into());
     }
     let raw: Option<(String, i64)> = transaction
-        .query_row(
-            &format!("SELECT value, rev FROM {table} WHERE id=?1"),
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(&format!("SELECT value, rev FROM {table} WHERE id=?1"), [id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()
         .map_err(DataError::from)?;
     let Some((raw, revision)) = raw else {
@@ -156,14 +171,7 @@ pub(super) fn delete_user_record_in_transaction(
         .ok_or_else(|| DataError::storage(format!("{table} contains a non-object record")))?
         .insert("deletedAt".into(), Value::String(timestamp.clone()));
     let device = device_id(transaction, actor)?;
-    local_edit::edit(
-        table,
-        Some(&previous),
-        &mut value,
-        revision as u64 + 1,
-        &timestamp,
-        &device,
-    )?;
+    local_edit::edit(table, Some(&previous), &mut value, revision as u64 + 1, &timestamp, &device)?;
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
@@ -208,6 +216,18 @@ impl WorkspaceWrite<'_, '_> {
         put_user_record_in_transaction(self.transaction, table, value, self.actor, expected_rev)
     }
 
+    /// [`Self::put`], where the units `rewritten` count as written though
+    /// their value stays: a choice that decides them with the rest.
+    pub fn put_rewriting(
+        &self,
+        table: &str,
+        value: Value,
+        expected_rev: Option<u64>,
+        rewritten: &std::collections::BTreeSet<String>,
+    ) -> Result<Value, DataError> {
+        put_rewriting(self.transaction, table, value, (self.actor, expected_rev), rewritten)
+    }
+
     pub fn delete(
         &self,
         table: &str,
@@ -215,6 +235,37 @@ impl WorkspaceWrite<'_, '_> {
         expected_rev: Option<u64>,
     ) -> Result<Option<Value>, DataError> {
         delete_user_record_in_transaction(self.transaction, table, id, self.actor, expected_rev)
+    }
+
+    /// Stores a record that comes with its own id, revision and write
+    /// history, as a merged copy does: merged field by field into the one
+    /// stored under its id. Nothing is restamped, so it is no local edit.
+    pub fn adopt(&self, table: &str, row: Value) -> Result<(), DataError> {
+        if !DataStore::user_table(table) {
+            return Err("table is not user-owned".into());
+        }
+        validate_user_record(table, &row)?;
+        // A removed record names no lesson the rules need to read.
+        if table == "session_records" && !row["deletedAt"].is_string() {
+            app_rules::schedule::session_diff::check_record(&row)?;
+        }
+        let id = string_field(&row, "id")?.to_owned();
+        let held: Option<Value> = self
+            .transaction
+            .query_row(&format!("SELECT value FROM {table} WHERE id=?1"), [&id], |stored| {
+                stored.get::<_, String>(0)
+            })
+            .optional()?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()?;
+        let merged = held.as_ref().map_or_else(
+            || row.clone(),
+            |held| app_rules::merge::edit_history::merge(table, held, &row),
+        );
+        if held.as_ref() != Some(&merged) {
+            upsert_row(self.transaction, table, &merged, true)?;
+        }
+        Ok(())
     }
 
     /// Every stored row of a user table, deleted ones included.

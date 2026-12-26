@@ -384,10 +384,7 @@ pub(crate) fn attachment_links(files: Option<&Value>) -> String {
         out.push_str("<a href=\"");
         escape_html(&url, &mut out);
         out.push_str("\">");
-        escape_html(
-            file.get("filename").and_then(Value::as_str).unwrap_or(""),
-            &mut out,
-        );
+        escape_html(file.get("filename").and_then(Value::as_str).unwrap_or(""), &mut out);
         out.push_str("</a>");
     }
     out
@@ -496,11 +493,7 @@ pub(crate) fn quiz_state(cmid: u64, attempts: &Value, best: &Value, quiz: Option
         .then(|| {
             let got = number(best.get("grade"))?;
             let max = number(quiz?.get("grade"))?;
-            Some(format!(
-                "{} / {}",
-                format_grade(got, decimals),
-                format_grade(max, decimals)
-            ))
+            Some(format!("{} / {}", format_grade(got, decimals), format_grade(max, decimals)))
         })
         .flatten();
     let submission = if grade.is_some() {

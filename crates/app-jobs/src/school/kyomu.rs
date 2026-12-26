@@ -74,11 +74,7 @@ fn store_page(
         };
         (RunOutcome::Complete, changed)
     };
-    Ok(Landed {
-        outcome,
-        changed,
-        source,
-    })
+    Ok(Landed { outcome, changed, source })
 }
 
 /// Reads and commits one leased 教務Web page.
@@ -118,21 +114,18 @@ pub(crate) async fn read_kyomu_page(
             )
             .await;
         match read {
-            Ok(_) if lease.is_cancelled() || permit.is_cancelled() => Err(KeyEnd::Cancelled {
-                source: source.clone(),
-            }),
+            Ok(_) if lease.is_cancelled() || permit.is_cancelled() => {
+                Err(KeyEnd::Cancelled { source: source.clone() })
+            }
             Ok(payload) => Ok(payload),
-            Err(error) => Err(session_end(
-                error,
-                SchoolAuthProfile::TokyoTech,
-                source.clone(),
-                |error| {
+            Err(error) => {
+                Err(session_end(error, SchoolAuthProfile::TokyoTech, source.clone(), |error| {
                     if !matches!(error, NetError::HostPaused { .. } | NetError::Cancelled) {
                         emit(IngestState::Error, 0, error.to_string());
                     }
                     net_end(error, source.clone())
-                },
-            )),
+                }))
+            }
         }
     };
     let beside = if kind == "declared" {

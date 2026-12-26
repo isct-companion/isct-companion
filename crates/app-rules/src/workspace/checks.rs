@@ -108,10 +108,7 @@ pub fn course_check(meetings: &[contracts::Meeting]) -> CourseCheck {
                 meeting: u32::try_from(index).ok(),
             })
         })
-        .unwrap_or(CourseCheck {
-            problem: None,
-            meeting: None,
-        })
+        .unwrap_or(CourseCheck { problem: None, meeting: None })
 }
 
 pub(crate) fn validate_contract<T: DeserializeOwned>(
@@ -188,6 +185,12 @@ pub fn validate_local_record(table: &str, value: &Value) -> Result<(), RuleError
             }
             Ok(())
         }
+        "session_records" => value
+            .get("courseId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.trim().is_empty())
+            .map(|_| ())
+            .ok_or_else(|| invalid(&"a session record names its course")),
         "schedule_overrides" => serde_json::from_value::<contracts::ScheduleChange>(value.clone())
             .map_err(|error| invalid(&error))?
             .validate()
@@ -242,6 +245,7 @@ pub(crate) fn contract_shape(table: &str, value: &Value) -> Result<Value, RuleEr
         "course_overrides" => read_as::<CourseOverride>(table, value),
         "intensive_schedules" => read_as::<IntensiveSchedule>(table, value),
         "schedule_overrides" => read_as::<ScheduleOverride>(table, value),
+        "session_records" => read_as::<SessionRecord>(table, value),
         "subscriptions" => read_as::<Subscription>(table, value),
         "scheduled_tasks" => read_as::<ScheduledTask>(table, value),
         _ => Err("table has no user-data contract".into()),

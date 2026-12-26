@@ -381,11 +381,9 @@ impl SchoolWebProblem {
             (_, Self::Unreachable) => {
                 (self, "web.signIn.unreachable", Some(SchoolWebAction::Retry))
             }
-            (_, Self::Rejected) => (
-                self,
-                "web.signIn.rejected",
-                Some(SchoolWebAction::UpdatePassword),
-            ),
+            (_, Self::Rejected) => {
+                (self, "web.signIn.rejected", Some(SchoolWebAction::UpdatePassword))
+            }
             (_, Self::Storage) => (self, "web.signIn.storage", None),
             (_, Self::StillSignIn) => (self, "web.signIn.stillSignIn", None),
         };
@@ -842,10 +840,7 @@ impl Inner {
         let session = self.sessions.snapshot().profile(profile).clone();
         let saved = !session.sign_out_pending;
         let signs_in = saved
-            && matches!(
-                session.state,
-                SchoolSessionState::Normal | SchoolSessionState::SigningIn
-            );
+            && matches!(session.state, SchoolSessionState::Normal | SchoolSessionState::SigningIn);
         let offer = signs_in || (saved && session.state == SchoolSessionState::Unavailable);
         let problem = match session.state {
             SchoolSessionState::Refused => Some(SchoolWebProblem::Rejected),

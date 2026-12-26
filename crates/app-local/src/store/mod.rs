@@ -26,6 +26,7 @@ mod room_table_store;
 pub mod root;
 mod schedule_overrides;
 mod school_projection;
+mod session_records;
 mod settings;
 pub mod sync_state;
 mod table_changes;
@@ -56,6 +57,8 @@ pub use catalog_store::{known_course_files, KnownCourseFiles};
 pub(crate) use course_keys::settle as settle_courses;
 use defaults::*;
 pub use lms_store::{lms_course, strip_lms_course};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use records::upsert_row;
 use records::*;
 pub(crate) use records::{offering_course_id, resolve_course_id};
 pub use room_table_store::{put_room_table, room_table_rooms};
@@ -101,6 +104,7 @@ const COLLECTIONS: &[(&str, &str)] = &[
     ("importantDates", "important_dates"),
     ("classSchedules", "class_schedules"),
     ("scheduleOverrides", "schedule_overrides"),
+    ("sessionRecords", "session_records"),
     ("subscriptions", "subscriptions"),
     ("scheduledTasks", "scheduled_tasks"),
 ];
@@ -129,12 +133,10 @@ const SCHOOL_CACHE_TABLES: &[&str] = &[
 /// "Allow AI agents to write to LMS": off unless agent access itself is on.
 #[cfg(feature = "agent")]
 fn lms_writes_enabled_in(connection: &Connection) -> Result<bool, DataError> {
-    Ok(
-        read_setting(connection, "devicePreferences")?.is_some_and(|value| {
-            value.pointer("/agentAccess/enabled") == Some(&Value::Bool(true))
-                && value.pointer("/agentAccess/lmsWrites") == Some(&Value::Bool(true))
-        }),
-    )
+    Ok(read_setting(connection, "devicePreferences")?.is_some_and(|value| {
+        value.pointer("/agentAccess/enabled") == Some(&Value::Bool(true))
+            && value.pointer("/agentAccess/lmsWrites") == Some(&Value::Bool(true))
+    }))
 }
 
 fn agent_access_enabled_in(connection: &Connection) -> Result<bool, DataError> {
@@ -258,6 +260,8 @@ impl DataStore {
             index_overlay_columns(transaction, None)?;
             course_keys::settle(transaction)
         })?;
+        // Session changes of the old format become records (`7crxyp`).
+        store.convert_legacy_sessions(WorkspaceChangeSource::Scheduler)?;
         Ok((store, created))
     }
 
@@ -282,11 +286,7 @@ impl DataStore {
     ) -> Result<Option<chrono::DateTime<chrono::Utc>>, DataError> {
         let connection = self.open()?;
         let feed = crate::store::announcements::stored(&connection)?;
-        Ok(next_boundary(
-            &feed,
-            now,
-            crate::store::announcements::running_app(),
-        ))
+        Ok(next_boundary(&feed, now, crate::store::announcements::running_app()))
     }
 
     /// The feed did not change, but a temporal read of it did.
@@ -420,6 +420,7 @@ impl DataStore {
                 | "course_overrides"
                 | "intensive_schedules"
                 | "schedule_overrides"
+                | "session_records"
                 | "subscriptions"
                 | "scheduled_tasks"
         )
@@ -562,17 +563,14 @@ impl DataStore {
         ) -> Result<T, DataError>,
     ) -> Result<(T, bool), AgentWriteError> {
         let disabled = std::cell::Cell::new(false);
-        let written = self.workspace_write(
-            WorkspaceChangeSource::Mcp,
-            reads,
-            |write, current, school| {
+        let written =
+            self.workspace_write(WorkspaceChangeSource::Mcp, reads, |write, current, school| {
                 if !agent_access_enabled_in(write.transaction)? {
                     disabled.set(true);
                     return Err(DataError::InvalidInput("agent access is off".into()));
                 }
                 action(write, current, school)
-            },
-        );
+            });
         match written {
             Err(_) if disabled.get() => Err(AgentWriteError::Disabled),
             written => {

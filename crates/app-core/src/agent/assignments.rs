@@ -181,17 +181,7 @@ impl Tool for WorkspaceStatus {
                 path: Some(workspace.path),
                 files: files
                     .into_iter()
-                    .map(
-                        |SubmitFile {
-                             name,
-                             bytes,
-                             sha256,
-                         }| File {
-                            name,
-                            bytes,
-                            sha256,
-                        },
-                    )
+                    .map(|SubmitFile { name, bytes, sha256 }| File { name, bytes, sha256 })
                     .collect(),
                 zip: workspace.zip,
             },

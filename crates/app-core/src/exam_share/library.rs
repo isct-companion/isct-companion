@@ -191,10 +191,7 @@ impl ExamShare {
         language: ContentLanguage,
     ) -> Result<ExamLibrary, ExamError> {
         let _: Value = self
-            .call(
-                session,
-                self.service(Method::POST, &["exams", id, "delete"])?,
-            )
+            .call(session, self.service(Method::POST, &["exams", id, "delete"])?)
             .await?;
         let uid = session
             .saved
@@ -261,10 +258,7 @@ impl ExamShare {
         draft: ExamRequestDraft,
     ) -> Result<(), ExamError> {
         let _: Value = self
-            .call(
-                session,
-                self.service(Method::POST, &["requests"])?.json(&draft),
-            )
+            .call(session, self.service(Method::POST, &["requests"])?.json(&draft))
             .await?;
         Ok(())
     }
@@ -296,10 +290,7 @@ impl ExamShare {
         language: ContentLanguage,
     ) -> Result<ExamRequestPage, ExamError> {
         let _: Value = self
-            .call(
-                session,
-                self.service(Method::POST, &["requests", id, "delete"])?,
-            )
+            .call(session, self.service(Method::POST, &["requests", id, "delete"])?)
             .await?;
         self.requests(session, mine, None, language).await
     }

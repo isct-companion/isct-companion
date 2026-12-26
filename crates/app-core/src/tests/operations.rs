@@ -111,10 +111,7 @@ fn handlers(path: &str) -> Vec<String> {
     let start = text.find("generate_handler![").unwrap() + "generate_handler![".len();
     let body = regex::Regex::new(r"#\[[^\]]*\]").unwrap();
     let body = body.replace_all(&text[start..], "");
-    captures(
-        r"(\w+)\s*(?:,|$)",
-        body[..body.find(']').unwrap()].trim_end(),
-    )
+    captures(r"(\w+)\s*(?:,|$)", body[..body.find(']').unwrap()].trim_end())
 }
 
 fn desktop() -> BTreeSet<String> {
@@ -148,10 +145,7 @@ fn phones() -> BTreeSet<String> {
     }
     let functions = captures(&format!(r"{export}pub (?:async )?fn (\w+)"), &text);
     let session = format!(r"{export}impl Session \{{(?s:(.*?))\n\}}");
-    let methods = captures(
-        r"\n    pub (?:async )?fn (\w+)",
-        &captures(&session, &text).concat(),
-    );
+    let methods = captures(r"\n    pub (?:async )?fn (\w+)", &captures(&session, &text).concat());
     functions.into_iter().chain(methods).collect()
 }
 
@@ -171,16 +165,8 @@ fn every_entry_to_core_is_an_operation_or_says_why_not() {
     let operations = operations();
     // Undo receipts live only in the process that made the change.
     for operation in &operations {
-        assert!(
-            !operation.name().starts_with("commit.undo-"),
-            "{}",
-            operation.name()
-        );
-        assert!(
-            !operation.about.is_empty(),
-            "{} says nothing",
-            operation.name()
-        );
+        assert!(!operation.name().starts_with("commit.undo-"), "{}", operation.name());
+        assert!(!operation.about.is_empty(), "{} says nothing", operation.name());
     }
     for (place, desktop, phones) in ENTRIES {
         if let (Is(name) | Planned(name), [desktop], [phone]) = (place, *desktop, *phones) {
@@ -229,12 +215,7 @@ impl Person for Typist {
 #[test]
 fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     let science = Typist::new(&["password", "JBSW Y3DP EHPK 3PXP"]);
-    let typed_in = typed(
-        &science,
-        SchoolAuthProfile::Science,
-        Some("person".to_owned()),
-    )
-    .unwrap();
+    let typed_in = typed(&science, SchoolAuthProfile::Science, Some("person".to_owned())).unwrap();
     assert_eq!(typed_in.username, "person");
     assert_eq!(typed_in.password, "password");
     assert_eq!(typed_in.otp_secret, "JBSWY3DPEHPK3PXP");
@@ -259,10 +240,7 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     short[0] = "ABC";
     let tokyo_tech = card(short);
     assert!(typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).is_err());
-    assert_eq!(
-        tokyo_tech.asked().last(),
-        Some(&Question::MatrixRow(MATRIX_ROWS))
-    );
+    assert_eq!(tokyo_tech.asked().last(), Some(&Question::MatrixRow(MATRIX_ROWS)));
 }
 
 // A sign-in the school did not accept saves nothing and hands nothing back.

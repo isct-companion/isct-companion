@@ -43,10 +43,9 @@ where
         .await;
     match read {
         Ok(result) => result,
-        Err(ReadRefused::Held(Held::Account {
-            wait: AccountWait::Person,
-            ..
-        })) => Err(TransportError::SignInRequired),
+        Err(ReadRefused::Held(Held::Account { wait: AccountWait::Person, .. })) => {
+            Err(TransportError::SignInRequired)
+        }
         Err(refused) => Err(TransportError::NotSent(refused.to_string())),
     }
 }
@@ -61,11 +60,7 @@ pub(crate) async fn limits(
 ) -> Result<HandInLimits, SubmissionError> {
     let page = current_draft_page(store, assignment)?;
     let module = module_of(store, &page)?;
-    let key = format!(
-        "hand-in-limits:{}:{}",
-        module.cmid,
-        module.course.unwrap_or(0)
-    );
+    let key = format!("hand-in-limits:{}:{}", module.cmid, module.course.unwrap_or(0));
     let browser = browser.clone();
     let remote = read(plan, key, move || {
         Box::pin(async move { browser.remote_submission(module).await })

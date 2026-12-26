@@ -15,17 +15,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
         "sourceUrl": "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100",
         "dueAt": "2025-01-01T00:00:00Z", "lmsCmid": 100, "lmsCourseId": 7
     });
-    store
-        .write(None, |transaction| {
-            transaction
-                .execute(
-                    "INSERT INTO assignments (id,value,hash,updated_at,updated_by,rev)
-                     VALUES ('lms-assignment:100',?1,'seed','2025-01-01T00:00:00Z','seed',1)",
-                    [row.to_string()],
-                )
-                .map_err(DataError::from)
-        })
-        .unwrap();
+    app_local::test_support::seed(&store, "assignments", &row);
     let lms_says = |accepts: bool, files: Option<bool>| {
         let state = AssignState {
             submission: "open".into(),
@@ -53,10 +43,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
     lms_says(false, None);
     // This selection does not yet exist: the stale target has to fail before
     // Core even looks at a file.
-    assert!(matches!(
-        select(),
-        Err(SubmissionError::AssignmentUnavailable)
-    ));
+    assert!(matches!(select(), Err(SubmissionError::AssignmentUnavailable)));
     std::fs::write(&source, b"my report").unwrap();
     lms_says(true, None);
     let (page, module, files) = select().unwrap();
@@ -65,13 +52,7 @@ fn a_selection_goes_only_to_an_assignment_that_takes_files_now() {
         "https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=100&action=editsubmission"
     );
     // The limits read lists the assignment's course.
-    assert_eq!(
-        module,
-        LmsModule {
-            cmid: 100,
-            course: Some(7)
-        }
-    );
+    assert_eq!(module, LmsModule { cmid: 100, course: Some(7) });
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "report.txt");
     assert_eq!(files[0].bytes, 9);

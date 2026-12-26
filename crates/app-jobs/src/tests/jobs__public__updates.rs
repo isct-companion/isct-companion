@@ -7,14 +7,9 @@ fn update_offers_respect_versions_and_user_preferences() {
     // build of a release candidate still is offered the final release.
     assert!(!newer_release("1.1.3-dev.20261021120000+g0041bff", "v1.1.3").unwrap());
     assert!(newer_release("1.0.0-rc.3.dev.20261021120000", "v1.0.0").unwrap());
-    assert!(matches!(
-        newer_release("1.0.0", "broken"),
-        Err(AppUpdateError::Version(_))
-    ));
+    assert!(matches!(newer_release("1.0.0", "broken"), Err(AppUpdateError::Version(_))));
     assert!(!automatic_updates(&serde_json::json!({"settings":{}})));
-    assert!(automatic_updates(
-        &serde_json::json!({"settings":{"automaticAppUpdates":true}})
-    ));
+    assert!(automatic_updates(&serde_json::json!({"settings":{"automaticAppUpdates":true}})));
 
     // Checks are on until the person turns them off; then nothing is
     // offered in the prompt.
@@ -61,20 +56,11 @@ fn a_listing_offers_its_newer_version_from_the_platforms_own_source() {
         Some(page.into())
     );
     // Already running it, or a download hosted anywhere else, is never offered.
-    assert_eq!(
-        mobile_release(&listing(apk), "1.2.0", DOWNLOADS).unwrap(),
-        None
-    );
+    assert_eq!(mobile_release(&listing(apk), "1.2.0", DOWNLOADS).unwrap(), None);
     for elsewhere in ["https://example.com/IsctCompanion_1.2.0_android.apk", page] {
-        assert_eq!(
-            mobile_release(&listing(elsewhere), "1.1.6", DOWNLOADS).unwrap(),
-            None
-        );
+        assert_eq!(mobile_release(&listing(elsewhere), "1.1.6", DOWNLOADS).unwrap(), None);
     }
-    assert_eq!(
-        mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(),
-        None
-    );
+    assert_eq!(mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(), None);
     // A listing that names no version was not read: it never means current.
     let unversioned = serde_json::json!({"url": apk});
     assert!(matches!(
@@ -95,22 +81,16 @@ fn last_install_is_judged_by_the_version_that_launched() {
     // success record there; only the running version tells them apart.
     assert_eq!(
         last_install(&record(InstallPhase::Installing), "1.1.4").unwrap(),
-        LastInstall::Installed {
-            version: "1.1.4".into()
-        }
+        LastInstall::Installed { version: "1.1.4".into() }
     );
     // A blocked installer (Smart App Control) leaves the old version running.
     assert_eq!(
         last_install(&record(InstallPhase::Installing), "1.1.3").unwrap(),
-        LastInstall::Incomplete {
-            version: "1.1.4".into()
-        }
+        LastInstall::Incomplete { version: "1.1.4".into() }
     );
     assert_eq!(
         last_install(&record(InstallPhase::Error), "1.1.3").unwrap(),
-        LastInstall::Failed {
-            version: "1.1.4".into()
-        }
+        LastInstall::Failed { version: "1.1.4".into() }
     );
 }
 
@@ -119,10 +99,7 @@ fn the_update_prompt_lists_the_changes_the_release_notes_name() {
     // The notes of a real release, as its tag serves them.
     let notes = release_notes(include_str!("../../../../docs/releases/1.4.0.md"));
     assert_eq!(notes.len(), 18);
-    assert_eq!(
-        notes[0],
-        "On Windows, campus print jobs no longer fail in the print spooler."
-    );
+    assert_eq!(notes[0], "On Windows, campus print jobs no longer fail in the print spooler.");
     assert!(notes.iter().all(|item| !item.starts_with("- ")));
     // An item wrapped over two lines is one change; a heading is none.
     assert_eq!(
@@ -136,10 +113,7 @@ fn the_update_prompt_lists_the_changes_the_release_notes_name() {
         ["One continued", "Two"]
     );
     // Only a release has a tag and notes to read.
-    assert_eq!(
-        notes_url("v1.4.2"),
-        Some(format!("{RELEASE_NOTES}/1.4.2.md"))
-    );
+    assert_eq!(notes_url("v1.4.2"), Some(format!("{RELEASE_NOTES}/1.4.2.md")));
     assert_eq!(notes_url("1.4.2-dev.20261206"), None);
     assert_eq!(notes_url("../main"), None);
 }

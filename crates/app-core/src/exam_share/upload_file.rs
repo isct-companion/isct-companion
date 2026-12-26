@@ -36,12 +36,7 @@ pub(super) fn prepare(
     }
     check_size(bytes.len() as u64, limit)?;
     let hash = hash.unwrap_or_else(|| data_encoding::HEXLOWER.encode(&Sha256::digest(&bytes)));
-    Ok(Prepared {
-        name,
-        content_type,
-        hash,
-        bytes,
-    })
+    Ok(Prepared { name, content_type, hash, bytes })
 }
 
 fn read(file: &ExamUploadFile, limit: u64) -> Result<Vec<u8>, ExamError> {
@@ -155,12 +150,9 @@ fn single(
 
 /// The image formats the service stores, and so the ones a photo may be in.
 fn photo_format(data: &[u8]) -> Option<ImageFormat> {
-    image::guess_format(data).ok().filter(|format| {
-        matches!(
-            format,
-            ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
-        )
-    })
+    image::guess_format(data)
+        .ok()
+        .filter(|format| matches!(format, ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP))
 }
 
 fn decode(data: &[u8]) -> Result<DynamicImage, ExamError> {
@@ -220,12 +212,7 @@ fn image_pdf(
                 return Err(ExamError::Cancelled);
             }
             let image = image
-                .crop_imm(
-                    0,
-                    top,
-                    image.width(),
-                    source_height.min(image.height() - top),
-                )
+                .crop_imm(0, top, image.width(), source_height.min(image.height() - top))
                 .thumbnail(width, 2048);
             let encoded = jpeg(&image)?;
             image_bytes += encoded.len() as u64;
