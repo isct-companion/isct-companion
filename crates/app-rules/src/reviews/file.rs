@@ -1,6 +1,7 @@
 //! The review file every member downloads, and the pages built from it on the
 //! device: which subject a person looks at never leaves it.
 use super::{model::*, tags};
+use crate::text::search::searchable;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -68,6 +69,9 @@ struct AppGrades {
 pub(crate) struct Names {
     pub(crate) ja: String,
     pub(crate) en: Option<String>,
+    /// The search text of both.
+    #[serde(skip)]
+    pub(crate) search: String,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +96,17 @@ pub struct ReviewFile {
     pub day: String,
     subjects: HashMap<String, Subject>,
     pub(crate) names: HashMap<String, Names>,
+    /// What the list shows of each subject, counted once: every search reads
+    /// it for every subject.
+    counted: HashMap<String, Counted>,
+}
+
+/// How many people reviewed a subject, and for each teacher or group the
+/// answer most of them gave on each question.
+#[derive(Default)]
+pub(crate) struct Counted {
+    pub(crate) people: u32,
+    pub(crate) leaders: Vec<Leaders>,
 }
 
 /// One review, one past class or one subject's marks, as the pages count it.
@@ -151,11 +166,20 @@ impl ReviewFile {
             let subject = subjects.entry(grades.subject.clone()).or_default();
             subject.grades.push(grades);
         }
-        Some(Self {
+        let mut names = contents.names;
+        for names in names.values_mut() {
+            let en = names.en.as_deref().unwrap_or_default();
+            names.search = searchable(&format!("{} {en}", names.ja));
+        }
+        let mut file = Self {
             day: contents.day,
             subjects,
-            names: contents.names,
-        })
+            names,
+            counted: HashMap::new(),
+        };
+        let counted = file.subjects.keys();
+        file.counted = counted.map(|id| (id.clone(), file.count(id))).collect();
+        Some(file)
     }
 
     /// What was said of a subject, by the teachers it was said of.
@@ -324,9 +348,11 @@ impl ReviewFile {
         briefs
     }
 
-    /// For the list: how many people reviewed a subject, and for each teacher
-    /// or group the answer most of them gave on each question.
-    pub(crate) fn leaders(&self, subject: &str) -> (u32, Vec<Leaders>) {
+    pub(crate) fn counted(&self, subject: &str) -> Option<&Counted> {
+        self.counted.get(subject)
+    }
+
+    fn count(&self, subject: &str) -> Counted {
         let groups = self.groups(subject, &BTreeSet::new());
         let people = groups.values().flatten().map(|entry| entry.people).sum();
         let leaders = groups
@@ -347,7 +373,7 @@ impl ReviewFile {
                 }
             })
             .collect();
-        (people, leaders)
+        Counted { people, leaders }
     }
 }
 
