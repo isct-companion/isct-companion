@@ -1,4 +1,5 @@
 import IsctCore
+import IsctWidgets
 import SwiftUI
 
 extension Theme {
