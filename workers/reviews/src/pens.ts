@@ -15,10 +15,11 @@ export interface PenRecord {
   quota: Record<string, number>;
   /** Suspensions for a serious reason so far. */
   strikes: number;
-  /** `until` is the first free day; null never ends. */
-  ban?: { until: string | null; reason: string };
+  /** `until` is the first free day. */
+  ban?: { until: string; reason: string };
   /** A warning the app shows once its author opens their reviews. */
   warning?: string;
+  /** Its owner deleted it, for good. */
   closed?: boolean;
 }
 
@@ -66,7 +67,8 @@ export async function changePen(
 }
 
 export function registered(record: PenRecord | undefined): PenRecord {
-  if (!record || record.closed) throw new Refusal(403, "not-registered");
+  if (!record) throw new Refusal(403, "not-registered");
+  if (record.closed) throw new Refusal(403, "closed");
   return record;
 }
 
@@ -74,5 +76,4 @@ export const registeredPen = async (service: Service, pen: string): Promise<PenR
   registered(await loadPen(service, pen));
 
 export const banned = (record: PenRecord): boolean =>
-  record.ban !== undefined &&
-  (record.ban.until === null || day() < record.ban.until);
+  record.ban !== undefined && day() < record.ban.until;

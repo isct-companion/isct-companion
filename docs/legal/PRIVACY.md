@@ -46,19 +46,24 @@ sign-in token, your email address or your name. The service signs your
 identity without seeing it (a blind signature), so its records do not say which
 identity belongs to which account.
 
-The identity itself is a random secret on your device. On Apple devices a copy
-is kept in your iCloud Keychain. You can show it as a QR code or 12 recovery
-words to add it to another device; anyone who has them can use your identity
-and see its reviews.
+The identity itself is a random secret on your device. When you set it up, the
+app also writes it, over your own LMS connection, to one file in your private
+files at the university's LMS (`IsctCompanion-anonymous-identity.json`). Your
+other devices read it there. It does not pass through the developers' services.
+The LMS lets only you open the file; the people who administer the LMS may be
+able to, and whoever has it can use your identity and see its reviews. If every
+device and the file are lost, the same account can take a new identity once a
+year, and you can no longer change or delete the old one's reviews yourself.
 
 **Course reviews.** Reviews, the tags you choose, an optional score from 0 to
 100 and an optional comment are stored under your identity, not under your
 account. Comments are public after a moderator reads them; tags and score bands
 are published in a file every member downloads. Scores are used only for
 anonymous aggregate statistics: how many people of a course and teacher fall in
-each band. Individual scores are not published. Stored identities and scores are encrypted, and review records are
-named by keyed hashes. A moderator can return a comment and suspend writing for
-an identity. Reports you make about a comment are stored with the comment.
+each band. Individual scores are not published. Stored identities and scores are
+encrypted, and review records are named by keyed hashes. A moderator can return
+a comment and suspend writing for an identity. Reports you make about a comment
+are stored with the comment.
 
 To limit bulk copying, the service counts how many courses' comments each
 identity reads per day; it does not store which courses. These counts are
@@ -81,9 +86,11 @@ such as IP addresses to deliver the services under its own privacy policy.
 
 **Deleting.** Settings → Anonymous identity → Delete identity removes your
 reviews (unless you choose to keep them), then asks the identity service to
-delete your account's record, then deletes the identity from your devices. To
-stop the same account taking a new identity at once, the record is deleted no
-sooner than 30 days later, and not before 12 months after your last enrolment.
+delete your account's record, then deletes the file in the LMS and the identity
+on this device; it no longer works on your other devices. If the LMS cannot be
+reached, the app says so and you can delete the file there. To stop the same
+account taking a new identity at once, the record is deleted no sooner than 12
+months after your last enrolment.
 
 ## Optional cloud synchronization
 
@@ -122,9 +129,9 @@ privacy policy; the app itself sends nothing.
 
 Settings lets you remove saved school sign-in details, disconnect cloud
 synchronization, delete the anonymous identity, clear school caches or reset
-this device. Resetting this device keeps an anonymous identity that is in your
-iCloud Keychain and stops using it on this device. The reset screen lists
-what the selected action deletes and keeps. Exported files, course notes,
+this device. Resetting this device removes its anonymous identity and keeps the
+file in the LMS, which brings it back once you connect the LMS. The reset screen
+lists what the selected action deletes and keeps. Exported files, course notes,
 diagnostic logs, cloud copies and copies on other devices may remain depending
 on the action; manage those copies separately in Files, the cloud provider or
 the relevant device. System backups and iCloud Keychain are managed in your

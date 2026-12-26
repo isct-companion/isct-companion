@@ -61,9 +61,7 @@ struct MyReviewsScreen: View {
         var notes: [(text: String, important: Bool)] = []
         if mine.offline { notes.append((t("courseReviews.mineOffline"), false)) }
         if let until = mine.suspendedUntil {
-            notes.append((until == "forever"
-                ? t("courseReviews.suspendedForever")
-                : t("courseReviews.suspendedUntil", ["until": until]), true))
+            notes.append((t("courseReviews.suspendedUntil", ["until": until]), true))
         }
         if let warning = mine.warning {
             notes.append((t("courseReviews.warning", ["reason": ReviewLabels.reason(warning)]), true))

@@ -4,7 +4,9 @@ Two Cloudflare Workers back the app's optional course reviews:
 
 - `identity/`: checks a school Google sign-in once and blind-signs the
   identity's pen (RFC 9474). It keeps one row per school account and never
-  sees the pen.
+  sees the pen. An account that lost its pen gets a new one at once, once a
+  year. The app keeps the pen's secret on the device and in the person's own
+  LMS private files; neither service ever holds it.
 - `reviews/`: stores reviews under pens, publishes the daily tag file, serves
   that file and comments with a daily pass, runs the nightly import, the
   moderation page and the model that suggests tags. While the night moves
@@ -39,7 +41,9 @@ maintainer with access to the Cloudflare account named in the config files.
    The first output is the `SIGNING_KEY` secret. The second (SPKI,
    `rsaEncryption`) goes in `config/anonymous-identity.yaml`
    `signing-keys` and in `reviews/wrangler.jsonc` `CERTIFICATE_KEYS` under
-   the same id as `SIGNING_KEY_ID`.
+   the same id as `SIGNING_KEY_ID`. A later key goes last in `signing-keys`,
+   under a new id; keep the earlier ones there and in `CERTIFICATE_KEYS`, or
+   the pens they certified stop working.
 4. Resources and secrets:
 
    ```bash

@@ -454,9 +454,8 @@ private fun name(account: OtpImportAccount) =
     listOf(account.issuer, account.label).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** Google's code scanner: its own camera UI from Play services, no camera
- * permission here. `null` when the person backs out. The OTP setup and the
- * identity's restore both read codes with it. */
-internal suspend fun scanQr(context: Context): Result<String>? = suspendCancellableCoroutine { done ->
+ * permission here. `null` when the person backs out. */
+private suspend fun scanQr(context: Context): Result<String>? = suspendCancellableCoroutine { done ->
     val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     val scanner = GmsBarcodeScanning.getClient(context, options)
     // The scanner module downloads on first use; ask for it up front.

@@ -43,7 +43,9 @@ export function TeacherBlocks({ blocks }: { blocks: TeacherBlock[] }) {
             {t("courseReviews.otherTeachers")}
           </FoldToggle>
           {othersOpen &&
-            others.map((block) => <Block key={blockKey(block)} block={block} />)}
+            others.map((block) => (
+              <Block key={blockKey(block)} block={block} />
+            ))}
         </>
       )}
       {hasPast(othersOpen ? blocks : open) && (

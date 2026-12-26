@@ -14,8 +14,7 @@ pub use error::ReviewError;
 
 use crate::identity::{
     http::{Failure, ServiceClient},
-    stored::Identity,
-    IdentityError, IdentityService,
+    Held, IdentityError, IdentityService,
 };
 use app_infra::{files::durable_replace, lock::Guarded};
 use app_local::store::DataStore;
@@ -275,7 +274,13 @@ impl CourseReviews {
     async fn page_file(&self) -> Result<Option<Arc<ReviewFile>>, ReviewError> {
         match self.identity.held() {
             Ok(_) => {}
-            Err(IdentityError::NotEnrolled) => return Ok(None),
+            // It may be at the LMS, from another device of the person.
+            Err(IdentityError::NotEnrolled) => {
+                if !self.identity.found().await {
+                    return Ok(None);
+                }
+                self.identity_changed();
+            }
             Err(error) => return Err(error.into()),
         }
         if self.file().is_none() {
@@ -443,21 +448,16 @@ impl CourseReviews {
     }
 
     /// The certified identity, with its pen known to the review service.
-    async fn registered(&self) -> Result<Identity, ReviewError> {
+    async fn registered(&self) -> Result<Held, ReviewError> {
         let identity = self.identity.held()?;
         if !identity.registered {
             let pen = identity.secret.pen()?;
-            let certificate = identity
-                .certificate
-                .as_ref()
-                .ok_or(IdentityError::NotEnrolled)?
-                .encode();
-            let body = json!({ "certificate": certificate });
+            let body = json!({ "certificate": identity.certificate.encode() });
             let _: Value = self
                 .client
                 .signed(&pen, Method::POST, "/v1/pen", Some(&body))
                 .await?;
-            self.identity.mark_registered(identity.clone())?;
+            self.identity.mark_registered()?;
         }
         Ok(identity)
     }

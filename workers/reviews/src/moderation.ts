@@ -36,12 +36,13 @@ async function moderator(request: Request, env: Env): Promise<void> {
   }
 }
 
-/** Suspends a pen for `days` (0 warns only, null never ends) for `reason`. */
+/** Suspends a pen for `days` (0 warns only) for `reason`. No suspension is
+ * without end: an account may replace its pen once a year. */
 async function suspend(
   service: Service,
   pen: string,
   reason: string,
-  days: number | null,
+  days: number,
 ): Promise<void> {
   await changePen(service, pen, (record) => {
     if (!record) throw new Refusal(404, "not-found");
@@ -49,7 +50,7 @@ async function suspend(
       ...record,
       warning: reason,
       strikes: record.strikes + (SERIOUS.includes(reason) ? 1 : 0),
-      ban: days === 0 ? record.ban : { until: days === null ? null : day(days), reason },
+      ban: days === 0 ? record.ban : { until: day(days), reason },
     };
   });
 }
@@ -58,10 +59,8 @@ async function suspend(
  * changed since the page showed them. */
 const fingerprint = async (text: string): Promise<string> => encode(await sha256(utf8(text)));
 
-const suspension = (value: unknown): number | null | undefined =>
-  value === null || (Number.isInteger(value) && (value as number) >= 0)
-    ? (value as number | null)
-    : undefined;
+const suspension = (value: unknown): number | undefined =>
+  Number.isInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
 
 async function queue(service: Service): Promise<Record<string, unknown>> {
   const { env } = service;

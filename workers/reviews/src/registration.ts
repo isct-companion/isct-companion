@@ -1,7 +1,7 @@
 import { decode, encode, field, object, Refusal, type Bytes } from "../../shared/bytes.ts";
 import { certifies, CERTIFICATE_BYTES, verifyingKey } from "../../shared/certificate.ts";
 import type { Env } from "./env.ts";
-import { changePen, loadPen, newRecord } from "./pens.ts";
+import { changePen, loadPen, newRecord, registered } from "./pens.ts";
 import type { Service } from "./service.ts";
 import { listAll } from "./vault.ts";
 
@@ -28,7 +28,7 @@ export async function pensBeyondCertificates(env: Env): Promise<boolean> {
 }
 
 /** A pen's first visit: the certificate shows that some school account
- * enrolled it, and nothing more. A closed pen opens again as it was. */
+ * enrolled it, and nothing more. A closed pen stays closed. */
 export async function register(service: Service, key: Bytes, bytes: Bytes): Promise<void> {
   const { env, vault } = service;
   const certificate = field(object(bytes).certificate, CERTIFICATE_BYTES);
@@ -37,17 +37,15 @@ export async function register(service: Service, key: Bytes, bytes: Bytes): Prom
   }
   const pen = encode(key);
   const known = await loadPen(service, pen);
-  if (known && !known.closed) return;
-  if (!known) {
-    // Counted before it is kept: a repeat writes the same object.
-    service.inTime();
-    await env.BUCKET.put(FRESH + encode(await vault.name("fresh", pen)), "");
-    if (await pensBeyondCertificates(env)) {
-      throw new Refusal(503, "registration-closed");
-    }
+  if (known) {
+    registered(known);
+    return;
   }
-  await changePen(service, pen, (record) => ({
-    ...(record ?? newRecord(pen, encode(certificate))),
-    closed: false,
-  }));
+  // Counted before it is kept: a repeat writes the same object.
+  service.inTime();
+  await env.BUCKET.put(FRESH + encode(await vault.name("fresh", pen)), "");
+  if (await pensBeyondCertificates(env)) {
+    throw new Refusal(503, "registration-closed");
+  }
+  await changePen(service, pen, (record) => record ?? newRecord(pen, encode(certificate)));
 }

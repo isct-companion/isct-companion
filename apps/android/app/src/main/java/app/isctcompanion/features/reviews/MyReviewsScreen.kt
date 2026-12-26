@@ -79,7 +79,7 @@ fun MyReviewsScreen() {
                 shown.suspendedUntil?.let { until ->
                     item(key = "suspended") {
                         NoticeBanner(
-                            if (until == "forever") t("courseReviews.suspendedForever") else t("courseReviews.suspendedUntil", "until" to until),
+                            t("courseReviews.suspendedUntil", "until" to until),
                             Theme.colors.dangerSoft,
                         )
                     }

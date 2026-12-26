@@ -202,9 +202,18 @@ Build 20260227；相关文件与 4.5 分支最新版只差评分分配的权限�
   推断是互评模块的改版；按课程评价处理，不在范围内，参数未知。
 - `tool_mobile_call_external_functions`：上游 `type=write`，可在一次请求里执行同一
   服务的任何函数。允许它就等于没有白名单，读写两个枚举都不能包含它。
-- 私人文件（`core_user_add_user_private_files`、`prepare_private_files_for_edition`、
-  `update_private_files`）和 `core_comment_add_comments`、`delete_comments`：
-  提交不需要。
+- `core_comment_add_comments`、`delete_comments`：提交不需要。
+
+私人文件另有一处写入：匿名身份在本人的私人文件区只存一个文件
+（`submission/private_file.rs`）。2026-12-26 用真实账号实测写入、读回、覆盖、删除：
+
+- 读：`core_files_get_files`（`component=user`、`filearea=private`）列出文件，再下载。
+- 写和覆盖：`upload.php` 传到新草稿区，`core_user_add_user_private_files` 并入私人
+  文件区，同名文件被替换。
+- 删除：`core_user_prepare_private_files_for_edition` 取得现有文件的草稿区，
+  `core_files_delete_draft_files` 去掉这一个文件，`core_user_update_private_files`
+  写回，其他文件保持不变。
+- 私人文件没有期限；草稿区里的副本约 4 天后由 cron 清除。
 
 ### 本实例实测
 

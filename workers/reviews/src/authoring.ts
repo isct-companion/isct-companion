@@ -155,7 +155,7 @@ export async function submit(service: Service, pen: string, bytes: Bytes): Promi
   await changePen(service, pen, (stored) => {
     const record = registered(stored);
     if (banned(record)) {
-      throw new Refusal(403, "suspended", { until: record.ban?.until ?? null });
+      throw new Refusal(403, "suspended", { until: record.ban?.until });
     }
     refused = [];
     taken = [];
@@ -271,7 +271,7 @@ export async function mine(
     });
   }
   return {
-    suspendedUntil: banned(record) ? (record.ban?.until ?? "forever") : null,
+    suspendedUntil: banned(record) ? record.ban?.until : null,
     warning: record.warning ?? null,
     reviews,
   };
@@ -285,8 +285,8 @@ function textState(next?: Staged, now?: Stored): string {
   return now.state === "hidden" ? "pending" : "public";
 }
 
-/** Ends a pen. Its record stays without its reviews, so that the same
- * certificate brings back its suspension and its quota. */
+/** Ends a pen, for good. Its record stays, so that its certificate, which
+ * still verifies, registers it no more. */
 export async function close(service: Service, pen: string, bytes: Bytes): Promise<void> {
   const { keepReviews } = object(bytes);
   const { subjects } = await registeredPen(service, pen);

@@ -36,6 +36,7 @@ impl From<Failure> for IdentityError {
                 "replaced-recently" => Self::ReplacedRecently,
                 "not-enrolled" => Self::NotEnrolled,
                 "not-registered" => Self::NotRegistered,
+                "closed" => Self::Closed,
                 "certificate" | "registration-closed" => Self::Certificate,
                 "unavailable" => Self::Unavailable,
                 _ => Self::Response,

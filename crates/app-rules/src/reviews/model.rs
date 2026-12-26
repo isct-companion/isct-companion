@@ -378,7 +378,7 @@ pub struct MyReview {
 #[serde(rename_all = "camelCase")]
 pub struct MyReviews {
     pub reviews: Vec<MyReview>,
-    /// Suspended until this day, or "forever".
+    /// Suspended until this day.
     pub suspended_until: Option<String>,
     /// A moderator's warning, as a reason code.
     pub warning: Option<String>,

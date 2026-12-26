@@ -3,10 +3,13 @@
 use super::Core;
 use crate::{
     course_reviews::{Anonymous, CourseReviews, ReviewAction, ReviewAnswer, ReviewError},
-    identity::{IdentityAction, IdentityAnswer, IdentityError, IdentityService, IdentitySignIn},
+    identity::{
+        IdentityAction, IdentityAnswer, IdentityError, IdentityService, IdentitySignIn, COPY_NAME,
+    },
 };
 use app_infra::vault::SecretVault;
 use app_rules::error::Coded;
+use app_school::moodle::PrivateFile;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -18,7 +21,8 @@ impl Core {
         vault: Arc<dyn SecretVault>,
         sign_in: Option<IdentitySignIn>,
     ) {
-        match IdentityService::new(vault, sign_in) {
+        let copy = PrivateFile::new(self.moodle.clone(), self.sessions.clone(), COPY_NAME);
+        match IdentityService::new(vault, sign_in, copy) {
             Ok(identity) => {
                 let identity = Arc::new(identity);
                 let hints = self.sync.hints();
@@ -47,13 +51,14 @@ impl Core {
         cancel: CancellationToken,
     ) -> Result<IdentityAnswer, IdentityError> {
         let anonymous = self.anonymous()?;
-        let looking = matches!(action, IdentityAction::Status);
+        let had = anonymous.identity.held().is_ok();
         let answer = anonymous.identity.act(action, cancel).await?;
-        if matches!(answer, IdentityAnswer::Deleted { .. }) {
+        let has = anonymous.identity.held().is_ok();
+        if had && !has {
             if let Err(error) = anonymous.reviews.forget_on_device() {
                 log::warn!("[course-reviews] {}", error.code().name());
             }
-        } else if !looking {
+        } else if has && !had {
             anonymous.reviews.identity_changed();
         }
         Ok(answer)

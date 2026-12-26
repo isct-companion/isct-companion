@@ -108,7 +108,7 @@ impl Core {
         // the tools answer with the reason.
         #[cfg(feature = "agent")]
         let (lms_submissions, write_grant) =
-            app_school::moodle::LmsSubmissions::new(moodle, sessions.clone());
+            app_school::moodle::LmsSubmissions::new(moodle.clone(), sessions.clone());
         #[cfg(feature = "agent")]
         let submissions = Arc::new(
             SubmissionService::open(
@@ -191,6 +191,7 @@ impl Core {
             anonymous: Default::default(),
             school_browser: Mutex::new(None),
             hand_in_uploads,
+            moodle,
             owner_gate: Default::default(),
             store,
             auth,

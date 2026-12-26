@@ -51,7 +51,7 @@ impl From<Failure> for ReviewError {
             "suspended" => {
                 let until = detail.get("until").and_then(Value::as_str);
                 Self::Suspended {
-                    until: until.unwrap_or("forever").to_owned(),
+                    until: until.unwrap_or_default().to_owned(),
                 }
             }
             "daily-limit" => Self::DailyLimit,

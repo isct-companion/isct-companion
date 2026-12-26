@@ -84,6 +84,7 @@ pub struct Core {
     anonymous: AnonymousSlot,
     school_browser: Mutex<Option<SchoolBrowserEngine>>,
     hand_in_uploads: Arc<app_school::moodle::HandInUploads>,
+    moodle: Arc<app_school::moodle::MoodleClient>,
     /// The shell's device check in front of saved secrets.
     owner_gate: OwnerGate,
     events: Option<Arc<CoreEvents>>,

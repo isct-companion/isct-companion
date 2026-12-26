@@ -90,8 +90,6 @@ semver = "1"
 # certificate, the recovery phrase in BIP-39 English words and its QR code,
 # and the keys derived from its secret.
 blind-rsa-signatures = "0.19"
-bip39 = { version = "2", default-features = false, features = ["std"] }
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 ring = "0.17"
 
 [build-dependencies]

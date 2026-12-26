@@ -114,11 +114,9 @@ export function MyReviews({
       )}
       {mine.suspendedUntil && (
         <Alert tone="danger">
-          {mine.suspendedUntil === "forever"
-            ? t("courseReviews.suspendedForever")
-            : t("courseReviews.suspendedUntil", {
-                until: mine.suspendedUntil,
-              })}
+          {t("courseReviews.suspendedUntil", {
+            until: mine.suspendedUntil,
+          })}
         </Alert>
       )}
       {mine.warning && (

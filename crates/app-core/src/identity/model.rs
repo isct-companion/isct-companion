@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Where this device stands. Shells show it in Settings → Anonymous
-/// identity; every rule about what comes next is Core's.
+/// identity; every rule about what comes next is Core's. Asking for it looks at the LMS
+/// for an identity of the person's other devices.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(
@@ -15,17 +16,12 @@ use ts_rs::TS;
 pub enum IdentityStatus {
     /// This build has no identity service configured.
     Unavailable,
-    /// No identity on this device. `synced`: one is in iCloud Keychain and
-    /// can be used here instead.
-    None { synced: bool },
+    /// No identity on this device, nor one at the LMS to bring here.
+    None,
     /// A sign-in was started and did not finish; signing in again finishes
     /// it with the same pen.
     Enrolling,
-    /// A lost identity's replacement, signed from `from` (YYYY-MM-DD).
-    Waiting { from: String },
-    /// The identity is ready. `registered`: the review service knows the pen,
-    /// which is when the recovery phrase can be shown.
-    Ready { registered: bool },
+    Ready,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -40,16 +36,13 @@ pub enum IdentityAction {
     /// Sign in with the school Google account and receive the pen's
     /// certificate.
     Enrol,
-    /// Everything was lost: ask for a new pen, signed after a wait.
+    /// Neither a device nor the LMS has the identity any more: a new pen, once
+    /// a year. The old one's reviews stay, and their author can no longer
+    /// change them.
     Replace,
-    /// Use the identity iCloud Keychain brought to this device.
-    UseSynced,
-    /// The 12 words, typed or read from another device's QR code.
-    Restore {
-        phrase: String,
-    },
     /// Delete the identity: its reviews too unless `keep_reviews`, then the
-    /// account's row at the identity service, then this device's copy.
+    /// account's row at the identity service, then the
+    /// LMS copy and this device's.
     Delete {
         keep_reviews: bool,
     },
@@ -66,9 +59,11 @@ pub enum IdentityAnswer {
     Status {
         status: IdentityStatus,
     },
-    /// The account's row goes in the night of `from` (YYYY-MM-DD): 30 days
-    /// from now, or once its last claim is a year old. Empty when it had none.
+    /// The account's row goes in the night of `from` (YYYY-MM-DD), once its
+    /// last claim is a year old. Empty when it had none. `copy_left`: the LMS
+    /// could not be reached, so the person deletes the file there themselves.
     Deleted {
         from: String,
+        copy_left: bool,
     },
 }

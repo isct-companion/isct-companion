@@ -1,19 +1,24 @@
-//! The anonymous identity: a secret on the person's devices, the pen derived
+//! The anonymous identity: a secret only the person holds, the pen derived
 //! from it, and the identity service's blind certificate that the pen belongs
 //! to some school account (RFC 9474). The service never sees the pen, so no
 //! one can tell from its records whose pen it is.
 //!
 //! The review service learns the pen from its certificate the first time the
 //! app talks to it (`course_reviews`), over a client of its own.
+//!
+//! The secret reaches the person's other devices through their own private
+//! files at the LMS (`stored`), and nothing else brings it back.
 mod config;
 pub(crate) mod http;
 pub(crate) mod keys;
 mod model;
-pub(crate) mod stored;
+mod stored;
 
 pub use model::*;
+pub(crate) use stored::COPY_NAME;
 
 use app_infra::{
+    lock::Guarded,
     oauth::{
         self,
         code_exchange::{CodeExchange, OAuthClient, Options},
@@ -21,18 +26,19 @@ use app_infra::{
     },
     vault::SecretVault,
 };
-use app_rules::{
-    error::{Coded, ErrorCode},
-    workspace::dates::japan_today,
-};
+use app_rules::error::{Coded, ErrorCode};
+use app_school::moodle::{submission::TransportError, PrivateFile};
 use blind_rsa_signatures::PublicKeySha384PSSRandomized;
 use http::ServiceClient;
 use keys::{Blinding, Certificate, IdentitySecret, Purpose};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::Arc;
-use stored::{Device, Identity, Pending};
+use std::{
+    sync::{Arc, Mutex as StdMutex},
+    time::{Duration, Instant},
+};
+use stored::{Identity, LmsCopy, Proof};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -60,16 +66,16 @@ pub enum IdentityError {
     ReplacedRecently,
     #[error("This school account has no identity")]
     NotEnrolled,
-    #[error("The recovery phrase is not 12 valid words")]
-    Phrase,
+    #[error("This identity was deleted")]
+    Closed,
+    #[error("The LMS did not take or give the identity's copy: {0}")]
+    Lms(#[from] TransportError),
     #[error("The review service does not know this identity")]
     NotRegistered,
     #[error("The certificate is not one this app accepts")]
     Certificate,
     #[error("The device clock is off by more than five minutes")]
     Clock,
-    #[error("An identity is already on this device")]
-    Present,
 }
 
 impl Coded for IdentityError {
@@ -84,11 +90,13 @@ impl Coded for IdentityError {
             Self::NotSchool => ErrorCode::IdentityNotSchool,
             Self::Enrolled => ErrorCode::IdentityEnrolled,
             Self::ReplacedRecently => ErrorCode::IdentityReplacedRecently,
-            Self::NotEnrolled | Self::NotRegistered => ErrorCode::IdentityNotEnrolled,
-            Self::Phrase => ErrorCode::IdentityPhrase,
+            Self::NotEnrolled | Self::NotRegistered | Self::Closed => {
+                ErrorCode::IdentityNotEnrolled
+            }
+            Self::Lms(TransportError::Rejected(_)) => ErrorCode::IdentityLms,
+            Self::Lms(error) => error.code(),
             Self::Certificate => ErrorCode::IdentityCertificate,
             Self::Clock => ErrorCode::IdentityClock,
-            Self::Present => ErrorCode::IdentityPresent,
         }
     }
 }
@@ -104,6 +112,8 @@ impl From<OAuthError> for IdentityError {
     }
 }
 
+/// How long an automatic look at the LMS copy counts.
+const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
 const IDENTITY_LABEL: &str = "isctcomp/identity/v1";
 pub(crate) const REVIEWS_LABEL: &str = "isctcomp/reviews/v1";
 
@@ -118,22 +128,32 @@ pub struct IdentityService {
     reviews: Arc<ServiceClient>,
     google: Option<(OAuthClient, Arc<dyn NativeBrowserAuth>)>,
     keys: Vec<(u8, PublicKeySha384PSSRandomized)>,
+    copy: PrivateFile,
     /// One change at a time.
     gate: Mutex<()>,
+    /// When the LMS copy was last looked for.
+    looked: StdMutex<Option<Instant>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Claimed {
-    signature: Option<String>,
-    key_id: Option<u8>,
-    available_from: Option<String>,
+    signature: String,
+    key_id: u8,
+}
+
+/// The certified identity, for the review service.
+pub(crate) struct Held {
+    pub(crate) secret: IdentitySecret,
+    pub(crate) certificate: Certificate,
+    pub(crate) registered: bool,
 }
 
 impl IdentityService {
     pub(crate) fn new(
         vault: Arc<dyn SecretVault>,
         sign_in: Option<IdentitySignIn>,
+        copy: PrivateFile,
     ) -> Result<Self, IdentityError> {
         Ok(Self {
             vault,
@@ -141,7 +161,9 @@ impl IdentityService {
             reviews: Arc::new(ServiceClient::new(config::REVIEWS_HOST, REVIEWS_LABEL)?),
             google: config::google_client().zip(sign_in.map(|sign_in| sign_in.browser)),
             keys: config::signing_keys(),
+            copy,
             gate: Mutex::new(()),
+            looked: StdMutex::default(),
         })
     }
 
@@ -181,147 +203,257 @@ impl IdentityService {
         }
         let _gate = self.gate.lock().await;
         match action {
-            IdentityAction::Status => self.collect_if_due().await?,
-            IdentityAction::Enrol => self.enrol(&cancel).await?,
-            IdentityAction::Replace => self.replace(&cancel).await?,
-            IdentityAction::UseSynced => self.use_synced()?,
-            IdentityAction::Restore { phrase } => self.restore(&phrase).await?,
-            IdentityAction::Delete { keep_reviews } => {
-                return self
-                    .delete(keep_reviews)
-                    .await
-                    .map(|from| IdentityAnswer::Deleted { from })
-            }
+            IdentityAction::Status => self.look().await?,
+            IdentityAction::Enrol => self.claim(Purpose::Enrol, &cancel).await?,
+            IdentityAction::Replace => self.claim(Purpose::Replace, &cancel).await?,
+            IdentityAction::Delete { keep_reviews } => return self.delete(keep_reviews).await,
         }
         Ok(IdentityAnswer::Status { status: self.status()? })
     }
 
     fn status(&self) -> Result<IdentityStatus, IdentityError> {
-        let vault = self.vault.as_ref();
-        Ok(match stored::device(vault)? {
-            Device::Unused => IdentityStatus::None { synced: true },
-            Device::Empty => IdentityStatus::None {
-                synced: stored::synced(vault)?.is_some(),
-            },
-            Device::Held(identity) if identity.certificate.is_some() => {
-                IdentityStatus::Ready { registered: identity.registered }
-            }
-            Device::Held(_) => match stored::pending(vault)? {
-                Some(Pending { from: Some(from), .. }) => IdentityStatus::Waiting { from },
-                _ => IdentityStatus::Enrolling,
-            },
+        Ok(match self.load()?.map(|identity| identity.proof) {
+            None => IdentityStatus::None,
+            Some(Proof::Waiting(_)) => IdentityStatus::Enrolling,
+            Some(Proof::Certified { .. }) => IdentityStatus::Ready,
         })
     }
 
-    /// The certified identity, for the review service.
-    pub(crate) fn held(&self) -> Result<Identity, IdentityError> {
-        match stored::device(self.vault.as_ref())? {
-            Device::Held(identity) if identity.certificate.is_some() => Ok(identity),
+    fn load(&self) -> Result<Option<Identity>, IdentityError> {
+        stored::load(self.vault.as_ref())
+    }
+
+    fn save(&self, identity: &Identity) -> Result<(), IdentityError> {
+        stored::save(self.vault.as_ref(), identity)
+    }
+
+    /// The certified identity with its certificate, and whether the review
+    /// service knows the pen.
+    pub(crate) fn held(&self) -> Result<Held, IdentityError> {
+        match self.load()? {
+            Some(Identity {
+                secret,
+                proof: Proof::Certified { certificate, registered },
+                ..
+            }) => Ok(Held { secret, certificate, registered }),
             _ => Err(IdentityError::NotEnrolled),
         }
     }
 
     /// The review service now knows the pen.
-    pub(crate) fn mark_registered(&self, mut identity: Identity) -> Result<(), IdentityError> {
-        identity.registered = true;
-        stored::save(self.vault.as_ref(), &identity)
-    }
-
-    /// The 12 words, once the review service knows the pen: before that, the
-    /// words alone could not bring the certificate back.
-    pub(crate) fn phrase(&self) -> Result<String, IdentityError> {
-        let identity = self.held()?;
-        if !identity.registered {
-            return Err(IdentityError::NotRegistered);
+    pub(crate) fn mark_registered(&self) -> Result<(), IdentityError> {
+        let Some(mut identity) = self.load()? else {
+            return Ok(());
+        };
+        if let Proof::Certified { registered, .. } = &mut identity.proof {
+            *registered = true;
         }
-        identity.secret.phrase()
+        self.save(&identity)
     }
 
-    /// [`Self::phrase`] as an SVG QR code.
-    pub(crate) fn phrase_qr(&self) -> Result<String, IdentityError> {
-        let code = qrcode::QrCode::new(self.phrase()?).map_err(|_| IdentityError::Storage)?;
-        Ok(code
-            .render::<qrcode::render::svg::Color>()
-            .min_dimensions(240, 240)
-            .build())
+    /// Brings an identity of the person's other devices here, or puts the LMS
+    /// copy back where it is gone. A look that fails changes nothing; the
+    /// next one tries again.
+    async fn look(&self) -> Result<(), IdentityError> {
+        let now = Instant::now();
+        let counts = |at: &Instant| now.duration_since(*at) < LOOK_AGAIN;
+        if self.looked.guard().as_ref().is_some_and(counts) {
+            return Ok(());
+        }
+        let looked = match self.load()? {
+            None => self.adopt().await.map(|_| ()),
+            Some(identity) => self.keep_copy(identity).await,
+        };
+        match looked {
+            Ok(()) => *self.looked.guard() = Some(now),
+            Err(error) => log::info!("[identity] the LMS copy: {error}"),
+        }
+        Ok(())
     }
 
-    /// The device's secret for a new sign-in: the one already waiting, or a
-    /// new one. A device with a certified identity never starts another.
-    fn secret_for(&self, purpose: Purpose) -> Result<(Identity, Pending), IdentityError> {
-        let vault = self.vault.as_ref();
-        let (_, key) = self.current_key()?;
-        match (stored::device(vault)?, stored::pending(vault)?) {
-            (Device::Held(identity), _) if identity.certificate.is_some() => {
-                Err(IdentityError::Present)
-            }
-            (Device::Held(identity), Some(pending)) if pending.purpose == purpose => {
-                Ok((identity, pending))
-            }
-            (Device::Held(_), Some(_)) => Err(IdentityError::Present),
-            (Device::Unused, _) if purpose == Purpose::Replace => Err(IdentityError::Present),
-            (device, _) => {
-                if purpose == Purpose::Replace && stored::synced(vault)?.is_some() {
-                    return Err(IdentityError::Present);
+    /// Whether this device has an identity, after a look for one at the LMS.
+    pub(crate) async fn found(&self) -> bool {
+        if !self.configured() {
+            return false;
+        }
+        let _gate = self.gate.lock().await;
+        self.look().await.is_ok() && self.held().is_ok()
+    }
+
+    /// The LMS copy as this device's identity, if there is one that was not
+    /// deleted.
+    async fn adopt(&self) -> Result<Option<Identity>, IdentityError> {
+        let found = self.copy.read().await?;
+        let Some(copy) = found.contents.as_deref().and_then(LmsCopy::read) else {
+            return Ok(None);
+        };
+        let proof = match self.certificate_of(&copy.secret).await {
+            Ok(certificate) => Proof::Certified { certificate, registered: true },
+            Err(IdentityError::Closed) => return Ok(None),
+            Err(IdentityError::NotRegistered) => match copy.blinding {
+                Some(blinding) => Proof::Waiting(blinding),
+                None => return Ok(None),
+            },
+            Err(error) => return Err(error),
+        };
+        let identity = Identity {
+            secret: copy.secret,
+            lms_user: found.user,
+            proof,
+        };
+        self.save(&identity)?;
+        Ok(Some(identity))
+    }
+
+    /// Writes the copy again where it is gone, unless the identity was deleted
+    /// on another device: then it goes here too.
+    async fn keep_copy(&self, identity: Identity) -> Result<(), IdentityError> {
+        // Until the review service knows the pen, a copy could not bring the
+        // certificate back.
+        if !matches!(identity.proof, Proof::Certified { registered: true, .. }) {
+            return Ok(());
+        }
+        let found = self.copy.read().await?;
+        if found.user != identity.lms_user || found.contents.is_some() {
+            return Ok(());
+        }
+        match self.certificate_of(&identity.secret).await {
+            Ok(_) => Ok(self.copy.write(&LmsCopy::of(&identity)?).await?),
+            Err(IdentityError::Closed) => stored::erase(self.vault.as_ref()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The certificate the review service keeps of a pen, which this build
+    /// checks itself.
+    async fn certificate_of(&self, secret: &IdentitySecret) -> Result<Certificate, IdentityError> {
+        let pen = secret.pen()?;
+        #[derive(Deserialize)]
+        struct Answer {
+            certificate: Certificate,
+        }
+        let Answer { certificate } = self
+            .reviews
+            .signed(&pen, Method::GET, "/v1/pen", None)
+            .await?;
+        let key = certificate
+            .key_id()
+            .and_then(|id| self.key(id))
+            .ok_or(IdentityError::Certificate)?;
+        if !certificate.certifies(key, &pen.public()) {
+            return Err(IdentityError::Certificate);
+        }
+        Ok(certificate)
+    }
+
+    /// The identity a sign-in is for, kept here and at the LMS before the
+    /// certificate is asked for: the one there already, or a new one.
+    async fn prepare(&self) -> Result<Identity, IdentityError> {
+        let mut identity = match self.load()? {
+            Some(identity) => identity,
+            None => match self.adopt().await? {
+                Some(identity) => identity,
+                None => {
+                    let secret = IdentitySecret::generate()?;
+                    let blinding = self.blinding(&secret)?;
+                    self.keep(secret, blinding).await?
                 }
-                let identity = match device {
-                    Device::Held(identity) => identity,
-                    _ => Identity {
-                        secret: IdentitySecret::generate()?,
-                        certificate: None,
-                        registered: false,
-                    },
-                };
-                let pending = Pending {
-                    purpose,
-                    blinding: Blinding::new(key, &identity.secret.pen()?.public())?,
-                    from: None,
-                };
-                // The secret is saved before the blinding, so a pending
-                // signature never outlives the secret it is for.
-                stored::save(vault, &identity)?;
-                stored::set_pending(vault, Some(&pending))?;
-                Ok((identity, pending))
+            },
+        };
+        // A blinding for a key since retired can no longer be signed.
+        if let Proof::Waiting(blinding) = &identity.proof {
+            if blinding.key_id != self.current_key()?.0 {
+                let blinding = self.blinding(&identity.secret)?;
+                identity = self.keep(identity.secret, blinding).await?;
             }
         }
+        Ok(identity)
     }
 
-    async fn enrol(&self, cancel: &CancellationToken) -> Result<(), IdentityError> {
-        let vault = self.vault.as_ref();
-        // The account's identity is already in iCloud Keychain: another
-        // sign-in could only be told so.
-        if !matches!(stored::device(vault)?, Device::Held(_)) && stored::synced(vault)?.is_some() {
-            return self.use_synced();
-        }
-        let (identity, pending) = self.secret_for(Purpose::Enrol)?;
-        let claimed = self.claim(&identity, &pending, cancel).await;
-        if matches!(claimed, Err(IdentityError::Enrolled)) {
-            // The account has another identity: this device's secret has no
-            // future. A synchronized copy may be that identity, and stays.
-            stored::forget_on_device(vault)?;
-        }
-        self.finish(identity, pending, claimed?)
+    fn blinding(&self, secret: &IdentitySecret) -> Result<Blinding, IdentityError> {
+        let (key_id, key) = self.current_key()?;
+        Blinding::new(key_id, key, &secret.pen()?.public())
     }
 
-    async fn replace(&self, cancel: &CancellationToken) -> Result<(), IdentityError> {
-        let (identity, pending) = self.secret_for(Purpose::Replace)?;
-        let claimed = self.claim(&identity, &pending, cancel).await?;
-        self.finish(identity, pending, claimed)
+    /// Writes the copy and reads it back. Of two devices that start at once,
+    /// both go on with the copy that stayed.
+    async fn keep(
+        &self,
+        secret: IdentitySecret,
+        blinding: Blinding,
+    ) -> Result<Identity, IdentityError> {
+        let mut identity = Identity {
+            secret,
+            lms_user: 0,
+            proof: Proof::Waiting(blinding),
+        };
+        self.copy.write(&LmsCopy::of(&identity)?).await?;
+        let found = self.copy.read().await?;
+        let copy = found.contents.as_deref().and_then(LmsCopy::read);
+        let Some(LmsCopy {
+            secret, blinding: Some(blinding), ..
+        }) = copy
+        else {
+            return Err(IdentityError::Response);
+        };
+        identity.secret = secret;
+        identity.lms_user = found.user;
+        identity.proof = Proof::Waiting(blinding);
+        self.save(&identity)?;
+        Ok(identity)
+    }
+
+    /// Certifies this device's pen. An identity found on the way needs no
+    /// sign-in.
+    async fn claim(
+        &self,
+        purpose: Purpose,
+        cancel: &CancellationToken,
+    ) -> Result<(), IdentityError> {
+        let mut identity = self.prepare().await?;
+        let Proof::Waiting(blinding) = &identity.proof else {
+            return Ok(());
+        };
+        let claimed = match self
+            .sign_in(&identity.secret, blinding, purpose, cancel)
+            .await
+        {
+            Err(IdentityError::Enrolled) => {
+                // The account has another pen, so this one has no future. Its
+                // copy makes room for the other's, which may be there by now.
+                self.delete_copy(&identity.secret).await?;
+                stored::erase(self.vault.as_ref())?;
+                let other = self.adopt().await?;
+                return other.map(|_| ()).ok_or(IdentityError::Enrolled);
+            }
+            claimed => claimed?,
+        };
+        // The service signs a retried claim with the key it first used.
+        if claimed.key_id != blinding.key_id {
+            return Err(IdentityError::Certificate);
+        }
+        let key = self.key(claimed.key_id).ok_or(IdentityError::Certificate)?;
+        let certificate = blinding.certificate(
+            key,
+            &identity.secret.pen()?.public(),
+            &keys_decode(&claimed.signature)?,
+        )?;
+        identity.proof = Proof::Certified { certificate, registered: false };
+        self.save(&identity)
     }
 
     /// Signs in to Google for this blinded pen and sends the token. The token
     /// goes to the identity service and nowhere else, and is not kept.
-    async fn claim(
+    async fn sign_in(
         &self,
-        identity: &Identity,
-        pending: &Pending,
+        secret: &IdentitySecret,
+        blinding: &Blinding,
+        purpose: Purpose,
         cancel: &CancellationToken,
     ) -> Result<Claimed, IdentityError> {
         let (client, browser) = self.google.as_ref().ok_or(IdentityError::Unavailable)?;
-        let manage_key = identity.secret.manager()?.public();
-        let nonce = pending
-            .purpose
-            .nonce(&pending.blinding.blinded_bytes()?, &manage_key);
+        let manage_key = secret.manager()?.public();
+        let nonce = purpose.nonce(&blinding.blinded_bytes()?, &manage_key);
         let options = Options {
             scope: "openid email",
             prompt: "select_account",
@@ -344,146 +476,42 @@ impl IdentityService {
         .ok_or(IdentityError::SignIn)?;
         let body = json!({
             "token": token,
-            "blinded": pending.blinding.blinded(),
+            "blinded": blinding.blinded(),
+            "keyId": blinding.key_id,
             "manageKey": base64_url(&manage_key),
         });
         Ok(self
             .identity
-            .send(Method::POST, pending.purpose.path(), Some(&body), &[])
+            .send(Method::POST, purpose.path(), Some(&body), &[])
             .await?)
     }
 
-    fn finish(
-        &self,
-        mut identity: Identity,
-        mut pending: Pending,
-        claimed: Claimed,
-    ) -> Result<(), IdentityError> {
-        let vault = self.vault.as_ref();
-        if let Some(from) = claimed.available_from {
-            pending.from = Some(from);
-            return stored::set_pending(vault, Some(&pending));
-        }
-        let (Some(signature), Some(key_id)) = (claimed.signature, claimed.key_id) else {
-            return Err(IdentityError::Response);
-        };
-        let key = self.key(key_id).ok_or(IdentityError::Certificate)?;
-        let signature = keys_decode(&signature)?;
-        let certificate = pending.blinding.certificate(
-            key_id,
-            key,
-            &identity.secret.pen()?.public(),
-            &signature,
-        )?;
-        identity.certificate = Some(certificate);
-        stored::save(vault, &identity)?;
-        stored::set_pending(vault, None)
-    }
-
-    /// A replacement whose day has come is signed without another sign-in:
-    /// the manage key it was asked with signs the request.
-    async fn collect_if_due(&self) -> Result<(), IdentityError> {
-        let vault = self.vault.as_ref();
-        let (Device::Held(identity), Some(pending)) =
-            (stored::device(vault)?, stored::pending(vault)?)
-        else {
-            return Ok(());
-        };
-        let Some(from) = pending.from.clone() else {
-            return Ok(());
-        };
-        let today = japan_today(app_infra::clock::now()).to_string();
-        if today < from {
-            return Ok(());
-        }
-        let body = json!({ "blinded": pending.blinding.blinded() });
-        let claimed = match self
-            .identity
-            .signed(&identity.secret.manager()?, Method::POST, "/v1/collect", Some(&body))
-            .await
-        {
-            Ok(claimed) => claimed,
-            // Offline: the status stays Waiting and the next look tries again.
-            Err(http::Failure::Transport(_)) => return Ok(()),
-            Err(refused) => return Err(refused.into()),
-        };
-        self.finish(identity, pending, claimed)
-    }
-
-    fn use_synced(&self) -> Result<(), IdentityError> {
-        let vault = self.vault.as_ref();
-        let synced = stored::synced(vault)?.ok_or(IdentityError::NotEnrolled)?;
-        stored::save(vault, &synced)
-    }
-
-    /// The identity from its 12 words: the review service gives back the
-    /// pen's certificate, which this build checks itself.
-    async fn restore(&self, phrase: &str) -> Result<(), IdentityError> {
-        let secret = IdentitySecret::from_phrase(phrase)?;
-        if matches!(stored::device(self.vault.as_ref())?, Device::Held(held) if held.certificate.is_some() && held.secret != secret)
-        {
-            return Err(IdentityError::Present);
-        }
-        let pen = secret.pen()?;
-        #[derive(Deserialize)]
-        struct Answer {
-            certificate: String,
-        }
-        let answer: Answer = self
+    /// Reviews first, while the pen still signs; then the account's row; then
+    /// the copy at the LMS and this device's. The first two failing leaves
+    /// the rest undone, so the person can try again. The LMS failing holds
+    /// nothing up, since a closed pen is of no use to anyone.
+    async fn delete(&self, keep_reviews: bool) -> Result<IdentityAnswer, IdentityError> {
+        let identity = self.held()?;
+        let body = json!({ "keepReviews": keep_reviews });
+        let closed = self
             .reviews
-            .signed(&pen, Method::GET, "/v1/pen", None)
-            .await?;
-        let certificate = Certificate::decode(&answer.certificate)?;
-        let key = certificate
-            .key_id()
-            .and_then(|id| self.key(id))
-            .ok_or(IdentityError::Certificate)?;
-        if !certificate.certifies(key, &pen.public()) {
-            return Err(IdentityError::Certificate);
-        }
-        stored::set_pending(self.vault.as_ref(), None)?;
-        stored::save(
-            self.vault.as_ref(),
-            &Identity {
-                secret,
-                certificate: Some(certificate),
-                registered: true,
-            },
-        )
-    }
-
-    /// Reviews first, while the pen still signs; then the account's row;
-    /// then every copy here. A step that fails leaves the later ones undone,
-    /// so the person can try again.
-    async fn delete(&self, keep_reviews: bool) -> Result<String, IdentityError> {
-        let identity = match stored::device(self.vault.as_ref())? {
-            Device::Held(identity) => identity,
-            _ => return Err(IdentityError::NotEnrolled),
-        };
-        // Another device may have registered the pen, so only the service
-        // knows. One it does not know, or closed on an earlier try, is done.
-        if identity.certificate.is_some() {
-            let body = json!({ "keepReviews": keep_reviews });
-            let closed = self
-                .reviews
-                .signed::<serde_json::Value>(
-                    &identity.secret.pen()?,
-                    Method::POST,
-                    "/v1/close",
-                    Some(&body),
-                )
-                .await;
-            match closed {
-                Ok(_) => {}
-                Err(http::Failure::Refused { code, .. }) if code == "not-registered" => {}
-                Err(failure) => return Err(failure.into()),
-            }
+            .signed::<serde_json::Value>(
+                &identity.secret.pen()?,
+                Method::POST,
+                "/v1/close",
+                Some(&body),
+            )
+            .await;
+        match closed.map_err(IdentityError::from) {
+            // The service never met it, or closed it on an earlier try.
+            Ok(_) | Err(IdentityError::NotRegistered | IdentityError::Closed) => {}
+            Err(error) => return Err(error),
         }
         #[derive(Deserialize)]
         struct Left {
             from: String,
         }
-        let from = match self
+        let left = self
             .identity
             .signed::<Left>(
                 &identity.secret.manager()?,
@@ -491,24 +519,29 @@ impl IdentityService {
                 "/v1/leave",
                 Some(&json!({})),
             )
-            .await
-        {
+            .await;
+        let from = match left.map_err(IdentityError::from) {
             Ok(left) => left.from,
-            // A sign-in that never finished left no row.
-            Err(http::Failure::Refused { code, .. })
-                if code == "not-enrolled" && identity.certificate.is_none() =>
-            {
-                String::new()
-            }
-            Err(failure) => return Err(failure.into()),
+            Err(IdentityError::NotEnrolled) => String::new(),
+            Err(error) => return Err(error),
         };
+        let copy_left = self.delete_copy(&identity.secret).await.is_err();
         stored::erase(self.vault.as_ref())?;
-        Ok(from)
+        Ok(IdentityAnswer::Deleted { from, copy_left })
     }
 
-    /// A full reset of this device (`reset.rs`).
+    async fn delete_copy(&self, secret: &IdentitySecret) -> Result<(), IdentityError> {
+        let found = self.copy.read().await?;
+        match found.contents.as_deref().and_then(LmsCopy::read) {
+            Some(copy) if copy.secret == *secret => Ok(self.copy.delete().await?),
+            _ => Ok(()),
+        }
+    }
+
+    /// A full reset of this device (`reset.rs`); the LMS copy stays.
     pub(crate) fn forget_on_device(&self) -> Result<(), IdentityError> {
-        stored::forget_on_device(self.vault.as_ref())
+        *self.looked.guard() = None;
+        stored::erase(self.vault.as_ref())
     }
 }
 

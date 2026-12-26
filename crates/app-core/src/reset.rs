@@ -285,8 +285,7 @@ impl ResetRun {
             .reset(sign_out_web, everything)
             .await
             .map_err(|error| ResetError::Credentials(error.to_string()))?;
-        // An identity synchronized through iCloud Keychain stays there; this
-        // device forgets it.
+        // The identity's copy at the LMS stays; this device forgets its own.
         if let Some(anonymous) = self.anonymous.clone().filter(|_| everything) {
             blocking(move || {
                 anonymous

@@ -1,168 +1,88 @@
-//! The identity in the vault. The device item holds the secret and its
-//! certificate; on Apple devices a second, synchronized item holds the same
-//! once a certificate exists. A waiting signature has an item of its own, so
-//! no item outgrows Windows' limit.
+//! The identity where it is kept: one item in this device's vault, and a copy
+//! in the person's private files at the LMS that brings it to their other
+//! devices. The copy never passes through the app's own services.
 use super::{
-    keys::{Blinding, Certificate, IdentitySecret, Purpose},
+    keys::{Blinding, Certificate, IdentitySecret},
     IdentityError,
 };
 use app_infra::vault::SecretVault;
 use serde::{Deserialize, Serialize};
 
-pub(super) const DEVICE: &str = "anonymous-identity";
-pub(super) const SYNCED: &str = "anonymous-identity-synced";
-pub(super) const PENDING: &str = "anonymous-identity-pending";
+const DEVICE: &str = "anonymous-identity";
+/// The LMS copy's name says whose it is where the person meets it: in the
+/// file picker of a hand-in.
+pub(crate) const COPY_NAME: &str = "IsctCompanion-anonymous-identity.json";
+const COPY_FORMAT: u32 = 1;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Saved {
-    secret: String,
-    certificate: Option<String>,
-    #[serde(default)]
-    registered: bool,
-}
-
-/// The device item after a full reset: the synchronized identity stays in
-/// iCloud Keychain, and this device no longer uses it until asked.
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Unused {
-    unused: bool,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Pending {
-    pub(super) purpose: Purpose,
-    pub(super) blinding: Blinding,
-    /// A replacement's first signing day.
-    pub(super) from: Option<String>,
-}
-
-#[derive(Clone)]
 pub(crate) struct Identity {
     pub(crate) secret: IdentitySecret,
-    pub(crate) certificate: Option<Certificate>,
-    pub(crate) registered: bool,
+    /// The Moodle user whose private files hold the copy.
+    pub(super) lms_user: u64,
+    pub(super) proof: Proof,
 }
 
-pub(super) enum Device {
-    Empty,
-    Unused,
-    Held(Identity),
+/// How far the pen's certificate is.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub(super) enum Proof {
+    /// Asked for; signing in again finishes it with the same pen.
+    Waiting(Blinding),
+    /// `registered`: the review service knows the pen.
+    Certified {
+        certificate: Certificate,
+        registered: bool,
+    },
 }
 
-fn read<T: for<'a> Deserialize<'a>>(
-    vault: &dyn SecretVault,
-    account: &str,
-) -> Result<Option<T>, IdentityError> {
+/// The copy at the LMS. It is written before the certificate is asked for, so
+/// it holds what finishes that; once the review service knows the pen, the
+/// secret alone brings the certificate back.
+#[derive(Deserialize, Serialize)]
+pub(super) struct LmsCopy {
+    format: u32,
+    pub(super) secret: IdentitySecret,
+    pub(super) blinding: Option<Blinding>,
+}
+
+impl LmsCopy {
+    pub(super) fn of(identity: &Identity) -> Result<Vec<u8>, IdentityError> {
+        let blinding = match &identity.proof {
+            Proof::Waiting(blinding) => Some(blinding.clone()),
+            Proof::Certified { .. } => None,
+        };
+        serde_json::to_vec(&Self {
+            format: COPY_FORMAT,
+            secret: identity.secret.clone(),
+            blinding,
+        })
+        .map_err(|_| IdentityError::Storage)
+    }
+
+    /// None for a file this app did not write.
+    pub(super) fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes)
+            .ok()
+            .filter(|copy: &Self| copy.format == COPY_FORMAT)
+    }
+}
+
+pub(super) fn load(vault: &dyn SecretVault) -> Result<Option<Identity>, IdentityError> {
     vault
-        .load(account)
+        .load(DEVICE)
         .map_err(|_| IdentityError::Storage)?
         .map(|text| serde_json::from_str(&text).map_err(|_| IdentityError::Storage))
         .transpose()
 }
 
-fn identity(saved: Saved) -> Result<Identity, IdentityError> {
-    Ok(Identity {
-        secret: IdentitySecret::decode(&saved.secret)?,
-        certificate: saved
-            .certificate
-            .as_deref()
-            .map(Certificate::decode)
-            .transpose()?,
-        registered: saved.registered,
-    })
-}
-
-/// The synchronized item wins over this device's when they differ: another
-/// device of the same person may have replaced the identity.
-pub(super) fn device(vault: &dyn SecretVault) -> Result<Device, IdentityError> {
-    if read::<Unused>(vault, DEVICE)
-        .ok()
-        .flatten()
-        .is_some_and(|item| item.unused)
-    {
-        return Ok(Device::Unused);
-    }
-    let Some(saved) = read::<Saved>(vault, DEVICE)? else {
-        return Ok(Device::Empty);
-    };
-    let mut held = identity(saved)?;
-    if cfg!(any(target_os = "macos", target_os = "ios")) {
-        if let Some(synced) = synced(vault)? {
-            if synced.secret != held.secret {
-                held = synced;
-                save(vault, &held)?;
-            }
-        }
-    }
-    Ok(Device::Held(held))
-}
-
-pub(super) fn synced(vault: &dyn SecretVault) -> Result<Option<Identity>, IdentityError> {
-    if !cfg!(any(target_os = "macos", target_os = "ios")) {
-        return Ok(None);
-    }
-    read::<Saved>(vault, SYNCED)?.map(identity).transpose()
-}
-
 pub(super) fn save(vault: &dyn SecretVault, identity: &Identity) -> Result<(), IdentityError> {
-    let saved = Saved {
-        secret: identity.secret.encode(),
-        certificate: identity.certificate.as_ref().map(Certificate::encode),
-        registered: identity.registered,
-    };
-    let text = serde_json::to_string(&saved).map_err(|_| IdentityError::Storage)?;
+    let text = serde_json::to_string(identity).map_err(|_| IdentityError::Storage)?;
     vault
         .store(DEVICE, &text)
-        .map_err(|_| IdentityError::Storage)?;
-    // Only a certified identity goes to the other devices.
-    if cfg!(any(target_os = "macos", target_os = "ios")) && saved.certificate.is_some() {
-        vault
-            .store(SYNCED, &text)
-            .map_err(|_| IdentityError::Storage)?;
-    }
-    Ok(())
+        .map_err(|_| IdentityError::Storage)
 }
 
-pub(super) fn pending(vault: &dyn SecretVault) -> Result<Option<Pending>, IdentityError> {
-    read(vault, PENDING)
-}
-
-pub(super) fn set_pending(
-    vault: &dyn SecretVault,
-    pending: Option<&Pending>,
-) -> Result<(), IdentityError> {
-    match pending {
-        Some(pending) => vault
-            .store(PENDING, &serde_json::to_string(pending).map_err(|_| IdentityError::Storage)?),
-        None => vault.delete(PENDING),
-    }
-    .map_err(|_| IdentityError::Storage)
-}
-
-/// A full reset: this device's items go; the synchronized one stays, and the
-/// device remembers not to use it until asked.
-pub(super) fn forget_on_device(vault: &dyn SecretVault) -> Result<(), IdentityError> {
-    set_pending(vault, None)?;
-    if synced(vault)?.is_some() {
-        let unused =
-            serde_json::to_string(&Unused { unused: true }).map_err(|_| IdentityError::Storage)?;
-        vault
-            .store(DEVICE, &unused)
-            .map_err(|_| IdentityError::Storage)
-    } else {
-        vault.delete(DEVICE).map_err(|_| IdentityError::Storage)
-    }
-}
-
-/// Deleting the identity: every copy, the synchronized one included.
 pub(super) fn erase(vault: &dyn SecretVault) -> Result<(), IdentityError> {
-    set_pending(vault, None)?;
-    vault.delete(DEVICE).map_err(|_| IdentityError::Storage)?;
-    if cfg!(any(target_os = "macos", target_os = "ios")) {
-        vault.delete(SYNCED).map_err(|_| IdentityError::Storage)?;
-    }
-    Ok(())
+    vault.delete(DEVICE).map_err(|_| IdentityError::Storage)
 }

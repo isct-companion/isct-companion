@@ -7,8 +7,6 @@ CREATE TABLE member (
   manage_key   BLOB NOT NULL UNIQUE,       -- Ed25519 public key that may delete this row
   month        TEXT NOT NULL,              -- YYYY-MM of the last claim
   replaced     INTEGER NOT NULL DEFAULT 0, -- 1 when that claim replaced a lost pen
-  pending      BLOB,                       -- a replacement waiting for its signature
-  pending_from TEXT,                       -- the day (YYYY-MM-DD, Japan) it may be signed
   leaving_from TEXT                        -- the day the row goes, once its owner asked for deletion
 ) WITHOUT ROWID;
 

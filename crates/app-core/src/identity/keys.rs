@@ -1,5 +1,5 @@
 //! The fixed specification of the anonymous identity: the secret, the keys
-//! derived from it, the recovery phrase, the certificate and the signature on
+//! derived from it, the certificate and the signature on
 //! each request. None of it may change once a pen exists, or no existing
 //! secret finds its pen again.
 use super::IdentityError;
@@ -21,8 +21,27 @@ const PREFIX_BYTES: usize = 32;
 pub(super) const SIGNATURE_BYTES: usize = 256;
 
 /// 16 random bytes: the identity itself.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub(crate) struct IdentitySecret(pub(super) [u8; SECRET_BYTES]);
+
+impl From<IdentitySecret> for String {
+    fn from(secret: IdentitySecret) -> Self {
+        URL_SAFE_NO_PAD.encode(secret.0)
+    }
+}
+
+impl TryFrom<String> for IdentitySecret {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let bytes = URL_SAFE_NO_PAD.decode(text).ok();
+        bytes
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(Self)
+            .ok_or("not an identity secret")
+    }
+}
 
 impl IdentitySecret {
     pub(super) fn generate() -> Result<Self, IdentityError> {
@@ -31,45 +50,6 @@ impl IdentitySecret {
             .fill(&mut bytes)
             .map_err(|_| IdentityError::Storage)?;
         Ok(Self(bytes))
-    }
-
-    /// The 12 words of BIP-39's English list that encode the secret, with
-    /// their checksum.
-    pub(super) fn phrase(&self) -> Result<String, IdentityError> {
-        Ok(bip39::Mnemonic::from_entropy(&self.0)
-            .map_err(|_| IdentityError::Storage)?
-            .words()
-            .collect::<Vec<_>>()
-            .join(" "))
-    }
-
-    /// Words in any case, spacing or line breaks.
-    pub(super) fn from_phrase(words: &str) -> Result<Self, IdentityError> {
-        let words = words
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        let mnemonic = bip39::Mnemonic::parse_in(bip39::Language::English, words)
-            .map_err(|_| IdentityError::Phrase)?;
-        let bytes: [u8; SECRET_BYTES] = mnemonic
-            .to_entropy()
-            .try_into()
-            .map_err(|_| IdentityError::Phrase)?;
-        Ok(Self(bytes))
-    }
-
-    pub(super) fn encode(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.0)
-    }
-
-    pub(super) fn decode(text: &str) -> Result<Self, IdentityError> {
-        URL_SAFE_NO_PAD
-            .decode(text)
-            .ok()
-            .and_then(|bytes| bytes.try_into().ok())
-            .map(Self)
-            .ok_or(IdentityError::Storage)
     }
 
     /// HKDF-SHA256 over the secret with an empty salt.
@@ -144,7 +124,10 @@ impl SigningKey {
 /// What the app keeps between asking for a signature and receiving it: the
 /// blinded pen and how to remove the blinding.
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Blinding {
+    /// The signing key it was made for: no other can sign it.
+    pub(super) key_id: u8,
     blinded: String,
     secret: String,
     prefix: String,
@@ -152,6 +135,7 @@ pub(super) struct Blinding {
 
 impl Blinding {
     pub(super) fn new(
+        key_id: u8,
         key: &PublicKeySha384PSSRandomized,
         pen: &[u8; 32],
     ) -> Result<Self, IdentityError> {
@@ -160,6 +144,7 @@ impl Blinding {
             .map_err(|_| IdentityError::Response)?;
         let prefix = result.msg_randomizer.ok_or(IdentityError::Response)?;
         Ok(Self {
+            key_id,
             blinded: URL_SAFE_NO_PAD.encode(&result.blind_message.0),
             secret: URL_SAFE_NO_PAD.encode(&result.secret.0),
             prefix: URL_SAFE_NO_PAD.encode(prefix.0),
@@ -180,7 +165,6 @@ impl Blinding {
     /// the key this build pins.
     pub(super) fn certificate(
         &self,
-        key_id: u8,
         key: &PublicKeySha384PSSRandomized,
         pen: &[u8; 32],
         blind_signature: &[u8],
@@ -201,7 +185,7 @@ impl Blinding {
         let signature = key
             .finalize(&BlindSignature(blind_signature.to_vec()), &result, pen)
             .map_err(|_| IdentityError::Response)?;
-        let mut bytes = vec![CERTIFICATE_VERSION, key_id];
+        let mut bytes = vec![CERTIFICATE_VERSION, self.key_id];
         bytes.extend_from_slice(&prefix);
         bytes.extend_from_slice(&signature.0);
         Ok(Certificate(bytes))
@@ -209,17 +193,25 @@ impl Blinding {
 }
 
 /// Version ‖ key id ‖ RFC 9474 prefix ‖ signature over the pen.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub(crate) struct Certificate(Vec<u8>);
 
-impl Certificate {
-    pub(super) fn decode(text: &str) -> Result<Self, IdentityError> {
-        URL_SAFE_NO_PAD
-            .decode(text)
-            .map(Self)
-            .map_err(|_| IdentityError::Storage)
+impl From<Certificate> for String {
+    fn from(certificate: Certificate) -> Self {
+        certificate.encode()
     }
+}
 
+impl TryFrom<String> for Certificate {
+    type Error = base64::DecodeError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        URL_SAFE_NO_PAD.decode(text).map(Self)
+    }
+}
+
+impl Certificate {
     pub(crate) fn encode(&self) -> String {
         URL_SAFE_NO_PAD.encode(&self.0)
     }
@@ -247,8 +239,7 @@ impl Certificate {
 
 /// What a sign-in is for. The Google sign-in carries a nonce over the label,
 /// the blinded pen and the manage key, so its token can sign only that pen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy)]
 pub(super) enum Purpose {
     Enrol,
     Replace,

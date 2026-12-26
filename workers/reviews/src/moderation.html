@@ -41,7 +41,7 @@
     <option value="1">1 day</option>
     <option value="7">7 days</option>
     <option value="30">30 days</option>
-    <option value="null">Never ends</option>
+    <option value="365">1 year</option>
   </select>
 </template>
 <script>
@@ -60,7 +60,7 @@ const decision = (node) => {
   const suspend = node.querySelector(".suspend").value;
   return {
     reason: node.querySelector(".reason").value,
-    suspend: suspend === "" ? undefined : JSON.parse(suspend),
+    suspend: suspend === "" ? undefined : Number(suspend),
   };
 };
 const card = (html, buttons) => {

@@ -53,7 +53,8 @@ export function FormQuestions({
     setPassed((all) => new Set([...all].filter((row) => rows.has(row))));
   }, [check]);
   const open =
-    reopened ?? check.questions.find((question) => !passed.has(question.row))?.row;
+    reopened ??
+    check.questions.find((question) => !passed.has(question.row))?.row;
   const pass = (row: string) => {
     setPassed((rows) => new Set(rows).add(row));
     setReopened(undefined);

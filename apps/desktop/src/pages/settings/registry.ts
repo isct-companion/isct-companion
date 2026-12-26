@@ -327,10 +327,10 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   },
   {
     section: "identity",
-    id: "identity-restore",
-    title: "identity.restore",
+    id: "identity-keep-reviews",
+    title: "identity.delete",
     terms:
-      "anonymous identity reviews recovery words qr 匿名 レビュー 授業評価 復元 匿名身份 评价 恢复",
+      "anonymous identity reviews 匿名 レビュー 授業評価 削除 匿名身份 评价 删除",
   },
   {
     section: "identity",

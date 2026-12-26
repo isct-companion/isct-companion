@@ -15,15 +15,7 @@ import {
 import { SIGNATURE_BYTES } from "../../shared/certificate.ts";
 import { signedBy } from "../../shared/signed-request.ts";
 import { schoolAccount, type Purpose } from "./google.ts";
-import {
-  collect,
-  enrol,
-  issued,
-  leave,
-  removeLeaving,
-  replace,
-  type Claim,
-} from "./members.ts";
+import { claim, issued, leave, removeLeaving } from "./members.ts";
 import { Signer } from "./signer.ts";
 
 export interface Env {
@@ -41,12 +33,7 @@ const SERVICE = "isctcomp/identity/v1";
 /** A Google ID token is about 1.2 KB. */
 const LIMIT = 8 * 1024;
 
-const answer = (claim: Claim): Response =>
-  "signature" in claim
-    ? json({ signature: encode(claim.signature), keyId: claim.keyId })
-    : json({ availableFrom: claim.availableFrom });
-
-async function claim(
+async function certify(
   env: Env,
   purpose: Purpose,
   bytes: Bytes,
@@ -54,7 +41,8 @@ async function claim(
   const request = object(bytes);
   const blinded = field(request.blinded, SIGNATURE_BYTES);
   const manageKey = field(request.manageKey, 32);
-  if (typeof request.token !== "string") {
+  const { keyId } = request;
+  if (typeof request.token !== "string" || typeof keyId !== "number") {
     throw new Refusal(400, "invalid-request");
   }
   const sub = await schoolAccount(
@@ -65,11 +53,13 @@ async function claim(
     manageKey,
   );
   const person = await hmac(await hmacKey(decode(env.PERSON_KEY)), utf8(sub));
-  return answer(
-    purpose === "enrol"
-      ? await enrol(env.DB, new Signer(env), person, blinded, manageKey)
-      : await replace(env.DB, person, blinded, manageKey),
-  );
+  const claimed = await claim(env.DB, new Signer(env), person, {
+    blinded,
+    keyId,
+    manageKey,
+    replace: purpose === "replace",
+  });
+  return json({ signature: encode(claimed.signature), keyId: claimed.keyId });
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -78,14 +68,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   const bytes = await body(request, LIMIT);
   switch (path) {
     case "/v1/enrol":
-      return claim(env, "enrol", bytes);
+      return certify(env, "enrol", bytes);
     case "/v1/replace":
-      return claim(env, "replace", bytes);
-    case "/v1/collect": {
-      const manageKey = await signedBy(request, SERVICE, bytes);
-      const blinded = field(object(bytes).blinded, SIGNATURE_BYTES);
-      return answer(await collect(env.DB, new Signer(env), manageKey, blinded));
-    }
+      return certify(env, "replace", bytes);
     case "/v1/leave":
       return json(await leave(env.DB, await signedBy(request, SERVICE, bytes)));
     default:
