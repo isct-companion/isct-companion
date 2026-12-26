@@ -5,7 +5,6 @@ import { notify } from "../components/notifications/notify";
 import type { CourseEntry } from "../features/lms";
 import type { Course, TermId } from "../lib/model";
 import type { Page, Section } from "../lib/route-contract";
-import type { CourseInfoEntry } from "../pages/course-reviews/CourseInfoPage";
 import { desktopBridge } from "../platform/native";
 import { hideNativeSchoolWeb } from "../platform/school-web-exit";
 import type { usePageNavigate } from "./navigation";
@@ -73,7 +72,7 @@ export function useShellRoutes(
     section,
     lectureEntry: null as CourseEntry | null,
     examEntry: null as { key: string; term: TermId; request: number } | null,
-    pastExamCourse: null as (CourseInfoEntry & { key: string }) | null,
+    pastExamCourse: null as { courseId: string; key: string } | null,
   });
   // Timing context and repeated entrances stay in history state, outside the URL.
   // Returning through the page's remembered URL carries no state; it resumes
@@ -112,16 +111,13 @@ export function useShellRoutes(
     renderedRoutes.current.examEntry = examEntry;
   }
   if (page === "pastExams") {
-    const courseId = params.examCourseId ?? params.reviewCourseId;
-    const view = params.reviewCourseId ? "reviews" : "pastExams";
+    const courseId = params.examCourseId;
     const retained = renderedRoutes.current.pastExamCourse;
     renderedRoutes.current.pastExamCourse = courseId
       ? {
           courseId,
-          view,
           key:
             retained?.courseId === courseId &&
-            retained.view === view &&
             !location.state?.pastExamsShortcut
               ? retained.key
               : location.key,

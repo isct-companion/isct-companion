@@ -551,7 +551,7 @@
   "courseReviews.filter.lightWork": "Light homework",
   "courseReviews.filter.openBook": "Materials allowed",
   "courseReviews.filter.likePastPapers": "Like past papers",
-  "courseReviews.people": "{{count}} people",
+  "courseReviews.people": "Reviewed by {{count}}",
   "courseReviews.none": "No reviews yet.",
   "courseReviews.noTeacher": "No teacher named",
   "courseReviews.recent": "Recent years",

@@ -56,6 +56,8 @@ impl FinderDepartment {
 /// One subject of the year, as course reviews list it.
 #[derive(Default)]
 pub(crate) struct CatalogSubject {
+    /// The words all its classes' titles start with: `English 2` of
+    /// `English 2 1` and `English 2 10`.
     pub(crate) title: String,
     pub(crate) teachers: Vec<String>,
     /// The unit and quarters of its classes, each pair once.
@@ -70,8 +72,11 @@ pub(crate) struct CatalogSubject {
 impl CatalogSubject {
     fn add(&mut self, at: usize, course: &Value) {
         self.classes.push(at);
+        let title = text(course, "title");
         if self.title.is_empty() {
-            self.title = text(course, "title").to_owned();
+            self.title = title.to_owned();
+        } else if let Some(shared) = shared_words(&self.title, title) {
+            self.title = shared;
         }
         for name in array(course, "instructors")
             .iter()
@@ -106,6 +111,16 @@ impl CatalogSubject {
     }
 }
 
+/// The words `one` and `other` both start with, unless there are none.
+fn shared_words(one: &str, other: &str) -> Option<String> {
+    let words = one.split_whitespace().zip(other.split_whitespace());
+    let shared: Vec<&str> = words
+        .take_while(|(one, other)| one == other)
+        .map(|(word, _)| word)
+        .collect();
+    (!shared.is_empty()).then(|| shared.join(" "))
+}
+
 /// The search text of a subject's codes, each also without its dot.
 pub(crate) fn code_text(codes: &[String]) -> String {
     let written: Vec<String> = codes
@@ -127,6 +142,14 @@ pub struct FinderCatalog {
     pub(crate) language: ContentLanguage,
 }
 impl FinderCatalog {
+    /// What the year's catalog calls a subject.
+    pub fn subject_title(&self, subject: &str) -> Option<&str> {
+        self.listed
+            .get(subject)
+            .map(|subject| subject.title.as_str())
+            .filter(|title| !title.is_empty())
+    }
+
     pub fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
         let language = rooms.language();
         let courses: Vec<_> = offerings

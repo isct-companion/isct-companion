@@ -5,24 +5,21 @@ import { t } from "../../i18n";
 import { PastExams } from "../past-exams/PastExamsPage";
 import { CourseReviews } from "./CourseReviewsPage";
 
-export type CourseInfoView = "pastExams" | "reviews";
+type CourseInfoView = "pastExams" | "reviews";
 const views: CourseInfoView[] = ["pastExams", "reviews"];
-
-/** A course opened from elsewhere, and the view it was opened in. */
-export type CourseInfoEntry = { courseId: string; view: CourseInfoView };
 
 /** Course Info: the past exams and the course reviews, one switch apart.
  * Each view keeps its state while the other is shown. */
 export function CourseInfo({
   active,
-  entry,
+  examCourseId,
 }: {
   active: boolean;
-  entry?: CourseInfoEntry;
+  /** A course opened from elsewhere at its past exams. */
+  examCourseId?: string;
 }) {
-  const [view, setView] = useState<CourseInfoView>(entry?.view ?? "pastExams");
-  // Past exams start their service only once first shown.
-  const [pastExamsShown, setPastExamsShown] = useState(view === "pastExams");
+  const [view, setView] = useState<CourseInfoView>("pastExams");
+  const [reviewsShown, setReviewsShown] = useState(false);
   const viewSwitch = (
     <SegmentedControl
       className="courseInfoSwitch"
@@ -30,7 +27,7 @@ export function CourseInfo({
       value={view}
       onChange={(next) => {
         setView(next as CourseInfoView);
-        if (next === "pastExams") setPastExamsShown(true);
+        if (next === "reviews") setReviewsShown(true);
       }}
       data={views.map((value) => ({
         value,
@@ -40,18 +37,17 @@ export function CourseInfo({
   );
   return (
     <>
-      <KeptPage visible={view === "reviews"}>
-        <CourseReviews
-          active={active && view === "reviews"}
-          courseId={entry?.view === "reviews" ? entry.courseId : undefined}
+      <KeptPage visible={view === "pastExams"}>
+        <PastExams
+          active={active && view === "pastExams"}
+          courseId={examCourseId}
           viewSwitch={viewSwitch}
         />
       </KeptPage>
-      {pastExamsShown && (
-        <KeptPage visible={view === "pastExams"}>
-          <PastExams
-            active={active && view === "pastExams"}
-            courseId={entry?.view === "pastExams" ? entry.courseId : undefined}
+      {reviewsShown && (
+        <KeptPage visible={view === "reviews"}>
+          <CourseReviews
+            active={active && view === "reviews"}
             viewSwitch={viewSwitch}
           />
         </KeptPage>

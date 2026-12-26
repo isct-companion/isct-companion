@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CalendarDays, Files, Globe, MessageSquareText } from "lucide-react";
+import { CalendarDays, Files, Globe } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { Button, Tooltip } from "../../components/ui";
 import { t } from "../../i18n";
@@ -26,7 +26,6 @@ export function LmsHeader({
   aligning,
   alignDates,
   openPastExams,
-  openCourseReviews,
   restoreTimetable,
   progress,
   refresh,
@@ -44,7 +43,6 @@ export function LmsHeader({
   aligning: boolean;
   alignDates?: () => void;
   openPastExams?: () => void;
-  openCourseReviews?: () => void;
   restoreTimetable?: () => void;
   progress?: PageProgress;
   refresh?: () => void;
@@ -116,16 +114,6 @@ export function LmsHeader({
             {/* The sidebar's past-exams icon and name. */}
             <Files size={14} strokeWidth={1.75} aria-hidden />{" "}
             {t("examShare.title")}
-          </button>
-        )}
-        {openCourseReviews && (
-          <button
-            type="button"
-            className="lmsRefresh"
-            onClick={openCourseReviews}
-          >
-            <MessageSquareText size={14} strokeWidth={1.75} aria-hidden />{" "}
-            {t("courseInfo.reviews")}
           </button>
         )}
         {restoreTimetable && (

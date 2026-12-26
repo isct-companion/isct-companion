@@ -12,20 +12,21 @@ import { reviewCall } from "./reviews";
 export type SubjectTarget = { subject: string | null; courseId: string | null };
 
 /** One subject's page: a teacher and years to pick, what was said of them, and
- * their comments. */
+ * their comments. Without `openForm` it only shows them, in a panel that
+ * already names the course. */
 export function SubjectPane({
   target,
   ready,
   openSettings,
   openForm,
-  generation,
+  generation = 0,
 }: {
   target: SubjectTarget;
   /** Whether the identity is ready; unknown while it is read. */
   ready?: boolean;
   openSettings: () => void;
-  openForm: (target: FormTarget) => void;
-  generation: number;
+  openForm?: (target: FormTarget) => void;
+  generation?: number;
 }) {
   const [page, setPage] = useState<SubjectReviews>();
   const [failed, setFailed] = useState(false);
@@ -68,9 +69,9 @@ export function SubjectPane({
       <Skeleton count={5} />
     );
   return (
-    <div className="scroll reviewPane">
+    <div className={openForm ? "scroll reviewPane" : "reviewInPanel"}>
       <header className="reviewHeader">
-        <h2>{page.title}</h2>
+        {openForm && <h2>{page.title}</h2>}
         <small>
           {[
             page.codes.join(" / "),
@@ -79,7 +80,7 @@ export function SubjectPane({
             .filter(Boolean)
             .join(" · ")}
         </small>
-        {ready && (
+        {openForm && ready && (
           <Button
             variant="light"
             onClick={() =>

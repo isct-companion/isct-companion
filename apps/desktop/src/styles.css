@@ -2170,7 +2170,12 @@ fieldset.sheetCol {
 .finderRow.active {
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.finderRow.placed .finderMain {
+.finderText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.finderRow.placed .finderText {
   opacity: 0.6;
 }
 .finderMain {

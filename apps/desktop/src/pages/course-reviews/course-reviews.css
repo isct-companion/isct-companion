@@ -278,7 +278,27 @@ button.reviewTeacherRow[aria-pressed="true"] {
   font-weight: 400;
 }
 
-/* One quiet line under a course finder row. */
+/* A subject's page inside a planning panel, which has its own padding. */
+.reviewInPanel {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* One quiet line under a course finder row, and the way to the reviews. */
+.reviewBriefs {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reviewBriefs:hover .reviewBrief {
+  color: var(--accent);
+}
 .reviewBrief {
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
@@ -381,6 +401,20 @@ button.reviewTeacherRow[aria-pressed="true"] {
   min-width: 0;
   display: grid;
   gap: var(--space-1);
+}
+.reviewTakenTitle button {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reviewTakenTitle button:hover {
+  color: var(--accent);
 }
 .reviewTakenTitle small {
   color: var(--muted);

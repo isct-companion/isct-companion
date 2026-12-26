@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FileCopy
-import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.SearchOff
@@ -497,7 +496,6 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
             LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
         }
         LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
-        LinkChip(t("courseInfo.reviews"), Icons.Rounded.RateReview) { navigator.openReviewSubject(courseId = courseId) }
     }
 }
 

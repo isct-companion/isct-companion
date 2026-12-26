@@ -20,7 +20,6 @@ export const routePatterns = {
   tools: "/tools",
   pastExams: "/past-exams",
   pastExamCourse: "/past-exams/course/:examCourseId",
-  reviewCourse: "/past-exams/reviews/:reviewCourseId",
   settings: "/settings",
   section: "/settings/:section",
   about: "/about",
@@ -41,9 +40,6 @@ export const paths = {
     courseId
       ? `${routePatterns.pastExams}/course/${encode(courseId)}`
       : routePatterns.pastExams,
-  /** Course Info's reviews of one course. */
-  courseReviews: (courseId: string) =>
-    `${routePatterns.pastExams}/reviews/${encode(courseId)}`,
   settings: (section?: Section) =>
     section ? `${routePatterns.settings}/${section}` : routePatterns.settings,
   about: () => routePatterns.about,
@@ -72,9 +68,7 @@ export function parseRoute(location: string) {
             ? "web"
             : id === "tools"
               ? "tools"
-              : id === "pastExams" ||
-                  id === "pastExamCourse" ||
-                  id === "reviewCourse"
+              : id === "pastExams" || id === "pastExamCourse"
                 ? "pastExams"
                 : id === "about"
                   ? "about"
@@ -85,7 +79,6 @@ export function parseRoute(location: string) {
     section: match?.params.section,
     courseId: match?.params.courseId,
     examCourseId: match?.params.examCourseId,
-    reviewCourseId: match?.params.reviewCourseId,
     assignmentId: match?.params.aid,
     examKey: match?.params.examKey,
     examTerm: match?.params.examTerm,
@@ -147,18 +140,11 @@ export function routeRedirect(
   )
     target = paths.settings("general");
   else if (
-    (route.courseId || route.examCourseId || route.reviewCourseId) &&
+    route.courseId &&
     options.courses &&
-    !options.courses.some(
-      (course) =>
-        course.id ===
-        (route.courseId ?? route.examCourseId ?? route.reviewCourseId),
-    )
+    !options.courses.some((course) => course.id === route.courseId)
   )
-    target =
-      route.examCourseId || route.reviewCourseId
-        ? paths.pastExams()
-        : paths.lectures();
+    target = paths.lectures();
   return target
     ? target + (location.includes("?") ? `?${location.split("?")[1]}` : "")
     : undefined;

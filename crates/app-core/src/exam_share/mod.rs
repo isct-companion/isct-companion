@@ -704,7 +704,8 @@ fn compatible_version(current: &str, minimum: Option<&str>) -> Result<bool, Exam
     Ok(current >= minimum)
 }
 
-/// The subject codes and class a local course is looked up by.
+/// The subject codes and class a course is looked up by: one of the person's,
+/// or a class of the catalog by its offering id.
 fn course_subject(
     store: &DataStore,
     course_id: &str,
@@ -712,9 +713,17 @@ fn course_subject(
     let (workspace, school, _) = store
         .view(&["courses", "lmsCourses"].into())
         .map_err(|_| ExamError::Storage)?;
-    let course: Course = app_rules::workspace::rows::by_id(&workspace, course_id)
-        .map_err(|_| ExamError::Storage)?
-        .ok_or(ExamError::NotFound)?;
+    let course: Option<Course> =
+        app_rules::workspace::rows::by_id(&workspace, course_id).map_err(|_| ExamError::Storage)?;
+    let Some(course) = course else {
+        let offering = store
+            .catalog_offering(course_id)
+            .map_err(|_| ExamError::Storage)?
+            .ok_or(ExamError::NotFound)?;
+        let code = offering["code"].as_str().unwrap_or_default();
+        let codes = app_rules::views::search::class_subject_code(code);
+        return Ok((codes.into_iter().collect(), course_id.parse().ok()));
+    };
     let codes = app_rules::views::search::subject_codes(&workspace, &school, &course);
     let class_id = course.offering_id.and_then(|id| id.parse().ok());
     Ok((codes, class_id))

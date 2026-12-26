@@ -74,12 +74,19 @@ struct ReviewTakenScreen: View {
     private func row(_ course: TakenCourse) -> some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: Theme.space1) {
-                    Text(course.title).foregroundStyle(Theme.ink)
-                    if !course.teachers.isEmpty {
-                        Text(ReviewLabels.teachers(course.teachers)).font(.footnote).foregroundStyle(Theme.muted)
+                // The title opens what others said of the course.
+                Button {
+                    push(ReviewSubjectRoute(subject: course.subject, courseId: course.courseId, title: course.title))
+                } label: {
+                    VStack(alignment: .leading, spacing: Theme.space1) {
+                        Text(course.title).foregroundStyle(Theme.ink)
+                        if !course.teachers.isEmpty {
+                            Text(ReviewLabels.teachers(course.teachers)).font(.footnote).foregroundStyle(Theme.muted)
+                        }
                     }
+                    .multilineTextAlignment(.leading)
                 }
+                .disabled(course.subject == nil)
                 Spacer(minLength: Theme.space4)
                 if course.reviewed {
                     // The row's "Edit review" says the same to VoiceOver.

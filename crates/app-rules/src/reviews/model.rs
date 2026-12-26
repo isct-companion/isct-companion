@@ -488,7 +488,8 @@ pub enum ReportReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ReviewAction {
-    /// One subject's page, from a course (`course_id`) or from the list.
+    /// One subject's page, from the list or from a course (`course_id`): one
+    /// of the person's, or a class of the catalog by its offering id.
     Subject {
         subject: Option<String>,
         course_id: Option<String>,

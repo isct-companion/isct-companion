@@ -80,6 +80,14 @@ pub fn subject_codes(workspace: &Value, school: &SchoolReads, course: &Course) -
     subjects
 }
 
+/// The subject code a class of the catalog is printed under, its alias aside.
+pub fn class_subject_code(code: &str) -> Option<String> {
+    let parts = course_code_key(code);
+    course_code_parts(&parts)?
+        .get(1)
+        .map(|primary| primary.as_str().to_owned())
+}
+
 fn source_course_codes(workspace: &Value, school: &SchoolReads, course: &Course) -> Vec<String> {
     let mut codes = vec![course_code_key(&course.code)];
     let offering = course.offering_id.as_deref();

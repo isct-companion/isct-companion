@@ -242,12 +242,6 @@ export function WorkspaceApp() {
           state: { pastExamsShortcut: true },
         })
     : undefined;
-  const openCourseReviews = desktopBridge?.courseReviews
-    ? (courseId: string) =>
-        void navigate(paths.courseReviews(courseId), {
-          state: { pastExamsShortcut: true },
-        })
-    : undefined;
   const openExam = (key: string, term: string) => {
     void navigate(paths.exam(key, term), {
       state: { lectureRequest: Date.now() },
@@ -280,7 +274,7 @@ export function WorkspaceApp() {
       canSync={canSync}
       openWeb={openWeb}
       openPastExams={openPastExams}
-      openCourseReviews={openCourseReviews}
+      openIdentity={() => void navigate(paths.settings("identity"))}
       openLecture={openLecture}
       academicIntentOrThrow={academicIntentOrThrow}
     />
@@ -302,7 +296,6 @@ export function WorkspaceApp() {
       openLecture={openLecture}
       openAccounts={openAccounts}
       openPastExams={openPastExams}
-      openCourseReviews={openCourseReviews}
       openWeb={(url) => openWeb(url, "lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
@@ -448,7 +441,7 @@ export function WorkspaceApp() {
           "pastExams",
           <CourseInfo
             key={kept.pastExamCourse?.key}
-            entry={kept.pastExamCourse ?? undefined}
+            examCourseId={kept.pastExamCourse?.courseId}
             active={page === "pastExams"}
           />,
         )}

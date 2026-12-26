@@ -1,5 +1,6 @@
 package app.isctcompanion.features.reviews
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +114,7 @@ fun ReviewTakenScreen() {
                                             quick,
                                             answers[course.courseId] ?: QuickAnswer(),
                                             change = { answers[course.courseId] = it },
+                                            openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
                                             open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
                                         )
                                     }
@@ -143,17 +145,20 @@ fun ReviewTakenScreen() {
     }
 }
 
-/** One course: its title and teachers, the form behind a button, and for a
+/** One course: its title and teachers, which open its reviews, the form behind a button, and for a
  * course not yet reviewed the overall answer and score in place. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnswer, change: (QuickAnswer) -> Unit, open: () -> Unit) {
+private fun TakenRow(course: TakenCourse, quick: List<String>, answer: QuickAnswer, change: (QuickAnswer) -> Unit, openSubject: () -> Unit, open: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
+            Column(
+                Modifier.weight(1f).clickable(enabled = course.subject != null, onClick = openSubject),
+                verticalArrangement = Arrangement.spacedBy(Theme.space1),
+            ) {
                 Text(course.title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val teachers = course.teachers.joinToString(" / ")
                 if (teachers.isNotBlank()) {

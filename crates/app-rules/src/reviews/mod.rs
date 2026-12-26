@@ -11,7 +11,8 @@ mod model;
 pub(crate) mod tags;
 
 pub use courses::{
-    course_subject, current_subjects, own_score, taken_courses, taken_subject, CourseSubject,
+    class_subject, course_subject, current_subjects, own_score, taken_courses, taken_subject,
+    CourseSubject,
 };
 pub(crate) use file::Leaders;
 pub use file::ReviewFile;

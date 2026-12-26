@@ -21,7 +21,7 @@ use app_infra::{files::durable_replace, lock::Guarded};
 use app_local::store::DataStore;
 use app_rules::{
     error::Coded,
-    finder::{browse_page, Sources},
+    finder::{browse_page, FinderCatalog, Sources},
     freshness::reference::academic_year,
     schedule::school_reads::SchoolReads,
     text::locale::ContentLanguage,
@@ -294,7 +294,12 @@ impl CourseReviews {
         let (workspace, school) = self.courses()?;
         let index = self.store.subject_index()?;
         let course = match course_id {
-            Some(id) => course_subject(&workspace, &school, &index, id)?,
+            Some(id) => match course_subject(&workspace, &school, &index, id)? {
+                Some(course) => Some(course),
+                None => self.store.catalog_offering(id)?.map(|offering| {
+                    class_subject(&offering, &index, ContentLanguage::of(&workspace))
+                }),
+            },
             None => None,
         };
         let subject = subject
@@ -426,16 +431,29 @@ impl CourseReviews {
         course: Option<&CourseSubject>,
         file: Option<&ReviewFile>,
     ) -> Result<String, ReviewError> {
+        let (workspace, _) = self.courses()?;
+        let (_, catalog) = self.catalog(&workspace)?;
+        if let Some(title) = catalog.subject_title(subject) {
+            return Ok(title.to_owned());
+        }
         if let Some(course) = course {
             return Ok(course.title.clone());
         }
-        let (workspace, _) = self.courses()?;
         let english = ContentLanguage::of(&workspace) == ContentLanguage::En;
         let named = file.and_then(|file| file.title(subject, english));
         Ok(named.unwrap_or_else(|| {
             let index = self.store.subject_index().unwrap_or_default();
             index.codes(subject).first().cloned().unwrap_or_default()
         }))
+    }
+
+    /// This year's catalog.
+    fn catalog(&self, workspace: &Value) -> Result<(u64, Arc<FinderCatalog>), ReviewError> {
+        let year = academic_year(workspace).and_then(|year| year.try_into().ok());
+        let catalog = self
+            .finder
+            .catalog(&self.store, year.unwrap_or_default(), workspace)?;
+        Ok(catalog)
     }
 
     async fn browse(
@@ -446,10 +464,7 @@ impl CourseReviews {
     ) -> Result<BrowsePage, ReviewError> {
         let file = self.page_file().await?;
         let (workspace, school) = self.courses()?;
-        let year = academic_year(&workspace).and_then(|year| year.try_into().ok());
-        let (_, catalog) =
-            self.finder
-                .catalog(&self.store, year.unwrap_or_default(), &workspace)?;
+        let (_, catalog) = self.catalog(&workspace)?;
         let current = current_subjects(&workspace, &school, &catalog.subjects);
         let sources = Sources {
             file: file.as_deref(),

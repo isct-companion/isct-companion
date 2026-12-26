@@ -74,6 +74,34 @@ pub fn course_subject(
     Ok(course.map(|course| describe(workspace, school, index, course)))
 }
 
+/// A class of the catalog that is not on the timetable, as a page about it
+/// needs it.
+pub fn class_subject(
+    offering: &Value,
+    index: &SubjectIndex,
+    language: ContentLanguage,
+) -> CourseSubject {
+    let title = |lang| offering["title"][lang].as_str().unwrap_or_default();
+    let names = array(offering, "instructors").iter();
+    CourseSubject {
+        course_id: offering["id"].as_str().unwrap_or_default().to_owned(),
+        subject: index
+            .offering(offering["code"].as_str().unwrap_or_default())
+            .map(str::to_owned),
+        title: title(language.code()).to_owned(),
+        title_ja: title("ja").to_owned(),
+        teachers: names
+            .filter_map(|name| name["ja"].as_str())
+            .filter(|name| *name != "各教員")
+            .map(str::to_owned)
+            .collect(),
+        year: offering["year"]
+            .as_u64()
+            .and_then(|year| year.try_into().ok()),
+        term: String::new(),
+    }
+}
+
 /// Research, seminars and stays abroad review a supervisor, not a course.
 fn reviewable(course: &CourseSubject) -> bool {
     !["研究", "講究", "派遣", "特定課題"]

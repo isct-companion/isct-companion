@@ -352,7 +352,7 @@ struct CourseDetailScreen: View {
 
     @ViewBuilder
     private func links(title: String) -> some View {
-        // Four chips do not fit one phone line; they wrap.
+        // Chips that do not fit one phone line wrap.
         FlowLayout(spacing: Theme.space4) {
             if let lms = detail?.lmsUrl {
                 NavigationLink(value: WebRouter.PushedPage(site: .scienceLms, target: lms, title: title)) {
@@ -366,9 +366,6 @@ struct CourseDetailScreen: View {
             }
             NavigationLink(value: PastExamsRoute(courseId: courseId)) {
                 LinkChip(title: t("examShare.openCourse"), icon: "doc.on.doc")
-            }
-            NavigationLink(value: ReviewSubjectRoute(courseId: courseId)) {
-                LinkChip(title: t("courseInfo.reviews"), icon: "text.bubble")
             }
         }
         .buttonStyle(PressableStyle())

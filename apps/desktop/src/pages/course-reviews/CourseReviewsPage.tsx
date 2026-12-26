@@ -60,21 +60,14 @@ type Pane =
  * subject's page, the person's courses or their own reviews on the right. */
 export function CourseReviews({
   active,
-  courseId,
   viewSwitch,
 }: {
   active: boolean;
-  /** A course opened from its course page; its subject opens at once. */
-  courseId?: string;
   viewSwitch: ReactNode;
 }) {
   const navigate = useNavigate();
   const identity = useIdentityStatus(active);
-  const [pane, setPane] = useState<Pane | undefined>(
-    courseId
-      ? { kind: "subject", target: { subject: null, courseId } }
-      : undefined,
-  );
+  const [pane, setPane] = useState<Pane>();
   const [form, setForm] = useState<FormTarget>();
   /** Bumped after a review was sent or deleted: every view reads again. */
   const [generation, setGeneration] = useState(0);
@@ -143,6 +136,7 @@ export function CourseReviews({
             ) : pane?.kind === "taken" ? (
               <TakenPane
                 {...shared}
+                openSubject={(target) => setPane({ kind: "subject", target })}
                 sent={() => setGeneration((value) => value + 1)}
               />
             ) : pane?.kind === "mine" ? (

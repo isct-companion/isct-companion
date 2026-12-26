@@ -11,6 +11,7 @@ import { t } from "../../i18n";
 import type { ReviewDraft, TakenCourse } from "../../generated/persistence";
 import type { FormTarget } from "./ReviewFormDialog";
 import { NeedIdentity } from "./NeedIdentity";
+import type { SubjectTarget } from "./SubjectPane";
 import { reviewCall, tagLabel } from "./reviews";
 
 /** What the person set on one course's row. */
@@ -22,12 +23,14 @@ export function TakenPane({
   ready,
   openSettings,
   openForm,
+  openSubject,
   generation,
   sent,
 }: {
   ready?: boolean;
   openSettings: () => void;
   openForm: (target: FormTarget) => void;
+  openSubject: (target: SubjectTarget) => void;
   generation: number;
   sent: () => void;
 }) {
@@ -117,7 +120,16 @@ export function TakenPane({
                 return (
                   <li key={course.courseId}>
                     <span className="reviewTakenTitle">
-                      <b>{course.title}</b>
+                      {course.subject ? (
+                        <button
+                          type="button"
+                          onClick={() => openSubject(target)}
+                        >
+                          {course.title}
+                        </button>
+                      ) : (
+                        <b>{course.title}</b>
+                      )}
                       <small>{course.teachers.join(" / ")}</small>
                     </span>
                     {!course.subject ? null : course.reviewed ? (

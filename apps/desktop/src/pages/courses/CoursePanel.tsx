@@ -1,4 +1,4 @@
-import { Button, Paper, Tooltip } from "../../components/ui";
+import { Button, Paper, SegmentedControl, Tooltip } from "../../components/ui";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { openExternalUrl } from "../../platform/external-url";
@@ -20,6 +20,8 @@ import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
+import { desktopBridge } from "../../platform/native";
+import { SubjectPane } from "../course-reviews/SubjectPane";
 
 /**
  * The Timetable's planning panel. A timetable course and a search result open
@@ -79,6 +81,50 @@ function PlanningPanel({
   );
 }
 
+/** What a planning panel shows below its facts. The page keeps it, so the
+ * next course opens at the same one. */
+export type PanelView = "syllabus" | "reviews";
+type PanelReadingState = {
+  view: PanelView;
+  setView: (view: PanelView) => void;
+  /** Opens Settings → Anonymous identity. */
+  openIdentity: () => void;
+};
+
+/** The syllabus or the course reviews, one switch apart, so courses compare
+ * without leaving the timetable. */
+function PanelReading({
+  courseId,
+  syllabusUrl,
+  view,
+  setView,
+  openIdentity,
+}: PanelReadingState & { courseId: string; syllabusUrl?: string | null }) {
+  if (!desktopBridge?.courseReviews) return <SyllabusFrame url={syllabusUrl} />;
+  return (
+    <>
+      <SegmentedControl
+        size="xs"
+        aria-label={t("courseInfo.title")}
+        value={view}
+        onChange={(next) => setView(next as PanelView)}
+        data={[
+          { value: "syllabus", label: t("common.syllabus") },
+          { value: "reviews", label: t("courseInfo.reviews") },
+        ]}
+      />
+      {view === "syllabus" ? (
+        <SyllabusFrame url={syllabusUrl} />
+      ) : (
+        <SubjectPane
+          target={{ subject: null, courseId }}
+          openSettings={openIdentity}
+        />
+      )}
+    </>
+  );
+}
+
 /** Opens in the app's Web page; the ↗ next to it opens the system browser. */
 function OfficialLink({
   url,
@@ -124,7 +170,7 @@ export function CoursePanel({
   openWeb,
   openLecture,
   openPastExams,
-  openCourseReviews,
+  reading,
   conflicts = [],
   conflictRemoval,
   openCourse,
@@ -143,8 +189,7 @@ export function CoursePanel({
   /** Opens the course in Lectures, where its materials and work live. */
   openLecture: () => void;
   openPastExams?: () => void;
-  /** Opens Course Info's reviews of this course. */
-  openCourseReviews?: () => void;
+  reading: PanelReadingState;
   /** This course's clashes on the quarter template, from Core. */
   conflicts?: CourseConflict[];
   /** Takes a clashing course off the timetable; none for one only the school
@@ -339,16 +384,15 @@ export function CoursePanel({
             {t("examShare.openCourse")}
           </Button>
         )}
-        {openCourseReviews && (
-          <Button size="xs" variant="light" onClick={openCourseReviews}>
-            {t("courseInfo.reviews")}
-          </Button>
-        )}
         {detail?.lmsUrl && (
           <OfficialLink url={detail.lmsUrl} label="LMS" openWeb={openWeb} />
         )}
       </div>
-      <SyllabusFrame url={detail?.syllabusUrl} />
+      <PanelReading
+        {...reading}
+        courseId={course.id}
+        syllabusUrl={detail?.syllabusUrl}
+      />
     </PlanningPanel>
   );
 }
@@ -361,6 +405,8 @@ export function OfferingPanel({
   readOnly,
   close,
   add,
+  openPastExams,
+  reading,
 }: {
   course: FinderCourse;
   placed: boolean;
@@ -369,6 +415,8 @@ export function OfferingPanel({
   readOnly: boolean;
   close: () => void;
   add: () => void;
+  openPastExams?: () => void;
+  reading: PanelReadingState;
 }) {
   const times = course.schedule
     .map((entry) => {
@@ -407,7 +455,18 @@ export function OfferingPanel({
         <dt>{t("courses.format")}</dt>
         <dd>{course.format.kinds.join(" / ") || "—"}</dd>
       </dl>
-      <SyllabusFrame url={course.syllabusUrl} />
+      {openPastExams && (
+        <div className="coursePanelLinks">
+          <Button size="xs" variant="light" onClick={openPastExams}>
+            {t("examShare.openCourse")}
+          </Button>
+        </div>
+      )}
+      <PanelReading
+        {...reading}
+        courseId={course.id}
+        syllabusUrl={course.syllabusUrl}
+      />
     </PlanningPanel>
   );
 }

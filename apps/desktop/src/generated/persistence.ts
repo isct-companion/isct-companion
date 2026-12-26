@@ -766,7 +766,7 @@ export type TagDetail = { "kind": "length", report: ReportKind, unit: LengthUnit
 
 export type TagCount = { tag: string, count: number, 
 /**
- * The part of the people who said it, 0 to 1: its shade or its column's height.
+ * The part of the people who said it, 0 to 1: how strongly it is shaded.
  */
 share: number, details: Array<TagDetail>, };
 

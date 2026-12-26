@@ -16,7 +16,7 @@ import { useState } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
-import { CoursePanel, OfferingPanel } from "./CoursePanel";
+import { CoursePanel, OfferingPanel, type PanelView } from "./CoursePanel";
 import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
@@ -44,7 +44,7 @@ export function CoursePlanningPage({
   canSync,
   openWeb,
   openPastExams,
-  openCourseReviews,
+  openIdentity,
   openLecture,
   academicIntentOrThrow,
 }: {
@@ -59,7 +59,8 @@ export function CoursePlanningPage({
   canSync: boolean;
   openWeb: (url: string) => void;
   openPastExams?: (courseId: string) => void;
-  openCourseReviews?: (courseId: string) => void;
+  /** Opens Settings → Anonymous identity. */
+  openIdentity: () => void;
   openLecture: (
     courseId: string,
     context?: Omit<CourseEntry, "courseId" | "request">,
@@ -93,6 +94,8 @@ export function CoursePlanningPage({
   const [offeringPanel, setOfferingPanel] = useState<FinderRowView | null>(
     null,
   );
+  const [panelView, setPanelView] = useState<PanelView>("syllabus");
+  const reading = { view: panelView, setView: setPanelView, openIdentity };
   // Shown as the finder has it now (a language change re-reads it); the row
   // as clicked only once it has left the results.
   const shownOffering =
@@ -247,7 +250,8 @@ export function CoursePlanningPage({
             // Credits are shown once, in the toolbar's summary.
             summary={`${finderTermCourses.length} ${t("course.status.onTimetable")}`}
             finder={finder}
-            openCourse={(row) => {
+            openCourse={(row, view) => {
+              if (view) setPanelView(view);
               setPanelCourseId(null);
               setOfferingPanel(row);
             }}
@@ -276,6 +280,10 @@ export function CoursePlanningPage({
               clashes={shownOffering.clashes}
               readOnly={readOnly}
               close={() => setOfferingPanel(null)}
+              openPastExams={
+                openPastExams && (() => openPastExams(shownOffering.course.id))
+              }
+              reading={reading}
               add={() => {
                 void addFinderCourses([shownOffering.course]).catch(
                   notify.error,
@@ -305,9 +313,7 @@ export function CoursePlanningPage({
               openPastExams={
                 openPastExams && (() => openPastExams(panelCourse.id))
               }
-              openCourseReviews={
-                openCourseReviews && (() => openCourseReviews(panelCourse.id))
-              }
+              reading={reading}
               openLecture={() =>
                 openLecture(panelCourse.id, { term: panelCourse.termId })
               }
