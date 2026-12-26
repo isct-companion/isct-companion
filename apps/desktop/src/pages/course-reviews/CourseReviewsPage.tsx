@@ -45,7 +45,6 @@ const quarters = ["1", "2", "3", "4"];
 const emptyFilter: BrowseFilter = {
   query: "",
   department: null,
-  offeredThisYear: false,
   quarter: null,
   reviewed: false,
   tags: [],
@@ -227,10 +226,12 @@ function SubjectList({
   };
   const change = (patch: Partial<BrowseFilter>) =>
     setFilter((all) => ({ ...all, ...patch }));
-  const checks = [
-    filter.offeredThisYear && "offeredThisYear",
-    filter.reviewed && "reviewed",
-  ].filter((value): value is string => !!value);
+  /** A filter's name, and how many subjects it would leave. */
+  const counted = (name: string, count: number | undefined) => (
+    <>
+      {name} {count !== undefined && <span className="num">{count}</span>}
+    </>
+  );
   return (
     <div className="examPane">
       <SearchInput
@@ -279,18 +280,12 @@ function SubjectList({
             />
           </div>
           <Chip.Group
-            value={checks}
-            onChange={(values) =>
-              change({
-                offeredThisYear: values.includes("offeredThisYear"),
-                reviewed: values.includes("reviewed"),
-              })
-            }
+            value={filter.reviewed ? ["reviewed"] : []}
+            onChange={(values) => change({ reviewed: values.length > 0 })}
           >
-            <Chip value="offeredThisYear">
-              {t("courseReviews.filter.offeredThisYear")}
+            <Chip value="reviewed">
+              {counted(t("courseReviews.filter.reviewed"), page?.reviewed)}
             </Chip>
-            <Chip value="reviewed">{t("courseReviews.filter.reviewed")}</Chip>
           </Chip.Group>
           <Chip.Group
             value={filter.tags}
@@ -298,7 +293,10 @@ function SubjectList({
           >
             {browseTags.map((tag) => (
               <Chip key={tag} value={tag}>
-                {t(`courseReviews.filter.${tag}`)}
+                {counted(
+                  t(`courseReviews.filter.${tag}`),
+                  page?.tags.find((each) => each.tag === tag)?.count,
+                )}
               </Chip>
             ))}
           </Chip.Group>

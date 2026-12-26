@@ -101,7 +101,7 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val calls = rememberReviewCalls()
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by remember { mutableStateOf(BrowseFilter("", null, false, null, false, emptyList())) }
+    var filter by remember { mutableStateOf(BrowseFilter("", null, null, false, emptyList())) }
     var page by remember { mutableStateOf<BrowsePage?>(null) }
     var departments by remember { mutableStateOf<List<FinderDepartment>>(emptyList()) }
     var pulls by remember { mutableIntStateOf(0) }
@@ -137,7 +137,7 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                 item(key = "search") {
                     SearchField(query, t("courseReviews.search")) { query = it }
                 }
-                item(key = "filters") { Filters(filter, departments) { filter = it } }
+                item(key = "filters") { Filters(filter, departments, page) { filter = it } }
                 val shown = page
                 if (shown == null) {
                     if (calls.busy) item { Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() } }
@@ -166,10 +166,11 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
     }
 }
 
-/** Department, this year, quarter, with reviews, and the five tags. */
+/** Department, quarter, with reviews, and the five tags; the last two say how
+ * many subjects of [page] they would leave. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, change: (BrowseFilter) -> Unit) {
+private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, page: BrowsePage?, change: (BrowseFilter) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
         var pickingDepartment by remember { mutableStateOf(false) }
         Box {
@@ -192,11 +193,6 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, c
                 }
             }
         }
-        FilterChip(
-            selected = filter.offeredThisYear,
-            onClick = { change(filter.copy(offeredThisYear = !filter.offeredThisYear)) },
-            label = { Text(t("courseReviews.filter.offeredThisYear")) },
-        )
         var pickingQuarter by remember { mutableStateOf(false) }
         Box {
             FilterChip(
@@ -220,18 +216,20 @@ private fun Filters(filter: BrowseFilter, departments: List<FinderDepartment>, c
         FilterChip(
             selected = filter.reviewed,
             onClick = { change(filter.copy(reviewed = !filter.reviewed)) },
-            label = { Text(t("courseReviews.filter.reviewed")) },
+            label = { Text(counted(t("courseReviews.filter.reviewed"), page?.reviewed)) },
         )
         BrowseTag.entries.forEach { tag ->
             val on = tag in filter.tags
             FilterChip(
                 selected = on,
                 onClick = { change(filter.copy(tags = if (on) filter.tags - tag else filter.tags + tag)) },
-                label = { Text(t("courseReviews.filter.${tag.wire}")) },
+                label = { Text(counted(t("courseReviews.filter.${tag.wire}"), page?.tags?.firstOrNull { it.tag == tag }?.count)) },
             )
         }
     }
 }
+
+private fun counted(name: String, count: UInt?): String = listOfNotNull(name, count).joinToString(" ")
 
 /** A subject: title, codes and teachers, how many reviewed it, and up to
  * three facts on which its teachers' reviews agree. */

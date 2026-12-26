@@ -39,6 +39,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         BrowseTag::decl(cfg),
         BrowseFilter::decl(cfg),
         BrowseRow::decl(cfg),
+        BrowseTagCount::decl(cfg),
         BrowsePage::decl(cfg),
         FormQuestion::decl(cfg),
         ReviewDraft::decl(cfg),

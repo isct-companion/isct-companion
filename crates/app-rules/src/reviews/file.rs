@@ -152,6 +152,15 @@ fn sorted(names: &[String]) -> Vec<&str> {
     names.into_iter().collect()
 }
 
+/// By its day alone: a search's context is printed with the file it reads.
+impl std::fmt::Debug for ReviewFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReviewFile")
+            .field("day", &self.day)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ReviewFile {
     pub fn read(bytes: &[u8]) -> Option<Self> {
         let contents: Contents = serde_json::from_slice(bytes)
@@ -338,6 +347,19 @@ impl ReviewFile {
             .collect()
     }
 
+    /// Whether `tag` holds for one of a class's teachers in recent years, as
+    /// `briefs` shows it.
+    pub(crate) fn said(&self, subject: &str, class: &[String], tag: BrowseTag) -> bool {
+        self.counted(subject).is_some_and(|counted| {
+            let own = |leaders: &&Leaders| class.iter().any(|name| leaders.teachers.contains(name));
+            counted
+                .leaders
+                .iter()
+                .filter(own)
+                .any(|leaders| leaders.say(tag))
+        })
+    }
+
     pub(crate) fn counted(&self, subject: &str) -> Option<&Counted> {
         self.counted.get(subject)
     }
@@ -364,6 +386,7 @@ impl ReviewFile {
             let first = |row: TagRow| Some((row.row, row.tags.into_iter().next()?.tag));
             leaders.push(Leaders {
                 teachers,
+                recent: !recent.is_empty(),
                 answers: answers.into_iter().filter_map(first).collect(),
             });
         }
@@ -376,6 +399,8 @@ impl ReviewFile {
 /// One teacher or group, and the answer most people gave on each row.
 pub(crate) struct Leaders {
     pub(crate) teachers: Vec<String>,
+    /// Of the years after 2021; of the earlier ones where there is no other.
+    recent: bool,
     pub(crate) answers: BTreeMap<String, String>,
 }
 

@@ -1,9 +1,10 @@
 use crate::finder::conditions::{
-    condition, factors_of, level_filter, normalized, vocabulary, Condition, Factor,
+    condition, factors_of, level_filter, normalized, review_keys, vocabulary, Condition, Factor,
 };
 use crate::finder::contracts::{FinderRowView, Suggestion};
 use crate::finder::personal::{mark_strength, overlap, recommendation, weekly};
 use crate::finder::FinderContext;
+use crate::reviews::BrowseTag;
 use crate::rooms::Rooms;
 use crate::schedule::course_rooms::{printed_room, slots};
 use crate::schedule::credits::total_credits;
@@ -11,6 +12,7 @@ use crate::school::subjects::SubjectIndex;
 use crate::text::locale::pick;
 use crate::text::search::{has_words, rank, searchable, squeezed};
 use crate::workspace::records::{array, text_or_empty as text};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc};
 
@@ -178,6 +180,12 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .any(|s| s.get("kind") == Some(v)),
         "credits" => v.as_f64() == Some(total_credits(course)),
         "free" => !ctx.taken.contains(text(course, "id")),
+        "review" => ctx
+            .reviews
+            .as_ref()
+            .zip(indexed.subject.as_ref())
+            .zip(BrowseTag::deserialize(v).ok())
+            .is_some_and(|((file, subject), tag)| file.said(subject, &indexed.reviewed_as, tag)),
         "text" => v
             .as_str()
             .is_some_and(|s| has_words(&[&indexed.haystack], s)),
@@ -323,11 +331,12 @@ pub(crate) fn suggest(
         });
     }
     if typed.is_empty() {
-        for key in if exclude {
+        let common = if exclude {
             &["集中", "特課研", "英語", "演習"][..]
         } else {
             &["推荐", "空き", "講義", "演習", "英語"][..]
-        } {
+        };
+        for key in common.iter().copied().chain(review_keys(ctx)) {
             add(key, &mut out);
         }
         return out;

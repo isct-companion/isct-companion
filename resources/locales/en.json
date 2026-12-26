@@ -544,7 +544,6 @@
   "identity.pastExamsOffer": "Also connect Past exams? It signs in to Google again and has its own terms.",
   "courseReviews.search": "Search by name, code or teacher",
   "courseReviews.filter.department": "Department",
-  "courseReviews.filter.offeredThisYear": "Offered this year",
   "courseReviews.filter.quarter": "Quarter",
   "courseReviews.filter.reviewed": "With reviews",
   "courseReviews.filter.noExam": "No exam",

@@ -9,7 +9,6 @@ struct ReviewsScreen: View {
     @State private var page = ReviewPage()
     @State private var query = ""
     @State private var department: String?
-    @State private var offeredThisYear = false
     @State private var quarter: UInt8?
     @State private var reviewed = false
     @State private var tags: [BrowseTag] = []
@@ -23,13 +22,16 @@ struct ReviewsScreen: View {
         let filter: BrowseFilter
         var rows: [BrowseRow]
         var total: UInt32
+        /// How many rows each filter would leave.
+        let reviewed: UInt32
+        let tags: [BrowseTagCount]
         var needsIdentity: Bool
     }
 
     private var filter: BrowseFilter {
         BrowseFilter(
             query: query.trimmingCharacters(in: .whitespacesAndNewlines), department: department,
-            offeredThisYear: offeredThisYear, quarter: quarter, reviewed: reviewed, tags: tags
+            quarter: quarter, reviewed: reviewed, tags: tags
         )
     }
 
@@ -111,10 +113,9 @@ struct ReviewsScreen: View {
                 } label: {
                     ReviewChip(title: quarter.map { "\($0)Q" } ?? t("courseReviews.filter.quarter"), selected: quarter != nil)
                 }
-                toggle(t("courseReviews.filter.offeredThisYear"), $offeredThisYear)
-                toggle(t("courseReviews.filter.reviewed"), $reviewed)
+                toggle(t("courseReviews.filter.reviewed"), list?.reviewed, $reviewed)
                 ForEach(ReviewLabels.browseTags, id: \.self) { tag in
-                    toggle(ReviewLabels.filter(tag), Binding(
+                    toggle(ReviewLabels.filter(tag), list?.tags.first { $0.tag == tag }?.count, Binding(
                         get: { tags.contains(tag) },
                         set: { on in
                             if on { tags.append(tag) } else { tags.removeAll { $0 == tag } }
@@ -126,9 +127,10 @@ struct ReviewsScreen: View {
         .buttonStyle(.borderless)
     }
 
-    private func toggle(_ title: String, _ on: Binding<Bool>) -> some View {
+    /// A filter, with how many subjects it would leave.
+    private func toggle(_ title: String, _ count: UInt32?, _ on: Binding<Bool>) -> some View {
         Button { on.wrappedValue.toggle() } label: {
-            ReviewChip(title: title, selected: on.wrappedValue)
+            ReviewChip(title: [title, count.map { String($0) }].compactMap { $0 }.joined(separator: " "), selected: on.wrappedValue)
         }
     }
 
@@ -139,7 +141,10 @@ struct ReviewsScreen: View {
             filter: filter, offset: 0, limit: Self.pageSize))
         else { return }
         guard filter == self.filter else { return }
-        list = Listing(filter: filter, rows: found.rows, total: found.total, needsIdentity: found.needsIdentity)
+        list = Listing(
+            filter: filter, rows: found.rows, total: found.total, reviewed: found.reviewed, tags: found.tags,
+            needsIdentity: found.needsIdentity
+        )
     }
 
     /// The next page, once the last row shows.

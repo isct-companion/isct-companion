@@ -18,7 +18,7 @@ import type { TermId } from "../../lib/model";
 import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
 import { ReviewBriefs } from "../course-reviews/ReviewBriefs";
-import type { CourseEligibility } from "../../generated/persistence";
+import type { BrowseTag, CourseEligibility } from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
 import { useSync } from "../../store/sync";
 import { heldText } from "../../lib/sync-text";
@@ -50,6 +50,7 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
   lang: "common.language",
   kind: "courses.type",
   credits: "courses.credits",
+  review: "courseInfo.reviews",
 };
 
 /** How a schedule that is not a weekly slot reads in the result row. */
@@ -357,7 +358,9 @@ export function CourseFinder({
   };
 
   const pillLabel = (c: Condition) =>
-    c.type === "code" ||
+    c.type === "review"
+      ? t(`courseReviews.filter.${c.values[0] as BrowseTag}`)
+      : c.type === "code" ||
     c.type === "time" ||
     c.type === "level" ||
     c.type === "dept"

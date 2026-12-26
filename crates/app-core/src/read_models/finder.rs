@@ -70,7 +70,7 @@ impl FinderCache {
         &self,
         store: &DataStore,
         request: FinderRequest,
-        reviews: Option<&ReviewFile>,
+        reviews: Option<&Arc<ReviewFile>>,
     ) -> Result<FinderPage, ReadModelError> {
         let seq = store.commit_seq();
         // Only what a page reads besides the catalog; cached, so each
@@ -124,7 +124,7 @@ impl FinderCache {
         workspace: &Value,
         content_revision: &str,
         request: FinderRequest,
-        reviews: Option<&ReviewFile>,
+        reviews: Option<&Arc<ReviewFile>>,
     ) -> Result<FinderPage, FinderError> {
         validate(&request)?;
         let (catalog_version, catalog) = self.catalog(store, request.year, workspace)?;

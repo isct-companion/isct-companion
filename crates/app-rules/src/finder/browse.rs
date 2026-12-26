@@ -3,21 +3,12 @@
 //! person looks for.
 use crate::finder::catalog::{code_text, CatalogSubject};
 use crate::finder::FinderCatalog;
-use crate::reviews::{tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, Leaders, ReviewFile};
+use crate::reviews::{
+    tags, BrowseFilter, BrowsePage, BrowseRow, BrowseTag, BrowseTagCount, Leaders, ReviewFile,
+};
 use crate::text::locale::ContentLanguage;
 use crate::text::search::{has_words, rank, searchable};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The answers that pass each tag filter, with their question.
-fn wanted(tag: BrowseTag) -> (&'static str, &'static str) {
-    match tag {
-        BrowseTag::NoExam => ("exam", "grade.no-exam"),
-        BrowseTag::NoAttendance => ("attendance", "class.att-none"),
-        BrowseTag::LightWork => ("workload", "work.light"),
-        BrowseTag::OpenBook => ("materials", "exam.open"),
-        BrowseTag::LikePastPapers => ("pastPapers", "exam.past-like"),
-    }
-}
 
 /// What the list is built from on the device.
 pub struct Sources<'a> {
@@ -43,6 +34,8 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
     let names = file.iter().flat_map(|file| file.names.values());
     let names: Vec<&str> = names.map(|names| names.search.as_str()).collect();
     let typed = catalog.respelled(&typed, &names).unwrap_or(typed);
+    let mut tags = BrowseTag::ALL.map(|tag| (tag, 0));
+    let mut reviewed = 0;
     let mut rows: Vec<(_, BrowseRow)> = Vec::new();
     for (id, subject) in listed.chain(past.map(|id| (id.as_str(), &empty))) {
         let codes = catalog.subjects.codes(id);
@@ -57,7 +50,6 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         };
         if (filter.department.is_some() || filter.quarter.is_some())
             && !subject.given.iter().any(given)
-            || (filter.offered_this_year && subject.classes.is_empty())
         {
             continue;
         }
@@ -79,25 +71,21 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         let counted = file.and_then(|file| file.counted(id));
         let people = counted.map_or(0, |counted| counted.people);
         let leaders = counted.map_or(&[][..], |counted| &counted.leaders);
-        if (filter.reviewed || !filter.tags.is_empty()) && people == 0 {
-            continue;
-        }
-        let matched: Vec<String> = leaders
+        let fits: Vec<&Leaders> = leaders
             .iter()
-            .filter(|teacher| {
-                filter.tags.iter().all(|tag| {
-                    let (row, answer) = wanted(*tag);
-                    teacher
-                        .answers
-                        .get(row)
-                        .is_some_and(|given| given == answer)
-                })
-            })
-            .map(|teacher| teacher.teachers.join("・"))
+            .filter(|teacher| filter.tags.iter().all(|tag| teacher.say(*tag)))
             .collect();
-        if !filter.tags.is_empty() && matched.is_empty() {
+        for (tag, count) in &mut tags {
+            *count += u32::from(fits.iter().any(|teacher| teacher.say(*tag)));
+        }
+        if !filter.tags.is_empty() && fits.is_empty() {
             continue;
         }
+        reviewed += u32::from(people > 0);
+        if filter.reviewed && people == 0 {
+            continue;
+        }
+        let matched = fits.iter().map(|teacher| teacher.teachers.join("・"));
         let known = named.map_or(&[][..], |names| &names.ranked);
         let rank = rank(&subject.names, &typed).min(rank(known, &typed));
         let row = BrowseRow {
@@ -112,14 +100,9 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             teachers: subject.teachers.clone(),
             people,
             tags: agreed(leaders),
-            matched_teachers: if filter.tags.is_empty() {
-                Vec::new()
-            } else {
-                matched
-                    .into_iter()
-                    .filter(|name| !name.is_empty())
-                    .collect()
-            },
+            matched_teachers: matched
+                .filter(|name| !filter.tags.is_empty() && !name.is_empty())
+                .collect(),
             quarters: subject.quarters(),
             subject: id.to_owned(),
         };
@@ -145,6 +128,10 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
             .map(|(_, row)| row)
             .collect(),
         total,
+        reviewed,
+        tags: tags
+            .map(|(tag, count)| BrowseTagCount { tag, count })
+            .into(),
         needs_identity: false,
     }
 }

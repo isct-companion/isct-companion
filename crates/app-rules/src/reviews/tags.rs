@@ -1,5 +1,6 @@
 //! The one tag table (`config/review-tags.json`) the form, the course page,
 //! the review service and its model share.
+use super::{BrowseTag, Leaders};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -93,6 +94,25 @@ pub(crate) fn offered(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
         .tags
         .iter()
         .filter(move |tag| tag.row == row && tag.form)
+}
+
+/// The question and the answer a filter asks for.
+fn wanted(tag: BrowseTag) -> (&'static str, &'static str) {
+    match tag {
+        BrowseTag::NoExam => ("exam", "grade.no-exam"),
+        BrowseTag::NoAttendance => ("attendance", "class.att-none"),
+        BrowseTag::LightWork => ("workload", "work.light"),
+        BrowseTag::OpenBook => ("materials", "exam.open"),
+        BrowseTag::LikePastPapers => ("pastPapers", "exam.past-like"),
+    }
+}
+
+impl Leaders {
+    /// Whether `tag` is the answer most people gave on its question.
+    pub(crate) fn say(&self, tag: BrowseTag) -> bool {
+        let (row, answer) = wanted(tag);
+        self.answers.get(row).is_some_and(|given| given == answer)
+    }
 }
 
 /// The overall question's answers, which "review my courses" offers inline.

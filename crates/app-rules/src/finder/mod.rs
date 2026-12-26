@@ -52,6 +52,9 @@ pub struct FinderContext {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     respelled: HashMap<String, String>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) reviews: Option<Arc<ReviewFile>>,
 }
 impl FinderContext {
     /// `text` as the catalog spells it.
@@ -190,7 +193,7 @@ pub fn page(
     personal: &FinderPersonal,
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
-    reviews: Option<&ReviewFile>,
+    reviews: Option<&Arc<ReviewFile>>,
 ) -> Result<FinderPage, RuleError> {
     let departments = SyllabusDepartment::all()
         .iter()
@@ -201,6 +204,7 @@ pub fn page(
         departments,
         taken: personal.taken.clone(),
         respelled: HashMap::new(),
+        reviews: reviews.cloned(),
     };
     let mut keys = request.keys;
     match &request.action {

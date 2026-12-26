@@ -206,6 +206,16 @@ pub enum BrowseTag {
     OpenBook,
     LikePastPapers,
 }
+impl BrowseTag {
+    /// As the filters list them.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::NoExam,
+        Self::NoAttendance,
+        Self::LightWork,
+        Self::OpenBook,
+        Self::LikePastPapers,
+    ];
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -218,8 +228,6 @@ pub struct BrowseFilter {
     /// A department id of the finder's table.
     #[serde(default)]
     pub department: Option<String>,
-    #[serde(default)]
-    pub offered_this_year: bool,
     #[serde(default)]
     pub quarter: Option<u8>,
     #[serde(default)]
@@ -253,8 +261,20 @@ pub struct BrowseRow {
 pub struct BrowsePage {
     pub rows: Vec<BrowseRow>,
     pub total: u32,
+    /// How many rows "with reviews" would leave beside the other filters.
+    pub reviewed: u32,
+    /// The same for each tag beside those chosen.
+    pub tags: Vec<BrowseTagCount>,
     /// As in `SubjectReviews`.
     pub needs_identity: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseTagCount {
+    pub tag: BrowseTag,
+    pub count: u32,
 }
 
 /// One question of the form, shown one at a time.

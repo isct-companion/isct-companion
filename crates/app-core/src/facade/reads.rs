@@ -25,7 +25,7 @@ impl Core {
     pub fn finder_query(&self, request: FinderRequest) -> Result<FinderPage, ReadModelError> {
         let reviews = self.anonymous().ok();
         let reviews = reviews.and_then(|anonymous| anonymous.reviews.file());
-        self.finder.query(&self.store, request, reviews.as_deref())
+        self.finder.query(&self.store, request, reviews.as_ref())
     }
 
     /// Builds the course finder for the quarter the planner opens on, which
