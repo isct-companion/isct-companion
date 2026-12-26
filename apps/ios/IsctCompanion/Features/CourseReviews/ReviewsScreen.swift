@@ -60,7 +60,7 @@ struct ReviewsScreen: View {
                     if let list {
                         Section {
                             ForEach(list.rows, id: \.subject) { row in
-                                NavigationLink(value: ReviewSubjectRoute(subject: row.subject, title: row.title)) {
+                                NavigationLink(value: ReviewSubjectRoute(subject: row.subject, courseId: row.classId, title: row.title)) {
                                     BrowseRowView(row: row)
                                 }
                                 .onAppear {

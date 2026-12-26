@@ -119,12 +119,7 @@ export function CourseReviews({
           <SubjectList
             active={active}
             current={pane?.kind === "subject" ? pane.target : undefined}
-            open={(subject) =>
-              setPane({
-                kind: "subject",
-                target: { subject, courseId: null },
-              })
-            }
+            open={(target) => setPane({ kind: "subject", target })}
           />
           <div className="examPane examDetail">
             {pane?.kind === "subject" ? (
@@ -180,7 +175,7 @@ function SubjectList({
 }: {
   active: boolean;
   current?: SubjectTarget;
-  open: (subject: string) => void;
+  open: (target: SubjectTarget) => void;
 }) {
   const term = useRecords([])?.selectedTerm;
   const departments = useFinderDepartments(term);
@@ -324,7 +319,9 @@ function SubjectList({
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-                  onClick={() => open(row.subject)}
+                  onClick={() =>
+                    open({ subject: row.subject, courseId: row.classId })
+                  }
                 />
               ))}
             </ul>

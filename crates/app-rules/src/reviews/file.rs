@@ -89,10 +89,8 @@ pub struct ReviewFile {
     counted: HashMap<String, Counted>,
 }
 
-/// How many people reviewed a subject, and what stood out about each teacher
-/// or group.
+/// What stood out about each teacher or group who gave a subject.
 pub(crate) struct Counted {
-    pub(crate) people: u32,
     pub(crate) leaders: Vec<Leaders>,
     /// Of recent years, newest first.
     briefs: Vec<ReviewBrief>,
@@ -333,7 +331,6 @@ impl ReviewFile {
 
     fn count(&self, subject: &str) -> Counted {
         let groups = self.groups(subject, &BTreeSet::new());
-        let people = groups.values().flatten().map(|entry| entry.people).sum();
         let mut leaders = Vec::new();
         let mut briefs = Vec::new();
         for (teachers, entries) in groups {
@@ -353,19 +350,22 @@ impl ReviewFile {
             let first = |row: TagRow| Some((row.row, row.tags.into_iter().next()?.tag));
             leaders.push(Leaders {
                 teachers,
+                people: entries.iter().map(|entry| entry.people).sum(),
                 recent: !recent.is_empty(),
                 answers: answers.into_iter().filter_map(first).collect(),
             });
         }
         briefs
             .sort_by_key(|brief| std::cmp::Reverse(brief.people.first().and_then(|new| new.year)));
-        Counted { people, leaders, briefs }
+        Counted { leaders, briefs }
     }
 }
 
 /// One teacher or group, and the answer most people gave on each row.
 pub(crate) struct Leaders {
     pub(crate) teachers: Vec<String>,
+    /// Who said it, of all years.
+    pub(crate) people: u32,
     /// Of the years after 2021; of the earlier ones where there is no other.
     recent: bool,
     pub(crate) answers: BTreeMap<String, String>,

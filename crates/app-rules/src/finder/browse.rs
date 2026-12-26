@@ -8,6 +8,7 @@ use crate::reviews::{
 };
 use crate::text::locale::ContentLanguage;
 use crate::text::search::{has_words, rank, searchable};
+use crate::workspace::records::{array, text_or_empty as text};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the list is built from on the device.
@@ -68,11 +69,29 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         if !has_words(&texts, &typed) {
             continue;
         }
+        // Words that fit one class of several mean that class, and only what was
+        // said of its teachers.
+        let class = {
+            let fit = |at: &&usize| {
+                let haystack = catalog.courses[**at].haystack.as_str();
+                has_words(&[haystack, subject.codes.as_str()], &typed)
+            };
+            let mut found = subject.classes.iter().filter(fit);
+            let one = found.next().filter(|_| subject.classes.len() > 1);
+            one.filter(|_| found.next().is_none())
+                .map(|at| &catalog.courses[*at])
+        };
         let counted = file.and_then(|file| file.counted(id));
-        let people = counted.map_or(0, |counted| counted.people);
         let leaders = counted.map_or(&[][..], |counted| &counted.leaders);
+        let of_class = |leader: &&Leaders| {
+            let own = |name| leader.teachers.contains(name);
+            class.is_none_or(|class| class.reviewed_as.iter().any(own))
+        };
+        let leaders: Vec<&Leaders> = leaders.iter().filter(of_class).collect();
+        let people = leaders.iter().map(|leader| leader.people).sum();
         let fits: Vec<&Leaders> = leaders
             .iter()
+            .copied()
             .filter(|teacher| filter.tags.iter().all(|tag| teacher.say(*tag)))
             .collect();
         for (tag, count) in &mut tags {
@@ -89,17 +108,26 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
         let known = named.map_or(&[][..], |names| &names.ranked);
         let rank = rank(&subject.names, &typed).min(rank(known, &typed));
         let row = BrowseRow {
+            class_id: class.map(|class| text(&class.course, "id").to_owned()),
             current: current.iter().any(|current| current == id),
-            title: if subject.title.is_empty() {
+            title: if let Some(class) = class {
+                text(&class.course, "title").to_owned()
+            } else if subject.title.is_empty() {
                 file.and_then(|file| file.title(id, english))
                     .unwrap_or_default()
             } else {
                 subject.title.clone()
             },
             codes: codes.to_vec(),
-            teachers: subject.teachers.clone(),
+            teachers: match class {
+                Some(class) => array(&class.course, "instructors")
+                    .iter()
+                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .collect(),
+                None => subject.teachers.clone(),
+            },
             people,
-            tags: agreed(leaders),
+            tags: agreed(&leaders),
             matched_teachers: matched
                 .filter(|name| !filter.tags.is_empty() && !name.is_empty())
                 .collect(),
@@ -138,7 +166,7 @@ pub fn page(sources: Sources<'_>, filter: &BrowseFilter, offset: u32, limit: u32
 
 /// Up to three facts on which no two teachers' reviews differ: a list row
 /// names no teacher beside them.
-fn agreed(leaders: &[Leaders]) -> Vec<String> {
+fn agreed(leaders: &[&Leaders]) -> Vec<String> {
     let mut given: BTreeMap<usize, BTreeSet<&str>> = BTreeMap::new();
     for teacher in leaders {
         for (row, tag) in &teacher.answers {

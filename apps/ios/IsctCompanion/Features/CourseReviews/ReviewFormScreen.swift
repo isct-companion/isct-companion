@@ -198,7 +198,10 @@ struct ReviewFormScreen: View {
 
     private func submit(_ editing: Editing) async {
         let action = ReviewAction.submit(drafts: [editing.draft], acceptTerms: editing.needsTerms && acceptTerms)
-        if case .done? = await page.call(model, action) { dismiss() }
+        if case .done? = await page.call(model, action) {
+            model.notices.show(t("courseReviews.submitted"))
+            dismiss()
+        }
     }
 
     private func delete(_ subject: String) async {

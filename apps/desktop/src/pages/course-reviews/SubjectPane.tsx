@@ -92,6 +92,13 @@ export function SubjectPane({
         )}
       </header>
       {page.needsIdentity && <NeedIdentity openSettings={openSettings} />}
+      {page.blocks.length > 0 && page.classUnreviewed.length > 0 && (
+        <Text>
+          {t("courseReviews.classUnreviewed", {
+            teachers: page.classUnreviewed.join("・"),
+          })}
+        </Text>
+      )}
       {page.blocks.length > 0 ? (
         <TeacherReviews
           blocks={page.blocks}

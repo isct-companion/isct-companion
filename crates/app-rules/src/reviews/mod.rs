@@ -12,7 +12,7 @@ pub(crate) mod tags;
 
 pub use courses::{
     class_subject, course_subject, current_subjects, own_score, taken_courses, taken_subject,
-    CourseSubject,
+    taken_term, CourseSubject,
 };
 pub(crate) use file::Leaders;
 pub use file::ReviewFile;

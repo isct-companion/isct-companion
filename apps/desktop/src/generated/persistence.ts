@@ -848,6 +848,11 @@ periods: Array<ReviewPeriod>, };
 
 export type SubjectReviews = { subject: string, title: string, codes: Array<string>, blocks: Array<TeacherBlock>, 
 /**
+ * The teachers of the class the page was opened from, when none of
+ * `blocks` is about them.
+ */
+classUnreviewed: Array<string>, 
+/**
  * Reviews with a text; reading them counts against the day's reads.
  */
 texts: number, 
@@ -901,7 +906,13 @@ matchedTeachers: Array<string>, quarters: Array<number>,
 /**
  * Taken this quarter; listed first when nothing is typed.
  */
-current: boolean, };
+current: boolean, 
+/**
+ * The words typed find one class of several, as its teacher or "English
+ * Class" does: its offering id. The row then has that class's title and
+ * teachers, and opens the page with it as `course_id`.
+ */
+classId: string | null, };
 
 export type BrowseTagCount = { tag: BrowseTag, count: number, };
 
@@ -1026,7 +1037,7 @@ export type ReportReason = "attack" | "vulgar" | "discrimination" | "privacy" | 
 
 export type ReviewAction = { "kind": "subject", subject: string | null, courseId: string | null, } | { "kind": "browse", filter: BrowseFilter, offset: number, limit: number, } | { "kind": "texts", subject: string, } | { "kind": "taken" } | { "kind": "form", subject: string | null, courseId: string | null, } | { "kind": "check", draft: ReviewDraft, } | { "kind": "submit", drafts: Array<ReviewDraft>, acceptTerms: boolean, } | { "kind": "submitQuick", drafts: Array<ReviewDraft>, } | { "kind": "delete", subject: string, } | { "kind": "dropAiTag", subject: string, tag: string, } | { "kind": "mine" } | { "kind": "report", id: string, reason: ReportReason, } | { "kind": "hide", id: string, };
 
-export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", courses: Array<TakenCourse>, quick: Array<string>, } | { "kind": "form", form: ReviewForm, } | { "kind": "check", check: DraftCheck, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
+export type ReviewAnswer = { "kind": "subject", page: SubjectReviews, } | { "kind": "browse", page: BrowsePage, } | { "kind": "texts", texts: ReviewTexts, } | { "kind": "taken", term: string | null, courses: Array<TakenCourse>, quick: Array<string>, } | { "kind": "form", form: ReviewForm, } | { "kind": "check", check: DraftCheck, } | { "kind": "mine", mine: MyReviews, } | { "kind": "done" };
 
 export type TeachingPeriod = { periods: [number, number], startTime: string, endTime: string, };
 

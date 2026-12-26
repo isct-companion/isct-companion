@@ -156,6 +156,14 @@ pub fn taken_courses(
         .collect()
 }
 
+/// The quarter "review my courses" opens at: this one, or the last one before
+/// it with courses.
+pub fn taken_term(workspace: &Value, taken: &[TakenCourse]) -> Option<String> {
+    let current = text(workspace, "currentTerm").unwrap_or_default();
+    let past = taken.iter().find(|course| course.term.as_str() <= current);
+    past.or(taken.first()).map(|course| course.term.clone())
+}
+
 /// The subjects the person takes this quarter, for the list's start.
 pub fn current_subjects(
     workspace: &Value,

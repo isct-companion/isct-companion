@@ -150,7 +150,7 @@ private fun ReviewsScreen(switch: @Composable () -> Unit) {
                             Card {
                                 shown.rows.forEachIndexed { index, row ->
                                     if (index > 0) HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(start = Theme.rowX))
-                                    SubjectRow(row) { navigator.openReviewSubject(subject = row.subject) }
+                                    SubjectRow(row) { navigator.openReviewSubject(subject = row.subject, courseId = row.classId) }
                                 }
                             }
                         }

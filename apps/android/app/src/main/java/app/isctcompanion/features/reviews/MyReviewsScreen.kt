@@ -1,7 +1,6 @@
 package app.isctcompanion.features.reviews
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -104,7 +103,8 @@ fun MyReviewsScreen() {
                 }
             }
             calls.busy -> Loading()
-            else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            else -> Column(Modifier.fillMaxSize().padding(Theme.gutter), Arrangement.Center, Alignment.CenterHorizontally) {
+                Text(t("courseReviews.mineLocked"), color = Theme.colors.muted)
                 TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
             }
         }

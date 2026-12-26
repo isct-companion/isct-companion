@@ -28,12 +28,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ReviewAction
 import app.isctcompanion.core.ReviewAnswer
@@ -41,7 +43,7 @@ import app.isctcompanion.core.TakenCourse
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.SectionLabel
+import app.isctcompanion.design.QuarterMenu
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.pastexams.Loading
@@ -57,22 +59,26 @@ internal fun scoreTyping(text: String): Boolean = text.isEmpty() || (text.all(Ch
 private data class QuickAnswer(val tag: String? = null, val score: String = "")
 
 /**
- * "Review my courses": every course taken, by term. A course not yet
+ * "Review my courses": the courses taken in a quarter. A course not yet
  * reviewed takes an overall answer and a score in place; the full form is a
- * tap away. One Send submits every touched row together.
+ * tap away. One Send submits every touched row of any
+ * quarter together, so it says how many.
  */
 @Composable
 fun ReviewTakenScreen() {
+    val model = LocalModel.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val calls = rememberReviewCalls()
     var courses by remember { mutableStateOf<List<TakenCourse>?>(null) }
+    var term by rememberSaveable { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf<List<String>>(emptyList()) }
     val answers = remember { mutableStateMapOf<String, QuickAnswer>() }
 
     suspend fun load() {
         (calls.call(ReviewAction.Taken) as? ReviewAnswer.Taken)?.let {
             courses = it.courses
+            term = term ?: it.term
             quick = it.quick
         }
     }
@@ -90,7 +96,10 @@ fun ReviewTakenScreen() {
         course.draft.copy(tags = listOfNotNull(answer.tag), score = score)
     }
 
-    ReviewPage(calls, t("courseReviews.reviewTaken"), navigationIcon = { BackButton { navigator.back() } }) {
+    ReviewPage(calls, t("courseReviews.reviewTaken"), navigationIcon = { BackButton { navigator.back() } }, actions = {
+        val terms = courses.orEmpty().map { it.term }.distinct().sorted()
+        if (terms.isNotEmpty()) QuarterMenu(term, terms) { term = it }
+    }) {
         val shown = courses
         when {
             shown != null -> Column(Modifier.fillMaxSize().imePadding()) {
@@ -100,33 +109,30 @@ fun ReviewTakenScreen() {
                     verticalArrangement = Arrangement.spacedBy(Theme.space4),
                 ) {
                     if (shown.isEmpty()) item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
-                    shown.groupBy { it.term }.forEach { (term, taken) ->
-                        item(key = "term:$term") {
-                            Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
-                                SectionLabel(term)
-                                Card {
-                                    taken.forEachIndexed { index, course ->
-                                        if (index > 0) HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(start = Theme.rowX))
-                                        TakenRow(
-                                            course,
-                                            quick,
-                                            answers[course.courseId] ?: QuickAnswer(),
-                                            change = { answers[course.courseId] = it },
-                                            openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
-                                            open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
-                                        )
-                                    }
-                                }
+                    val taken = shown.filter { it.term == term }
+                    if (taken.isNotEmpty()) item(key = "term:$term") {
+                        Card {
+                            taken.forEachIndexed { index, course ->
+                                if (index > 0) HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(start = Theme.rowX))
+                                TakenRow(
+                                    course,
+                                    quick,
+                                    answers[course.courseId] ?: QuickAnswer(),
+                                    change = { answers[course.courseId] = it },
+                                    openSubject = { navigator.openReviewSubject(subject = course.subject, courseId = course.courseId) },
+                                    open = { navigator.openReviewForm(subject = course.subject, courseId = course.courseId) },
+                                )
                             }
                         }
                     }
                 }
                 ActionButton(
-                    t("courseReviews.submitAll"),
+                    t("courseReviews.submitAll") + if (drafts.isEmpty()) "" else " (${drafts.size})",
                     {
                         scope.launch {
                             if (calls.call(ReviewAction.SubmitQuick(drafts)) != null) {
                                 answers.clear()
+                                model.notices.show(t("courseReviews.submitted"))
                                 load()
                             }
                         }

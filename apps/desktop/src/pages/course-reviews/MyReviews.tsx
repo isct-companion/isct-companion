@@ -99,7 +99,7 @@ export function MyReviews({
           </Button>
         }
       >
-        {t("courseReviews.mine")}
+        {t("courseReviews.mineLocked")}
       </EmptyState>
     ) : (
       <Skeleton count={4} />

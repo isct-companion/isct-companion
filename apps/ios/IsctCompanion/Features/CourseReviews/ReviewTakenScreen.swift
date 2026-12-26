@@ -1,52 +1,37 @@
 import IsctCore
 import SwiftUI
 
-/// "Review my courses": every course the person took, by term. Each row
+/// "Review my courses": the courses the person took in a quarter. Each row
 /// takes Recommend / Not recommended and a score in place, or opens the full
-/// form; Send all sends every touched row in one go.
+/// form; Send all sends every touched row of any quarter in one go.
 struct ReviewTakenScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.push) private var push
     @State private var page = ReviewPage()
     @State private var courses: [TakenCourse]?
+    @State private var term: String?
     /// Rows with an answer, by course.
     @State private var drafts: [String: ReviewDraft] = [:]
 
     /// The overall question's answers, offered inline.
     @State private var verdicts: [String] = []
 
-    private struct Term {
-        let term: String
-        var courses: [TakenCourse]
-    }
-
-    /// Terms in Core's order, each with its courses.
-    private var terms: [Term] {
-        var terms: [Term] = []
-        for course in courses ?? [] {
-            if let index = terms.firstIndex(where: { $0.term == course.term }) {
-                terms[index].courses.append(course)
-            } else {
-                terms.append(Term(term: course.term, courses: [course]))
-            }
-        }
-        return terms
-    }
-
     var body: some View {
         List {
             Group {
-                ForEach(terms, id: \.term) { term in
+                if let courses, !courses.isEmpty {
                     Section {
-                        ForEach(term.courses, id: \.courseId) { course in
-                            row(course)
-                        }
-                    } header: {
-                        Text(verbatim: term.term)
+                        TermPicker(term: term, terms: courses.map(\.term)) { term = $0 }
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                if courses?.isEmpty == true {
+                let shown = (courses ?? []).filter { $0.term == term }
+                Section {
+                    ForEach(shown, id: \.courseId) { row($0) }
+                }
+                if courses != nil && shown.isEmpty {
                     Text(t("courseReviews.noTaken")).foregroundStyle(Theme.muted)
                 }
             }
@@ -58,7 +43,7 @@ struct ReviewTakenScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(t("courseReviews.submitAll")) { Task { await submitAll() } }
+                Button(sendTitle) { Task { await submitAll() } }
                     .disabled(page.busy || sendable.isEmpty)
             }
         }
@@ -69,6 +54,11 @@ struct ReviewTakenScreen: View {
     }
 
     private var sendable: [ReviewDraft] { Array(drafts.values) }
+
+    /// Rows of other quarters go too, so it says how many.
+    private var sendTitle: String {
+        t("courseReviews.submitAll") + (drafts.isEmpty ? "" : " (\(drafts.count))")
+    }
 
     @ViewBuilder
     private func row(_ course: TakenCourse) -> some View {
@@ -148,8 +138,9 @@ struct ReviewTakenScreen: View {
     }
 
     private func load() async {
-        if case let .taken(value, quick)? = await page.call(model, .taken) {
+        if case let .taken(first, value, quick)? = await page.call(model, .taken) {
             courses = value
+            term = term ?? first
             verdicts = quick
         }
     }
@@ -157,6 +148,7 @@ struct ReviewTakenScreen: View {
     private func submitAll() async {
         if case .done? = await page.call(model, .submitQuick(drafts: sendable)) {
             drafts = [:]
+            model.notices.show(t("courseReviews.submitted"))
             dismiss()
         }
     }

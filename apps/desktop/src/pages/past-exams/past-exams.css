@@ -84,9 +84,7 @@
   min-width: 0;
   font-weight: 600;
   font-size: calc(var(--type-row-size) * var(--text));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .examRow small {
   color: var(--muted);

@@ -30,6 +30,7 @@ struct MyReviewsScreen: View {
                     }
                 } else if asked && !page.busy {
                     // The owner check was closed or the read failed.
+                    Text(t("courseReviews.mineLocked")).foregroundStyle(Theme.muted)
                     Button(t("common.retry")) { Task { await load() } }
                 }
             }

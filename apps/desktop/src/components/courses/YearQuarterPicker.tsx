@@ -15,12 +15,13 @@ export function YearQuarterPicker({
 }: {
   terms: TermId[];
   selected: TermId;
-  current: TermId;
+  /** Marked as the running quarter. */
+  current?: TermId;
   onSelect: (term: TermId) => void;
   onAdd?: () => void;
 }) {
   const years = [...new Set(terms.map((term) => term.split("-")[0]))].sort();
-  const [expanded, setExpanded] = useState(current.split("-")[0]);
+  const [expanded, setExpanded] = useState((current ?? selected).split("-")[0]);
   const previous = useRef(selected);
   const id = useId();
   useEffect(() => {

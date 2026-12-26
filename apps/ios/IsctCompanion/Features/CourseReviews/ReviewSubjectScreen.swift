@@ -26,6 +26,9 @@ struct ReviewSubjectScreen: View {
                     if subject.blocks.isEmpty && !subject.needsIdentity {
                         Text(t("courseReviews.none")).foregroundStyle(Theme.muted)
                     }
+                    if !subject.blocks.isEmpty && !subject.classUnreviewed.isEmpty {
+                        Text(t("courseReviews.classUnreviewed", ["teachers": ReviewLabels.teachers(subject.classUnreviewed)]))
+                    }
                     ReviewTeacherSections(blocks: subject.blocks) { comments(subject, $0.texts) }
                 } else if failed {
                     Button(t("common.retry")) { Task { await load() } }

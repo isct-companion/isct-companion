@@ -206,6 +206,9 @@ pub struct SubjectReviews {
     pub title: String,
     pub codes: Vec<String>,
     pub blocks: Vec<TeacherBlock>,
+    /// The teachers of the class the page was opened from, when none of
+    /// `blocks` is about them.
+    pub class_unreviewed: Vec<String>,
     /// Reviews with a text; reading them counts against the day's reads.
     pub texts: u32,
     /// The texts were read today and are kept on this device.
@@ -306,6 +309,10 @@ pub struct BrowseRow {
     pub quarters: Vec<u8>,
     /// Taken this quarter; listed first when nothing is typed.
     pub current: bool,
+    /// The words typed find one class of several, as its teacher or "English
+    /// Class" does: its offering id. The row then has that class's title and
+    /// teachers, and opens the page with it as `course_id`.
+    pub class_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -558,8 +565,10 @@ pub enum ReviewAnswer {
     Texts {
         texts: ReviewTexts,
     },
-    /// `quick`: the tags each row offers inline, the overall question's.
+    /// `term`: the quarter to open at. `quick`: the tags each row offers
+    /// inline, the overall question's.
     Taken {
+        term: Option<String>,
         courses: Vec<TakenCourse>,
         quick: Vec<String>,
     },

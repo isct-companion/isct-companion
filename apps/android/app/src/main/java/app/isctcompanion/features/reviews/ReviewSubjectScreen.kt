@@ -111,6 +111,9 @@ fun ReviewSubjectScreen(subject: String?, courseId: String?) {
                 val block = shown.blocks.firstOrNull { ReviewLabels.teachers(it.teachers) == teacher } ?: shown.blocks.firstOrNull()
                 val period = block?.run { periods.firstOrNull { ReviewLabels.period(it) == years } ?: periods.first() }
                 if (block != null && period != null) {
+                    if (shown.classUnreviewed.isNotEmpty()) item(key = "class") {
+                        Text(t("courseReviews.classUnreviewed", "teachers" to ReviewLabels.teachers(shown.classUnreviewed)), color = Theme.colors.ink)
+                    }
                     if (shown.blocks.size > 1) item(key = "teachers") {
                         TeacherTable(shown.blocks, block) {
                             teacher = it

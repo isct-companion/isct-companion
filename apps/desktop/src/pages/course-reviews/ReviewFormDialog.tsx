@@ -11,6 +11,7 @@ import {
   Text,
   UiTextarea,
 } from "../../components/ui";
+import { notify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
 import type { ReviewDraft, ReviewForm } from "../../generated/persistence";
@@ -63,6 +64,7 @@ export function ReviewFormDialog({
       opened
       size="lg"
       onClose={close}
+      holdsInput
       title={form?.title ?? t("courseReviews.write")}
     >
       {ready === false ? (
@@ -128,7 +130,9 @@ function FormBody({
       acceptTerms: needTerms,
     });
     setSending(false);
-    if (answer) changed();
+    if (!answer) return;
+    notify.info(t("courseReviews.submitted"));
+    changed();
   };
   const remove = async () => {
     if (

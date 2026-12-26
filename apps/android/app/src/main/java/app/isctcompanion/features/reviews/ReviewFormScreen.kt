@@ -110,7 +110,10 @@ fun ReviewFormScreen(subject: String?, courseId: String?) {
                 {
                     scope.launch {
                         val answer = calls.call(ReviewAction.Submit(listOf(open.draft), needsTerms && accepted))
-                        if (answer != null) navigator.back()
+                        if (answer != null) {
+                            model.notices.show(t("courseReviews.submitted"))
+                            navigator.back()
+                        }
                     }
                 },
                 enabled = !calls.busy && open.check.sendable && (!needsTerms || accepted),

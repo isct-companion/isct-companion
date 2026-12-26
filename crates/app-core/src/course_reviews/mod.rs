@@ -179,8 +179,10 @@ impl CourseReviews {
                 let reviewed = self.reviewed_subjects();
                 let (workspace, school) = self.courses()?;
                 let index = self.store.subject_index()?;
+                let courses = taken_courses(&workspace, &school, &index, &reviewed);
                 Ok(ReviewAnswer::Taken {
-                    courses: taken_courses(&workspace, &school, &index, &reviewed),
+                    term: taken_term(&workspace, &courses),
+                    courses,
                     quick: overall(),
                 })
             }
@@ -408,13 +410,16 @@ impl CourseReviews {
         let hidden = self.hidden();
         let day = today();
         let state = self.state.guard();
+        let blocks = file
+            .as_ref()
+            .map(|file| file.blocks(&subject, &class, &hidden))
+            .unwrap_or_default();
+        let class_reviewed = blocks.iter().any(|block| block.this_class);
         Ok(SubjectReviews {
             title: self.title(&subject, course.as_ref(), file.as_deref())?,
             codes: self.store.subject_index()?.codes(&subject).to_vec(),
-            blocks: file
-                .as_ref()
-                .map(|file| file.blocks(&subject, &class, &hidden))
-                .unwrap_or_default(),
+            blocks,
+            class_unreviewed: if class_reviewed { Vec::new() } else { class },
             texts: file
                 .as_ref()
                 .map_or(0, |file| file.texts(&subject, &hidden)),
