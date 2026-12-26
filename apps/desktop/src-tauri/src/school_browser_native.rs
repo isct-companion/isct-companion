@@ -819,7 +819,12 @@ impl NativeBrowser {
                 .map_err(|_| "School presentation unavailable.")?;
             let shown = p.shown();
             let apart = p.apart.values().filter_map(|apart| apart.view.as_ref());
-            let views = p.views.values().chain(apart).map(|view| (view.id, view.native.clone())).collect::<Vec<_>>();
+            let views = p
+                .views
+                .values()
+                .chain(apart)
+                .map(|view| (view.id, view.native.clone()))
+                .collect::<Vec<_>>();
             (views, shown, p.bounds)
         };
         // A file panel answers a page the person can see.
