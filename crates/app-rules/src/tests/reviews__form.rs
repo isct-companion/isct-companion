@@ -20,11 +20,7 @@ fn shipped_table_makes_a_form() {
     let asked: Vec<_> = tags::rows().iter().filter(|row| row.form).collect();
     assert!(!asked.is_empty());
     for row in &asked {
-        assert!(
-            row.select == Select::Score || tags::offered(&row.id).next().is_some(),
-            "{}",
-            row.id
-        );
+        assert!(row.select == Select::Score || !tags::offered(&row.id).is_empty(), "{}", row.id);
         for id in row.needs.iter().chain(&row.unless) {
             let answer = tags::tag(id).filter(|tag| tag.form).expect(id);
             assert!(tags::row_order(&answer.row) < tags::row_order(&row.id), "{id}");

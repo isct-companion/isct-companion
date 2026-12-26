@@ -1,7 +1,7 @@
 //! How a subject page lays out its answers: opposite ones as one bar with two
 //! sides, the others in three groups. Shells draw the places given here.
 use super::{
-    model::{OpposedRow, Segment, TagCount, TagGroup, TagRow},
+    model::{OpposedRow, Segment, TagGroup, TagRow},
     tags,
 };
 
@@ -10,17 +10,18 @@ pub(super) const NO_EXAM: &str = "grade.no-exam";
 /// A grade that rests on attendance is one to how attendance counts.
 pub(super) const ATTENDANCE: &str = "basis.attendance";
 
-/// The questions with opposite answers, as the page lists them: the row, what
-/// students hope for on the left, the answer in between, and the opposite.
+/// The questions with opposite answers, as the page lists them: the row, the
+/// left answer, the one in between, and on the right what students hope for,
+/// where the grades beside it have the high marks too.
 const OPPOSED: [(&str, &str, Option<&str>, &str); 8] = [
-    ("recommend", "all.recommend", None, "all.not-rec"),
-    ("teaching", "class.clear", Some("class.clear-mid"), "class.unclear"),
-    ("score", "grade.generous", Some("grade.score-mid"), "grade.strict"),
-    ("credit", "grade.credit-easy", Some("grade.credit-mid"), "grade.credit-hard"),
-    ("exam", "exam.easy", Some("exam.normal"), "exam.hard"),
-    ("workload", "work.light", Some("work.normal"), "work.heavy"),
-    ("attendance", "class.att-none", Some("class.att-some"), "class.att-must"),
-    ("pastPapers", "exam.past-like", None, "exam.past-unlike"),
+    ("recommend", "all.not-rec", None, "all.recommend"),
+    ("teaching", "class.unclear", Some("class.clear-mid"), "class.clear"),
+    ("score", "grade.strict", Some("grade.score-mid"), "grade.generous"),
+    ("credit", "grade.credit-hard", Some("grade.credit-mid"), "grade.credit-easy"),
+    ("exam", "exam.hard", Some("exam.normal"), "exam.easy"),
+    ("workload", "work.heavy", Some("work.normal"), "work.light"),
+    ("attendance", "class.att-must", Some("class.att-some"), "class.att-none"),
+    ("pastPapers", "exam.past-unlike", None, "exam.past-like"),
 ];
 
 /// The groups of the other answers, with the rows each gathers.
@@ -29,6 +30,16 @@ const GROUPS: [(&str, &[&str]); 3] = [
     ("exam", &["exam", "examForm", "materials", "pastPapers", "examWeight"]),
     ("class", &["work", "class", "teachers"]),
 ];
+
+/// Where a bar has an answer, left to right; the form offers them that way.
+pub(super) fn side(tag: &str) -> Option<usize> {
+    let sides = |(_, left, middle, right): &(&str, &str, Option<&str>, &str)| {
+        [Some(*left), *middle, Some(*right)]
+            .iter()
+            .position(|side| *side == Some(tag))
+    };
+    OPPOSED.iter().find_map(sides)
+}
 
 /// `count` of `all`, 0 to 1.
 pub(super) fn share(count: u32, all: u32) -> f32 {
@@ -74,11 +85,6 @@ pub(super) fn opposed(rows: &[TagRow], people: u32) -> Vec<OpposedRow> {
 
 /// The answers without an opposite, most given first in each group.
 pub(super) fn groups(rows: Vec<TagRow>) -> Vec<TagGroup> {
-    let sided = |tag: &TagCount| {
-        OPPOSED.iter().any(|(_, left, middle, right)| {
-            [Some(*left), *middle, Some(*right)].contains(&Some(&tag.tag))
-        })
-    };
     let mut groups = GROUPS.map(|(group, _)| TagGroup {
         group: group.to_owned(),
         tags: Vec::new(),
@@ -92,7 +98,7 @@ pub(super) fn groups(rows: Vec<TagRow>) -> Vec<TagGroup> {
         };
         groups[at]
             .tags
-            .extend(row.tags.into_iter().filter(|tag| !sided(tag)));
+            .extend(row.tags.into_iter().filter(|tag| side(&tag.tag).is_none()));
     }
     for group in &mut groups {
         group

@@ -27,7 +27,7 @@ fn questions(draft: &mut ReviewDraft) -> Vec<FormQuestion> {
         }
         asked_rows.push(FormQuestion {
             row: row.id.clone(),
-            tags: tags::offered(&row.id).map(|tag| tag.id.clone()).collect(),
+            tags: tags::offered(&row.id),
             single: row.select == Select::One,
             score: row.select == Select::Score,
         });

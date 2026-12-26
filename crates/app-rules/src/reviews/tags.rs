@@ -1,6 +1,6 @@
 //! The one tag table (`config/review-tags.json`) the form, the course page,
 //! the review service and its model share.
-use super::{BrowseTag, Leaders};
+use super::{layout, BrowseTag, Leaders};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -93,9 +93,12 @@ pub(crate) fn of_row(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
     table().tags.iter().filter(move |tag| tag.row == row)
 }
 
-/// The answers the form offers on a row.
-pub(crate) fn offered(row: &str) -> impl Iterator<Item = &'static Tag> + '_ {
-    of_row(row).filter(|tag| tag.form)
+/// The answers the form offers on a row, opposite ones as the page's bars
+/// have them.
+pub(crate) fn offered(row: &str) -> Vec<String> {
+    let mut offered: Vec<_> = of_row(row).filter(|tag| tag.form).collect();
+    offered.sort_by_key(|tag| layout::side(&tag.id));
+    offered.into_iter().map(|tag| tag.id.clone()).collect()
 }
 
 /// The question and the answer a filter asks for.
@@ -119,5 +122,5 @@ impl Leaders {
 
 /// The overall question's answers, which "review my courses" offers inline.
 pub fn overall() -> Vec<String> {
-    offered("recommend").map(|tag| tag.id.clone()).collect()
+    offered("recommend")
 }
