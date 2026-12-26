@@ -120,6 +120,8 @@ impl Confirmed {
 #[derive(Default)]
 pub(crate) struct OwnerGate {
     check: OnceLock<Arc<dyn OwnerCheck>>,
+    /// Held while the system asks: a second prompt cancels the first.
+    asking: tokio::sync::Mutex<()>,
     state: Mutex<GateState>,
 }
 
@@ -128,6 +130,9 @@ struct GateState {
     confirmed: Option<Confirmed>,
     /// Counts the closings: a prompt answered after one opens nothing.
     closings: u64,
+    /// Counts the prompts turned down, with why the last one was: whoever
+    /// waited for it takes that answer instead of asking again.
+    refusals: (u64, Option<OwnerCheckError>),
 }
 
 impl OwnerGate {
@@ -141,22 +146,37 @@ impl OwnerGate {
 
     /// Asks the system, unless a check passed within [`CONFIRMED_FOR`].
     pub(crate) async fn pass(&self) -> Result<(), OwnerCheckError> {
-        let closings = {
+        let (closings, refusals) = {
             let state = self.state();
+            (state.closings, state.refusals.0)
+        };
+        let _asking = self.asking.lock().await;
+        {
+            let state = self.state();
+            if state.closings != closings {
+                return Err(OwnerCheckError::Cancelled);
+            }
             if state
                 .confirmed
                 .is_some_and(|confirmed| confirmed.still_counts(Confirmed::now()))
             {
                 return Ok(());
             }
-            state.closings
-        };
-        self.check
+            if let (true, Some(refused)) = (state.refusals.0 != refusals, &state.refusals.1) {
+                return Err(refused.clone());
+            }
+        }
+        let answer = self
+            .check
             .get()
             .ok_or_else(|| OwnerCheckError::Failed("no check is installed".into()))?
             .verify()
-            .await?;
+            .await;
         let mut state = self.state();
+        if let Err(refused) = answer {
+            state.refusals = (state.refusals.0 + 1, Some(refused.clone()));
+            return Err(refused);
+        }
         if state.closings != closings {
             return Err(OwnerCheckError::Cancelled);
         }
